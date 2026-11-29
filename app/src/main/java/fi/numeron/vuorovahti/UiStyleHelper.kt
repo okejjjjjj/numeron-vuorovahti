@@ -382,7 +382,7 @@ object UiStyleHelper {
         val sheetRoot = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             background = sheetBg
-            setPadding(0, dp(10), 0, dp(12))
+            setPadding(0, dp(context, 10), 0, dp(context, 12))
         }
 
         val handle = View(context).apply {
@@ -390,9 +390,9 @@ object UiStyleHelper {
         }
         sheetRoot.addView(
             handle,
-            LinearLayout.LayoutParams(dp(38), dp(4)).apply {
+            LinearLayout.LayoutParams(dp(context, 38), dp(context, 4)).apply {
                 gravity = Gravity.CENTER_HORIZONTAL
-                bottomMargin = dp(8)
+                bottomMargin = dp(context, 8)
             }
         )
 
@@ -430,7 +430,7 @@ object UiStyleHelper {
         }
 
         dialog.setOnShowListener {
-            sheetRoot.translationY = dp(48).toFloat()
+            sheetRoot.translationY = dp(context, 48).toFloat()
             sheetRoot.alpha = 0.7f
             sheetRoot.animate()
                 .translationY(0f)

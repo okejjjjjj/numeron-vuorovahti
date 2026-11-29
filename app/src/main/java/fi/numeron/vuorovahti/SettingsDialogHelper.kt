@@ -301,7 +301,7 @@ object SettingsDialogHelper {
             val row = LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                background = makeCardBg("#111923", "#2A394A", 8)
+                background = makeCardBg(themeCardAltHex, themeBorderHex, 12)
                 setPadding(dp(12), dp(10), dp(12), dp(10))
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT,
