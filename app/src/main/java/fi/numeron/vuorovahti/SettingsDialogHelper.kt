@@ -16,6 +16,7 @@ import android.transition.Fade
 import android.transition.TransitionManager
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.Window
@@ -242,13 +243,72 @@ object SettingsDialogHelper {
         }
         rootContainer.addView(divider, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1))
 
-        // === SISÄLTÖALUE (4 OSION SÄILIÖT) ===
-        val scrollView = ScrollView(context).apply {
-            isFillViewport = true
-        }
+        // === SISÄLTÖALUE (4 OSION SÄILIÖT + VAAKAPYYHKÄISY) ===
         val contentRoot = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(14), dp(12), dp(14), dp(16))
+        }
+
+        val hitLoc = IntArray(2)
+        fun isInsideHorizontalControl(v: View, rawX: Float, rawY: Float): Boolean {
+            if (v.visibility != View.VISIBLE) return false
+            v.getLocationOnScreen(hitLoc)
+            val left = hitLoc[0].toFloat()
+            val top = hitLoc[1].toFloat()
+            if (rawX < left || rawX > left + v.width || rawY < top || rawY > top + v.height) {
+                return false
+            }
+            if (v is HorizontalScrollView || v is Switch || (v is EditText && v.hasFocus())) {
+                return true
+            }
+            if (v is ViewGroup) {
+                for (i in 0 until v.childCount) {
+                    if (isInsideHorizontalControl(v.getChildAt(i), rawX, rawY)) return true
+                }
+            }
+            return false
+        }
+
+        var onTabSwipe: ((Int) -> Boolean)? = null
+        val swipeThresholdPx = dp(64)
+        val scrollView = object : ScrollView(context) {
+            private var swipeDownX = 0f
+            private var swipeDownY = 0f
+            private var ignoreSwipe = false
+
+            override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+                when (ev.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        swipeDownX = ev.x
+                        swipeDownY = ev.y
+                        ignoreSwipe = isInsideHorizontalControl(contentRoot, ev.rawX, ev.rawY)
+                    }
+                    MotionEvent.ACTION_UP -> {
+                        val shouldCheck = !ignoreSwipe
+                        ignoreSwipe = false
+                        if (shouldCheck) {
+                            val dx = ev.x - swipeDownX
+                            val dy = ev.y - swipeDownY
+                            if (kotlin.math.abs(dx) > swipeThresholdPx && kotlin.math.abs(dx) > kotlin.math.abs(dy) * 1.8f) {
+                                val dir = if (dx < 0f) 1 else -1
+                                if (onTabSwipe?.invoke(dir) == true) {
+                                    val cancelEv = MotionEvent.obtain(ev)
+                                    cancelEv.action = MotionEvent.ACTION_CANCEL
+                                    super.dispatchTouchEvent(cancelEv)
+                                    cancelEv.recycle()
+                                    return true
+                                }
+                            }
+                        }
+                    }
+                    MotionEvent.ACTION_CANCEL -> {
+                        ignoreSwipe = false
+                    }
+                }
+                return super.dispatchTouchEvent(ev)
+            }
+        }.apply {
+            isFillViewport = true
         }
         scrollView.addView(contentRoot)
         rootContainer.addView(scrollView, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
@@ -267,14 +327,35 @@ object SettingsDialogHelper {
         val tabButtons = mutableListOf<Button>()
         var activeTabIdx = 0
 
-        fun selectSettingsTab(idx: Int) {
+        fun selectSettingsTab(idx: Int, slideDirection: Int = 0) {
             activeTabIdx = idx
-            try {
-                TransitionManager.beginDelayedTransition(contentRoot, Fade().apply { duration = 110L })
-            } catch (_: Exception) {
+            if (slideDirection == 0) {
+                try {
+                    TransitionManager.beginDelayedTransition(contentRoot, Fade().apply { duration = 110L })
+                } catch (_: Exception) {
+                }
             }
             tabSections.forEachIndexed { i, (_, sec, _) ->
-                sec.visibility = if (i == idx) View.VISIBLE else View.GONE
+                sec.animate().cancel()
+                if (i == idx) {
+                    sec.visibility = View.VISIBLE
+                    if (slideDirection != 0) {
+                        sec.translationX = dp(28).toFloat() * slideDirection
+                        sec.alpha = 0.35f
+                        sec.animate()
+                            .translationX(0f)
+                            .alpha(1f)
+                            .setDuration(150L)
+                            .start()
+                    } else {
+                        sec.translationX = 0f
+                        sec.alpha = 1f
+                    }
+                } else {
+                    sec.visibility = View.GONE
+                    sec.translationX = 0f
+                    sec.alpha = 1f
+                }
             }
             tabButtons.forEachIndexed { i, btn ->
                 val active = (i == idx)
@@ -287,6 +368,16 @@ object SettingsDialogHelper {
                 btn.setTypeface(null, if (active) Typeface.BOLD else Typeface.NORMAL)
             }
             scrollView.scrollTo(0, 0)
+        }
+
+        onTabSwipe = { dir ->
+            val nextIdx = (activeTabIdx + dir).coerceIn(0, tabSections.lastIndex)
+            if (nextIdx != activeTabIdx) {
+                selectSettingsTab(nextIdx, slideDirection = dir)
+                true
+            } else {
+                false
+            }
         }
 
         tabSections.forEachIndexed { idx, (label, _, _) ->
