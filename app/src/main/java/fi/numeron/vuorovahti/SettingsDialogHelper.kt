@@ -491,8 +491,8 @@ object SettingsDialogHelper {
 
         fun openBatteryOptimizationSettings() {
             val pkgUri = android.net.Uri.parse("package:${context.packageName}")
-            if (!launchSystemSettingsIntent(android.content.Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))) {
-                launchSystemSettingsIntent(android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkgUri))
+            if (!launchSystemSettingsIntent(android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkgUri))) {
+                launchSystemSettingsIntent(android.content.Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
             }
         }
 
@@ -1576,12 +1576,12 @@ object SettingsDialogHelper {
             if (nowIgnoringBattery) {
                 batteryOptValueTv.text = if (en) "Unrestricted (background sync active)" else "Ei rajoitettu (taustasynkronointi aktiivinen)"
                 batteryOptValueTv.setTextColor(Color.parseColor("#34D399"))
-                batteryOptSubTv.text = if (en) "Tap to open battery settings" else "Napauta avataksesi virransäästöasetukset"
+                batteryOptSubTv.text = if (en) "App info → Battery usage" else "Sovelluksen tiedot → Akun käyttö"
                 batteryOptSubTv.visibility = View.VISIBLE
             } else {
                 batteryOptValueTv.text = if (en) "Optimized – tap to remove restriction" else "Optimoitu – napauta poistaaksesi rajoitus"
                 batteryOptValueTv.setTextColor(Color.parseColor("#F1F5F9"))
-                batteryOptSubTv.text = if (en) "Ensures background sync works in sleep mode" else "Varmistaa tausta-ajojen toiminnan lepotilassa"
+                batteryOptSubTv.text = if (en) "Open App info → Battery usage → Allow background / Unrestricted" else "Avaa Sovelluksen tiedot → Akun käyttö → Salli taustatoiminta / Ei rajoitettu"
                 batteryOptSubTv.visibility = View.VISIBLE
             }
 
