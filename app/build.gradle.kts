@@ -5,6 +5,15 @@ plugins {
 
 android {
     signingConfigs {
+        getByName("debug") {
+            val fixedDebugKeystore = file("debug.keystore")
+            if (fixedDebugKeystore.exists()) {
+                storeFile = fixedDebugKeystore
+                storePassword = "android"
+                keyAlias = "androiddebugkey"
+                keyPassword = "android"
+            }
+        }
         create("release") {
             storeFile = file("release-key.jks")
             storePassword = System.getenv("KEYSTORE_PASSWORD")
@@ -19,12 +28,15 @@ android {
         applicationId = "com.numeron_vuorovahti"
         minSdk = 26
         targetSdk = 36
-        versionCode = 147
-        versionName = "3.2.205"
+        versionCode = 148
+        versionName = "3.2.206"
         resourceConfigurations += listOf("fi", "en")
     }
 
     buildTypes {
+        getByName("debug") {
+            signingConfig = signingConfigs.getByName("debug")
+        }
         release {
             isMinifyEnabled = true
             isShrinkResources = true
