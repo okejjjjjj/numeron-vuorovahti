@@ -205,6 +205,8 @@ class NativeShiftsView(
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             setTypeface(null, Typeface.BOLD)
             setPadding(dp(10), dp(2), dp(12), dp(2))
+            minWidth = 0
+            minimumWidth = 0
             minHeight = 0
             minimumHeight = dp(32)
             compoundDrawablePadding = dp(5)
@@ -1267,35 +1269,31 @@ class NativeShiftsView(
                 setPadding(0, dp(2), 0, dp(2))
             }
 
-            // Viikkonumero + hento vasen jaksoraita
+            // Viikkonumero + hento vasen jaksoraita LayerDrawablena (ei View(MATCH_PARENT) -venymistä)
             val weekNum = weekStart.get(weekFields.weekOfWeekBasedYear())
-            val wkCol = LinearLayout(context).apply {
-                orientation = HORIZONTAL
-                gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-            }
-            if (showShiftPeriods) {
-                val stripe = View(context).apply {
-                    background = UiStyleHelper.roundedBg(context, periodAccentHex, periodAccentHex, 99f, 0)
-                    alpha = 0.75f
-                }
-                wkCol.addView(
-                    stripe,
-                    LayoutParams(dp(2), LayoutParams.MATCH_PARENT).apply {
-                        topMargin = dp(3)
-                        bottomMargin = dp(3)
-                    }
-                )
-            }
             val wkTv = TextView(context).apply {
                 text = weekNum.toString()
                 gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
                 setTextColor(Color.parseColor("#64748B"))
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f)
-                setPadding(dp(2), dp(5), dp(1), dp(4))
+                setPadding(dp(4), dp(5), dp(2), dp(4))
                 UiStyleHelper.applyTabularNums(this)
+                if (showShiftPeriods) {
+                    val accent = GradientDrawable().apply {
+                        shape = GradientDrawable.RECTANGLE
+                        cornerRadius = UiStyleHelper.dpF(context, 99f)
+                        setColor(Color.parseColor(periodAccentHex))
+                        alpha = 190
+                    }
+                    background = android.graphics.drawable.LayerDrawable(arrayOf(accent)).apply {
+                        setLayerWidth(0, dp(2))
+                        setLayerGravity(0, Gravity.START or Gravity.FILL_VERTICAL)
+                        setLayerInsetTop(0, dp(3))
+                        setLayerInsetBottom(0, dp(3))
+                    }
+                }
             }
-            wkCol.addView(wkTv, LayoutParams(0, LayoutParams.MATCH_PARENT, 1f))
-            row.addView(wkCol, LayoutParams(dp(24), LayoutParams.MATCH_PARENT))
+            row.addView(wkTv, LayoutParams(dp(24), LayoutParams.MATCH_PARENT))
 
             for (offset in 0..6) {
                 val date = weekStart.plusDays(offset.toLong())

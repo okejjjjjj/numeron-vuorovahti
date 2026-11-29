@@ -425,6 +425,7 @@ class MainActivity : AppCompatActivity() {
         btnNavStamp.text = if (en) "Stamp" else "Leimaus"
         btnNavRequests.text = if (en) "Requests" else "Toiveet"
         btnNavShifts.text = if (en) "Shifts" else "Vuorot"
+        btnNavSettings.text = if (en) "Settings" else "Asetukset"
     }
 
     private var transitionOverlay: FrameLayout? = null
