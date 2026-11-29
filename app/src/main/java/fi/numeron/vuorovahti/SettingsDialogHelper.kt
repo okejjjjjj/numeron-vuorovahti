@@ -331,7 +331,7 @@ object SettingsDialogHelper {
         val secAbout = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE }
 
         val tabSections = listOf(
-            Triple(if (en) "Login" else "Yhteys", secConn, 0),
+            Triple(if (en) "General" else "Yleiset", secConn, 0),
             Triple(if (en) "Calendar" else "Kalenteri", secCal, 1),
             Triple(if (en) "Alerts" else "Ilmoitukset", secNotif, 2),
             Triple(if (en) "About" else "Tietoja", secAbout, 3)
@@ -725,8 +725,63 @@ object SettingsDialogHelper {
         val anyBackgroundEnabled = initialSyncCalendar || initialShiftReminders || initialTrackRequests
 
         // =====================================================================
-        // OSIO 1: YHTEYS & TILA (secConn)
+        // OSIO 1: YLEISET, YHTEYS & TILA (secConn)
         // =====================================================================
+        val themeCard = createSectionCard(secConn, if (en) "Appearance" else "Ulkoasu")
+        var selectedThemeMode = UiStyleHelper.getThemeMode(context)
+        themeCard.addView(createLabel(if (en) "App theme" else "Sovelluksen teema"))
+        val themeSegBar = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            background = makeCardBg(themeCardAltHex, themeBorderHex, 12)
+            setPadding(dp(3), dp(3), dp(3), dp(3))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                bottomMargin = dp(2)
+            }
+        }
+        val themeModeChoices = listOf(
+            UiStyleHelper.THEME_SYSTEM to (if (en) "System" else "Järj."),
+            UiStyleHelper.THEME_LIGHT to (if (en) "Light" else "Vaalea"),
+            UiStyleHelper.THEME_DARK to (if (en) "Dark" else "Tumma"),
+            UiStyleHelper.THEME_AMOLED to "AMOLED"
+        )
+        val themeModeBtns = mutableListOf<Pair<String, Button>>()
+        fun refreshThemeModeBtns() {
+            for ((modeKey, b) in themeModeBtns) {
+                val active = (modeKey == selectedThemeMode)
+                b.background = if (active) {
+                    UiStyleHelper.rippleHairlineBg(context, "#1982C4", 9f, "#44FFFFFF", strokeHex = null)
+                } else {
+                    UiStyleHelper.rippleTransparentBg(context, 9f)
+                }
+                b.setTextColor(if (active) Color.WHITE else Color.parseColor(themeTextMuted))
+                b.setTypeface(null, if (active) Typeface.BOLD else Typeface.NORMAL)
+            }
+        }
+        for ((modeKey, modeLabel) in themeModeChoices) {
+            val b = Button(context).apply {
+                text = modeLabel
+                isAllCaps = false
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                setPadding(dp(2), dp(2), dp(2), dp(2))
+                minWidth = 0
+                minimumWidth = 0
+                minHeight = 0
+                minimumHeight = dp(34)
+                maxLines = 1
+                setOnClickListener {
+                    selectedThemeMode = modeKey
+                    refreshThemeModeBtns()
+                }
+            }
+            themeModeBtns.add(modeKey to b)
+            themeSegBar.addView(b, LinearLayout.LayoutParams(0, dp(34), 1f))
+        }
+        refreshThemeModeBtns()
+        themeCard.addView(themeSegBar)
+
         val authCard = createSectionCard(secConn, if (en) "Login and connection" else "Kirjautuminen ja yhteys")
 
         authCard.addView(createLabel(if (en) "Organization ID or address (e.g. demo)" else "Organisaatiotunnus tai osoite (esim. demo)"))
@@ -816,6 +871,25 @@ object SettingsDialogHelper {
         }
         authCard.addView(btnTestCredentials)
         authCard.addView(tvTestStatus)
+        authCard.addView(TextView(context).apply {
+            text = if (en) {
+                "Credentials are stored only on your device and sent solely to the Numeron address you enter. They are never shared with third parties or external servers."
+            } else {
+                "Tunnukset tallennetaan vain laitteellesi ja välitetään ainoastaan antamaasi Numeron-osoitteeseen. Niitä ei tallenneta tai jaeta ulkopuolisille palvelimille."
+            }
+            textSize = 11f
+            setTextColor(Color.parseColor(themeTextMuted))
+            setPadding(0, dp(8), 0, dp(4))
+        })
+        authCard.addView(TextView(context).apply {
+            text = if (en) "Read privacy policy →" else "Lue tietoturvaseloste →"
+            textSize = 12.5f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.parseColor(themeAccent))
+            paintFlags = paintFlags or android.graphics.Paint.UNDERLINE_TEXT_FLAG
+            setPadding(0, dp(4), 0, dp(2))
+            setOnClickListener { openPrivacyPolicy() }
+        })
 
         val statusCard = createSectionCard(secConn, if (en) "Status and schedules" else "Tila ja aikataulut")
         val lastSyncMs = prefs.getLong("last_calendar_sync_ms", 0L)
@@ -941,7 +1015,7 @@ object SettingsDialogHelper {
         calCard.addView(calDetailsContainer)
 
         // Väripallovalitsimet (näkyvät aina, koska värit vaikuttavat myös natiivikalenteriin ja widgettiin!)
-        val colorsCard = createSectionCard(secCal, if (en) "Shift colors & appearance" else "Vuorovärit ja ulkoasu")
+        val colorsCard = createSectionCard(secCal, if (en) "Shift colors & style" else "Vuorovärit ja tyyli")
         val localizedColors = SHIFT_COLOR_CHOICES.map { it.copy(isEnglish = en) }
 
         var selectedMorningRgb = prefs.getInt("color_morning_rgb", DEFAULT_MORNING_RGB)
@@ -1025,63 +1099,9 @@ object SettingsDialogHelper {
         val switchTintedShifts = createToggleRow(
             parent = colorsCard,
             title = if (en) "Soft tinted shift badges" else "Pehmeä vuoropalkkien tyyli (Tinted)",
-            subtitle = if (en) "Translucent dark shift pills with a bright accent bar" else "Tummasävyiset läpikuultavat vuoropalkit kirkkaalla reunalla",
+            subtitle = if (en) "Translucent shift pills with an accent bar" else "Läpikuultavat vuoropalkit korostusreunalla",
             initialChecked = initialTintedShifts
         )
-
-        var selectedThemeMode = UiStyleHelper.getThemeMode(context)
-        colorsCard.addView(createLabel(if (en) "App theme" else "Sovelluksen teema"))
-        val themeSegBar = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            background = makeCardBg(themeCardAltHex, themeBorderHex, 12)
-            setPadding(dp(3), dp(3), dp(3), dp(3))
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply {
-                bottomMargin = dp(4)
-            }
-        }
-        val themeModeChoices = listOf(
-            UiStyleHelper.THEME_SYSTEM to (if (en) "System" else "Järj."),
-            UiStyleHelper.THEME_LIGHT to (if (en) "Light" else "Vaalea"),
-            UiStyleHelper.THEME_DARK to (if (en) "Dark" else "Tumma"),
-            UiStyleHelper.THEME_AMOLED to "AMOLED"
-        )
-        val themeModeBtns = mutableListOf<Pair<String, Button>>()
-        fun refreshThemeModeBtns() {
-            for ((modeKey, b) in themeModeBtns) {
-                val active = (modeKey == selectedThemeMode)
-                b.background = if (active) {
-                    UiStyleHelper.rippleHairlineBg(context, "#1982C4", 9f, "#44FFFFFF", strokeHex = null)
-                } else {
-                    UiStyleHelper.rippleTransparentBg(context, 9f)
-                }
-                b.setTextColor(if (active) Color.WHITE else Color.parseColor(UiStyleHelper.textMutedHex(context)))
-                b.setTypeface(null, if (active) Typeface.BOLD else Typeface.NORMAL)
-            }
-        }
-        for ((modeKey, modeLabel) in themeModeChoices) {
-            val b = Button(context).apply {
-                text = modeLabel
-                isAllCaps = false
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-                setPadding(dp(2), dp(2), dp(2), dp(2))
-                minWidth = 0
-                minimumWidth = 0
-                minHeight = 0
-                minimumHeight = dp(34)
-                maxLines = 1
-                setOnClickListener {
-                    selectedThemeMode = modeKey
-                    refreshThemeModeBtns()
-                }
-            }
-            themeModeBtns.add(modeKey to b)
-            themeSegBar.addView(b, LinearLayout.LayoutParams(0, dp(34), 1f))
-        }
-        refreshThemeModeBtns()
-        colorsCard.addView(themeSegBar)
 
         val displayCard = createSectionCard(secCal, if (en) "Periods, balance & calendar" else "Jaksot, saldo ja kalenteri")
 
@@ -1338,9 +1358,9 @@ object SettingsDialogHelper {
 
         aboutCard.addView(TextView(context).apply {
             text = if (en) {
-                "Credentials are stored only on your device and sent solely to the Numeron address you enter.\n\nThis is an independent, unofficial third-party client application. Numeron vuorovahti is not affiliated with Visma, Numeron, or any other entity."
+                "This is an independent, unofficial third-party client application. Numeron vuorovahti is not affiliated with Visma, Numeron, or any other entity."
             } else {
-                "Tunnukset tallennetaan vain laitteellesi ja välitetään ainoastaan antamaasi Numeron-osoitteeseen.\n\nTämä on itsenäinen, epävirallinen kolmannen osapuolen asiakassovellus. Numeron vuorovahti ei ole millään tavalla sidoksissa Vismaan, Numeroniin tai muihin mahdollisiin tahoihin."
+                "Tämä on itsenäinen, epävirallinen kolmannen osapuolen asiakassovellus. Numeron vuorovahti ei ole millään tavalla sidoksissa Vismaan, Numeroniin tai muihin mahdollisiin tahoihin."
             }
             textSize = 11f
             setTextColor(Color.parseColor(themeTextMuted))
