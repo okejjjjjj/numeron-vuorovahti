@@ -485,22 +485,26 @@ object CalendarChangeTracker {
         val density = context.resources.displayMetrics.density
         fun dp(v: Int): Int = (v * density).toInt()
 
-        fun makeCardBg(fillHex: String = "#182332", strokeHex: String = "#2A394A", radiusDp: Int = 12): GradientDrawable {
+        val themeBgHex = UiStyleHelper.bgHex(context)
+        val themeCardHex = UiStyleHelper.cardHex(context)
+        val themeBorderHex = UiStyleHelper.hairlineHex(context)
+
+        fun makeCardBg(fillHex: String = themeCardHex, strokeHex: String = themeBorderHex, radiusDp: Int = 16): GradientDrawable {
             return GradientDrawable().apply {
                 setColor(Color.parseColor(fillHex))
-                setStroke(dp(1), Color.parseColor(strokeHex))
+                setStroke(1, Color.parseColor(strokeHex))
                 cornerRadius = dp(radiusDp).toFloat()
             }
         }
 
         val rootContainer = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.parseColor("#0F1722"))
+            setBackgroundColor(Color.parseColor(themeBgHex))
         }
 
         val headerBar = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.parseColor("#182332"))
+            setBackgroundColor(Color.parseColor(themeCardHex))
             setPadding(dp(20), dp(18), dp(20), dp(14))
         }
         headerBar.addView(TextView(context).apply {
@@ -517,8 +521,8 @@ object CalendarChangeTracker {
         })
         rootContainer.addView(headerBar)
 
-        val topDivider = View(context).apply { setBackgroundColor(Color.parseColor("#2A394A")) }
-        rootContainer.addView(topDivider, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)))
+        val topDivider = View(context).apply { setBackgroundColor(Color.parseColor(themeBorderHex)) }
+        rootContainer.addView(topDivider, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1))
 
         val scroll = ScrollView(context).apply { isFillViewport = true }
         val rootLayout = LinearLayout(context).apply {
@@ -533,7 +537,7 @@ object CalendarChangeTracker {
         if (changes.isEmpty()) {
             val emptyBox = LinearLayout(context).apply {
                 orientation = LinearLayout.VERTICAL
-                background = makeCardBg("#182332", "#2A394A", 12)
+                background = makeCardBg(themeCardHex, themeBorderHex, 16)
                 setPadding(dp(16), dp(20), dp(16), dp(20))
             }
             emptyBox.addView(TextView(context).apply {
@@ -560,7 +564,7 @@ object CalendarChangeTracker {
 
                 val card = LinearLayout(context).apply {
                     orientation = LinearLayout.VERTICAL
-                    background = makeCardBg("#182332", "#2A394A", 12)
+                    background = makeCardBg(themeCardHex, themeBorderHex, 16)
                     setPadding(dp(14), dp(14), dp(14), dp(14))
                     layoutParams = LinearLayout.LayoutParams(
                         LinearLayout.LayoutParams.MATCH_PARENT,
@@ -666,13 +670,13 @@ object CalendarChangeTracker {
             }
         }
 
-        val bottomDivider = View(context).apply { setBackgroundColor(Color.parseColor("#2A394A")) }
-        rootContainer.addView(bottomDivider, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)))
+        val bottomDivider = View(context).apply { setBackgroundColor(Color.parseColor(themeBorderHex)) }
+        rootContainer.addView(bottomDivider, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1))
 
         val footerBar = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.END
-            setBackgroundColor(Color.parseColor("#182332"))
+            setBackgroundColor(Color.parseColor(themeCardHex))
             setPadding(dp(16), dp(12), dp(16), dp(12))
         }
 
@@ -753,7 +757,7 @@ object CalendarChangeTracker {
             .setView(rootContainer)
             .create()
         dialogRef = dialog
-        dialog.window?.setBackgroundDrawable(makeCardBg("#0F1722", "#2A394A", 14))
+        dialog.window?.setBackgroundDrawable(makeCardBg(themeBgHex, themeBorderHex, 18))
         dialog.show()
     }
 

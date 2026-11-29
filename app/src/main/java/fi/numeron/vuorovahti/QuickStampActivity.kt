@@ -100,11 +100,11 @@ class QuickStampActivity : AppCompatActivity() {
             }
         }
 
-        val cardBg = GradientDrawable().apply {
-            setColor(Color.parseColor(UiStyleHelper.cardHex(this@QuickStampActivity)))
-            setStroke(dp(1), Color.parseColor(UiStyleHelper.borderHex(this@QuickStampActivity)))
-            cornerRadius = dp(18).toFloat()
-        }
+        val cardBg = UiStyleHelper.hairlineBg(
+            this@QuickStampActivity,
+            UiStyleHelper.cardHex(this@QuickStampActivity),
+            22f
+        )
 
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -165,6 +165,7 @@ class QuickStampActivity : AppCompatActivity() {
             textSize = 13.5f
             setTextColor(Color.parseColor("#94A3B8"))
             gravity = Gravity.CENTER
+            UiStyleHelper.applyTabularNums(this)
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
@@ -172,11 +173,12 @@ class QuickStampActivity : AppCompatActivity() {
         }
         card.addView(statusText)
 
-        val greetingBg = GradientDrawable().apply {
-            setColor(Color.parseColor(UiStyleHelper.cardAltHex(this@QuickStampActivity)))
-            setStroke(dp(1), Color.parseColor(UiStyleHelper.borderHex(this@QuickStampActivity)))
-            cornerRadius = dp(10).toFloat()
-        }
+        val greetingBg = UiStyleHelper.hairlineBg(
+            this@QuickStampActivity,
+            UiStyleHelper.cardAltHex(this@QuickStampActivity),
+            12f,
+            strokeHex = null
+        )
 
         greetingText = TextView(this).apply {
             text = buildGreeting(isEnding = false)

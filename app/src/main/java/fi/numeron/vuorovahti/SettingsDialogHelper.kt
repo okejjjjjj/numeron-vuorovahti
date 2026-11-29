@@ -138,17 +138,19 @@ object SettingsDialogHelper {
         val density = context.resources.displayMetrics.density
         fun dp(v: Int): Int = (v * density).toInt()
 
-        fun makeCardBg(fillHex: String = "#182332", strokeHex: String = "#2A394A", radiusDp: Int = 12): GradientDrawable {
+        val themeBgHex = UiStyleHelper.bgHex(context)
+        val themeCardHex = UiStyleHelper.cardHex(context)
+        val themeCardAltHex = UiStyleHelper.cardAltHex(context)
+        val themeBtnHex = UiStyleHelper.headerCellHex(context)
+        val themeBorderHex = UiStyleHelper.hairlineHex(context)
+
+        fun makeCardBg(fillHex: String = themeCardHex, strokeHex: String = themeBorderHex, radiusDp: Int = 14): GradientDrawable {
             return GradientDrawable().apply {
                 setColor(Color.parseColor(fillHex))
-                setStroke(dp(1), Color.parseColor(strokeHex))
+                setStroke(1, Color.parseColor(strokeHex))
                 cornerRadius = dp(radiusDp).toFloat()
             }
         }
-
-        val themeBgHex = UiStyleHelper.bgHex(context)
-        val themeCardHex = UiStyleHelper.cardHex(context)
-        val themeBorderHex = UiStyleHelper.borderHex(context)
 
         val rootContainer = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
@@ -185,7 +187,7 @@ object SettingsDialogHelper {
         if (isDemoActive) {
             val langPill = LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL
-                background = makeCardBg("#111923", "#2A394A", 8)
+                background = makeCardBg(themeCardAltHex, themeBorderHex, 12)
                 setPadding(dp(2), dp(2), dp(2), dp(2))
             }
             fun makeLangBtn(label: String, targetLang: String, active: Boolean): TextView {
@@ -214,9 +216,9 @@ object SettingsDialogHelper {
         rootContainer.addView(headerBar)
 
         val divider = View(context).apply {
-            setBackgroundColor(Color.parseColor("#2A394A"))
+            setBackgroundColor(Color.parseColor(themeBorderHex))
         }
-        rootContainer.addView(divider, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)))
+        rootContainer.addView(divider, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1))
 
         val scrollView = ScrollView(context).apply {
             isFillViewport = true
@@ -231,7 +233,7 @@ object SettingsDialogHelper {
         fun createSectionCard(title: String): LinearLayout {
             val card = LinearLayout(context).apply {
                 orientation = LinearLayout.VERTICAL
-                background = makeCardBg(themeCardHex, themeBorderHex, 12)
+                background = makeCardBg(themeCardHex, themeBorderHex, 16)
                 setPadding(dp(16), dp(14), dp(16), dp(16))
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT,
@@ -261,15 +263,15 @@ object SettingsDialogHelper {
         }
 
         fun styleEditText(et: EditText) {
-            et.background = makeCardBg("#111923", "#37475A", 8)
+            et.background = makeCardBg(themeCardAltHex, themeBorderHex, 12)
             et.setTextColor(Color.parseColor("#F1F5F9"))
             et.setHintTextColor(Color.parseColor("#64748B"))
             et.setPadding(dp(12), dp(10), dp(12), dp(10))
             et.textSize = 14f
         }
 
-        fun styleButton(btn: Button, bgHex: String = "#233040", strokeHex: String = "#37475A", textHex: String = "#F1F5F9") {
-            btn.background = makeCardBg(bgHex, strokeHex, 8)
+        fun styleButton(btn: Button, bgHex: String = themeBtnHex, strokeHex: String = themeBorderHex, textHex: String = "#F1F5F9") {
+            btn.background = UiStyleHelper.rippleHairlineBg(context, bgHex, 12f, strokeHex = strokeHex)
             btn.setTextColor(Color.parseColor(textHex))
             btn.isAllCaps = false
             btn.textSize = 14f
@@ -285,7 +287,7 @@ object SettingsDialogHelper {
         }
 
         fun styleSpinner(spinner: Spinner) {
-            spinner.background = makeCardBg("#111923", "#37475A", 8)
+            spinner.background = makeCardBg(themeCardAltHex, themeBorderHex, 12)
             spinner.setPadding(dp(8), dp(6), dp(8), dp(6))
         }
 
@@ -530,7 +532,7 @@ object SettingsDialogHelper {
         fun addStatusRow(parent: LinearLayout, title: String, value: String, subValue: String? = null): Pair<TextView, TextView> {
             val box = LinearLayout(context).apply {
                 orientation = LinearLayout.VERTICAL
-                background = makeCardBg("#111923", "#233040", 8)
+                background = makeCardBg(themeCardAltHex, themeBorderHex, 12)
                 setPadding(dp(12), dp(9), dp(12), dp(9))
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT,
@@ -901,6 +903,14 @@ object SettingsDialogHelper {
             initialChecked = initialShortRest
         )
 
+        val initialTintedShifts = prefs.getBoolean(UiStyleHelper.PREF_TINTED_SHIFTS, false)
+        val switchTintedShifts = createToggleRow(
+            parent = calCard,
+            title = if (en) "Soft tinted shift badges" else "Pehmeä vuoropalkkien tyyli (Tinted)",
+            subtitle = if (en) "Translucent dark shift pills with a bright accent bar – easier on the eyes at night" else "Tummasävyiset läpikuultavat vuoropalkit kirkkaalla reunalla – silmäystävällisempi hämärässä",
+            initialChecked = initialTintedShifts
+        )
+
         val initialAmoled = prefs.getBoolean("amoled_black_theme", false)
         val switchAmoledTheme = createToggleRow(
             parent = calCard,
@@ -1170,20 +1180,20 @@ object SettingsDialogHelper {
 
         // Alapalkki: Peruuta ja Tallenna
         val bottomDivider = View(context).apply {
-            setBackgroundColor(Color.parseColor("#2A394A"))
+            setBackgroundColor(Color.parseColor(themeBorderHex))
         }
-        rootContainer.addView(bottomDivider, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)))
+        rootContainer.addView(bottomDivider, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1))
 
         val footerBar = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.END
-            setBackgroundColor(Color.parseColor("#182332"))
+            setBackgroundColor(Color.parseColor(themeCardHex))
             setPadding(dp(16), dp(12), dp(16), dp(12))
         }
 
         val btnCancel = Button(context).apply {
             text = if (en) "Cancel" else "Peruuta"
-            background = makeCardBg("#233040", "#37475A", 8)
+            background = UiStyleHelper.rippleHairlineBg(context, themeBtnHex, 12f)
             setTextColor(Color.parseColor("#CBD5E1"))
             isAllCaps = false
             textSize = 14f
@@ -1198,12 +1208,13 @@ object SettingsDialogHelper {
 
         val btnSave = Button(context).apply {
             text = if (en) "Save" else "Tallenna"
-            background = makeCardBg("#1982C4", "#38BDF8", 8)
+            background = UiStyleHelper.rippleGradientRoundedBg(context, "#2090D8", "#1675B5", 12f)
             setTextColor(Color.parseColor("#FFFFFF"))
             isAllCaps = false
             textSize = 14f
             setTypeface(null, Typeface.BOLD)
-            setPadding(dp(22), dp(10), dp(22), dp(10))
+            setPadding(dp(24), dp(10), dp(24), dp(10))
+            UiStyleHelper.attachPressScale(this)
         }
 
         footerBar.addView(btnCancel)
@@ -1230,7 +1241,7 @@ object SettingsDialogHelper {
             .create()
         dialogRef = dialog
 
-        dialog.window?.setBackgroundDrawable(makeCardBg("#0F1722", "#2A394A", 14))
+        dialog.window?.setBackgroundDrawable(makeCardBg(themeBgHex, themeBorderHex, 18))
 
         btnSync.setOnClickListener {
             dialog.dismiss()
@@ -1275,6 +1286,7 @@ object SettingsDialogHelper {
             val newPeriodBalance = switchPeriodBalance.isChecked
             val newShowHolidays = switchShowHolidays.isChecked
             val newShortRest = switchShortRest.isChecked
+            val newTintedShifts = switchTintedShifts.isChecked
             val newAmoledTheme = switchAmoledTheme.isChecked
             val newGuardEnabled = switchForgottenGuard.isChecked
             val guardMins = (editGuardMinutes.text.toString().toIntOrNull() ?: 15).coerceIn(5, 60)
@@ -1314,6 +1326,7 @@ object SettingsDialogHelper {
                 .putBoolean(PeriodBalanceManager.PREF_ENABLED, newPeriodBalance)
                 .putBoolean("show_finnish_holidays", newShowHolidays)
                 .putBoolean("show_short_rest_warning", newShortRest)
+                .putBoolean(UiStyleHelper.PREF_TINTED_SHIFTS, newTintedShifts)
                 .putBoolean("amoled_black_theme", newAmoledTheme)
                 .putBoolean("forgotten_stamp_guard_enabled", newGuardEnabled)
                 .putInt("forgotten_stamp_guard_minutes", guardMins)

@@ -3,6 +3,7 @@ package fi.numeron.vuorovahti
 import android.content.Context
 import android.graphics.Color
 import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.os.Handler
 import android.os.Looper
 import android.text.Editable
@@ -17,6 +18,8 @@ import android.view.View
 import android.widget.Button
 import android.widget.EditText
 import android.widget.FrameLayout
+import android.widget.ImageButton
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.ScrollView
@@ -68,14 +71,14 @@ class NativeStampView(
         }
     }
 
+    private val topLoadingBar: ProgressBar
     private val swipeRefresh: SwipeRefreshLayout
     private val todayCard: LinearLayout
     private val stampCard: LinearLayout
     private val historyCard: LinearLayout
 
     private val txtTodayCaption: TextView
-    private val btnRefresh: Button
-    private val progressBar: ProgressBar
+    private val btnRefresh: ImageButton
     private val txtStatus: TextView
     private val txtWorkingPill: TextView
     private val txtShiftTimes: TextView
@@ -106,6 +109,9 @@ class NativeStampView(
     init {
         orientation = VERTICAL
 
+        topLoadingBar = UiStyleHelper.createTopLoadingBar(context)
+        addView(topLoadingBar, LayoutParams(LayoutParams.MATCH_PARENT, dp(2)))
+
         swipeRefresh = SwipeRefreshLayout(context).apply {
             setOnRefreshListener { loadState(forceNetwork = true, fromSwipe = true) }
         }
@@ -115,13 +121,13 @@ class NativeStampView(
         }
         val content = LinearLayout(context).apply {
             orientation = VERTICAL
-            setPadding(dp(12), dp(12), dp(12), dp(14))
+            setPadding(dp(14), dp(12), dp(14), dp(16))
         }
 
-        // === KORTTI 1: TÄNÄÄN ===
+        // === KORTTI 1: TÄNÄÄN (Hero-kortti kevyellä diagonaalisella liukuvärillä) ===
         todayCard = LinearLayout(context).apply {
             orientation = VERTICAL
-            setPadding(dp(14), dp(12), dp(14), dp(14))
+            setPadding(dp(16), dp(14), dp(16), dp(16))
         }
 
         val todayTopRow = LinearLayout(context).apply {
@@ -131,35 +137,28 @@ class NativeStampView(
 
         txtTodayCaption = TextView(context).apply {
             setTextColor(Color.parseColor("#94A3B8"))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
             setTypeface(null, Typeface.BOLD)
-            letterSpacing = 0.06f
+            letterSpacing = 0.08f
         }
         todayTopRow.addView(txtTodayCaption, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
-
-        progressBar = ProgressBar(context, null, android.R.attr.progressBarStyleSmall).apply {
-            isIndeterminate = true
-            visibility = View.GONE
-        }
-        todayTopRow.addView(progressBar, LayoutParams(dp(16), dp(16)))
 
         txtStatus = TextView(context).apply {
             setTextColor(Color.parseColor("#94A3B8"))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
             setPadding(dp(6), 0, dp(8), 0)
+            UiStyleHelper.applyTabularNums(this)
         }
         todayTopRow.addView(txtStatus, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
 
-        btnRefresh = Button(context).apply {
-            text = "↻"
-            setTextColor(Color.parseColor("#38BDF8"))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+        btnRefresh = ImageButton(context).apply {
+            setImageDrawable(UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_refresh, "#38BDF8"))
+            scaleType = ImageView.ScaleType.CENTER
             setPadding(0, 0, 0, 0)
-            minHeight = 0
-            minimumHeight = dp(32)
+            contentDescription = "Päivitä"
             setOnClickListener { loadState(forceNetwork = true, fromSwipe = false) }
         }
-        todayTopRow.addView(btnRefresh, LayoutParams(dp(36), dp(32)))
+        todayTopRow.addView(btnRefresh, LayoutParams(dp(34), dp(34)))
 
         todayCard.addView(todayTopRow, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
 
@@ -167,9 +166,10 @@ class NativeStampView(
             setTextColor(Color.parseColor("#4ADE80"))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
             setTypeface(null, Typeface.BOLD)
-            background = UiStyleHelper.roundedBg(context, "#0F2E26", "#22C55E", 99f)
-            setPadding(dp(11), dp(4), dp(11), dp(4))
+            background = UiStyleHelper.hairlineBg(context, "#102C24", 99f, "#4422C55E")
+            setPadding(dp(12), dp(5), dp(12), dp(5))
             visibility = View.GONE
+            UiStyleHelper.applyTabularNums(this)
         }
         todayCard.addView(
             txtWorkingPill,
@@ -181,15 +181,16 @@ class NativeStampView(
 
         txtShiftTimes = TextView(context).apply {
             setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 24f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 26f)
             setTypeface(null, Typeface.BOLD)
             setPadding(0, dp(6), 0, dp(2))
+            UiStyleHelper.applyTabularNums(this)
         }
         todayCard.addView(txtShiftTimes, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
 
         txtShiftWorkplace = TextView(context).apply {
             setTextColor(Color.parseColor("#38BDF8"))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.5f)
             setTypeface(null, Typeface.BOLD)
             setPadding(0, dp(2), 0, 0)
         }
@@ -197,22 +198,23 @@ class NativeStampView(
 
         txtShiftDetails = TextView(context).apply {
             setTextColor(Color.parseColor("#CBD5E1"))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
             setPadding(0, dp(2), 0, 0)
         }
         todayCard.addView(txtShiftDetails, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
 
-        // Vuoron edistymispalkki (näkyy sisäänleimattuna kun vuorolle on kellonajat)
+        // Vuoron edistymispalkki
         shiftProgressContainer = LinearLayout(context).apply {
             orientation = VERTICAL
             visibility = View.GONE
-            setPadding(0, dp(10), 0, 0)
+            setPadding(0, dp(12), 0, 0)
         }
         txtShiftRemaining = TextView(context).apply {
-            setTextColor(Color.parseColor("#94A3B8"))
+            setTextColor(Color.parseColor("#CBD5E1"))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             setTypeface(null, Typeface.BOLD)
-            setPadding(0, 0, 0, dp(5))
+            setPadding(0, 0, 0, dp(6))
+            UiStyleHelper.applyTabularNums(this)
         }
         shiftProgressContainer.addView(txtShiftRemaining, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
 
@@ -230,8 +232,9 @@ class NativeStampView(
         txtPeriodBalance = TextView(context).apply {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
             setTypeface(null, Typeface.BOLD)
-            setPadding(dp(10), dp(7), dp(10), dp(7))
+            setPadding(dp(12), dp(8), dp(12), dp(8))
             visibility = View.GONE
+            UiStyleHelper.applyTabularNums(this)
         }
         todayCard.addView(
             txtPeriodBalance,
@@ -243,8 +246,9 @@ class NativeStampView(
         txtNextShift = TextView(context).apply {
             setTextColor(Color.parseColor("#E2E8F0"))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-            setPadding(dp(10), dp(8), dp(10), dp(8))
+            setPadding(dp(12), dp(9), dp(12), dp(9))
             visibility = View.GONE
+            UiStyleHelper.applyTabularNums(this)
         }
         todayCard.addView(
             txtNextShift,
@@ -260,17 +264,17 @@ class NativeStampView(
             }
         )
 
-        // === KORTTI 2: LEIMAUS (nappi heti ylhäällä peukalon alla) ===
+        // === KORTTI 2: LEIMAUS ===
         stampCard = LinearLayout(context).apply {
             orientation = VERTICAL
-            setPadding(dp(14), dp(12), dp(14), dp(10))
+            setPadding(dp(16), dp(14), dp(16), dp(12))
         }
 
         txtStampCaption = TextView(context).apply {
             setTextColor(Color.parseColor("#94A3B8"))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
             setTypeface(null, Typeface.BOLD)
-            letterSpacing = 0.06f
+            letterSpacing = 0.08f
             setPadding(0, 0, 0, dp(10))
         }
         stampCard.addView(txtStampCaption, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
@@ -278,12 +282,13 @@ class NativeStampView(
         btnPunch = Button(context).apply {
             isAllCaps = false
             setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 17.5f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
             setTypeface(null, Typeface.BOLD)
-            background = UiStyleHelper.rippleRoundedBg(context, "#15803D", "#22C55E", 10f, "#44FFFFFF")
-            setPadding(dp(12), dp(14), dp(12), dp(14))
-            minHeight = dp(54)
-            minimumHeight = dp(54)
+            background = UiStyleHelper.rippleGradientRoundedBg(context, "#16A34A", "#15803D", 12f)
+            setPadding(dp(14), dp(15), dp(14), dp(15))
+            minHeight = dp(56)
+            minimumHeight = dp(56)
+            UiStyleHelper.attachPressScale(this)
             setOnClickListener { handlePunchClick() }
         }
         stampCard.addView(btnPunch, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
@@ -291,18 +296,18 @@ class NativeStampView(
         optionsContainer = LinearLayout(context).apply {
             orientation = VERTICAL
             visibility = View.GONE
-            setPadding(0, dp(8), 0, dp(2))
+            setPadding(0, dp(10), 0, dp(2))
         }
 
-        // Kompakti syykoodi + lisätieto -avausrivi (TransitionManager-mikroanimaatio)
         btnOptionsToggle = Button(context).apply {
             isAllCaps = false
             gravity = Gravity.START or Gravity.CENTER_VERTICAL
             setTextColor(Color.parseColor("#CBD5E1"))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-            setPadding(dp(12), dp(8), dp(12), dp(8))
+            setPadding(dp(12), dp(9), dp(10), dp(9))
             minHeight = 0
-            minimumHeight = dp(38)
+            minimumHeight = dp(40)
+            compoundDrawablePadding = dp(6)
             setOnClickListener {
                 try {
                     TransitionManager.beginDelayedTransition(
@@ -324,9 +329,9 @@ class NativeStampView(
         )
 
         txtReasonLabel = TextView(context).apply {
-            setTextColor(Color.parseColor("#CBD5E1"))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
-            setPadding(0, 0, 0, dp(4))
+            setTextColor(Color.parseColor("#94A3B8"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setPadding(dp(2), 0, 0, dp(5))
         }
         optionsContainer.addView(txtReasonLabel, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
 
@@ -335,7 +340,8 @@ class NativeStampView(
             gravity = Gravity.START or Gravity.CENTER_VERTICAL
             setTextColor(Color.parseColor("#F1F5F9"))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-            setPadding(dp(12), dp(10), dp(12), dp(10))
+            setPadding(dp(12), dp(10), dp(10), dp(10))
+            compoundDrawablePadding = dp(6)
             setOnClickListener { showReasonCodeDialog() }
         }
         optionsContainer.addView(
@@ -346,9 +352,9 @@ class NativeStampView(
         )
 
         txtCommentLabel = TextView(context).apply {
-            setTextColor(Color.parseColor("#CBD5E1"))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
-            setPadding(0, 0, 0, dp(4))
+            setTextColor(Color.parseColor("#94A3B8"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setPadding(dp(2), 0, 0, dp(5))
         }
         optionsContainer.addView(txtCommentLabel, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
 
@@ -381,11 +387,18 @@ class NativeStampView(
             setTextColor(Color.parseColor("#38BDF8"))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
             setTypeface(null, Typeface.BOLD)
-            background = UiStyleHelper.rippleTransparentBg(context, 8f)
+            background = UiStyleHelper.rippleTransparentBg(context, 10f)
             gravity = Gravity.START or Gravity.CENTER_VERTICAL
             setPadding(dp(4), dp(8), dp(10), dp(4))
             minHeight = 0
-            minimumHeight = dp(36)
+            minimumHeight = dp(38)
+            compoundDrawablePadding = dp(5)
+            setCompoundDrawables(
+                UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_plus, "#38BDF8", 15),
+                null,
+                null,
+                null
+            )
             setOnClickListener {
                 val en = DemoModeHelper.isEnglish(context)
                 if (DemoModeHelper.isDemoEnabled(context)) {
@@ -402,7 +415,7 @@ class NativeStampView(
         stampCard.addView(
             btnForgotten,
             LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
-                topMargin = dp(4)
+                topMargin = dp(6)
             }
         )
 
@@ -416,14 +429,14 @@ class NativeStampView(
         // === KORTTI 3: VIIMEISIMMÄT LEIMAUKSET ===
         historyCard = LinearLayout(context).apply {
             orientation = VERTICAL
-            setPadding(dp(14), dp(12), dp(14), dp(10))
+            setPadding(dp(16), dp(14), dp(16), dp(12))
         }
 
         txtLatestCaption = TextView(context).apply {
             setTextColor(Color.parseColor("#94A3B8"))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
             setTypeface(null, Typeface.BOLD)
-            letterSpacing = 0.06f
+            letterSpacing = 0.08f
             setPadding(0, 0, 0, dp(8))
         }
         historyCard.addView(txtLatestCaption, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
@@ -438,11 +451,11 @@ class NativeStampView(
             setTextColor(Color.parseColor("#38BDF8"))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
             setTypeface(null, Typeface.BOLD)
-            background = UiStyleHelper.rippleTransparentBg(context, 8f)
+            background = UiStyleHelper.rippleTransparentBg(context, 10f)
             gravity = Gravity.START or Gravity.CENTER_VERTICAL
             setPadding(dp(4), dp(8), dp(10), dp(4))
             minHeight = 0
-            minimumHeight = dp(36)
+            minimumHeight = dp(38)
             visibility = View.GONE
             setOnClickListener { loadMoreStamps() }
         }
@@ -461,20 +474,24 @@ class NativeStampView(
         val card = UiStyleHelper.cardHex(context)
         val cardAlt = UiStyleHelper.cardAltHex(context)
         val headerBtn = UiStyleHelper.headerCellHex(context)
-        val border = UiStyleHelper.borderHex(context)
-        val borderStrong = UiStyleHelper.borderStrongHex(context)
 
         setBackgroundColor(Color.parseColor(bg))
         UiStyleHelper.configureSwipeRefresh(swipeRefresh)
-        todayCard.background = UiStyleHelper.roundedBg(context, card, border, 12f)
-        stampCard.background = UiStyleHelper.roundedBg(context, card, border, 12f)
-        historyCard.background = UiStyleHelper.roundedBg(context, card, border, 12f)
-        btnRefresh.background = UiStyleHelper.rippleRoundedBg(context, headerBtn, borderStrong, 8f)
-        txtNextShift.background = UiStyleHelper.roundedBg(context, cardAlt, border, 8f)
-        btnOptionsToggle.background = UiStyleHelper.rippleRoundedBg(context, cardAlt, border, 8f)
-        btnReasonSelector.background = UiStyleHelper.rippleRoundedBg(context, cardAlt, borderStrong, 8f)
-        editComment.background = UiStyleHelper.roundedBg(context, cardAlt, borderStrong, 8f)
-        shiftProgressTrack.background = UiStyleHelper.roundedBg(context, cardAlt, border, 99f, 0)
+        todayCard.background = UiStyleHelper.gradientRoundedBg(
+            context,
+            UiStyleHelper.heroStartHex(context),
+            UiStyleHelper.heroEndHex(context),
+            16f,
+            GradientDrawable.Orientation.TL_BR
+        )
+        stampCard.background = UiStyleHelper.hairlineBg(context, card, 16f)
+        historyCard.background = UiStyleHelper.hairlineBg(context, card, 16f)
+        btnRefresh.background = UiStyleHelper.rippleHairlineBg(context, headerBtn, 99f, strokeHex = null)
+        txtNextShift.background = UiStyleHelper.hairlineBg(context, cardAlt, 12f, strokeHex = null)
+        btnOptionsToggle.background = UiStyleHelper.rippleHairlineBg(context, cardAlt, 12f, strokeHex = null)
+        btnReasonSelector.background = UiStyleHelper.rippleHairlineBg(context, cardAlt, 12f)
+        editComment.background = UiStyleHelper.hairlineBg(context, cardAlt, 12f)
+        shiftProgressTrack.background = UiStyleHelper.roundedBg(context, cardAlt, "#00000000", 99f, 0)
     }
 
     override fun onAttachedToWindow() {
@@ -591,7 +608,7 @@ class NativeStampView(
         txtReasonLabel.text = if (en) "Reason code" else "Syykoodi"
         txtCommentLabel.text = if (en) "Comment" else "Lisätiedot"
         editComment.hint = if (en) "Write a note if needed" else "Kirjoita selite tarvittaessa"
-        btnForgotten.text = if (en) "+ Add missing stamp" else "+ Lisää puuttuva leimaus"
+        btnForgotten.text = if (en) "Add missing stamp" else "Lisää puuttuva leimaus"
         txtLatestCaption.text = if (en) "LATEST STAMPS" else "VIIMEISIMMÄT LEIMAUKSET"
         btnShowMore.text = if (en) "Show more" else "Näytä lisää"
         updateOptionsToggleText()
@@ -604,15 +621,27 @@ class NativeStampView(
             ?: state?.reasonCodes?.firstOrNull()
         val rcLabel = activeRc?.label ?: (if (en) "Normal working time" else "Normaali työaika")
         val comment = editComment.text?.toString()?.trim().orEmpty()
-        val arrow = if (isOptionsExpanded) "▴" else "▾"
         val notePart = if (comment.isNotEmpty()) {
             val shortNote = if (comment.length > 18) comment.take(18) + "…" else comment
             "\"$shortNote\""
         } else {
             if (en) "+ Note" else "+ Lisätieto"
         }
-        btnOptionsToggle.text = "$rcLabel  •  $notePart  $arrow"
-        btnReasonSelector.text = "$rcLabel  ▾"
+        btnOptionsToggle.text = "$rcLabel  •  $notePart"
+        val chevronColor = if (isOptionsExpanded) "#38BDF8" else "#94A3B8"
+        btnOptionsToggle.setCompoundDrawables(
+            null,
+            null,
+            UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_chevron_down, chevronColor, 18),
+            null
+        )
+        btnReasonSelector.text = rcLabel
+        btnReasonSelector.setCompoundDrawables(
+            null,
+            null,
+            UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_chevron_down, "#94A3B8", 18),
+            null
+        )
     }
 
     private fun isSameVisualState(a: StampingPageState?, b: StampingPageState): Boolean {
@@ -655,10 +684,10 @@ class NativeStampView(
 
         if (bal.diffMinutes > 0) {
             txtPeriodBalance.setTextColor(Color.parseColor("#4ADE80"))
-            txtPeriodBalance.background = UiStyleHelper.roundedBg(context, "#0F2E26", "#22C55E", 8f)
+            txtPeriodBalance.background = UiStyleHelper.hairlineBg(context, "#102C24", 12f, "#4422C55E")
         } else {
             txtPeriodBalance.setTextColor(Color.parseColor("#FCA5A5"))
-            txtPeriodBalance.background = UiStyleHelper.roundedBg(context, "#3F1D24", "#F87171", 8f)
+            txtPeriodBalance.background = UiStyleHelper.hairlineBg(context, "#321820", 12f, "#44F87171")
         }
         txtPeriodBalance.visibility = View.VISIBLE
     }
@@ -706,7 +735,7 @@ class NativeStampView(
 
         if (isDemo) {
             swipeRefresh.isRefreshing = false
-            progressBar.visibility = View.GONE
+            topLoadingBar.visibility = View.INVISIBLE
             txtStatus.text = "Demo"
             btnPunch.setOnClickListener { handlePunchClick() }
             val demoState = buildDemoState()
@@ -719,7 +748,7 @@ class NativeStampView(
         val baseUrl = UrlNormalizer.getSavedBaseUrl(context)
         if (baseUrl.isBlank()) {
             swipeRefresh.isRefreshing = false
-            progressBar.visibility = View.GONE
+            topLoadingBar.visibility = View.INVISIBLE
             txtStatus.text = ""
             txtWorkingPill.visibility = View.GONE
             shiftProgressContainer.visibility = View.GONE
@@ -733,7 +762,7 @@ class NativeStampView(
             lastRenderedState = null
             btnPunch.isEnabled = true
             btnPunch.text = if (en) "Open Settings" else "Avaa asetukset"
-            btnPunch.background = UiStyleHelper.rippleRoundedBg(context, "#1982C4", "#38BDF8", 10f, "#44FFFFFF")
+            btnPunch.background = UiStyleHelper.rippleGradientRoundedBg(context, "#2090D8", "#1675B5", 12f)
             btnPunch.setOnClickListener { onOpenSettings() }
             return
         }
@@ -744,7 +773,7 @@ class NativeStampView(
         val nowMs = System.currentTimeMillis()
         if (!forceNetwork && existing != null && !existing.fromCache && (nowMs - lastNetworkFetchMs) < 45_000L) {
             swipeRefresh.isRefreshing = false
-            progressBar.visibility = View.GONE
+            topLoadingBar.visibility = View.INVISIBLE
             txtStatus.text = UiStyleHelper.formatUpdatedLabel(context, lastNetworkFetchMs, isCache = false)
             renderStateIfChanged(existing)
             loadJob = scope.launch {
@@ -783,7 +812,7 @@ class NativeStampView(
             }
             if (blocked) {
                 swipeRefresh.isRefreshing = false
-                progressBar.visibility = View.GONE
+                topLoadingBar.visibility = View.INVISIBLE
                 txtStatus.text = if (en) "Check login" else "Tarkista tunnukset"
                 Toast.makeText(
                     context,
@@ -795,7 +824,7 @@ class NativeStampView(
             }
 
             if (!fromSwipe) {
-                progressBar.visibility = View.VISIBLE
+                topLoadingBar.visibility = View.VISIBLE
             }
             txtStatus.text = if (cached != null && !forceNetwork) {
                 if (en) "Updating…" else "Päivitetään…"
@@ -805,7 +834,7 @@ class NativeStampView(
 
             val fresh = NumeronApiClient.fetchStampingState(context, forceRefreshSession = false)
             swipeRefresh.isRefreshing = false
-            progressBar.visibility = View.GONE
+            topLoadingBar.visibility = View.INVISIBLE
             if (fresh != null) {
                 val fetchedAt = System.currentTimeMillis()
                 lastNetworkFetchMs = fetchedAt
@@ -859,7 +888,6 @@ class NativeStampView(
             txtShiftDetails.visibility = View.GONE
         }
 
-        // Vapaapäivänä näytetään seuraava tuleva vuoro kalenterivälimuistista (luettu IO-säikeessä)
         if (state.shiftTimes.isEmpty()) {
             val nextInfo = cachedNextShiftText
             if (nextInfo != null) {
@@ -884,9 +912,9 @@ class NativeStampView(
             }
         }
         btnPunch.background = if (isOutNext) {
-            UiStyleHelper.rippleRoundedBg(context, "#B91C1C", "#F87171", 10f, "#44FFFFFF")
+            UiStyleHelper.rippleGradientRoundedBg(context, "#DC2626", "#B91C1C", 12f)
         } else {
-            UiStyleHelper.rippleRoundedBg(context, "#15803D", "#22C55E", 10f, "#44FFFFFF")
+            UiStyleHelper.rippleGradientRoundedBg(context, "#16A34A", "#15803D", 12f)
         }
 
         renderStampsTable(state.latestStamps)
@@ -941,7 +969,6 @@ class NativeStampView(
         var startDt = LocalDateTime.of(baseDate, sTime)
         var endDt = LocalDateTime.of(if (eTime.isBefore(sTime)) baseDate.plusDays(1) else baseDate, eTime)
         val now = LocalDateTime.now()
-        // Jos yövuoro alkoi eilen ja päättyy tänä aamuna
         if (referenceInDt == null && eTime.isBefore(sTime) && now.toLocalTime().isBefore(eTime.plusHours(2))) {
             startDt = startDt.minusDays(1)
             endDt = endDt.minusDays(1)
@@ -1079,7 +1106,7 @@ class NativeStampView(
         stampsListContainer.removeAllViews()
         val en = DemoModeHelper.isEnglish(context)
         val isDemo = DemoModeHelper.isDemoEnabled(context)
-        val dividerColor = Color.parseColor(UiStyleHelper.borderHex(context))
+        val dividerColor = Color.parseColor(UiStyleHelper.gridDividerHex(context))
 
         if (rows.isEmpty()) {
             stampsListContainer.addView(
@@ -1105,17 +1132,18 @@ class NativeStampView(
             val rowView = LinearLayout(context).apply {
                 orientation = HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                setPadding(dp(4), dp(11), dp(4), dp(11))
+                setPadding(dp(4), dp(12), dp(2), dp(12))
                 if (!isDemo && row.rowId.isNotEmpty()) {
-                    background = UiStyleHelper.rippleTransparentBg(context, 8f)
+                    background = UiStyleHelper.rippleTransparentBg(context, 10f)
                     setOnClickListener { onOpenEditStampWeb(row.rowId) }
                 }
             }
 
             val dayTv = TextView(context).apply {
                 text = row.dayText
-                setTextColor(Color.parseColor("#E2E8F0"))
+                setTextColor(Color.parseColor("#CBD5E1"))
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+                UiStyleHelper.applyTabularNums(this)
             }
             rowView.addView(dayTv, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1.2f))
 
@@ -1124,30 +1152,34 @@ class NativeStampView(
                 setTextColor(Color.WHITE)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
                 setTypeface(null, Typeface.BOLD)
+                UiStyleHelper.applyTabularNums(this)
             }
             rowView.addView(timeTv, LayoutParams(0, LayoutParams.WRAP_CONTENT, 0.8f))
 
-            val badgeBg = if (row.isIn) "#122B22" else "#3F1D24"
-            val badgeBorder = if (row.isIn) "#22C55E" else "#F87171"
+            val badgeBg = if (row.isIn) "#102C24" else "#321820"
+            val badgeBorder = if (row.isIn) "#4422C55E" else "#44F87171"
             val badgeFg = if (row.isIn) "#4ADE80" else "#F87171"
             val dirBadge = TextView(context).apply {
                 text = row.directionText
                 setTextColor(Color.parseColor(badgeFg))
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
                 setTypeface(null, Typeface.BOLD)
-                background = UiStyleHelper.roundedBg(context, badgeBg, badgeBorder, 99f)
-                setPadding(dp(10), dp(3), dp(10), dp(3))
+                background = UiStyleHelper.hairlineBg(context, badgeBg, 99f, badgeBorder)
+                setPadding(dp(10), dp(4), dp(10), dp(4))
             }
             rowView.addView(dirBadge, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
 
             if (!isDemo && row.rowId.isNotEmpty()) {
-                val arrow = TextView(context).apply {
-                    text = "›"
-                    setTextColor(Color.parseColor("#64748B"))
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
-                    setPadding(dp(10), 0, dp(2), 0)
+                val arrow = ImageView(context).apply {
+                    setImageDrawable(UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_chevron_small, "#64748B"))
+                    scaleType = ImageView.ScaleType.CENTER_INSIDE
                 }
-                rowView.addView(arrow, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
+                rowView.addView(
+                    arrow,
+                    LayoutParams(dp(18), dp(18)).apply {
+                        marginStart = dp(6)
+                    }
+                )
             }
 
             stampsListContainer.addView(rowView, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
@@ -1294,12 +1326,12 @@ class NativeStampView(
         val en = DemoModeHelper.isEnglish(context)
         val nextTake = state.currentTake + 6
         btnShowMore.isEnabled = false
-        progressBar.visibility = View.VISIBLE
+        topLoadingBar.visibility = View.VISIBLE
         txtStatus.text = if (en) "Loading more…" else "Haetaan lisää…"
 
         scope.launch {
             val res = NumeronApiClient.fetchMoreStamps(context, nextTake, state.getMoreStampsUrl)
-            progressBar.visibility = View.GONE
+            topLoadingBar.visibility = View.INVISIBLE
             btnShowMore.isEnabled = true
 
             if (res != null) {
@@ -1334,7 +1366,7 @@ class NativeStampView(
         btnOptionsToggle.isEnabled = !busy
         btnReasonSelector.isEnabled = !busy
         editComment.isEnabled = !busy
-        progressBar.visibility = if (busy) View.VISIBLE else View.GONE
+        topLoadingBar.visibility = if (busy) View.VISIBLE else View.INVISIBLE
         txtStatus.text = statusMsg
     }
 

@@ -8,6 +8,8 @@ import android.view.Gravity
 import android.view.View
 import android.widget.Button
 import android.widget.FrameLayout
+import android.widget.ImageButton
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.ScrollView
@@ -40,15 +42,15 @@ class NativeRequestsView(
     private var lastRenderedAmoled: Boolean? = null
     private val memoryByFilter = mutableMapOf<String, Pair<List<PersonRequestItem>, Long>>()
 
-    private val topCard: LinearLayout
+    private val topLoadingBar: ProgressBar
+    private val filterSegmentBar: LinearLayout
     private val swipeRefresh: SwipeRefreshLayout
     private val txtTitle: TextView
     private val btnAdd: Button
-    private val btnRefresh: Button
+    private val btnRefresh: ImageButton
     private val btnFilterActive: Button
     private val btnFilterOld: Button
     private val btnFilterRemoved: Button
-    private val progressBar: ProgressBar
     private val txtStatus: TextView
     private val listContainer: LinearLayout
 
@@ -60,13 +62,14 @@ class NativeRequestsView(
 
     init {
         orientation = VERTICAL
-        setBackgroundColor(Color.parseColor("#0F1722"))
-        setPadding(dp(10), dp(10), dp(10), dp(4))
 
-        topCard = LinearLayout(context).apply {
+        topLoadingBar = UiStyleHelper.createTopLoadingBar(context)
+        addView(topLoadingBar, LayoutParams(LayoutParams.MATCH_PARENT, dp(2)))
+
+        // Kehyksetön yläosa suoraan taustalla
+        val headerArea = LinearLayout(context).apply {
             orientation = VERTICAL
-            background = UiStyleHelper.roundedBg(context, UiStyleHelper.cardHex(context), UiStyleHelper.borderHex(context), 12f)
-            setPadding(dp(12), dp(10), dp(12), dp(10))
+            setPadding(dp(14), dp(10), dp(14), dp(8))
         }
 
         val titleRow = LinearLayout(context).apply {
@@ -76,22 +79,21 @@ class NativeRequestsView(
 
         txtTitle = TextView(context).apply {
             setTextColor(Color.parseColor("#F1F5F9"))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 21f)
             setTypeface(null, Typeface.BOLD)
         }
         titleRow.addView(txtTitle, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
 
-        btnRefresh = Button(context).apply {
-            text = "↻"
-            setTextColor(Color.parseColor("#38BDF8"))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
-            background = UiStyleHelper.rippleRoundedBg(context, "#233040", "#37475A", 8f)
+        btnRefresh = ImageButton(context).apply {
+            setImageDrawable(UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_refresh, "#38BDF8"))
+            scaleType = ImageView.ScaleType.CENTER
             setPadding(0, 0, 0, 0)
+            contentDescription = "Päivitä"
             setOnClickListener { loadRequests(forceNetwork = true, fromSwipe = false) }
         }
         titleRow.addView(
             btnRefresh,
-            LayoutParams(dp(40), dp(36)).apply {
+            LayoutParams(dp(38), dp(38)).apply {
                 marginEnd = dp(8)
             }
         )
@@ -101,59 +103,54 @@ class NativeRequestsView(
             setTextColor(Color.WHITE)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
             setTypeface(null, Typeface.BOLD)
-            background = UiStyleHelper.rippleRoundedBg(context, "#1982C4", "#38BDF8", 8f, "#44FFFFFF")
-            setPadding(dp(14), dp(4), dp(14), dp(4))
+            background = UiStyleHelper.rippleGradientRoundedBg(context, "#2090D8", "#1675B5", 99f)
+            setPadding(dp(14), dp(4), dp(16), dp(4))
             minHeight = 0
-            minimumHeight = dp(36)
+            minimumHeight = dp(38)
+            compoundDrawablePadding = dp(4)
+            setCompoundDrawables(
+                UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_plus, "#FFFFFF", 15),
+                null,
+                null,
+                null
+            )
+            UiStyleHelper.attachPressScale(this)
             setOnClickListener { openNewRequest() }
         }
-        titleRow.addView(btnAdd, LayoutParams(LayoutParams.WRAP_CONTENT, dp(36)))
-        topCard.addView(titleRow, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        titleRow.addView(btnAdd, LayoutParams(LayoutParams.WRAP_CONTENT, dp(38)))
+        headerArea.addView(titleRow, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
 
-        // Suodatinpainikkeet
-        val filterRow = LinearLayout(context).apply {
+        // Yhtenäinen segmenttipalkki suodattimille
+        filterSegmentBar = LinearLayout(context).apply {
             orientation = HORIZONTAL
-            setPadding(0, dp(10), 0, 0)
+            setPadding(dp(4), dp(4), dp(4), dp(4))
         }
 
         btnFilterActive = makeFilterButton("active")
         btnFilterOld = makeFilterButton("old")
         btnFilterRemoved = makeFilterButton("removed")
 
-        filterRow.addView(btnFilterActive, LayoutParams(0, dp(34), 1f).apply { marginEnd = dp(6) })
-        filterRow.addView(btnFilterOld, LayoutParams(0, dp(34), 1f).apply { marginEnd = dp(6) })
-        filterRow.addView(btnFilterRemoved, LayoutParams(0, dp(34), 1f))
-        topCard.addView(filterRow, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-
-        // Tilapalkki
-        val statusRow = LinearLayout(context).apply {
-            orientation = HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, dp(8), 0, 0)
-        }
-        progressBar = ProgressBar(context, null, android.R.attr.progressBarStyleSmall).apply {
-            isIndeterminate = true
-            visibility = View.GONE
-        }
-        statusRow.addView(progressBar, LayoutParams(dp(16), dp(16)))
-
-        txtStatus = TextView(context).apply {
-            setTextColor(Color.parseColor("#94A3B8"))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-            setPadding(dp(6), 0, 0, 0)
-        }
-        statusRow.addView(txtStatus, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
-        topCard.addView(statusRow, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-
-        addView(
-            topCard,
+        filterSegmentBar.addView(btnFilterActive, LayoutParams(0, dp(34), 1f))
+        filterSegmentBar.addView(btnFilterOld, LayoutParams(0, dp(34), 1f))
+        filterSegmentBar.addView(btnFilterRemoved, LayoutParams(0, dp(34), 1f))
+        headerArea.addView(
+            filterSegmentBar,
             LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
-                bottomMargin = dp(8)
+                topMargin = dp(10)
             }
         )
 
+        txtStatus = TextView(context).apply {
+            setTextColor(Color.parseColor("#94A3B8"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            setPadding(dp(2), dp(8), 0, 0)
+            UiStyleHelper.applyTabularNums(this)
+        }
+        headerArea.addView(txtStatus, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+
+        addView(headerArea, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+
         swipeRefresh = SwipeRefreshLayout(context).apply {
-            UiStyleHelper.configureSwipeRefresh(this)
             setOnRefreshListener { loadRequests(forceNetwork = true, fromSwipe = true) }
         }
 
@@ -162,6 +159,7 @@ class NativeRequestsView(
         }
         listContainer = LinearLayout(context).apply {
             orientation = VERTICAL
+            setPadding(dp(14), dp(2), dp(14), dp(14))
         }
         scroll.addView(listContainer, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         swipeRefresh.addView(scroll)
@@ -173,13 +171,12 @@ class NativeRequestsView(
         val bg = UiStyleHelper.bgHex(context)
         val card = UiStyleHelper.cardHex(context)
         val headerBtn = UiStyleHelper.headerCellHex(context)
-        val border = UiStyleHelper.borderHex(context)
-        val borderStrong = UiStyleHelper.borderStrongHex(context)
 
         setBackgroundColor(Color.parseColor(bg))
         UiStyleHelper.configureSwipeRefresh(swipeRefresh)
-        topCard.background = UiStyleHelper.roundedBg(context, card, border, 12f)
-        btnRefresh.background = UiStyleHelper.rippleRoundedBg(context, headerBtn, borderStrong, 8f)
+        filterSegmentBar.background = UiStyleHelper.hairlineBg(context, card, 12f)
+        btnRefresh.background = UiStyleHelper.rippleHairlineBg(context, headerBtn, 99f, strokeHex = null)
+        updateFilterStyles()
     }
 
     private fun makeFilterButton(filterKey: String): Button {
@@ -202,7 +199,6 @@ class NativeRequestsView(
     fun onShow(forceNetwork: Boolean = false) {
         applyThemeColors()
         updateLocalizedLabels()
-        updateFilterStyles()
         loadRequests(forceNetwork = forceNetwork, fromSwipe = false)
     }
 
@@ -215,7 +211,7 @@ class NativeRequestsView(
     private fun updateLocalizedLabels() {
         val en = DemoModeHelper.isEnglish(context)
         txtTitle.text = if (en) "Requests" else "Toiveet"
-        btnAdd.text = if (en) "+ Add" else "+ Lisää"
+        btnAdd.text = if (en) "Add" else "Lisää"
         btnFilterActive.text = if (en) "Active" else "Aktiiviset"
         btnFilterOld.text = if (en) "All / Old" else "Myös vanhat"
         btnFilterRemoved.text = if (en) "Removed" else "Poistetut"
@@ -229,13 +225,12 @@ class NativeRequestsView(
         )
         for ((key, btn) in pairs) {
             val selected = (key == currentFilter)
-            btn.background = UiStyleHelper.rippleRoundedBg(
-                context,
-                if (selected) "#1982C4" else UiStyleHelper.cardAltHex(context),
-                if (selected) "#38BDF8" else UiStyleHelper.borderHex(context),
-                8f
-            )
-            btn.setTextColor(if (selected) Color.WHITE else Color.parseColor("#CBD5E1"))
+            btn.background = if (selected) {
+                UiStyleHelper.rippleHairlineBg(context, "#1982C4", 9f, "#44FFFFFF", strokeHex = null)
+            } else {
+                UiStyleHelper.rippleTransparentBg(context, 9f)
+            }
+            btn.setTextColor(if (selected) Color.WHITE else Color.parseColor("#94A3B8"))
             btn.setTypeface(null, if (selected) Typeface.BOLD else Typeface.NORMAL)
         }
     }
@@ -298,7 +293,7 @@ class NativeRequestsView(
 
         if (isDemo) {
             swipeRefresh.isRefreshing = false
-            progressBar.visibility = View.GONE
+            topLoadingBar.visibility = View.INVISIBLE
             txtStatus.text = if (en) "Demo mode" else "Demotila"
             val today = LocalDate.now()
             val demoItems = listOf(
@@ -338,19 +333,18 @@ class NativeRequestsView(
         val baseUrl = UrlNormalizer.getSavedBaseUrl(context)
         if (baseUrl.isBlank()) {
             swipeRefresh.isRefreshing = false
-            progressBar.visibility = View.GONE
+            topLoadingBar.visibility = View.INVISIBLE
             txtStatus.text = if (en) "Set organization in Settings" else "Aseta organisaatio asetuksista"
             renderRequestsIfChanged(emptyList())
             return
         }
 
-        // 1. Muistivälimuisti + 45 s tuoreusaika
         val mem = memoryByFilter[filter]
         if (mem != null) {
             renderRequestsIfChanged(mem.first)
             if (!forceNetwork && (System.currentTimeMillis() - mem.second) < 45_000L) {
                 swipeRefresh.isRefreshing = false
-                progressBar.visibility = View.GONE
+                topLoadingBar.visibility = View.INVISIBLE
                 val countPart = if (en) "${mem.first.size} requests" else "${mem.first.size} toivetta"
                 val timePart = UiStyleHelper.formatUpdatedLabel(context, mem.second, isCache = false)
                 txtStatus.text = if (timePart.isNotEmpty()) "$countPart • $timePart" else countPart
@@ -377,7 +371,7 @@ class NativeRequestsView(
             }
 
             if (!fromSwipe) {
-                progressBar.visibility = View.VISIBLE
+                topLoadingBar.visibility = View.VISIBLE
             }
             txtStatus.text = if (cached != null && !forceNetwork) {
                 if (en) "Updating…" else "Päivitetään…"
@@ -388,7 +382,7 @@ class NativeRequestsView(
             val result = NumeronApiClient.fetchRequests(context, filter)
             if (filter != currentFilter) return@launch
             swipeRefresh.isRefreshing = false
-            progressBar.visibility = View.GONE
+            topLoadingBar.visibility = View.INVISIBLE
 
             if (result.items != null) {
                 val nowMs = System.currentTimeMillis()
@@ -428,8 +422,8 @@ class NativeRequestsView(
                 setTextColor(Color.parseColor("#94A3B8"))
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
                 gravity = Gravity.CENTER
-                background = UiStyleHelper.roundedBg(context, UiStyleHelper.cardHex(context), UiStyleHelper.borderHex(context), 12f)
-                setPadding(dp(16), dp(24), dp(16), dp(24))
+                background = UiStyleHelper.hairlineBg(context, UiStyleHelper.cardHex(context), 16f)
+                setPadding(dp(16), dp(26), dp(16), dp(26))
             }
             listContainer.addView(emptyCard, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
             return
@@ -440,17 +434,16 @@ class NativeRequestsView(
 
         for (item in items) {
             val (badgeBg, badgeBorder, badgeFg) = when (item.statusCode) {
-                50 -> Triple("#0F2E26", "#22C55E", "#4ADE80")
-                40 -> Triple("#3B2810", "#F59E0B", "#FBBF24")
-                80 -> Triple("#3F1D24", "#EF4444", "#F87171")
-                else -> Triple("#1E3A5F", "#38BDF8", "#7DD3FC")
+                50 -> Triple("#102C24", "#22C55E", "#4ADE80")
+                40 -> Triple("#332310", "#F59E0B", "#FBBF24")
+                80 -> Triple("#321820", "#EF4444", "#F87171")
+                else -> Triple("#152A44", "#38BDF8", "#7DD3FC")
             }
 
-            // Kortti jossa 4dp tilaväripalkki vasemmassa reunassa + Ripple
             val cardOuter = LinearLayout(context).apply {
                 orientation = HORIZONTAL
-                background = UiStyleHelper.rippleRoundedBg(context, UiStyleHelper.cardHex(context), UiStyleHelper.borderHex(context), 12f)
-                setPadding(dp(10), dp(12), dp(14), dp(12))
+                background = UiStyleHelper.rippleHairlineBg(context, UiStyleHelper.cardHex(context), 16f)
+                setPadding(dp(12), dp(14), dp(16), dp(14))
                 setOnClickListener {
                     if (isDemo) {
                         Toast.makeText(
@@ -465,12 +458,12 @@ class NativeRequestsView(
             }
 
             val accentBar = View(context).apply {
-                background = UiStyleHelper.roundedBg(context, badgeBorder, badgeBorder, 2f, 0)
+                background = UiStyleHelper.roundedBg(context, badgeBorder, badgeBorder, 99f, 0)
             }
             cardOuter.addView(
                 accentBar,
                 LayoutParams(dp(4), LayoutParams.MATCH_PARENT).apply {
-                    marginEnd = dp(11)
+                    marginEnd = dp(12)
                 }
             )
 
@@ -478,7 +471,6 @@ class NativeRequestsView(
                 orientation = VERTICAL
             }
 
-            // Ylärivi: tyyppi + tilabadge
             val topRow = LinearLayout(context).apply {
                 orientation = HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
@@ -497,8 +489,8 @@ class NativeRequestsView(
                 setTextColor(Color.parseColor(badgeFg))
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
                 setTypeface(null, Typeface.BOLD)
-                background = UiStyleHelper.roundedBg(context, badgeBg, badgeBorder, 99f)
-                setPadding(dp(10), dp(3), dp(10), dp(3))
+                background = UiStyleHelper.hairlineBg(context, badgeBg, 99f, "#44" + badgeBorder.removePrefix("#"))
+                setPadding(dp(10), dp(4), dp(10), dp(4))
             }
             topRow.addView(
                 statusTv,
@@ -508,7 +500,6 @@ class NativeRequestsView(
             )
             cardBody.addView(topRow, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
 
-            // Viikonpäivä + päivämäärä ja kellonaika
             val dateLine = buildString {
                 if (item.dateFrom != null) {
                     if (item.dateTo != null && item.dateTo != item.dateFrom) {
@@ -542,6 +533,7 @@ class NativeRequestsView(
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
                         setTypeface(null, Typeface.BOLD)
                         setPadding(0, dp(6), 0, 0)
+                        UiStyleHelper.applyTabularNums(this)
                     }
                 )
             }
@@ -557,7 +549,6 @@ class NativeRequestsView(
                 )
             }
 
-            // Käsittelijä ja käsittelyaika
             val metaParts = mutableListOf<String>()
             if (item.approvedDateMs != null && item.approvedDateMs > 0L) {
                 val dtStr = Instant.ofEpochMilli(item.approvedDateMs)
@@ -576,6 +567,7 @@ class NativeRequestsView(
                         setTextColor(Color.parseColor("#94A3B8"))
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
                         setPadding(0, dp(6), 0, 0)
+                        UiStyleHelper.applyTabularNums(this)
                     }
                 )
             }
@@ -584,7 +576,7 @@ class NativeRequestsView(
             listContainer.addView(
                 cardOuter,
                 LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
-                    bottomMargin = dp(8)
+                    bottomMargin = dp(10)
                 }
             )
         }

@@ -378,7 +378,7 @@ class MainActivity : AppCompatActivity() {
     private fun applyAppThemeColors() {
         val bg = Color.parseColor(UiStyleHelper.bgHex(this))
         val bar = Color.parseColor(UiStyleHelper.barHex(this))
-        val divider = Color.parseColor(UiStyleHelper.borderHex(this))
+        val divider = Color.parseColor(UiStyleHelper.hairlineHex(this))
         val card = Color.parseColor(UiStyleHelper.cardHex(this))
 
         window.statusBarColor = bg
@@ -706,13 +706,15 @@ class MainActivity : AppCompatActivity() {
             if (btn == activeBtn) {
                 btn.setBackgroundResource(R.drawable.nav_btn_active)
                 btn.setTextColor(0xFFFFFFFF.toInt())
+                btn.setTypeface(null, android.graphics.Typeface.BOLD)
                 androidx.core.widget.TextViewCompat.setCompoundDrawableTintList(
                     btn,
                     ColorStateList.valueOf(Color.parseColor("#38BDF8"))
                 )
             } else {
                 btn.setBackgroundResource(R.drawable.nav_btn_inactive)
-                btn.setTextColor(Color.parseColor("#CBD5E1"))
+                btn.setTextColor(Color.parseColor("#94A3B8"))
+                btn.setTypeface(null, android.graphics.Typeface.NORMAL)
                 androidx.core.widget.TextViewCompat.setCompoundDrawableTintList(
                     btn,
                     ColorStateList.valueOf(Color.parseColor("#94A3B8"))

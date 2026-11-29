@@ -4,23 +4,20 @@ import android.content.Context
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
-import android.text.SpannableStringBuilder
-import android.text.Spanned
 import android.text.TextUtils
-import android.text.style.ForegroundColorSpan
-import android.text.style.StyleSpan
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.widget.Button
 import android.widget.FrameLayout
+import android.widget.ImageButton
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
-import androidx.appcompat.app.AlertDialog
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -61,18 +58,20 @@ class NativeShiftsView(
     private var swipeDownX: Float = 0f
     private var swipeDownY: Float = 0f
 
-    private val headerCard: LinearLayout
+    private val topLoadingBar: ProgressBar
     private val swipeRefresh: SwipeRefreshLayout
     private val txtMonthTitle: TextView
-    private val btnPrev: Button
-    private val btnNext: Button
+    private val btnPrev: ImageButton
+    private val btnNext: ImageButton
     private val btnToday: Button
-    private val btnRefresh: Button
+    private val btnRefresh: ImageButton
     private val btnShare: Button
-    private val progressBar: ProgressBar
     private val txtStatus: TextView
     private val gridContainer: LinearLayout
-    private val txtMonthSummary: TextView
+    private val monthSummaryCard: LinearLayout
+    private val txtSummaryMain: TextView
+    private val txtSummarySub: TextView
+    private val txtSummaryBalance: TextView
 
     private val fiMonths = arrayOf(
         "Tammikuu", "Helmikuu", "Maaliskuu", "Huhtikuu", "Toukokuu", "Kesäkuu",
@@ -93,12 +92,14 @@ class NativeShiftsView(
 
     init {
         orientation = VERTICAL
-        setPadding(dp(8), dp(8), dp(8), dp(4))
 
-        // Yläkortti: kuukausivalitsin + pikapainikkeet
-        headerCard = LinearLayout(context).apply {
+        topLoadingBar = UiStyleHelper.createTopLoadingBar(context)
+        addView(topLoadingBar, LayoutParams(LayoutParams.MATCH_PARENT, dp(2)))
+
+        // Kehyksetön yläosa suoraan taustalle (enemmän tilaa kalenterille)
+        val headerArea = LinearLayout(context).apply {
             orientation = VERTICAL
-            setPadding(dp(10), dp(10), dp(10), dp(8))
+            setPadding(dp(10), dp(6), dp(10), dp(6))
         }
 
         val navRow = LinearLayout(context).apply {
@@ -106,61 +107,75 @@ class NativeShiftsView(
             gravity = Gravity.CENTER_VERTICAL
         }
 
-        btnPrev = Button(context).apply {
-            text = "◀"
-            setTextColor(Color.parseColor("#38BDF8"))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+        btnPrev = ImageButton(context).apply {
+            setImageDrawable(UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_chevron_left, "#38BDF8"))
+            scaleType = ImageView.ScaleType.CENTER
             setPadding(0, 0, 0, 0)
+            contentDescription = "Edellinen kuukausi"
             setOnClickListener {
                 displayedMonth = displayedMonth.minusMonths(1)
                 animateMonthSlide(-1)
                 loadMonth(forceNetwork = false, fromSwipe = false)
             }
         }
-        navRow.addView(btnPrev, LayoutParams(dp(44), dp(38)))
+        navRow.addView(btnPrev, LayoutParams(dp(40), dp(38)))
 
         txtMonthTitle = TextView(context).apply {
             setTextColor(Color.parseColor("#F1F5F9"))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 18.5f)
             setTypeface(null, Typeface.BOLD)
             gravity = Gravity.CENTER
-            setPadding(dp(12), dp(7), dp(12), dp(7))
+            setPadding(dp(12), dp(6), dp(12), dp(6))
+            compoundDrawablePadding = dp(4)
+            setCompoundDrawables(
+                null,
+                null,
+                UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_chevron_down, "#38BDF8", 18),
+                null
+            )
             setOnClickListener { showMonthJumpDialog() }
         }
+        val titleWrap = FrameLayout(context).apply {
+            addView(
+                txtMonthTitle,
+                FrameLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.CENTER)
+            )
+        }
         navRow.addView(
-            txtMonthTitle,
+            titleWrap,
             LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply {
-                marginStart = dp(10)
-                marginEnd = dp(10)
+                marginStart = dp(6)
+                marginEnd = dp(6)
             }
         )
 
-        btnNext = Button(context).apply {
-            text = "▶"
-            setTextColor(Color.parseColor("#38BDF8"))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+        btnNext = ImageButton(context).apply {
+            setImageDrawable(UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_chevron_right, "#38BDF8"))
+            scaleType = ImageView.ScaleType.CENTER
             setPadding(0, 0, 0, 0)
+            contentDescription = "Seuraava kuukausi"
             setOnClickListener {
                 displayedMonth = displayedMonth.plusMonths(1)
                 animateMonthSlide(1)
                 loadMonth(forceNetwork = false, fromSwipe = false)
             }
         }
-        navRow.addView(btnNext, LayoutParams(dp(44), dp(38)))
+        navRow.addView(btnNext, LayoutParams(dp(40), dp(38)))
 
-        headerCard.addView(navRow, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        headerArea.addView(navRow, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
 
         val actionRow = LinearLayout(context).apply {
             orientation = HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, dp(8), 0, 0)
+            setPadding(dp(2), dp(6), dp(2), 0)
         }
 
         btnToday = Button(context).apply {
             isAllCaps = false
             setTextColor(Color.parseColor("#E2E8F0"))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-            setPadding(dp(10), dp(4), dp(10), dp(4))
+            setTypeface(null, Typeface.BOLD)
+            setPadding(dp(12), dp(2), dp(12), dp(2))
             minHeight = 0
             minimumHeight = dp(32)
             setOnClickListener {
@@ -170,18 +185,16 @@ class NativeShiftsView(
         }
         actionRow.addView(btnToday, LayoutParams(LayoutParams.WRAP_CONTENT, dp(32)))
 
-        btnRefresh = Button(context).apply {
-            isAllCaps = false
-            setTextColor(Color.parseColor("#38BDF8"))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-            setPadding(dp(10), dp(4), dp(10), dp(4))
-            minHeight = 0
-            minimumHeight = dp(32)
+        btnRefresh = ImageButton(context).apply {
+            setImageDrawable(UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_refresh, "#38BDF8"))
+            scaleType = ImageView.ScaleType.CENTER
+            setPadding(0, 0, 0, 0)
+            contentDescription = "Päivitä"
             setOnClickListener { loadMonth(forceNetwork = true, fromSwipe = false) }
         }
         actionRow.addView(
             btnRefresh,
-            LayoutParams(LayoutParams.WRAP_CONTENT, dp(32)).apply {
+            LayoutParams(dp(36), dp(32)).apply {
                 marginStart = dp(6)
             }
         )
@@ -190,9 +203,17 @@ class NativeShiftsView(
             isAllCaps = false
             setTextColor(Color.parseColor("#E2E8F0"))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-            setPadding(dp(10), dp(4), dp(10), dp(4))
+            setTypeface(null, Typeface.BOLD)
+            setPadding(dp(10), dp(2), dp(12), dp(2))
             minHeight = 0
             minimumHeight = dp(32)
+            compoundDrawablePadding = dp(5)
+            setCompoundDrawables(
+                UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_share, "#94A3B8", 14),
+                null,
+                null,
+                null
+            )
             setOnClickListener { openShareMenu() }
         }
         actionRow.addView(
@@ -205,26 +226,16 @@ class NativeShiftsView(
         val spacer = View(context)
         actionRow.addView(spacer, LayoutParams(0, 1, 1f))
 
-        progressBar = ProgressBar(context, null, android.R.attr.progressBarStyleSmall).apply {
-            isIndeterminate = true
-            visibility = View.GONE
-        }
-        actionRow.addView(progressBar, LayoutParams(dp(18), dp(18)))
-
         txtStatus = TextView(context).apply {
             setTextColor(Color.parseColor("#94A3B8"))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
-            setPadding(dp(5), 0, 0, 0)
+            setPadding(dp(6), 0, 0, 0)
+            UiStyleHelper.applyTabularNums(this)
         }
         actionRow.addView(txtStatus, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
 
-        headerCard.addView(actionRow, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-        addView(
-            headerCard,
-            LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
-                bottomMargin = dp(8)
-            }
-        )
+        headerArea.addView(actionRow, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        addView(headerArea, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
 
         swipeRefresh = SwipeRefreshLayout(context).apply {
             setOnRefreshListener { loadMonth(forceNetwork = true, fromSwipe = true) }
@@ -235,24 +246,61 @@ class NativeShiftsView(
         }
         val scrollBody = LinearLayout(context).apply {
             orientation = VERTICAL
+            setPadding(dp(6), 0, dp(6), dp(8))
         }
         gridContainer = LinearLayout(context).apply {
             orientation = VERTICAL
         }
         scrollBody.addView(gridContainer, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
 
-        txtMonthSummary = TextView(context).apply {
-            setTextColor(Color.parseColor("#CBD5E1"))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
-            gravity = Gravity.CENTER
-            setPadding(dp(10), dp(9), dp(10), dp(9))
+        // Moderni kaksiosainen kuukausikoostekortti
+        monthSummaryCard = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(14), dp(11), dp(14), dp(11))
             visibility = View.GONE
         }
+
+        val sumLeft = LinearLayout(context).apply {
+            orientation = VERTICAL
+        }
+        txtSummaryMain = TextView(context).apply {
+            setTextColor(Color.parseColor("#F1F5F9"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+            setTypeface(null, Typeface.BOLD)
+            UiStyleHelper.applyTabularNums(this)
+        }
+        txtSummarySub = TextView(context).apply {
+            setTextColor(Color.parseColor("#94A3B8"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            setPadding(0, dp(2), 0, 0)
+            UiStyleHelper.applyTabularNums(this)
+        }
+        sumLeft.addView(txtSummaryMain)
+        sumLeft.addView(txtSummarySub)
+        monthSummaryCard.addView(sumLeft, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+
+        txtSummaryBalance = TextView(context).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setTypeface(null, Typeface.BOLD)
+            setPadding(dp(10), dp(5), dp(10), dp(5))
+            visibility = View.GONE
+            UiStyleHelper.applyTabularNums(this)
+        }
+        monthSummaryCard.addView(
+            txtSummaryBalance,
+            LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
+                marginStart = dp(8)
+            }
+        )
+
         scrollBody.addView(
-            txtMonthSummary,
+            monthSummaryCard,
             LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
-                topMargin = dp(8)
+                topMargin = dp(10)
                 bottomMargin = dp(6)
+                marginStart = dp(2)
+                marginEnd = dp(2)
             }
         )
 
@@ -266,21 +314,17 @@ class NativeShiftsView(
     fun applyThemeColors() {
         val bg = UiStyleHelper.bgHex(context)
         val card = UiStyleHelper.cardHex(context)
-        val cardAlt = UiStyleHelper.cardAltHex(context)
-        val headerBtn = UiStyleHelper.headerCellHex(context)
-        val border = UiStyleHelper.borderHex(context)
-        val borderStrong = UiStyleHelper.borderStrongHex(context)
+        val chipBg = UiStyleHelper.headerCellHex(context)
 
         setBackgroundColor(Color.parseColor(bg))
         UiStyleHelper.configureSwipeRefresh(swipeRefresh)
-        headerCard.background = UiStyleHelper.roundedBg(context, card, border, 12f)
-        btnPrev.background = UiStyleHelper.rippleRoundedBg(context, headerBtn, borderStrong, 10f)
-        btnNext.background = UiStyleHelper.rippleRoundedBg(context, headerBtn, borderStrong, 10f)
-        txtMonthTitle.background = UiStyleHelper.rippleRoundedBg(context, cardAlt, border, 10f)
-        btnToday.background = UiStyleHelper.rippleRoundedBg(context, headerBtn, borderStrong, 8f)
-        btnRefresh.background = UiStyleHelper.rippleRoundedBg(context, headerBtn, borderStrong, 8f)
-        btnShare.background = UiStyleHelper.rippleRoundedBg(context, headerBtn, borderStrong, 8f)
-        txtMonthSummary.background = UiStyleHelper.roundedBg(context, card, border, 10f)
+        btnPrev.background = UiStyleHelper.rippleHairlineBg(context, chipBg, 99f, strokeHex = null)
+        btnNext.background = UiStyleHelper.rippleHairlineBg(context, chipBg, 99f, strokeHex = null)
+        txtMonthTitle.background = UiStyleHelper.rippleTransparentBg(context, 12f)
+        btnToday.background = UiStyleHelper.rippleHairlineBg(context, chipBg, 99f, strokeHex = null)
+        btnRefresh.background = UiStyleHelper.rippleHairlineBg(context, chipBg, 99f, strokeHex = null)
+        btnShare.background = UiStyleHelper.rippleHairlineBg(context, chipBg, 99f, strokeHex = null)
+        monthSummaryCard.background = UiStyleHelper.hairlineBg(context, card, 16f)
     }
 
     private fun animateMonthSlide(direction: Int) {
@@ -336,10 +380,9 @@ class NativeShiftsView(
     private fun updateLocalizedLabels() {
         val en = DemoModeHelper.isEnglish(context)
         val monthName = (if (en) enMonths else fiMonths)[displayedMonth.monthValue - 1]
-        txtMonthTitle.text = "$monthName ${displayedMonth.year} ▾"
+        txtMonthTitle.text = "$monthName ${displayedMonth.year}"
         btnToday.text = if (en) "Today" else "Tänään"
-        btnRefresh.text = if (en) "↻" else "↻"
-        btnShare.text = if (en) "↗ Share" else "↗ Jaa"
+        btnShare.text = if (en) "Share" else "Jaa"
     }
 
     private fun buildCombinedDayMap(): Map<LocalDate, CalendarDisplayDay> {
@@ -381,6 +424,7 @@ class NativeShiftsView(
         val en = DemoModeHelper.isEnglish(context)
         val isDemo = DemoModeHelper.isDemoEnabled(context)
         val amoled = UiStyleHelper.isAmoled(context)
+        val tinted = UiStyleHelper.isTintedShifts(context)
         val morningRgb = prefs.getInt("color_morning_rgb", SettingsDialogHelper.DEFAULT_MORNING_RGB)
         val eveningRgb = prefs.getInt("color_evening_rgb", SettingsDialogHelper.DEFAULT_EVENING_RGB)
         val nightRgb = prefs.getInt("color_night_rgb", SettingsDialogHelper.DEFAULT_NIGHT_RGB)
@@ -390,7 +434,7 @@ class NativeShiftsView(
         val balanceEnabled = PeriodBalanceManager.isEnabled(context)
         val balVer = PeriodBalanceManager.version
         val anchor = prefs.getString("shift_period_anchor_iso", "2026-12-28").orEmpty()
-        return "$displayedMonth|$en|$isDemo|$amoled|$morningRgb|$eveningRgb|$nightRgb|$showPeriods|$showHolidays|$showShortRest|$balanceEnabled|$balVer|$currentMonthLoaded|${adjacentLoadedMonths.size}|$anchor|${LocalDate.now()}"
+        return "$displayedMonth|$en|$isDemo|$amoled|$tinted|$morningRgb|$eveningRgb|$nightRgb|$showPeriods|$showHolidays|$showShortRest|$balanceEnabled|$balVer|$currentMonthLoaded|${adjacentLoadedMonths.size}|$anchor|${LocalDate.now()}"
     }
 
     private fun renderCalendarGridIfChanged(forceRender: Boolean = false) {
@@ -486,7 +530,7 @@ class NativeShiftsView(
 
         if (DemoModeHelper.isDemoEnabled(context)) {
             swipeRefresh.isRefreshing = false
-            progressBar.visibility = View.GONE
+            topLoadingBar.visibility = View.INVISIBLE
             txtStatus.text = "Demo"
             val demoShifts = DemoModeHelper.generateDemoWorkShifts(context)
             currentData = NumeronApiClient.buildMonthDisplayFromCachedShifts(demoShifts, ym.year, ym.monthValue)
@@ -502,7 +546,7 @@ class NativeShiftsView(
         val baseUrl = UrlNormalizer.getSavedBaseUrl(context)
         if (baseUrl.isBlank()) {
             swipeRefresh.isRefreshing = false
-            progressBar.visibility = View.GONE
+            topLoadingBar.visibility = View.INVISIBLE
             txtStatus.text = if (en) "Set organization in Settings" else "Aseta organisaatio asetuksista"
             currentData = MonthDisplayData(ym.year, ym.monthValue, emptyMap())
             adjacentDayMap = emptyMap()
@@ -512,14 +556,13 @@ class NativeShiftsView(
             return
         }
 
-        // 1. Muistivälimuisti + 2 min tuoreusaika
         val memEntry = memoryMonths[ym]
         if (memEntry != null) {
             currentData = memEntry.first
             currentMonthLoaded = true
             if (!forceNetwork && (System.currentTimeMillis() - memEntry.second) < 120_000L) {
                 swipeRefresh.isRefreshing = false
-                progressBar.visibility = View.GONE
+                topLoadingBar.visibility = View.INVISIBLE
                 txtStatus.text = UiStyleHelper.formatUpdatedLabel(context, memEntry.second, isCache = false)
                 loadJob = scope.launch {
                     val adjPair = withContext(Dispatchers.IO) { loadAdjacentMonthsCacheSync(ym) }
@@ -573,7 +616,7 @@ class NativeShiftsView(
             renderCalendarGridIfChanged()
 
             if (!fromSwipe) {
-                progressBar.visibility = View.VISIBLE
+                topLoadingBar.visibility = View.VISIBLE
             }
             txtStatus.text = if (!forceNetwork && hasAnyCache) {
                 if (en) "Updating…" else "Päivitetään…"
@@ -585,7 +628,7 @@ class NativeShiftsView(
             if (ym != displayedMonth) return@launch
 
             swipeRefresh.isRefreshing = false
-            progressBar.visibility = View.GONE
+            topLoadingBar.visibility = View.INVISIBLE
             if (html != null) {
                 val parsed = withContext(Dispatchers.Default) {
                     NumeronParser.parseMonthForDisplay(html)
@@ -730,17 +773,13 @@ class NativeShiftsView(
         combinedMap: Map<LocalDate, CalendarDisplayDay>
     ) {
         val en = DemoModeHelper.isEnglish(context)
-        val cardBg = UiStyleHelper.cardHex(context)
         val altBg = UiStyleHelper.cardAltHex(context)
         val btnBg = UiStyleHelper.headerCellHex(context)
-        val border = UiStyleHelper.borderHex(context)
-        val borderStrong = UiStyleHelper.borderStrongHex(context)
         val fmt = DateTimeFormatter.ofPattern("d.M.yyyy")
 
         val root = LinearLayout(context).apply {
             orientation = VERTICAL
-            setBackgroundColor(Color.parseColor(cardBg))
-            setPadding(dp(18), dp(16), dp(18), dp(14))
+            setPadding(dp(20), dp(4), dp(20), dp(6))
         }
 
         root.addView(
@@ -749,22 +788,24 @@ class NativeShiftsView(
                 setTextColor(Color.parseColor("#38BDF8"))
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
                 setTypeface(null, Typeface.BOLD)
+                letterSpacing = 0.06f
             }
         )
         root.addView(
             TextView(context).apply {
                 text = "${periodStart.format(fmt)} – ${periodEnd.format(fmt)}"
                 setTextColor(Color.parseColor("#F1F5F9"))
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
                 setTypeface(null, Typeface.BOLD)
-                setPadding(0, dp(3), 0, dp(10))
+                setPadding(0, dp(3), 0, dp(12))
+                UiStyleHelper.applyTabularNums(this)
             }
         )
 
         val summaryBox = LinearLayout(context).apply {
             orientation = VERTICAL
-            background = UiStyleHelper.roundedBg(context, altBg, border, 10f)
-            setPadding(dp(12), dp(10), dp(12), dp(10))
+            background = UiStyleHelper.hairlineBg(context, altBg, 14f)
+            setPadding(dp(14), dp(12), dp(14), dp(12))
         }
 
         if (stats.shiftCount > 0) {
@@ -780,6 +821,7 @@ class NativeShiftsView(
                     setTextColor(Color.WHITE)
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
                     setTypeface(null, Typeface.BOLD)
+                    UiStyleHelper.applyTabularNums(this)
                 }
             )
             val parts = mutableListOf<String>()
@@ -790,9 +832,10 @@ class NativeShiftsView(
                 summaryBox.addView(
                     TextView(context).apply {
                         text = parts.joinToString(" / ")
-                        setTextColor(Color.parseColor("#CBD5E1"))
+                        setTextColor(Color.parseColor("#94A3B8"))
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
                         setPadding(0, dp(4), 0, 0)
+                        UiStyleHelper.applyTabularNums(this)
                     }
                 )
             }
@@ -812,16 +855,13 @@ class NativeShiftsView(
             }
         )
 
-        val dialog = AlertDialog.Builder(context)
-            .setView(root)
-            .create()
+        val dialog = UiStyleHelper.createBottomSheetDialog(context, root)
 
-        // Saldoseuranta-osio (näytetään kun ominaisuus on päällä asetuksissa eikä olla demotilassa)
         if (PeriodBalanceManager.isEnabled(context) && !DemoModeHelper.isDemoEnabled(context)) {
             val balBox = LinearLayout(context).apply {
                 orientation = VERTICAL
-                background = UiStyleHelper.roundedBg(context, altBg, border, 10f)
-                setPadding(dp(12), dp(10), dp(12), dp(10))
+                background = UiStyleHelper.hairlineBg(context, altBg, 14f)
+                setPadding(dp(14), dp(12), dp(14), dp(12))
             }
 
             if (periodBalance != null) {
@@ -840,6 +880,7 @@ class NativeShiftsView(
                         setTextColor(Color.parseColor(diffColor))
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.5f)
                         setTypeface(null, Typeface.BOLD)
+                        UiStyleHelper.applyTabularNums(this)
                     }
                 )
                 val sickNote = if (periodBalance.creditedSickDays > 0) {
@@ -859,22 +900,24 @@ class NativeShiftsView(
                         setTextColor(Color.parseColor("#CBD5E1"))
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
                         setPadding(0, dp(4), 0, 0)
+                        UiStyleHelper.applyTabularNums(this)
                     }
                 )
 
                 val balActions = LinearLayout(context).apply {
                     orientation = HORIZONTAL
-                    setPadding(0, dp(8), 0, 0)
+                    setPadding(0, dp(10), 0, 0)
                 }
                 val btnResetBase = Button(context).apply {
                     text = if (en) "Set current as plan" else "Aseta nykyinen pohjaksi"
                     isAllCaps = false
                     setTextColor(Color.parseColor("#38BDF8"))
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-                    background = UiStyleHelper.rippleRoundedBg(context, btnBg, borderStrong, 7f)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                    setTypeface(null, Typeface.BOLD)
+                    background = UiStyleHelper.rippleHairlineBg(context, btnBg, 10f)
                     setPadding(dp(8), dp(4), dp(8), dp(4))
                     minHeight = 0
-                    minimumHeight = dp(32)
+                    minimumHeight = dp(36)
                     setOnClickListener {
                         if (PeriodBalanceManager.saveManualBaseline(context, periodStart, periodEnd, combinedMap)) {
                             dialog.dismiss()
@@ -891,11 +934,12 @@ class NativeShiftsView(
                     text = if (en) "Clear" else "Poista pohja"
                     isAllCaps = false
                     setTextColor(Color.parseColor("#FCA5A5"))
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-                    background = UiStyleHelper.rippleRoundedBg(context, "#3F1D24", "#DC2626", 7f)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                    setTypeface(null, Typeface.BOLD)
+                    background = UiStyleHelper.rippleHairlineBg(context, "#321820", 10f, "#33F87171", "#44F87171")
                     setPadding(dp(8), dp(4), dp(8), dp(4))
                     minHeight = 0
-                    minimumHeight = dp(32)
+                    minimumHeight = dp(36)
                     setOnClickListener {
                         PeriodBalanceManager.removeBaseline(context, periodStart)
                         dialog.dismiss()
@@ -907,8 +951,8 @@ class NativeShiftsView(
                         ).show()
                     }
                 }
-                balActions.addView(btnResetBase, LayoutParams(0, dp(32), 1.3f).apply { marginEnd = dp(6) })
-                balActions.addView(btnClearBase, LayoutParams(0, dp(32), 1f))
+                balActions.addView(btnResetBase, LayoutParams(0, dp(36), 1.3f).apply { marginEnd = dp(8) })
+                balActions.addView(btnClearBase, LayoutParams(0, dp(36), 1f))
                 balBox.addView(balActions, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
             } else {
                 val isFuture = periodStart.isAfter(LocalDate.now())
@@ -922,7 +966,7 @@ class NativeShiftsView(
                             else "Automaattinen saldoseuranta alkaa seuraavasta vielä alkamattomasta listasta."
                         }
                         setTextColor(Color.parseColor("#94A3B8"))
-                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
                     }
                 )
                 if (stats.shiftCount > 0) {
@@ -930,12 +974,12 @@ class NativeShiftsView(
                         text = if (en) "Track this period from current shifts" else "Aseta nykyinen lista pohjaksi"
                         isAllCaps = false
                         setTextColor(Color.parseColor("#38BDF8"))
-                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
                         setTypeface(null, Typeface.BOLD)
-                        background = UiStyleHelper.rippleRoundedBg(context, btnBg, borderStrong, 8f)
+                        background = UiStyleHelper.rippleHairlineBg(context, btnBg, 10f)
                         setPadding(dp(10), dp(6), dp(10), dp(6))
                         minHeight = 0
-                        minimumHeight = dp(34)
+                        minimumHeight = dp(38)
                         setOnClickListener {
                             if (PeriodBalanceManager.saveManualBaseline(context, periodStart, periodEnd, combinedMap)) {
                                 dialog.dismiss()
@@ -950,7 +994,7 @@ class NativeShiftsView(
                     }
                     balBox.addView(
                         btnStartNow,
-                        LayoutParams(LayoutParams.MATCH_PARENT, dp(34)).apply {
+                        LayoutParams(LayoutParams.MATCH_PARENT, dp(38)).apply {
                             topMargin = dp(8)
                         }
                     )
@@ -969,48 +1013,49 @@ class NativeShiftsView(
             orientation = HORIZONTAL
         }
         val btnShareImg = Button(context).apply {
-            text = if (en) "🖼 Share PNG" else "🖼 Jaa kuvana"
+            text = if (en) "Share PNG" else "Jaa kuvana"
             isAllCaps = false
             setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
             setTypeface(null, Typeface.BOLD)
-            background = UiStyleHelper.rippleRoundedBg(context, "#1982C4", "#38BDF8", 8f, "#44FFFFFF")
+            background = UiStyleHelper.rippleGradientRoundedBg(context, "#2090D8", "#1675B5", 12f)
+            UiStyleHelper.attachPressScale(this)
             setOnClickListener {
                 dialog.dismiss()
                 ScheduleShareHelper.sharePeriodDirectly(context, periodStart, periodEnd, combinedMap, asImage = true)
             }
         }
         val btnShareTxt = Button(context).apply {
-            text = if (en) "📝 Share text" else "📝 Jaa tekstinä"
+            text = if (en) "Share text" else "Jaa tekstinä"
             isAllCaps = false
             setTextColor(Color.parseColor("#E2E8F0"))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-            background = UiStyleHelper.rippleRoundedBg(context, btnBg, borderStrong, 8f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+            setTypeface(null, Typeface.BOLD)
+            background = UiStyleHelper.rippleHairlineBg(context, btnBg, 12f)
             setOnClickListener {
                 dialog.dismiss()
                 ScheduleShareHelper.sharePeriodDirectly(context, periodStart, periodEnd, combinedMap, asImage = false)
             }
         }
-        shareRow.addView(btnShareImg, LayoutParams(0, dp(40), 1f).apply { marginEnd = dp(8) })
-        shareRow.addView(btnShareTxt, LayoutParams(0, dp(40), 1f))
+        shareRow.addView(btnShareImg, LayoutParams(0, dp(44), 1f).apply { marginEnd = dp(8) })
+        shareRow.addView(btnShareTxt, LayoutParams(0, dp(44), 1f))
         root.addView(shareRow)
 
         val btnClose = Button(context).apply {
             text = if (en) "Close" else "Sulje"
             isAllCaps = false
-            setTextColor(Color.parseColor("#CBD5E1"))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-            background = UiStyleHelper.rippleRoundedBg(context, btnBg, borderStrong, 8f)
+            setTextColor(Color.parseColor("#94A3B8"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+            background = UiStyleHelper.rippleTransparentBg(context, 12f)
             setOnClickListener { dialog.dismiss() }
         }
         root.addView(
             btnClose,
-            LayoutParams(LayoutParams.MATCH_PARENT, dp(38)).apply {
-                topMargin = dp(8)
+            LayoutParams(LayoutParams.MATCH_PARENT, dp(40)).apply {
+                topMargin = dp(6)
             }
         )
 
-        dialog.window?.setBackgroundDrawable(UiStyleHelper.roundedBg(context, cardBg, "#38BDF8", 14f))
         dialog.show()
     }
 
@@ -1032,14 +1077,12 @@ class NativeShiftsView(
         val anchorMonday = resolvePeriodAnchorMonday()
         val shortDateFmt = DateTimeFormatter.ofPattern("d.M.")
 
-        val borderHex = UiStyleHelper.borderHex(context)
-        val headerBgHex = UiStyleHelper.headerCellHex(context)
-        val weekendHeaderBgHex = UiStyleHelper.weekendHeaderHex(context)
-        val weekColBgHex = UiStyleHelper.weekColHex(context)
+        val dividerColor = Color.parseColor(UiStyleHelper.gridDividerHex(context))
 
-        // Otsikkorivi: Vko + Ma..Su
+        // Pehmeä viikonpäiväotsikkorivi ilman raskaita ristikon pystyviivoja
         val headerRow = LinearLayout(context).apply {
             orientation = HORIZONTAL
+            setPadding(0, dp(4), 0, dp(6))
         }
         val dayHeaders = if (en) {
             arrayOf("Wk", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
@@ -1051,16 +1094,17 @@ class NativeShiftsView(
             val tv = TextView(context).apply {
                 text = dayHeaders[i]
                 gravity = Gravity.CENTER
-                setTextColor(Color.parseColor(if (isWeekendHeader) "#93C5FD" else "#CBD5E1"))
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, if (i == 0) 10f else 11.5f)
+                setTextColor(Color.parseColor(if (i == 0) "#64748B" else if (isWeekendHeader) "#93C5FD" else "#94A3B8"))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, if (i == 0) 9.5f else 11.5f)
                 setTypeface(null, Typeface.BOLD)
-                background = UiStyleHelper.cellBg(context, if (isWeekendHeader) weekendHeaderBgHex else headerBgHex, borderHex)
-                setPadding(dp(1), dp(6), dp(1), dp(6))
             }
-            val lp = if (i == 0) LayoutParams(dp(26), LayoutParams.WRAP_CONTENT) else LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)
+            val lp = if (i == 0) LayoutParams(dp(24), LayoutParams.WRAP_CONTENT) else LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)
             headerRow.addView(tv, lp)
         }
         gridContainer.addView(headerRow, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+
+        val headerDivider = View(context).apply { setBackgroundColor(dividerColor) }
+        gridContainer.addView(headerDivider, LayoutParams(LayoutParams.MATCH_PARENT, 1))
 
         val firstOfMonth = ym.atDay(1)
         val lastOfMonth = ym.atEndOfMonth()
@@ -1086,6 +1130,8 @@ class NativeShiftsView(
         var monthBalanceDiff = 0
         var monthHasTrackedBalance = false
 
+        var isFirstWeekRow = true
+
         while (!weekStart.isAfter(endSunday)) {
             val daysFromAnchor = ChronoUnit.DAYS.between(anchorMonday, weekStart)
             val periodIdx = Math.floorDiv(daysFromAnchor, periodDays)
@@ -1108,18 +1154,17 @@ class NativeShiftsView(
                 null
             }
 
-            // 3 viikon työvuorolistajakson raja: vuorot • tunnit • aamu/ilta/yö (+ saldorivi jos pohja tallennettu)
+            // 3 viikon työvuorolistajakson otsikkopalkki
             if (showShiftPeriods && (isPeriodStartRow || weekStart == startMonday)) {
                 val pStats = computePeriodStats(periodStart, periodEnd, combinedMap)
                 val periodBar = LinearLayout(context).apply {
                     orientation = VERTICAL
-                    background = UiStyleHelper.cellBg(
+                    background = UiStyleHelper.softPeriodBarBg(
                         context = context,
                         fillHex = if (isPeriodStartRow) UiStyleHelper.periodBarStartHex(context) else UiStyleHelper.periodBarMidHex(context),
-                        strokeHex = borderHex,
                         leftAccentHex = periodAccentHex
                     )
-                    setPadding(dp(8), dp(4), dp(8), dp(4))
+                    setPadding(dp(10), dp(5), dp(10), dp(5))
                     setOnClickListener {
                         showPeriodSummaryDialog(periodStart, periodEnd, pStats, periodBalance, combinedMap)
                     }
@@ -1136,6 +1181,7 @@ class NativeShiftsView(
                     setTextColor(Color.parseColor(if (isPeriodStartRow) periodAccentHex else "#94A3B8"))
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
                     setTypeface(null, if (isPeriodStartRow) Typeface.BOLD else Typeface.NORMAL)
+                    UiStyleHelper.applyTabularNums(this)
                 }
                 topLine.addView(pTv, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
 
@@ -1154,6 +1200,7 @@ class NativeShiftsView(
                         setTextColor(Color.parseColor(if (isPeriodStartRow) "#E2E8F0" else "#94A3B8"))
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
                         setTypeface(null, Typeface.BOLD)
+                        UiStyleHelper.applyTabularNums(this)
                     }
                     topLine.addView(
                         hTv,
@@ -1180,6 +1227,7 @@ class NativeShiftsView(
                         text = (if (en) "Plan $planH h" else "Alkup. $planH h") + sickTag
                         setTextColor(Color.parseColor("#94A3B8"))
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f)
+                        UiStyleHelper.applyTabularNums(this)
                     }
                     balRow.addView(origTv, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
 
@@ -1194,35 +1242,60 @@ class NativeShiftsView(
                         setTextColor(Color.parseColor(balColorHex))
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
                         setTypeface(null, Typeface.BOLD)
+                        UiStyleHelper.applyTabularNums(this)
                     }
                     balRow.addView(balTv, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
                     periodBar.addView(balRow, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
                 }
 
-                gridContainer.addView(periodBar, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+                gridContainer.addView(
+                    periodBar,
+                    LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                        topMargin = if (isFirstWeekRow) dp(6) else dp(8)
+                        bottomMargin = dp(3)
+                    }
+                )
+            } else if (!isFirstWeekRow) {
+                val weekDivider = View(context).apply { setBackgroundColor(dividerColor) }
+                gridContainer.addView(weekDivider, LayoutParams(LayoutParams.MATCH_PARENT, 1))
             }
+            isFirstWeekRow = false
 
             val row = LinearLayout(context).apply {
                 orientation = HORIZONTAL
-                minimumHeight = dp(72)
+                minimumHeight = dp(74)
+                setPadding(0, dp(2), 0, dp(2))
             }
 
-            // Viikkonumero + jakson vasen värikorostusreuna
+            // Viikkonumero + hento vasen jaksoraita
             val weekNum = weekStart.get(weekFields.weekOfWeekBasedYear())
+            val wkCol = LinearLayout(context).apply {
+                orientation = HORIZONTAL
+                gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+            }
+            if (showShiftPeriods) {
+                val stripe = View(context).apply {
+                    background = UiStyleHelper.roundedBg(context, periodAccentHex, periodAccentHex, 99f, 0)
+                    alpha = 0.75f
+                }
+                wkCol.addView(
+                    stripe,
+                    LayoutParams(dp(2), LayoutParams.MATCH_PARENT).apply {
+                        topMargin = dp(3)
+                        bottomMargin = dp(3)
+                    }
+                )
+            }
             val wkTv = TextView(context).apply {
                 text = weekNum.toString()
                 gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
                 setTextColor(Color.parseColor("#64748B"))
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
-                background = UiStyleHelper.cellBg(
-                    context = context,
-                    fillHex = weekColBgHex,
-                    strokeHex = borderHex,
-                    leftAccentHex = if (showShiftPeriods) periodAccentHex else null
-                )
-                setPadding(dp(3), dp(5), dp(1), dp(4))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f)
+                setPadding(dp(2), dp(5), dp(1), dp(4))
+                UiStyleHelper.applyTabularNums(this)
             }
-            row.addView(wkTv, LayoutParams(dp(26), LayoutParams.MATCH_PARENT))
+            wkCol.addView(wkTv, LayoutParams(0, LayoutParams.MATCH_PARENT, 1f))
+            row.addView(wkCol, LayoutParams(dp(24), LayoutParams.MATCH_PARENT))
 
             for (offset in 0..6) {
                 val date = weekStart.plusDays(offset.toLong())
@@ -1261,56 +1334,78 @@ class NativeShiftsView(
                 }
 
                 val cellBgColor = when {
-                    isToday -> UiStyleHelper.todayCellHex(context)
                     !isCurrentMonth -> UiStyleHelper.otherMonthCellHex(context)
                     holidayName != null -> UiStyleHelper.holidayCellHex(context)
+                    isToday -> UiStyleHelper.todayCellHex(context)
                     isPast -> if (isWeekend) UiStyleHelper.pastWeekendCellHex(context) else UiStyleHelper.pastCellHex(context)
                     isWeekend -> UiStyleHelper.weekendCellHex(context)
                     else -> UiStyleHelper.cardHex(context)
                 }
-                val cellBorderColor = if (isToday) "#38BDF8" else borderHex
 
                 val cell = LinearLayout(context).apply {
                     orientation = VERTICAL
-                    background = UiStyleHelper.rippleCellBg(context, cellBgColor, cellBorderColor)
-                    setPadding(dp(2), dp(2), dp(2), dp(3))
+                    background = UiStyleHelper.softCalendarCellBg(context, cellBgColor)
+                    setPadding(dp(2), dp(3), dp(2), dp(3))
                     minimumHeight = dp(72)
                     setOnClickListener { showDayDetailsDialog(date, dayData, holidayName, shortRestMins, dayBalance) }
                 }
 
-                // Päivänumero + lyhyt lepoaika -merkki + kommenttipallukka
+                // 0. Päivänumero (tänään kirkas #38BDF8-ympyrä) + varoitusikoni + kommenttipallukka
                 val topRow = LinearLayout(context).apply {
                     orientation = HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
+                    setPadding(0, 0, 0, dp(3))
                 }
+
+                val numWrap = FrameLayout(context)
                 val numTv = TextView(context).apply {
                     text = date.dayOfMonth.toString()
-                    setTextColor(
-                        when {
-                            !isCurrentMonth && holidayName != null -> Color.parseColor("#8C4A52")
-                            !isCurrentMonth && isWeekend -> Color.parseColor("#556B85")
-                            !isCurrentMonth -> Color.parseColor("#64748B")
-                            isToday -> Color.parseColor("#38BDF8")
-                            holidayName != null -> Color.parseColor("#F87171")
-                            isWeekend -> Color.parseColor("#93C5FD")
-                            else -> Color.parseColor("#F1F5F9")
+                    gravity = Gravity.CENTER
+                    includeFontPadding = false
+                    UiStyleHelper.applyTabularNums(this)
+                    if (isToday) {
+                        setTextColor(Color.parseColor("#09101A"))
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+                        setTypeface(null, Typeface.BOLD)
+                        background = GradientDrawable().apply {
+                            shape = GradientDrawable.OVAL
+                            setColor(Color.parseColor("#38BDF8"))
                         }
-                    )
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-                    setTypeface(null, Typeface.BOLD)
-                    setPadding(dp(2), 0, 0, dp(1))
+                    } else {
+                        setTextColor(
+                            when {
+                                !isCurrentMonth && holidayName != null -> Color.parseColor("#8C4A52")
+                                !isCurrentMonth && isWeekend -> Color.parseColor("#556B85")
+                                !isCurrentMonth -> Color.parseColor("#64748B")
+                                holidayName != null -> Color.parseColor("#F87171")
+                                isWeekend -> Color.parseColor("#93C5FD")
+                                else -> Color.parseColor("#E2E8F0")
+                            }
+                        )
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                        setTypeface(null, Typeface.BOLD)
+                        setPadding(dp(2), 0, 0, 0)
+                    }
                 }
-                topRow.addView(numTv, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+                if (isToday) {
+                    numWrap.addView(numTv, FrameLayout.LayoutParams(dp(21), dp(21), Gravity.START or Gravity.CENTER_VERTICAL))
+                } else {
+                    numWrap.addView(numTv, FrameLayout.LayoutParams(LayoutParams.WRAP_CONTENT, dp(21), Gravity.START or Gravity.CENTER_VERTICAL))
+                }
+                topRow.addView(numWrap, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
 
                 if (shortRestMins != null) {
-                    val warnTv = TextView(context).apply {
-                        text = "⚠"
-                        setTextColor(Color.parseColor("#FBBF24"))
-                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f)
-                        setPadding(0, 0, dp(2), 0)
+                    val warnIv = ImageView(context).apply {
+                        setImageDrawable(UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_warning, "#FBBF24"))
+                        scaleType = ImageView.ScaleType.FIT_CENTER
                         alpha = contentAlpha
                     }
-                    topRow.addView(warnTv, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
+                    topRow.addView(
+                        warnIv,
+                        LayoutParams(dp(11), dp(11)).apply {
+                            marginEnd = dp(2)
+                        }
+                    )
                 }
 
                 if (dayData?.hasCommentCircle == true) {
@@ -1330,22 +1425,34 @@ class NativeShiftsView(
                 }
                 cell.addView(topRow, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
 
-                // Suomen arkipyhän nimi pienenä merkintänä
-                if (holidayName != null) {
-                    val holTv = TextView(context).apply {
-                        text = holidayName
-                        setTextColor(Color.parseColor("#FCA5A5"))
-                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 8.5f)
+                // 1. TYÖVUOROT AINA YLHÄÄLLÄ (tasaisessa linjassa joka päiväsolussa)
+                dayData?.shifts?.forEach { shift ->
+                    val bgRgb = pickShiftRgb(shift, morningRgb, eveningRgb, nightRgb)
+                    val fgColor = UiStyleHelper.shiftBadgeTextColor(context, bgRgb)
+                    val label = "${shift.startText}\n${shift.endText}"
+                    val badge = TextView(context).apply {
+                        text = label
+                        setTextColor(fgColor)
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
                         setTypeface(null, Typeface.BOLD)
-                        maxLines = 1
-                        ellipsize = TextUtils.TruncateAt.END
-                        setPadding(dp(2), 0, dp(1), dp(1))
+                        gravity = Gravity.CENTER
+                        maxLines = 2
+                        includeFontPadding = false
+                        setLineSpacing(dp(1).toFloat(), 1f)
+                        UiStyleHelper.applyTabularNums(this)
+                        background = UiStyleHelper.shiftBadgeDrawable(context, bgRgb, 6f)
+                        setPadding(dp(2), dp(3), dp(2), dp(3))
                         alpha = contentAlpha
                     }
-                    cell.addView(holTv, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+                    cell.addView(
+                        badge,
+                        LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                            bottomMargin = dp(2)
+                        }
+                    )
                 }
 
-                // Poissaolot (yhtenäiset lomapalkit peräkkäisille päiville myös kuukausirajan yli)
+                // 2. POISSAOLOT (hyvitetty sairausloma / yhtenäiset lomapalkit)
                 val prevDate = date.minusDays(1)
                 val nextDate = date.plusDays(1)
                 val prevAbsences = if (offset > 0) combinedMap[prevDate]?.absences.orEmpty() else emptyList()
@@ -1360,8 +1467,8 @@ class NativeShiftsView(
                         val sickBox = LinearLayout(context).apply {
                             orientation = VERTICAL
                             gravity = Gravity.CENTER
-                            background = UiStyleHelper.roundedBg(context, "#991B1B", "#F87171", 4f)
-                            setPadding(dp(2), dp(2), dp(2), dp(2))
+                            background = UiStyleHelper.hairlineBg(context, "#991B1B", 6f, "#66F87171")
+                            setPadding(dp(2), dp(3), dp(2), dp(3))
                             alpha = contentAlpha
                         }
                         sickBox.addView(
@@ -1372,6 +1479,8 @@ class NativeShiftsView(
                                 setTypeface(null, Typeface.BOLD)
                                 gravity = Gravity.CENTER
                                 maxLines = 2
+                                includeFontPadding = false
+                                UiStyleHelper.applyTabularNums(this)
                             },
                             LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
                         )
@@ -1383,6 +1492,7 @@ class NativeShiftsView(
                                 setTypeface(null, Typeface.BOLD)
                                 gravity = Gravity.CENTER
                                 maxLines = 1
+                                includeFontPadding = false
                             },
                             LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
                         )
@@ -1400,7 +1510,7 @@ class NativeShiftsView(
                             "sick" -> "#B91C1C" to "#FFFFFF"
                             else -> "#334155" to "#F1F5F9"
                         }
-                        val r = dp(4).toFloat()
+                        val r = dp(5).toFloat()
                         val rL = if (connectedLeft) 0f else r
                         val rR = if (connectedRight) 0f else r
                         val badge = TextView(context).apply {
@@ -1410,12 +1520,13 @@ class NativeShiftsView(
                             setTypeface(null, Typeface.BOLD)
                             maxLines = 1
                             ellipsize = TextUtils.TruncateAt.END
+                            includeFontPadding = false
                             background = GradientDrawable().apply {
                                 shape = GradientDrawable.RECTANGLE
                                 setColor(Color.parseColor(bgHex))
                                 cornerRadii = floatArrayOf(rL, rL, rR, rR, rR, rR, rL, rL)
                             }
-                            setPadding(if (connectedLeft) 0 else dp(3), dp(1), if (connectedRight) 0 else dp(3), dp(1))
+                            setPadding(if (connectedLeft) 0 else dp(3), dp(2), if (connectedRight) 0 else dp(3), dp(2))
                             alpha = contentAlpha
                         }
                         cell.addView(
@@ -1427,35 +1538,28 @@ class NativeShiftsView(
                     }
                 }
 
-                // Työvuorot asetusten värikoodeilla (muun kuukauden päivät himmennettynä)
-                dayData?.shifts?.forEach { shift ->
-                    val bgRgb = pickShiftRgb(shift, morningRgb, eveningRgb, nightRgb)
-                    val fgColor = contrastColor(bgRgb)
-                    val label = "${shift.startText}\n${shift.endText}"
-                    val badge = TextView(context).apply {
-                        text = label
-                        setTextColor(fgColor)
-                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
+                // 3. ARKIPYHÄ MAHDOLLISEN TYÖVUORON ALLA
+                if (holidayName != null) {
+                    val holTv = TextView(context).apply {
+                        text = holidayName
+                        setTextColor(Color.parseColor("#FCA5A5"))
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 8.5f)
                         setTypeface(null, Typeface.BOLD)
-                        gravity = Gravity.CENTER
-                        maxLines = 2
-                        background = GradientDrawable().apply {
-                            shape = GradientDrawable.RECTANGLE
-                            cornerRadius = dp(4).toFloat()
-                            setColor(bgRgb)
-                        }
-                        setPadding(dp(2), dp(2), dp(2), dp(2))
+                        maxLines = 1
+                        ellipsize = TextUtils.TruncateAt.END
+                        includeFontPadding = false
+                        setPadding(dp(2), dp(1), dp(1), dp(1))
                         alpha = contentAlpha
                     }
                     cell.addView(
-                        badge,
+                        holTv,
                         LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
                             bottomMargin = dp(2)
                         }
                     )
                 }
 
-                // Toiveet
+                // 4. TOIVEET
                 dayData?.requests?.forEach { req ->
                     val badge = TextView(context).apply {
                         text = req.title
@@ -1464,8 +1568,9 @@ class NativeShiftsView(
                         setTypeface(null, Typeface.BOLD)
                         maxLines = 1
                         ellipsize = TextUtils.TruncateAt.END
-                        background = UiStyleHelper.roundedBg(context, "#2E1F47", "#8B5CF6", 4f)
-                        setPadding(dp(3), dp(1), dp(3), dp(1))
+                        includeFontPadding = false
+                        background = UiStyleHelper.hairlineBg(context, "#2E1F47", 5f, "#668B5CF6")
+                        setPadding(dp(3), dp(2), dp(3), dp(2))
                         alpha = contentAlpha
                     }
                     cell.addView(
@@ -1476,14 +1581,20 @@ class NativeShiftsView(
                     )
                 }
 
-                row.addView(cell, LayoutParams(0, LayoutParams.MATCH_PARENT, 1f))
+                row.addView(
+                    cell,
+                    LayoutParams(0, LayoutParams.MATCH_PARENT, 1f).apply {
+                        marginStart = dp(1)
+                        marginEnd = dp(1)
+                    }
+                )
             }
 
             gridContainer.addView(row, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
             weekStart = weekStart.plusWeeks(1)
         }
 
-        // Kuukauden pikakooste
+        // Kaksiosainen kuukausikooste
         if (shiftCount > 0) {
             val hoursStr = ScheduleShareHelper.formatHours(totalMinutes, en)
             val breakdownParts = mutableListOf<String>()
@@ -1496,29 +1607,39 @@ class NativeShiftsView(
             } else {
                 if (shiftCount == 1) "vuoro" else "vuoroa"
             }
-            val breakdownSuffix = if (breakdownParts.isNotEmpty()) "  •  ${breakdownParts.joinToString(" / ")}" else ""
-            val baseText = "$shiftCount $shiftWord • $hoursStr h$breakdownSuffix"
-            if (balanceEnabled && monthHasTrackedBalance) {
-                val sb = SpannableStringBuilder(baseText)
-                sb.append("  •  ")
-                val balStart = sb.length
-                val signedStr = PeriodBalanceManager.formatSignedHours(monthBalanceDiff, en)
-                val balWord = if (en) "bal" else "saldo"
-                sb.append("$balWord $signedStr")
-                val balColor = when {
-                    monthBalanceDiff > 0 -> Color.parseColor("#4ADE80")
-                    monthBalanceDiff < 0 -> Color.parseColor("#F87171")
-                    else -> Color.parseColor("#94A3B8")
-                }
-                sb.setSpan(ForegroundColorSpan(balColor), balStart, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                sb.setSpan(StyleSpan(Typeface.BOLD), balStart, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                txtMonthSummary.text = sb
+            txtSummaryMain.text = "$shiftCount $shiftWord  •  $hoursStr h"
+            if (breakdownParts.isNotEmpty()) {
+                txtSummarySub.text = breakdownParts.joinToString(" / ")
+                txtSummarySub.visibility = View.VISIBLE
             } else {
-                txtMonthSummary.text = baseText
+                txtSummarySub.visibility = View.GONE
             }
-            txtMonthSummary.visibility = View.VISIBLE
+
+            if (balanceEnabled && monthHasTrackedBalance) {
+                val signedStr = PeriodBalanceManager.formatSignedHours(monthBalanceDiff, en)
+                val balWord = if (en) "Bal" else "Saldo"
+                txtSummaryBalance.text = "$balWord $signedStr"
+                when {
+                    monthBalanceDiff > 0 -> {
+                        txtSummaryBalance.setTextColor(Color.parseColor("#4ADE80"))
+                        txtSummaryBalance.background = UiStyleHelper.hairlineBg(context, "#102C24", 99f, "#4422C55E")
+                    }
+                    monthBalanceDiff < 0 -> {
+                        txtSummaryBalance.setTextColor(Color.parseColor("#F87171"))
+                        txtSummaryBalance.background = UiStyleHelper.hairlineBg(context, "#321820", 99f, "#44F87171")
+                    }
+                    else -> {
+                        txtSummaryBalance.setTextColor(Color.parseColor("#CBD5E1"))
+                        txtSummaryBalance.background = UiStyleHelper.hairlineBg(context, UiStyleHelper.headerCellHex(context), 99f)
+                    }
+                }
+                txtSummaryBalance.visibility = View.VISIBLE
+            } else {
+                txtSummaryBalance.visibility = View.GONE
+            }
+            monthSummaryCard.visibility = View.VISIBLE
         } else {
-            txtMonthSummary.visibility = View.GONE
+            monthSummaryCard.visibility = View.GONE
         }
     }
 
@@ -1535,45 +1656,26 @@ class NativeShiftsView(
         val dowStr = (if (en) enWeekdays else fiWeekdays)[date.dayOfWeek.value - 1]
         val dateStr = date.format(DateTimeFormatter.ofPattern("dd.MM.yyyy"))
 
-        val cardBg = UiStyleHelper.cardHex(context)
         val altBg = UiStyleHelper.cardAltHex(context)
         val btnBg = UiStyleHelper.headerCellHex(context)
-        val border = UiStyleHelper.borderHex(context)
-        val borderStrong = UiStyleHelper.borderStrongHex(context)
 
         val root = LinearLayout(context).apply {
             orientation = VERTICAL
-            setBackgroundColor(Color.parseColor(cardBg))
-            setPadding(dp(18), dp(16), dp(18), dp(14))
+            setPadding(dp(20), dp(4), dp(20), dp(6))
         }
 
         val titleTv = TextView(context).apply {
             text = "$dowStr $dateStr"
             setTextColor(Color.parseColor("#F1F5F9"))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 19f)
             setTypeface(null, Typeface.BOLD)
+            UiStyleHelper.applyTabularNums(this)
         }
         root.addView(titleTv)
 
         val contentBox = LinearLayout(context).apply {
             orientation = VERTICAL
-            setPadding(0, dp(10), 0, dp(10))
-        }
-
-        if (holidayName != null) {
-            contentBox.addView(
-                TextView(context).apply {
-                    text = "🇫🇮 $holidayName"
-                    setTextColor(Color.parseColor("#FCA5A5"))
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
-                    setTypeface(null, Typeface.BOLD)
-                    background = UiStyleHelper.roundedBg(context, "#3F1D24", "#EF4444", 8f)
-                    setPadding(dp(10), dp(7), dp(10), dp(7))
-                },
-                LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
-                    bottomMargin = dp(8)
-                }
-            )
+            setPadding(0, dp(12), 0, dp(10))
         }
 
         if (shortRestMins != null) {
@@ -1587,15 +1689,23 @@ class NativeShiftsView(
             contentBox.addView(
                 TextView(context).apply {
                     text = if (en) {
-                        "⚠ Short rest: $durStr since previous shift"
+                        "Short rest: $durStr since previous shift"
                     } else {
-                        "⚠ Lyhyt lepoaika: $durStr edellisestä vuorosta"
+                        "Lyhyt lepoaika: $durStr edellisestä vuorosta"
                     }
                     setTextColor(Color.parseColor("#FEF3C7"))
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
                     setTypeface(null, Typeface.BOLD)
-                    background = UiStyleHelper.roundedBg(context, "#3B2810", "#F59E0B", 8f)
-                    setPadding(dp(10), dp(7), dp(10), dp(7))
+                    compoundDrawablePadding = dp(7)
+                    setCompoundDrawables(
+                        UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_warning, "#FBBF24", 15),
+                        null,
+                        null,
+                        null
+                    )
+                    background = UiStyleHelper.hairlineBg(context, "#332310", 12f, "#55F59E0B")
+                    setPadding(dp(12), dp(9), dp(12), dp(9))
+                    UiStyleHelper.applyTabularNums(this)
                 },
                 LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
                     bottomMargin = dp(8)
@@ -1622,8 +1732,9 @@ class NativeShiftsView(
                         setTextColor(Color.parseColor("#FECACA"))
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
                         setTypeface(null, Typeface.BOLD)
-                        background = UiStyleHelper.roundedBg(context, "#3F1D24", "#EF4444", 8f)
-                        setPadding(dp(10), dp(7), dp(10), dp(7))
+                        background = UiStyleHelper.hairlineBg(context, "#321820", 12f, "#55EF4444")
+                        setPadding(dp(12), dp(9), dp(12), dp(9))
+                        UiStyleHelper.applyTabularNums(this)
                     },
                     LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
                         bottomMargin = dp(8)
@@ -1646,13 +1757,14 @@ class NativeShiftsView(
                         setTextColor(Color.parseColor(if (isPos) "#4ADE80" else "#FCA5A5"))
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
                         setTypeface(null, Typeface.BOLD)
-                        background = UiStyleHelper.roundedBg(
+                        background = UiStyleHelper.hairlineBg(
                             context,
-                            if (isPos) "#0F2E26" else "#3F1D24",
-                            if (isPos) "#22C55E" else "#F87171",
-                            8f
+                            if (isPos) "#102C24" else "#321820",
+                            12f,
+                            if (isPos) "#4422C55E" else "#44F87171"
                         )
-                        setPadding(dp(10), dp(7), dp(10), dp(7))
+                        setPadding(dp(12), dp(9), dp(12), dp(9))
+                        UiStyleHelper.applyTabularNums(this)
                     },
                     LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
                         bottomMargin = dp(8)
@@ -1666,15 +1778,16 @@ class NativeShiftsView(
             hasAny = true
             val card = LinearLayout(context).apply {
                 orientation = VERTICAL
-                background = UiStyleHelper.roundedBg(context, altBg, border, 10f)
-                setPadding(dp(12), dp(10), dp(12), dp(10))
+                background = UiStyleHelper.hairlineBg(context, altBg, 14f)
+                setPadding(dp(14), dp(12), dp(14), dp(12))
             }
             card.addView(
                 TextView(context).apply {
                     text = "${shift.startText} – ${shift.endText}"
                     setTextColor(Color.parseColor("#38BDF8"))
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
                     setTypeface(null, Typeface.BOLD)
+                    UiStyleHelper.applyTabularNums(this)
                 }
             )
             if (shift.location.isNotEmpty()) {
@@ -1682,9 +1795,9 @@ class NativeShiftsView(
                     TextView(context).apply {
                         text = shift.location
                         setTextColor(Color.parseColor("#F1F5F9"))
-                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
                         setTypeface(null, Typeface.BOLD)
-                        setPadding(0, dp(2), 0, 0)
+                        setPadding(0, dp(3), 0, 0)
                     }
                 )
             }
@@ -1693,7 +1806,7 @@ class NativeShiftsView(
                 card.addView(
                     TextView(context).apply {
                         text = sub
-                        setTextColor(Color.parseColor("#CBD5E1"))
+                        setTextColor(Color.parseColor("#94A3B8"))
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
                         setPadding(0, dp(2), 0, 0)
                     }
@@ -1710,20 +1823,36 @@ class NativeShiftsView(
         dayData?.absences?.forEach { absItem ->
             hasAny = true
             val borderHex = when (absItem.kind) {
-                "vacation" -> "#22C55E"
-                "sick" -> "#F87171"
-                else -> "#64748B"
+                "vacation" -> "#5522C55E"
+                "sick" -> "#55F87171"
+                else -> "#4464748B"
             }
             val tv = TextView(context).apply {
                 text = absItem.title
                 setTextColor(Color.parseColor("#F1F5F9"))
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
                 setTypeface(null, Typeface.BOLD)
-                background = UiStyleHelper.roundedBg(context, altBg, borderHex, 8f)
-                setPadding(dp(12), dp(9), dp(12), dp(9))
+                background = UiStyleHelper.hairlineBg(context, altBg, 12f, borderHex)
+                setPadding(dp(12), dp(10), dp(12), dp(10))
             }
             contentBox.addView(
                 tv,
+                LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                    bottomMargin = dp(8)
+                }
+            )
+        }
+
+        if (holidayName != null) {
+            contentBox.addView(
+                TextView(context).apply {
+                    text = holidayName
+                    setTextColor(Color.parseColor("#FCA5A5"))
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+                    setTypeface(null, Typeface.BOLD)
+                    background = UiStyleHelper.hairlineBg(context, "#321820", 12f, "#55EF4444")
+                    setPadding(dp(12), dp(9), dp(12), dp(9))
+                },
                 LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
                     bottomMargin = dp(8)
                 }
@@ -1736,8 +1865,8 @@ class NativeShiftsView(
                 text = (if (en) "Request: " else "Toive: ") + req.title
                 setTextColor(Color.parseColor("#EDE9FE"))
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
-                background = UiStyleHelper.roundedBg(context, "#2E1F47", "#8B5CF6", 8f)
-                setPadding(dp(12), dp(9), dp(12), dp(9))
+                background = UiStyleHelper.hairlineBg(context, "#2E1F47", 12f, "#558B5CF6")
+                setPadding(dp(12), dp(10), dp(12), dp(10))
             }
             contentBox.addView(
                 tv,
@@ -1753,6 +1882,7 @@ class NativeShiftsView(
                     text = if (en) "No scheduled shifts" else "Ei merkittyjä vuoroja"
                     setTextColor(Color.parseColor("#94A3B8"))
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+                    setPadding(dp(2), dp(2), dp(2), dp(4))
                 }
             )
         }
@@ -1760,8 +1890,8 @@ class NativeShiftsView(
         val commentTv = TextView(context).apply {
             setTextColor(Color.parseColor("#FDE68A"))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-            background = UiStyleHelper.roundedBg(context, "#2A2210", "#F59E0B", 8f)
-            setPadding(dp(10), dp(8), dp(10), dp(8))
+            background = UiStyleHelper.hairlineBg(context, "#2A2210", 12f, "#55F59E0B")
+            setPadding(dp(12), dp(9), dp(12), dp(9))
             visibility = if (dayData?.hasCommentCircle == true && !DemoModeHelper.isDemoEnabled(context)) View.VISIBLE else View.GONE
             text = if (en) "Loading shift comment..." else "Haetaan vuorokommenttia..."
         }
@@ -1774,9 +1904,7 @@ class NativeShiftsView(
 
         root.addView(contentBox)
 
-        val dialog = AlertDialog.Builder(context)
-            .setView(root)
-            .create()
+        val dialog = UiStyleHelper.createBottomSheetDialog(context, root)
 
         if (!DemoModeHelper.isDemoEnabled(context)) {
             val baseUrl = UrlNormalizer.getSavedBaseUrl(context)
@@ -1787,12 +1915,20 @@ class NativeShiftsView(
             val listDateParam = URLEncoder.encode("${date.monthValue}/${date.dayOfMonth}/${date.year} 00:00:00", "UTF-8")
 
             val btnAddReq = Button(context).apply {
-                text = if (en) "+ Add Request" else "+ Lisää toive"
+                text = if (en) "Add Request" else "Lisää toive"
                 isAllCaps = false
                 setTextColor(Color.WHITE)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
                 setTypeface(null, Typeface.BOLD)
-                background = UiStyleHelper.rippleRoundedBg(context, "#1982C4", "#38BDF8", 8f, "#44FFFFFF")
+                background = UiStyleHelper.rippleGradientRoundedBg(context, "#2090D8", "#1675B5", 12f)
+                compoundDrawablePadding = dp(4)
+                setCompoundDrawables(
+                    UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_plus, "#FFFFFF", 15),
+                    null,
+                    null,
+                    null
+                )
+                UiStyleHelper.attachPressScale(this)
                 setOnClickListener {
                     dialog.dismiss()
                     if (baseUrl.isNotBlank()) {
@@ -1805,7 +1941,7 @@ class NativeShiftsView(
             }
             btnRow.addView(
                 btnAddReq,
-                LayoutParams(0, dp(40), 1f).apply {
+                LayoutParams(0, dp(44), 1f).apply {
                     marginEnd = dp(8)
                 }
             )
@@ -1815,7 +1951,8 @@ class NativeShiftsView(
                 isAllCaps = false
                 setTextColor(Color.parseColor("#E2E8F0"))
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
-                background = UiStyleHelper.rippleRoundedBg(context, btnBg, borderStrong, 8f)
+                setTypeface(null, Typeface.BOLD)
+                background = UiStyleHelper.rippleHairlineBg(context, btnBg, 12f)
                 setOnClickListener {
                     dialog.dismiss()
                     if (baseUrl.isNotBlank()) {
@@ -1826,7 +1963,7 @@ class NativeShiftsView(
                     }
                 }
             }
-            btnRow.addView(btnOpenDay, LayoutParams(0, dp(40), 1f))
+            btnRow.addView(btnOpenDay, LayoutParams(0, dp(44), 1f))
             root.addView(btnRow)
 
             if (dayData?.hasCommentCircle == true && baseUrl.isNotBlank()) {
@@ -1850,19 +1987,18 @@ class NativeShiftsView(
         val btnClose = Button(context).apply {
             text = if (en) "Close" else "Sulje"
             isAllCaps = false
-            setTextColor(Color.parseColor("#CBD5E1"))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-            background = UiStyleHelper.rippleRoundedBg(context, btnBg, borderStrong, 8f)
+            setTextColor(Color.parseColor("#94A3B8"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+            background = UiStyleHelper.rippleTransparentBg(context, 12f)
             setOnClickListener { dialog.dismiss() }
         }
         root.addView(
             btnClose,
-            LayoutParams(LayoutParams.MATCH_PARENT, dp(38)).apply {
-                topMargin = dp(8)
+            LayoutParams(LayoutParams.MATCH_PARENT, dp(40)).apply {
+                topMargin = dp(6)
             }
         )
 
-        dialog.window?.setBackgroundDrawable(UiStyleHelper.roundedBg(context, cardBg, "#38BDF8", 14f))
         dialog.show()
     }
 
@@ -1871,33 +2007,30 @@ class NativeShiftsView(
         val shortNames = if (en) enShortMonths else fiShortMonths
         var selectedYear = displayedMonth.year
         val realNow = YearMonth.now()
-        val cardBg = UiStyleHelper.cardHex(context)
         val altBg = UiStyleHelper.cardAltHex(context)
         val btnBg = UiStyleHelper.headerCellHex(context)
-        val border = UiStyleHelper.borderHex(context)
-        val borderStrong = UiStyleHelper.borderStrongHex(context)
 
         val root = LinearLayout(context).apply {
             orientation = VERTICAL
-            setBackgroundColor(Color.parseColor(cardBg))
-            setPadding(dp(16), dp(16), dp(16), dp(14))
+            setPadding(dp(20), dp(4), dp(20), dp(6))
         }
 
         root.addView(
             TextView(context).apply {
                 text = if (en) "JUMP TO MONTH & YEAR" else "SIIRRY KUUKAUTEEN JA VUOTEEN"
                 setTextColor(Color.parseColor("#38BDF8"))
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
                 setTypeface(null, Typeface.BOLD)
+                letterSpacing = 0.06f
                 gravity = Gravity.CENTER
-                setPadding(0, 0, 0, dp(10))
+                setPadding(0, 0, 0, dp(12))
             }
         )
 
         val yearRow = LinearLayout(context).apply {
             orientation = HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            background = UiStyleHelper.roundedBg(context, altBg, border, 10f)
+            background = UiStyleHelper.hairlineBg(context, altBg, 14f)
             setPadding(dp(8), dp(6), dp(8), dp(6))
         }
 
@@ -1907,6 +2040,7 @@ class NativeShiftsView(
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
             setTypeface(null, Typeface.BOLD)
             gravity = Gravity.CENTER
+            UiStyleHelper.applyTabularNums(this)
         }
 
         val gridHost = LinearLayout(context).apply {
@@ -1914,9 +2048,7 @@ class NativeShiftsView(
             setPadding(0, dp(12), 0, dp(12))
         }
 
-        val dialog = AlertDialog.Builder(context)
-            .setView(root)
-            .create()
+        val dialog = UiStyleHelper.createBottomSheetDialog(context, root)
 
         fun renderMonths() {
             yearLabel.text = selectedYear.toString()
@@ -1929,15 +2061,19 @@ class NativeShiftsView(
                     val mVal = r * 3 + c + 1
                     val isSelected = (selectedYear == displayedMonth.year && mVal == displayedMonth.monthValue)
                     val isCurrent = (selectedYear == realNow.year && mVal == realNow.monthValue)
-                    val bgHex = if (isSelected) "#1982C4" else altBg
-                    val borderHex = if (isSelected || isCurrent) "#38BDF8" else border
                     val btn = Button(context).apply {
                         text = shortNames[mVal - 1]
                         isAllCaps = false
                         setTextColor(if (isSelected) Color.WHITE else Color.parseColor("#E2E8F0"))
-                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
                         setTypeface(null, Typeface.BOLD)
-                        background = UiStyleHelper.rippleRoundedBg(context, bgHex, borderHex, 8f)
+                        background = if (isSelected) {
+                            UiStyleHelper.rippleGradientRoundedBg(context, "#2090D8", "#1675B5", 10f)
+                        } else if (isCurrent) {
+                            UiStyleHelper.rippleHairlineBg(context, altBg, 10f, strokeHex = "#6638BDF8")
+                        } else {
+                            UiStyleHelper.rippleHairlineBg(context, altBg, 10f, strokeHex = null)
+                        }
                         setOnClickListener {
                             dialog.dismiss()
                             displayedMonth = YearMonth.of(selectedYear, mVal)
@@ -1946,7 +2082,7 @@ class NativeShiftsView(
                     }
                     mRow.addView(
                         btn,
-                        LayoutParams(0, dp(40), 1f).apply {
+                        LayoutParams(0, dp(42), 1f).apply {
                             setMargins(dp(3), dp(3), dp(3), dp(3))
                         }
                     )
@@ -1955,28 +2091,28 @@ class NativeShiftsView(
             }
         }
 
-        val btnPrevYear = Button(context).apply {
-            text = "◀"
-            setTextColor(Color.parseColor("#38BDF8"))
-            background = UiStyleHelper.rippleRoundedBg(context, btnBg, borderStrong, 8f)
+        val btnPrevYear = ImageButton(context).apply {
+            setImageDrawable(UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_chevron_left, "#38BDF8"))
+            scaleType = ImageView.ScaleType.CENTER
+            background = UiStyleHelper.rippleHairlineBg(context, btnBg, 10f, strokeHex = null)
             setOnClickListener {
                 selectedYear -= 1
                 renderMonths()
             }
         }
-        val btnNextYear = Button(context).apply {
-            text = "▶"
-            setTextColor(Color.parseColor("#38BDF8"))
-            background = UiStyleHelper.rippleRoundedBg(context, btnBg, borderStrong, 8f)
+        val btnNextYear = ImageButton(context).apply {
+            setImageDrawable(UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_chevron_right, "#38BDF8"))
+            scaleType = ImageView.ScaleType.CENTER
+            background = UiStyleHelper.rippleHairlineBg(context, btnBg, 10f, strokeHex = null)
             setOnClickListener {
                 selectedYear += 1
                 renderMonths()
             }
         }
 
-        yearRow.addView(btnPrevYear, LayoutParams(dp(42), dp(36)))
+        yearRow.addView(btnPrevYear, LayoutParams(dp(42), dp(38)))
         yearRow.addView(yearLabel, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
-        yearRow.addView(btnNextYear, LayoutParams(dp(42), dp(36)))
+        yearRow.addView(btnNextYear, LayoutParams(dp(42), dp(38)))
 
         root.addView(yearRow)
         root.addView(gridHost)
@@ -1988,8 +2124,9 @@ class NativeShiftsView(
             text = if (en) "Current month" else "Nykyinen kuukausi"
             isAllCaps = false
             setTextColor(Color.parseColor("#38BDF8"))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-            background = UiStyleHelper.rippleRoundedBg(context, btnBg, borderStrong, 8f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+            setTypeface(null, Typeface.BOLD)
+            background = UiStyleHelper.rippleHairlineBg(context, btnBg, 12f)
             setOnClickListener {
                 dialog.dismiss()
                 displayedMonth = YearMonth.now()
@@ -1999,17 +2136,16 @@ class NativeShiftsView(
         val btnCancel = Button(context).apply {
             text = if (en) "Cancel" else "Peruuta"
             isAllCaps = false
-            setTextColor(Color.parseColor("#CBD5E1"))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-            background = UiStyleHelper.rippleRoundedBg(context, btnBg, borderStrong, 8f)
+            setTextColor(Color.parseColor("#94A3B8"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+            background = UiStyleHelper.rippleTransparentBg(context, 12f)
             setOnClickListener { dialog.dismiss() }
         }
-        footer.addView(btnNow, LayoutParams(0, dp(38), 1f).apply { marginEnd = dp(8) })
-        footer.addView(btnCancel, LayoutParams(0, dp(38), 1f))
+        footer.addView(btnNow, LayoutParams(0, dp(42), 1f).apply { marginEnd = dp(8) })
+        footer.addView(btnCancel, LayoutParams(0, dp(42), 1f))
         root.addView(footer)
 
         renderMonths()
-        dialog.window?.setBackgroundDrawable(UiStyleHelper.roundedBg(context, cardBg, "#38BDF8", 14f))
         dialog.show()
     }
 
@@ -2025,11 +2161,6 @@ class NativeShiftsView(
             shift.startMinutes >= 11 * 60 + 30 -> eveningRgb
             else -> morningRgb
         }
-    }
-
-    private fun contrastColor(rgb: Int): Int {
-        val lum = 0.299 * Color.red(rgb) + 0.587 * Color.green(rgb) + 0.114 * Color.blue(rgb)
-        return if (lum > 150.0) Color.parseColor("#0F1722") else Color.WHITE
     }
 
     private fun dp(value: Int): Int = UiStyleHelper.dp(context, value)
