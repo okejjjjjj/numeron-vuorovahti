@@ -1,14 +1,13 @@
 #!/usr/bin/env python3
 """
-Numeron Vuorovahti (V2-with-light-theme) – Puuttuvan/muokatun leimauksen suora sulku (patch_forgot_stamp_close.py):
-- MainActivity.kt:
-  * Lisää SessionBridge.onCloseOverlay(refreshNative: Boolean) -rajapinnan WebView:stä natiivipuolelle
-  * Kun käyttäjä painaa "Peruuta", "X" tai taustahimmennystä "Lisää puuttuva leimaus"- tai
-    "Muokkaa leimausta" -ikkunassa (/WorktimeStamping), WebView-kerros sulkeutuu heti ja palaa
-    suoraan natiiviin Leimaus-näkymään (ilman taustalla näkyvää Numeronin WebView-leimaussivua)
-  * Kun tallennus tai poisto onnistuu ja Numeron sulkee modaalin/paneelin, WebView-kerros sulkeutuu
-    automaattisesti ja päivittää natiivin Leimaus-näkymän palvelimelta
-  * Viivästyttää siirtymäverhon poistoa (340 ms) leimausmodaalin avautuessa, jottei taustasivu välähdä
+Numeron Vuorovahti (V2-with-light-theme) – Työvuorolistapalkin nuolikuvake (patch_period_bar_chevron.py):
+- NativeShiftsView.kt:
+  * Muuttaa 3 viikon työvuorolistapalkin (periodBar) vaakasuuntaiseksi (HORIZONTAL, CENTER_VERTICAL)
+    ja sijoittaa tekstirivit sisempään pystysarakkeeseen (weight = 1f)
+  * Lisää oikeaan reunaan ic_chevron_small -nuolikuvakkeen (14x14 dp, textMutedHex), jotta
+    palkin painettavuus (jaksoyhteenveto, saldopohja ja SOTE-TES-lisät) näkyy selkeästi
+  * Kaventaa oikean reunan pehmusteen (10 dp -> 6 dp) ja lisää yksirivisen katkaisun (maxLines = 1,
+    ellipsize = END) tuntikoosteelle ja alkup.-riville kapeiden näyttöjen varmistamiseksi
 - app/build.gradle.kts:
   * Nostaa versionCode +1 ja versionName +1 (idempotentti)
 """
@@ -58,316 +57,228 @@ def replace_once(content: str, old: str, new: str, label: str) -> str:
     return content
 
 
-def patch_main_activity(path: Path) -> bool:
+def patch_native_shifts_view(path: Path) -> bool:
     text, nl = read_text_keep_nl(path)
     orig = text
 
-    # 1. Lisää onCloseOverlay(refreshNative: Boolean) SessionBridgeen
-    old_bridge = """                @android.webkit.JavascriptInterface
-                fun onSessionExpiringSoon() {
-                    runOnUiThread {
-                        handleWebSessionExpiringSoon()
-                    }
-                }
-            },
-            "SessionBridge"
-        )"""
-
-    new_bridge = """                @android.webkit.JavascriptInterface
-                fun onSessionExpiringSoon() {
-                    runOnUiThread {
-                        handleWebSessionExpiringSoon()
+    old_period_bar = """                val periodBar = LinearLayout(context).apply {
+                    orientation = VERTICAL
+                    background = UiStyleHelper.softPeriodBarBg(
+                        context = context,
+                        fillHex = if (isPeriodStartRow) UiStyleHelper.periodBarStartHex(context) else UiStyleHelper.periodBarMidHex(context),
+                        leftAccentHex = periodAccentHex
+                    )
+                    setPadding(dp(10), dp(5), dp(10), dp(5))
+                    setOnClickListener {
+                        showPeriodSummaryDialog(periodStart, periodEnd, pStats, periodBalance, combinedMap)
                     }
                 }
 
-                @android.webkit.JavascriptInterface
-                fun onCloseOverlay(refreshNative: Boolean) {
-                    runOnUiThread {
-                        if (isWebOverlayOpen && !isFinishing && !isDestroyed) {
-                            closeWebOverlay(refreshNative = refreshNative)
-                        }
-                    }
+                val topLine = LinearLayout(context).apply {
+                    orientation = HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
                 }
-            },
-            "SessionBridge"
-        )"""
+                val labelPrefix = if (en) "Period" else "Työvuorolista"
+                val rangeText = "${periodStart.format(shortDateFmt)}–${periodEnd.format(shortDateFmt)}"
+                val pTv = TextView(context).apply {
+                    text = "$labelPrefix $rangeText"
+                    setTextColor(Color.parseColor(if (isPeriodStartRow) periodAccentHex else UiStyleHelper.textMutedHex(context)))
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+                    setTypeface(null, if (isPeriodStartRow) Typeface.BOLD else Typeface.NORMAL)
+                    UiStyleHelper.applyTabularNums(this)
+                }
+                topLine.addView(pTv, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
 
-    text = replace_once(
-        text,
-        old_bridge,
-        new_bridge,
-        "MainActivity.SessionBridge: onCloseOverlay(refreshNative)-rajapinta"
-    )
+                if (pStats.shiftCount > 0) {
+                    val pHours = ScheduleShareHelper.formatHours(pStats.totalMinutes, en)
+                    val unitShort = if (en) "sh" else "v"
+                    val pBreakdownParts = mutableListOf<String>()
+                    if (pStats.morningCount > 0) pBreakdownParts.add(if (en) "${pStats.morningCount} morn" else "${pStats.morningCount} aamu")
+                    if (pStats.eveningCount > 0) pBreakdownParts.add(if (en) "${pStats.eveningCount} eve" else "${pStats.eveningCount} ilta")
+                    if (pStats.nightCount > 0) pBreakdownParts.add(if (en) "${pStats.nightCount} night" else "${pStats.nightCount} yö")
+                    val pBreakdownSuffix = if (pBreakdownParts.isNotEmpty()) " • ${pBreakdownParts.joinToString(" / ")}" else ""
 
-    # 2. Päivitä revealDelay huomioimaan avattava leimausmodaali (ei välähdystä taustasivusta)
-    old_stamp_finish = """                    url.contains("/WorktimeStamping", ignoreCase = true) -> {
-                        isAutoSubmittingLogin = false
-                        if (!isWebOverlayOpen) setActiveTab(btnNavStamp)
-                        val action = pendingOverlayAction
-                        if (isWebOverlayOpen && action != null) {
-                            pendingOverlayAction = null
-                            view?.postDelayed({
-                                if (action == "FORGOTTEN") {
-                                    view.evaluateJavascript(
-                                        "(function(){ try { if (typeof window.reloadForgottenStampPane === 'function') window.reloadForgottenStampPane(); if (typeof window.openForgottenStampPane === 'function') window.openForgottenStampPane(); if (typeof window._vvOpenForgotPanel === 'function') window._vvOpenForgotPanel(); var b = document.getElementById('forgottenStampButton'); if (b) b.click(); } catch(e){} })();",
-                                        null
-                                    )
-                                } else if (action.startsWith("EDIT:")) {
-                                    val rowId = action.removePrefix("EDIT:").filter { it.isDigit() }
-                                    if (rowId.isNotEmpty()) {
-                                        view.evaluateJavascript(
-                                            "(function(){ try { if (typeof window.getStampEditModal === 'function') window.getStampEditModal($rowId); } catch(e){} })();",
-                                            null
-                                        )
-                                    }
-                                }
-                            }, 250L)
-                        }
-                    }"""
-
-    new_stamp_finish = """                    url.contains("/WorktimeStamping", ignoreCase = true) -> {
-                        isAutoSubmittingLogin = false
-                        if (!isWebOverlayOpen) setActiveTab(btnNavStamp)
-                        val action = pendingOverlayAction
-                        if (isWebOverlayOpen && action != null) {
-                            pendingOverlayAction = null
-                            view?.postDelayed({
-                                if (action == "FORGOTTEN") {
-                                    view.evaluateJavascript(
-                                        "(function(){ try { window._vvOverlayCloseSent = false; window._vvOverlayOpenedAt = Date.now(); if (typeof window.reloadForgottenStampPane === 'function') window.reloadForgottenStampPane(); if (typeof window.openForgottenStampPane === 'function') window.openForgottenStampPane(); if (typeof window._vvOpenForgotPanel === 'function') window._vvOpenForgotPanel(); var b = document.getElementById('forgottenStampButton'); if (b) b.click(); } catch(e){} })();",
-                                        null
-                                    )
-                                } else if (action.startsWith("EDIT:")) {
-                                    val rowId = action.removePrefix("EDIT:").filter { it.isDigit() }
-                                    if (rowId.isNotEmpty()) {
-                                        view.evaluateJavascript(
-                                            "(function(){ try { window._vvOverlayCloseSent = false; window._vvOverlayOpenedAt = Date.now(); if (typeof window.getStampEditModal === 'function') window.getStampEditModal($rowId); } catch(e){} })();",
-                                            null
-                                        )
-                                    }
-                                }
-                            }, 250L)
-                            view?.postDelayed({
-                                if (!isAutoSubmittingLogin) {
-                                    endSnapshotTransition()
-                                }
-                            }, 360L)
-                            return
-                        }
-                    }"""
-
-    text = replace_once(
-        text,
-        old_stamp_finish,
-        new_stamp_finish,
-        "MainActivity.onPageFinished: sulava siirtymä puuttuvan/muokattavan leimauksen modaaliin"
-    )
-
-    # 3. CSS: #forgotStampPanel.force-open ei pakota paneelia näkyviin jos Numeron lisää .minimized-luokan
-    text = replace_once(
-        text,
-        "#forgotStampPanel.force-open {",
-        "#forgotStampPanel.force-open:not(.minimized) {",
-        "MainActivity CSS: #forgotStampPanel.force-open:not(.minimized)"
-    )
-
-    # 4. JS: Puuttuvan / muokattavan leimauksen paneelin ja modaalin sulku palaa suoraan natiivinäkymään
-    old_forgot_js = """                // === PUUTTUVAN / MUOKATTAVAN LEIMAUKSEN PANEELIN TUKI ===
-                if (!window._forgotStampHelperInstalled) {
-                    window._forgotStampHelperInstalled = true;
-                    function getForgotPanel() {
-                        return document.getElementById('forgotStampPanel') || document.querySelector('[id*="forgotStampPanel" i], [id*="ForgotStampPanel" i]');
+                    val hTv = TextView(context).apply {
+                        text = "${pStats.shiftCount} $unitShort • $pHours h$pBreakdownSuffix"
+                        gravity = Gravity.END
+                        setTextColor(Color.parseColor(if (isPeriodStartRow) UiStyleHelper.textSoftHex(context) else UiStyleHelper.textMutedHex(context)))
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
+                        setTypeface(null, Typeface.BOLD)
+                        UiStyleHelper.applyTabularNums(this)
                     }
-                    function openForgotPanel() {
-                        var panel = getForgotPanel();
-                        if (panel) {
-                            panel.classList.remove('minimized', 'hidden', 'hide');
-                            panel.classList.add('force-open');
-                            panel.style.top = '10%';
-                            panel.style.display = 'block';
+                    topLine.addView(
+                        hTv,
+                        LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply {
+                            marginStart = dp(6)
                         }
-                        var fog = document.querySelector('.drw-fog-of-war');
-                        if (fog) {
-                            fog.classList.add('showing');
-                            fog.style.display = 'block';
-                        }
+                    )
+                }
+                periodBar.addView(topLine, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+
+                if (periodBalance != null) {
+                    val balRow = LinearLayout(context).apply {
+                        orientation = HORIZONTAL
+                        gravity = Gravity.CENTER_VERTICAL
+                        setPadding(0, dp(2), 0, 0)
                     }
-                    function closeForgotPanel() {
-                        var panel = getForgotPanel();
-                        if (panel) {
-                            panel.classList.remove('force-open');
-                            panel.classList.add('minimized');
-                            panel.style.top = '100%';
-                            panel.style.display = 'none';
-                        }
-                        var fog = document.querySelector('.drw-fog-of-war');
-                        if (fog) {
-                            fog.classList.remove('showing');
-                            fog.style.display = 'none';
-                        }
+                    val planH = PeriodBalanceManager.formatHoursDecimal(periodBalance.plannedMinutes, en)
+                    val sickTag = if (periodBalance.creditedSickDays > 0) {
+                        if (en) " • ${periodBalance.creditedSickDays} SL credited" else " • ${periodBalance.creditedSickDays} SL hyvitetty"
+                    } else {
+                        ""
                     }
-                    document.addEventListener('click', function(e) {
-                        var openBtn = e.target && e.target.closest('#forgottenStampButton, #table-latest-stamps tbody tr');
-                        if (openBtn && !e.target.closest('#forgotStampPanel')) {
-                            openForgotPanel();
-                            setTimeout(openForgotPanel, 80);
-                            setTimeout(openForgotPanel, 250);
-                            return;
-                        }
-                        var cancelBtn = e.target && e.target.closest('#cancelPunchForgottenButton, #cancelPunchForgottenButtonHeader, .drw-fog-of-war');
-                        if (cancelBtn) {
-                            closeForgotPanel();
-                        }
-                    }, true);
-                    window._vvOpenForgotPanel = openForgotPanel;
+                    val origTv = TextView(context).apply {
+                        text = (if (en) "Plan $planH h" else "Alkup. $planH h") + sickTag
+                        setTextColor(Color.parseColor(UiStyleHelper.textMutedHex(context)))
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f)
+                        UiStyleHelper.applyTabularNums(this)
+                    }
+                    balRow.addView(origTv, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+
+                    val signedStr = PeriodBalanceManager.formatSignedHours(periodBalance.diffMinutes, en)
+                    val balColorHex = when {
+                        periodBalance.diffMinutes > 0 -> UiStyleHelper.positiveTextHex(context)
+                        periodBalance.diffMinutes < 0 -> UiStyleHelper.negativeTextHex(context)
+                        else -> UiStyleHelper.textMutedHex(context)
+                    }
+                    val balTv = TextView(context).apply {
+                        text = if (en) "Bal $signedStr" else "Saldo $signedStr"
+                        setTextColor(Color.parseColor(balColorHex))
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
+                        setTypeface(null, Typeface.BOLD)
+                        UiStyleHelper.applyTabularNums(this)
+                    }
+                    balRow.addView(balTv, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
+                    periodBar.addView(balRow, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
                 }"""
 
-    new_forgot_js = """                // === PUUTTUVAN / MUOKATTAVAN LEIMAUKSEN PANEELIN TUKI ===
-                if (!window._forgotStampHelperInstalled) {
-                    window._forgotStampHelperInstalled = true;
-                    window._vvOverlayCloseSent = false;
-                    window._vvOverlayPanelSeenOpen = false;
-                    window._vvOverlayOpenedAt = Date.now();
-                    function isWorktimeStampingPage() {
-                        return (window.location.pathname || '').toLowerCase().indexOf('/worktimestamping') !== -1;
+    new_period_bar = """                val periodBar = LinearLayout(context).apply {
+                    orientation = HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    background = UiStyleHelper.softPeriodBarBg(
+                        context = context,
+                        fillHex = if (isPeriodStartRow) UiStyleHelper.periodBarStartHex(context) else UiStyleHelper.periodBarMidHex(context),
+                        leftAccentHex = periodAccentHex
+                    )
+                    setPadding(dp(10), dp(5), dp(6), dp(5))
+                    setOnClickListener {
+                        showPeriodSummaryDialog(periodStart, periodEnd, pStats, periodBalance, combinedMap)
                     }
-                    function notifyCloseOverlay(refreshNative) {
-                        if (!isWorktimeStampingPage() || window._vvOverlayCloseSent) return;
-                        window._vvOverlayCloseSent = true;
-                        if (window.SessionBridge && typeof window.SessionBridge.onCloseOverlay === 'function') {
-                            window.SessionBridge.onCloseOverlay(!!refreshNative);
+                }
+
+                val periodContent = LinearLayout(context).apply {
+                    orientation = VERTICAL
+                }
+
+                val topLine = LinearLayout(context).apply {
+                    orientation = HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                }
+                val labelPrefix = if (en) "Period" else "Työvuorolista"
+                val rangeText = "${periodStart.format(shortDateFmt)}–${periodEnd.format(shortDateFmt)}"
+                val pTv = TextView(context).apply {
+                    text = "$labelPrefix $rangeText"
+                    setTextColor(Color.parseColor(if (isPeriodStartRow) periodAccentHex else UiStyleHelper.textMutedHex(context)))
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+                    setTypeface(null, if (isPeriodStartRow) Typeface.BOLD else Typeface.NORMAL)
+                    maxLines = 1
+                    UiStyleHelper.applyTabularNums(this)
+                }
+                topLine.addView(pTv, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
+
+                if (pStats.shiftCount > 0) {
+                    val pHours = ScheduleShareHelper.formatHours(pStats.totalMinutes, en)
+                    val unitShort = if (en) "sh" else "v"
+                    val pBreakdownParts = mutableListOf<String>()
+                    if (pStats.morningCount > 0) pBreakdownParts.add(if (en) "${pStats.morningCount} morn" else "${pStats.morningCount} aamu")
+                    if (pStats.eveningCount > 0) pBreakdownParts.add(if (en) "${pStats.eveningCount} eve" else "${pStats.eveningCount} ilta")
+                    if (pStats.nightCount > 0) pBreakdownParts.add(if (en) "${pStats.nightCount} night" else "${pStats.nightCount} yö")
+                    val pBreakdownSuffix = if (pBreakdownParts.isNotEmpty()) " • ${pBreakdownParts.joinToString(" / ")}" else ""
+
+                    val hTv = TextView(context).apply {
+                        text = "${pStats.shiftCount} $unitShort • $pHours h$pBreakdownSuffix"
+                        gravity = Gravity.END
+                        setTextColor(Color.parseColor(if (isPeriodStartRow) UiStyleHelper.textSoftHex(context) else UiStyleHelper.textMutedHex(context)))
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
+                        setTypeface(null, Typeface.BOLD)
+                        maxLines = 1
+                        ellipsize = TextUtils.TruncateAt.END
+                        UiStyleHelper.applyTabularNums(this)
+                    }
+                    topLine.addView(
+                        hTv,
+                        LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply {
+                            marginStart = dp(6)
                         }
+                    )
+                }
+                periodContent.addView(topLine, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+
+                if (periodBalance != null) {
+                    val balRow = LinearLayout(context).apply {
+                        orientation = HORIZONTAL
+                        gravity = Gravity.CENTER_VERTICAL
+                        setPadding(0, dp(2), 0, 0)
                     }
-                    function getForgotPanel() {
-                        return document.getElementById('forgotStampPanel') || document.querySelector('[id*="forgotStampPanel" i], [id*="ForgotStampPanel" i]');
+                    val planH = PeriodBalanceManager.formatHoursDecimal(periodBalance.plannedMinutes, en)
+                    val sickTag = if (periodBalance.creditedSickDays > 0) {
+                        if (en) " • ${periodBalance.creditedSickDays} SL credited" else " • ${periodBalance.creditedSickDays} SL hyvitetty"
+                    } else {
+                        ""
                     }
-                    function isElVisible(el) {
-                        if (!el) return false;
-                        if (el.classList.contains('minimized') || el.classList.contains('hidden') || el.classList.contains('hide')) return false;
-                        var st = window.getComputedStyle(el);
-                        return st && st.display !== 'none' && st.visibility !== 'hidden' && parseFloat(st.opacity || '1') > 0;
+                    val origTv = TextView(context).apply {
+                        text = (if (en) "Plan $planH h" else "Alkup. $planH h") + sickTag
+                        setTextColor(Color.parseColor(UiStyleHelper.textMutedHex(context)))
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f)
+                        maxLines = 1
+                        ellipsize = TextUtils.TruncateAt.END
+                        UiStyleHelper.applyTabularNums(this)
                     }
-                    function hasOpenStampDialog() {
-                        var panel = getForgotPanel();
-                        if (panel && panel.classList.contains('force-open') && isElVisible(panel)) return true;
-                        var modals = document.querySelectorAll('.modal');
-                        for (var i = 0; i < modals.length; i++) {
-                            var m = modals[i];
-                            if (m.id && m.id.toLowerCase().indexOf('session') !== -1) continue;
-                            if ((m.classList.contains('in') || m.classList.contains('show')) && isElVisible(m)) return true;
-                        }
-                        return false;
+                    balRow.addView(origTv, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply {
+                        marginEnd = dp(6)
+                    })
+
+                    val signedStr = PeriodBalanceManager.formatSignedHours(periodBalance.diffMinutes, en)
+                    val balColorHex = when {
+                        periodBalance.diffMinutes > 0 -> UiStyleHelper.positiveTextHex(context)
+                        periodBalance.diffMinutes < 0 -> UiStyleHelper.negativeTextHex(context)
+                        else -> UiStyleHelper.textMutedHex(context)
                     }
-                    function openForgotPanel() {
-                        window._vvOverlayCloseSent = false;
-                        window._vvOverlayPanelSeenOpen = true;
-                        window._vvOverlayOpenedAt = Date.now();
-                        var panel = getForgotPanel();
-                        if (panel) {
-                            panel.classList.remove('minimized', 'hidden', 'hide');
-                            panel.classList.add('force-open');
-                            panel.style.top = '10%';
-                            panel.style.display = 'block';
-                        }
-                        var fog = document.querySelector('.drw-fog-of-war');
-                        if (fog) {
-                            fog.classList.add('showing');
-                            fog.style.display = 'block';
-                        }
+                    val balTv = TextView(context).apply {
+                        text = if (en) "Bal $signedStr" else "Saldo $signedStr"
+                        setTextColor(Color.parseColor(balColorHex))
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
+                        setTypeface(null, Typeface.BOLD)
+                        maxLines = 1
+                        UiStyleHelper.applyTabularNums(this)
                     }
-                    function closeForgotPanel(refreshNative) {
-                        var panel = getForgotPanel();
-                        if (panel) {
-                            panel.classList.remove('force-open');
-                            panel.classList.add('minimized');
-                            panel.style.top = '100%';
-                            panel.style.display = 'none';
-                        }
-                        var fog = document.querySelector('.drw-fog-of-war');
-                        if (fog) {
-                            fog.classList.remove('showing');
-                            fog.style.display = 'none';
-                        }
-                        notifyCloseOverlay(!!refreshNative);
+                    balRow.addView(balTv, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
+                    periodContent.addView(balRow, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+                }
+
+                periodBar.addView(periodContent, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+                val periodArrow = ImageView(context).apply {
+                    setImageDrawable(
+                        UiStyleHelper.tintedIconDrawable(
+                            context,
+                            R.drawable.ic_chevron_small,
+                            UiStyleHelper.textMutedHex(context)
+                        )
+                    )
+                    scaleType = ImageView.ScaleType.CENTER_INSIDE
+                }
+                periodBar.addView(
+                    periodArrow,
+                    LayoutParams(dp(14), dp(14)).apply {
+                        marginStart = dp(4)
                     }
-                    if (typeof window.closeForgottenStampPane === 'function' && !window._vvClosePaneWrapped) {
-                        window._vvClosePaneWrapped = true;
-                        var origClosePane = window.closeForgottenStampPane;
-                        window.closeForgottenStampPane = function() {
-                            var res = origClosePane.apply(this, arguments);
-                            if (window._vvOverlayPanelSeenOpen && (Date.now() - (window._vvOverlayOpenedAt || 0)) > 400) {
-                                closeForgotPanel(true);
-                            }
-                            return res;
-                        };
-                    }
-                    document.addEventListener('click', function(e) {
-                        if (!e.target) return;
-                        var openBtn = e.target.closest('#forgottenStampButton, #table-latest-stamps tbody tr');
-                        if (openBtn && !e.target.closest('#forgotStampPanel') && !e.target.closest('.modal')) {
-                            openForgotPanel();
-                            setTimeout(openForgotPanel, 80);
-                            setTimeout(openForgotPanel, 250);
-                            return;
-                        }
-                        var cancelBtn = e.target.closest('#cancelPunchForgottenButton, #cancelPunchForgottenButtonHeader, .drw-fog-of-war, .modal-backdrop');
-                        if (cancelBtn) {
-                            closeForgotPanel(false);
-                            return;
-                        }
-                        var inDialog = e.target.closest('#forgotStampPanel, .modal');
-                        if (inDialog && isWorktimeStampingPage()) {
-                            var dismissEl = e.target.closest('[data-dismiss="modal"], button.close, .close');
-                            if (dismissEl) {
-                                closeForgotPanel(false);
-                                return;
-                            }
-                            var clickedBtn = e.target.closest('button, input[type="button"], a.btn');
-                            if (clickedBtn) {
-                                var lbl = (clickedBtn.innerText || clickedBtn.value || '').replace(/\s+/g, ' ').trim().toLowerCase();
-                                if (lbl === 'peruuta' || lbl === 'cancel' || lbl === 'sulje' || lbl === 'close' || lbl === 'avbryt') {
-                                    closeForgotPanel(false);
-                                    return;
-                                }
-                            }
-                        }
-                    }, true);
-                    if (window.jQuery) {
-                        try {
-                            window.jQuery(document).on('shown.bs.modal', '.modal', function() {
-                                if (isWorktimeStampingPage()) {
-                                    window._vvOverlayPanelSeenOpen = true;
-                                    window._vvOverlayOpenedAt = Date.now();
-                                }
-                            });
-                            window.jQuery(document).on('hidden.bs.modal', '.modal', function() {
-                                if (isWorktimeStampingPage() && window._vvOverlayPanelSeenOpen && !window._vvOverlayCloseSent) {
-                                    notifyCloseOverlay(true);
-                                }
-                            });
-                        } catch (_jqErr) {}
-                    }
-                    if (document.body && !document.body._vvDialogCloseObs && typeof MutationObserver !== 'undefined') {
-                        document.body._vvDialogCloseObs = true;
-                        new MutationObserver(function() {
-                            if (!isWorktimeStampingPage() || window._vvOverlayCloseSent) return;
-                            if (hasOpenStampDialog()) {
-                                window._vvOverlayPanelSeenOpen = true;
-                                return;
-                            }
-                            if (window._vvOverlayPanelSeenOpen && (Date.now() - (window._vvOverlayOpenedAt || 0)) > 500) {
-                                notifyCloseOverlay(true);
-                            }
-                        }).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'style'] });
-                    }
-                    window._vvOpenForgotPanel = openForgotPanel;
-                }"""
+                )"""
 
     text = replace_once(
         text,
-        old_forgot_js,
-        new_forgot_js,
-        "MainActivity JS: puuttuvan/muokattavan leimauksen sulku ja tallennus palaa suoraan natiivinäkymään"
+        old_period_bar,
+        new_period_bar,
+        "NativeShiftsView: 3 viikon työvuorolistapalkin oikean reunan nuolikuvake (>)"
     )
 
     if text != orig:
@@ -407,20 +318,20 @@ def patch_build_gradle(path: Path, should_bump: bool) -> bool:
 def main() -> int:
     changed = 0
 
-    ma_path = find_file("MainActivity.kt")
-    if ma_path is None:
-        print("[VIRHE] MainActivity.kt ei löytynyt!")
+    nsh_path = find_file("NativeShiftsView.kt")
+    if nsh_path is None:
+        print("[VIRHE] NativeShiftsView.kt ei löytynyt!")
         return 1
 
-    print(f"Käsitellään: {ma_path}")
-    ma_changed = patch_main_activity(ma_path)
-    if ma_changed:
+    print(f"Käsitellään: {nsh_path}")
+    nsh_changed = patch_native_shifts_view(nsh_path)
+    if nsh_changed:
         changed += 1
 
     gr_path = find_file("build.gradle.kts")
     if gr_path is not None:
         print(f"Käsitellään: {gr_path}")
-        if patch_build_gradle(gr_path, should_bump=ma_changed):
+        if patch_build_gradle(gr_path, should_bump=nsh_changed):
             changed += 1
     else:
         print("[EI LÖYTYNYT] build.gradle.kts")
