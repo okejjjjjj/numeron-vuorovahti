@@ -6,7 +6,9 @@ import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.graphics.Color
 import android.widget.RemoteViews
+import java.time.Duration
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
@@ -42,6 +44,32 @@ class ShiftWidgetProvider : AppWidgetProvider() {
             }
         }
 
+        private fun pickShiftColor(context: Context, shift: WorkShift?): Int {
+            if (shift == null) return Color.parseColor("#38BDF8")
+            val prefs = context.getSharedPreferences("NumeronPrefs", Context.MODE_PRIVATE)
+            val morningRgb = prefs.getInt("color_morning_rgb", SettingsDialogHelper.DEFAULT_MORNING_RGB)
+            val eveningRgb = prefs.getInt("color_evening_rgb", SettingsDialogHelper.DEFAULT_EVENING_RGB)
+            val nightRgb = prefs.getInt("color_night_rgb", SettingsDialogHelper.DEFAULT_NIGHT_RGB)
+            val startMin = shift.start.hour * 60 + shift.start.minute
+            val endMin = shift.end.hour * 60 + shift.end.minute
+            val crossesMidnight = shift.end.toLocalDate().isAfter(shift.start.toLocalDate()) || endMin < startMin
+            return when {
+                crossesMidnight || startMin >= 20 * 60 || startMin < 4 * 60 -> nightRgb
+                startMin >= 11 * 60 + 30 -> eveningRgb
+                else -> morningRgb
+            }
+        }
+
+        private fun formatDurationShort(mins: Long, en: Boolean): String {
+            val h = mins / 60L
+            val m = mins % 60L
+            return if (en) {
+                if (h > 0L) "${h}h ${m}m" else "${m}m"
+            } else {
+                if (h > 0L) "$h h $m min" else "$m min"
+            }
+        }
+
         private fun updateWidget(
             context: Context,
             appWidgetManager: AppWidgetManager,
@@ -49,6 +77,7 @@ class ShiftWidgetProvider : AppWidgetProvider() {
         ) {
             val en = DemoModeHelper.isEnglish(context)
             val isDemo = DemoModeHelper.isDemoEnabled(context)
+            val isAmoled = UiStyleHelper.isAmoled(context)
             val prefs = context.getSharedPreferences("NumeronPrefs", Context.MODE_PRIVATE)
 
             val isClockedIn = if (isDemo) {
@@ -66,37 +95,59 @@ class ShiftWidgetProvider : AppWidgetProvider() {
 
             val now = LocalDateTime.now()
             val today = LocalDate.now()
+            val ongoingShift = shifts
+                .filter { !it.isAllDayLeave && !it.start.isAfter(now.plusMinutes(30)) && it.end.isAfter(now.minusHours(3)) }
+                .minByOrNull { it.start }
             val activeOrNext = shifts
                 .filter { !it.isAllDayLeave && it.end.isAfter(now) }
                 .minByOrNull { it.start }
 
+            val displayShift = if (isClockedIn && ongoingShift != null) ongoingShift else activeOrNext
+
             val statusText = when {
+                isClockedIn && ongoingShift != null -> {
+                    val remMins = Duration.between(now, ongoingShift.end).toMinutes()
+                    if (remMins > 0L) {
+                        val remStr = formatDurationShort(remMins, en)
+                        if (en) "● CLOCKED IN • $remStr left" else "● TÖISSÄ • Jäljellä $remStr"
+                    } else if (remMins == 0L) {
+                        if (en) "● CLOCKED IN • Shift done" else "● TÖISSÄ • Vuoro täynnä"
+                    } else {
+                        val overStr = formatDurationShort(-remMins, en)
+                        if (en) "● CLOCKED IN • +$overStr" else "● TÖISSÄ • Ylitöillä +$overStr"
+                    }
+                }
                 isClockedIn -> if (en) "● CLOCKED IN" else "● TÖISSÄ"
                 activeOrNext != null && !activeOrNext.start.isAfter(now) -> if (en) "SHIFT IN PROGRESS" else "VUORO KÄYNNISSÄ"
                 else -> if (en) "NEXT SHIFT" else "SEURAAVA VUORO"
             }
 
+            val statusColor = when {
+                isClockedIn -> Color.parseColor("#4ADE80")
+                else -> Color.parseColor("#38BDF8")
+            }
+
             val mainLine: String
             val subLine: String
-            if (activeOrNext != null) {
-                val dayPrefix = when (activeOrNext.start.toLocalDate()) {
+            if (displayShift != null) {
+                val dayPrefix = when (displayShift.start.toLocalDate()) {
                     today -> if (en) "Today" else "Tänään"
                     today.plusDays(1) -> if (en) "Tomorrow" else "Huomenna"
                     else -> {
-                        val dow = (if (en) enDow else fiDow)[activeOrNext.start.dayOfWeek.value - 1]
-                        "$dow ${activeOrNext.start.format(dateFmt)}"
+                        val dow = (if (en) enDow else fiDow)[displayShift.start.dayOfWeek.value - 1]
+                        "$dow ${displayShift.start.format(dateFmt)}"
                     }
                 }
-                val timePart = "${activeOrNext.start.format(timeFmt)}–${activeOrNext.end.format(timeFmt)}"
+                val timePart = "${displayShift.start.format(timeFmt)}–${displayShift.end.format(timeFmt)}"
                 mainLine = "$dayPrefix $timePart"
                 val detailParts = listOf(
-                    activeOrNext.location.trim(),
-                    activeOrNext.description.lineSequence().firstOrNull()?.trim().orEmpty()
+                    displayShift.location.trim(),
+                    displayShift.description.lineSequence().firstOrNull()?.trim().orEmpty()
                 ).filter { it.isNotEmpty() }
                 subLine = if (detailParts.isNotEmpty()) {
                     detailParts.joinToString(" • ")
                 } else {
-                    activeOrNext.title
+                    displayShift.title
                 }
             } else {
                 mainLine = if (en) "No upcoming shifts" else "Ei tulevia vuoroja"
@@ -109,6 +160,8 @@ class ShiftWidgetProvider : AppWidgetProvider() {
                 if (en) "IN" else "SISÄÄN"
             }
             val btnBg = if (isClockedIn) R.drawable.bg_notif_btn_out else R.drawable.bg_notif_btn_in
+            val cardBg = if (isAmoled) R.drawable.bg_widget_card_amoled else R.drawable.bg_widget_card
+            val accentColor = pickShiftColor(context, displayShift)
 
             val openAppIntent = Intent(context, MainActivity::class.java).apply {
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
@@ -134,7 +187,10 @@ class ShiftWidgetProvider : AppWidgetProvider() {
             )
 
             val views = RemoteViews(context.packageName, R.layout.widget_shift_info).apply {
+                setInt(R.id.widgetRoot, "setBackgroundResource", cardBg)
+                setInt(R.id.widgetAccentBar, "setBackgroundColor", accentColor)
                 setTextViewText(R.id.widgetStatus, statusText)
+                setTextColor(R.id.widgetStatus, statusColor)
                 setTextViewText(R.id.widgetShiftMain, mainLine)
                 setTextViewText(R.id.widgetShiftSub, subLine)
                 setTextViewText(R.id.widgetBtnStamp, btnLabel)

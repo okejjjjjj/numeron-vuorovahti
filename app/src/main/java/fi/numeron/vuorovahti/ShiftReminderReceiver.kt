@@ -717,6 +717,7 @@ class BackgroundSyncWorker(
             prefs.edit()
                 .putLong("last_valid_session_ms", System.currentTimeMillis())
                 .apply()
+            cleanupAppCaches(appContext)
             ShiftWidgetProvider.updateAllWidgets(appContext)
             QuickStampTileService.requestTileUpdate(appContext)
             ShiftReminderReceiver.ensureBackgroundSyncScheduled(appContext, forceReplace = true)
@@ -728,6 +729,40 @@ class BackgroundSyncWorker(
             } else {
                 Result.retry()
             }
+        }
+    }
+
+    private fun cleanupAppCaches(context: Context) {
+        try {
+            val nowMs = System.currentTimeMillis()
+            val sevenDaysMs = 7L * 24L * 60L * 60L * 1000L
+            val twelveMonthsAgo = LocalDate.now().minusMonths(12)
+
+            // 1. Poista yli 7 päivää vanhat jaetut vuorolistakuvat
+            val shareDir = java.io.File(context.cacheDir, "shared_schedules")
+            if (shareDir.exists() && shareDir.isDirectory) {
+                shareDir.listFiles()?.forEach { f ->
+                    if (f.isFile && (nowMs - f.lastModified()) > sevenDaysMs) {
+                        f.delete()
+                    }
+                }
+            }
+
+            // 2. Poista yli 12 kuukautta vanhat kuukausivälimuistit (vv_month_YYYY_MM.json)
+            val monthRegex = Regex("^vv_month_(\\d{4})_(\\d{2})\\.json$")
+            context.cacheDir.listFiles()?.forEach { f ->
+                val m = monthRegex.matchEntire(f.name) ?: return@forEach
+                val y = m.groupValues[1].toIntOrNull() ?: return@forEach
+                val mo = m.groupValues[2].toIntOrNull() ?: return@forEach
+                val ymDate = try { LocalDate.of(y, mo, 1) } catch (_: Exception) { null }
+                if (ymDate != null && ymDate.isBefore(twelveMonthsAgo)) {
+                    f.delete()
+                }
+            }
+
+            // 3. Kaksitasoisen saldoseurannan huolto (60 pv jäädytys / 450 pv vanheneminen)
+            PeriodBalanceManager.runMaintenance(context)
+        } catch (_: Exception) {
         }
     }
 }

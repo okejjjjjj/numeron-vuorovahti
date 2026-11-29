@@ -1,6 +1,6 @@
 package fi.numeron.vuorovahti
 
-import android.app.AlertDialog
+import android.app.Dialog
 import android.app.DatePickerDialog
 import android.app.TimePickerDialog
 import android.content.ContentUris
@@ -482,123 +482,102 @@ object CalendarChangeTracker {
 
     fun showManageChangesDialog(context: Context, onChanged: (() -> Unit)? = null) {
         val changes = getLastChanges(context)
-        val density = context.resources.displayMetrics.density
-        fun dp(v: Int): Int = (v * density).toInt()
+        fun dp(v: Int): Int = UiStyleHelper.dp(context, v)
 
-        val themeBgHex = UiStyleHelper.bgHex(context)
-        val themeCardHex = UiStyleHelper.cardHex(context)
-        val themeBorderHex = UiStyleHelper.hairlineHex(context)
+        val themeCardAltHex = UiStyleHelper.cardAltHex(context)
+        val themeBtnHex = UiStyleHelper.headerCellHex(context)
 
-        fun makeCardBg(fillHex: String = themeCardHex, strokeHex: String = themeBorderHex, radiusDp: Int = 16): GradientDrawable {
-            return GradientDrawable().apply {
-                setColor(Color.parseColor(fillHex))
-                setStroke(1, Color.parseColor(strokeHex))
-                cornerRadius = dp(radiusDp).toFloat()
-            }
-        }
-
-        val rootContainer = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.parseColor(themeBgHex))
-        }
-
-        val headerBar = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.parseColor(themeCardHex))
-            setPadding(dp(20), dp(18), dp(20), dp(14))
-        }
-        headerBar.addView(TextView(context).apply {
-            text = "Kalenterimuutosten hallinta"
-            textSize = 19f
-            setTypeface(null, Typeface.BOLD)
-            setTextColor(Color.parseColor("#F1F5F9"))
-        })
-        headerBar.addView(TextView(context).apply {
-            text = if (changes.isEmpty()) "Ei avoimia muutoksia" else "Yhteenveto: ${formatSummary(changes)}"
-            textSize = 12f
-            setTextColor(Color.parseColor("#38BDF8"))
-            setPadding(0, dp(2), 0, 0)
-        })
-        rootContainer.addView(headerBar)
-
-        val topDivider = View(context).apply { setBackgroundColor(Color.parseColor(themeBorderHex)) }
-        rootContainer.addView(topDivider, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1))
-
-        val scroll = ScrollView(context).apply { isFillViewport = true }
         val rootLayout = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), dp(14), dp(16), dp(16))
+            setPadding(dp(20), dp(4), dp(20), dp(8))
         }
-        scroll.addView(rootLayout)
-        rootContainer.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
 
-        var dialogRef: AlertDialog? = null
+        rootLayout.addView(TextView(context).apply {
+            text = "KALENTERIMUUTOSTEN HALLINTA"
+            textSize = 11.5f
+            letterSpacing = 0.06f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.parseColor("#38BDF8"))
+        })
+        rootLayout.addView(TextView(context).apply {
+            text = if (changes.isEmpty()) "Ei avoimia muutoksia" else "Yhteenveto: ${formatSummary(changes)}"
+            textSize = 16.5f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.parseColor("#F1F5F9"))
+            setPadding(0, dp(3), 0, dp(12))
+        })
+
+        var dialogRef: Dialog? = null
 
         if (changes.isEmpty()) {
             val emptyBox = LinearLayout(context).apply {
                 orientation = LinearLayout.VERTICAL
-                background = makeCardBg(themeCardHex, themeBorderHex, 16)
-                setPadding(dp(16), dp(20), dp(16), dp(20))
+                background = UiStyleHelper.hairlineBg(context, themeCardAltHex, 14f)
+                setPadding(dp(16), dp(18), dp(16), dp(18))
             }
             emptyBox.addView(TextView(context).apply {
                 text = "Ei viimeisimpiä synkronoinnin tekemiä kalenterimuutoksia."
-                setTextColor(Color.parseColor("#CBD5E1"))
+                setTextColor(Color.parseColor("#94A3B8"))
                 textSize = 14f
             })
-            rootLayout.addView(emptyBox)
+            rootLayout.addView(
+                emptyBox,
+                LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { bottomMargin = dp(12) }
+            )
         } else {
-            val headerTv = TextView(context).apply {
+            rootLayout.addView(TextView(context).apply {
                 text = "Voit perua yksittäisiä muutoksia, muokata niiden tietoja tai kumota kaikki kerralla:"
                 setTextColor(Color.parseColor("#94A3B8"))
-                textSize = 13f
-                setPadding(0, 0, 0, dp(12))
-            }
-            rootLayout.addView(headerTv)
+                textSize = 12.5f
+                setPadding(0, 0, 0, dp(10))
+            })
 
             for (item in changes) {
                 val accentHex = when (item.type) {
-                    ChangeType.ADDED -> "#10B981"
+                    ChangeType.ADDED -> "#22C55E"
                     ChangeType.MODIFIED -> "#38BDF8"
-                    ChangeType.REMOVED -> "#EF4444"
+                    ChangeType.REMOVED -> "#F87171"
                 }
 
                 val card = LinearLayout(context).apply {
                     orientation = LinearLayout.VERTICAL
-                    background = makeCardBg(themeCardHex, themeBorderHex, 16)
-                    setPadding(dp(14), dp(14), dp(14), dp(14))
+                    background = UiStyleHelper.hairlineBg(context, themeCardAltHex, 14f)
+                    setPadding(dp(14), dp(12), dp(14), dp(12))
                     layoutParams = LinearLayout.LayoutParams(
                         LinearLayout.LayoutParams.MATCH_PARENT,
                         LinearLayout.LayoutParams.WRAP_CONTENT
                     ).apply {
-                        bottomMargin = dp(12)
+                        bottomMargin = dp(10)
                     }
                 }
 
-                val badgeTv = TextView(context).apply {
+                card.addView(TextView(context).apply {
                     text = when (item.type) {
                         ChangeType.ADDED -> "LISÄTTY"
                         ChangeType.MODIFIED -> "MUOKATTU"
                         ChangeType.REMOVED -> "POISTETTU"
                     }
-                    textSize = 11f
-                    letterSpacing = 0.05f
+                    textSize = 10.5f
+                    letterSpacing = 0.06f
                     setTypeface(null, Typeface.BOLD)
                     setTextColor(Color.parseColor(accentHex))
                     setPadding(0, 0, 0, dp(4))
-                }
-                card.addView(badgeTv)
+                })
 
                 val bodyLines = formatChangeDisplay(item).substringAfter("] ").trim()
-                val infoTv = TextView(context).apply {
+                card.addView(TextView(context).apply {
                     text = bodyLines
                     setTextColor(Color.parseColor("#F1F5F9"))
-                    textSize = 14f
-                }
-                card.addView(infoTv)
+                    textSize = 13.5f
+                    UiStyleHelper.applyTabularNums(this)
+                })
 
                 val btnRow = LinearLayout(context).apply {
                     orientation = LinearLayout.HORIZONTAL
-                    setPadding(0, dp(12), 0, 0)
+                    setPadding(0, dp(10), 0, 0)
                 }
 
                 val btnEdit = Button(context).apply {
@@ -606,10 +585,12 @@ object CalendarChangeTracker {
                     isAllCaps = false
                     textSize = 13f
                     setTypeface(null, Typeface.BOLD)
-                    background = makeCardBg("#1E3A5F", "#0284C7", 8)
+                    background = UiStyleHelper.rippleHairlineBg(context, "#152A44", 10f, strokeHex = "#4438BDF8")
                     setTextColor(Color.parseColor("#E0F2FE"))
-                    setPadding(dp(14), dp(8), dp(14), dp(8))
-                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    setPadding(dp(12), dp(8), dp(12), dp(8))
+                    minHeight = 0
+                    minimumHeight = dp(38)
+                    layoutParams = LinearLayout.LayoutParams(0, dp(38), 1f).apply {
                         marginEnd = dp(8)
                     }
                 }
@@ -619,10 +600,12 @@ object CalendarChangeTracker {
                     isAllCaps = false
                     textSize = 13f
                     setTypeface(null, Typeface.BOLD)
-                    background = makeCardBg("#3F1D24", "#DC2626", 8)
-                    setTextColor(Color.parseColor("#FEE2E2"))
-                    setPadding(dp(14), dp(8), dp(14), dp(8))
-                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                    background = UiStyleHelper.rippleHairlineBg(context, "#321820", 10f, "#33F87171", "#44F87171")
+                    setTextColor(Color.parseColor("#FECACA"))
+                    setPadding(dp(12), dp(8), dp(12), dp(8))
+                    minHeight = 0
+                    minimumHeight = dp(38)
+                    layoutParams = LinearLayout.LayoutParams(0, dp(38), 1f)
                 }
 
                 if (item.type != ChangeType.REMOVED) {
@@ -666,18 +649,12 @@ object CalendarChangeTracker {
                         }
                     }
                 }
-
             }
         }
 
-        val bottomDivider = View(context).apply { setBackgroundColor(Color.parseColor(themeBorderHex)) }
-        rootContainer.addView(bottomDivider, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1))
-
-        val footerBar = LinearLayout(context).apply {
+        val actionRow = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.END
-            setBackgroundColor(Color.parseColor(themeCardHex))
-            setPadding(dp(16), dp(12), dp(16), dp(12))
+            setPadding(0, dp(4), 0, 0)
         }
 
         if (changes.isNotEmpty()) {
@@ -686,15 +663,9 @@ object CalendarChangeTracker {
                 isAllCaps = false
                 textSize = 13f
                 setTypeface(null, Typeface.BOLD)
-                background = makeCardBg("#3F1D24", "#DC2626", 8)
-                setTextColor(Color.parseColor("#FEE2E2"))
-                setPadding(dp(14), dp(10), dp(14), dp(10))
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.WRAP_CONTENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply {
-                    marginEnd = dp(10)
-                }
+                background = UiStyleHelper.rippleHairlineBg(context, "#321820", 12f, "#33F87171", "#55F87171")
+                setTextColor(Color.parseColor("#FECACA"))
+                setPadding(dp(12), dp(10), dp(12), dp(10))
                 setOnClickListener {
                     isEnabled = false
                     val appCtx = context.applicationContext
@@ -717,47 +688,43 @@ object CalendarChangeTracker {
                     }
                 }
             }
-            footerBar.addView(btnRevertAll)
+            actionRow.addView(btnRevertAll, LinearLayout.LayoutParams(0, dp(44), 1f).apply { marginEnd = dp(8) })
         }
 
         val btnAccept = Button(context).apply {
             text = "Hyväksy"
             isAllCaps = false
-            textSize = 14f
+            textSize = 13.5f
             setTypeface(null, Typeface.BOLD)
-            background = makeCardBg("#10B981", "#34D399", 8)
-            setTextColor(Color.parseColor("#FFFFFF"))
-            setPadding(dp(18), dp(10), dp(18), dp(10))
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { marginEnd = dp(8) }
+            background = UiStyleHelper.rippleGradientRoundedBg(context, "#16A34A", "#15803D", 12f)
+            setTextColor(Color.WHITE)
+            UiStyleHelper.attachPressScale(this)
             setOnClickListener {
                 clearChanges(context)
                 dialogRef?.dismiss()
                 onChanged?.invoke()
             }
         }
-        footerBar.addView(btnAccept)
+        actionRow.addView(btnAccept, LinearLayout.LayoutParams(0, dp(44), 1f))
+        rootLayout.addView(actionRow, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
 
         val btnClose = Button(context).apply {
             text = "Sulje"
             isAllCaps = false
-            textSize = 14f
-            setTypeface(null, Typeface.BOLD)
-            background = makeCardBg("#1982C4", "#38BDF8", 8)
-            setTextColor(Color.parseColor("#FFFFFF"))
-            setPadding(dp(20), dp(10), dp(20), dp(10))
+            textSize = 13.5f
+            background = UiStyleHelper.rippleTransparentBg(context, 12f)
+            setTextColor(Color.parseColor("#94A3B8"))
             setOnClickListener { dialogRef?.dismiss() }
         }
-        footerBar.addView(btnClose)
-        rootContainer.addView(footerBar)
+        rootLayout.addView(
+            btnClose,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(40)).apply {
+                topMargin = dp(6)
+            }
+        )
 
-        val dialog = AlertDialog.Builder(context)
-            .setView(rootContainer)
-            .create()
+        val dialog = UiStyleHelper.createBottomSheetDialog(context, rootLayout)
         dialogRef = dialog
-        dialog.window?.setBackgroundDrawable(makeCardBg(themeBgHex, themeBorderHex, 18))
         dialog.show()
     }
 
@@ -766,59 +733,43 @@ object CalendarChangeTracker {
         item: CalendarChangeItem,
         onSaved: () -> Unit
     ) {
-        val density = context.resources.displayMetrics.density
-        fun dp(v: Int): Int = (v * density).toInt()
-
-        fun makeCardBg(fillHex: String = "#182332", strokeHex: String = "#2A394A", radiusDp: Int = 10): GradientDrawable {
-            return GradientDrawable().apply {
-                setColor(Color.parseColor(fillHex))
-                setStroke(dp(1), Color.parseColor(strokeHex))
-                cornerRadius = dp(radiusDp).toFloat()
-            }
-        }
-
-        val rootContainer = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.parseColor("#0F1722"))
-        }
-
-        val headerBar = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.parseColor("#182332"))
-            setPadding(dp(20), dp(16), dp(20), dp(14))
-        }
-        headerBar.addView(TextView(context).apply {
-            text = "Muokkaa kalenteritapahtumaa"
-            textSize = 18f
-            setTypeface(null, Typeface.BOLD)
-            setTextColor(Color.parseColor("#F1F5F9"))
-        })
-        rootContainer.addView(headerBar)
+        fun dp(v: Int): Int = UiStyleHelper.dp(context, v)
+        val themeCardAltHex = UiStyleHelper.cardAltHex(context)
+        val themeBtnHex = UiStyleHelper.headerCellHex(context)
 
         val layout = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(18), dp(14), dp(18), dp(14))
+            setPadding(dp(20), dp(4), dp(20), dp(8))
         }
-        rootContainer.addView(layout)
+
+        layout.addView(TextView(context).apply {
+            text = "MUOKKAA KALENTERITAPAHTUMAA"
+            textSize = 11.5f
+            letterSpacing = 0.06f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.parseColor("#38BDF8"))
+            setPadding(0, 0, 0, dp(10))
+        })
 
         val lblTitle = TextView(context).apply {
             text = "Tapahtuman otsikko"
-            textSize = 13f
-            setTextColor(Color.parseColor("#CBD5E1"))
-            setPadding(0, 0, 0, dp(6))
+            textSize = 12.5f
+            setTextColor(Color.parseColor("#94A3B8"))
+            setPadding(dp(2), 0, 0, dp(5))
         }
         val inputTitle = EditText(context).apply {
             setText(item.title)
             inputType = InputType.TYPE_CLASS_TEXT
-            background = makeCardBg("#111923", "#37475A", 8)
+            background = UiStyleHelper.hairlineBg(context, themeCardAltHex, 12f)
             setTextColor(Color.parseColor("#F1F5F9"))
             setPadding(dp(12), dp(10), dp(12), dp(10))
+            textSize = 14f
         }
 
         val chkAllDay = CheckBox(context).apply {
             text = "Koko päivän tapahtuma (loma/vapaa)"
             isChecked = item.isAllDay
-            setTextColor(Color.parseColor("#F1F5F9"))
+            setTextColor(Color.parseColor("#E2E8F0"))
             setPadding(dp(4), dp(12), 0, dp(12))
         }
 
@@ -838,11 +789,13 @@ object CalendarChangeTracker {
         val timeFmt = DateTimeFormatter.ofPattern("HH:mm")
 
         fun stylePickerBtn(btn: Button) {
-            btn.background = makeCardBg("#182332", "#37475A", 8)
+            btn.background = UiStyleHelper.rippleHairlineBg(context, themeCardAltHex, 12f)
             btn.setTextColor(Color.parseColor("#38BDF8"))
             btn.isAllCaps = false
             btn.textSize = 14f
-            btn.setPadding(dp(12), dp(10), dp(12), dp(10))
+            btn.setTypeface(null, Typeface.BOLD)
+            btn.setPadding(dp(14), dp(11), dp(14), dp(11))
+            UiStyleHelper.applyTabularNums(btn)
             btn.layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
@@ -916,42 +869,32 @@ object CalendarChangeTracker {
 
         val footerBar = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.END
-            setBackgroundColor(Color.parseColor("#182332"))
-            setPadding(dp(16), dp(12), dp(16), dp(12))
+            setPadding(0, dp(6), 0, 0)
         }
 
         val btnCancel = Button(context).apply {
             text = "Peruuta"
             isAllCaps = false
-            background = makeCardBg("#233040", "#37475A", 8)
+            background = UiStyleHelper.rippleHairlineBg(context, themeBtnHex, 12f)
             setTextColor(Color.parseColor("#CBD5E1"))
             setPadding(dp(16), dp(10), dp(16), dp(10))
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply {
-                marginEnd = dp(10)
-            }
         }
 
         val btnSave = Button(context).apply {
             text = "Tallenna"
             isAllCaps = false
             setTypeface(null, Typeface.BOLD)
-            background = makeCardBg("#1982C4", "#38BDF8", 8)
-            setTextColor(Color.parseColor("#FFFFFF"))
+            background = UiStyleHelper.rippleGradientRoundedBg(context, "#2090D8", "#1675B5", 12f)
+            setTextColor(Color.WHITE)
             setPadding(dp(20), dp(10), dp(20), dp(10))
+            UiStyleHelper.attachPressScale(this)
         }
 
-        footerBar.addView(btnCancel)
-        footerBar.addView(btnSave)
-        rootContainer.addView(footerBar)
+        footerBar.addView(btnCancel, LinearLayout.LayoutParams(0, dp(44), 1f).apply { marginEnd = dp(8) })
+        footerBar.addView(btnSave, LinearLayout.LayoutParams(0, dp(44), 1f))
+        layout.addView(footerBar)
 
-        val dialog = AlertDialog.Builder(context)
-            .setView(rootContainer)
-            .create()
-        dialog.window?.setBackgroundDrawable(makeCardBg("#0F1722", "#2A394A", 14))
+        val dialog = UiStyleHelper.createBottomSheetDialog(context, layout)
 
         btnCancel.setOnClickListener { dialog.dismiss() }
         btnSave.setOnClickListener {

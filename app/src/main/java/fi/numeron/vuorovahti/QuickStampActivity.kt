@@ -349,6 +349,7 @@ class QuickStampActivity : AppCompatActivity() {
         if (isCompleted || isFinishing || isDestroyed) return
         isCompleted = true
         cancelTimeout()
+        performResultHaptic(isSuccess = (badgeText == "✓"))
 
         progressBar.visibility = View.GONE
         statusBadge.background = GradientDrawable().apply {
@@ -371,6 +372,30 @@ class QuickStampActivity : AppCompatActivity() {
         val r = Runnable { finishCleanly() }
         closeRunnable = r
         mainHandler.postDelayed(r, closeDelayMs)
+    }
+
+    private fun performResultHaptic(isSuccess: Boolean) {
+        try {
+            val vibrator: android.os.Vibrator? = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+                val vm = getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? android.os.VibratorManager
+                vm?.defaultVibrator
+            } else {
+                @Suppress("DEPRECATION")
+                getSystemService(Context.VIBRATOR_SERVICE) as? android.os.Vibrator
+            }
+            if (vibrator == null || !vibrator.hasVibrator()) return
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+                if (isSuccess) {
+                    vibrator.vibrate(android.os.VibrationEffect.createOneShot(38L, android.os.VibrationEffect.DEFAULT_AMPLITUDE))
+                } else {
+                    vibrator.vibrate(android.os.VibrationEffect.createWaveform(longArrayOf(0L, 45L, 70L, 55L), -1))
+                }
+            } else {
+                @Suppress("DEPRECATION")
+                if (isSuccess) vibrator.vibrate(38L) else vibrator.vibrate(longArrayOf(0L, 45L, 70L, 55L), -1)
+            }
+        } catch (_: Exception) {
+        }
     }
 
     private fun finishCleanly() {

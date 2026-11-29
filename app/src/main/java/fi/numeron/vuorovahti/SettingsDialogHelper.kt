@@ -1,26 +1,29 @@
 package fi.numeron.vuorovahti
 
 import android.Manifest
-import android.app.AlertDialog
+import android.app.Dialog
 import android.content.Context
 import android.content.pm.PackageManager
+import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Typeface
+import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
 import android.provider.CalendarContract
-import android.content.res.ColorStateList
 import android.text.InputType
 import android.text.method.PasswordTransformationMethod
+import android.transition.Fade
+import android.transition.TransitionManager
+import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
+import android.view.Window
+import android.view.WindowManager
 import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.EditText
+import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.Spinner
@@ -28,6 +31,11 @@ import android.widget.Switch
 import android.widget.TextView
 import androidx.core.content.ContextCompat
 import androidx.work.WorkManager
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -75,7 +83,7 @@ object SettingsDialogHelper {
     val DEFAULT_EVENING_RGB = Color.rgb(246, 191, 38)
     val DEFAULT_NIGHT_RGB = Color.rgb(142, 36, 170)
 
-        fun getAvailableCalendars(context: Context): List<CalendarOption> {
+    fun getAvailableCalendars(context: Context): List<CalendarOption> {
         val en = DemoModeHelper.isEnglish(context)
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CALENDAR) != PackageManager.PERMISSION_GRANTED) {
             return emptyList()
@@ -118,7 +126,6 @@ object SettingsDialogHelper {
             .map { it.first }
     }
 
-
     private fun formatTimestamp(ms: Long, fallback: String, en: Boolean = false): String {
         if (ms <= 0L) return fallback
         val fmt = DateTimeFormatter.ofPattern(if (en) "dd.MM.yyyy 'at' HH:mm" else "dd.MM.yyyy 'klo' HH:mm")
@@ -135,8 +142,7 @@ object SettingsDialogHelper {
         val en = DemoModeHelper.isEnglish(context)
         val isDemoActive = DemoModeHelper.isDemoEnabled(context)
         val prefs = context.getSharedPreferences("NumeronPrefs", Context.MODE_PRIVATE)
-        val density = context.resources.displayMetrics.density
-        fun dp(v: Int): Int = (v * density).toInt()
+        fun dp(v: Int): Int = UiStyleHelper.dp(context, v)
 
         val themeBgHex = UiStyleHelper.bgHex(context)
         val themeCardHex = UiStyleHelper.cardHex(context)
@@ -157,37 +163,39 @@ object SettingsDialogHelper {
             setBackgroundColor(Color.parseColor(themeBgHex))
         }
 
+        // === YLÄPALKKI ===
         val headerBar = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setBackgroundColor(Color.parseColor(themeCardHex))
-            setPadding(dp(20), dp(18), dp(20), dp(14))
+            setPadding(dp(18), dp(16), dp(16), dp(12))
         }
         val headerTitleCol = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
         headerTitleCol.addView(TextView(context).apply {
-            text = if (en) "Vuorovahti – Settings" else "Vuorovahti – Asetukset"
-            textSize = 19f
+            text = if (en) "Settings" else "Asetukset"
+            textSize = 20f
             setTypeface(null, Typeface.BOLD)
             setTextColor(Color.parseColor("#F1F5F9"))
         })
         headerTitleCol.addView(TextView(context).apply {
-            text = if (en) "Credentials, calendar sync & notifications" else "Tunnukset, kalenterisynkronointi ja ilmoitukset"
+            text = if (en) "Vuorovahti" else "Numeron Vuorovahti"
             textSize = 12f
             setTextColor(Color.parseColor("#94A3B8"))
-            setPadding(0, dp(2), 0, 0)
+            setPadding(0, dp(1), 0, 0)
         })
         headerBar.addView(headerTitleCol)
 
-        var dialogRef: AlertDialog? = null
-        var testCredentialsJob: kotlinx.coroutines.Job? = null
+        var dialogRef: Dialog? = null
+        var testCredentialsJob: Job? = null
+        var asyncInitJob: Job? = null
 
         if (isDemoActive) {
             val langPill = LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL
-                background = makeCardBg(themeCardAltHex, themeBorderHex, 12)
+                background = makeCardBg(themeCardAltHex, themeBorderHex, 10)
                 setPadding(dp(2), dp(2), dp(2), dp(2))
             }
             fun makeLangBtn(label: String, targetLang: String, active: Boolean): TextView {
@@ -198,7 +206,7 @@ object SettingsDialogHelper {
                     setTextColor(Color.parseColor(if (active) "#FFFFFF" else "#94A3B8"))
                     setPadding(dp(9), dp(5), dp(9), dp(5))
                     if (active) {
-                        background = makeCardBg("#1982C4", "#38BDF8", 6)
+                        background = makeCardBg("#1982C4", "#38BDF8", 8)
                     }
                     setOnClickListener {
                         DemoModeHelper.setDemoLanguage(context, targetLang)
@@ -215,22 +223,90 @@ object SettingsDialogHelper {
 
         rootContainer.addView(headerBar)
 
+        // === 4 VÄLILEHDEN SEGMENTTIPALKKI ===
+        val tabBarHost = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(Color.parseColor(themeCardHex))
+            setPadding(dp(12), dp(2), dp(12), dp(10))
+        }
+        val tabBar = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            background = makeCardBg(themeCardAltHex, themeBorderHex, 12)
+            setPadding(dp(3), dp(3), dp(3), dp(3))
+        }
+        tabBarHost.addView(tabBar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        rootContainer.addView(tabBarHost)
+
         val divider = View(context).apply {
             setBackgroundColor(Color.parseColor(themeBorderHex))
         }
         rootContainer.addView(divider, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1))
 
+        // === SISÄLTÖALUE (4 OSION SÄILIÖT) ===
         val scrollView = ScrollView(context).apply {
             isFillViewport = true
         }
-        val layout = LinearLayout(context).apply {
+        val contentRoot = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), dp(14), dp(16), dp(16))
+            setPadding(dp(14), dp(12), dp(14), dp(16))
         }
-        scrollView.addView(layout)
+        scrollView.addView(contentRoot)
         rootContainer.addView(scrollView, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
 
-        fun createSectionCard(title: String): LinearLayout {
+        val secConn = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+        val secCal = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE }
+        val secNotif = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE }
+        val secAbout = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE }
+
+        val tabSections = listOf(
+            Triple(if (en) "Login" else "Yhteys", secConn, 0),
+            Triple(if (en) "Calendar" else "Kalenteri", secCal, 1),
+            Triple(if (en) "Alerts" else "Ilmoitukset", secNotif, 2),
+            Triple(if (en) "About" else "Tietoja", secAbout, 3)
+        )
+        val tabButtons = mutableListOf<Button>()
+        var activeTabIdx = 0
+
+        fun selectSettingsTab(idx: Int) {
+            activeTabIdx = idx
+            try {
+                TransitionManager.beginDelayedTransition(contentRoot, Fade().apply { duration = 110L })
+            } catch (_: Exception) {
+            }
+            tabSections.forEachIndexed { i, (_, sec, _) ->
+                sec.visibility = if (i == idx) View.VISIBLE else View.GONE
+            }
+            tabButtons.forEachIndexed { i, btn ->
+                val active = (i == idx)
+                btn.background = if (active) {
+                    UiStyleHelper.rippleHairlineBg(context, "#1982C4", 9f, "#44FFFFFF", strokeHex = null)
+                } else {
+                    UiStyleHelper.rippleTransparentBg(context, 9f)
+                }
+                btn.setTextColor(if (active) Color.WHITE else Color.parseColor("#94A3B8"))
+                btn.setTypeface(null, if (active) Typeface.BOLD else Typeface.NORMAL)
+            }
+            scrollView.scrollTo(0, 0)
+        }
+
+        tabSections.forEachIndexed { idx, (label, _, _) ->
+            val btn = Button(context).apply {
+                text = label
+                isAllCaps = false
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                setPadding(dp(4), dp(2), dp(4), dp(2))
+                minWidth = 0
+                minimumWidth = 0
+                minHeight = 0
+                minimumHeight = dp(34)
+                maxLines = 1
+                setOnClickListener { selectSettingsTab(idx) }
+            }
+            tabButtons.add(btn)
+            tabBar.addView(btn, LinearLayout.LayoutParams(0, dp(34), 1f))
+        }
+
+        fun createSectionCard(parentSection: LinearLayout, title: String): LinearLayout {
             val card = LinearLayout(context).apply {
                 orientation = LinearLayout.VERTICAL
                 background = makeCardBg(themeCardHex, themeBorderHex, 16)
@@ -239,7 +315,7 @@ object SettingsDialogHelper {
                     LinearLayout.LayoutParams.MATCH_PARENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT
                 ).apply {
-                    bottomMargin = dp(14)
+                    bottomMargin = dp(12)
                 }
             }
             val sectionHeader = TextView(context).apply {
@@ -251,15 +327,15 @@ object SettingsDialogHelper {
                 setPadding(0, 0, 0, dp(8))
             }
             card.addView(sectionHeader)
-            layout.addView(card)
+            parentSection.addView(card)
             return card
         }
 
         fun createLabel(text: String): TextView = TextView(context).apply {
             this.text = text
-            textSize = 13f
+            textSize = 12.5f
             setTextColor(Color.parseColor("#CBD5E1"))
-            setPadding(0, dp(10), 0, dp(5))
+            setPadding(dp(2), dp(10), 0, dp(5))
         }
 
         fun styleEditText(et: EditText) {
@@ -277,13 +353,12 @@ object SettingsDialogHelper {
             btn.textSize = 14f
             btn.setTypeface(null, Typeface.BOLD)
             btn.setPadding(dp(14), dp(11), dp(14), dp(11))
-            val lp = LinearLayout.LayoutParams(
+            btn.layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply {
                 topMargin = dp(10)
             }
-            btn.layoutParams = lp
         }
 
         fun styleSpinner(spinner: Spinner) {
@@ -346,10 +421,7 @@ object SettingsDialogHelper {
                 }
             }
 
-            row.setOnClickListener {
-                sw.isChecked = !sw.isChecked
-            }
-
+            row.setOnClickListener { sw.isChecked = !sw.isChecked }
             row.addView(textCol)
             row.addView(sw)
             parent.addView(row)
@@ -375,20 +447,6 @@ object SettingsDialogHelper {
                 }
             }
         }
-
-        // === KORTTI 1: TILA JA AIKATAULUT ===
-        val statusCard = createSectionCard(if (en) "Status and schedules" else "Tila ja aikataulut")
-
-        val initialSyncCalendar = prefs.getBoolean("sync_calendar_enabled", true)
-        val initialShiftReminders = prefs.getBoolean("shift_reminders_enabled", true)
-        val initialTrackRequests = prefs.getBoolean("track_requests", true)
-        val anyBackgroundEnabled = initialSyncCalendar || initialShiftReminders || initialTrackRequests
-
-        val lastSyncMs = prefs.getLong("last_calendar_sync_ms", 0L)
-        val lastNotifMs = prefs.getLong("last_reminder_sent_ms", 0L)
-        val lastNotifLabel = prefs.getString("last_reminder_sent_label", "") ?: ""
-        val nextNotifMs = prefs.getLong("next_reminder_ms", 0L)
-        val nextNotifLabel = prefs.getString("next_reminder_label", "") ?: ""
 
         fun launchSystemSettingsIntent(intent: android.content.Intent): Boolean {
             return try {
@@ -420,41 +478,89 @@ object SettingsDialogHelper {
 
         fun openPrivacyPolicy() {
             val url = PRIVACY_POLICY_URL.trim()
-            val isConfigured = url.startsWith("https://") || url.startsWith("http://")
-            if (isConfigured) {
-                val opened = launchSystemSettingsIntent(
-                    android.content.Intent(
-                        android.content.Intent.ACTION_VIEW,
-                        android.net.Uri.parse(url)
-                    )
-                )
-                if (!opened) {
+            if (url.startsWith("https://") || url.startsWith("http://")) {
+                if (!launchSystemSettingsIntent(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url)))) {
                     android.widget.Toast.makeText(
                         context,
                         if (en) "Could not open browser" else "Selainta ei voitu avata",
                         android.widget.Toast.LENGTH_SHORT
                     ).show()
                 }
-            } else {
-                android.widget.Toast.makeText(
-                    context,
-                    if (en) "Privacy policy URL is not configured yet" else "Tietoturvaselosteen osoitetta ei ole vielä määritetty",
-                    android.widget.Toast.LENGTH_LONG
-                ).show()
             }
         }
 
-        // Korostettu päivityskehotus ylimmäksi, näytetään vain jos Play-kaupassa on uudempi versio
+        fun openBatteryOptimizationSettings() {
+            val pkgUri = android.net.Uri.parse("package:${context.packageName}")
+            if (!launchSystemSettingsIntent(android.content.Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))) {
+                launchSystemSettingsIntent(android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkgUri))
+            }
+        }
+
+        fun openNotificationSettings() {
+            val pkgUri = android.net.Uri.parse("package:${context.packageName}")
+            val notifIntent = android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName)
+            }
+            if (!launchSystemSettingsIntent(notifIntent)) {
+                launchSystemSettingsIntent(android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkgUri))
+            }
+        }
+
+        fun areAppNotificationsAllowed(): Boolean {
+            val hasRuntimePerm = android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.TIRAMISU ||
+                ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+            return hasRuntimePerm && androidx.core.app.NotificationManagerCompat.from(context).areNotificationsEnabled()
+        }
+
+        fun addStatusRow(parent: LinearLayout, title: String, value: String, subValue: String? = null): Pair<TextView, TextView> {
+            val box = LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                background = makeCardBg(themeCardAltHex, themeBorderHex, 12)
+                setPadding(dp(12), dp(9), dp(12), dp(9))
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply {
+                    bottomMargin = dp(8)
+                }
+            }
+            box.addView(TextView(context).apply {
+                text = title
+                textSize = 11f
+                setTextColor(Color.parseColor("#94A3B8"))
+            })
+            val valueTv = TextView(context).apply {
+                text = value
+                textSize = 14f
+                setTypeface(null, Typeface.BOLD)
+                setTextColor(Color.parseColor("#F1F5F9"))
+                setPadding(0, dp(2), 0, 0)
+                UiStyleHelper.applyTabularNums(this)
+            }
+            box.addView(valueTv)
+            val subTv = TextView(context).apply {
+                text = subValue ?: ""
+                textSize = 12f
+                setTextColor(Color.parseColor("#38BDF8"))
+                setPadding(0, dp(2), 0, 0)
+                visibility = if (!subValue.isNullOrEmpty()) View.VISIBLE else View.GONE
+            }
+            box.addView(subTv)
+            parent.addView(box)
+            return Pair(valueTv, subTv)
+        }
+
+        // Päivitysbanneri ylimmäksi (näkyy välilehdestä riippumatta jos Play-kaupassa on uudempi versio)
         val updateBanner = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            background = makeCardBg("#3B2810", "#F59E0B", 12)
+            background = makeCardBg("#3B2810", "#F59E0B", 14)
             setPadding(dp(16), dp(14), dp(16), dp(14))
             visibility = View.GONE
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply {
-                bottomMargin = dp(14)
+                bottomMargin = dp(12)
             }
         }
         updateBanner.addView(TextView(context).apply {
@@ -482,180 +588,24 @@ object SettingsDialogHelper {
             setOnClickListener { openPlayStorePage() }
         }
         updateBanner.addView(btnBannerUpdate)
-        layout.addView(updateBanner, 0)
+        contentRoot.addView(updateBanner)
 
-        
-        fun openBatteryOptimizationSettings() {
-            val pkgUri = android.net.Uri.parse("package:${context.packageName}")
-            val openedList = launchSystemSettingsIntent(
-                android.content.Intent(
-                    android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS
-                )
-            )
-            if (!openedList) {
-                launchSystemSettingsIntent(
-                    android.content.Intent(
-                        android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                        pkgUri
-                    )
-                )
-            }
-        }
+        contentRoot.addView(secConn)
+        contentRoot.addView(secCal)
+        contentRoot.addView(secNotif)
+        contentRoot.addView(secAbout)
 
-        fun openNotificationSettings() {
-            val pkgUri = android.net.Uri.parse("package:${context.packageName}")
-            val notifIntent = android.content.Intent(
-                android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS
-            ).apply {
-                putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName)
-            }
-            if (!launchSystemSettingsIntent(notifIntent)) {
-                launchSystemSettingsIntent(
-                    android.content.Intent(
-                        android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                        pkgUri
-                    )
-                )
-            }
-        }
+        val initialSyncCalendar = prefs.getBoolean("sync_calendar_enabled", true)
+        val initialShiftReminders = prefs.getBoolean("shift_reminders_enabled", true)
+        val initialTrackRequests = prefs.getBoolean("track_requests", true)
+        val anyBackgroundEnabled = initialSyncCalendar || initialShiftReminders || initialTrackRequests
 
-        fun areAppNotificationsAllowed(): Boolean {
-            val hasRuntimePerm = android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.TIRAMISU ||
-                ContextCompat.checkSelfPermission(
-                    context,
-                    Manifest.permission.POST_NOTIFICATIONS
-                ) == PackageManager.PERMISSION_GRANTED
-            return hasRuntimePerm &&
-                androidx.core.app.NotificationManagerCompat.from(context).areNotificationsEnabled()
-        }
+        // =====================================================================
+        // OSIO 1: YHTEYS & TILA (secConn)
+        // =====================================================================
+        val authCard = createSectionCard(secConn, if (en) "Login and connection" else "Kirjautuminen ja yhteys")
 
-        fun addStatusRow(parent: LinearLayout, title: String, value: String, subValue: String? = null): Pair<TextView, TextView> {
-            val box = LinearLayout(context).apply {
-                orientation = LinearLayout.VERTICAL
-                background = makeCardBg(themeCardAltHex, themeBorderHex, 12)
-                setPadding(dp(12), dp(9), dp(12), dp(9))
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply {
-                    bottomMargin = dp(8)
-                }
-            }
-            box.addView(TextView(context).apply {
-                text = title
-                textSize = 11f
-                setTextColor(Color.parseColor("#94A3B8"))
-            })
-            val valueTv = TextView(context).apply {
-                text = value
-                textSize = 14f
-                setTypeface(null, Typeface.BOLD)
-                setTextColor(Color.parseColor("#F1F5F9"))
-                setPadding(0, dp(2), 0, 0)
-            }
-            box.addView(valueTv)
-            val subTv = TextView(context).apply {
-                text = subValue ?: ""
-                textSize = 12f
-                setTextColor(Color.parseColor("#38BDF8"))
-                setPadding(0, dp(2), 0, 0)
-                visibility = if (!subValue.isNullOrEmpty()) View.VISIBLE else View.GONE
-            }
-            box.addView(subTv)
-            parent.addView(box)
-            return Pair(valueTv, subTv)
-        }
-
-        addStatusRow(
-            statusCard,
-            if (en) "Shifts and calendar checked" else "Työvuorot ja kalenteri tarkistettu",
-            formatTimestamp(lastSyncMs, if (en) "Not checked yet" else "Ei vielä tarkistettu", en)
-        )
-        val (nextSyncValueTv, _) = addStatusRow(
-            statusCard,
-            if (en) "Next automatic check" else "Seuraava automaattinen tarkistus",
-            if (!anyBackgroundEnabled) {
-                if (en) "Disabled" else "Pois käytöstä"
-            } else {
-                formatTimestamp(
-                    prefs.getLong("next_calendar_sync_ms", 0L),
-                    if (en) "Weekdays at 10:15–11:00 and 14:30–15:00" else "Arkisin klo 10:15–11:00 ja 14:30–15:00",
-                    en
-                )
-            }
-        )
-        if (anyBackgroundEnabled) {
-            try {
-                val future = WorkManager.getInstance(context).getWorkInfosForUniqueWork("NumeronVuorovahtiSync")
-                future.addListener({
-                    try {
-                        val infos = future.get()
-                        val nextRun = infos.firstOrNull { !it.state.isFinished }?.nextScheduleTimeMillis ?: 0L
-                        if (nextRun > System.currentTimeMillis() && nextRun < Long.MAX_VALUE) {
-                            nextSyncValueTv.text = formatTimestamp(
-                                nextRun,
-                                if (en) "Weekdays at 10:15–11:00 and 14:30–15:00" else "Arkisin klo 10:15–11:00 ja 14:30–15:00",
-                                en
-                            )
-                        }
-                    } catch (_: Exception) {
-                    }
-                }, ContextCompat.getMainExecutor(context))
-            } catch (_: Exception) {
-            }
-        }
-        addStatusRow(
-            statusCard,
-            if (en) "Last stamp notification sent" else "Edellinen leimausnotifikaatio lähetetty",
-            formatTimestamp(lastNotifMs, if (en) "Not sent yet" else "Ei vielä lähetetty", en),
-            if (lastNotifMs > 0L) lastNotifLabel else null
-        )
-        val (nextNotifValueTv, nextNotifSubTv) = addStatusRow(
-            statusCard,
-            if (en) "Next stamp notification scheduled" else "Seuraava leimausnotifikaatio lähetetään",
-            when {
-                !initialShiftReminders -> if (en) "Stamp reminders disabled" else "Leimausmuistutukset pois käytöstä"
-                nextNotifMs > System.currentTimeMillis() -> formatTimestamp(nextNotifMs, "", en)
-                else -> if (en) "No upcoming scheduled alarms" else "Ei tulevia ajoitettuja hälytyksiä"
-            },
-            if (initialShiftReminders && nextNotifMs > System.currentTimeMillis()) nextNotifLabel else null
-        )
-
-
-        val powerManager = context.getSystemService(Context.POWER_SERVICE) as android.os.PowerManager
-        val ignoringBatteryOpt = powerManager.isIgnoringBatteryOptimizations(context.packageName)
-        val (batteryOptValueTv, batteryOptSubTv) = addStatusRow(
-            statusCard,
-            if (en) "Battery optimization" else "Akun virransäästörajoitukset",
-            if (ignoringBatteryOpt) {
-                if (en) "Unrestricted (background sync active)" else "Ei rajoitettu (taustasynkronointi aktiivinen)"
-            } else {
-                if (en) "Optimized – tap to remove restriction" else "Optimoitu – napauta poistaaksesi rajoitus"
-            },
-            if (ignoringBatteryOpt) {
-                if (en) "Tap to open battery settings" else "Napauta avataksesi virransäästöasetukset"
-            } else {
-                if (en) "Ensures background sync works in sleep mode" else "Varmistaa tausta-ajojen toiminnan lepotilassa"
-            }
-        )
-        statusCard.getChildAt(statusCard.childCount - 1).setOnClickListener {
-            openBatteryOptimizationSettings()
-        }
-
-        val (notifPermValueTv, notifPermSubTv) = addStatusRow(
-            statusCard,
-            if (en) "Notification permission" else "Ilmoitusten tila",
-            "",
-            ""
-        )
-        statusCard.getChildAt(statusCard.childCount - 1).setOnClickListener {
-            openNotificationSettings()
-        }
-
-        // === KORTTI 2: KIRJAUTUMINEN JA YHTEYS ===
-        val authCard = createSectionCard(if (en) "Login and connection" else "Kirjautuminen ja yhteys")
-
-        authCard.addView(createLabel(if (en) "Organization ID or address (e.g. demo or https://demo.numeronwfm.com)" else "Organisaatiotunnus tai kirjautumisosoite (esim. demo tai https://demo.numeronwfm.com)"))
+        authCard.addView(createLabel(if (en) "Organization ID or address (e.g. demo)" else "Organisaatiotunnus tai osoite (esim. demo)"))
         val savedOrgPref = (prefs.getString("org_raw_input", "") ?: "").trim()
             .ifEmpty { (prefs.getString("server_url", "") ?: "").trim() }
         val editOrg = EditText(context).apply {
@@ -670,23 +620,18 @@ object SettingsDialogHelper {
         authCard.addView(createLabel(if (en) "Username" else "Käyttäjätunnus"))
         val editUser = EditText(context).apply {
             hint = if (en) "Username" else "Käyttäjätunnus"
-            setText(SecureCredentialManager.getUsername(context) ?: "")
+            setText("")
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
             isSingleLine = true
             styleEditText(this)
         }
         authCard.addView(editUser)
 
-        val existingPassword = SecureCredentialManager.getPassword(context) ?: ""
-        val hasSavedPassword = existingPassword.isNotEmpty()
+        var existingPassword = ""
 
         authCard.addView(createLabel(if (en) "Password" else "Salasana"))
         val editPass = EditText(context).apply {
-            hint = if (hasSavedPassword) {
-                if (en) "•••••••• (saved – type new to change)" else "•••••••• (tallennettu – kirjoita uusi vaihtaaksesi)"
-            } else {
-                if (en) "Password" else "Salasana"
-            }
+            hint = if (en) "Password" else "Salasana"
             setText("")
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
             transformationMethod = PasswordTransformationMethod.getInstance()
@@ -695,18 +640,9 @@ object SettingsDialogHelper {
         }
         authCard.addView(editPass)
 
-        val wasAuthBlocked = !isDemoActive && BackgroundAuthHelper.isCredentialBlocked(context)
         val tvTestStatus = TextView(context).apply {
-            text = if (wasAuthBlocked) {
-                if (en) {
-                    "Automatic login paused after a rejected password. Please verify your credentials and save."
-                } else {
-                    "Automaattinen kirjautuminen pysäytettiin virheellisen tunnuksen tai salasanan vuoksi. Tarkista tiedot ja tallenna."
-                }
-            } else {
-                ""
-            }
-            setTextColor(Color.parseColor(if (wasAuthBlocked) "#EF4444" else "#94A3B8"))
+            text = ""
+            setTextColor(Color.parseColor("#94A3B8"))
             textSize = 13f
             setPadding(0, dp(8), 0, dp(2))
         }
@@ -756,28 +692,90 @@ object SettingsDialogHelper {
         }
         authCard.addView(btnTestCredentials)
         authCard.addView(tvTestStatus)
-        authCard.addView(TextView(context).apply {
-            text = if (en) {
-                "Credentials are stored only on your device and sent solely to the Numeron address you enter. They are never shared with third parties or external servers."
+
+        val statusCard = createSectionCard(secConn, if (en) "Status and schedules" else "Tila ja aikataulut")
+        val lastSyncMs = prefs.getLong("last_calendar_sync_ms", 0L)
+        val lastNotifMs = prefs.getLong("last_reminder_sent_ms", 0L)
+        val lastNotifLabel = prefs.getString("last_reminder_sent_label", "") ?: ""
+        val nextNotifMs = prefs.getLong("next_reminder_ms", 0L)
+        val nextNotifLabel = prefs.getString("next_reminder_label", "") ?: ""
+
+        addStatusRow(
+            statusCard,
+            if (en) "Shifts and calendar checked" else "Työvuorot ja kalenteri tarkistettu",
+            formatTimestamp(lastSyncMs, if (en) "Not checked yet" else "Ei vielä tarkistettu", en)
+        )
+        val (nextSyncValueTv, _) = addStatusRow(
+            statusCard,
+            if (en) "Next automatic check" else "Seuraava automaattinen tarkistus",
+            if (!anyBackgroundEnabled) {
+                if (en) "Disabled" else "Pois käytöstä"
             } else {
-                "Tunnukset tallennetaan vain laitteellesi ja välitetään ainoastaan antamaasi Numeron-osoitteeseen. Niitä ei tallenneta tai jaeta ulkopuolisille palvelimille."
+                formatTimestamp(
+                    prefs.getLong("next_calendar_sync_ms", 0L),
+                    if (en) "Weekdays at 10:15–11:00 and 14:30–15:00" else "Arkisin klo 10:15–11:00 ja 14:30–15:00",
+                    en
+                )
             }
-            textSize = 11f
-            setTextColor(Color.parseColor("#64748B"))
-            setPadding(0, dp(8), 0, dp(4))
-        })
-        authCard.addView(TextView(context).apply {
-            text = if (en) "Read privacy policy →" else "Lue tietoturvaseloste →"
-            textSize = 12.5f
-            setTypeface(null, Typeface.BOLD)
-            setTextColor(Color.parseColor("#38BDF8"))
-            paintFlags = paintFlags or android.graphics.Paint.UNDERLINE_TEXT_FLAG
-            setPadding(0, dp(4), 0, dp(4))
-            setOnClickListener { openPrivacyPolicy() }
-        })
-        
-        // === KORTTI 3: KALENTERISYNRONOINTI JA VÄRIKOODIT ===
-        val calCard = createSectionCard(if (en) "Calendar sync and color codes" else "Kalenterisynkronointi ja värikoodit")
+        )
+        if (anyBackgroundEnabled) {
+            try {
+                val future = WorkManager.getInstance(context).getWorkInfosForUniqueWork("NumeronVuorovahtiSync")
+                future.addListener({
+                    try {
+                        val infos = future.get()
+                        val nextRun = infos.firstOrNull { !it.state.isFinished }?.nextScheduleTimeMillis ?: 0L
+                        if (nextRun > System.currentTimeMillis() && nextRun < Long.MAX_VALUE) {
+                            nextSyncValueTv.text = formatTimestamp(
+                                nextRun,
+                                if (en) "Weekdays at 10:15–11:00 and 14:30–15:00" else "Arkisin klo 10:15–11:00 ja 14:30–15:00",
+                                en
+                            )
+                        }
+                    } catch (_: Exception) {
+                    }
+                }, ContextCompat.getMainExecutor(context))
+            } catch (_: Exception) {
+            }
+        }
+        addStatusRow(
+            statusCard,
+            if (en) "Last stamp notification sent" else "Edellinen leimausnotifikaatio lähetetty",
+            formatTimestamp(lastNotifMs, if (en) "Not sent yet" else "Ei vielä lähetetty", en),
+            if (lastNotifMs > 0L) lastNotifLabel else null
+        )
+        addStatusRow(
+            statusCard,
+            if (en) "Next stamp notification scheduled" else "Seuraava leimausnotifikaatio lähetetään",
+            when {
+                !initialShiftReminders -> if (en) "Stamp reminders disabled" else "Leimausmuistutukset pois käytöstä"
+                nextNotifMs > System.currentTimeMillis() -> formatTimestamp(nextNotifMs, "", en)
+                else -> if (en) "No upcoming scheduled alarms" else "Ei tulevia ajoitettuja hälytyksiä"
+            },
+            if (initialShiftReminders && nextNotifMs > System.currentTimeMillis()) nextNotifLabel else null
+        )
+
+        val powerManager = context.getSystemService(Context.POWER_SERVICE) as android.os.PowerManager
+        val (batteryOptValueTv, batteryOptSubTv) = addStatusRow(
+            statusCard,
+            if (en) "Battery optimization" else "Akun virransäästörajoitukset",
+            "",
+            ""
+        )
+        statusCard.getChildAt(statusCard.childCount - 1).setOnClickListener { openBatteryOptimizationSettings() }
+
+        val (notifPermValueTv, notifPermSubTv) = addStatusRow(
+            statusCard,
+            if (en) "Notification permission" else "Ilmoitusten tila",
+            "",
+            ""
+        )
+        statusCard.getChildAt(statusCard.childCount - 1).setOnClickListener { openNotificationSettings() }
+
+        // =====================================================================
+        // OSIO 2: KALENTERI & ULKOASU (secCal)
+        // =====================================================================
+        val calCard = createSectionCard(secCal, if (en) "Calendar sync" else "Kalenterisynkronointi")
 
         val calDetailsContainer = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
@@ -794,17 +792,12 @@ object SettingsDialogHelper {
         }
 
         calDetailsContainer.addView(createLabel(if (en) "Target calendar" else "Kohdekalenteri"))
-        val calendars = getAvailableCalendars(context)
         val spinnerCalendar = Spinner(context).apply { styleSpinner(this) }
-        if (calendars.isNotEmpty()) {
-            spinnerCalendar.adapter = createDarkAdapter(calendars)
-            val savedCalId = prefs.getLong("calendar_id", -1L)
-            val idx = calendars.indexOfFirst { it.id == savedCalId }
-            spinnerCalendar.setSelection(if (idx >= 0) idx else 0)
-        }
+        spinnerCalendar.adapter = createDarkAdapter(listOf(if (en) "Loading calendars…" else "Haetaan kalentereita…"))
+        var loadedCalendars: List<CalendarOption> = emptyList()
         calDetailsContainer.addView(spinnerCalendar)
 
-        calDetailsContainer.addView(createLabel(if (en) "Person tag for shared calendar (optional, e.g. Alex)" else "Henkilötunniste yhteiskalenteriin (valinnainen, esim. Jukka)"))
+        calDetailsContainer.addView(createLabel(if (en) "Person tag for shared calendar (optional)" else "Henkilötunniste yhteiskalenteriin (valinnainen)"))
         val editUserTag = EditText(context).apply {
             hint = if (en) "Leave empty for personal calendar" else "Jätä tyhjäksi omassa kalenterissa"
             setText(prefs.getString("calendar_user_tag", ""))
@@ -813,30 +806,106 @@ object SettingsDialogHelper {
             styleEditText(this)
         }
         calDetailsContainer.addView(editUserTag)
+        calCard.addView(calDetailsContainer)
 
+        // Väripallovalitsimet (näkyvät aina, koska värit vaikuttavat myös natiivikalenteriin ja widgettiin!)
+        val colorsCard = createSectionCard(secCal, if (en) "Shift colors & appearance" else "Vuorovärit ja ulkoasu")
         val localizedColors = SHIFT_COLOR_CHOICES.map { it.copy(isEnglish = en) }
 
-        fun createColorSpinner(savedRgb: Int): Spinner {
-            val spinner = Spinner(context).apply { styleSpinner(this) }
-            spinner.adapter = createDarkAdapter(localizedColors)
-            val idx = localizedColors.indexOfFirst { it.rgb == savedRgb }
-            if (idx >= 0) spinner.setSelection(idx)
-            return spinner
+        var selectedMorningRgb = prefs.getInt("color_morning_rgb", DEFAULT_MORNING_RGB)
+        var selectedEveningRgb = prefs.getInt("color_evening_rgb", DEFAULT_EVENING_RGB)
+        var selectedNightRgb = prefs.getInt("color_night_rgb", DEFAULT_NIGHT_RGB)
+
+        fun addColorDotPicker(
+            parent: LinearLayout,
+            titlePrefix: String,
+            initialRgb: Int,
+            onPicked: (Int) -> Unit
+        ) {
+            var currentRgb = initialRgb
+            val nameOf: (Int) -> String = { rgb ->
+                localizedColors.firstOrNull { it.rgb == rgb }?.toString() ?: ""
+            }
+            val lbl = TextView(context).apply {
+                text = "$titlePrefix  •  ${nameOf(currentRgb)}"
+                textSize = 12.5f
+                setTextColor(Color.parseColor("#CBD5E1"))
+                setPadding(dp(2), dp(8), 0, dp(6))
+            }
+            parent.addView(lbl)
+
+            val row = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(2), dp(2), dp(2), dp(4))
+            }
+            val dotViews = mutableListOf<Pair<Int, View>>()
+
+            fun refreshDots() {
+                lbl.text = "$titlePrefix  •  ${nameOf(currentRgb)}"
+                for ((rgb, v) in dotViews) {
+                    val active = (rgb == currentRgb)
+                    v.background = GradientDrawable().apply {
+                        shape = GradientDrawable.OVAL
+                        setColor(rgb)
+                        if (active) {
+                            setStroke(dp(3), Color.WHITE)
+                        } else {
+                            setStroke(1, Color.parseColor("#33FFFFFF"))
+                        }
+                    }
+                    v.scaleX = if (active) 1.12f else 1f
+                    v.scaleY = if (active) 1.12f else 1f
+                }
+            }
+
+            for (choice in localizedColors) {
+                val dot = View(context).apply {
+                    contentDescription = choice.toString()
+                    setOnClickListener {
+                        currentRgb = choice.rgb
+                        onPicked(choice.rgb)
+                        refreshDots()
+                    }
+                }
+                dotViews.add(choice.rgb to dot)
+                row.addView(
+                    dot,
+                    LinearLayout.LayoutParams(dp(30), dp(30)).apply {
+                        marginEnd = dp(9)
+                    }
+                )
+            }
+            refreshDots()
+
+            val hScroll = HorizontalScrollView(context).apply {
+                isHorizontalScrollBarEnabled = false
+                addView(row)
+            }
+            parent.addView(hScroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         }
 
-        calDetailsContainer.addView(createLabel(if (en) "Morning shift color" else "Aamuvuoron väri"))
-        val spinnerMorningColor = createColorSpinner(prefs.getInt("color_morning_rgb", DEFAULT_MORNING_RGB))
-        calDetailsContainer.addView(spinnerMorningColor)
+        addColorDotPicker(colorsCard, if (en) "Morning shift" else "Aamuvuoro", selectedMorningRgb) { selectedMorningRgb = it }
+        addColorDotPicker(colorsCard, if (en) "Evening shift" else "Iltavuoro", selectedEveningRgb) { selectedEveningRgb = it }
+        addColorDotPicker(colorsCard, if (en) "Night shift" else "Yövuoro", selectedNightRgb) { selectedNightRgb = it }
 
-        calDetailsContainer.addView(createLabel(if (en) "Evening shift color" else "Iltavuoron väri"))
-        val spinnerEveningColor = createColorSpinner(prefs.getInt("color_evening_rgb", DEFAULT_EVENING_RGB))
-        calDetailsContainer.addView(spinnerEveningColor)
+        val initialTintedShifts = prefs.getBoolean(UiStyleHelper.PREF_TINTED_SHIFTS, false)
+        val switchTintedShifts = createToggleRow(
+            parent = colorsCard,
+            title = if (en) "Soft tinted shift badges" else "Pehmeä vuoropalkkien tyyli (Tinted)",
+            subtitle = if (en) "Translucent dark shift pills with a bright accent bar" else "Tummasävyiset läpikuultavat vuoropalkit kirkkaalla reunalla",
+            initialChecked = initialTintedShifts
+        )
 
-        calDetailsContainer.addView(createLabel(if (en) "Night shift color" else "Yövuoron väri"))
-        val spinnerNightColor = createColorSpinner(prefs.getInt("color_night_rgb", DEFAULT_NIGHT_RGB))
-        calDetailsContainer.addView(spinnerNightColor)
+        val initialAmoled = prefs.getBoolean("amoled_black_theme", false)
+        val switchAmoledTheme = createToggleRow(
+            parent = colorsCard,
+            title = if (en) "AMOLED black theme" else "AMOLED-musta teema",
+            subtitle = if (en) "Pure black background for OLED screens and night shifts" else "Täysmusta tausta OLED-näytöille ja yövuoroihin",
+            initialChecked = initialAmoled
+        )
 
-        calCard.addView(calDetailsContainer)
+        val displayCard = createSectionCard(secCal, if (en) "Periods, balance & calendar" else "Jaksot, saldo ja kalenteri")
 
         val initialShowShiftPeriods = prefs.getBoolean("show_shift_periods", true)
         val periodDetailsContainer = LinearLayout(context).apply {
@@ -845,7 +914,7 @@ object SettingsDialogHelper {
         }
 
         val switchShowShiftPeriods = createToggleRow(
-            parent = calCard,
+            parent = displayCard,
             title = if (en) "Show 3-week shift periods" else "Näytä 3 viikon työvuorolistajaksot",
             subtitle = if (en) "Marks 3-week schedule boundaries in the Shifts calendar" else "Näyttää 3 viikon työvuorolistojen rajat Vuorot-kalenterissa",
             initialChecked = initialShowShiftPeriods
@@ -871,13 +940,14 @@ object SettingsDialogHelper {
             inputType = InputType.TYPE_CLASS_TEXT
             isSingleLine = true
             styleEditText(this)
+            UiStyleHelper.applyTabularNums(this)
         }
         periodDetailsContainer.addView(editPeriodAnchor)
-        calCard.addView(periodDetailsContainer)
+        displayCard.addView(periodDetailsContainer)
 
         val initialPeriodBalance = prefs.getBoolean(PeriodBalanceManager.PREF_ENABLED, true)
         val switchPeriodBalance = createToggleRow(
-            parent = calCard,
+            parent = displayCard,
             title = if (en) "Track 3-week period hour balance" else "Seuraa työvuorolistan tuntisaldoa",
             subtitle = if (en) {
                 "Compares worked hours against the published schedule (sick leaves are credited). Automatic tracking starts from the next not-yet-started period."
@@ -889,7 +959,7 @@ object SettingsDialogHelper {
 
         val initialShowHolidays = prefs.getBoolean("show_finnish_holidays", true)
         val switchShowHolidays = createToggleRow(
-            parent = calCard,
+            parent = displayCard,
             title = if (en) "Show Finnish public holidays" else "Näytä Suomen arkipyhät kalenterissa",
             subtitle = if (en) "Highlights national holidays in red on the Shifts calendar" else "Korostaa arkipyhät punaisella Vuorot-kalenterissa",
             initialChecked = initialShowHolidays
@@ -897,30 +967,16 @@ object SettingsDialogHelper {
 
         val initialShortRest = prefs.getBoolean("show_short_rest_warning", true)
         val switchShortRest = createToggleRow(
-            parent = calCard,
+            parent = displayCard,
             title = if (en) "Short rest warning (< 11 h)" else "Varoita lyhyestä lepoajasta (< 11 h)",
             subtitle = if (en) "Marks days where rest between consecutive shifts is under 11 hours" else "Näyttää varoitusmerkin, jos peräkkäisten vuorojen väli on alle 11 tuntia",
             initialChecked = initialShortRest
         )
 
-        val initialTintedShifts = prefs.getBoolean(UiStyleHelper.PREF_TINTED_SHIFTS, false)
-        val switchTintedShifts = createToggleRow(
-            parent = calCard,
-            title = if (en) "Soft tinted shift badges" else "Pehmeä vuoropalkkien tyyli (Tinted)",
-            subtitle = if (en) "Translucent dark shift pills with a bright accent bar – easier on the eyes at night" else "Tummasävyiset läpikuultavat vuoropalkit kirkkaalla reunalla – silmäystävällisempi hämärässä",
-            initialChecked = initialTintedShifts
-        )
-
-        val initialAmoled = prefs.getBoolean("amoled_black_theme", false)
-        val switchAmoledTheme = createToggleRow(
-            parent = calCard,
-            title = if (en) "AMOLED black theme" else "AMOLED-musta teema",
-            subtitle = if (en) "Pure black background for OLED screens and night shifts" else "Täysmusta tausta OLED-näytöille ja yövuoroihin",
-            initialChecked = initialAmoled
-        )
-
-        // === KORTTI 4: MUISTUTUKSET JA ILMOITUKSET ===
-        val actionCard = createSectionCard(if (en) "Reminders and notifications" else "Muistutukset ja ilmoitukset")
+        // =====================================================================
+        // OSIO 3: ILMOITUKSET & TOIMINNOT (secNotif)
+        // =====================================================================
+        val actionCard = createSectionCard(secNotif, if (en) "Reminders and notifications" else "Muistutukset ja ilmoitukset")
 
         val reminderDetailsContainer = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
@@ -930,7 +986,7 @@ object SettingsDialogHelper {
         val switchShiftReminders = createToggleRow(
             parent = actionCard,
             title = if (en) "Shift stamp reminders" else "Työvuorojen leimausmuistutukset",
-            subtitle = if (en) "Notification before shift start and end with quick-stamp action (works without calendar sync)" else "Ilmoitus ennen vuoron alkua ja loppua pikaleimauspainikkeella (toimii myös ilman kalenterisynkronointia)",
+            subtitle = if (en) "Notification before shift start and end with quick-stamp action" else "Ilmoitus ennen vuoron alkua ja loppua pikaleimauspainikkeella",
             initialChecked = initialShiftReminders
         ) { enabled ->
             reminderDetailsContainer.visibility = if (enabled) View.VISIBLE else View.GONE
@@ -942,9 +998,9 @@ object SettingsDialogHelper {
             inputType = InputType.TYPE_CLASS_NUMBER
             isSingleLine = true
             styleEditText(this)
+            UiStyleHelper.applyTabularNums(this)
         }
         reminderDetailsContainer.addView(editReminder)
-
         actionCard.addView(reminderDetailsContainer)
 
         val initialGuardEnabled = prefs.getBoolean("forgotten_stamp_guard_enabled", true)
@@ -968,6 +1024,7 @@ object SettingsDialogHelper {
             inputType = InputType.TYPE_CLASS_NUMBER
             isSingleLine = true
             styleEditText(this)
+            UiStyleHelper.applyTabularNums(this)
         }
         guardDetailsContainer.addView(editGuardMinutes)
         actionCard.addView(guardDetailsContainer)
@@ -979,29 +1036,29 @@ object SettingsDialogHelper {
             initialChecked = initialTrackRequests
         )
 
+        val toolsCard = createSectionCard(secNotif, if (en) "Actions" else "Pikatoiminnot")
         val btnSync = Button(context).apply {
             text = if (en) "Fetch and update shifts now" else "Hae ja päivitä työvuorot nyt"
             styleButton(this, "#1982C4", "#38BDF8", "#FFFFFF")
         }
-        actionCard.addView(btnSync)
+        toolsCard.addView(btnSync)
 
-        val pendingChangesCount = CalendarChangeTracker.getLastChanges(context).size
         val btnChanges = Button(context).apply {
-            val baseLabel = if (en) "Manage calendar changes" else "Hallitse kalenterimuutoksia"
-            text = if (pendingChangesCount > 0) "$baseLabel ($pendingChangesCount)" else baseLabel
-            styleButton(this, "#233040", "#37475A", "#F1F5F9")
+            text = if (en) "Manage calendar changes" else "Hallitse kalenterimuutoksia"
+            styleButton(this, themeBtnHex, themeBorderHex, "#F1F5F9")
         }
-        actionCard.addView(btnChanges)
+        toolsCard.addView(btnChanges)
 
         val btnTestNotif = Button(context).apply {
             text = if (en) "Send test notification" else "Lähetä testi-ilmoitus"
-            styleButton(this, "#233040", "#37475A", "#F1F5F9")
+            styleButton(this, themeBtnHex, themeBorderHex, "#F1F5F9")
         }
-        actionCard.addView(btnTestNotif)
+        toolsCard.addView(btnTestNotif)
 
-        // === KORTTI 5: VAPAAEHTOINEN TUKI (GOOGLE PLAY BILLING) ===
-        val supportCard = createSectionCard(if (en) "Support app development" else "Tue sovelluksen kehitystä")
-
+        // =====================================================================
+        // OSIO 4: TIETOJA & TUKI (secAbout)
+        // =====================================================================
+        val supportCard = createSectionCard(secAbout, if (en) "Support app development" else "Tue sovelluksen kehitystä")
         supportCard.addView(TextView(context).apply {
             text = if (en) {
                 "Vuorovahti is a free, independent hobby project. All features are always available to everyone. If you wish, you can support development with a voluntary one-time tip:"
@@ -1021,9 +1078,7 @@ object SettingsDialogHelper {
         }
         supportCard.addView(tvSupportStatus)
 
-        val tipButtonsContainer = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-        }
+        val tipButtonsContainer = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
         supportCard.addView(tipButtonsContainer)
 
         lateinit var billingHelper: SupportBillingHelper
@@ -1045,7 +1100,6 @@ object SettingsDialogHelper {
                 tvSupportStatus.setTextColor(Color.parseColor("#94A3B8"))
                 tvSupportStatus.text = if (en) "Choose a one-time tip (Google Play):" else "Valitse sopiva kertatuki (Google Play):"
                 tipButtonsContainer.removeAllViews()
-
                 val icons = listOf("☕", "🥐", "🍲")
                 products.forEachIndexed { index, product ->
                     val price = product.oneTimePurchaseOfferDetails?.formattedPrice ?: ""
@@ -1054,31 +1108,23 @@ object SettingsDialogHelper {
                     val btnTier = Button(context).apply {
                         text = if (price.isNotEmpty()) "$icon $title — $price" else "$icon $title"
                         styleButton(this, "#1E3A5F", "#0284C7", "#E0F2FE")
-                        setOnClickListener {
-                            billingHelper.launchPurchase(product)
-                        }
+                        setOnClickListener { billingHelper.launchPurchase(product) }
                     }
                     tipButtonsContainer.addView(btnTier)
                 }
             },
             onStatusMessage = { msg, isSuccess ->
-                tvSupportStatus.setTextColor(
-                    Color.parseColor(if (isSuccess) "#10B981" else "#94A3B8")
-                )
+                tvSupportStatus.setTextColor(Color.parseColor(if (isSuccess) "#10B981" else "#94A3B8"))
                 tvSupportStatus.text = msg
             }
         )
         billingHelper.startConnection()
 
-        // === KORTTI 6: TIETOJA JA TIETOTURVA ===
-        val aboutCard = createSectionCard(if (en) "About and privacy" else "Tietoja ja tietoturva")
+        val aboutCard = createSectionCard(secAbout, if (en) "About and privacy" else "Tietoja ja tietoturva")
 
         val (installedVersionName, installedVersionCode) = try {
             val pInfo = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
-                context.packageManager.getPackageInfo(
-                    context.packageName,
-                    PackageManager.PackageInfoFlags.of(0)
-                )
+                context.packageManager.getPackageInfo(context.packageName, PackageManager.PackageInfoFlags.of(0))
             } else {
                 @Suppress("DEPRECATION")
                 context.packageManager.getPackageInfo(context.packageName, 0)
@@ -1095,9 +1141,7 @@ object SettingsDialogHelper {
             "v$installedVersionName ($installedVersionCode)",
             if (en) "Checking for updates..." else "Tarkistetaan päivityksiä..."
         )
-        aboutCard.getChildAt(aboutCard.childCount - 1).setOnClickListener {
-            openPlayStorePage()
-        }
+        aboutCard.getChildAt(aboutCard.childCount - 1).setOnClickListener { openPlayStorePage() }
 
         val btnUpdateApp = Button(context).apply {
             text = if (en) "Update to latest version (Google Play)" else "Päivitä uusimpaan versioon (Google Play)"
@@ -1109,76 +1153,23 @@ object SettingsDialogHelper {
 
         val btnPrivacyPolicy = Button(context).apply {
             text = if (en) "Privacy policy" else "Tietoturvaseloste"
-            styleButton(this, "#233040", "#37475A", "#38BDF8")
+            styleButton(this, themeBtnHex, themeBorderHex, "#38BDF8")
             setOnClickListener { openPrivacyPolicy() }
         }
         aboutCard.addView(btnPrivacyPolicy)
 
-        var isDialogDismissed = false
-
-        fun checkForAppUpdate() {
-            try {
-                val appUpdateManager = com.google.android.play.core.appupdate.AppUpdateManagerFactory.create(
-                    context.applicationContext
-                )
-                appUpdateManager.appUpdateInfo
-                    .addOnSuccessListener { info ->
-                        val act = context as? android.app.Activity
-                        if (isDialogDismissed || (act != null && (act.isFinishing || act.isDestroyed))) {
-                            return@addOnSuccessListener
-                        }
-                        val availability = info.updateAvailability()
-                        val updateAvailable =
-                            availability == com.google.android.play.core.install.model.UpdateAvailability.UPDATE_AVAILABLE ||
-                            availability == com.google.android.play.core.install.model.UpdateAvailability.DEVELOPER_TRIGGERED_UPDATE_IN_PROGRESS
-
-                        if (updateAvailable) {
-                            val availCode = info.availableVersionCode()
-                            updateBanner.visibility = View.VISIBLE
-                            updateBannerSubTv.text = if (en) {
-                                "A newer version (build $availCode) is available on Google Play. Please update for the latest fixes."
-                            } else {
-                                "Uudempi versio (koontiversio $availCode) on saatavilla Google Playssa. Päivitä sovellus saadaksesi uusimmat korjaukset."
-                            }
-                            versionSubTv.text = if (en) {
-                                "Outdated – update available (build $availCode)"
-                            } else {
-                                "Vanhentunut – uusi versio saatavilla (koontiversio $availCode)"
-                            }
-                            versionSubTv.setTextColor(Color.parseColor("#FBBF24"))
-                            versionSubTv.visibility = View.VISIBLE
-                            btnUpdateApp.visibility = View.VISIBLE
-                        } else {
-                            versionSubTv.text = if (en) "Up to date" else "Sovellus on ajan tasalla"
-                            versionSubTv.setTextColor(Color.parseColor("#34D399"))
-                            versionSubTv.visibility = View.VISIBLE
-                        }
-                    }
-                    .addOnFailureListener {
-                        val act = context as? android.app.Activity
-                        if (isDialogDismissed || (act != null && (act.isFinishing || act.isDestroyed))) {
-                            return@addOnFailureListener
-                        }
-                        versionSubTv.text = if (en) {
-                            "Tap to check Google Play for updates"
-                        } else {
-                            "Napauta tarkistaaksesi päivitykset Google Playsta"
-                        }
-                        versionSubTv.setTextColor(Color.parseColor("#94A3B8"))
-                        versionSubTv.visibility = View.VISIBLE
-                    }
-            } catch (_: Exception) {
-                versionSubTv.text = if (en) {
-                    "Tap to check Google Play for updates"
-                } else {
-                    "Napauta tarkistaaksesi päivitykset Google Playsta"
-                }
-                versionSubTv.setTextColor(Color.parseColor("#94A3B8"))
-                versionSubTv.visibility = View.VISIBLE
+        aboutCard.addView(TextView(context).apply {
+            text = if (en) {
+                "Credentials are stored only on your device and sent solely to the Numeron address you enter.\n\nThis is an independent, unofficial third-party client application. Numeron vuorovahti is not affiliated with Visma, Numeron, or any other entity."
+            } else {
+                "Tunnukset tallennetaan vain laitteellesi ja välitetään ainoastaan antamaasi Numeron-osoitteeseen.\n\nTämä on itsenäinen, epävirallinen kolmannen osapuolen asiakassovellus. Numeron vuorovahti ei ole millään tavalla sidoksissa Vismaan, Numeroniin tai muihin mahdollisiin tahoihin."
             }
-        }
+            textSize = 11f
+            setTextColor(Color.parseColor("#64748B"))
+            setPadding(0, dp(10), 0, dp(2))
+        })
 
-        // Alapalkki: Peruuta ja Tallenna
+        // === ALAPALKKI ===
         val bottomDivider = View(context).apply {
             setBackgroundColor(Color.parseColor(themeBorderHex))
         }
@@ -1188,7 +1179,7 @@ object SettingsDialogHelper {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.END
             setBackgroundColor(Color.parseColor(themeCardHex))
-            setPadding(dp(16), dp(12), dp(16), dp(12))
+            setPadding(dp(16), dp(10), dp(16), dp(12))
         }
 
         val btnCancel = Button(context).apply {
@@ -1209,57 +1200,197 @@ object SettingsDialogHelper {
         val btnSave = Button(context).apply {
             text = if (en) "Save" else "Tallenna"
             background = UiStyleHelper.rippleGradientRoundedBg(context, "#2090D8", "#1675B5", 12f)
-            setTextColor(Color.parseColor("#FFFFFF"))
+            setTextColor(Color.WHITE)
             isAllCaps = false
             textSize = 14f
             setTypeface(null, Typeface.BOLD)
-            setPadding(dp(24), dp(10), dp(24), dp(10))
+            setPadding(dp(26), dp(10), dp(26), dp(10))
             UiStyleHelper.attachPressScale(this)
         }
 
         footerBar.addView(btnCancel)
         footerBar.addView(btnSave)
-
-        // Vastuuvapauslauseke (epävirallinen sovellus)
-        val tvDisclaimer = TextView(context).apply {
-            text = if (en) {
-                "This is an independent, unofficial third-party client application. Numeron vuorovahti is not affiliated with Visma, Numeron, or any other entity."
-            } else {
-                "Tämä on itsenäinen, epävirallinen kolmannen osapuolen asiakassovellus. Numeron vuorovahti ei ole millään tavalla sidoksissa Vismaan, Numeroniin tai muihin mahdollisiin tahoihin."
-            }
-            textSize = 11f
-            setTextColor(Color.parseColor("#64748B"))
-            gravity = Gravity.CENTER
-            setPadding(dp(16), dp(12), dp(16), dp(12))
-        }
-        rootContainer.addView(tvDisclaimer)
-
         rootContainer.addView(footerBar)
 
-        val dialog = AlertDialog.Builder(context)
-            .setView(rootContainer)
-            .create()
+        // Kokoruudun dialogi
+        val dialog = Dialog(context)
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
+        dialog.setContentView(rootContainer)
+        dialog.window?.apply {
+            setBackgroundDrawable(ColorDrawable(Color.parseColor(themeBgHex)))
+            setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT)
+            statusBarColor = Color.parseColor(themeCardHex)
+            navigationBarColor = Color.parseColor(themeCardHex)
+            setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+        }
         dialogRef = dialog
 
-        dialog.window?.setBackgroundDrawable(makeCardBg(themeBgHex, themeBorderHex, 18))
+        selectSettingsTab(0)
+
+        var isDialogDismissed = false
+
+        // Ladataan raskas I/O taustasäikeessä (kalenterit, salatut tunnukset, estotila, muutosten määrä)
+        asyncInitJob = CoroutineScope(Dispatchers.Main).launch {
+            val loadedData = withContext(Dispatchers.IO) {
+                val cals = getAvailableCalendars(context)
+                val u = SecureCredentialManager.getUsername(context) ?: ""
+                val p = SecureCredentialManager.getPassword(context) ?: ""
+                val blocked = !isDemoActive && BackgroundAuthHelper.isCredentialBlocked(context)
+                val changesCount = CalendarChangeTracker.getLastChanges(context).size
+                arrayOf<Any>(cals, u, p, blocked, changesCount)
+            }
+            if (isDialogDismissed) return@launch
+
+            @Suppress("UNCHECKED_CAST")
+            loadedCalendars = loadedData[0] as List<CalendarOption>
+            val u = loadedData[1] as String
+            existingPassword = loadedData[2] as String
+            val blocked = loadedData[3] as Boolean
+            val pendingChangesCount = loadedData[4] as Int
+
+            if (editUser.text.isNullOrEmpty() && u.isNotEmpty()) {
+                editUser.setText(u)
+            }
+            if (existingPassword.isNotEmpty()) {
+                editPass.hint = if (en) "•••••••• (saved – type new to change)" else "•••••••• (tallennettu – kirjoita uusi vaihtaaksesi)"
+            }
+            if (blocked) {
+                tvTestStatus.setTextColor(Color.parseColor("#EF4444"))
+                tvTestStatus.text = if (en) {
+                    "Automatic login paused after a rejected password. Please verify your credentials and save."
+                } else {
+                    "Automaattinen kirjautuminen pysäytettiin virheellisen tunnuksen tai salasanan vuoksi. Tarkista tiedot ja tallenna."
+                }
+            }
+            if (loadedCalendars.isNotEmpty()) {
+                spinnerCalendar.adapter = createDarkAdapter(loadedCalendars)
+                val savedCalId = prefs.getLong("calendar_id", -1L)
+                val idx = loadedCalendars.indexOfFirst { it.id == savedCalId }
+                spinnerCalendar.setSelection(if (idx >= 0) idx else 0)
+            } else {
+                spinnerCalendar.adapter = createDarkAdapter(listOf(if (en) "No writable calendars" else "Ei kirjoitettavia kalentereita"))
+            }
+            val baseLabel = if (en) "Manage calendar changes" else "Hallitse kalenterimuutoksia"
+            btnChanges.text = if (pendingChangesCount > 0) "$baseLabel ($pendingChangesCount)" else baseLabel
+        }
+
+        fun checkForAppUpdate() {
+            try {
+                val appUpdateManager = com.google.android.play.core.appupdate.AppUpdateManagerFactory.create(context.applicationContext)
+                appUpdateManager.appUpdateInfo
+                    .addOnSuccessListener { info ->
+                        val act = context as? android.app.Activity
+                        if (isDialogDismissed || (act != null && (act.isFinishing || act.isDestroyed))) return@addOnSuccessListener
+                        val availability = info.updateAvailability()
+                        val updateAvailable =
+                            availability == com.google.android.play.core.install.model.UpdateAvailability.UPDATE_AVAILABLE ||
+                            availability == com.google.android.play.core.install.model.UpdateAvailability.DEVELOPER_TRIGGERED_UPDATE_IN_PROGRESS
+                        if (updateAvailable) {
+                            val availCode = info.availableVersionCode()
+                            updateBanner.visibility = View.VISIBLE
+                            updateBannerSubTv.text = if (en) {
+                                "A newer version (build $availCode) is available on Google Play. Please update for the latest fixes."
+                            } else {
+                                "Uudempi versio (koontiversio $availCode) on saatavilla Google Playssa. Päivitä sovellus saadaksesi uusimmat korjaukset."
+                            }
+                            versionSubTv.text = if (en) "Outdated – update available (build $availCode)" else "Vanhentunut – uusi versio saatavilla (koontiversio $availCode)"
+                            versionSubTv.setTextColor(Color.parseColor("#FBBF24"))
+                            versionSubTv.visibility = View.VISIBLE
+                            btnUpdateApp.visibility = View.VISIBLE
+                        } else {
+                            versionSubTv.text = if (en) "Up to date" else "Sovellus on ajan tasalla"
+                            versionSubTv.setTextColor(Color.parseColor("#34D399"))
+                            versionSubTv.visibility = View.VISIBLE
+                        }
+                    }
+                    .addOnFailureListener {
+                        val act = context as? android.app.Activity
+                        if (isDialogDismissed || (act != null && (act.isFinishing || act.isDestroyed))) return@addOnFailureListener
+                        versionSubTv.text = if (en) "Tap to check Google Play for updates" else "Napauta tarkistaaksesi päivitykset Google Playsta"
+                        versionSubTv.setTextColor(Color.parseColor("#94A3B8"))
+                        versionSubTv.visibility = View.VISIBLE
+                    }
+            } catch (_: Exception) {
+                versionSubTv.text = if (en) "Tap to check Google Play for updates" else "Napauta tarkistaaksesi päivitykset Google Playsta"
+                versionSubTv.setTextColor(Color.parseColor("#94A3B8"))
+                versionSubTv.visibility = View.VISIBLE
+            }
+        }
+
+        fun showConfirmSheet(
+            header: String,
+            message: String,
+            positiveLabel: String,
+            negativeLabel: String,
+            positiveDanger: Boolean,
+            onPositive: () -> Unit,
+            onNegative: () -> Unit
+        ) {
+            val sheetContent = LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(20), dp(4), dp(20), dp(8))
+            }
+            sheetContent.addView(TextView(context).apply {
+                text = header.uppercase()
+                setTextColor(Color.parseColor(if (positiveDanger) "#FBBF24" else "#38BDF8"))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                setTypeface(null, Typeface.BOLD)
+                letterSpacing = 0.06f
+            })
+            sheetContent.addView(TextView(context).apply {
+                text = message
+                setTextColor(Color.parseColor("#E2E8F0"))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+                setPadding(0, dp(8), 0, dp(16))
+            })
+            val sheet = UiStyleHelper.createBottomSheetDialog(context, sheetContent)
+            sheet.setCancelable(false)
+            sheet.setCanceledOnTouchOutside(false)
+            val row = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
+            val bNeg = Button(context).apply {
+                text = negativeLabel
+                isAllCaps = false
+                setTextColor(Color.parseColor("#CBD5E1"))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+                background = UiStyleHelper.rippleHairlineBg(context, themeBtnHex, 12f)
+                setOnClickListener {
+                    sheet.dismiss()
+                    onNegative()
+                }
+            }
+            val bPos = Button(context).apply {
+                text = positiveLabel
+                isAllCaps = false
+                setTextColor(Color.WHITE)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+                setTypeface(null, Typeface.BOLD)
+                background = if (positiveDanger) {
+                    UiStyleHelper.rippleGradientRoundedBg(context, "#DC2626", "#B91C1C", 12f)
+                } else {
+                    UiStyleHelper.rippleGradientRoundedBg(context, "#2090D8", "#1675B5", 12f)
+                }
+                UiStyleHelper.attachPressScale(this)
+                setOnClickListener {
+                    sheet.dismiss()
+                    onPositive()
+                }
+            }
+            row.addView(bNeg, LinearLayout.LayoutParams(0, dp(44), 1f).apply { marginEnd = dp(8) })
+            row.addView(bPos, LinearLayout.LayoutParams(0, dp(44), 1f))
+            sheetContent.addView(row)
+            sheet.show()
+        }
 
         btnSync.setOnClickListener {
             dialog.dismiss()
             onManualSync()
         }
-
         btnChanges.setOnClickListener {
             dialog.dismiss()
             onManageChanges()
         }
-
-        btnTestNotif.setOnClickListener {
-            onTestNotification()
-        }
-
-        btnCancel.setOnClickListener {
-            dialog.dismiss()
-        }
+        btnTestNotif.setOnClickListener { onTestNotification() }
+        btnCancel.setOnClickListener { dialog.dismiss() }
 
         btnSave.setOnClickListener {
             val rawOrg = editOrg.text.toString().trim()
@@ -1267,10 +1398,6 @@ object SettingsDialogHelper {
             val selectedCal = spinnerCalendar.selectedItem as? CalendarOption
             val userTag = editUserTag.text.toString().trim()
             val reminderMins = (editReminder.text.toString().toIntOrNull() ?: 30).coerceIn(1, 240)
-
-            val morningRgb = (spinnerMorningColor.selectedItem as? ShiftColorChoice)?.rgb ?: DEFAULT_MORNING_RGB
-            val eveningRgb = (spinnerEveningColor.selectedItem as? ShiftColorChoice)?.rgb ?: DEFAULT_EVENING_RGB
-            val nightRgb = (spinnerNightColor.selectedItem as? ShiftColorChoice)?.rgb ?: DEFAULT_NIGHT_RGB
 
             val savedUser = editUser.text.toString().trim()
             val typedPass = editPass.text.toString()
@@ -1307,6 +1434,7 @@ object SettingsDialogHelper {
                 prefs.getString("shift_period_anchor_iso", "2026-12-28") ?: "2026-12-28"
             }
 
+            val anchorChanged = parsedAnchorIso != savedAnchorIso
             val isDemo = savedUser.isEmpty() || savedPass.isEmpty() || rawOrg.isEmpty() ||
                 UrlNormalizer.isDemoInput(rawOrg) ||
                 DemoModeHelper.isDemoCredentials(rawOrg, savedUser, savedPass)
@@ -1332,9 +1460,9 @@ object SettingsDialogHelper {
                 .putInt("forgotten_stamp_guard_minutes", guardMins)
                 .putString("calendar_user_tag", userTag)
                 .putInt("reminder_minutes", reminderMins)
-                .putInt("color_morning_rgb", morningRgb)
-                .putInt("color_evening_rgb", eveningRgb)
-                .putInt("color_night_rgb", nightRgb)
+                .putInt("color_morning_rgb", selectedMorningRgb)
+                .putInt("color_evening_rgb", selectedEveningRgb)
+                .putInt("color_night_rgb", selectedNightRgb)
                 .also { if (selectedCal != null) it.putLong("calendar_id", selectedCal.id) }
                 .apply()
 
@@ -1350,59 +1478,77 @@ object SettingsDialogHelper {
                 }
             }
 
-            if (initialSyncCalendar && !newSyncCalendar) {
-                btnSave.isEnabled = false
-                val appCtx = context.applicationContext
-                CoroutineScope(Dispatchers.IO).launch {
-                    val targetCalId = selectedCal?.id ?: CalendarSyncHelper.getTargetCalendarId(appCtx)
-                    val futureCount = if (targetCalId != null) {
-                        CalendarSyncHelper.countFutureSyncedEvents(appCtx, targetCalId)
-                    } else {
-                        0
-                    }
-                    withContext(Dispatchers.Main) {
-                        val act = context as? android.app.Activity
-                        if (act != null && (act.isFinishing || act.isDestroyed)) return@withContext
-                        if (targetCalId != null && futureCount > 0) {
-                            AlertDialog.Builder(context)
-                                .setTitle(if (en) "Delete calendar events?" else "Poistetaanko kalenterimerkinnät?")
-                                .setMessage(
-                                    if (en) {
+            fun checkSyncDisableAndFinish() {
+                if (initialSyncCalendar && !newSyncCalendar) {
+                    btnSave.isEnabled = false
+                    val appCtx = context.applicationContext
+                    CoroutineScope(Dispatchers.IO).launch {
+                        val targetCalId = selectedCal?.id ?: CalendarSyncHelper.getTargetCalendarId(appCtx)
+                        val futureCount = if (targetCalId != null) {
+                            CalendarSyncHelper.countFutureSyncedEvents(appCtx, targetCalId)
+                        } else {
+                            0
+                        }
+                        withContext(Dispatchers.Main) {
+                            val act = context as? android.app.Activity
+                            if (act != null && (act.isFinishing || act.isDestroyed)) return@withContext
+                            if (targetCalId != null && futureCount > 0) {
+                                showConfirmSheet(
+                                    header = if (en) "Delete calendar events?" else "Poistetaanko kalenterimerkinnät?",
+                                    message = if (en) {
                                         "Calendar sync was disabled. Do you want to delete the upcoming events added by this app to Google Calendar ($futureCount events)?"
                                     } else {
                                         "Kalenterisynkronointi otettiin pois käytöstä. Haluatko poistaa sovelluksen Google-kalenteriin lisäämät tulevat merkinnät ($futureCount kpl)?"
-                                    }
-                                )
-                                .setPositiveButton(if (en) "Delete events" else "Poista merkinnät") { _, _ ->
-                                    CoroutineScope(Dispatchers.IO).launch {
-                                        CalendarSyncHelper.deleteFutureSyncedEvents(appCtx, targetCalId)
-                                        withContext(Dispatchers.Main) {
-                                            val curAct = context as? android.app.Activity
-                                            if (curAct == null || (!curAct.isFinishing && !curAct.isDestroyed)) {
-                                                finishSave(forceSync = missingCacheForReminders)
+                                    },
+                                    positiveLabel = if (en) "Delete events" else "Poista merkinnät",
+                                    negativeLabel = if (en) "Keep in calendar" else "Jätä kalenteriin",
+                                    positiveDanger = true,
+                                    onPositive = {
+                                        CoroutineScope(Dispatchers.IO).launch {
+                                            CalendarSyncHelper.deleteFutureSyncedEvents(appCtx, targetCalId)
+                                            withContext(Dispatchers.Main) {
+                                                val curAct = context as? android.app.Activity
+                                                if (curAct == null || (!curAct.isFinishing && !curAct.isDestroyed)) {
+                                                    finishSave(forceSync = missingCacheForReminders)
+                                                }
                                             }
                                         }
-                                    }
-                                }
-                                .setNegativeButton(if (en) "Keep in calendar" else "Jätä kalenteriin") { _, _ ->
-                                    finishSave()
-                                }
-                                .setCancelable(false)
-                                .show()
-                        } else {
-                            finishSave()
+                                    },
+                                    onNegative = { finishSave() }
+                                )
+                            } else {
+                                finishSave()
+                            }
                         }
                     }
+                } else {
+                    finishSave()
                 }
+            }
+
+            if (anchorChanged && PeriodBalanceManager.hasAnyBaselines(context)) {
+                showConfirmSheet(
+                    header = if (en) "Shift period start changed" else "Jakson alkamismaanantai vaihtui",
+                    message = if (en) {
+                        "Previously saved period hour balance baselines do not match the new 3-week boundaries. Clear old baselines so tracking starts cleanly from the next upcoming period?"
+                    } else {
+                        "Aiemmin tallennetut työvuorolistojen saldopohjat eivät enää osu uusiin 3 viikon jaksorajoihin. Nollataanko vanhat saldopohjat, jotta seuranta alkaa puhtaasti seuraavasta alkamattomasta listasta?"
+                    },
+                    positiveLabel = if (en) "Clear old baselines" else "Nollaa vanhat pohjat",
+                    negativeLabel = if (en) "Keep old" else "Säilytä vanhat",
+                    positiveDanger = true,
+                    onPositive = {
+                        PeriodBalanceManager.clearAllBaselines(context)
+                        checkSyncDisableAndFinish()
+                    },
+                    onNegative = { checkSyncDisableAndFinish() }
+                )
             } else {
-                finishSave()
+                checkSyncDisableAndFinish()
             }
         }
 
-
         fun refreshSystemPermissionStates() {
-            
-
             val nowIgnoringBattery = powerManager.isIgnoringBatteryOptimizations(context.packageName)
             if (nowIgnoringBattery) {
                 batteryOptValueTv.text = if (en) "Unrestricted (background sync active)" else "Ei rajoitettu (taustasynkronointi aktiivinen)"
@@ -1428,21 +1574,19 @@ object SettingsDialogHelper {
                 notifPermSubTv.text = if (en) "Required for shift and calendar alerts" else "Vaaditaan leimaus- ja kalenteri-ilmoituksiin"
                 notifPermSubTv.visibility = View.VISIBLE
             }
-
         }
 
         refreshSystemPermissionStates()
 
         val focusListener = android.view.ViewTreeObserver.OnWindowFocusChangeListener { hasFocus ->
-            if (hasFocus) {
-                refreshSystemPermissionStates()
-            }
+            if (hasFocus) refreshSystemPermissionStates()
         }
         rootContainer.viewTreeObserver.addOnWindowFocusChangeListener(focusListener)
 
         dialog.setOnDismissListener {
             isDialogDismissed = true
             testCredentialsJob?.cancel()
+            asyncInitJob?.cancel()
             rootContainer.viewTreeObserver.removeOnWindowFocusChangeListener(focusListener)
             billingHelper.destroy()
         }
@@ -1456,7 +1600,7 @@ object SettingsDialogHelper {
         username: String,
         password: String,
         callback: (Boolean, String) -> Unit
-    ): kotlinx.coroutines.Job {
+    ): Job {
         return CoroutineScope(Dispatchers.IO).launch {
             val (success, msg) = BackgroundAuthHelper.testCredentials(baseUrl, username, password)
             withContext(Dispatchers.Main) {

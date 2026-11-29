@@ -122,7 +122,7 @@ class MainActivity : AppCompatActivity() {
         val activityRoot = contentFrame.getChildAt(0)
         if (activityRoot != null) {
             androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(activityRoot) { v, windowInsets ->
-                val insets = windowInsets.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+                val insets = windowInsets.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars() or androidx.core.view.WindowInsetsCompat.Type.ime())
                 v.setPadding(insets.left, insets.top, insets.right, insets.bottom)
                 windowInsets
             }
@@ -394,6 +394,8 @@ class MainActivity : AppCompatActivity() {
         findViewById<View>(R.id.nativeRequestsContainer)?.setBackgroundColor(bg)
         findViewById<View>(R.id.bottomNavDivider)?.setBackgroundColor(divider)
         findViewById<View>(R.id.bottomNavBar)?.setBackgroundColor(bar)
+        webView?.setBackgroundColor(bg)
+        transitionOverlay?.setBackgroundColor(bg)
         nativeStampView?.applyThemeColors()
         nativeShiftsView?.applyThemeColors()
         nativeRequestsView?.applyThemeColors()
@@ -444,8 +446,9 @@ class MainActivity : AppCompatActivity() {
         }
 
         val rootContent = findViewById<FrameLayout>(android.R.id.content)
+        val overlayBg = Color.parseColor(UiStyleHelper.bgHex(this))
         val overlay = FrameLayout(this).apply {
-            setBackgroundColor(Color.parseColor("#0F1722"))
+            setBackgroundColor(overlayBg)
             alpha = 0f
             visibility = View.GONE
             isClickable = false
@@ -473,7 +476,7 @@ class MainActivity : AppCompatActivity() {
         snapshotView = snap
 
         val scrim = View(this).apply {
-            setBackgroundColor(Color.parseColor("#660F1722"))
+            setBackgroundColor(androidx.core.graphics.ColorUtils.setAlphaComponent(overlayBg, 102))
         }
         overlay.addView(
             scrim,
@@ -639,15 +642,51 @@ class MainActivity : AppCompatActivity() {
             pendingAction = Action.NONE
             navigateToTab(Tab.STAMP)
         }
+        btnNavStamp.setOnLongClickListener {
+            it.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+            pendingAction = Action.NONE
+            navigateToTab(Tab.STAMP)
+            ensureNativeStampView().refreshFromNetwork()
+            Toast.makeText(
+                this,
+                if (DemoModeHelper.isEnglish(this)) "Refreshing stamping state…" else "Päivitetään leimaustilaa…",
+                Toast.LENGTH_SHORT
+            ).show()
+            true
+        }
 
         btnNavRequests.setOnClickListener {
             pendingAction = Action.NONE
             navigateToTab(Tab.REQUESTS)
         }
+        btnNavRequests.setOnLongClickListener {
+            it.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+            pendingAction = Action.NONE
+            navigateToTab(Tab.REQUESTS)
+            ensureNativeRequestsView().refreshAfterWebEdit()
+            Toast.makeText(
+                this,
+                if (DemoModeHelper.isEnglish(this)) "Refreshing requests…" else "Päivitetään toiveita…",
+                Toast.LENGTH_SHORT
+            ).show()
+            true
+        }
 
         btnNavShifts.setOnClickListener {
             pendingAction = Action.NONE
             navigateToTab(Tab.SHIFTS)
+        }
+        btnNavShifts.setOnLongClickListener {
+            it.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+            pendingAction = Action.NONE
+            navigateToTab(Tab.SHIFTS)
+            ensureNativeShiftsView().jumpToCurrentMonth()
+            Toast.makeText(
+                this,
+                if (DemoModeHelper.isEnglish(this)) "Jumped to current month" else "Siirrytty kuluvaan kuukauteen",
+                Toast.LENGTH_SHORT
+            ).show()
+            true
         }
 
         btnNavSettings.setOnClickListener {
@@ -903,8 +942,9 @@ class MainActivity : AppCompatActivity() {
 
     @SuppressLint("SetJavaScriptEnabled")
     private fun setupWebView(wv: WebView) {
-        wv.setBackgroundColor(Color.parseColor("#0F1722"))
-        (wv.parent as? View)?.setBackgroundColor(Color.parseColor("#0F1722"))
+        val bgColor = Color.parseColor(UiStyleHelper.bgHex(this))
+        wv.setBackgroundColor(bgColor)
+        (wv.parent as? View)?.setBackgroundColor(bgColor)
 
         wv.settings.apply {
             javaScriptEnabled = true

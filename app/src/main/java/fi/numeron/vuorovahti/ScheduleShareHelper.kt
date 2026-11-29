@@ -14,6 +14,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.core.content.FileProvider
+import androidx.core.graphics.ColorUtils
 import java.io.File
 import java.io.FileOutputStream
 import java.time.DayOfWeek
@@ -172,6 +173,7 @@ object ScheduleShareHelper {
         val en = DemoModeHelper.isEnglish(context)
         val prefs = context.getSharedPreferences("NumeronPrefs", Context.MODE_PRIVATE)
         val showHolidays = prefs.getBoolean("show_finnish_holidays", true)
+        val tintedShifts = UiStyleHelper.isTintedShifts(context)
         val dows = if (en) enDow else fiDow
 
         val sb = StringBuilder()
@@ -287,6 +289,7 @@ object ScheduleShareHelper {
         val eveningRgb = prefs.getInt("color_evening_rgb", SettingsDialogHelper.DEFAULT_EVENING_RGB)
         val nightRgb = prefs.getInt("color_night_rgb", SettingsDialogHelper.DEFAULT_NIGHT_RGB)
         val showHolidays = prefs.getBoolean("show_finnish_holidays", true)
+        val tintedShifts = UiStyleHelper.isTintedShifts(context)
 
         val gridStart = startDate.with(DayOfWeek.MONDAY)
         val gridEnd = endDate.with(DayOfWeek.SUNDAY)
@@ -425,13 +428,26 @@ object ScheduleShareHelper {
                             morningRgb
                         }
                     }
-                    val lum = 0.299 * Color.red(bgRgb) + 0.587 * Color.green(bgRgb) + 0.114 * Color.blue(bgRgb)
-                    val fg = if (lum > 150.0) Color.parseColor("#0B111A") else Color.WHITE
-
                     val badgeH = 54f
                     val badgeRect = RectF(x + 7f, itemY, x + colW - 7f, (itemY + badgeH).coerceAtMost(y + rowH - 6f))
-                    fillPaint.color = bgRgb
-                    canvas.drawRoundRect(badgeRect, 10f, 10f, fillPaint)
+                    val fg: Int
+                    if (tintedShifts) {
+                        fillPaint.color = ColorUtils.setAlphaComponent(bgRgb, 56)
+                        canvas.drawRoundRect(badgeRect, 10f, 10f, fillPaint)
+                        val prevStrokeColor = strokePaint.color
+                        strokePaint.color = ColorUtils.setAlphaComponent(bgRgb, 115)
+                        canvas.drawRoundRect(badgeRect, 10f, 10f, strokePaint)
+                        strokePaint.color = prevStrokeColor
+                        fillPaint.color = bgRgb
+                        val accentRect = RectF(badgeRect.left, badgeRect.top, badgeRect.left + 7f, badgeRect.bottom)
+                        canvas.drawRoundRect(accentRect, 4f, 4f, fillPaint)
+                        fg = ColorUtils.blendARGB(bgRgb, Color.WHITE, 0.72f)
+                    } else {
+                        val lum = 0.299 * Color.red(bgRgb) + 0.587 * Color.green(bgRgb) + 0.114 * Color.blue(bgRgb)
+                        fg = if (lum > 150.0) Color.parseColor("#0B111A") else Color.WHITE
+                        fillPaint.color = bgRgb
+                        canvas.drawRoundRect(badgeRect, 10f, 10f, fillPaint)
+                    }
                     badgeTextPaint.color = fg
                     canvas.drawText(shift.startText, x + colW / 2f, itemY + 23f, badgeTextPaint)
                     canvas.drawText(shift.endText, x + colW / 2f, itemY + 46f, badgeTextPaint)

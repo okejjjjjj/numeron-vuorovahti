@@ -25,7 +25,13 @@ data class PeriodBaseline(
     val plannedDays: Map<LocalDate, PlannedDayBaseline>,
     val capturedMonths: Set<String>,
     val manualOverride: Boolean = false,
-    val updatedAtMs: Long = System.currentTimeMillis()
+    val updatedAtMs: Long = System.currentTimeMillis(),
+    val isFrozen: Boolean = false,
+    val frozenPlannedMinutes: Int = 0,
+    val lastEffectiveMinutes: Int? = null,
+    val lastDiffMinutes: Int? = null,
+    val lastCreditedSickDays: Int = 0,
+    val lastCreditedSickMinutes: Int = 0
 ) {
     fun requiredMonths(): Set<String> {
         val m1 = YearMonth.from(periodStart).toString()
@@ -34,11 +40,18 @@ data class PeriodBaseline(
     }
 
     fun isComplete(): Boolean {
+        if (isFrozen) return frozenPlannedMinutes > 0 && lastEffectiveMinutes != null && lastDiffMinutes != null
         return requiredMonths().all { it in capturedMonths } &&
             plannedDays.values.any { it.minutes > 0 }
     }
 
-    fun totalPlannedMinutes(): Int = plannedDays.values.sumOf { it.minutes }
+    fun totalPlannedMinutes(): Int {
+        return if (isFrozen && frozenPlannedMinutes > 0) {
+            frozenPlannedMinutes
+        } else {
+            plannedDays.values.sumOf { it.minutes }
+        }
+    }
 }
 
 data class DayBalanceInfo(
@@ -62,7 +75,8 @@ data class PeriodBalanceResult(
     val diffMinutes: Int,
     val creditedSickDays: Int,
     val creditedSickMinutes: Int,
-    val dayDetails: Map<LocalDate, DayBalanceInfo>
+    val dayDetails: Map<LocalDate, DayBalanceInfo>,
+    val isFrozenSummary: Boolean = false
 )
 
 object PeriodBalanceManager {
@@ -70,6 +84,8 @@ object PeriodBalanceManager {
     const val PREF_ENABLED = "period_balance_tracking_enabled"
     private const val FILE_NAME = "vv_period_baselines.json"
     private const val PERIOD_DAYS = 21L
+    private const val DAILY_DETAIL_RETENTION_DAYS = 60L
+    private const val FROZEN_SUMMARY_RETENTION_DAYS = 450L
 
     private val lock = Any()
     private var loaded: Boolean = false
@@ -82,6 +98,34 @@ object PeriodBalanceManager {
     fun isEnabled(context: Context): Boolean {
         return context.getSharedPreferences("NumeronPrefs", Context.MODE_PRIVATE)
             .getBoolean(PREF_ENABLED, true)
+    }
+
+    fun hasAnyBaselines(context: Context): Boolean {
+        return synchronized(lock) {
+            ensureLoadedLocked(context)
+            baselines.isNotEmpty()
+        }
+    }
+
+    fun clearAllBaselines(context: Context) {
+        synchronized(lock) {
+            ensureLoadedLocked(context)
+            if (baselines.isNotEmpty()) {
+                baselines.clear()
+                version++
+                persistLocked(context)
+            }
+        }
+    }
+
+    fun runMaintenance(context: Context) {
+        synchronized(lock) {
+            ensureLoadedLocked(context)
+            if (applyRetentionPoliciesLocked()) {
+                version++
+                persistLocked(context)
+            }
+        }
     }
 
     fun resolveAnchorMonday(context: Context): LocalDate {
@@ -156,25 +200,65 @@ object PeriodBalanceManager {
                         }
                     }
                 }
+                val isFrozen = obj.optBoolean("isFrozen", false)
+                val frozenPlan = obj.optInt("frozenPlannedMinutes", 0)
+                val lastEff = if (obj.has("lastEffectiveMinutes")) obj.optInt("lastEffectiveMinutes") else null
+                val lastDiff = if (obj.has("lastDiffMinutes")) obj.optInt("lastDiffMinutes") else null
                 baselines[start] = PeriodBaseline(
                     periodStart = start,
                     periodEnd = end,
                     plannedDays = daysMap,
                     capturedMonths = months,
                     manualOverride = obj.optBoolean("manualOverride", false),
-                    updatedAtMs = obj.optLong("updatedAtMs", 0L)
+                    updatedAtMs = obj.optLong("updatedAtMs", 0L),
+                    isFrozen = isFrozen,
+                    frozenPlannedMinutes = frozenPlan,
+                    lastEffectiveMinutes = lastEff,
+                    lastDiffMinutes = lastDiff,
+                    lastCreditedSickDays = obj.optInt("lastCreditedSickDays", 0),
+                    lastCreditedSickMinutes = obj.optInt("lastCreditedSickMinutes", 0)
                 )
             }
         } catch (_: Exception) {
         }
     }
 
+    private fun applyRetentionPoliciesLocked(): Boolean {
+        val today = LocalDate.now()
+        val detailCutoff = today.minusDays(DAILY_DETAIL_RETENTION_DAYS)
+        val summaryCutoff = today.minusDays(FROZEN_SUMMARY_RETENTION_DAYS)
+        var changed = false
+
+        // 1. Poista yli 15 kk (450 pv) sitten päättyneet jaksot kokonaan
+        val expiredKeys = baselines.values.filter { it.periodEnd.isBefore(summaryCutoff) }.map { it.periodStart }
+        for (k in expiredKeys) {
+            baselines.remove(k)
+            changed = true
+        }
+
+        // 2. Jäädytä yli 60 pv sitten päättyneet jaksot ja tyhjennä päiväkohtaiset kestot
+        val toFreeze = baselines.values.filter { !it.isFrozen && it.periodEnd.isBefore(detailCutoff) }
+        for (b in toFreeze) {
+            val plannedTotal = b.totalPlannedMinutes()
+            if (plannedTotal > 0 && b.lastEffectiveMinutes != null && b.lastDiffMinutes != null) {
+                baselines[b.periodStart] = b.copy(
+                    plannedDays = emptyMap(),
+                    isFrozen = true,
+                    frozenPlannedMinutes = plannedTotal
+                )
+                changed = true
+            } else {
+                // Ei koskaan laskettua lopputulosta yli 60 pv jälkeen -> siivotaan pois
+                baselines.remove(b.periodStart)
+                changed = true
+            }
+        }
+        return changed
+    }
+
     private fun persistLocked(context: Context) {
         try {
-            // Siivotaan yli 180 pv sitten päättyneet vanhat pohjasuunnitelmat
-            val cutoff = LocalDate.now().minusDays(180)
-            val staleKeys = baselines.values.filter { it.periodEnd.isBefore(cutoff) }.map { it.periodStart }
-            for (k in staleKeys) baselines.remove(k)
+            applyRetentionPoliciesLocked()
 
             val root = JSONObject()
             val arr = JSONArray()
@@ -184,6 +268,12 @@ object PeriodBalanceManager {
                     put("periodEnd", b.periodEnd.toString())
                     put("manualOverride", b.manualOverride)
                     put("updatedAtMs", b.updatedAtMs)
+                    put("isFrozen", b.isFrozen)
+                    if (b.frozenPlannedMinutes > 0) put("frozenPlannedMinutes", b.frozenPlannedMinutes)
+                    if (b.lastEffectiveMinutes != null) put("lastEffectiveMinutes", b.lastEffectiveMinutes)
+                    if (b.lastDiffMinutes != null) put("lastDiffMinutes", b.lastDiffMinutes)
+                    if (b.lastCreditedSickDays > 0) put("lastCreditedSickDays", b.lastCreditedSickDays)
+                    if (b.lastCreditedSickMinutes > 0) put("lastCreditedSickMinutes", b.lastCreditedSickMinutes)
                 }
                 val mArr = JSONArray()
                 for (m in b.capturedMonths.sorted()) mArr.put(m)
@@ -254,7 +344,6 @@ object PeriodBalanceManager {
         val lastOfMonth = ym.atEndOfMonth()
         val today = LocalDate.now()
 
-        // Etsitään kaikki 3 viikon jaksot, jotka osuvat tähän kuukauteen
         val overlappingPeriods = LinkedHashSet<Pair<LocalDate, LocalDate>>()
         var cursor = firstOfMonth
         while (!cursor.isAfter(lastOfMonth)) {
@@ -268,11 +357,10 @@ object PeriodBalanceManager {
             var changed = false
 
             for ((pStart, pEnd) in overlappingPeriods) {
-                // Tärkeä sääntö: laskenta ja automaattitallennus alkaa VASTA alkamattomista listoista
                 if (!pStart.isAfter(today)) continue
 
                 val existing = baselines[pStart]
-                if (existing != null && existing.manualOverride) continue
+                if (existing != null && (existing.manualOverride || existing.isFrozen)) continue
 
                 val rangeStart = if (pStart.isAfter(firstOfMonth)) pStart else firstOfMonth
                 val rangeEnd = if (pEnd.isBefore(lastOfMonth)) pEnd else lastOfMonth
@@ -287,8 +375,6 @@ object PeriodBalanceManager {
                     d = d.plusDays(1)
                 }
 
-                // Kuukauden osuus tallennetaan jos jaksossa on vuoroja tässä kuukaudessa
-                // TAI jakson toinen kuukausi on jo julkaistu (jolloin tämä osa koostuu vapaapäivistä)
                 val otherMonthAlreadyCaptured = existing != null &&
                     existing.plannedDays.isNotEmpty() &&
                     existing.capturedMonths.any { it != monthKey }
@@ -355,7 +441,9 @@ object PeriodBalanceManager {
                 plannedDays = planned,
                 capturedMonths = reqMonths,
                 manualOverride = true,
-                updatedAtMs = System.currentTimeMillis()
+                updatedAtMs = System.currentTimeMillis(),
+                isFrozen = false,
+                frozenPlannedMinutes = 0
             )
             version++
             persistLocked(context)
@@ -373,6 +461,40 @@ object PeriodBalanceManager {
         }
     }
 
+    private fun updateCachedOutcomeIfChanged(
+        context: Context,
+        periodStart: LocalDate,
+        plannedMinutes: Int,
+        effectiveMinutes: Int,
+        diffMinutes: Int,
+        creditedSickDays: Int,
+        creditedSickMinutes: Int
+    ) {
+        val today = LocalDate.now()
+        synchronized(lock) {
+            ensureLoadedLocked(context)
+            val existing = baselines[periodStart] ?: return
+            if (existing.isFrozen) return
+            val shouldFreezeNow = existing.periodEnd.isBefore(today.minusDays(DAILY_DETAIL_RETENTION_DAYS))
+            val sameStats = existing.lastEffectiveMinutes == effectiveMinutes &&
+                existing.lastDiffMinutes == diffMinutes &&
+                existing.lastCreditedSickDays == creditedSickDays &&
+                existing.lastCreditedSickMinutes == creditedSickMinutes
+            if (!sameStats || shouldFreezeNow) {
+                baselines[periodStart] = existing.copy(
+                    plannedDays = if (shouldFreezeNow) emptyMap() else existing.plannedDays,
+                    isFrozen = shouldFreezeNow,
+                    frozenPlannedMinutes = if (shouldFreezeNow) plannedMinutes else existing.frozenPlannedMinutes,
+                    lastEffectiveMinutes = effectiveMinutes,
+                    lastDiffMinutes = diffMinutes,
+                    lastCreditedSickDays = creditedSickDays,
+                    lastCreditedSickMinutes = creditedSickMinutes
+                )
+                persistLocked(context)
+            }
+        }
+    }
+
     fun computePeriodBalance(
         context: Context,
         periodStart: LocalDate,
@@ -384,8 +506,41 @@ object PeriodBalanceManager {
         val baseline = getBaseline(context, periodStart) ?: return null
         if (!baseline.isComplete()) return null
 
+        // 1. Jäädytetty loppusaldo toimii ilman kuukausivälimuistia
+        if (baseline.isFrozen && baseline.lastEffectiveMinutes != null && baseline.lastDiffMinutes != null) {
+            return PeriodBalanceResult(
+                periodStart = periodStart,
+                periodEnd = periodEnd,
+                baseline = baseline,
+                plannedMinutes = baseline.totalPlannedMinutes(),
+                effectiveMinutes = baseline.lastEffectiveMinutes,
+                diffMinutes = baseline.lastDiffMinutes,
+                creditedSickDays = baseline.lastCreditedSickDays,
+                creditedSickMinutes = baseline.lastCreditedSickMinutes,
+                dayDetails = emptyMap(),
+                isFrozenSummary = true
+            )
+        }
+
         val reqMonths = baseline.requiredMonths()
-        if (!reqMonths.all { it in availableMonths }) return null
+        if (!reqMonths.all { it in availableMonths }) {
+            // Jos cacheDir on tyhjentynyt mutta meillä on viimeksi laskettu loppusaldo päättyneelle jaksolle, näytetään se
+            if (baseline.lastEffectiveMinutes != null && baseline.lastDiffMinutes != null) {
+                return PeriodBalanceResult(
+                    periodStart = periodStart,
+                    periodEnd = periodEnd,
+                    baseline = baseline,
+                    plannedMinutes = baseline.totalPlannedMinutes(),
+                    effectiveMinutes = baseline.lastEffectiveMinutes,
+                    diffMinutes = baseline.lastDiffMinutes,
+                    creditedSickDays = baseline.lastCreditedSickDays,
+                    creditedSickMinutes = baseline.lastCreditedSickMinutes,
+                    dayDetails = emptyMap(),
+                    isFrozenSummary = true
+                )
+            }
+            return null
+        }
 
         val today = LocalDate.now()
         val now = LocalDateTime.now()
@@ -421,7 +576,6 @@ object PeriodBalanceManager {
                 effectiveMin = plannedMin
                 isCreditedOther = true
             } else if (d == today && plannedMin > 0 && actualMin < plannedMin) {
-                // Keskeneräisestä kuluvasta päivästä ei lasketa miinusta ennen vuoron päättymistä
                 val plannedEnd = parsePlannedEndDateTime(d, plannedEntry)
                 effectiveMin = if (plannedEnd == null || now.isBefore(plannedEnd)) plannedMin else actualMin
             } else {
@@ -448,16 +602,30 @@ object PeriodBalanceManager {
             d = d.plusDays(1)
         }
 
+        val totalDiff = totalEffective - totalPlanned
+        if (periodEnd.isBefore(today)) {
+            updateCachedOutcomeIfChanged(
+                context = context,
+                periodStart = periodStart,
+                plannedMinutes = totalPlanned,
+                effectiveMinutes = totalEffective,
+                diffMinutes = totalDiff,
+                creditedSickDays = creditedSickDays,
+                creditedSickMinutes = creditedSickMinutes
+            )
+        }
+
         return PeriodBalanceResult(
             periodStart = periodStart,
             periodEnd = periodEnd,
             baseline = baseline,
             plannedMinutes = totalPlanned,
             effectiveMinutes = totalEffective,
-            diffMinutes = totalEffective - totalPlanned,
+            diffMinutes = totalDiff,
             creditedSickDays = creditedSickDays,
             creditedSickMinutes = creditedSickMinutes,
-            dayDetails = dayDetails
+            dayDetails = dayDetails,
+            isFrozenSummary = false
         )
     }
 

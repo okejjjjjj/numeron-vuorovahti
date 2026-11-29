@@ -14,6 +14,7 @@ import android.widget.FrameLayout
 import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.HorizontalScrollView
 import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
@@ -22,6 +23,9 @@ import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.net.URLEncoder
@@ -57,6 +61,7 @@ class NativeShiftsView(
 
     private var swipeDownX: Float = 0f
     private var swipeDownY: Float = 0f
+    private var lastMonthAllowance: ShiftAllowanceSummary? = null
 
     private val topLoadingBar: ProgressBar
     private val swipeRefresh: SwipeRefreshLayout
@@ -66,6 +71,7 @@ class NativeShiftsView(
     private val btnToday: Button
     private val btnRefresh: ImageButton
     private val btnShare: Button
+    private val btnSearch: ImageButton
     private val txtStatus: TextView
     private val gridContainer: LinearLayout
     private val monthSummaryCard: LinearLayout
@@ -225,6 +231,20 @@ class NativeShiftsView(
             }
         )
 
+        btnSearch = ImageButton(context).apply {
+            setImageDrawable(UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_search, "#CBD5E1"))
+            scaleType = ImageView.ScaleType.CENTER
+            setPadding(0, 0, 0, 0)
+            contentDescription = "Etsi vuoroja ja vapaita"
+            setOnClickListener { showShiftSearchSheet() }
+        }
+        actionRow.addView(
+            btnSearch,
+            LayoutParams(dp(36), dp(32)).apply {
+                marginStart = dp(6)
+            }
+        )
+
         val spacer = View(context)
         actionRow.addView(spacer, LayoutParams(0, 1, 1f))
 
@@ -295,6 +315,22 @@ class NativeShiftsView(
                 marginStart = dp(8)
             }
         )
+        val sumArrow = ImageView(context).apply {
+            setImageDrawable(UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_chevron_small, "#64748B"))
+            scaleType = ImageView.ScaleType.CENTER_INSIDE
+        }
+        monthSummaryCard.addView(
+            sumArrow,
+            LayoutParams(dp(16), dp(16)).apply {
+                marginStart = dp(6)
+            }
+        )
+        monthSummaryCard.setOnClickListener {
+            val summary = lastMonthAllowance ?: return@setOnClickListener
+            val en = DemoModeHelper.isEnglish(context)
+            val mName = (if (en) enMonths else fiMonths)[displayedMonth.monthValue - 1]
+            showAllowanceBottomSheet("$mName ${displayedMonth.year}", summary)
+        }
 
         scrollBody.addView(
             monthSummaryCard,
@@ -326,7 +362,8 @@ class NativeShiftsView(
         btnToday.background = UiStyleHelper.rippleHairlineBg(context, chipBg, 99f, strokeHex = null)
         btnRefresh.background = UiStyleHelper.rippleHairlineBg(context, chipBg, 99f, strokeHex = null)
         btnShare.background = UiStyleHelper.rippleHairlineBg(context, chipBg, 99f, strokeHex = null)
-        monthSummaryCard.background = UiStyleHelper.hairlineBg(context, card, 16f)
+        btnSearch.background = UiStyleHelper.rippleHairlineBg(context, chipBg, 99f, strokeHex = null)
+        monthSummaryCard.background = UiStyleHelper.rippleHairlineBg(context, card, 16f)
     }
 
     private fun animateMonthSlide(direction: Int) {
@@ -377,6 +414,17 @@ class NativeShiftsView(
         applyThemeColors()
         updateLocalizedLabels()
         loadMonth(forceNetwork = true, fromSwipe = false)
+    }
+
+    fun jumpToCurrentMonth() {
+        val nowYm = YearMonth.now()
+        if (displayedMonth != nowYm) {
+            displayedMonth = nowYm
+            animateMonthSlide(if (nowYm.isAfter(displayedMonth)) 1 else -1)
+        }
+        applyThemeColors()
+        updateLocalizedLabels()
+        loadMonth(forceNetwork = false, fromSwipe = false)
     }
 
     private fun updateLocalizedLabels() {
@@ -475,36 +523,31 @@ class NativeShiftsView(
 
         prefetchJob?.cancel()
         prefetchJob = scope.launch {
-            var anyUpdated = false
-            for (targetYm in targets) {
-                val diskAgeOk = withContext(Dispatchers.IO) {
-                    val savedMs = NumeronApiClient.getMonthCacheSavedAtMs(context, targetYm.year, targetYm.monthValue)
-                    if (savedMs > 0L && (System.currentTimeMillis() - savedMs) < 10L * 60_000L) {
-                        val diskData = NumeronApiClient.loadMonthDisplayCache(context, targetYm.year, targetYm.monthValue)
-                        diskData to savedMs
-                    } else {
-                        null
+            val fetchedResults = coroutineScope {
+                targets.map { targetYm ->
+                    async(Dispatchers.IO) {
+                        val savedMs = NumeronApiClient.getMonthCacheSavedAtMs(context, targetYm.year, targetYm.monthValue)
+                        if (savedMs > 0L && (System.currentTimeMillis() - savedMs) < 10L * 60_000L) {
+                            val diskData = NumeronApiClient.loadMonthDisplayCache(context, targetYm.year, targetYm.monthValue)
+                            if (diskData != null) {
+                                return@async Triple(targetYm, diskData, savedMs)
+                            }
+                        }
+                        val html = NumeronApiClient.fetchMonthCalendarHtml(context, targetYm.year, targetYm.monthValue)
+                            ?: return@async null
+                        val parsed = withContext(Dispatchers.Default) {
+                            NumeronParser.parseMonthForDisplay(html)
+                        } ?: return@async null
+                        NumeronApiClient.saveMonthDisplayCache(context, parsed)
+                        PeriodBalanceManager.recordMonthSnapshot(context, parsed)
+                        Triple(targetYm, parsed, System.currentTimeMillis())
                     }
-                }
-                if (diskAgeOk != null && diskAgeOk.first != null) {
-                    storeMemoryMonth(targetYm, diskAgeOk.first!!, diskAgeOk.second)
-                    anyUpdated = true
-                    continue
-                }
-
-                val html = NumeronApiClient.fetchMonthCalendarHtml(context, targetYm.year, targetYm.monthValue)
-                    ?: continue
-                val parsed = withContext(Dispatchers.Default) {
-                    NumeronParser.parseMonthForDisplay(html)
-                } ?: continue
-                withContext(Dispatchers.IO) {
-                    NumeronApiClient.saveMonthDisplayCache(context, parsed)
-                    PeriodBalanceManager.recordMonthSnapshot(context, parsed)
-                }
-                storeMemoryMonth(targetYm, parsed, System.currentTimeMillis())
-                anyUpdated = true
+                }.awaitAll().filterNotNull()
             }
-            if (anyUpdated && displayedMonth == baseYm) {
+            for ((targetYm, parsed, ts) in fetchedResults) {
+                storeMemoryMonth(targetYm, parsed, ts)
+            }
+            if (fetchedResults.isNotEmpty() && displayedMonth == baseYm) {
                 val adjPair = withContext(Dispatchers.IO) { loadAdjacentMonthsCacheSync(baseYm) }
                 adjacentDayMap = adjPair.first
                 adjacentLoadedMonths = adjPair.second
@@ -878,7 +921,8 @@ class NativeShiftsView(
 
                 balBox.addView(
                     TextView(context).apply {
-                        text = if (en) "Period balance: $diffExact" else "Jakson saldo: $diffExact"
+                        val frozenTag = if (periodBalance.isFrozenSummary) (if (en) " (archived)" else " (arkistoitu)") else ""
+                        text = (if (en) "Period balance: $diffExact" else "Jakson saldo: $diffExact") + frozenTag
                         setTextColor(Color.parseColor(diffColor))
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.5f)
                         setTypeface(null, Typeface.BOLD)
@@ -1005,6 +1049,18 @@ class NativeShiftsView(
 
             root.addView(
                 balBox,
+                LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                    bottomMargin = dp(10)
+                }
+            )
+        }
+
+        // SOTE-TES haittatyölisäerittely 3 viikon jaksolta
+        val periodAllow = ShiftAllowanceHelper.computeRangeAllowances(periodStart, periodEnd, combinedMap)
+        if (periodAllow.shiftCount > 0) {
+            val allowBox = buildAllowanceCardView(periodAllow, en)
+            root.addView(
+                allowBox,
                 LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
                     bottomMargin = dp(12)
                 }
@@ -1592,8 +1648,9 @@ class NativeShiftsView(
             weekStart = weekStart.plusWeeks(1)
         }
 
-        // Kaksiosainen kuukausikooste
+        // Kaksiosainen kuukausikooste + SOTE-TES lisälaskenta napautukselle
         if (shiftCount > 0) {
+            lastMonthAllowance = ShiftAllowanceHelper.computeRangeAllowances(firstOfMonth, lastOfMonth, combinedMap)
             val hoursStr = ScheduleShareHelper.formatHours(totalMinutes, en)
             val breakdownParts = mutableListOf<String>()
             if (morningCount > 0) breakdownParts.add(if (en) "$morningCount morn" else "$morningCount aamu")
@@ -1637,6 +1694,7 @@ class NativeShiftsView(
             }
             monthSummaryCard.visibility = View.VISIBLE
         } else {
+            lastMonthAllowance = null
             monthSummaryCard.visibility = View.GONE
         }
     }
@@ -2145,6 +2203,416 @@ class NativeShiftsView(
 
         renderMonths()
         dialog.show()
+    }
+
+
+    private fun buildAllowanceCardView(summary: ShiftAllowanceSummary, en: Boolean): LinearLayout {
+        val altBg = UiStyleHelper.cardAltHex(context)
+        val box = LinearLayout(context).apply {
+            orientation = VERTICAL
+            background = UiStyleHelper.hairlineBg(context, altBg, 14f)
+            setPadding(dp(14), dp(11), dp(14), dp(11))
+        }
+        box.addView(
+            TextView(context).apply {
+                text = if (en) "SOTE-TES ALLOWANCE ESTIMATE" else "HAITTATYÖLISÄT (SOTE-TES ARVIO)"
+                setTextColor(Color.parseColor("#38BDF8"))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+                setTypeface(null, Typeface.BOLD)
+                letterSpacing = 0.06f
+                setPadding(0, 0, 0, dp(8))
+            }
+        )
+
+        fun addRow(label: String, mins: Int, accentHex: String) {
+            val r = LinearLayout(context).apply {
+                orientation = HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(0, dp(3), 0, dp(3))
+            }
+            val dot = View(context).apply {
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(Color.parseColor(accentHex))
+                }
+            }
+            r.addView(dot, LayoutParams(dp(7), dp(7)).apply { marginEnd = dp(8) })
+            r.addView(
+                TextView(context).apply {
+                    text = label
+                    setTextColor(Color.parseColor("#CBD5E1"))
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                },
+                LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)
+            )
+            r.addView(
+                TextView(context).apply {
+                    text = if (mins > 0) ShiftAllowanceHelper.formatMinutesAsHoursAndMins(mins, en) else "0 h"
+                    setTextColor(Color.parseColor(if (mins > 0) "#F1F5F9" else "#64748B"))
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                    setTypeface(null, if (mins > 0) Typeface.BOLD else Typeface.NORMAL)
+                    UiStyleHelper.applyTabularNums(this)
+                }
+            )
+            box.addView(r, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        }
+
+        addRow(if (en) "Evening 18–22 (15%)" else "Iltatyö 18–22 (15 %)", summary.eveningMinutes, "#F59E0B")
+        addRow(if (en) "Night 22–07 (40%)" else "Yötyö 22–07 (40 %)", summary.nightMinutes, "#A855F7")
+        addRow(if (en) "Saturday 06–18 (20%)" else "Lauantaityö 06–18 (20 %)", summary.saturdayMinutes, "#38BDF8")
+        addRow(if (en) "Sunday / Holiday (100%)" else "Su / pyhä & aatto 18–24 (100 %)", summary.sundayMinutes, "#F87171")
+
+        box.addView(
+            TextView(context).apply {
+                text = if (en) {
+                    "Calculated from scheduled/worked times without unpaid break deductions."
+                } else {
+                    "Laskettu kalenterin kellonajoista (ei sisällä mahdollisia palkattomia ruokataukoja)."
+                }
+                setTextColor(Color.parseColor("#64748B"))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+                setPadding(0, dp(7), 0, 0)
+            }
+        )
+        return box
+    }
+
+    private fun showAllowanceBottomSheet(periodTitle: String, summary: ShiftAllowanceSummary) {
+        val en = DemoModeHelper.isEnglish(context)
+        val root = LinearLayout(context).apply {
+            orientation = VERTICAL
+            setPadding(dp(20), dp(4), dp(20), dp(6))
+        }
+
+        root.addView(
+            TextView(context).apply {
+                text = if (en) "MONTHLY HOURS & ALLOWANCES" else "KUUKAUDEN TUNNIT JA LISÄT"
+                setTextColor(Color.parseColor("#38BDF8"))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                setTypeface(null, Typeface.BOLD)
+                letterSpacing = 0.06f
+            }
+        )
+        val hoursStr = ScheduleShareHelper.formatHours(summary.totalMinutes, en)
+        val word = if (en) (if (summary.shiftCount == 1) "shift" else "shifts") else (if (summary.shiftCount == 1) "vuoro" else "vuoroa")
+        root.addView(
+            TextView(context).apply {
+                text = "$periodTitle  •  ${summary.shiftCount} $word ($hoursStr h)"
+                setTextColor(Color.parseColor("#F1F5F9"))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 16.5f)
+                setTypeface(null, Typeface.BOLD)
+                setPadding(0, dp(4), 0, dp(12))
+                UiStyleHelper.applyTabularNums(this)
+            }
+        )
+
+        root.addView(
+            buildAllowanceCardView(summary, en),
+            LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = dp(10)
+            }
+        )
+
+        val dialog = UiStyleHelper.createBottomSheetDialog(context, root)
+        val btnClose = Button(context).apply {
+            text = if (en) "Close" else "Sulje"
+            isAllCaps = false
+            setTextColor(Color.parseColor("#94A3B8"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+            background = UiStyleHelper.rippleTransparentBg(context, 12f)
+            setOnClickListener { dialog.dismiss() }
+        }
+        root.addView(btnClose, LayoutParams(LayoutParams.MATCH_PARENT, dp(40)))
+        dialog.show()
+    }
+
+    private fun showShiftSearchSheet() {
+        val en = DemoModeHelper.isEnglish(context)
+        val altBg = UiStyleHelper.cardAltHex(context)
+        val chipBg = UiStyleHelper.headerCellHex(context)
+
+        val root = LinearLayout(context).apply {
+            orientation = VERTICAL
+            setPadding(dp(20), dp(4), dp(20), dp(6))
+        }
+        root.addView(
+            TextView(context).apply {
+                text = if (en) "QUICK SHIFT & FREE WEEKEND FINDER" else "VUOROJEN JA VAPAAVIIKONLOPPUJEN HAKU"
+                setTextColor(Color.parseColor("#38BDF8"))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                setTypeface(null, Typeface.BOLD)
+                letterSpacing = 0.06f
+                setPadding(0, 0, 0, dp(10))
+            }
+        )
+
+        val filterRow = LinearLayout(context).apply { orientation = HORIZONTAL }
+        val filterScroll = HorizontalScrollView(context).apply {
+            isHorizontalScrollBarEnabled = false
+            addView(filterRow)
+        }
+        root.addView(
+            filterScroll,
+            LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = dp(10)
+            }
+        )
+
+        val resultsHost = LinearLayout(context).apply { orientation = VERTICAL }
+        resultsHost.addView(
+            TextView(context).apply {
+                text = if (en) "Searching cached months…" else "Haetaan ladatuista kuukausista…"
+                setTextColor(Color.parseColor("#94A3B8"))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                setPadding(dp(4), dp(12), dp(4), dp(12))
+            }
+        )
+        root.addView(resultsHost, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+
+        val dialog = UiStyleHelper.createBottomSheetDialog(context, root)
+
+        val btnClose = Button(context).apply {
+            text = if (en) "Close" else "Sulje"
+            isAllCaps = false
+            setTextColor(Color.parseColor("#94A3B8"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+            background = UiStyleHelper.rippleTransparentBg(context, 12f)
+            setOnClickListener { dialog.dismiss() }
+        }
+        root.addView(btnClose, LayoutParams(LayoutParams.MATCH_PARENT, dp(40)).apply { topMargin = dp(6) })
+
+        var selectedFilter = "FREE_WEEKENDS"
+        val filterDefs = listOf(
+            "FREE_WEEKENDS" to (if (en) "Free weekends" else "Vapaat vkl"),
+            "MORNING" to (if (en) "Morning" else "Aamut"),
+            "EVENING" to (if (en) "Evening" else "Illat"),
+            "NIGHT" to (if (en) "Night" else "Yöt"),
+            "LEAVES" to (if (en) "Leaves" else "Lomat")
+        )
+        val filterButtons = mutableMapOf<String, Button>()
+        var loadedDaysMap: Map<LocalDate, CalendarDisplayDay> = emptyMap()
+        var maxKnownDate: LocalDate = LocalDate.now()
+
+        val fiDow = arrayOf("Ma", "Ti", "Ke", "To", "Pe", "La", "Su")
+        val enDow = arrayOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+        val dateFmt = DateTimeFormatter.ofPattern("d.M.yyyy")
+        val shortFmt = DateTimeFormatter.ofPattern("d.M.")
+
+        fun jumpToDate(targetDate: LocalDate) {
+            dialog.dismiss()
+            val targetYm = YearMonth.from(targetDate)
+            if (displayedMonth != targetYm) {
+                displayedMonth = targetYm
+                loadMonth(forceNetwork = false, fromSwipe = false)
+            }
+            val dayData = loadedDaysMap[targetDate]
+            val holiday = if (context.getSharedPreferences("NumeronPrefs", Context.MODE_PRIVATE).getBoolean("show_finnish_holidays", true)) {
+                FinnishHolidays.getHolidayName(targetDate, en)
+            } else null
+            postDelayed({
+                showDayDetailsDialog(targetDate, dayData, holiday, null, null)
+            }, 140L)
+        }
+
+        fun renderFilterResults() {
+            for ((k, b) in filterButtons) {
+                val active = (k == selectedFilter)
+                b.background = if (active) {
+                    UiStyleHelper.rippleHairlineBg(context, "#1982C4", 99f, "#44FFFFFF", strokeHex = null)
+                } else {
+                    UiStyleHelper.rippleHairlineBg(context, chipBg, 99f, strokeHex = null)
+                }
+                b.setTextColor(if (active) Color.WHITE else Color.parseColor("#CBD5E1"))
+            }
+
+            resultsHost.removeAllViews()
+            val today = LocalDate.now()
+
+            data class SearchRow(val date: LocalDate, val title: String, val subtitle: String, val badgeHex: String)
+            val rows = mutableListOf<SearchRow>()
+
+            if (selectedFilter == "FREE_WEEKENDS") {
+                var sat = today.with(java.time.temporal.TemporalAdjusters.nextOrSame(DayOfWeek.SATURDAY))
+                while (!sat.isAfter(maxKnownDate) && rows.size < 10) {
+                    val sun = sat.plusDays(1)
+                    val satShifts = loadedDaysMap[sat]?.shifts.orEmpty()
+                    val sunShifts = loadedDaysMap[sun]?.shifts.orEmpty()
+                    if (satShifts.isEmpty() && sunShifts.isEmpty()) {
+                        val wk = sat.get(WeekFields.ISO.weekOfWeekBasedYear())
+                        val absNote = (loadedDaysMap[sat]?.absences.orEmpty() + loadedDaysMap[sun]?.absences.orEmpty())
+                            .map { it.title }.distinct().joinToString(", ")
+                        val sub = if (absNote.isNotEmpty()) {
+                            (if (en) "Wk $wk • $absNote" else "Vko $wk • $absNote")
+                        } else {
+                            if (en) "Wk $wk • Sat & Sun off" else "Vko $wk • La & Su vapaana"
+                        }
+                        rows.add(SearchRow(sat, "${sat.format(shortFmt)}–${sun.format(dateFmt)}", sub, "#22C55E"))
+                    }
+                    sat = sat.plusWeeks(1)
+                }
+            } else {
+                val sortedDates = loadedDaysMap.keys.filter { !it.isBefore(today) }.sorted()
+                for (d in sortedDates) {
+                    if (rows.size >= 14) break
+                    val day = loadedDaysMap[d] ?: continue
+                    val dow = (if (en) enDow else fiDow)[d.dayOfWeek.value - 1]
+                    if (selectedFilter == "LEAVES") {
+                        for (a in day.absences) {
+                            rows.add(
+                                SearchRow(
+                                    d,
+                                    "$dow ${d.format(dateFmt)}",
+                                    a.title,
+                                    if (a.kind == "sick") "#EF4444" else "#22C55E"
+                                )
+                            )
+                        }
+                    } else {
+                        for (s in day.shifts) {
+                            val crosses = s.endMinutes < s.startMinutes
+                            val kind = when {
+                                crosses || s.startMinutes >= 20 * 60 || s.startMinutes < 4 * 60 -> "NIGHT"
+                                s.startMinutes >= 11 * 60 + 30 -> "EVENING"
+                                else -> "MORNING"
+                            }
+                            if (kind == selectedFilter) {
+                                val col = when (kind) {
+                                    "NIGHT" -> "#A855F7"
+                                    "EVENING" -> "#F59E0B"
+                                    else -> "#22C55E"
+                                }
+                                val loc = s.location.takeIf { it.isNotBlank() }?.let { " • $it" }.orEmpty()
+                                rows.add(SearchRow(d, "$dow ${d.format(dateFmt)}", "${s.startText}–${s.endText}$loc", col))
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (rows.isEmpty()) {
+                resultsHost.addView(
+                    TextView(context).apply {
+                        text = if (en) {
+                            "No matches found in loaded months. Browse forward in the calendar to load future schedules."
+                        } else {
+                            "Ei osumia ladatuista kuukausista. Selaa kalenteria eteenpäin ladataksesi tulevia listoja."
+                        }
+                        setTextColor(Color.parseColor("#94A3B8"))
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                        setPadding(dp(4), dp(12), dp(4), dp(12))
+                    }
+                )
+                return
+            }
+
+            for (r in rows) {
+                val itemView = LinearLayout(context).apply {
+                    orientation = HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    background = UiStyleHelper.rippleHairlineBg(context, altBg, 12f, strokeHex = null)
+                    setPadding(dp(12), dp(10), dp(10), dp(10))
+                    setOnClickListener { jumpToDate(r.date) }
+                }
+                val dot = View(context).apply {
+                    background = GradientDrawable().apply {
+                        shape = GradientDrawable.OVAL
+                        setColor(Color.parseColor(r.badgeHex))
+                    }
+                }
+                itemView.addView(dot, LayoutParams(dp(8), dp(8)).apply { marginEnd = dp(10) })
+
+                val textCol = LinearLayout(context).apply { orientation = VERTICAL }
+                textCol.addView(
+                    TextView(context).apply {
+                        text = r.title
+                        setTextColor(Color.parseColor("#F1F5F9"))
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+                        setTypeface(null, Typeface.BOLD)
+                        UiStyleHelper.applyTabularNums(this)
+                    }
+                )
+                textCol.addView(
+                    TextView(context).apply {
+                        text = r.subtitle
+                        setTextColor(Color.parseColor("#94A3B8"))
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                        UiStyleHelper.applyTabularNums(this)
+                    }
+                )
+                itemView.addView(textCol, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+
+                val arrow = ImageView(context).apply {
+                    setImageDrawable(UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_chevron_small, "#64748B"))
+                }
+                itemView.addView(arrow, LayoutParams(dp(16), dp(16)))
+                resultsHost.addView(
+                    itemView,
+                    LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                        bottomMargin = dp(6)
+                    }
+                )
+            }
+        }
+
+        for ((key, label) in filterDefs) {
+            val btn = Button(context).apply {
+                text = label
+                isAllCaps = false
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                setTypeface(null, Typeface.BOLD)
+                setPadding(dp(12), dp(2), dp(12), dp(2))
+                minWidth = 0
+                minimumWidth = 0
+                minHeight = 0
+                minimumHeight = dp(32)
+                setOnClickListener {
+                    selectedFilter = key
+                    renderFilterResults()
+                }
+            }
+            filterButtons[key] = btn
+            filterRow.addView(btn, LayoutParams(LayoutParams.WRAP_CONTENT, dp(32)).apply { marginEnd = dp(6) })
+        }
+
+        dialog.show()
+
+        scope.launch {
+            val collected = withContext(Dispatchers.IO) {
+                val map = LinkedHashMap<LocalDate, CalendarDisplayDay>()
+                val nowYm = YearMonth.now()
+                if (DemoModeHelper.isDemoEnabled(context)) {
+                    val demoShifts = DemoModeHelper.generateDemoWorkShifts(context)
+                    for (mOff in 0L..5L) {
+                        val ym = nowYm.plusMonths(mOff)
+                        NumeronApiClient.buildMonthDisplayFromCachedShifts(demoShifts, ym.year, ym.monthValue)
+                            ?.days?.let { map.putAll(it) }
+                    }
+                } else {
+                    val cachedShifts = CalendarSyncHelper.loadCachedShifts(context)
+                    for (mOff in 0L..5L) {
+                        val ym = nowYm.plusMonths(mOff)
+                        val mem = memoryMonths[ym]?.first
+                        val disk = mem ?: NumeronApiClient.loadMonthDisplayCache(context, ym.year, ym.monthValue)
+                        val data = disk ?: cachedShifts?.let {
+                            NumeronApiClient.buildMonthDisplayFromCachedShifts(it, ym.year, ym.monthValue)
+                        }
+                        data?.days?.let { map.putAll(it) }
+                    }
+                }
+                // Etsitään viimeisin kuukausi jolla on merkintöjä (jotta tyhjistä lataamattomista kuukausista ei väitetä vapaaksi)
+                val lastShiftDate = map.entries
+                    .filter { it.value.shifts.isNotEmpty() || it.value.absences.isNotEmpty() }
+                    .maxOfOrNull { it.key }
+                    ?: nowYm.atEndOfMonth()
+                val horizon = YearMonth.from(lastShiftDate).atEndOfMonth()
+                map to horizon
+            }
+            if (dialog.isShowing) {
+                loadedDaysMap = collected.first
+                maxKnownDate = collected.second
+                renderFilterResults()
+            }
+        }
     }
 
     private fun pickShiftRgb(

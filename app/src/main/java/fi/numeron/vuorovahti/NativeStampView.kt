@@ -25,7 +25,6 @@ import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
-import androidx.appcompat.app.AlertDialog
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -1190,19 +1189,76 @@ class NativeStampView(
         val codes = currentState?.reasonCodes.orEmpty()
         if (codes.isEmpty()) return
         val en = DemoModeHelper.isEnglish(context)
-        val labels = codes.map { it.label }.toTypedArray()
-        val checkedIdx = codes.indexOfFirst { it.id == selectedReasonCodeId }.coerceAtLeast(0)
+        val altBg = UiStyleHelper.cardAltHex(context)
 
-        AlertDialog.Builder(context)
-            .setTitle(if (en) "Select reason code" else "Valitse syykoodi")
-            .setSingleChoiceItems(labels, checkedIdx) { dialog, which ->
-                val chosen = codes[which]
-                selectedReasonCodeId = chosen.id
-                updateOptionsToggleText()
-                dialog.dismiss()
+        val root = LinearLayout(context).apply {
+            orientation = VERTICAL
+            setPadding(dp(20), dp(4), dp(20), dp(6))
+        }
+        root.addView(
+            TextView(context).apply {
+                text = if (en) "SELECT REASON CODE" else "VALITSE SYYKOODI"
+                setTextColor(Color.parseColor("#38BDF8"))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                setTypeface(null, Typeface.BOLD)
+                letterSpacing = 0.06f
+                setPadding(0, 0, 0, dp(12))
             }
-            .setNegativeButton(if (en) "Cancel" else "Peruuta", null)
-            .show()
+        )
+
+        val dialog = UiStyleHelper.createBottomSheetDialog(context, root)
+
+        for (code in codes) {
+            val isSelected = (code.id == selectedReasonCodeId)
+            val row = LinearLayout(context).apply {
+                orientation = HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                background = if (isSelected) {
+                    UiStyleHelper.rippleHairlineBg(context, "#152A44", 12f, strokeHex = "#5538BDF8")
+                } else {
+                    UiStyleHelper.rippleHairlineBg(context, altBg, 12f, strokeHex = null)
+                }
+                setPadding(dp(14), dp(12), dp(14), dp(12))
+                setOnClickListener {
+                    selectedReasonCodeId = code.id
+                    updateOptionsToggleText()
+                    dialog.dismiss()
+                }
+            }
+            val dot = View(context).apply {
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(Color.parseColor(if (isSelected) "#38BDF8" else "#334155"))
+                }
+            }
+            row.addView(dot, LayoutParams(dp(10), dp(10)).apply { marginEnd = dp(12) })
+            row.addView(
+                TextView(context).apply {
+                    text = code.label
+                    setTextColor(Color.parseColor(if (isSelected) "#FFFFFF" else "#CBD5E1"))
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
+                    setTypeface(null, if (isSelected) Typeface.BOLD else Typeface.NORMAL)
+                },
+                LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)
+            )
+            root.addView(
+                row,
+                LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                    bottomMargin = dp(8)
+                }
+            )
+        }
+
+        val btnCancel = Button(context).apply {
+            text = if (en) "Cancel" else "Peruuta"
+            isAllCaps = false
+            setTextColor(Color.parseColor("#94A3B8"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+            background = UiStyleHelper.rippleTransparentBg(context, 12f)
+            setOnClickListener { dialog.dismiss() }
+        }
+        root.addView(btnCancel, LayoutParams(LayoutParams.MATCH_PARENT, dp(40)))
+        dialog.show()
     }
 
     private fun recentStampTimeLabel(): String? {
@@ -1223,17 +1279,56 @@ class NativeStampView(
         val recentTime = recentStampTimeLabel()
         if (recentTime != null && !DemoModeHelper.isDemoEnabled(context)) {
             val en = DemoModeHelper.isEnglish(context)
-            AlertDialog.Builder(context)
-                .setTitle(if (en) "Confirm stamp" else "Vahvista leimaus")
-                .setMessage(
-                    if (en) "You recorded a stamp just a moment ago ($recentTime). Do you want to stamp again?"
+            val root = LinearLayout(context).apply {
+                orientation = VERTICAL
+                setPadding(dp(20), dp(4), dp(20), dp(8))
+            }
+            root.addView(
+                TextView(context).apply {
+                    text = if (en) "CONFIRM STAMP" else "VAHVISTA LEIMAUS"
+                    setTextColor(Color.parseColor("#FBBF24"))
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                    setTypeface(null, Typeface.BOLD)
+                    letterSpacing = 0.06f
+                }
+            )
+            root.addView(
+                TextView(context).apply {
+                    text = if (en) "You recorded a stamp just a moment ago ($recentTime). Do you want to stamp again?"
                     else "Teit leimauksen juuri äsken (klo $recentTime). Haluatko varmasti leimata uudelleen?"
-                )
-                .setPositiveButton(if (en) "Stamp" else "Leimaa") { _, _ ->
+                    setTextColor(Color.parseColor("#E2E8F0"))
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
+                    setPadding(0, dp(8), 0, dp(16))
+                    UiStyleHelper.applyTabularNums(this)
+                }
+            )
+            val dialog = UiStyleHelper.createBottomSheetDialog(context, root)
+            val btnRow = LinearLayout(context).apply { orientation = HORIZONTAL }
+            val btnCancel = Button(context).apply {
+                text = if (en) "Cancel" else "Peruuta"
+                isAllCaps = false
+                setTextColor(Color.parseColor("#CBD5E1"))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+                background = UiStyleHelper.rippleHairlineBg(context, UiStyleHelper.headerCellHex(context), 12f)
+                setOnClickListener { dialog.dismiss() }
+            }
+            val btnConfirm = Button(context).apply {
+                text = if (en) "Stamp" else "Leimaa"
+                isAllCaps = false
+                setTextColor(Color.WHITE)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+                setTypeface(null, Typeface.BOLD)
+                background = UiStyleHelper.rippleGradientRoundedBg(context, "#D97706", "#B45309", 12f)
+                UiStyleHelper.attachPressScale(this)
+                setOnClickListener {
+                    dialog.dismiss()
                     executePunchNow()
                 }
-                .setNegativeButton(if (en) "Cancel" else "Peruuta", null)
-                .show()
+            }
+            btnRow.addView(btnCancel, LayoutParams(0, dp(44), 1f).apply { marginEnd = dp(8) })
+            btnRow.addView(btnConfirm, LayoutParams(0, dp(44), 1f))
+            root.addView(btnRow)
+            dialog.show()
             return
         }
 
@@ -1306,11 +1401,39 @@ class NativeStampView(
                     loadState(forceNetwork = true, fromSwipe = false)
                 }
                 is StampSubmitResult.ValidationRejected -> {
-                    AlertDialog.Builder(context)
-                        .setTitle(if (en) "Stamp not saved" else "Leimausta ei tallennettu")
-                        .setMessage(result.message)
-                        .setPositiveButton("OK", null)
-                        .show()
+                    val root = LinearLayout(context).apply {
+                        orientation = VERTICAL
+                        setPadding(dp(20), dp(4), dp(20), dp(8))
+                    }
+                    root.addView(
+                        TextView(context).apply {
+                            text = if (en) "STAMP NOT SAVED" else "LEIMAUSTA EI TALLENNETTU"
+                            setTextColor(Color.parseColor("#F87171"))
+                            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                            setTypeface(null, Typeface.BOLD)
+                            letterSpacing = 0.06f
+                        }
+                    )
+                    root.addView(
+                        TextView(context).apply {
+                            text = result.message
+                            setTextColor(Color.parseColor("#E2E8F0"))
+                            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
+                            setPadding(0, dp(8), 0, dp(16))
+                        }
+                    )
+                    val dialog = UiStyleHelper.createBottomSheetDialog(context, root)
+                    val btnOk = Button(context).apply {
+                        text = "OK"
+                        isAllCaps = false
+                        setTextColor(Color.WHITE)
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+                        setTypeface(null, Typeface.BOLD)
+                        background = UiStyleHelper.rippleGradientRoundedBg(context, "#2090D8", "#1675B5", 12f)
+                        setOnClickListener { dialog.dismiss() }
+                    }
+                    root.addView(btnOk, LayoutParams(LayoutParams.MATCH_PARENT, dp(44)))
+                    dialog.show()
                     loadState(forceNetwork = true, fromSwipe = false)
                 }
                 is StampSubmitResult.Failed -> {
