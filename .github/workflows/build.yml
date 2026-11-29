@@ -5,7 +5,7 @@ permissions:
 
 on:
   push:
-    branches: [ "main", "master", "V2" ]
+    branches: [ "main", "master", "V2", "V2-with-light-theme" ]
   workflow_dispatch:
 
 jobs:
