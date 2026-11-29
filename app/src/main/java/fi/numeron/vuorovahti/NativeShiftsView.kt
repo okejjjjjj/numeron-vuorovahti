@@ -1,11 +1,9 @@
 package fi.numeron.vuorovahti
 
 import android.content.Context
-import android.content.Intent
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
-import android.provider.AlarmClock
 import android.text.SpannableStringBuilder
 import android.text.Spanned
 import android.text.TextUtils
@@ -1524,37 +1522,6 @@ class NativeShiftsView(
         }
     }
 
-    private fun launchShiftAlarm(shift: CalendarDisplayShift) {
-        val en = DemoModeHelper.isEnglish(context)
-        val prefs = context.getSharedPreferences("NumeronPrefs", Context.MODE_PRIVATE)
-        val leadMins = prefs.getInt("alarm_lead_minutes", 75).coerceIn(5, 240)
-        val alarmTotal = ((shift.startMinutes - leadMins) % (24 * 60) + (24 * 60)) % (24 * 60)
-        val hour = alarmTotal / 60
-        val minute = alarmTotal % 60
-        val locPart = shift.location.takeIf { it.isNotBlank() }?.let { " ($it)" }.orEmpty()
-        val msg = if (en) {
-            "Work shift ${shift.startText}$locPart"
-        } else {
-            "Työvuoro klo ${shift.startText}$locPart"
-        }
-
-        val intent = Intent(AlarmClock.ACTION_SET_ALARM).apply {
-            putExtra(AlarmClock.EXTRA_HOUR, hour)
-            putExtra(AlarmClock.EXTRA_MINUTES, minute)
-            putExtra(AlarmClock.EXTRA_MESSAGE, msg)
-            putExtra(AlarmClock.EXTRA_SKIP_UI, false)
-        }
-        try {
-            context.startActivity(intent)
-        } catch (_: Exception) {
-            Toast.makeText(
-                context,
-                if (en) "Clock app not found" else "Kellosovellusta ei löytynyt",
-                Toast.LENGTH_SHORT
-            ).show()
-        }
-    }
-
     private fun showDayDetailsDialog(
         date: LocalDate,
         dayData: CalendarDisplayDay?,
@@ -1810,34 +1777,6 @@ class NativeShiftsView(
         val dialog = AlertDialog.Builder(context)
             .setView(root)
             .create()
-
-        // Aseta herätys yhdellä napautuksella
-        val earliestShift = dayData?.shifts?.minByOrNull { it.startMinutes }
-        if (earliestShift != null) {
-            val prefs = context.getSharedPreferences("NumeronPrefs", Context.MODE_PRIVATE)
-            val leadMins = prefs.getInt("alarm_lead_minutes", 75).coerceIn(5, 240)
-            val alarmTotal = ((earliestShift.startMinutes - leadMins) % (24 * 60) + (24 * 60)) % (24 * 60)
-            val alarmTimeStr = String.format("%02d:%02d", alarmTotal / 60, alarmTotal % 60)
-
-            val btnAlarm = Button(context).apply {
-                text = if (en) "⏰ Set alarm ($alarmTimeStr)" else "⏰ Aseta herätys (klo $alarmTimeStr)"
-                isAllCaps = false
-                setTextColor(Color.parseColor("#E0F2FE"))
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
-                setTypeface(null, Typeface.BOLD)
-                background = UiStyleHelper.rippleRoundedBg(context, "#1E3A5F", "#0284C7", 8f)
-                setOnClickListener {
-                    dialog.dismiss()
-                    launchShiftAlarm(earliestShift)
-                }
-            }
-            root.addView(
-                btnAlarm,
-                LayoutParams(LayoutParams.MATCH_PARENT, dp(40)).apply {
-                    bottomMargin = dp(8)
-                }
-            )
-        }
 
         if (!DemoModeHelper.isDemoEnabled(context)) {
             val baseUrl = UrlNormalizer.getSavedBaseUrl(context)

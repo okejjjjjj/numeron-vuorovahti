@@ -901,17 +901,6 @@ object SettingsDialogHelper {
             initialChecked = initialShortRest
         )
 
-        calCard.addView(
-            createLabel(if (en) "One-tap alarm lead time before shift (min)" else "Pikaherätys ennen vuoron alkua (min)")
-        )
-        val editAlarmLead = EditText(context).apply {
-            setText(prefs.getInt("alarm_lead_minutes", 75).toString())
-            inputType = InputType.TYPE_CLASS_NUMBER
-            isSingleLine = true
-            styleEditText(this)
-        }
-        calCard.addView(editAlarmLead)
-
         val initialAmoled = prefs.getBoolean("amoled_black_theme", false)
         val switchAmoledTheme = createToggleRow(
             parent = calCard,
@@ -1287,7 +1276,6 @@ object SettingsDialogHelper {
             val newShowHolidays = switchShowHolidays.isChecked
             val newShortRest = switchShortRest.isChecked
             val newAmoledTheme = switchAmoledTheme.isChecked
-            val alarmLeadMins = (editAlarmLead.text.toString().toIntOrNull() ?: 75).coerceIn(5, 240)
             val newGuardEnabled = switchForgottenGuard.isChecked
             val guardMins = (editGuardMinutes.text.toString().toIntOrNull() ?: 15).coerceIn(5, 60)
             val rawAnchorInput = editPeriodAnchor.text.toString().trim()
@@ -1327,7 +1315,6 @@ object SettingsDialogHelper {
                 .putBoolean("show_finnish_holidays", newShowHolidays)
                 .putBoolean("show_short_rest_warning", newShortRest)
                 .putBoolean("amoled_black_theme", newAmoledTheme)
-                .putInt("alarm_lead_minutes", alarmLeadMins)
                 .putBoolean("forgotten_stamp_guard_enabled", newGuardEnabled)
                 .putInt("forgotten_stamp_guard_minutes", guardMins)
                 .putString("calendar_user_tag", userTag)
