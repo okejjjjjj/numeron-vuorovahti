@@ -30,7 +30,9 @@ class ShiftReminderReceiver : BroadcastReceiver() {
 
     override fun onReceive(context: Context, intent: Intent) {
         val action = intent.action
-        if (action == Intent.ACTION_BOOT_COMPLETED || action == Intent.ACTION_MY_PACKAGE_REPLACED) {
+        val exactAlarmChanged = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+            action == android.app.AlarmManager.ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED
+        if (action == Intent.ACTION_BOOT_COMPLETED || action == Intent.ACTION_MY_PACKAGE_REPLACED || exactAlarmChanged) {
             CalendarSyncHelper.scheduleShiftReminders(context)
             ensureBackgroundSyncScheduled(context)
         }
@@ -103,11 +105,17 @@ class ShiftReminderReceiver : BroadcastReceiver() {
             val timeStr = intent.getStringExtra("SHIFT_TIME") ?: ""
             val isEnding = intent.getBooleanExtra("IS_ENDING", false)
             val shiftStartMs = intent.getLongExtra("SHIFT_START_MS", 0L)
+            val shiftEndMs = intent.getLongExtra("SHIFT_END_MS", 0L)
 
             if (!isEnding && shiftStartMs > 0L) {
                 context.getSharedPreferences("NumeronPrefs", Context.MODE_PRIVATE)
                     .edit()
                     .putLong("notified_ongoing_start_ms", shiftStartMs)
+                    .apply()
+            } else if (isEnding && shiftEndMs > 0L) {
+                context.getSharedPreferences("NumeronPrefs", Context.MODE_PRIVATE)
+                    .edit()
+                    .putLong("notified_ongoing_end_ms", shiftEndMs)
                     .apply()
             }
 

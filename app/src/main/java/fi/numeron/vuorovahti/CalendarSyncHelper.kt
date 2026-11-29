@@ -659,6 +659,12 @@ object CalendarSyncHelper {
         return toDeleteIds.size
     }
 
+    fun canScheduleExactAlarms(context: Context): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return true
+        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        return alarmManager.canScheduleExactAlarms()
+    }
+
     fun cancelAllShiftReminders(context: Context) {
         val prefs = context.getSharedPreferences("NumeronPrefs", Context.MODE_PRIVATE)
         val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
@@ -718,6 +724,8 @@ object CalendarSyncHelper {
         val userTag = getUserTag(context)
         val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
         val now = System.currentTimeMillis()
+        val guardWindowMs = (guardDelayMins + 15L) * 60_000L
+        val minEndMs = now - guardWindowMs
         val twoWeeksAhead = now + 14L * 24 * 60 * 60 * 1000L
         val timeFmt = DateTimeFormatter.ofPattern("HH:mm")
         val zone = ZoneId.systemDefault()
@@ -730,7 +738,7 @@ object CalendarSyncHelper {
                 if (shift.isAllDayLeave) continue
                 val startMs = shift.start.atZone(zone).toInstant().toEpochMilli()
                 val endMs = shift.end.atZone(zone).toInstant().toEpochMilli()
-                if (endMs <= now || startMs >= twoWeeksAhead) continue
+                if (endMs <= minEndMs || startMs >= twoWeeksAhead) continue
 
                 val baseTitle = formatShiftTitle(shift.title, userTag)
                 val shiftRoleInfo = shift.description.substringBefore(EVENT_DESCRIPTION_TAG).lineSequence().firstOrNull()?.trim().orEmpty()
@@ -752,7 +760,7 @@ object CalendarSyncHelper {
                     "${CalendarContract.Events.DTEND} > ? AND " +
                     "${CalendarContract.Events.DTSTART} < ? AND " +
                     "${CalendarContract.Events.DELETED} = 0"
-            val selectionArgs = arrayOf(calendarId.toString(), "%$EVENT_DESCRIPTION_TAG%", now.toString(), twoWeeksAhead.toString())
+            val selectionArgs = arrayOf(calendarId.toString(), "%$EVENT_DESCRIPTION_TAG%", minEndMs.toString(), twoWeeksAhead.toString())
 
             context.contentResolver.query(
                 CalendarContract.Events.CONTENT_URI,
@@ -848,11 +856,32 @@ object CalendarSyncHelper {
                 if (remindersEnabled) {
                     val endTrigger = current.endMs - (minutesBefore * 60_000L)
                     if (endTrigger > now) {
-                        val code = setExactAlarmSafe(context, alarmManager, endTrigger, current.displayTitle, endStr, isEnding = true)
+                        val code = setExactAlarmSafe(
+                            context,
+                            alarmManager,
+                            endTrigger,
+                            current.displayTitle,
+                            endStr,
+                            isEnding = true,
+                            shiftEndMs = current.endMs
+                        )
                         newReqCodes.add(code.toString())
                         if (endTrigger < earliestNextTriggerMs) {
                             earliestNextTriggerMs = endTrigger
                             earliestNextLabel = "Ulos (${current.displayTitle}, päättyy klo $endStr)"
+                        }
+                    } else if (now <= current.endMs + 10L * 60_000L && now >= current.startMs) {
+                        // Vuoro on päättymässä tai juuri päättynyt eikä ulosleimausmuistutusta ole vielä lähetetty
+                        val alreadyNotifiedEnd = prefs.getLong("notified_ongoing_end_ms", 0L)
+                        if (alreadyNotifiedEnd != current.endMs) {
+                            prefs.edit().putLong("notified_ongoing_end_ms", current.endMs).apply()
+                            ShiftReminderReceiver().showReminderNotification(
+                                context = context,
+                                shiftTitle = current.displayTitle,
+                                timeStr = endStr,
+                                isEnding = true,
+                                rescheduleNext = false
+                            )
                         }
                     }
                 }
@@ -933,7 +962,8 @@ object CalendarSyncHelper {
         title: String,
         timeStr: String,
         isEnding: Boolean,
-        shiftStartMs: Long = 0L
+        shiftStartMs: Long = 0L,
+        shiftEndMs: Long = 0L
     ): Int {
         val reqCode = ((triggerMs / 60_000L).toInt() * 2) + (if (isEnding) 1 else 0)
         val intent = Intent(context, ShiftReminderReceiver.InternalReceiver::class.java).apply {
@@ -944,6 +974,9 @@ object CalendarSyncHelper {
             if (shiftStartMs > 0L) {
                 putExtra("SHIFT_START_MS", shiftStartMs)
             }
+            if (shiftEndMs > 0L) {
+                putExtra("SHIFT_END_MS", shiftEndMs)
+            }
         }
         val pi = PendingIntent.getBroadcast(
             context,
@@ -953,9 +986,13 @@ object CalendarSyncHelper {
         )
 
         try {
-            alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerMs, pi)
+            if (canScheduleExactAlarms(context)) {
+                alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerMs, pi)
+            } else {
+                alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerMs, pi)
+            }
         } catch (_: SecurityException) {
-            alarmManager.set(AlarmManager.RTC_WAKEUP, triggerMs, pi)
+            alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerMs, pi)
         }
         return reqCode
     }
@@ -982,9 +1019,13 @@ object CalendarSyncHelper {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         try {
-            alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerMs, pi)
+            if (canScheduleExactAlarms(context)) {
+                alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerMs, pi)
+            } else {
+                alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerMs, pi)
+            }
         } catch (_: SecurityException) {
-            alarmManager.set(AlarmManager.RTC_WAKEUP, triggerMs, pi)
+            alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerMs, pi)
         }
         return reqCode
     }

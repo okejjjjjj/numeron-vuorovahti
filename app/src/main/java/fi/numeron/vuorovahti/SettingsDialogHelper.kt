@@ -506,6 +506,21 @@ object SettingsDialogHelper {
             }
         }
 
+        fun openExactAlarmSettings() {
+            val pkgUri = android.net.Uri.parse("package:${context.packageName}")
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+                val exactIntent = android.content.Intent(
+                    android.provider.Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
+                    pkgUri
+                )
+                if (!launchSystemSettingsIntent(exactIntent)) {
+                    launchSystemSettingsIntent(android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkgUri))
+                }
+            } else {
+                launchSystemSettingsIntent(android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkgUri))
+            }
+        }
+
         fun areAppNotificationsAllowed(): Boolean {
             val hasRuntimePerm = android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.TIRAMISU ||
                 ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
@@ -763,6 +778,14 @@ object SettingsDialogHelper {
             ""
         )
         statusCard.getChildAt(statusCard.childCount - 1).setOnClickListener { openBatteryOptimizationSettings() }
+
+        val (exactAlarmValueTv, exactAlarmSubTv) = addStatusRow(
+            statusCard,
+            if (en) "Exact alarms" else "Tarkat leimaushälytykset",
+            "",
+            ""
+        )
+        statusCard.getChildAt(statusCard.childCount - 1).setOnClickListener { openExactAlarmSettings() }
 
         val (notifPermValueTv, notifPermSubTv) = addStatusRow(
             statusCard,
@@ -1562,6 +1585,19 @@ object SettingsDialogHelper {
                 batteryOptSubTv.visibility = View.VISIBLE
             }
 
+            val exactAllowed = CalendarSyncHelper.canScheduleExactAlarms(context)
+            if (exactAllowed) {
+                exactAlarmValueTv.text = if (en) "Allowed (on-time reminders)" else "Käytössä (ilmoitukset ajallaan)"
+                exactAlarmValueTv.setTextColor(Color.parseColor("#34D399"))
+                exactAlarmSubTv.text = if (en) "Tap to open alarm settings" else "Napauta avataksesi hälytysasetukset"
+                exactAlarmSubTv.visibility = View.VISIBLE
+            } else {
+                exactAlarmValueTv.text = if (en) "Restricted – tap to allow exact alarms" else "Rajoitettu – napauta salliaksesi tarkat hälytykset"
+                exactAlarmValueTv.setTextColor(Color.parseColor("#FBBF24"))
+                exactAlarmSubTv.text = if (en) "Prevents Android from delaying clock-in/out reminders" else "Estää Androidia viivästyttämästä leimausilmoituksia"
+                exactAlarmSubTv.visibility = View.VISIBLE
+            }
+
             val notifsAllowed = areAppNotificationsAllowed()
             if (notifsAllowed) {
                 notifPermValueTv.text = if (en) "Enabled" else "Käytössä"
@@ -1578,8 +1614,16 @@ object SettingsDialogHelper {
 
         refreshSystemPermissionStates()
 
+        var lastExactAllowed = CalendarSyncHelper.canScheduleExactAlarms(context)
         val focusListener = android.view.ViewTreeObserver.OnWindowFocusChangeListener { hasFocus ->
-            if (hasFocus) refreshSystemPermissionStates()
+            if (hasFocus) {
+                refreshSystemPermissionStates()
+                val nowExact = CalendarSyncHelper.canScheduleExactAlarms(context)
+                if (!lastExactAllowed && nowExact) {
+                    CalendarSyncHelper.scheduleShiftReminders(context)
+                }
+                lastExactAllowed = nowExact
+            }
         }
         rootContainer.viewTreeObserver.addOnWindowFocusChangeListener(focusListener)
 
