@@ -145,11 +145,23 @@ object SettingsDialogHelper {
         val prefs = context.getSharedPreferences("NumeronPrefs", Context.MODE_PRIVATE)
         fun dp(v: Int): Int = UiStyleHelper.dp(context, v)
 
+        val isLight = UiStyleHelper.isLight(context)
         val themeBgHex = UiStyleHelper.bgHex(context)
         val themeCardHex = UiStyleHelper.cardHex(context)
         val themeCardAltHex = UiStyleHelper.cardAltHex(context)
         val themeBtnHex = UiStyleHelper.headerCellHex(context)
         val themeBorderHex = UiStyleHelper.hairlineHex(context)
+        val themeTextPrimary = UiStyleHelper.textPrimaryHex(context)
+        val themeTextSoft = UiStyleHelper.textSoftHex(context)
+        val themeTextSecondary = UiStyleHelper.textSecondaryHex(context)
+        val themeTextMuted = UiStyleHelper.textMutedHex(context)
+        val themeTextHint = UiStyleHelper.textHintHex(context)
+        val themeAccent = UiStyleHelper.accentHex(context)
+        val themePosText = UiStyleHelper.positiveTextHex(context)
+        val themeNegText = UiStyleHelper.negativeTextHex(context)
+        val themeWarnIcon = UiStyleHelper.warningIconHex(context)
+        val (themeInfoBg, themeInfoBd, themeInfoFg) = UiStyleHelper.infoColors(context)
+        val (themeWarnBg, themeWarnBd, themeWarnFg) = UiStyleHelper.warningColors(context)
 
         fun makeCardBg(fillHex: String = themeCardHex, strokeHex: String = themeBorderHex, radiusDp: Int = 14): GradientDrawable {
             return GradientDrawable().apply {
@@ -179,12 +191,12 @@ object SettingsDialogHelper {
             text = if (en) "Settings" else "Asetukset"
             textSize = 20f
             setTypeface(null, Typeface.BOLD)
-            setTextColor(Color.parseColor("#F1F5F9"))
+            setTextColor(Color.parseColor(themeTextPrimary))
         })
         headerTitleCol.addView(TextView(context).apply {
             text = if (en) "Vuorovahti" else "Numeron Vuorovahti"
             textSize = 12f
-            setTextColor(Color.parseColor("#94A3B8"))
+            setTextColor(Color.parseColor(themeTextMuted))
             setPadding(0, dp(1), 0, 0)
         })
         headerBar.addView(headerTitleCol)
@@ -204,7 +216,7 @@ object SettingsDialogHelper {
                     text = label
                     textSize = 11f
                     setTypeface(null, Typeface.BOLD)
-                    setTextColor(Color.parseColor(if (active) "#FFFFFF" else "#94A3B8"))
+                    setTextColor(Color.parseColor(if (active) "#FFFFFF" else themeTextMuted))
                     setPadding(dp(9), dp(5), dp(9), dp(5))
                     if (active) {
                         background = makeCardBg("#1982C4", "#38BDF8", 8)
@@ -364,7 +376,7 @@ object SettingsDialogHelper {
                 } else {
                     UiStyleHelper.rippleTransparentBg(context, 9f)
                 }
-                btn.setTextColor(if (active) Color.WHITE else Color.parseColor("#94A3B8"))
+                btn.setTextColor(if (active) Color.WHITE else Color.parseColor(themeTextMuted))
                 btn.setTypeface(null, if (active) Typeface.BOLD else Typeface.NORMAL)
             }
             scrollView.scrollTo(0, 0)
@@ -414,7 +426,7 @@ object SettingsDialogHelper {
                 textSize = 11f
                 letterSpacing = 0.06f
                 setTypeface(null, Typeface.BOLD)
-                setTextColor(Color.parseColor("#38BDF8"))
+                setTextColor(Color.parseColor(themeAccent))
                 setPadding(0, 0, 0, dp(8))
             }
             card.addView(sectionHeader)
@@ -425,19 +437,19 @@ object SettingsDialogHelper {
         fun createLabel(text: String): TextView = TextView(context).apply {
             this.text = text
             textSize = 12.5f
-            setTextColor(Color.parseColor("#CBD5E1"))
+            setTextColor(Color.parseColor(themeTextSecondary))
             setPadding(dp(2), dp(10), 0, dp(5))
         }
 
         fun styleEditText(et: EditText) {
             et.background = makeCardBg(themeCardAltHex, themeBorderHex, 12)
-            et.setTextColor(Color.parseColor("#F1F5F9"))
-            et.setHintTextColor(Color.parseColor("#64748B"))
+            et.setTextColor(Color.parseColor(themeTextPrimary))
+            et.setHintTextColor(Color.parseColor(themeTextHint))
             et.setPadding(dp(12), dp(10), dp(12), dp(10))
             et.textSize = 14f
         }
 
-        fun styleButton(btn: Button, bgHex: String = themeBtnHex, strokeHex: String = themeBorderHex, textHex: String = "#F1F5F9") {
+        fun styleButton(btn: Button, bgHex: String = themeBtnHex, strokeHex: String = themeBorderHex, textHex: String = themeTextPrimary) {
             btn.background = UiStyleHelper.rippleHairlineBg(context, bgHex, 12f, strokeHex = strokeHex)
             btn.setTextColor(Color.parseColor(textHex))
             btn.isAllCaps = false
@@ -488,12 +500,12 @@ object SettingsDialogHelper {
                 text = title
                 textSize = 14f
                 setTypeface(null, Typeface.BOLD)
-                setTextColor(Color.parseColor("#F1F5F9"))
+                setTextColor(Color.parseColor(themeTextPrimary))
             })
             textCol.addView(TextView(context).apply {
                 text = subtitle
                 textSize = 12f
-                setTextColor(Color.parseColor("#94A3B8"))
+                setTextColor(Color.parseColor(themeTextMuted))
                 setPadding(0, dp(2), 0, 0)
             })
 
@@ -501,11 +513,17 @@ object SettingsDialogHelper {
                 isChecked = initialChecked
                 thumbTintList = ColorStateList(
                     arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
-                    intArrayOf(Color.parseColor("#38BDF8"), Color.parseColor("#94A3B8"))
+                    intArrayOf(
+                        Color.parseColor(themeAccent),
+                        Color.parseColor(if (isLight) "#FFFFFF" else "#94A3B8")
+                    )
                 )
                 trackTintList = ColorStateList(
                     arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
-                    intArrayOf(Color.parseColor("#1E3A5F"), Color.parseColor("#233040"))
+                    intArrayOf(
+                        Color.parseColor(if (isLight) "#BAE6FD" else "#1E3A5F"),
+                        Color.parseColor(if (isLight) "#CBD5E1" else "#233040")
+                    )
                 )
                 setOnCheckedChangeListener { _, checked ->
                     onToggle?.invoke(checked)
@@ -523,15 +541,15 @@ object SettingsDialogHelper {
             return object : ArrayAdapter<Any>(context, android.R.layout.simple_spinner_item, items) {
                 override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
                     val tv = super.getView(position, convertView, parent) as TextView
-                    tv.setTextColor(Color.parseColor("#F1F5F9"))
+                    tv.setTextColor(Color.parseColor(themeTextPrimary))
                     tv.textSize = 14f
                     return tv
                 }
 
                 override fun getDropDownView(position: Int, convertView: View?, parent: ViewGroup): View {
                     val tv = super.getDropDownView(position, convertView, parent) as TextView
-                    tv.setBackgroundColor(Color.parseColor("#1E293B"))
-                    tv.setTextColor(Color.parseColor("#F1F5F9"))
+                    tv.setBackgroundColor(Color.parseColor(themeCardHex))
+                    tv.setTextColor(Color.parseColor(themeTextPrimary))
                     tv.setPadding(dp(14), dp(12), dp(14), dp(12))
                     tv.textSize = 14f
                     return tv
@@ -633,13 +651,13 @@ object SettingsDialogHelper {
             box.addView(TextView(context).apply {
                 text = title
                 textSize = 11f
-                setTextColor(Color.parseColor("#94A3B8"))
+                setTextColor(Color.parseColor(themeTextMuted))
             })
             val valueTv = TextView(context).apply {
                 text = value
                 textSize = 14f
                 setTypeface(null, Typeface.BOLD)
-                setTextColor(Color.parseColor("#F1F5F9"))
+                setTextColor(Color.parseColor(themeTextPrimary))
                 setPadding(0, dp(2), 0, 0)
                 UiStyleHelper.applyTabularNums(this)
             }
@@ -647,7 +665,7 @@ object SettingsDialogHelper {
             val subTv = TextView(context).apply {
                 text = subValue ?: ""
                 textSize = 12f
-                setTextColor(Color.parseColor("#38BDF8"))
+                setTextColor(Color.parseColor(themeAccent))
                 setPadding(0, dp(2), 0, 0)
                 visibility = if (!subValue.isNullOrEmpty()) View.VISIBLE else View.GONE
             }
@@ -659,7 +677,7 @@ object SettingsDialogHelper {
         // Päivitysbanneri ylimmäksi (näkyy välilehdestä riippumatta jos Play-kaupassa on uudempi versio)
         val updateBanner = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            background = makeCardBg("#3B2810", "#F59E0B", 14)
+            background = makeCardBg(themeWarnBg, themeWarnBd, 14)
             setPadding(dp(16), dp(14), dp(16), dp(14))
             visibility = View.GONE
             layoutParams = LinearLayout.LayoutParams(
@@ -674,7 +692,7 @@ object SettingsDialogHelper {
             textSize = 11f
             letterSpacing = 0.06f
             setTypeface(null, Typeface.BOLD)
-            setTextColor(Color.parseColor("#FBBF24"))
+            setTextColor(Color.parseColor(themeWarnIcon))
         })
         val updateBannerSubTv = TextView(context).apply {
             text = if (en) {
@@ -683,7 +701,7 @@ object SettingsDialogHelper {
                 "Käytössäsi ei ole uusin versio. Suosittelemme päivittämään sovelluksen Google Playsta."
             }
             textSize = 13f
-            setTextColor(Color.parseColor("#FEF3C7"))
+            setTextColor(Color.parseColor(themeWarnFg))
             setPadding(0, dp(4), 0, dp(8))
         }
         updateBanner.addView(updateBannerSubTv)
@@ -748,14 +766,14 @@ object SettingsDialogHelper {
 
         val tvTestStatus = TextView(context).apply {
             text = ""
-            setTextColor(Color.parseColor("#94A3B8"))
+            setTextColor(Color.parseColor(themeTextMuted))
             textSize = 13f
             setPadding(0, dp(8), 0, dp(2))
         }
 
         val btnTestCredentials = Button(context).apply {
             text = if (en) "Test connection and credentials" else "Testaa yhteys ja tunnukset"
-            styleButton(this, "#1E3A5F", "#0284C7", "#E0F2FE")
+            styleButton(this, themeInfoBg, themeInfoBd, themeInfoFg)
             setOnClickListener {
                 val normalizedUrl = UrlNormalizer.normalizeOrgUrl(editOrg.text.toString())
                 val user = editUser.text.toString().trim()
@@ -763,17 +781,17 @@ object SettingsDialogHelper {
                 val pass = if (typedPass.isNotEmpty()) typedPass else existingPassword
 
                 if (normalizedUrl.isEmpty()) {
-                    tvTestStatus.setTextColor(Color.parseColor("#EF4444"))
+                    tvTestStatus.setTextColor(Color.parseColor(themeNegText))
                     tvTestStatus.text = if (en) "Error: Enter organization ID." else "Virhe: Syötä organisaatiotunnus."
                     return@setOnClickListener
                 }
                 if (user.isEmpty() || pass.isEmpty()) {
-                    tvTestStatus.setTextColor(Color.parseColor("#EF4444"))
+                    tvTestStatus.setTextColor(Color.parseColor(themeNegText))
                     tvTestStatus.text = if (en) "Error: Enter username and password." else "Virhe: Syötä käyttäjätunnus ja salasana."
                     return@setOnClickListener
                 }
                 if (DemoModeHelper.isDemoCredentials(editOrg.text.toString(), user, pass)) {
-                    tvTestStatus.setTextColor(Color.parseColor("#10B981"))
+                    tvTestStatus.setTextColor(Color.parseColor(themePosText))
                     tvTestStatus.text = if (en) {
                         "Demo mode recognized! Save settings to enable demo mode."
                     } else {
@@ -783,14 +801,14 @@ object SettingsDialogHelper {
                 }
 
                 isEnabled = false
-                tvTestStatus.setTextColor(Color.parseColor("#38BDF8"))
+                tvTestStatus.setTextColor(Color.parseColor(themeAccent))
                 tvTestStatus.text = if (en) "Testing address $normalizedUrl..." else "Testataan osoitetta $normalizedUrl..."
 
                 testCredentialsJob?.cancel()
                 testCredentialsJob = testLoginWithHiddenWebView(context, normalizedUrl, user, pass) { success, message ->
                     isEnabled = true
                     tvTestStatus.setTextColor(
-                        if (success) Color.parseColor("#10B981") else Color.parseColor("#EF4444")
+                        if (success) Color.parseColor(themePosText) else Color.parseColor(themeNegText)
                     )
                     tvTestStatus.text = message
                 }
@@ -943,7 +961,7 @@ object SettingsDialogHelper {
             val lbl = TextView(context).apply {
                 text = "$titlePrefix  •  ${nameOf(currentRgb)}"
                 textSize = 12.5f
-                setTextColor(Color.parseColor("#CBD5E1"))
+                setTextColor(Color.parseColor(themeTextSecondary))
                 setPadding(dp(2), dp(8), 0, dp(6))
             }
             parent.addView(lbl)
@@ -963,9 +981,9 @@ object SettingsDialogHelper {
                         shape = GradientDrawable.OVAL
                         setColor(rgb)
                         if (active) {
-                            setStroke(dp(3), Color.WHITE)
+                            setStroke(dp(3), if (isLight) Color.parseColor("#0F172A") else Color.WHITE)
                         } else {
-                            setStroke(1, Color.parseColor("#33FFFFFF"))
+                            setStroke(1, Color.parseColor(if (isLight) "#330F172A" else "#33FFFFFF"))
                         }
                     }
                     v.scaleX = if (active) 1.12f else 1f
@@ -1205,13 +1223,13 @@ object SettingsDialogHelper {
 
         val btnChanges = Button(context).apply {
             text = if (en) "Manage calendar changes" else "Hallitse kalenterimuutoksia"
-            styleButton(this, themeBtnHex, themeBorderHex, "#F1F5F9")
+            styleButton(this, themeBtnHex, themeBorderHex, themeTextPrimary)
         }
         toolsCard.addView(btnChanges)
 
         val btnTestNotif = Button(context).apply {
             text = if (en) "Send test notification" else "Lähetä testi-ilmoitus"
-            styleButton(this, themeBtnHex, themeBorderHex, "#F1F5F9")
+            styleButton(this, themeBtnHex, themeBorderHex, themeTextPrimary)
         }
         toolsCard.addView(btnTestNotif)
 
@@ -1226,14 +1244,14 @@ object SettingsDialogHelper {
                 "Vuorovahti on maksuton ja itsenäinen harrastusprojekti. Kaikki ominaisuudet ovat aina kaikkien käytössä. Halutessasi voit tukea kehitystä vapaaehtoisella kertamaksulla:"
             }
             textSize = 12.5f
-            setTextColor(Color.parseColor("#CBD5E1"))
+            setTextColor(Color.parseColor(themeTextSecondary))
             setPadding(0, 0, 0, dp(8))
         })
 
         val tvSupportStatus = TextView(context).apply {
             text = if (en) "Fetching support options from Google Play..." else "Haetaan tukivaihtoehtoja Google Playsta..."
             textSize = 12f
-            setTextColor(Color.parseColor("#94A3B8"))
+            setTextColor(Color.parseColor(themeTextMuted))
             setPadding(0, dp(2), 0, dp(4))
         }
         supportCard.addView(tvSupportStatus)
@@ -1245,9 +1263,9 @@ object SettingsDialogHelper {
 
         val btnFallbackSupport = Button(context).apply {
             text = if (en) "☕ Buy the developer a coffee" else "☕ Tarjoa kehittäjälle kahvit"
-            styleButton(this, "#1E3A5F", "#0284C7", "#E0F2FE")
+            styleButton(this, themeInfoBg, themeInfoBd, themeInfoFg)
             setOnClickListener {
-                tvSupportStatus.setTextColor(Color.parseColor("#38BDF8"))
+                tvSupportStatus.setTextColor(Color.parseColor(themeAccent))
                 tvSupportStatus.text = if (en) "Connecting to Google Play..." else "Yhdistetään Google Playhin..."
                 billingHelper.startConnection()
             }
@@ -1257,7 +1275,7 @@ object SettingsDialogHelper {
         billingHelper = SupportBillingHelper(
             context = context,
             onProductsLoaded = { products ->
-                tvSupportStatus.setTextColor(Color.parseColor("#94A3B8"))
+                tvSupportStatus.setTextColor(Color.parseColor(themeTextMuted))
                 tvSupportStatus.text = if (en) "Choose a one-time tip (Google Play):" else "Valitse sopiva kertatuki (Google Play):"
                 tipButtonsContainer.removeAllViews()
                 val icons = listOf("☕", "🥐", "🍲")
@@ -1267,14 +1285,14 @@ object SettingsDialogHelper {
                     val icon = icons.getOrElse(index) { "☕" }
                     val btnTier = Button(context).apply {
                         text = if (price.isNotEmpty()) "$icon $title — $price" else "$icon $title"
-                        styleButton(this, "#1E3A5F", "#0284C7", "#E0F2FE")
+                        styleButton(this, themeInfoBg, themeInfoBd, themeInfoFg)
                         setOnClickListener { billingHelper.launchPurchase(product) }
                     }
                     tipButtonsContainer.addView(btnTier)
                 }
             },
             onStatusMessage = { msg, isSuccess ->
-                tvSupportStatus.setTextColor(Color.parseColor(if (isSuccess) "#10B981" else "#94A3B8"))
+                tvSupportStatus.setTextColor(Color.parseColor(if (isSuccess) themePosText else themeTextMuted))
                 tvSupportStatus.text = msg
             }
         )
@@ -1313,7 +1331,7 @@ object SettingsDialogHelper {
 
         val btnPrivacyPolicy = Button(context).apply {
             text = if (en) "Privacy policy" else "Tietoturvaseloste"
-            styleButton(this, themeBtnHex, themeBorderHex, "#38BDF8")
+            styleButton(this, themeBtnHex, themeBorderHex, themeAccent)
             setOnClickListener { openPrivacyPolicy() }
         }
         aboutCard.addView(btnPrivacyPolicy)
@@ -1325,7 +1343,7 @@ object SettingsDialogHelper {
                 "Tunnukset tallennetaan vain laitteellesi ja välitetään ainoastaan antamaasi Numeron-osoitteeseen.\n\nTämä on itsenäinen, epävirallinen kolmannen osapuolen asiakassovellus. Numeron vuorovahti ei ole millään tavalla sidoksissa Vismaan, Numeroniin tai muihin mahdollisiin tahoihin."
             }
             textSize = 11f
-            setTextColor(Color.parseColor("#64748B"))
+            setTextColor(Color.parseColor(themeTextMuted))
             setPadding(0, dp(10), 0, dp(2))
         })
 
@@ -1345,7 +1363,7 @@ object SettingsDialogHelper {
         val btnCancel = Button(context).apply {
             text = if (en) "Cancel" else "Peruuta"
             background = UiStyleHelper.rippleHairlineBg(context, themeBtnHex, 12f)
-            setTextColor(Color.parseColor("#CBD5E1"))
+            setTextColor(Color.parseColor(themeTextSecondary))
             isAllCaps = false
             textSize = 14f
             setPadding(dp(18), dp(10), dp(18), dp(10))
@@ -1381,6 +1399,10 @@ object SettingsDialogHelper {
             setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT)
             statusBarColor = Color.parseColor(themeCardHex)
             navigationBarColor = Color.parseColor(themeCardHex)
+            androidx.core.view.WindowInsetsControllerCompat(this, decorView).apply {
+                isAppearanceLightStatusBars = isLight
+                isAppearanceLightNavigationBars = isLight
+            }
             setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
         }
         dialogRef = dialog
@@ -1415,7 +1437,7 @@ object SettingsDialogHelper {
                 editPass.hint = if (en) "•••••••• (saved – type new to change)" else "•••••••• (tallennettu – kirjoita uusi vaihtaaksesi)"
             }
             if (blocked) {
-                tvTestStatus.setTextColor(Color.parseColor("#EF4444"))
+                tvTestStatus.setTextColor(Color.parseColor(themeNegText))
                 tvTestStatus.text = if (en) {
                     "Automatic login paused after a rejected password. Please verify your credentials and save."
                 } else {
@@ -1454,12 +1476,12 @@ object SettingsDialogHelper {
                                 "Uudempi versio (koontiversio $availCode) on saatavilla Google Playssa. Päivitä sovellus saadaksesi uusimmat korjaukset."
                             }
                             versionSubTv.text = if (en) "Outdated – update available (build $availCode)" else "Vanhentunut – uusi versio saatavilla (koontiversio $availCode)"
-                            versionSubTv.setTextColor(Color.parseColor("#FBBF24"))
+                            versionSubTv.setTextColor(Color.parseColor(themeWarnIcon))
                             versionSubTv.visibility = View.VISIBLE
                             btnUpdateApp.visibility = View.VISIBLE
                         } else {
                             versionSubTv.text = if (en) "Up to date" else "Sovellus on ajan tasalla"
-                            versionSubTv.setTextColor(Color.parseColor("#34D399"))
+                            versionSubTv.setTextColor(Color.parseColor(themePosText))
                             versionSubTv.visibility = View.VISIBLE
                         }
                     }
@@ -1467,12 +1489,12 @@ object SettingsDialogHelper {
                         val act = context as? android.app.Activity
                         if (isDialogDismissed || (act != null && (act.isFinishing || act.isDestroyed))) return@addOnFailureListener
                         versionSubTv.text = if (en) "Tap to check Google Play for updates" else "Napauta tarkistaaksesi päivitykset Google Playsta"
-                        versionSubTv.setTextColor(Color.parseColor("#94A3B8"))
+                        versionSubTv.setTextColor(Color.parseColor(themeTextMuted))
                         versionSubTv.visibility = View.VISIBLE
                     }
             } catch (_: Exception) {
                 versionSubTv.text = if (en) "Tap to check Google Play for updates" else "Napauta tarkistaaksesi päivitykset Google Playsta"
-                versionSubTv.setTextColor(Color.parseColor("#94A3B8"))
+                versionSubTv.setTextColor(Color.parseColor(themeTextMuted))
                 versionSubTv.visibility = View.VISIBLE
             }
         }
@@ -1492,14 +1514,14 @@ object SettingsDialogHelper {
             }
             sheetContent.addView(TextView(context).apply {
                 text = header.uppercase()
-                setTextColor(Color.parseColor(if (positiveDanger) "#FBBF24" else "#38BDF8"))
+                setTextColor(Color.parseColor(if (positiveDanger) themeWarnIcon else themeAccent))
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
                 setTypeface(null, Typeface.BOLD)
                 letterSpacing = 0.06f
             })
             sheetContent.addView(TextView(context).apply {
                 text = message
-                setTextColor(Color.parseColor("#E2E8F0"))
+                setTextColor(Color.parseColor(themeTextSoft))
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
                 setPadding(0, dp(8), 0, dp(16))
             })
@@ -1510,7 +1532,7 @@ object SettingsDialogHelper {
             val bNeg = Button(context).apply {
                 text = negativeLabel
                 isAllCaps = false
-                setTextColor(Color.parseColor("#CBD5E1"))
+                setTextColor(Color.parseColor(themeTextSecondary))
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
                 background = UiStyleHelper.rippleHairlineBg(context, themeBtnHex, 12f)
                 setOnClickListener {
@@ -1713,12 +1735,12 @@ object SettingsDialogHelper {
             val nowIgnoringBattery = powerManager.isIgnoringBatteryOptimizations(context.packageName)
             if (nowIgnoringBattery) {
                 batteryOptValueTv.text = if (en) "Unrestricted (background sync active)" else "Ei rajoitettu (taustasynkronointi aktiivinen)"
-                batteryOptValueTv.setTextColor(Color.parseColor("#34D399"))
+                batteryOptValueTv.setTextColor(Color.parseColor(themePosText))
                 batteryOptSubTv.text = if (en) "App info → Battery usage" else "Sovelluksen tiedot → Akun käyttö"
                 batteryOptSubTv.visibility = View.VISIBLE
             } else {
                 batteryOptValueTv.text = if (en) "Optimized – tap to remove restriction" else "Optimoitu – napauta poistaaksesi rajoitus"
-                batteryOptValueTv.setTextColor(Color.parseColor("#F1F5F9"))
+                batteryOptValueTv.setTextColor(Color.parseColor(themeTextPrimary))
                 batteryOptSubTv.text = if (en) "Open App info → Battery usage → Allow background / Unrestricted" else "Avaa Sovelluksen tiedot → Akun käyttö → Salli taustatoiminta / Ei rajoitettu"
                 batteryOptSubTv.visibility = View.VISIBLE
             }
@@ -1726,12 +1748,12 @@ object SettingsDialogHelper {
             val exactAllowed = CalendarSyncHelper.canScheduleExactAlarms(context)
             if (exactAllowed) {
                 exactAlarmValueTv.text = if (en) "Allowed (on-time reminders)" else "Käytössä (ilmoitukset ajallaan)"
-                exactAlarmValueTv.setTextColor(Color.parseColor("#34D399"))
+                exactAlarmValueTv.setTextColor(Color.parseColor(themePosText))
                 exactAlarmSubTv.text = if (en) "Tap to open alarm settings" else "Napauta avataksesi hälytysasetukset"
                 exactAlarmSubTv.visibility = View.VISIBLE
             } else {
                 exactAlarmValueTv.text = if (en) "Restricted – tap to allow exact alarms" else "Rajoitettu – napauta salliaksesi tarkat hälytykset"
-                exactAlarmValueTv.setTextColor(Color.parseColor("#FBBF24"))
+                exactAlarmValueTv.setTextColor(Color.parseColor(themeWarnIcon))
                 exactAlarmSubTv.text = if (en) "Prevents Android from delaying clock-in/out reminders" else "Estää Androidia viivästyttämästä leimausilmoituksia"
                 exactAlarmSubTv.visibility = View.VISIBLE
             }
@@ -1739,12 +1761,12 @@ object SettingsDialogHelper {
             val notifsAllowed = areAppNotificationsAllowed()
             if (notifsAllowed) {
                 notifPermValueTv.text = if (en) "Enabled" else "Käytössä"
-                notifPermValueTv.setTextColor(Color.parseColor("#34D399"))
+                notifPermValueTv.setTextColor(Color.parseColor(themePosText))
                 notifPermSubTv.text = if (en) "Tap to open notification settings" else "Napauta avataksesi ilmoitusasetukset"
                 notifPermSubTv.visibility = View.VISIBLE
             } else {
                 notifPermValueTv.text = if (en) "Blocked – tap to enable" else "Estetty – napauta ottaaksesi käyttöön"
-                notifPermValueTv.setTextColor(Color.parseColor("#F87171"))
+                notifPermValueTv.setTextColor(Color.parseColor(themeNegText))
                 notifPermSubTv.text = if (en) "Required for shift and calendar alerts" else "Vaaditaan leimaus- ja kalenteri-ilmoituksiin"
                 notifPermSubTv.visibility = View.VISIBLE
             }

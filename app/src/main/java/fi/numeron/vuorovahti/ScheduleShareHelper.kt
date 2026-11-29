@@ -50,7 +50,7 @@ object ScheduleShareHelper {
         root.addView(
             TextView(context).apply {
                 text = if (en) "SHARE SCHEDULE" else "JAA VUOROLISTA"
-                setTextColor(Color.parseColor("#38BDF8"))
+                setTextColor(Color.parseColor(UiStyleHelper.accentHex(context)))
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
                 setTypeface(null, Typeface.BOLD)
                 letterSpacing = 0.06f
@@ -69,7 +69,7 @@ object ScheduleShareHelper {
             val btn = Button(context).apply {
                 text = label
                 isAllCaps = false
-                setTextColor(if (primary) Color.WHITE else Color.parseColor("#E2E8F0"))
+                setTextColor(if (primary) Color.WHITE else Color.parseColor(UiStyleHelper.textSoftHex(context)))
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
                 setTypeface(null, Typeface.BOLD)
                 background = if (primary) {
@@ -128,7 +128,7 @@ object ScheduleShareHelper {
         val btnCancel = Button(context).apply {
             text = if (en) "Cancel" else "Peruuta"
             isAllCaps = false
-            setTextColor(Color.parseColor("#94A3B8"))
+            setTextColor(Color.parseColor(UiStyleHelper.textMutedHex(context)))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
             background = UiStyleHelper.rippleTransparentBg(context, 12f)
             setOnClickListener { dialog.dismiss() }
@@ -317,17 +317,17 @@ object ScheduleShareHelper {
             color = borderColor
         }
         val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#F1F5F9")
+            color = Color.parseColor(UiStyleHelper.textPrimaryHex(context))
             textSize = 40f
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
         }
         val subPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#38BDF8")
+            color = Color.parseColor(UiStyleHelper.accentHex(context))
             textSize = 24f
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
         }
         val dowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#CBD5E1")
+            color = Color.parseColor(UiStyleHelper.textSecondaryHex(context))
             textSize = 22f
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
             textAlign = Paint.Align.CENTER
@@ -363,7 +363,7 @@ object ScheduleShareHelper {
             val rect = RectF(x, y, x + colW, y + dowH)
             fillPaint.color = Color.parseColor(if (c >= 5) UiStyleHelper.weekendHeaderHex(context) else UiStyleHelper.headerCellHex(context))
             canvas.drawRect(rect, fillPaint)
-            dowPaint.color = Color.parseColor(if (c >= 5) "#93C5FD" else "#CBD5E1")
+            dowPaint.color = Color.parseColor(if (c >= 5) UiStyleHelper.weekendTextHex(context) else UiStyleHelper.textSecondaryHex(context))
             canvas.drawText(dows[c], x + colW / 2f, y + dowH * 0.68f, dowPaint)
         }
         y += dowH
@@ -395,10 +395,10 @@ object ScheduleShareHelper {
 
                 // Päivänumero
                 dayNumPaint.color = when {
-                    !inRange -> Color.parseColor("#475569")
-                    holidayName != null -> Color.parseColor("#F87171")
-                    isWeekend -> Color.parseColor("#93C5FD")
-                    else -> Color.parseColor("#F1F5F9")
+                    !inRange -> Color.parseColor(UiStyleHelper.otherMonthTextHex(context))
+                    holidayName != null -> Color.parseColor(UiStyleHelper.holidayTextHex(context))
+                    isWeekend -> Color.parseColor(UiStyleHelper.weekendTextHex(context))
+                    else -> Color.parseColor(UiStyleHelper.textPrimaryHex(context))
                 }
                 canvas.drawText(date.dayOfMonth.toString(), x + 12f, y + 30f, dayNumPaint)
 
@@ -432,16 +432,17 @@ object ScheduleShareHelper {
                     val badgeRect = RectF(x + 7f, itemY, x + colW - 7f, (itemY + badgeH).coerceAtMost(y + rowH - 6f))
                     val fg: Int
                     if (tintedShifts) {
-                        fillPaint.color = ColorUtils.setAlphaComponent(bgRgb, 56)
+                        val isLightPng = UiStyleHelper.isLight(context)
+                        fillPaint.color = ColorUtils.setAlphaComponent(bgRgb, if (isLightPng) 38 else 56)
                         canvas.drawRoundRect(badgeRect, 10f, 10f, fillPaint)
                         val prevStrokeColor = strokePaint.color
-                        strokePaint.color = ColorUtils.setAlphaComponent(bgRgb, 115)
+                        strokePaint.color = ColorUtils.setAlphaComponent(bgRgb, if (isLightPng) 95 else 115)
                         canvas.drawRoundRect(badgeRect, 10f, 10f, strokePaint)
                         strokePaint.color = prevStrokeColor
                         fillPaint.color = bgRgb
                         val accentRect = RectF(badgeRect.left, badgeRect.top, badgeRect.left + 7f, badgeRect.bottom)
                         canvas.drawRoundRect(accentRect, 4f, 4f, fillPaint)
-                        fg = ColorUtils.blendARGB(bgRgb, Color.WHITE, 0.72f)
+                        fg = UiStyleHelper.shiftBadgeTextColor(context, bgRgb)
                     } else {
                         val lum = 0.299 * Color.red(bgRgb) + 0.587 * Color.green(bgRgb) + 0.114 * Color.blue(bgRgb)
                         fg = if (lum > 150.0) Color.parseColor("#0B111A") else Color.WHITE
@@ -474,7 +475,7 @@ object ScheduleShareHelper {
 
                 // 3. Arkipyhä mahdollisen työvuoron alla
                 if (holidayName != null && itemY + 18f <= y + rowH - 4f) {
-                    smallPaint.color = Color.parseColor("#FCA5A5")
+                    smallPaint.color = Color.parseColor(UiStyleHelper.holidaySubTextHex(context))
                     val clipped = clipText(holidayName, smallPaint, colW - 18f)
                     canvas.drawText(clipped, x + 10f, itemY + 16f, smallPaint)
                 }
@@ -490,7 +491,7 @@ object ScheduleShareHelper {
         canvas.drawRoundRect(footerRect, 18f, 18f, strokePaint)
 
         val summaryPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#E2E8F0")
+            color = Color.parseColor(UiStyleHelper.textSoftHex(context))
             textSize = 23f
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
             textAlign = Paint.Align.CENTER

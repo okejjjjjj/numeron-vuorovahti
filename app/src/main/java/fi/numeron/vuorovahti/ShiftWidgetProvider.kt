@@ -45,7 +45,7 @@ class ShiftWidgetProvider : AppWidgetProvider() {
         }
 
         private fun pickShiftColor(context: Context, shift: WorkShift?): Int {
-            if (shift == null) return Color.parseColor("#38BDF8")
+            if (shift == null) return Color.parseColor(UiStyleHelper.accentHex(context))
             val prefs = context.getSharedPreferences("NumeronPrefs", Context.MODE_PRIVATE)
             val morningRgb = prefs.getInt("color_morning_rgb", SettingsDialogHelper.DEFAULT_MORNING_RGB)
             val eveningRgb = prefs.getInt("color_evening_rgb", SettingsDialogHelper.DEFAULT_EVENING_RGB)
@@ -77,6 +77,7 @@ class ShiftWidgetProvider : AppWidgetProvider() {
         ) {
             val en = DemoModeHelper.isEnglish(context)
             val isDemo = DemoModeHelper.isDemoEnabled(context)
+            val isLight = UiStyleHelper.isLight(context)
             val isAmoled = UiStyleHelper.isAmoled(context)
             val prefs = context.getSharedPreferences("NumeronPrefs", Context.MODE_PRIVATE)
 
@@ -122,10 +123,11 @@ class ShiftWidgetProvider : AppWidgetProvider() {
                 else -> if (en) "NEXT SHIFT" else "SEURAAVA VUORO"
             }
 
-            val statusColor = when {
-                isClockedIn -> Color.parseColor("#4ADE80")
-                else -> Color.parseColor("#38BDF8")
-            }
+            val statusColor = Color.parseColor(
+                if (isClockedIn) UiStyleHelper.positiveTextHex(context) else UiStyleHelper.accentHex(context)
+            )
+            val mainTextColor = Color.parseColor(UiStyleHelper.textPrimaryHex(context))
+            val subTextColor = Color.parseColor(UiStyleHelper.textMutedHex(context))
 
             val mainLine: String
             val subLine: String
@@ -160,7 +162,11 @@ class ShiftWidgetProvider : AppWidgetProvider() {
                 if (en) "IN" else "SISÄÄN"
             }
             val btnBg = if (isClockedIn) R.drawable.bg_notif_btn_out else R.drawable.bg_notif_btn_in
-            val cardBg = if (isAmoled) R.drawable.bg_widget_card_amoled else R.drawable.bg_widget_card
+            val cardBg = when {
+                isLight -> R.drawable.bg_widget_card_light
+                isAmoled -> R.drawable.bg_widget_card_amoled
+                else -> R.drawable.bg_widget_card
+            }
             val accentColor = pickShiftColor(context, displayShift)
 
             val openAppIntent = Intent(context, MainActivity::class.java).apply {
@@ -192,7 +198,9 @@ class ShiftWidgetProvider : AppWidgetProvider() {
                 setTextViewText(R.id.widgetStatus, statusText)
                 setTextColor(R.id.widgetStatus, statusColor)
                 setTextViewText(R.id.widgetShiftMain, mainLine)
+                setTextColor(R.id.widgetShiftMain, mainTextColor)
                 setTextViewText(R.id.widgetShiftSub, subLine)
+                setTextColor(R.id.widgetShiftSub, subTextColor)
                 setTextViewText(R.id.widgetBtnStamp, btnLabel)
                 setInt(R.id.widgetBtnStamp, "setBackgroundResource", btnBg)
                 setOnClickPendingIntent(R.id.widgetInfoArea, openAppPi)

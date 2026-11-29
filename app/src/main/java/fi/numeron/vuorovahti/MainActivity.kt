@@ -416,8 +416,11 @@ class MainActivity : AppCompatActivity() {
         }
         lastActiveNavBtn?.let { setActiveTab(it) }
 
+        lastAppliedThemeKey = UiStyleHelper.themeCacheKey(this)
         webView?.setBackgroundColor(bg)
         transitionOverlay?.setBackgroundColor(bg)
+        transitionScrim?.setBackgroundColor(androidx.core.graphics.ColorUtils.setAlphaComponent(bg, 102))
+        transitionSpinner?.indeterminateTintList = ColorStateList.valueOf(accentColor)
         nativeStampView?.applyThemeColors()
         nativeShiftsView?.applyThemeColors()
         nativeRequestsView?.applyThemeColors()
@@ -452,7 +455,10 @@ class MainActivity : AppCompatActivity() {
         btnNavSettings.text = if (en) "Settings" else "Asetukset"
     }
 
+    private var lastAppliedThemeKey: String = ""
     private var transitionOverlay: FrameLayout? = null
+    private var transitionScrim: View? = null
+    private var transitionSpinner: ProgressBar? = null
     private var snapshotView: ImageView? = null
     private var snapshotBitmap: Bitmap? = null
     private var isTransitionActive: Boolean = false
@@ -500,6 +506,7 @@ class MainActivity : AppCompatActivity() {
         val scrim = View(this).apply {
             setBackgroundColor(androidx.core.graphics.ColorUtils.setAlphaComponent(overlayBg, 102))
         }
+        transitionScrim = scrim
         overlay.addView(
             scrim,
             FrameLayout.LayoutParams(
@@ -510,8 +517,9 @@ class MainActivity : AppCompatActivity() {
 
         val progressBar = ProgressBar(this).apply {
             isIndeterminate = true
-            indeterminateTintList = ColorStateList.valueOf(Color.parseColor("#38BDF8"))
+            indeterminateTintList = ColorStateList.valueOf(Color.parseColor(UiStyleHelper.accentHex(this@MainActivity)))
         }
+        transitionSpinner = progressBar
         val spinnerParams = FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.WRAP_CONTENT,
             FrameLayout.LayoutParams.WRAP_CONTENT
@@ -719,6 +727,7 @@ class MainActivity : AppCompatActivity() {
                 onManageChanges = { CalendarChangeTracker.showManageChangesDialog(this) },
                 onTestNotification = { triggerTestReminderNotification() },
                 onSaved = {
+                    lastThemedUrl = null
                     applyAppThemeColors()
                     CalendarSyncHelper.scheduleShiftReminders(this)
                     ShiftReminderReceiver.ensureBackgroundSyncScheduled(this)
@@ -1250,14 +1259,55 @@ class MainActivity : AppCompatActivity() {
         val morningBg = rgbToHex(morningRgb)
         val eveningBg = rgbToHex(eveningRgb)
         val nightBg = rgbToHex(nightRgb)
-        val colorCacheKey = "$morningBg|$eveningBg|$nightBg"
+        val isLightWeb = UiStyleHelper.isLight(this)
+        val isAmoledWeb = UiStyleHelper.isAmoled(this)
+        val themeKey = UiStyleHelper.themeCacheKey(this)
+        val colorCacheKey = "$themeKey|$morningBg|$eveningBg|$nightBg"
 
-        val safeCss = cachedSafeDarkCss ?: """
+        val cssVars = when {
+            isLightWeb -> ":root{" +
+                "--vv-bg:#F4F6FA;--vv-card:#FFFFFF;--vv-card-alt:#F1F5F9;--vv-input:#FFFFFF;" +
+                "--vv-btn:#E2E8F0;--vv-border:#CBD5E1;--vv-border-strong:#94A3B8;--vv-hover:#E2E8F0;" +
+                "--vv-text:#0F172A;--vv-text-sec:#334155;--vv-muted:#64748B;--vv-hint:#94A3B8;" +
+                "--vv-accent:#0284C7;--vv-primary:#0284C7;--vv-primary-fg:#FFFFFF;--vv-knob:#FFFFFF;" +
+                "--vv-fog:rgba(15,23,42,0.42);--vv-shadow:0 10px 25px rgba(15,23,42,0.16);" +
+                "--vv-danger-bg:#FEE2E2;--vv-danger-bd:#DC2626;--vv-danger-fg:#991B1B;" +
+                "--vv-warn-bg:#FEF3C7;--vv-warn-bd:#D97706;--vv-warn-fg:#92400E;" +
+                "--vv-ok-bg:#DCFCE7;--vv-ok-bd:#16A34A;--vv-ok-fg:#166534;" +
+                "--vv-info-bg:#E0F2FE;--vv-info-bd:#0284C7;--vv-info-fg:#075985;" +
+                "}"
+            isAmoledWeb -> ":root{" +
+                "--vv-bg:#000000;--vv-card:#0C1017;--vv-card-alt:#06080C;--vv-input:#06080C;" +
+                "--vv-btn:#141B26;--vv-border:#1E293B;--vv-border-strong:#2A394A;--vv-hover:#1E293B;" +
+                "--vv-text:#F1F5F9;--vv-text-sec:#CBD5E1;--vv-muted:#94A3B8;--vv-hint:#64748B;" +
+                "--vv-accent:#38BDF8;--vv-primary:#1982C4;--vv-primary-fg:#FFFFFF;--vv-knob:#F1F5F9;" +
+                "--vv-fog:rgba(0,0,0,0.75);--vv-shadow:0 10px 25px rgba(0,0,0,0.65);" +
+                "--vv-danger-bg:#3F1D24;--vv-danger-bd:#DC2626;--vv-danger-fg:#FEE2E2;" +
+                "--vv-warn-bg:#3B2810;--vv-warn-bd:#F59E0B;--vv-warn-fg:#FEF3C7;" +
+                "--vv-ok-bg:#0F2E26;--vv-ok-bd:#10B981;--vv-ok-fg:#D1FAE5;" +
+                "--vv-info-bg:#1E3A5F;--vv-info-bd:#38BDF8;--vv-info-fg:#E0F2FE;" +
+                "}"
+            else -> ":root{" +
+                "--vv-bg:#0B111A;--vv-card:#141E2C;--vv-card-alt:#1E293B;--vv-input:#0F1722;" +
+                "--vv-btn:#1C2838;--vv-border:#2A394A;--vv-border-strong:#37475A;--vv-hover:#2A394A;" +
+                "--vv-text:#F1F5F9;--vv-text-sec:#CBD5E1;--vv-muted:#94A3B8;--vv-hint:#64748B;" +
+                "--vv-accent:#38BDF8;--vv-primary:#1982C4;--vv-primary-fg:#FFFFFF;--vv-knob:#F1F5F9;" +
+                "--vv-fog:rgba(0,0,0,0.65);--vv-shadow:0 10px 25px rgba(0,0,0,0.5);" +
+                "--vv-danger-bg:#3F1D24;--vv-danger-bd:#DC2626;--vv-danger-fg:#FEE2E2;" +
+                "--vv-warn-bg:#3B2810;--vv-warn-bd:#F59E0B;--vv-warn-fg:#FEF3C7;" +
+                "--vv-ok-bg:#0F2E26;--vv-ok-bd:#10B981;--vv-ok-fg:#D1FAE5;" +
+                "--vv-info-bg:#1E3A5F;--vv-info-bd:#38BDF8;--vv-info-fg:#E0F2FE;" +
+                "}"
+        }
+        val listSickBg = if (isLightWeb) "#FEE2E2" else "#3F1D24"
+        val listVacBg = if (isLightWeb) "#DCFCE7" else "#122B22"
+
+        val baseCss = cachedSafeDarkCss ?: """
             /* === 1. PERUSRUNKO JA PIILOTETTAVAT ELEMENTIT === */
             html, body {
-                background-color: #0F1722 !important;
+                background-color: var(--vv-bg) !important;
                 background-image: none !important;
-                color: #F1F5F9 !important;
+                color: var(--vv-text) !important;
                 font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif !important;
                 margin: 0 !important;
                 padding: 0 !important;
@@ -1271,7 +1321,7 @@ class MainActivity : AppCompatActivity() {
                 max-width: 100% !important;
             }
             h1, h2, h3, h4, .h1, .h2, .h3, .h4 {
-                color: #F1F5F9 !important;
+                color: var(--vv-text) !important;
                 font-size: 20px !important;
                 font-weight: 600 !important;
                 margin-top: 4px !important;
@@ -1281,82 +1331,82 @@ class MainActivity : AppCompatActivity() {
                 display: none !important;
             }
             label, span, p, div { color: inherit; }
-            a { color: #38BDF8 !important; }
-            hr { border-top: 1px solid #2A394A !important; }
+            a { color: var(--vv-accent) !important; }
+            hr { border-top: 1px solid var(--vv-border) !important; }
 
             /* === 2. KORTIT, SYÖTTÖKENTÄT, PAINIKKEET JA MODAALIT === */
             .panel, .panel-default, .whitebox, .card, .box, .panel-footer, .form-actions {
-                background-color: #182332 !important;
-                border: 1px solid #2A394A !important;
+                background-color: var(--vv-card) !important;
+                border: 1px solid var(--vv-border) !important;
                 border-radius: 12px !important;
-                color: #F1F5F9 !important;
+                color: var(--vv-text) !important;
                 box-shadow: none !important;
                 margin-bottom: 14px !important;
             }
             .panel-body { padding: 14px !important; }
             .panel-heading, .modal-header, .modal-footer {
-                background-color: #1E293B !important;
-                border-color: #2A394A !important;
-                color: #F1F5F9 !important;
+                background-color: var(--vv-card-alt) !important;
+                border-color: var(--vv-border) !important;
+                color: var(--vv-text) !important;
             }
             .modal-content {
-                background-color: #182332 !important;
-                border: 1px solid #37475A !important;
-                color: #F1F5F9 !important;
+                background-color: var(--vv-card) !important;
+                border: 1px solid var(--vv-border-strong) !important;
+                color: var(--vv-text) !important;
             }
             input, select, textarea, .form-control, .k-textbox {
-                background-color: #111923 !important;
-                color: #FFFFFF !important;
-                border: 1px solid #37475A !important;
+                background-color: var(--vv-input) !important;
+                color: var(--vv-text) !important;
+                border: 1px solid var(--vv-border-strong) !important;
                 border-radius: 8px !important;
                 box-shadow: none !important;
             }
             input[type="checkbox"], input[type="radio"] {
-                accent-color: #1982C4 !important;
+                accent-color: var(--vv-primary) !important;
                 width: 18px !important;
                 height: 18px !important;
             }
-            input::placeholder, textarea::placeholder { color: #64748B !important; }
+            input::placeholder, textarea::placeholder { color: var(--vv-hint) !important; }
             .btn, .btn-default {
-                background-color: #233040 !important;
-                color: #F1F5F9 !important;
-                border: 1px solid #37475A !important;
+                background-color: var(--vv-btn) !important;
+                color: var(--vv-text) !important;
+                border: 1px solid var(--vv-border-strong) !important;
                 border-radius: 8px !important;
                 padding: 8px 14px !important;
                 font-weight: 500 !important;
             }
             .btn-primary {
-                background-color: #1982C4 !important;
-                border-color: #1982C4 !important;
-                color: #FFFFFF !important;
+                background-color: var(--vv-primary) !important;
+                border-color: var(--vv-primary) !important;
+                color: var(--vv-primary-fg) !important;
                 font-weight: 600 !important;
             }
             .btn-text, .btn-link {
                 background-color: transparent !important;
                 border: none !important;
-                color: #38BDF8 !important;
+                color: var(--vv-accent) !important;
                 padding: 6px 0 !important;
             }
             .dropdown-menu {
-                background-color: #1E293B !important;
-                border: 1px solid #37475A !important;
+                background-color: var(--vv-card) !important;
+                border: 1px solid var(--vv-border-strong) !important;
                 border-radius: 8px !important;
             }
             .dropdown-menu > li > a {
-                color: #F1F5F9 !important;
+                color: var(--vv-text) !important;
                 padding: 8px 14px !important;
             }
             .dropdown-menu > li > a:hover, .dropdown-menu > li > a:focus {
-                background-color: #2A394A !important;
-                color: #FFFFFF !important;
+                background-color: var(--vv-hover) !important;
+                color: var(--vv-text) !important;
             }
-            .dropdown-header { color: #94A3B8 !important; }
-            .alert-danger { background-color: #3F1D24 !important; border-color: #DC2626 !important; color: #FEE2E2 !important; }
-            .alert-warning { background-color: #3B2810 !important; border-color: #F59E0B !important; color: #FEF3C7 !important; }
-            .alert-success { background-color: #0F2E26 !important; border-color: #10B981 !important; color: #D1FAE5 !important; }
-            .alert-info { background-color: #1E3A5F !important; border-color: #38BDF8 !important; color: #E0F2FE !important; }
+            .dropdown-header { color: var(--vv-muted) !important; }
+            .alert-danger { background-color: var(--vv-danger-bg) !important; border-color: var(--vv-danger-bd) !important; color: var(--vv-danger-fg) !important; }
+            .alert-warning { background-color: var(--vv-warn-bg) !important; border-color: var(--vv-warn-bd) !important; color: var(--vv-warn-fg) !important; }
+            .alert-success { background-color: var(--vv-ok-bg) !important; border-color: var(--vv-ok-bd) !important; color: var(--vv-ok-fg) !important; }
+            .alert-info { background-color: var(--vv-info-bg) !important; border-color: var(--vv-info-bd) !important; color: var(--vv-info-fg) !important; }
             .modal-header .close, .alert .close, button.close {
-                color: #F1F5F9 !important;
+                color: var(--vv-text) !important;
                 text-shadow: none !important;
                 opacity: 0.85 !important;
             }
@@ -1369,7 +1419,7 @@ class MainActivity : AppCompatActivity() {
                 font-size: 28px !important;
                 font-weight: 700 !important;
                 margin: 28px 0 20px 0 !important;
-                color: #F1F5F9 !important;
+                color: var(--vv-text) !important;
             }
             .whitebox { padding: 20px !important; margin: 0 auto !important; }
             .whitebox img, .whitebox hr { display: none !important; }
@@ -1379,7 +1429,7 @@ class MainActivity : AppCompatActivity() {
 
             /* === 4. PUUTTUVA / MUOKATTAVA LEIMAUS (#forgotStampPanel & KENDO PICKER) === */
             .forgotten-stamp-labels {
-                color: #CBD5E1 !important;
+                color: var(--vv-text-sec) !important;
                 font-size: 13px !important;
                 margin-top: 10px !important;
                 margin-bottom: 4px !important;
@@ -1389,7 +1439,7 @@ class MainActivity : AppCompatActivity() {
                 display: flex !important;
                 justify-content: space-between !important;
                 align-items: center !important;
-                background-color: #111923 !important;
+                background-color: var(--vv-input) !important;
             }
             #forgotStampPanel:not(.force-open) { display: none !important; }
             #forgotStampPanel.force-open {
@@ -1400,102 +1450,102 @@ class MainActivity : AppCompatActivity() {
                 bottom: 12px !important;
                 top: auto !important;
                 z-index: 1050 !important;
-                background-color: #182332 !important;
-                border: 1px solid #2A394A !important;
+                background-color: var(--vv-card) !important;
+                border: 1px solid var(--vv-border) !important;
                 border-radius: 14px !important;
                 padding: 16px !important;
-                box-shadow: 0 10px 25px rgba(0,0,0,0.5) !important;
+                box-shadow: var(--vv-shadow) !important;
                 max-height: 85vh !important;
                 overflow-y: auto !important;
-                color: #F1F5F9 !important;
+                color: var(--vv-text) !important;
             }
             .drw-fog-of-war.showing {
                 display: block !important;
                 position: fixed !important;
                 inset: 0 !important;
-                background-color: rgba(0, 0, 0, 0.65) !important;
+                background-color: var(--vv-fog) !important;
                 z-index: 1040 !important;
             }
             #waitPunch, .fog-of-war-punch, #wait, .container .fog-of-war { display: none !important; }
             .k-widget, .k-dropdown-wrap, .k-picker-wrap, .k-numeric-wrap, .k-select, .k-input,
             .k-picker, .k-dropdownlist, .k-input-inner, .k-input-value-text {
-                background-color: #111923 !important;
-                color: #F1F5F9 !important;
-                border-color: #37475A !important;
+                background-color: var(--vv-input) !important;
+                color: var(--vv-text) !important;
+                border-color: var(--vv-border-strong) !important;
             }
             .k-input-button {
-                background-color: #233040 !important;
-                color: #F1F5F9 !important;
-                border-left: 1px solid #37475A !important;
+                background-color: var(--vv-btn) !important;
+                color: var(--vv-text) !important;
+                border-left: 1px solid var(--vv-border-strong) !important;
             }
             .k-list-container, .k-list, .k-animation-container, .k-popup, .k-list-ul, .k-calendar, .k-time-list-wrapper {
-                background-color: #182332 !important;
-                color: #F1F5F9 !important;
-                border: 1px solid #2A394A !important;
+                background-color: var(--vv-card) !important;
+                color: var(--vv-text) !important;
+                border: 1px solid var(--vv-border) !important;
             }
             .k-calendar-header, .k-calendar-view, .k-calendar td, .k-calendar th {
-                background-color: #182332 !important;
-                color: #F1F5F9 !important;
-                border-color: #2A394A !important;
+                background-color: var(--vv-card) !important;
+                color: var(--vv-text) !important;
+                border-color: var(--vv-border) !important;
             }
             .k-calendar td.k-selected .k-link, .k-calendar td.k-state-selected .k-link {
-                background-color: #1982C4 !important;
-                color: #FFFFFF !important;
+                background-color: var(--vv-primary) !important;
+                color: var(--vv-primary-fg) !important;
             }
             .k-list .k-item, .k-list-item, .k-time-list .k-item {
-                color: #F1F5F9 !important;
-                background-color: #182332 !important;
+                color: var(--vv-text) !important;
+                background-color: var(--vv-card) !important;
                 padding: 10px 12px !important;
             }
             .k-list .k-item:hover, .k-list .k-state-focused, .k-list .k-state-selected,
             .k-list-item:hover, .k-list-item.k-hover, .k-list-item.k-selected, .k-list-item.k-focus {
-                background-color: #2A394A !important;
-                color: #FFFFFF !important;
+                background-color: var(--vv-hover) !important;
+                color: var(--vv-text) !important;
             }
 
             /* === 5. TOIVEEN LISÄYS JA MUOKKAUS (/PersonRequests/Edit) === */
             .select2-container { width: 100% !important; }
             .select2-container--default .select2-selection--single {
-                background-color: #111923 !important;
-                border: 1px solid #37475A !important;
+                background-color: var(--vv-input) !important;
+                border: 1px solid var(--vv-border-strong) !important;
                 border-radius: 8px !important;
                 height: 40px !important;
                 display: flex !important;
                 align-items: center !important;
             }
             .select2-container--default .select2-selection--single .select2-selection__rendered {
-                color: #F1F5F9 !important;
+                color: var(--vv-text) !important;
                 line-height: 38px !important;
                 padding-left: 12px !important;
                 padding-right: 30px !important;
             }
-            .select2-container--default .select2-selection--single .select2-selection__placeholder { color: #64748B !important; }
+            .select2-container--default .select2-selection--single .select2-selection__placeholder { color: var(--vv-hint) !important; }
             .select2-container--default .select2-selection--single .select2-selection__arrow { height: 38px !important; right: 8px !important; }
-            .select2-container--default .select2-selection--single .select2-selection__arrow b { border-color: #94A3B8 transparent transparent transparent !important; }
+            .select2-container--default .select2-selection--single .select2-selection__arrow b { border-color: var(--vv-muted) transparent transparent transparent !important; }
             .select2-dropdown {
-                background-color: #182332 !important;
-                border: 1px solid #37475A !important;
+                background-color: var(--vv-card) !important;
+                border: 1px solid var(--vv-border-strong) !important;
                 border-radius: 8px !important;
-                color: #F1F5F9 !important;
+                color: var(--vv-text) !important;
             }
             .select2-search--dropdown .select2-search__field {
-                background-color: #111923 !important;
-                color: #F1F5F9 !important;
-                border: 1px solid #37475A !important;
+                background-color: var(--vv-input) !important;
+                color: var(--vv-text) !important;
+                border: 1px solid var(--vv-border-strong) !important;
                 border-radius: 6px !important;
             }
-            .select2-results__option { background-color: #182332 !important; color: #F1F5F9 !important; padding: 10px 12px !important; }
+            .select2-results__option { background-color: var(--vv-card) !important; color: var(--vv-text) !important; padding: 10px 12px !important; }
             .select2-container--default .select2-results__option--highlighted[aria-selected],
-            .select2-container--default .select2-results__option--highlighted { background-color: #1982C4 !important; color: #FFFFFF !important; }
-            .select2-container--default .select2-results__option[aria-selected="true"] { background-color: #233040 !important; color: #38BDF8 !important; }
+            .select2-container--default .select2-results__option--highlighted { background-color: var(--vv-primary) !important; color: var(--vv-primary-fg) !important; }
+            .select2-container--default .select2-results__option[aria-selected="true"] { background-color: var(--vv-btn) !important; color: var(--vv-accent) !important; }
             #FullDaySwitch, #SeriesRequestSwitch {
                 min-width: 54px !important;
                 height: 28px !important;
                 border-radius: 14px !important;
                 position: relative !important;
             }
-            #FullDaySwitch:not(.active), #SeriesRequestSwitch:not(.active) { background-color: #233040 !important; border-color: #475569 !important; }
-            #FullDaySwitch.active, #SeriesRequestSwitch.active { background-color: #1982C4 !important; border-color: #38BDF8 !important; }
+            #FullDaySwitch:not(.active), #SeriesRequestSwitch:not(.active) { background-color: var(--vv-btn) !important; border-color: var(--vv-border-strong) !important; }
+            #FullDaySwitch.active, #SeriesRequestSwitch.active { background-color: var(--vv-primary) !important; border-color: var(--vv-accent) !important; }
             #FullDaySwitch::after, #SeriesRequestSwitch::after {
                 content: "" !important;
                 position: absolute !important;
@@ -1504,31 +1554,31 @@ class MainActivity : AppCompatActivity() {
                 width: 20px !important;
                 height: 20px !important;
                 border-radius: 50% !important;
-                background-color: #F1F5F9 !important;
+                background-color: var(--vv-knob) !important;
                 transition: left 0.15s ease !important;
             }
             #FullDaySwitch.active::after, #SeriesRequestSwitch.active::after { left: 28px !important; }
             .bootstrap-datetimepicker-widget, .bootstrap-datetimepicker-widget.dropdown-menu {
-                background-color: #182332 !important;
-                color: #F1F5F9 !important;
-                border: 1px solid #37475A !important;
+                background-color: var(--vv-card) !important;
+                color: var(--vv-text) !important;
+                border: 1px solid var(--vv-border-strong) !important;
             }
             .bootstrap-datetimepicker-widget table td, .bootstrap-datetimepicker-widget table th {
-                color: #F1F5F9 !important;
+                color: var(--vv-text) !important;
                 background-color: transparent !important;
             }
             .bootstrap-datetimepicker-widget table td.day:hover,
             .bootstrap-datetimepicker-widget table td.hour:hover,
             .bootstrap-datetimepicker-widget table td.minute:hover,
-            .bootstrap-datetimepicker-widget table th:hover { background-color: #2A394A !important; color: #FFFFFF !important; }
+            .bootstrap-datetimepicker-widget table th:hover { background-color: var(--vv-hover) !important; color: var(--vv-text) !important; }
             .bootstrap-datetimepicker-widget table td.active,
-            .bootstrap-datetimepicker-widget table td.active:hover { background-color: #1982C4 !important; color: #FFFFFF !important; }
+            .bootstrap-datetimepicker-widget table td.active:hover { background-color: var(--vv-primary) !important; color: var(--vv-primary-fg) !important; }
             .bootstrap-datetimepicker-widget table td.old,
-            .bootstrap-datetimepicker-widget table td.new { color: #64748B !important; }
+            .bootstrap-datetimepicker-widget table td.new { color: var(--vv-hint) !important; }
             .input-group-addon {
-                background-color: #233040 !important;
-                border: 1px solid #37475A !important;
-                color: #38BDF8 !important;
+                background-color: var(--vv-btn) !important;
+                border: 1px solid var(--vv-border-strong) !important;
+                color: var(--vv-accent) !important;
                 border-radius: 0 8px 8px 0 !important;
             }
             .vismaicon-datepicker::before { content: "📅" !important; font-style: normal !important; }
@@ -1545,18 +1595,18 @@ class MainActivity : AppCompatActivity() {
                 overflow-y: auto !important;
                 -webkit-overflow-scrolling: touch !important;
             }
-            .schedule-week-separator { margin: 14px 0 8px 0 !important; padding: 4px 2px !important; border-bottom: 1px solid #2A394A !important; }
-            .schedule-week-separator-text { color: #38BDF8 !important; font-size: 13px !important; font-weight: 700 !important; text-transform: uppercase !important; letter-spacing: 0.05em !important; }
-            .schedule-day-container { background-color: #182332 !important; border: 1px solid #2A394A !important; border-radius: 12px !important; padding: 12px !important; margin-bottom: 10px !important; }
-            .schedule-day-information { display: flex !important; align-items: center !important; margin-bottom: 8px !important; padding-bottom: 6px !important; border-bottom: 1px solid #233040 !important; }
-            .schedule-day { color: #94A3B8 !important; font-size: 12px !important; font-weight: 700 !important; letter-spacing: 0.04em !important; }
-            .schedule-day-date { color: #F1F5F9 !important; font-size: 14px !important; font-weight: 700 !important; }
+            .schedule-week-separator { margin: 14px 0 8px 0 !important; padding: 4px 2px !important; border-bottom: 1px solid var(--vv-border) !important; }
+            .schedule-week-separator-text { color: var(--vv-accent) !important; font-size: 13px !important; font-weight: 700 !important; text-transform: uppercase !important; letter-spacing: 0.05em !important; }
+            .schedule-day-container { background-color: var(--vv-card) !important; border: 1px solid var(--vv-border) !important; border-radius: 12px !important; padding: 12px !important; margin-bottom: 10px !important; }
+            .schedule-day-information { display: flex !important; align-items: center !important; margin-bottom: 8px !important; padding-bottom: 6px !important; border-bottom: 1px solid var(--vv-border) !important; }
+            .schedule-day { color: var(--vv-muted) !important; font-size: 12px !important; font-weight: 700 !important; letter-spacing: 0.04em !important; }
+            .schedule-day-date { color: var(--vv-text) !important; font-size: 14px !important; font-weight: 700 !important; }
             .schedule-item-container {
                 display: flex !important;
                 align-items: stretch !important;
-                background-color: #111923 !important;
-                border: 1px solid #2A394A !important;
-                border-left: 4px solid #0284C7 !important;
+                background-color: var(--vv-card-alt) !important;
+                border: 1px solid var(--vv-border) !important;
+                border-left: 4px solid var(--vv-accent) !important;
                 border-radius: 8px !important;
                 padding: 10px !important;
                 margin-bottom: 8px !important;
@@ -1567,19 +1617,19 @@ class MainActivity : AppCompatActivity() {
             .schedule-item-color-bar, .schedule-item-icon-td, .clear-float { display: none !important; }
             .schedule-item-content { width: 100% !important; }
             .schedule-item-body { display: flex !important; flex-direction: column !important; gap: 4px !important; }
-            .schedule-item-times { color: #38BDF8 !important; font-size: 15px !important; font-weight: 700 !important; }
+            .schedule-item-times { color: var(--vv-accent) !important; font-size: 15px !important; font-weight: 700 !important; }
             .schedule-item-description-table { width: 100% !important; }
-            .schedule-item-description-heading { color: #F1F5F9 !important; font-size: 14px !important; font-weight: 600 !important; }
-            .schedule-item-description-subheading { color: #94A3B8 !important; font-size: 12px !important; margin-top: 2px !important; }
+            .schedule-item-description-heading { color: var(--vv-text) !important; font-size: 14px !important; font-weight: 600 !important; }
+            .schedule-item-description-subheading { color: var(--vv-muted) !important; font-size: 12px !important; margin-top: 2px !important; }
             .schedule-day-content > div[style*="max-height"] { max-height: none !important; margin-top: 6px !important; }
-            .schedule-add-button { display: inline-block !important; color: #38BDF8 !important; font-size: 13px !important; font-weight: 600 !important; padding: 4px 0 !important; cursor: pointer !important; }
+            .schedule-add-button { display: inline-block !important; color: var(--vv-accent) !important; font-size: 13px !important; font-weight: 600 !important; padding: 4px 0 !important; cursor: pointer !important; }
             .schedule-add-options { margin-top: 6px !important; display: flex !important; gap: 8px !important; }
-            .schedule-option-link { background-color: #233040 !important; border: 1px solid #37475A !important; border-radius: 6px !important; padding: 6px 10px !important; font-size: 13px !important; text-decoration: none !important; }
+            .schedule-option-link { background-color: var(--vv-btn) !important; border: 1px solid var(--vv-border-strong) !important; border-radius: 6px !important; padding: 6px 10px !important; font-size: 13px !important; text-decoration: none !important; }
             .mobileAddDiv { display: flex !important; justify-content: space-between !important; align-items: center !important; margin-top: 10px !important; padding: 4px 0 !important; }
             .mobileAddButton, .filterButton {
-                background-color: #233040 !important;
-                color: #F1F5F9 !important;
-                border: 1px solid #37475A !important;
+                background-color: var(--vv-btn) !important;
+                color: var(--vv-text) !important;
+                border: 1px solid var(--vv-border-strong) !important;
                 border-radius: 8px !important;
                 padding: 8px 14px !important;
                 text-decoration: none !important;
@@ -1592,6 +1642,8 @@ class MainActivity : AppCompatActivity() {
             .replace("\\", "\\\\")
             .replace("'", "\\'")
             .also { cachedSafeDarkCss = it }
+
+        val safeCss = cssVars + baseCss
 
         val js = """
             (function() {
@@ -1767,10 +1819,10 @@ class MainActivity : AppCompatActivity() {
                             if (!title || ignoreRegex.test(title)) {
                                 box.style.display = 'none';
                             } else if (/sairaus|hoitovapaa/i.test(title)) {
-                                box.style.setProperty('background-color', '#3F1D24', 'important');
+                                box.style.setProperty('background-color', '$listSickBg', 'important');
                                 box.style.setProperty('border-left-color', '#EF4444', 'important');
                             } else if (/loma|säästövapaa|lomarahavapaa/i.test(title)) {
-                                box.style.setProperty('background-color', '#122B22', 'important');
+                                box.style.setProperty('background-color', '$listVacBg', 'important');
                                 box.style.setProperty('border-left-color', '#22C55E', 'important');
                             }
                         }
@@ -2073,6 +2125,11 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        val curThemeKey = UiStyleHelper.themeCacheKey(this)
+        if (lastAppliedThemeKey.isNotEmpty() && curThemeKey != lastAppliedThemeKey) {
+            lastThemedUrl = null
+            applyAppThemeColors()
+        }
         try {
             webView?.onResume()
         } catch (_: Exception) {}

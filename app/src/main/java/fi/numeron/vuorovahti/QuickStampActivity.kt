@@ -129,7 +129,7 @@ class QuickStampActivity : AppCompatActivity() {
 
         progressBar = ProgressBar(this).apply {
             isIndeterminate = true
-            indeterminateTintList = ColorStateList.valueOf(Color.parseColor("#38BDF8"))
+            indeterminateTintList = ColorStateList.valueOf(Color.parseColor(UiStyleHelper.accentHex(this@QuickStampActivity)))
             layoutParams = FrameLayout.LayoutParams(dp(42), dp(42), Gravity.CENTER)
         }
         indicatorContainer.addView(progressBar)
@@ -149,7 +149,7 @@ class QuickStampActivity : AppCompatActivity() {
             text = "Suoritetaan leimausta"
             textSize = 16f
             setTypeface(null, Typeface.BOLD)
-            setTextColor(Color.parseColor("#F1F5F9"))
+            setTextColor(Color.parseColor(UiStyleHelper.textPrimaryHex(this@QuickStampActivity)))
             gravity = Gravity.CENTER
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
@@ -163,7 +163,7 @@ class QuickStampActivity : AppCompatActivity() {
         statusText = TextView(this).apply {
             text = "Valmistellaan yhteyttä…"
             textSize = 13.5f
-            setTextColor(Color.parseColor("#94A3B8"))
+            setTextColor(Color.parseColor(UiStyleHelper.textMutedHex(this@QuickStampActivity)))
             gravity = Gravity.CENTER
             UiStyleHelper.applyTabularNums(this)
             layoutParams = LinearLayout.LayoutParams(
@@ -184,7 +184,7 @@ class QuickStampActivity : AppCompatActivity() {
             text = buildGreeting(isEnding = false)
             textSize = 13f
             setTypeface(null, Typeface.BOLD)
-            setTextColor(Color.parseColor("#38BDF8"))
+            setTextColor(Color.parseColor(UiStyleHelper.accentHex(this@QuickStampActivity)))
             background = greetingBg
             gravity = Gravity.CENTER
             setPadding(dp(12), dp(8), dp(12), dp(8))
@@ -351,17 +351,26 @@ class QuickStampActivity : AppCompatActivity() {
         cancelTimeout()
         performResultHaptic(isSuccess = (badgeText == "✓"))
 
+        val isInfoBadge = badgeFillHex == "#1E3A5F"
+        val (resolvedBg, resolvedStroke, resolvedFg) = when {
+            badgeText == "✓" -> UiStyleHelper.positiveColors(this)
+            isInfoBadge -> UiStyleHelper.infoColors(this)
+            badgeFillHex == "#3B2810" -> UiStyleHelper.warningColors(this)
+            badgeFillHex == "#3B181E" -> UiStyleHelper.negativeColors(this)
+            else -> Triple(badgeFillHex, badgeStrokeHex, badgeTextHex)
+        }
+
         progressBar.visibility = View.GONE
         statusBadge.background = GradientDrawable().apply {
             shape = GradientDrawable.OVAL
-            setColor(Color.parseColor(badgeFillHex))
-            setStroke(dp(1), Color.parseColor(badgeStrokeHex))
+            setColor(Color.parseColor(resolvedBg))
+            setStroke(dp(1), Color.parseColor(resolvedStroke))
         }
         statusBadge.text = badgeText
-        statusBadge.setTextColor(Color.parseColor(badgeTextHex))
+        statusBadge.setTextColor(Color.parseColor(resolvedFg))
         statusBadge.visibility = View.VISIBLE
 
-        if (badgeText == "!" && badgeFillHex != "#1E3A5F") {
+        if (badgeText == "!" && !isInfoBadge) {
             greetingText.visibility = View.GONE
         }
 
@@ -457,7 +466,7 @@ class QuickStampActivity : AppCompatActivity() {
 
         titleText.text = actionTitle
         progressBar.indeterminateTintList = ColorStateList.valueOf(
-            Color.parseColor(if (isEnding) "#F97316" else "#38BDF8")
+            Color.parseColor(if (isEnding) "#F97316" else UiStyleHelper.accentHex(this))
         )
 
         if (isTest) {

@@ -497,13 +497,13 @@ object CalendarChangeTracker {
             textSize = 11.5f
             letterSpacing = 0.06f
             setTypeface(null, Typeface.BOLD)
-            setTextColor(Color.parseColor("#38BDF8"))
+            setTextColor(Color.parseColor(UiStyleHelper.accentHex(context)))
         })
         rootLayout.addView(TextView(context).apply {
             text = if (changes.isEmpty()) "Ei avoimia muutoksia" else "Yhteenveto: ${formatSummary(changes)}"
             textSize = 16.5f
             setTypeface(null, Typeface.BOLD)
-            setTextColor(Color.parseColor("#F1F5F9"))
+            setTextColor(Color.parseColor(UiStyleHelper.textPrimaryHex(context)))
             setPadding(0, dp(3), 0, dp(12))
         })
 
@@ -517,7 +517,7 @@ object CalendarChangeTracker {
             }
             emptyBox.addView(TextView(context).apply {
                 text = "Ei viimeisimpiä synkronoinnin tekemiä kalenterimuutoksia."
-                setTextColor(Color.parseColor("#94A3B8"))
+                setTextColor(Color.parseColor(UiStyleHelper.textMutedHex(context)))
                 textSize = 14f
             })
             rootLayout.addView(
@@ -530,16 +530,16 @@ object CalendarChangeTracker {
         } else {
             rootLayout.addView(TextView(context).apply {
                 text = "Voit perua yksittäisiä muutoksia, muokata niiden tietoja tai kumota kaikki kerralla:"
-                setTextColor(Color.parseColor("#94A3B8"))
+                setTextColor(Color.parseColor(UiStyleHelper.textMutedHex(context)))
                 textSize = 12.5f
                 setPadding(0, 0, 0, dp(10))
             })
 
             for (item in changes) {
                 val accentHex = when (item.type) {
-                    ChangeType.ADDED -> "#22C55E"
-                    ChangeType.MODIFIED -> "#38BDF8"
-                    ChangeType.REMOVED -> "#F87171"
+                    ChangeType.ADDED -> UiStyleHelper.positiveTextHex(context)
+                    ChangeType.MODIFIED -> UiStyleHelper.accentHex(context)
+                    ChangeType.REMOVED -> UiStyleHelper.negativeTextHex(context)
                 }
 
                 val card = LinearLayout(context).apply {
@@ -570,7 +570,7 @@ object CalendarChangeTracker {
                 val bodyLines = formatChangeDisplay(item).substringAfter("] ").trim()
                 card.addView(TextView(context).apply {
                     text = bodyLines
-                    setTextColor(Color.parseColor("#F1F5F9"))
+                    setTextColor(Color.parseColor(UiStyleHelper.textPrimaryHex(context)))
                     textSize = 13.5f
                     UiStyleHelper.applyTabularNums(this)
                 })
@@ -580,13 +580,14 @@ object CalendarChangeTracker {
                     setPadding(0, dp(10), 0, 0)
                 }
 
+                val (infoBg, infoBd, infoFg) = UiStyleHelper.infoColors(context)
                 val btnEdit = Button(context).apply {
                     text = "Muokkaa"
                     isAllCaps = false
                     textSize = 13f
                     setTypeface(null, Typeface.BOLD)
-                    background = UiStyleHelper.rippleHairlineBg(context, "#152A44", 10f, strokeHex = "#4438BDF8")
-                    setTextColor(Color.parseColor("#E0F2FE"))
+                    background = UiStyleHelper.rippleHairlineBg(context, infoBg, 10f, strokeHex = infoBd)
+                    setTextColor(Color.parseColor(infoFg))
                     setPadding(dp(12), dp(8), dp(12), dp(8))
                     minHeight = 0
                     minimumHeight = dp(38)
@@ -595,13 +596,14 @@ object CalendarChangeTracker {
                     }
                 }
 
+                val (negBg, negBd, negFg) = UiStyleHelper.negativeColors(context)
                 val btnRevert = Button(context).apply {
                     text = "Peru muutos"
                     isAllCaps = false
                     textSize = 13f
                     setTypeface(null, Typeface.BOLD)
-                    background = UiStyleHelper.rippleHairlineBg(context, "#321820", 10f, "#33F87171", "#44F87171")
-                    setTextColor(Color.parseColor("#FECACA"))
+                    background = UiStyleHelper.rippleHairlineBg(context, negBg, 10f, "#33F87171", negBd)
+                    setTextColor(Color.parseColor(negFg))
                     setPadding(dp(12), dp(8), dp(12), dp(8))
                     minHeight = 0
                     minimumHeight = dp(38)
@@ -658,13 +660,14 @@ object CalendarChangeTracker {
         }
 
         if (changes.isNotEmpty()) {
+            val (negAllBg, negAllBd, negAllFg) = UiStyleHelper.negativeColors(context)
             val btnRevertAll = Button(context).apply {
                 text = "Peru kaikki (${changes.size})"
                 isAllCaps = false
                 textSize = 13f
                 setTypeface(null, Typeface.BOLD)
-                background = UiStyleHelper.rippleHairlineBg(context, "#321820", 12f, "#33F87171", "#55F87171")
-                setTextColor(Color.parseColor("#FECACA"))
+                background = UiStyleHelper.rippleHairlineBg(context, negAllBg, 12f, "#33F87171", negAllBd)
+                setTextColor(Color.parseColor(negAllFg))
                 setPadding(dp(12), dp(10), dp(12), dp(10))
                 setOnClickListener {
                     isEnabled = false
@@ -713,7 +716,7 @@ object CalendarChangeTracker {
             isAllCaps = false
             textSize = 13.5f
             background = UiStyleHelper.rippleTransparentBg(context, 12f)
-            setTextColor(Color.parseColor("#94A3B8"))
+            setTextColor(Color.parseColor(UiStyleHelper.textMutedHex(context)))
             setOnClickListener { dialogRef?.dismiss() }
         }
         rootLayout.addView(
@@ -747,21 +750,21 @@ object CalendarChangeTracker {
             textSize = 11.5f
             letterSpacing = 0.06f
             setTypeface(null, Typeface.BOLD)
-            setTextColor(Color.parseColor("#38BDF8"))
+            setTextColor(Color.parseColor(UiStyleHelper.accentHex(context)))
             setPadding(0, 0, 0, dp(10))
         })
 
         val lblTitle = TextView(context).apply {
             text = "Tapahtuman otsikko"
             textSize = 12.5f
-            setTextColor(Color.parseColor("#94A3B8"))
+            setTextColor(Color.parseColor(UiStyleHelper.textMutedHex(context)))
             setPadding(dp(2), 0, 0, dp(5))
         }
         val inputTitle = EditText(context).apply {
             setText(item.title)
             inputType = InputType.TYPE_CLASS_TEXT
             background = UiStyleHelper.hairlineBg(context, themeCardAltHex, 12f)
-            setTextColor(Color.parseColor("#F1F5F9"))
+            setTextColor(Color.parseColor(UiStyleHelper.textPrimaryHex(context)))
             setPadding(dp(12), dp(10), dp(12), dp(10))
             textSize = 14f
         }
@@ -769,7 +772,8 @@ object CalendarChangeTracker {
         val chkAllDay = CheckBox(context).apply {
             text = "Koko päivän tapahtuma (loma/vapaa)"
             isChecked = item.isAllDay
-            setTextColor(Color.parseColor("#E2E8F0"))
+            setTextColor(Color.parseColor(UiStyleHelper.textSoftHex(context)))
+            buttonTintList = android.content.res.ColorStateList.valueOf(Color.parseColor(UiStyleHelper.accentHex(context)))
             setPadding(dp(4), dp(12), 0, dp(12))
         }
 
@@ -790,7 +794,7 @@ object CalendarChangeTracker {
 
         fun stylePickerBtn(btn: Button) {
             btn.background = UiStyleHelper.rippleHairlineBg(context, themeCardAltHex, 12f)
-            btn.setTextColor(Color.parseColor("#38BDF8"))
+            btn.setTextColor(Color.parseColor(UiStyleHelper.accentHex(context)))
             btn.isAllCaps = false
             btn.textSize = 14f
             btn.setTypeface(null, Typeface.BOLD)
@@ -876,7 +880,7 @@ object CalendarChangeTracker {
             text = "Peruuta"
             isAllCaps = false
             background = UiStyleHelper.rippleHairlineBg(context, themeBtnHex, 12f)
-            setTextColor(Color.parseColor("#CBD5E1"))
+            setTextColor(Color.parseColor(UiStyleHelper.textSecondaryHex(context)))
             setPadding(dp(16), dp(10), dp(16), dp(10))
         }
 
