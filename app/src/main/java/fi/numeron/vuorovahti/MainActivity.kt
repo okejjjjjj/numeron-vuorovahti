@@ -376,24 +376,46 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun applyAppThemeColors() {
+        val isLight = UiStyleHelper.isLight(this)
         val bg = Color.parseColor(UiStyleHelper.bgHex(this))
         val bar = Color.parseColor(UiStyleHelper.barHex(this))
         val divider = Color.parseColor(UiStyleHelper.hairlineHex(this))
         val card = Color.parseColor(UiStyleHelper.cardHex(this))
+        val mutedColor = Color.parseColor(UiStyleHelper.textMutedHex(this))
+        val accentColor = Color.parseColor(UiStyleHelper.accentHex(this))
+        val primaryColor = Color.parseColor(UiStyleHelper.textPrimaryHex(this))
 
         window.statusBarColor = bg
         window.navigationBarColor = bar
+        androidx.core.view.WindowInsetsControllerCompat(window, window.decorView).apply {
+            isAppearanceLightStatusBars = isLight
+            isAppearanceLightNavigationBars = isLight
+        }
         findViewById<ViewGroup>(android.R.id.content)?.setBackgroundColor(bg)
         findViewById<View>(R.id.activityRoot)?.setBackgroundColor(bg)
         findViewById<View>(R.id.contentContainer)?.setBackgroundColor(bg)
         findViewById<View>(R.id.webViewHost)?.setBackgroundColor(bg)
         findViewById<View>(R.id.webViewSlot)?.setBackgroundColor(bg)
         findViewById<View>(R.id.webOverlayHeader)?.setBackgroundColor(card)
+        findViewById<TextView>(R.id.txtWebOverlayTitle)?.setTextColor(primaryColor)
+        findViewById<Button>(R.id.btnWebOverlayBack)?.setTextColor(accentColor)
         findViewById<View>(R.id.nativeStampContainer)?.setBackgroundColor(bg)
         findViewById<View>(R.id.nativeShiftsContainer)?.setBackgroundColor(bg)
         findViewById<View>(R.id.nativeRequestsContainer)?.setBackgroundColor(bg)
         findViewById<View>(R.id.bottomNavDivider)?.setBackgroundColor(divider)
         findViewById<View>(R.id.bottomNavBar)?.setBackgroundColor(bar)
+
+        findViewById<Button>(R.id.btnNavSettings)?.let { b ->
+            b.setTextColor(mutedColor)
+            androidx.core.widget.TextViewCompat.setCompoundDrawableTintList(b, ColorStateList.valueOf(mutedColor))
+        }
+        findViewById<Button>(R.id.btnNavClose)?.let { b ->
+            b.setBackgroundResource(if (isLight) R.drawable.nav_btn_close_light else R.drawable.nav_btn_close)
+            val closeTint = Color.parseColor(if (isLight) "#DC2626" else "#F87171")
+            androidx.core.widget.TextViewCompat.setCompoundDrawableTintList(b, ColorStateList.valueOf(closeTint))
+        }
+        lastActiveNavBtn?.let { setActiveTab(it) }
+
         webView?.setBackgroundColor(bg)
         transitionOverlay?.setBackgroundColor(bg)
         nativeStampView?.applyThemeColors()
@@ -740,24 +762,32 @@ class MainActivity : AppCompatActivity() {
         )
     }
 
+    private var lastActiveNavBtn: Button? = null
+
     private fun setActiveTab(activeBtn: Button) {
+        lastActiveNavBtn = activeBtn
+        val isLight = UiStyleHelper.isLight(this)
+        val activeBg = if (isLight) R.drawable.nav_btn_active_light else R.drawable.nav_btn_active
+        val activeText = Color.parseColor(UiStyleHelper.textStrongHex(this))
+        val activeIcon = Color.parseColor(UiStyleHelper.accentHex(this))
+        val inactiveColor = Color.parseColor(UiStyleHelper.textMutedHex(this))
         val tabs = listOf(btnNavStamp, btnNavRequests, btnNavShifts)
         for (btn in tabs) {
             if (btn == activeBtn) {
-                btn.setBackgroundResource(R.drawable.nav_btn_active)
-                btn.setTextColor(0xFFFFFFFF.toInt())
+                btn.setBackgroundResource(activeBg)
+                btn.setTextColor(activeText)
                 btn.setTypeface(null, android.graphics.Typeface.BOLD)
                 androidx.core.widget.TextViewCompat.setCompoundDrawableTintList(
                     btn,
-                    ColorStateList.valueOf(Color.parseColor("#38BDF8"))
+                    ColorStateList.valueOf(activeIcon)
                 )
             } else {
                 btn.setBackgroundResource(R.drawable.nav_btn_inactive)
-                btn.setTextColor(Color.parseColor("#94A3B8"))
+                btn.setTextColor(inactiveColor)
                 btn.setTypeface(null, android.graphics.Typeface.NORMAL)
                 androidx.core.widget.TextViewCompat.setCompoundDrawableTintList(
                     btn,
-                    ColorStateList.valueOf(Color.parseColor("#94A3B8"))
+                    ColorStateList.valueOf(inactiveColor)
                 )
             }
         }

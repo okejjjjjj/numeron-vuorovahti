@@ -1011,13 +1011,59 @@ object SettingsDialogHelper {
             initialChecked = initialTintedShifts
         )
 
-        val initialAmoled = prefs.getBoolean("amoled_black_theme", false)
-        val switchAmoledTheme = createToggleRow(
-            parent = colorsCard,
-            title = if (en) "AMOLED black theme" else "AMOLED-musta teema",
-            subtitle = if (en) "Pure black background for OLED screens and night shifts" else "Täysmusta tausta OLED-näytöille ja yövuoroihin",
-            initialChecked = initialAmoled
+        var selectedThemeMode = UiStyleHelper.getThemeMode(context)
+        colorsCard.addView(createLabel(if (en) "App theme" else "Sovelluksen teema"))
+        val themeSegBar = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            background = makeCardBg(themeCardAltHex, themeBorderHex, 12)
+            setPadding(dp(3), dp(3), dp(3), dp(3))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                bottomMargin = dp(4)
+            }
+        }
+        val themeModeChoices = listOf(
+            UiStyleHelper.THEME_SYSTEM to (if (en) "System" else "Järj."),
+            UiStyleHelper.THEME_LIGHT to (if (en) "Light" else "Vaalea"),
+            UiStyleHelper.THEME_DARK to (if (en) "Dark" else "Tumma"),
+            UiStyleHelper.THEME_AMOLED to "AMOLED"
         )
+        val themeModeBtns = mutableListOf<Pair<String, Button>>()
+        fun refreshThemeModeBtns() {
+            for ((modeKey, b) in themeModeBtns) {
+                val active = (modeKey == selectedThemeMode)
+                b.background = if (active) {
+                    UiStyleHelper.rippleHairlineBg(context, "#1982C4", 9f, "#44FFFFFF", strokeHex = null)
+                } else {
+                    UiStyleHelper.rippleTransparentBg(context, 9f)
+                }
+                b.setTextColor(if (active) Color.WHITE else Color.parseColor(UiStyleHelper.textMutedHex(context)))
+                b.setTypeface(null, if (active) Typeface.BOLD else Typeface.NORMAL)
+            }
+        }
+        for ((modeKey, modeLabel) in themeModeChoices) {
+            val b = Button(context).apply {
+                text = modeLabel
+                isAllCaps = false
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                setPadding(dp(2), dp(2), dp(2), dp(2))
+                minWidth = 0
+                minimumWidth = 0
+                minHeight = 0
+                minimumHeight = dp(34)
+                maxLines = 1
+                setOnClickListener {
+                    selectedThemeMode = modeKey
+                    refreshThemeModeBtns()
+                }
+            }
+            themeModeBtns.add(modeKey to b)
+            themeSegBar.addView(b, LinearLayout.LayoutParams(0, dp(34), 1f))
+        }
+        refreshThemeModeBtns()
+        colorsCard.addView(themeSegBar)
 
         val displayCard = createSectionCard(secCal, if (en) "Periods, balance & calendar" else "Jaksot, saldo ja kalenteri")
 
@@ -1528,7 +1574,7 @@ object SettingsDialogHelper {
             val newShowHolidays = switchShowHolidays.isChecked
             val newShortRest = switchShortRest.isChecked
             val newTintedShifts = switchTintedShifts.isChecked
-            val newAmoledTheme = switchAmoledTheme.isChecked
+            val newAmoledTheme = (selectedThemeMode == UiStyleHelper.THEME_AMOLED)
             val newGuardEnabled = switchForgottenGuard.isChecked
             val guardMins = (editGuardMinutes.text.toString().toIntOrNull() ?: 15).coerceIn(5, 60)
             val rawAnchorInput = editPeriodAnchor.text.toString().trim()
@@ -1569,6 +1615,7 @@ object SettingsDialogHelper {
                 .putBoolean("show_finnish_holidays", newShowHolidays)
                 .putBoolean("show_short_rest_warning", newShortRest)
                 .putBoolean(UiStyleHelper.PREF_TINTED_SHIFTS, newTintedShifts)
+                .putString(UiStyleHelper.PREF_THEME_MODE, selectedThemeMode)
                 .putBoolean("amoled_black_theme", newAmoledTheme)
                 .putBoolean("forgotten_stamp_guard_enabled", newGuardEnabled)
                 .putInt("forgotten_stamp_guard_minutes", guardMins)
