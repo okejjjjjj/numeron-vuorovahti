@@ -1008,6 +1008,15 @@ class MainActivity : AppCompatActivity() {
                         handleWebSessionExpiringSoon()
                     }
                 }
+
+                @android.webkit.JavascriptInterface
+                fun onCloseOverlay(refreshNative: Boolean) {
+                    runOnUiThread {
+                        if (isWebOverlayOpen && !isFinishing && !isDestroyed) {
+                            closeWebOverlay(refreshNative = refreshNative)
+                        }
+                    }
+                }
             },
             "SessionBridge"
         )
@@ -1198,19 +1207,25 @@ class MainActivity : AppCompatActivity() {
                             view?.postDelayed({
                                 if (action == "FORGOTTEN") {
                                     view.evaluateJavascript(
-                                        "(function(){ try { if (typeof window.reloadForgottenStampPane === 'function') window.reloadForgottenStampPane(); if (typeof window.openForgottenStampPane === 'function') window.openForgottenStampPane(); if (typeof window._vvOpenForgotPanel === 'function') window._vvOpenForgotPanel(); var b = document.getElementById('forgottenStampButton'); if (b) b.click(); } catch(e){} })();",
+                                        "(function(){ try { window._vvOverlayCloseSent = false; window._vvOverlayOpenedAt = Date.now(); if (typeof window.reloadForgottenStampPane === 'function') window.reloadForgottenStampPane(); if (typeof window.openForgottenStampPane === 'function') window.openForgottenStampPane(); if (typeof window._vvOpenForgotPanel === 'function') window._vvOpenForgotPanel(); var b = document.getElementById('forgottenStampButton'); if (b) b.click(); } catch(e){} })();",
                                         null
                                     )
                                 } else if (action.startsWith("EDIT:")) {
                                     val rowId = action.removePrefix("EDIT:").filter { it.isDigit() }
                                     if (rowId.isNotEmpty()) {
                                         view.evaluateJavascript(
-                                            "(function(){ try { if (typeof window.getStampEditModal === 'function') window.getStampEditModal($rowId); } catch(e){} })();",
+                                            "(function(){ try { window._vvOverlayCloseSent = false; window._vvOverlayOpenedAt = Date.now(); if (typeof window.getStampEditModal === 'function') window.getStampEditModal($rowId); } catch(e){} })();",
                                             null
                                         )
                                     }
                                 }
                             }, 250L)
+                            view?.postDelayed({
+                                if (!isAutoSubmittingLogin) {
+                                    endSnapshotTransition()
+                                }
+                            }, 360L)
+                            return
                         }
                     }
                     url.contains("/PersonRequests", ignoreCase = true) -> {
@@ -1442,7 +1457,7 @@ class MainActivity : AppCompatActivity() {
                 background-color: var(--vv-input) !important;
             }
             #forgotStampPanel:not(.force-open) { display: none !important; }
-            #forgotStampPanel.force-open {
+            #forgotStampPanel.force-open:not(.minimized) {
                 display: block !important;
                 position: fixed !important;
                 left: 12px !important;
@@ -1718,10 +1733,43 @@ class MainActivity : AppCompatActivity() {
                 // === PUUTTUVAN / MUOKATTAVAN LEIMAUKSEN PANEELIN TUKI ===
                 if (!window._forgotStampHelperInstalled) {
                     window._forgotStampHelperInstalled = true;
+                    window._vvOverlayCloseSent = false;
+                    window._vvOverlayPanelSeenOpen = false;
+                    window._vvOverlayOpenedAt = Date.now();
+                    function isWorktimeStampingPage() {
+                        return (window.location.pathname || '').toLowerCase().indexOf('/worktimestamping') !== -1;
+                    }
+                    function notifyCloseOverlay(refreshNative) {
+                        if (!isWorktimeStampingPage() || window._vvOverlayCloseSent) return;
+                        window._vvOverlayCloseSent = true;
+                        if (window.SessionBridge && typeof window.SessionBridge.onCloseOverlay === 'function') {
+                            window.SessionBridge.onCloseOverlay(!!refreshNative);
+                        }
+                    }
                     function getForgotPanel() {
                         return document.getElementById('forgotStampPanel') || document.querySelector('[id*="forgotStampPanel" i], [id*="ForgotStampPanel" i]');
                     }
+                    function isElVisible(el) {
+                        if (!el) return false;
+                        if (el.classList.contains('minimized') || el.classList.contains('hidden') || el.classList.contains('hide')) return false;
+                        var st = window.getComputedStyle(el);
+                        return st && st.display !== 'none' && st.visibility !== 'hidden' && parseFloat(st.opacity || '1') > 0;
+                    }
+                    function hasOpenStampDialog() {
+                        var panel = getForgotPanel();
+                        if (panel && panel.classList.contains('force-open') && isElVisible(panel)) return true;
+                        var modals = document.querySelectorAll('.modal');
+                        for (var i = 0; i < modals.length; i++) {
+                            var m = modals[i];
+                            if (m.id && m.id.toLowerCase().indexOf('session') !== -1) continue;
+                            if ((m.classList.contains('in') || m.classList.contains('show')) && isElVisible(m)) return true;
+                        }
+                        return false;
+                    }
                     function openForgotPanel() {
+                        window._vvOverlayCloseSent = false;
+                        window._vvOverlayPanelSeenOpen = true;
+                        window._vvOverlayOpenedAt = Date.now();
                         var panel = getForgotPanel();
                         if (panel) {
                             panel.classList.remove('minimized', 'hidden', 'hide');
@@ -1735,7 +1783,7 @@ class MainActivity : AppCompatActivity() {
                             fog.style.display = 'block';
                         }
                     }
-                    function closeForgotPanel() {
+                    function closeForgotPanel(refreshNative) {
                         var panel = getForgotPanel();
                         if (panel) {
                             panel.classList.remove('force-open');
@@ -1748,20 +1796,78 @@ class MainActivity : AppCompatActivity() {
                             fog.classList.remove('showing');
                             fog.style.display = 'none';
                         }
+                        notifyCloseOverlay(!!refreshNative);
+                    }
+                    if (typeof window.closeForgottenStampPane === 'function' && !window._vvClosePaneWrapped) {
+                        window._vvClosePaneWrapped = true;
+                        var origClosePane = window.closeForgottenStampPane;
+                        window.closeForgottenStampPane = function() {
+                            var res = origClosePane.apply(this, arguments);
+                            if (window._vvOverlayPanelSeenOpen && (Date.now() - (window._vvOverlayOpenedAt || 0)) > 400) {
+                                closeForgotPanel(true);
+                            }
+                            return res;
+                        };
                     }
                     document.addEventListener('click', function(e) {
-                        var openBtn = e.target && e.target.closest('#forgottenStampButton, #table-latest-stamps tbody tr');
-                        if (openBtn && !e.target.closest('#forgotStampPanel')) {
+                        if (!e.target) return;
+                        var openBtn = e.target.closest('#forgottenStampButton, #table-latest-stamps tbody tr');
+                        if (openBtn && !e.target.closest('#forgotStampPanel') && !e.target.closest('.modal')) {
                             openForgotPanel();
                             setTimeout(openForgotPanel, 80);
                             setTimeout(openForgotPanel, 250);
                             return;
                         }
-                        var cancelBtn = e.target && e.target.closest('#cancelPunchForgottenButton, #cancelPunchForgottenButtonHeader, .drw-fog-of-war');
+                        var cancelBtn = e.target.closest('#cancelPunchForgottenButton, #cancelPunchForgottenButtonHeader, .drw-fog-of-war, .modal-backdrop');
                         if (cancelBtn) {
-                            closeForgotPanel();
+                            closeForgotPanel(false);
+                            return;
+                        }
+                        var inDialog = e.target.closest('#forgotStampPanel, .modal');
+                        if (inDialog && isWorktimeStampingPage()) {
+                            var dismissEl = e.target.closest('[data-dismiss="modal"], button.close, .close');
+                            if (dismissEl) {
+                                closeForgotPanel(false);
+                                return;
+                            }
+                            var clickedBtn = e.target.closest('button, input[type="button"], a.btn');
+                            if (clickedBtn) {
+                                var lbl = (clickedBtn.innerText || clickedBtn.value || '').replace(/\s+/g, ' ').trim().toLowerCase();
+                                if (lbl === 'peruuta' || lbl === 'cancel' || lbl === 'sulje' || lbl === 'close' || lbl === 'avbryt') {
+                                    closeForgotPanel(false);
+                                    return;
+                                }
+                            }
                         }
                     }, true);
+                    if (window.jQuery) {
+                        try {
+                            window.jQuery(document).on('shown.bs.modal', '.modal', function() {
+                                if (isWorktimeStampingPage()) {
+                                    window._vvOverlayPanelSeenOpen = true;
+                                    window._vvOverlayOpenedAt = Date.now();
+                                }
+                            });
+                            window.jQuery(document).on('hidden.bs.modal', '.modal', function() {
+                                if (isWorktimeStampingPage() && window._vvOverlayPanelSeenOpen && !window._vvOverlayCloseSent) {
+                                    notifyCloseOverlay(true);
+                                }
+                            });
+                        } catch (_jqErr) {}
+                    }
+                    if (document.body && !document.body._vvDialogCloseObs && typeof MutationObserver !== 'undefined') {
+                        document.body._vvDialogCloseObs = true;
+                        new MutationObserver(function() {
+                            if (!isWorktimeStampingPage() || window._vvOverlayCloseSent) return;
+                            if (hasOpenStampDialog()) {
+                                window._vvOverlayPanelSeenOpen = true;
+                                return;
+                            }
+                            if (window._vvOverlayPanelSeenOpen && (Date.now() - (window._vvOverlayOpenedAt || 0)) > 500) {
+                                notifyCloseOverlay(true);
+                            }
+                        }).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'style'] });
+                    }
                     window._vvOpenForgotPanel = openForgotPanel;
                 }
 
