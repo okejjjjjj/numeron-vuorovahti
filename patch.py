@@ -1,13 +1,12 @@
 #!/usr/bin/env python3
 """
-Numeron Vuorovahti (V2) – Kuukausisaldon poisto & nollalisärivien piilotus (patch_month_summary_and_allowances.py):
-- NativeShiftsView.kt:
-  * Poistaa kuukausitason saldopillerin (txtSummaryBalance, monthBalanceDiff, monthHasTrackedBalance)
-    kuukausikoostekortista – saldoseuranta säilyy vain 3 viikon työvuorolistatasolla
-  * Korvaa kuukausikoostekortin oikean reunan saldopillerin hillityllä "Lisät"-vihjeellä nuolen viereen
-  * Piilottaa buildAllowanceCardView()-kortista kaikki haittatyölisärivit, joiden arvo on 0 min
-    (koskee sekä kuukausi- että 3 viikon jaksoyhteenvetoa); jos lisiä ei ole lainkaan, näytetään
-    yksi selkeä tekstirivi
+Numeron Vuorovahti (V2) – Asetusten välilehtien pyyhkäisyvaihto (patch_settings_swipe.py):
+- SettingsDialogHelper.kt:
+  * Lisää vaakapyyhkäisyn tunnistuksen (swipe vasemmalle/oikealle) asetusten sisältöalueelle
+    neljän välilehden (Yhteys / Kalenteri / Ilmoitukset / Tietoja) välillä liikkumiseen
+  * Ohittaa kosketukset, jotka alkavat väripallojen HorizontalScrollView-riveiltä,
+    Switch-kytkimiltä tai aktiiviselta EditText-syöttökentältä
+  * Lisää kevyen suunnanmukaisen liukuanimaation pyyhkäisyvaihtoon
 - app/build.gradle.kts:
   * Nostaa versionCode +1 ja versionName +1 (idempotentti)
 """
@@ -57,237 +56,211 @@ def replace_once(content: str, old: str, new: str, label: str) -> str:
     return content
 
 
-def patch_native_shifts_view(path: Path) -> bool:
+def patch_settings_dialog_helper(path: Path) -> bool:
     text, nl = read_text_keep_nl(path)
     orig = text
 
-    # 1. Vaihda txtSummaryBalance -> txtSummaryHint (hillitty "Lisät"-teksti nuolen viereen)
-    text = replace_once(
-        text,
-        "    private val txtSummarySub: TextView\n    private val txtSummaryBalance: TextView",
-        "    private val txtSummarySub: TextView\n    private val txtSummaryHint: TextView",
-        "NativeShiftsView: txtSummaryBalance -> txtSummaryHint kenttä"
-    )
+    # 1. MotionEvent-tuonti
+    if "import android.view.MotionEvent" not in text:
+        text = replace_once(
+            text,
+            "import android.view.Gravity\nimport android.view.View",
+            "import android.view.Gravity\nimport android.view.MotionEvent\nimport android.view.View",
+            "SettingsDialogHelper: MotionEvent-import"
+        )
+    else:
+        print("  [OK - jo sovellettu] SettingsDialogHelper: MotionEvent-import")
 
-    old_sum_bal_view = """        txtSummaryBalance = TextView(context).apply {
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-            setTypeface(null, Typeface.BOLD)
-            setPadding(dp(10), dp(5), dp(10), dp(5))
-            visibility = View.GONE
-            UiStyleHelper.applyTabularNums(this)
+    # 2. Pyyhkäisyä tukeva ScrollView + selectSettingsTab-liukuanimaatio
+    old_scroll_and_tabs = """        // === SISÄLTÖALUE (4 OSION SÄILIÖT) ===
+        val scrollView = ScrollView(context).apply {
+            isFillViewport = true
         }
-        monthSummaryCard.addView(
-            txtSummaryBalance,
-            LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
-                marginStart = dp(8)
-            }
-        )"""
-
-    new_sum_hint_view = """        txtSummaryHint = TextView(context).apply {
-            setTextColor(Color.parseColor("#94A3B8"))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-            setTypeface(null, Typeface.BOLD)
+        val contentRoot = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(14), dp(12), dp(14), dp(16))
         }
-        monthSummaryCard.addView(
-            txtSummaryHint,
-            LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
-                marginStart = dp(8)
+        scrollView.addView(contentRoot)
+        rootContainer.addView(scrollView, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+
+        val secConn = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+        val secCal = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE }
+        val secNotif = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE }
+        val secAbout = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE }
+
+        val tabSections = listOf(
+            Triple(if (en) "Login" else "Yhteys", secConn, 0),
+            Triple(if (en) "Calendar" else "Kalenteri", secCal, 1),
+            Triple(if (en) "Alerts" else "Ilmoitukset", secNotif, 2),
+            Triple(if (en) "About" else "Tietoja", secAbout, 3)
+        )
+        val tabButtons = mutableListOf<Button>()
+        var activeTabIdx = 0
+
+        fun selectSettingsTab(idx: Int) {
+            activeTabIdx = idx
+            try {
+                TransitionManager.beginDelayedTransition(contentRoot, Fade().apply { duration = 110L })
+            } catch (_: Exception) {
             }
-        )"""
+            tabSections.forEachIndexed { i, (_, sec, _) ->
+                sec.visibility = if (i == idx) View.VISIBLE else View.GONE
+            }
+            tabButtons.forEachIndexed { i, btn ->
+                val active = (i == idx)
+                btn.background = if (active) {
+                    UiStyleHelper.rippleHairlineBg(context, "#1982C4", 9f, "#44FFFFFF", strokeHex = null)
+                } else {
+                    UiStyleHelper.rippleTransparentBg(context, 9f)
+                }
+                btn.setTextColor(if (active) Color.WHITE else Color.parseColor("#94A3B8"))
+                btn.setTypeface(null, if (active) Typeface.BOLD else Typeface.NORMAL)
+            }
+            scrollView.scrollTo(0, 0)
+        }"""
 
-    text = replace_once(
-        text,
-        old_sum_bal_view,
-        new_sum_hint_view,
-        "NativeShiftsView: kuukausikortin saldopilleri korvattu Lisät-vihjeellä"
-    )
+    new_scroll_and_tabs = """        // === SISÄLTÖALUE (4 OSION SÄILIÖT + VAAKAPYYHKÄISY) ===
+        val contentRoot = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(14), dp(12), dp(14), dp(16))
+        }
 
-    # 2. Päivitä updateLocalizedLabels asettamaan txtSummaryHint ("Allowances" / "Lisät")
-    old_loc = """        btnToday.text = if (en) "Today" else "Tänään"
-        btnShare.text = if (en) "Share" else "Jaa"
-    }"""
+        val hitLoc = IntArray(2)
+        fun isInsideHorizontalControl(v: View, rawX: Float, rawY: Float): Boolean {
+            if (v.visibility != View.VISIBLE) return false
+            v.getLocationOnScreen(hitLoc)
+            val left = hitLoc[0].toFloat()
+            val top = hitLoc[1].toFloat()
+            if (rawX < left || rawX > left + v.width || rawY < top || rawY > top + v.height) {
+                return false
+            }
+            if (v is HorizontalScrollView || v is Switch || (v is EditText && v.hasFocus())) {
+                return true
+            }
+            if (v is ViewGroup) {
+                for (i in 0 until v.childCount) {
+                    if (isInsideHorizontalControl(v.getChildAt(i), rawX, rawY)) return true
+                }
+            }
+            return false
+        }
 
-    new_loc = """        btnToday.text = if (en) "Today" else "Tänään"
-        btnShare.text = if (en) "Share" else "Jaa"
-        txtSummaryHint.text = if (en) "Allowances" else "Lisät"
-    }"""
+        var onTabSwipe: ((Int) -> Boolean)? = null
+        val swipeThresholdPx = dp(64)
+        val scrollView = object : ScrollView(context) {
+            private var swipeDownX = 0f
+            private var swipeDownY = 0f
+            private var ignoreSwipe = false
 
-    text = replace_once(
-        text,
-        old_loc,
-        new_loc,
-        "NativeShiftsView: updateLocalizedLabels txtSummaryHint"
-    )
-
-    # 3. Poista kuukausitason saldolaskenta renderCalendarGrid()-funktiosta
-    old_month_vars = """        var eveningCount = 0
-        var nightCount = 0
-        var monthBalanceDiff = 0
-        var monthHasTrackedBalance = false
-
-        var isFirstWeekRow = true"""
-
-    new_month_vars = """        var eveningCount = 0
-        var nightCount = 0
-
-        var isFirstWeekRow = true"""
-
-    text = replace_once(
-        text,
-        old_month_vars,
-        new_month_vars,
-        "NativeShiftsView: poista monthBalanceDiff/monthHasTrackedBalance muuttujat"
-    )
-
-    old_day_bal_accum = """                val dayBalance = periodBalance?.dayDetails?.get(date)
-                if (isCurrentMonth && periodBalance != null) {
-                    monthHasTrackedBalance = true
-                    if (dayBalance != null) {
-                        monthBalanceDiff += dayBalance.diffMinutes
+            override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+                when (ev.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        swipeDownX = ev.x
+                        swipeDownY = ev.y
+                        ignoreSwipe = isInsideHorizontalControl(contentRoot, ev.rawX, ev.rawY)
+                    }
+                    MotionEvent.ACTION_UP -> {
+                        val shouldCheck = !ignoreSwipe
+                        ignoreSwipe = false
+                        if (shouldCheck) {
+                            val dx = ev.x - swipeDownX
+                            val dy = ev.y - swipeDownY
+                            if (kotlin.math.abs(dx) > swipeThresholdPx && kotlin.math.abs(dx) > kotlin.math.abs(dy) * 1.8f) {
+                                val dir = if (dx < 0f) 1 else -1
+                                if (onTabSwipe?.invoke(dir) == true) {
+                                    val cancelEv = MotionEvent.obtain(ev)
+                                    cancelEv.action = MotionEvent.ACTION_CANCEL
+                                    super.dispatchTouchEvent(cancelEv)
+                                    cancelEv.recycle()
+                                    return true
+                                }
+                            }
+                        }
+                    }
+                    MotionEvent.ACTION_CANCEL -> {
+                        ignoreSwipe = false
                     }
                 }
-                val shortRestMins ="""
+                return super.dispatchTouchEvent(ev)
+            }
+        }.apply {
+            isFillViewport = true
+        }
+        scrollView.addView(contentRoot)
+        rootContainer.addView(scrollView, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
 
-    new_day_bal_accum = """                val dayBalance = periodBalance?.dayDetails?.get(date)
-                val shortRestMins ="""
+        val secConn = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+        val secCal = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE }
+        val secNotif = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE }
+        val secAbout = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE }
 
-    text = replace_once(
-        text,
-        old_day_bal_accum,
-        new_day_bal_accum,
-        "NativeShiftsView: poista kuukausitason saldokertymä"
-    )
+        val tabSections = listOf(
+            Triple(if (en) "Login" else "Yhteys", secConn, 0),
+            Triple(if (en) "Calendar" else "Kalenteri", secCal, 1),
+            Triple(if (en) "Alerts" else "Ilmoitukset", secNotif, 2),
+            Triple(if (en) "About" else "Tietoja", secAbout, 3)
+        )
+        val tabButtons = mutableListOf<Button>()
+        var activeTabIdx = 0
 
-    old_month_bal_ui = """            if (balanceEnabled && monthHasTrackedBalance) {
-                val signedStr = PeriodBalanceManager.formatSignedHours(monthBalanceDiff, en)
-                val balWord = if (en) "Bal" else "Saldo"
-                txtSummaryBalance.text = "$balWord $signedStr"
-                when {
-                    monthBalanceDiff > 0 -> {
-                        txtSummaryBalance.setTextColor(Color.parseColor("#4ADE80"))
-                        txtSummaryBalance.background = UiStyleHelper.hairlineBg(context, "#102C24", 99f, "#4422C55E")
-                    }
-                    monthBalanceDiff < 0 -> {
-                        txtSummaryBalance.setTextColor(Color.parseColor("#F87171"))
-                        txtSummaryBalance.background = UiStyleHelper.hairlineBg(context, "#321820", 99f, "#44F87171")
-                    }
-                    else -> {
-                        txtSummaryBalance.setTextColor(Color.parseColor("#CBD5E1"))
-                        txtSummaryBalance.background = UiStyleHelper.hairlineBg(context, UiStyleHelper.headerCellHex(context), 99f)
-                    }
+        fun selectSettingsTab(idx: Int, slideDirection: Int = 0) {
+            activeTabIdx = idx
+            if (slideDirection == 0) {
+                try {
+                    TransitionManager.beginDelayedTransition(contentRoot, Fade().apply { duration = 110L })
+                } catch (_: Exception) {
                 }
-                txtSummaryBalance.visibility = View.VISIBLE
+            }
+            tabSections.forEachIndexed { i, (_, sec, _) ->
+                sec.animate().cancel()
+                if (i == idx) {
+                    sec.visibility = View.VISIBLE
+                    if (slideDirection != 0) {
+                        sec.translationX = dp(28).toFloat() * slideDirection
+                        sec.alpha = 0.35f
+                        sec.animate()
+                            .translationX(0f)
+                            .alpha(1f)
+                            .setDuration(150L)
+                            .start()
+                    } else {
+                        sec.translationX = 0f
+                        sec.alpha = 1f
+                    }
+                } else {
+                    sec.visibility = View.GONE
+                    sec.translationX = 0f
+                    sec.alpha = 1f
+                }
+            }
+            tabButtons.forEachIndexed { i, btn ->
+                val active = (i == idx)
+                btn.background = if (active) {
+                    UiStyleHelper.rippleHairlineBg(context, "#1982C4", 9f, "#44FFFFFF", strokeHex = null)
+                } else {
+                    UiStyleHelper.rippleTransparentBg(context, 9f)
+                }
+                btn.setTextColor(if (active) Color.WHITE else Color.parseColor("#94A3B8"))
+                btn.setTypeface(null, if (active) Typeface.BOLD else Typeface.NORMAL)
+            }
+            scrollView.scrollTo(0, 0)
+        }
+
+        onTabSwipe = { dir ->
+            val nextIdx = (activeTabIdx + dir).coerceIn(0, tabSections.lastIndex)
+            if (nextIdx != activeTabIdx) {
+                selectSettingsTab(nextIdx, slideDirection = dir)
+                true
             } else {
-                txtSummaryBalance.visibility = View.GONE
+                false
             }
-            monthSummaryCard.visibility = View.VISIBLE"""
-
-    new_month_bal_ui = """            txtSummaryHint.text = if (en) "Allowances" else "Lisät"
-            monthSummaryCard.visibility = View.VISIBLE"""
-
-    text = replace_once(
-        text,
-        old_month_bal_ui,
-        new_month_bal_ui,
-        "NativeShiftsView: poista kuukausikoosteen saldopillerin piirto"
-    )
-
-    # 4. Piilota nollilla olevat haittatyölisärivit buildAllowanceCardView()-funktiossa
-    old_allow_rows = """        fun addRow(label: String, mins: Int, accentHex: String) {
-            val r = LinearLayout(context).apply {
-                orientation = HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                setPadding(0, dp(3), 0, dp(3))
-            }
-            val dot = View(context).apply {
-                background = GradientDrawable().apply {
-                    shape = GradientDrawable.OVAL
-                    setColor(Color.parseColor(accentHex))
-                }
-            }
-            r.addView(dot, LayoutParams(dp(7), dp(7)).apply { marginEnd = dp(8) })
-            r.addView(
-                TextView(context).apply {
-                    text = label
-                    setTextColor(Color.parseColor("#CBD5E1"))
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-                },
-                LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)
-            )
-            r.addView(
-                TextView(context).apply {
-                    text = if (mins > 0) ShiftAllowanceHelper.formatMinutesAsHoursAndMins(mins, en) else "0 h"
-                    setTextColor(Color.parseColor(if (mins > 0) "#F1F5F9" else "#64748B"))
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-                    setTypeface(null, if (mins > 0) Typeface.BOLD else Typeface.NORMAL)
-                    UiStyleHelper.applyTabularNums(this)
-                }
-            )
-            box.addView(r, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-        }
-
-        addRow(if (en) "Evening 18–22 (15%)" else "Iltatyö 18–22 (15 %)", summary.eveningMinutes, "#F59E0B")
-        addRow(if (en) "Night 22–07 (40%)" else "Yötyö 22–07 (40 %)", summary.nightMinutes, "#A855F7")
-        addRow(if (en) "Saturday 06–18 (20%)" else "Lauantaityö 06–18 (20 %)", summary.saturdayMinutes, "#38BDF8")
-        addRow(if (en) "Sunday / Holiday (100%)" else "Su / pyhä & aatto 18–24 (100 %)", summary.sundayMinutes, "#F87171")"""
-
-    new_allow_rows = """        var shownRows = 0
-        fun addRow(label: String, mins: Int, accentHex: String) {
-            if (mins <= 0) return
-            shownRows++
-            val r = LinearLayout(context).apply {
-                orientation = HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                setPadding(0, dp(3), 0, dp(3))
-            }
-            val dot = View(context).apply {
-                background = GradientDrawable().apply {
-                    shape = GradientDrawable.OVAL
-                    setColor(Color.parseColor(accentHex))
-                }
-            }
-            r.addView(dot, LayoutParams(dp(7), dp(7)).apply { marginEnd = dp(8) })
-            r.addView(
-                TextView(context).apply {
-                    text = label
-                    setTextColor(Color.parseColor("#CBD5E1"))
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-                },
-                LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)
-            )
-            r.addView(
-                TextView(context).apply {
-                    text = ShiftAllowanceHelper.formatMinutesAsHoursAndMins(mins, en)
-                    setTextColor(Color.parseColor("#F1F5F9"))
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-                    setTypeface(null, Typeface.BOLD)
-                    UiStyleHelper.applyTabularNums(this)
-                }
-            )
-            box.addView(r, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-        }
-
-        addRow(if (en) "Evening 18–22 (15%)" else "Iltatyö 18–22 (15 %)", summary.eveningMinutes, "#F59E0B")
-        addRow(if (en) "Night 22–07 (40%)" else "Yötyö 22–07 (40 %)", summary.nightMinutes, "#A855F7")
-        addRow(if (en) "Saturday 06–18 (20%)" else "Lauantaityö 06–18 (20 %)", summary.saturdayMinutes, "#38BDF8")
-        addRow(if (en) "Sunday / Holiday (100%)" else "Su / pyhä & aatto 18–24 (100 %)", summary.sundayMinutes, "#F87171")
-
-        if (shownRows == 0) {
-            box.addView(
-                TextView(context).apply {
-                    text = if (en) "No evening, night or weekend allowances" else "Ei ilta-, yö- tai viikonloppulisiä"
-                    setTextColor(Color.parseColor("#94A3B8"))
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-                    setPadding(0, dp(2), 0, dp(2))
-                }
-            )
         }"""
 
     text = replace_once(
         text,
-        old_allow_rows,
-        new_allow_rows,
-        "NativeShiftsView: piilota nollilla olevat haittatyölisärivit"
+        old_scroll_and_tabs,
+        new_scroll_and_tabs,
+        "SettingsDialogHelper: välilehtien pyyhkäisyvaihto + HorizontalScrollView/Switch-suojaus"
     )
 
     if text != orig:
@@ -327,20 +300,20 @@ def patch_build_gradle(path: Path, should_bump: bool) -> bool:
 def main() -> int:
     changed = 0
 
-    nsh_path = find_file("NativeShiftsView.kt")
-    if nsh_path is None:
-        print("[VIRHE] NativeShiftsView.kt ei löytynyt!")
+    sdh_path = find_file("SettingsDialogHelper.kt")
+    if sdh_path is None:
+        print("[VIRHE] SettingsDialogHelper.kt ei löytynyt!")
         return 1
 
-    print(f"Käsitellään: {nsh_path}")
-    nsh_changed = patch_native_shifts_view(nsh_path)
-    if nsh_changed:
+    print(f"Käsitellään: {sdh_path}")
+    sdh_changed = patch_settings_dialog_helper(sdh_path)
+    if sdh_changed:
         changed += 1
 
     gr_path = find_file("build.gradle.kts")
     if gr_path is not None:
         print(f"Käsitellään: {gr_path}")
-        if patch_build_gradle(gr_path, should_bump=nsh_changed):
+        if patch_build_gradle(gr_path, should_bump=sdh_changed):
             changed += 1
     else:
         print("[EI LÖYTYNYT] build.gradle.kts")
