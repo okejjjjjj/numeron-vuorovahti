@@ -77,7 +77,7 @@ class NativeShiftsView(
     private val monthSummaryCard: LinearLayout
     private val txtSummaryMain: TextView
     private val txtSummarySub: TextView
-    private val txtSummaryBalance: TextView
+    private val txtSummaryHint: TextView
 
     private val fiMonths = arrayOf(
         "Tammikuu", "Helmikuu", "Maaliskuu", "Huhtikuu", "Toukokuu", "Kesäkuu",
@@ -302,15 +302,13 @@ class NativeShiftsView(
         sumLeft.addView(txtSummarySub)
         monthSummaryCard.addView(sumLeft, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
 
-        txtSummaryBalance = TextView(context).apply {
+        txtSummaryHint = TextView(context).apply {
+            setTextColor(Color.parseColor("#94A3B8"))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             setTypeface(null, Typeface.BOLD)
-            setPadding(dp(10), dp(5), dp(10), dp(5))
-            visibility = View.GONE
-            UiStyleHelper.applyTabularNums(this)
         }
         monthSummaryCard.addView(
-            txtSummaryBalance,
+            txtSummaryHint,
             LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
                 marginStart = dp(8)
             }
@@ -433,6 +431,7 @@ class NativeShiftsView(
         txtMonthTitle.text = "$monthName ${displayedMonth.year}"
         btnToday.text = if (en) "Today" else "Tänään"
         btnShare.text = if (en) "Share" else "Jaa"
+        txtSummaryHint.text = if (en) "Allowances" else "Lisät"
     }
 
     private fun buildCombinedDayMap(): Map<LocalDate, CalendarDisplayDay> {
@@ -1185,8 +1184,6 @@ class NativeShiftsView(
         var morningCount = 0
         var eveningCount = 0
         var nightCount = 0
-        var monthBalanceDiff = 0
-        var monthHasTrackedBalance = false
 
         var isFirstWeekRow = true
 
@@ -1361,12 +1358,6 @@ class NativeShiftsView(
                 val holidayName = if (showHolidays) FinnishHolidays.getHolidayName(date, en) else null
                 val dayData = combinedMap[date]
                 val dayBalance = periodBalance?.dayDetails?.get(date)
-                if (isCurrentMonth && periodBalance != null) {
-                    monthHasTrackedBalance = true
-                    if (dayBalance != null) {
-                        monthBalanceDiff += dayBalance.diffMinutes
-                    }
-                }
                 val shortRestMins = if (showShortRest) computeShortRestMinutes(date, combinedMap) else null
 
                 if (isCurrentMonth && dayData != null) {
@@ -1670,28 +1661,7 @@ class NativeShiftsView(
                 txtSummarySub.visibility = View.GONE
             }
 
-            if (balanceEnabled && monthHasTrackedBalance) {
-                val signedStr = PeriodBalanceManager.formatSignedHours(monthBalanceDiff, en)
-                val balWord = if (en) "Bal" else "Saldo"
-                txtSummaryBalance.text = "$balWord $signedStr"
-                when {
-                    monthBalanceDiff > 0 -> {
-                        txtSummaryBalance.setTextColor(Color.parseColor("#4ADE80"))
-                        txtSummaryBalance.background = UiStyleHelper.hairlineBg(context, "#102C24", 99f, "#4422C55E")
-                    }
-                    monthBalanceDiff < 0 -> {
-                        txtSummaryBalance.setTextColor(Color.parseColor("#F87171"))
-                        txtSummaryBalance.background = UiStyleHelper.hairlineBg(context, "#321820", 99f, "#44F87171")
-                    }
-                    else -> {
-                        txtSummaryBalance.setTextColor(Color.parseColor("#CBD5E1"))
-                        txtSummaryBalance.background = UiStyleHelper.hairlineBg(context, UiStyleHelper.headerCellHex(context), 99f)
-                    }
-                }
-                txtSummaryBalance.visibility = View.VISIBLE
-            } else {
-                txtSummaryBalance.visibility = View.GONE
-            }
+            txtSummaryHint.text = if (en) "Allowances" else "Lisät"
             monthSummaryCard.visibility = View.VISIBLE
         } else {
             lastMonthAllowance = null
@@ -2224,7 +2194,10 @@ class NativeShiftsView(
             }
         )
 
+        var shownRows = 0
         fun addRow(label: String, mins: Int, accentHex: String) {
+            if (mins <= 0) return
+            shownRows++
             val r = LinearLayout(context).apply {
                 orientation = HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
@@ -2247,10 +2220,10 @@ class NativeShiftsView(
             )
             r.addView(
                 TextView(context).apply {
-                    text = if (mins > 0) ShiftAllowanceHelper.formatMinutesAsHoursAndMins(mins, en) else "0 h"
-                    setTextColor(Color.parseColor(if (mins > 0) "#F1F5F9" else "#64748B"))
+                    text = ShiftAllowanceHelper.formatMinutesAsHoursAndMins(mins, en)
+                    setTextColor(Color.parseColor("#F1F5F9"))
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-                    setTypeface(null, if (mins > 0) Typeface.BOLD else Typeface.NORMAL)
+                    setTypeface(null, Typeface.BOLD)
                     UiStyleHelper.applyTabularNums(this)
                 }
             )
@@ -2261,6 +2234,17 @@ class NativeShiftsView(
         addRow(if (en) "Night 22–07 (40%)" else "Yötyö 22–07 (40 %)", summary.nightMinutes, "#A855F7")
         addRow(if (en) "Saturday 06–18 (20%)" else "Lauantaityö 06–18 (20 %)", summary.saturdayMinutes, "#38BDF8")
         addRow(if (en) "Sunday / Holiday (100%)" else "Su / pyhä & aatto 18–24 (100 %)", summary.sundayMinutes, "#F87171")
+
+        if (shownRows == 0) {
+            box.addView(
+                TextView(context).apply {
+                    text = if (en) "No evening, night or weekend allowances" else "Ei ilta-, yö- tai viikonloppulisiä"
+                    setTextColor(Color.parseColor("#94A3B8"))
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                    setPadding(0, dp(2), 0, dp(2))
+                }
+            )
+        }
 
         box.addView(
             TextView(context).apply {
