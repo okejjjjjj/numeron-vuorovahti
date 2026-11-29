@@ -1248,16 +1248,21 @@ class NativeShiftsView(
             if (showShiftPeriods && (isPeriodStartRow || weekStart == startMonday)) {
                 val pStats = computePeriodStats(periodStart, periodEnd, combinedMap)
                 val periodBar = LinearLayout(context).apply {
-                    orientation = VERTICAL
+                    orientation = HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
                     background = UiStyleHelper.softPeriodBarBg(
                         context = context,
                         fillHex = if (isPeriodStartRow) UiStyleHelper.periodBarStartHex(context) else UiStyleHelper.periodBarMidHex(context),
                         leftAccentHex = periodAccentHex
                     )
-                    setPadding(dp(10), dp(5), dp(10), dp(5))
+                    setPadding(dp(10), dp(5), dp(6), dp(5))
                     setOnClickListener {
                         showPeriodSummaryDialog(periodStart, periodEnd, pStats, periodBalance, combinedMap)
                     }
+                }
+
+                val periodContent = LinearLayout(context).apply {
+                    orientation = VERTICAL
                 }
 
                 val topLine = LinearLayout(context).apply {
@@ -1271,6 +1276,7 @@ class NativeShiftsView(
                     setTextColor(Color.parseColor(if (isPeriodStartRow) periodAccentHex else UiStyleHelper.textMutedHex(context)))
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
                     setTypeface(null, if (isPeriodStartRow) Typeface.BOLD else Typeface.NORMAL)
+                    maxLines = 1
                     UiStyleHelper.applyTabularNums(this)
                 }
                 topLine.addView(pTv, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
@@ -1290,6 +1296,8 @@ class NativeShiftsView(
                         setTextColor(Color.parseColor(if (isPeriodStartRow) UiStyleHelper.textSoftHex(context) else UiStyleHelper.textMutedHex(context)))
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
                         setTypeface(null, Typeface.BOLD)
+                        maxLines = 1
+                        ellipsize = TextUtils.TruncateAt.END
                         UiStyleHelper.applyTabularNums(this)
                     }
                     topLine.addView(
@@ -1299,7 +1307,7 @@ class NativeShiftsView(
                         }
                     )
                 }
-                periodBar.addView(topLine, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+                periodContent.addView(topLine, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
 
                 if (periodBalance != null) {
                     val balRow = LinearLayout(context).apply {
@@ -1317,9 +1325,13 @@ class NativeShiftsView(
                         text = (if (en) "Plan $planH h" else "Alkup. $planH h") + sickTag
                         setTextColor(Color.parseColor(UiStyleHelper.textMutedHex(context)))
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f)
+                        maxLines = 1
+                        ellipsize = TextUtils.TruncateAt.END
                         UiStyleHelper.applyTabularNums(this)
                     }
-                    balRow.addView(origTv, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+                    balRow.addView(origTv, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply {
+                        marginEnd = dp(6)
+                    })
 
                     val signedStr = PeriodBalanceManager.formatSignedHours(periodBalance.diffMinutes, en)
                     val balColorHex = when {
@@ -1332,11 +1344,30 @@ class NativeShiftsView(
                         setTextColor(Color.parseColor(balColorHex))
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
                         setTypeface(null, Typeface.BOLD)
+                        maxLines = 1
                         UiStyleHelper.applyTabularNums(this)
                     }
                     balRow.addView(balTv, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
-                    periodBar.addView(balRow, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+                    periodContent.addView(balRow, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
                 }
+
+                periodBar.addView(periodContent, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+                val periodArrow = ImageView(context).apply {
+                    setImageDrawable(
+                        UiStyleHelper.tintedIconDrawable(
+                            context,
+                            R.drawable.ic_chevron_small,
+                            UiStyleHelper.textMutedHex(context)
+                        )
+                    )
+                    scaleType = ImageView.ScaleType.CENTER_INSIDE
+                }
+                periodBar.addView(
+                    periodArrow,
+                    LayoutParams(dp(14), dp(14)).apply {
+                        marginStart = dp(4)
+                    }
+                )
 
                 gridContainer.addView(
                     periodBar,
