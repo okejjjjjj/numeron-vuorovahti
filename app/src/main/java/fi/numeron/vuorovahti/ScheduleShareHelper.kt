@@ -22,13 +22,30 @@ import java.time.LocalDate
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
+import java.util.Locale
 
 object ScheduleShareHelper {
 
-    private val fiDow = arrayOf("Ma", "Ti", "Ke", "To", "Pe", "La", "Su")
-    private val enDow = arrayOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
-    private val shortDateFmt = DateTimeFormatter.ofPattern("d.M.")
-    private val fullDateFmt = DateTimeFormatter.ofPattern("d.M.yyyy")
+    private const val PREFS_NAME = "NumeronPrefs"
+    private const val SHARE_CACHE_MAX_AGE_MS = 24L * 60L * 60L * 1000L
+
+    private val FI_DOW = arrayOf("Ma", "Ti", "Ke", "To", "Pe", "La", "Su")
+    private val EN_DOW = arrayOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+    private val FMT_SHORT_DATE: DateTimeFormatter = DateTimeFormatter.ofPattern("d.M.")
+    private val FMT_FULL_DATE: DateTimeFormatter = DateTimeFormatter.ofPattern("d.M.yyyy")
+
+    private fun shiftDurationMinutes(shift: CalendarDisplayShift): Int =
+        if (shift.endMinutes >= shift.startMinutes) {
+            shift.endMinutes - shift.startMinutes
+        } else {
+            (24 * 60 - shift.startMinutes) + shift.endMinutes
+        }
+
+    private fun buildPeriodTitle(periodStart: LocalDate, periodEnd: LocalDate, en: Boolean): Pair<String, String> {
+        val label = "${periodStart.format(FMT_SHORT_DATE)}–${periodEnd.format(FMT_SHORT_DATE)}"
+        val title = if (en) "Shift period $label" else "Työvuorolista $label"
+        return label to title
+    }
 
     fun showShareDialog(
         context: Context,
@@ -41,6 +58,7 @@ object ScheduleShareHelper {
         val en = DemoModeHelper.isEnglish(context)
         val dp = { v: Int -> UiStyleHelper.dp(context, v) }
         val btnBg = UiStyleHelper.headerCellHex(context)
+        val softTextColor = Color.parseColor(UiStyleHelper.textSoftHex(context))
 
         val root = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
@@ -58,8 +76,7 @@ object ScheduleShareHelper {
             }
         )
 
-        val periodLabel = "${periodStart.format(shortDateFmt)}–${periodEnd.format(shortDateFmt)}"
-        val periodTitle = if (en) "Shift period $periodLabel" else "Työvuorolista $periodLabel"
+        val (periodLabel, periodTitle) = buildPeriodTitle(periodStart, periodEnd, en)
         val monthStart = ym.atDay(1)
         val monthEnd = ym.atEndOfMonth()
 
@@ -69,7 +86,7 @@ object ScheduleShareHelper {
             val btn = Button(context).apply {
                 text = label
                 isAllCaps = false
-                setTextColor(if (primary) Color.WHITE else Color.parseColor(UiStyleHelper.textSoftHex(context)))
+                setTextColor(if (primary) Color.WHITE else softTextColor)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
                 setTypeface(null, Typeface.BOLD)
                 background = if (primary) {
@@ -154,8 +171,7 @@ object ScheduleShareHelper {
         asImage: Boolean
     ) {
         val en = DemoModeHelper.isEnglish(context)
-        val rangeLabel = "${periodStart.format(shortDateFmt)}–${periodEnd.format(shortDateFmt)}"
-        val title = if (en) "Shift period $rangeLabel" else "Työvuorolista $rangeLabel"
+        val (_, title) = buildPeriodTitle(periodStart, periodEnd, en)
         if (asImage) {
             shareAsPng(context, title, periodStart, periodEnd, allDayMap)
         } else {
@@ -171,14 +187,13 @@ object ScheduleShareHelper {
         allDayMap: Map<LocalDate, CalendarDisplayDay>
     ) {
         val en = DemoModeHelper.isEnglish(context)
-        val prefs = context.getSharedPreferences("NumeronPrefs", Context.MODE_PRIVATE)
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val showHolidays = prefs.getBoolean("show_finnish_holidays", true)
-        val tintedShifts = UiStyleHelper.isTintedShifts(context)
-        val dows = if (en) enDow else fiDow
+        val dows = if (en) EN_DOW else FI_DOW
 
         val sb = StringBuilder()
         sb.append(title).append("\n")
-        sb.append("${startDate.format(fullDateFmt)} – ${endDate.format(fullDateFmt)}\n")
+        sb.append("${startDate.format(FMT_FULL_DATE)} – ${endDate.format(FMT_FULL_DATE)}\n")
         sb.append("────────────────────\n")
 
         var totalMin = 0
@@ -192,17 +207,12 @@ object ScheduleShareHelper {
 
             if (hasShifts || hasAbs || holiday != null) {
                 val dow = dows[d.dayOfWeek.value - 1]
-                val dStr = d.format(shortDateFmt)
+                val dStr = d.format(FMT_SHORT_DATE)
                 val items = mutableListOf<String>()
 
                 day?.shifts?.forEach { s ->
                     shiftCount++
-                    val dur = if (s.endMinutes >= s.startMinutes) {
-                        s.endMinutes - s.startMinutes
-                    } else {
-                        (24 * 60 - s.startMinutes) + s.endMinutes
-                    }
-                    totalMin += dur
+                    totalMin += shiftDurationMinutes(s)
                     val loc = s.location.takeIf { it.isNotBlank() }?.let { " ($it)" }.orEmpty()
                     items.add("${s.startText}–${s.endText}$loc")
                 }
@@ -253,11 +263,20 @@ object ScheduleShareHelper {
         try {
             val bitmap = renderScheduleBitmap(context, title, startDate, endDate, allDayMap)
             val outDir = File(context.cacheDir, "shared_schedules").apply { mkdirs() }
-            val outFile = File(outDir, "vuorolista_${startDate}_${endDate}.png")
-            FileOutputStream(outFile).use { fos ->
-                bitmap.compress(Bitmap.CompressFormat.PNG, 95, fos)
+            val cutoffMs = System.currentTimeMillis() - SHARE_CACHE_MAX_AGE_MS
+            outDir.listFiles()?.forEach { old ->
+                if (old.isFile && old.lastModified() < cutoffMs) {
+                    old.delete()
+                }
             }
-            bitmap.recycle()
+            val outFile = File(outDir, "vuorolista_${startDate}_${endDate}.png")
+            try {
+                FileOutputStream(outFile).use { fos ->
+                    bitmap.compress(Bitmap.CompressFormat.PNG, 95, fos)
+                }
+            } finally {
+                bitmap.recycle()
+            }
 
             val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", outFile)
             val intent = Intent(Intent.ACTION_SEND).apply {
@@ -266,7 +285,10 @@ object ScheduleShareHelper {
                 putExtra(Intent.EXTRA_SUBJECT, title)
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
-            context.startActivity(Intent.createChooser(intent, if (en) "Share schedule image" else "Jaa vuorolistakuva"))
+            val chooser = Intent.createChooser(intent, if (en) "Share schedule image" else "Jaa vuorolistakuva").apply {
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            context.startActivity(chooser)
         } catch (_: Exception) {
             Toast.makeText(
                 context,
@@ -284,12 +306,35 @@ object ScheduleShareHelper {
         allDayMap: Map<LocalDate, CalendarDisplayDay>
     ): Bitmap {
         val en = DemoModeHelper.isEnglish(context)
-        val prefs = context.getSharedPreferences("NumeronPrefs", Context.MODE_PRIVATE)
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val morningRgb = prefs.getInt("color_morning_rgb", SettingsDialogHelper.DEFAULT_MORNING_RGB)
         val eveningRgb = prefs.getInt("color_evening_rgb", SettingsDialogHelper.DEFAULT_EVENING_RGB)
         val nightRgb = prefs.getInt("color_night_rgb", SettingsDialogHelper.DEFAULT_NIGHT_RGB)
         val showHolidays = prefs.getBoolean("show_finnish_holidays", true)
         val tintedShifts = UiStyleHelper.isTintedShifts(context)
+        val isLightPng = UiStyleHelper.isLight(context)
+
+        // Ratkaistaan teemavärit kerran ennen viikko-/päiväsilmukoita
+        val bgColor = Color.parseColor(UiStyleHelper.bgHex(context))
+        val cardColor = Color.parseColor(UiStyleHelper.cardHex(context))
+        val borderColor = Color.parseColor(UiStyleHelper.borderHex(context))
+        val textPrimaryColor = Color.parseColor(UiStyleHelper.textPrimaryHex(context))
+        val textSecondaryColor = Color.parseColor(UiStyleHelper.textSecondaryHex(context))
+        val textSoftColor = Color.parseColor(UiStyleHelper.textSoftHex(context))
+        val accentColor = Color.parseColor(UiStyleHelper.accentHex(context))
+        val headerCellColor = Color.parseColor(UiStyleHelper.headerCellHex(context))
+        val weekendHeaderColor = Color.parseColor(UiStyleHelper.weekendHeaderHex(context))
+        val weekendTextColor = Color.parseColor(UiStyleHelper.weekendTextHex(context))
+        val otherMonthCellColor = Color.parseColor(UiStyleHelper.otherMonthCellHex(context))
+        val holidayCellColor = Color.parseColor(UiStyleHelper.holidayCellHex(context))
+        val weekendCellColor = Color.parseColor(UiStyleHelper.weekendCellHex(context))
+        val otherMonthTextColor = Color.parseColor(UiStyleHelper.otherMonthTextHex(context))
+        val holidayTextColor = Color.parseColor(UiStyleHelper.holidayTextHex(context))
+        val holidaySubTextColor = Color.parseColor(UiStyleHelper.holidaySubTextHex(context))
+        val darkBadgeTextColor = Color.parseColor("#0B111A")
+        val vacBgColor = Color.parseColor("#15803D")
+        val sickBgColor = Color.parseColor("#B91C1C")
+        val otherAbsBgColor = Color.parseColor("#334155")
 
         val gridStart = startDate.with(DayOfWeek.MONDAY)
         val gridEnd = endDate.with(DayOfWeek.SUNDAY)
@@ -305,9 +350,6 @@ object ScheduleShareHelper {
 
         val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
-        val bgColor = Color.parseColor(UiStyleHelper.bgHex(context))
-        val cardColor = Color.parseColor(UiStyleHelper.cardHex(context))
-        val borderColor = Color.parseColor(UiStyleHelper.borderHex(context))
         canvas.drawColor(bgColor)
 
         val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
@@ -317,17 +359,17 @@ object ScheduleShareHelper {
             color = borderColor
         }
         val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor(UiStyleHelper.textPrimaryHex(context))
+            color = textPrimaryColor
             textSize = 40f
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
         }
         val subPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor(UiStyleHelper.accentHex(context))
+            color = accentColor
             textSize = 24f
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
         }
         val dowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor(UiStyleHelper.textSecondaryHex(context))
+            color = textSecondaryColor
             textSize = 22f
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
             textAlign = Paint.Align.CENTER
@@ -347,7 +389,7 @@ object ScheduleShareHelper {
         }
 
         // Otsikko
-        val rangeSub = "${startDate.format(fullDateFmt)} – ${endDate.format(fullDateFmt)}"
+        val rangeSub = "${startDate.format(FMT_FULL_DATE)} – ${endDate.format(FMT_FULL_DATE)}"
         canvas.drawText(title, pad.toFloat(), (pad + 46).toFloat(), titlePaint)
         canvas.drawText(rangeSub, pad.toFloat(), (pad + 86).toFloat(), subPaint)
 
@@ -357,13 +399,13 @@ object ScheduleShareHelper {
         var y = (pad + headerH).toFloat()
 
         // Viikonpäiväotsikot
-        val dows = if (en) enDow else fiDow
+        val dows = if (en) EN_DOW else FI_DOW
         for (c in 0..6) {
             val x = tableLeft + c * colW
             val rect = RectF(x, y, x + colW, y + dowH)
-            fillPaint.color = Color.parseColor(if (c >= 5) UiStyleHelper.weekendHeaderHex(context) else UiStyleHelper.headerCellHex(context))
+            fillPaint.color = if (c >= 5) weekendHeaderColor else headerCellColor
             canvas.drawRect(rect, fillPaint)
-            dowPaint.color = Color.parseColor(if (c >= 5) UiStyleHelper.weekendTextHex(context) else UiStyleHelper.textSecondaryHex(context))
+            dowPaint.color = if (c >= 5) weekendTextColor else textSecondaryColor
             canvas.drawText(dows[c], x + colW / 2f, y + dowH * 0.68f, dowPaint)
         }
         y += dowH
@@ -386,33 +428,28 @@ object ScheduleShareHelper {
                 val x = tableLeft + c * colW
                 val rect = RectF(x + 2f, y + 2f, x + colW - 2f, y + rowH - 2f)
                 fillPaint.color = when {
-                    !inRange -> Color.parseColor(UiStyleHelper.otherMonthCellHex(context))
-                    holidayName != null -> Color.parseColor(UiStyleHelper.holidayCellHex(context))
-                    isWeekend -> Color.parseColor(UiStyleHelper.weekendCellHex(context))
+                    !inRange -> otherMonthCellColor
+                    holidayName != null -> holidayCellColor
+                    isWeekend -> weekendCellColor
                     else -> cardColor
                 }
                 canvas.drawRoundRect(rect, 10f, 10f, fillPaint)
 
                 // Päivänumero
                 dayNumPaint.color = when {
-                    !inRange -> Color.parseColor(UiStyleHelper.otherMonthTextHex(context))
-                    holidayName != null -> Color.parseColor(UiStyleHelper.holidayTextHex(context))
-                    isWeekend -> Color.parseColor(UiStyleHelper.weekendTextHex(context))
-                    else -> Color.parseColor(UiStyleHelper.textPrimaryHex(context))
+                    !inRange -> otherMonthTextColor
+                    holidayName != null -> holidayTextColor
+                    isWeekend -> weekendTextColor
+                    else -> textPrimaryColor
                 }
                 canvas.drawText(date.dayOfMonth.toString(), x + 12f, y + 30f, dayNumPaint)
 
                 var itemY = y + 38f
 
-                // 1. Työvuorot ylimmäksi
-                dayData?.shifts?.take(2)?.forEach { shift ->
+                // 1. Työvuorot: lasketaan kaikki päivän vuorot koosteeseen ja piirretään enintään 2 soluun
+                dayData?.shifts?.forEachIndexed { idx, shift ->
                     shiftCount++
-                    val dur = if (shift.endMinutes >= shift.startMinutes) {
-                        shift.endMinutes - shift.startMinutes
-                    } else {
-                        (24 * 60 - shift.startMinutes) + shift.endMinutes
-                    }
-                    totalMinutes += dur
+                    totalMinutes += shiftDurationMinutes(shift)
                     val crossesMidnight = shift.endMinutes < shift.startMinutes
                     val bgRgb = when {
                         crossesMidnight || shift.startMinutes >= 20 * 60 || shift.startMinutes < 4 * 60 -> {
@@ -428,43 +465,43 @@ object ScheduleShareHelper {
                             morningRgb
                         }
                     }
-                    val badgeH = 54f
-                    val badgeRect = RectF(x + 7f, itemY, x + colW - 7f, (itemY + badgeH).coerceAtMost(y + rowH - 6f))
-                    val fg: Int
-                    if (tintedShifts) {
-                        val isLightPng = UiStyleHelper.isLight(context)
-                        fillPaint.color = ColorUtils.setAlphaComponent(bgRgb, if (isLightPng) 38 else 56)
-                        canvas.drawRoundRect(badgeRect, 10f, 10f, fillPaint)
-                        val prevStrokeColor = strokePaint.color
-                        strokePaint.color = ColorUtils.setAlphaComponent(bgRgb, if (isLightPng) 95 else 115)
-                        canvas.drawRoundRect(badgeRect, 10f, 10f, strokePaint)
-                        strokePaint.color = prevStrokeColor
-                        fillPaint.color = bgRgb
-                        val accentRect = RectF(badgeRect.left, badgeRect.top, badgeRect.left + 7f, badgeRect.bottom)
-                        canvas.drawRoundRect(accentRect, 4f, 4f, fillPaint)
-                        fg = UiStyleHelper.shiftBadgeTextColor(context, bgRgb)
-                    } else {
-                        val lum = 0.299 * Color.red(bgRgb) + 0.587 * Color.green(bgRgb) + 0.114 * Color.blue(bgRgb)
-                        fg = if (lum > 150.0) Color.parseColor("#0B111A") else Color.WHITE
-                        fillPaint.color = bgRgb
-                        canvas.drawRoundRect(badgeRect, 10f, 10f, fillPaint)
+                    if (idx < 2) {
+                        val badgeH = 54f
+                        val badgeRect = RectF(x + 7f, itemY, x + colW - 7f, (itemY + badgeH).coerceAtMost(y + rowH - 6f))
+                        val fg: Int
+                        if (tintedShifts) {
+                            fillPaint.color = ColorUtils.setAlphaComponent(bgRgb, if (isLightPng) 38 else 56)
+                            canvas.drawRoundRect(badgeRect, 10f, 10f, fillPaint)
+                            strokePaint.color = ColorUtils.setAlphaComponent(bgRgb, if (isLightPng) 95 else 115)
+                            canvas.drawRoundRect(badgeRect, 10f, 10f, strokePaint)
+                            strokePaint.color = borderColor
+                            fillPaint.color = bgRgb
+                            val accentRect = RectF(badgeRect.left, badgeRect.top, badgeRect.left + 7f, badgeRect.bottom)
+                            canvas.drawRoundRect(accentRect, 4f, 4f, fillPaint)
+                            fg = UiStyleHelper.shiftBadgeTextColor(context, bgRgb)
+                        } else {
+                            val lum = 0.299 * Color.red(bgRgb) + 0.587 * Color.green(bgRgb) + 0.114 * Color.blue(bgRgb)
+                            fg = if (lum > 150.0) darkBadgeTextColor else Color.WHITE
+                            fillPaint.color = bgRgb
+                            canvas.drawRoundRect(badgeRect, 10f, 10f, fillPaint)
+                        }
+                        badgeTextPaint.color = fg
+                        canvas.drawText(shift.startText, x + colW / 2f, itemY + 23f, badgeTextPaint)
+                        canvas.drawText(shift.endText, x + colW / 2f, itemY + 46f, badgeTextPaint)
+                        itemY += badgeH + 6f
                     }
-                    badgeTextPaint.color = fg
-                    canvas.drawText(shift.startText, x + colW / 2f, itemY + 23f, badgeTextPaint)
-                    canvas.drawText(shift.endText, x + colW / 2f, itemY + 46f, badgeTextPaint)
-                    itemY += badgeH + 6f
                 }
 
                 // 2. Poissaolot
                 dayData?.absences?.take(1)?.forEach { absItem ->
                     if (itemY + 28f <= y + rowH - 4f) {
-                        val bgHex = when (absItem.kind) {
-                            "vacation" -> "#15803D"
-                            "sick" -> "#B91C1C"
-                            else -> "#334155"
+                        val absBgColor = when (absItem.kind) {
+                            "vacation" -> vacBgColor
+                            "sick" -> sickBgColor
+                            else -> otherAbsBgColor
                         }
                         val badgeRect = RectF(x + 7f, itemY, x + colW - 7f, itemY + 28f)
-                        fillPaint.color = Color.parseColor(bgHex)
+                        fillPaint.color = absBgColor
                         canvas.drawRoundRect(badgeRect, 8f, 8f, fillPaint)
                         smallPaint.color = Color.WHITE
                         val clipped = clipText(absItem.title, smallPaint, colW - 22f)
@@ -475,7 +512,7 @@ object ScheduleShareHelper {
 
                 // 3. Arkipyhä mahdollisen työvuoron alla
                 if (holidayName != null && itemY + 18f <= y + rowH - 4f) {
-                    smallPaint.color = Color.parseColor(UiStyleHelper.holidaySubTextHex(context))
+                    smallPaint.color = holidaySubTextColor
                     val clipped = clipText(holidayName, smallPaint, colW - 18f)
                     canvas.drawText(clipped, x + 10f, itemY + 16f, smallPaint)
                 }
@@ -491,7 +528,7 @@ object ScheduleShareHelper {
         canvas.drawRoundRect(footerRect, 18f, 18f, strokePaint)
 
         val summaryPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor(UiStyleHelper.textSoftHex(context))
+            color = textSoftColor
             textSize = 23f
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
             textAlign = Paint.Align.CENTER
@@ -515,18 +552,17 @@ object ScheduleShareHelper {
 
     private fun clipText(text: String, paint: Paint, maxWidth: Float): String {
         if (paint.measureText(text) <= maxWidth) return text
-        var end = text.length
-        while (end > 1 && paint.measureText(text.substring(0, end) + "…") > maxWidth) {
-            end--
-        }
-        return text.substring(0, end) + "…"
+        val ellipsis = "…"
+        val avail = (maxWidth - paint.measureText(ellipsis)).coerceAtLeast(0f)
+        val count = paint.breakText(text, true, avail, null).coerceAtLeast(1)
+        return text.substring(0, count.coerceAtMost(text.length)) + ellipsis
     }
 
     fun formatHours(totalMinutes: Int, en: Boolean): String {
         return if (totalMinutes % 60 == 0) {
             "${totalMinutes / 60}"
         } else {
-            String.format("%.1f", totalMinutes / 60.0).replace(".", if (en) "." else ",")
+            String.format(Locale.US, "%.1f", totalMinutes / 60.0).replace(".", if (en) "." else ",")
         }
     }
 }

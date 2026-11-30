@@ -9,13 +9,18 @@ import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.CookieManager
+import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
@@ -42,6 +47,15 @@ import java.time.format.DateTimeFormatter
 
 class QuickStampActivity : AppCompatActivity() {
 
+    companion object {
+        private const val PREFS_NAME = "NumeronPrefs"
+        private const val MAX_DEMO_HISTORY_ROWS = 20
+        private val FMT_TIME: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
+        private val FMT_FULL_DATE: DateTimeFormatter = DateTimeFormatter.ofPattern("dd.MM.yyyy")
+    }
+
+    private enum class ResultStyle { SUCCESS, INFO, WARNING, ERROR }
+
     private val scope = CoroutineScope(Dispatchers.Main + SupervisorJob())
     private val mainHandler = Handler(Looper.getMainLooper())
     private var activeJob: Job? = null
@@ -53,6 +67,7 @@ class QuickStampActivity : AppCompatActivity() {
     private lateinit var titleText: TextView
     private lateinit var statusText: TextView
     private lateinit var greetingText: TextView
+    private lateinit var webHolder: FrameLayout
     private var hiddenWebView: WebView? = null
 
     private var isCompleted = false
@@ -62,8 +77,11 @@ class QuickStampActivity : AppCompatActivity() {
         setTheme(R.style.Theme_Vuorovahti_Translucent)
         super.onCreate(savedInstanceState)
 
-        window.statusBarColor = Color.TRANSPARENT
-        window.navigationBarColor = Color.TRANSPARENT
+        @Suppress("DEPRECATION")
+        run {
+            window.statusBarColor = Color.TRANSPARENT
+            window.navigationBarColor = Color.TRANSPARENT
+        }
 
         buildOverlayUi()
         processIntent(intent)
@@ -84,9 +102,12 @@ class QuickStampActivity : AppCompatActivity() {
         }
     }
 
-    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+    private fun dp(value: Int): Int = UiStyleHelper.dp(this, value)
 
     private fun buildOverlayUi() {
+        val en = DemoModeHelper.isEnglish(this)
+        val accentColor = Color.parseColor(UiStyleHelper.accentHex(this))
+
         val root = FrameLayout(this).apply {
             layoutParams = ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
@@ -100,16 +121,10 @@ class QuickStampActivity : AppCompatActivity() {
             }
         }
 
-        val cardBg = UiStyleHelper.hairlineBg(
-            this@QuickStampActivity,
-            UiStyleHelper.cardHex(this@QuickStampActivity),
-            22f
-        )
-
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
-            background = cardBg
+            background = UiStyleHelper.hairlineBg(this@QuickStampActivity, UiStyleHelper.cardHex(this@QuickStampActivity), 22f)
             elevation = dp(12).toFloat()
             setPadding(dp(26), dp(24), dp(26), dp(22))
             isClickable = true
@@ -129,7 +144,7 @@ class QuickStampActivity : AppCompatActivity() {
 
         progressBar = ProgressBar(this).apply {
             isIndeterminate = true
-            indeterminateTintList = ColorStateList.valueOf(Color.parseColor(UiStyleHelper.accentHex(this@QuickStampActivity)))
+            indeterminateTintList = ColorStateList.valueOf(accentColor)
             layoutParams = FrameLayout.LayoutParams(dp(42), dp(42), Gravity.CENTER)
         }
         indicatorContainer.addView(progressBar)
@@ -146,7 +161,7 @@ class QuickStampActivity : AppCompatActivity() {
         card.addView(indicatorContainer)
 
         titleText = TextView(this).apply {
-            text = "Suoritetaan leimausta"
+            text = if (en) "Recording stamp" else "Suoritetaan leimausta"
             textSize = 16f
             setTypeface(null, Typeface.BOLD)
             setTextColor(Color.parseColor(UiStyleHelper.textPrimaryHex(this@QuickStampActivity)))
@@ -161,7 +176,7 @@ class QuickStampActivity : AppCompatActivity() {
         card.addView(titleText)
 
         statusText = TextView(this).apply {
-            text = "Valmistellaan yhteyttä…"
+            text = if (en) "Preparing connection…" else "Valmistellaan yhteyttä…"
             textSize = 13.5f
             setTextColor(Color.parseColor(UiStyleHelper.textMutedHex(this@QuickStampActivity)))
             gravity = Gravity.CENTER
@@ -173,19 +188,17 @@ class QuickStampActivity : AppCompatActivity() {
         }
         card.addView(statusText)
 
-        val greetingBg = UiStyleHelper.hairlineBg(
-            this@QuickStampActivity,
-            UiStyleHelper.cardAltHex(this@QuickStampActivity),
-            12f,
-            strokeHex = null
-        )
-
         greetingText = TextView(this).apply {
             text = buildGreeting(isEnding = false)
             textSize = 13f
             setTypeface(null, Typeface.BOLD)
-            setTextColor(Color.parseColor(UiStyleHelper.accentHex(this@QuickStampActivity)))
-            background = greetingBg
+            setTextColor(accentColor)
+            background = UiStyleHelper.hairlineBg(
+                this@QuickStampActivity,
+                UiStyleHelper.cardAltHex(this@QuickStampActivity),
+                12f,
+                strokeHex = null
+            )
             gravity = Gravity.CENTER
             setPadding(dp(12), dp(8), dp(12), dp(8))
             layoutParams = LinearLayout.LayoutParams(
@@ -197,7 +210,7 @@ class QuickStampActivity : AppCompatActivity() {
         }
         card.addView(greetingText)
 
-        val webHolder = FrameLayout(this).apply {
+        webHolder = FrameLayout(this).apply {
             visibility = View.INVISIBLE
             alpha = 0f
             layoutParams = FrameLayout.LayoutParams(1, 1)
@@ -208,11 +221,11 @@ class QuickStampActivity : AppCompatActivity() {
         setContentView(root)
     }
 
-        private fun buildGreeting(isEnding: Boolean): String {
+    private fun buildGreeting(isEnding: Boolean): String {
         val en = DemoModeHelper.isEnglish(this)
         val hour = LocalTime.now().hour
-        if (en) {
-            val enOptions = if (isEnding) {
+        val options = if (en) {
+            if (isEnding) {
                 when (hour) {
                     in 5..10 -> listOf(
                         "Good morning, thank you for the night shift!",
@@ -264,72 +277,71 @@ class QuickStampActivity : AppCompatActivity() {
                     )
                 }
             }
-            return enOptions.random()
-        }
-        val options = if (isEnding) {
-            when (hour) {
-                in 5..10 -> listOf(
-                    "Hyvää huomenta, kiitos yövuorosta!",
-                    "Aamu valkenee – hyvää lepoa vuoron päälle!",
-                    "Kiitos yövuorosta, nyt ansaituille unille!",
-                    "Hyvää huomenta ja rentouttavaa vapaata!"
-                )
-                in 11..16 -> listOf(
-                    "Kiitos työvuorosta, mukavaa loppupäivää!",
-                    "Vuoro paketissa – nauti loppupäivästä!",
-                    "Hyvää loppupäivää, kiitos panoksestasi!",
-                    "Työt tehty tältä erää, rentoa loppupäivää!"
-                )
-                in 17..21 -> listOf(
-                    "Hyvää iltaa, kiitos työvuorosta!",
-                    "Iltavuoro takana – mukavaa iltaa!",
-                    "Kiitos tästä vuorosta, rentouttavaa iltaa!",
-                    "Vuoro pulkassa, rauhallista iltaa!"
-                )
-                else -> listOf(
-                    "Hyvää yötä, kiitos työvuorosta!",
-                    "Kiitos myöhäisestä vuorosta, hyvää yötä!",
-                    "Työpäivä taputeltu – rauhallista yötä!",
-                    "Hyvää yötä ja mukavaa palautumista!"
-                )
-            }
         } else {
-            when (hour) {
-                in 4..9 -> listOf(
-                    "Hyvää huomenta ja mukavaa työvuoroa!",
-                    "Huomenta! Virkeää mieltä ja sujuvaa vuoroa!",
-                    "Hyvää huomenta, tästä se työpäivä lähtee!",
-                    "Mukavaa aamuvuoroa ja hyvää työvirettä!"
-                )
-                in 10..13 -> listOf(
-                    "Hyvää päivää ja mukavaa työvuoroa!",
-                    "Mukavaa työpäivää, hommat rullaamaan!",
-                    "Hyvää päivää ja sujuvaa vuoroa!",
-                    "Tsemppiä päivän vuoroon!"
-                )
-                in 14..17 -> listOf(
-                    "Hyvää iltapäivää ja mukavaa iltavuoroa!",
-                    "Tsemppiä iltavuoroon ja hyvää työvirettä!",
-                    "Hyvää iltapäivää, sujuvaa vuoroa!",
-                    "Mukavaa ja sujuvaa iltavuoroa!"
-                )
-                in 18..21 -> listOf(
-                    "Hyvää iltaa ja tsemppiä vuoroon!",
-                    "Rauhallista ja sujuvaa iltaa vuoroon!",
-                    "Hyvää iltaa, hyvää virettä työvuoroon!",
-                    "Tsemppiä alkavaan vuoroon!"
-                )
-                else -> listOf(
-                    "Hyvää yötä ja tsemppiä yövuoroon!",
-                    "Rauhallista yövuoroa ja hyvää virettä!",
-                    "Tsemppiä yövuoroon, kyllä se siitä rullaa!",
-                    "Sujuvaa ja rauhallista yötä töihin!"
-                )
+            if (isEnding) {
+                when (hour) {
+                    in 5..10 -> listOf(
+                        "Hyvää huomenta, kiitos yövuorosta!",
+                        "Aamu valkenee – hyvää lepoa vuoron päälle!",
+                        "Kiitos yövuorosta, nyt ansaituille unille!",
+                        "Hyvää huomenta ja rentouttavaa vapaata!"
+                    )
+                    in 11..16 -> listOf(
+                        "Kiitos työvuorosta, mukavaa loppupäivää!",
+                        "Vuoro paketissa – nauti loppupäivästä!",
+                        "Hyvää loppupäivää, kiitos panoksestasi!",
+                        "Työt tehty tältä erää, rentoa loppupäivää!"
+                    )
+                    in 17..21 -> listOf(
+                        "Hyvää iltaa, kiitos työvuorosta!",
+                        "Iltavuoro takana – mukavaa iltaa!",
+                        "Kiitos tästä vuorosta, rentouttavaa iltaa!",
+                        "Vuoro pulkassa, rauhallista iltaa!"
+                    )
+                    else -> listOf(
+                        "Hyvää yötä, kiitos työvuorosta!",
+                        "Kiitos myöhäisestä vuorosta, hyvää yötä!",
+                        "Työpäivä taputeltu – rauhallista yötä!",
+                        "Hyvää yötä ja mukavaa palautumista!"
+                    )
+                }
+            } else {
+                when (hour) {
+                    in 4..9 -> listOf(
+                        "Hyvää huomenta ja mukavaa työvuoroa!",
+                        "Huomenta! Virkeää mieltä ja sujuvaa vuoroa!",
+                        "Hyvää huomenta, tästä se työpäivä lähtee!",
+                        "Mukavaa aamuvuoroa ja hyvää työvirettä!"
+                    )
+                    in 10..13 -> listOf(
+                        "Hyvää päivää ja mukavaa työvuoroa!",
+                        "Mukavaa työpäivää, hommat rullaamaan!",
+                        "Hyvää päivää ja sujuvaa vuoroa!",
+                        "Tsemppiä päivän vuoroon!"
+                    )
+                    in 14..17 -> listOf(
+                        "Hyvää iltapäivää ja mukavaa iltavuoroa!",
+                        "Tsemppiä iltavuoroon ja hyvää työvirettä!",
+                        "Hyvää iltapäivää, sujuvaa vuoroa!",
+                        "Mukavaa ja sujuvaa iltavuoroa!"
+                    )
+                    in 18..21 -> listOf(
+                        "Hyvää iltaa ja tsemppiä vuoroon!",
+                        "Rauhallista ja sujuvaa iltaa vuoroon!",
+                        "Hyvää iltaa, hyvää virettä työvuoroon!",
+                        "Tsemppiä alkavaan vuoroon!"
+                    )
+                    else -> listOf(
+                        "Hyvää yötä ja tsemppiä yövuoroon!",
+                        "Rauhallista yövuoroa ja hyvää virettä!",
+                        "Tsemppiä yövuoroon, kyllä se siitä rullaa!",
+                        "Sujuvaa ja rauhallista yötä töihin!"
+                    )
+                }
             }
         }
         return options.random()
     }
-
 
     private fun resetToLoadingUi() {
         progressBar.visibility = View.VISIBLE
@@ -340,24 +352,21 @@ class QuickStampActivity : AppCompatActivity() {
     private fun showFinalState(
         title: String,
         subtitle: String,
-        badgeText: String,
-        badgeFillHex: String,
-        badgeStrokeHex: String,
-        badgeTextHex: String,
+        style: ResultStyle,
         closeDelayMs: Long = 1200L
     ) {
         if (isCompleted || isFinishing || isDestroyed) return
         isCompleted = true
         cancelTimeout()
-        performResultHaptic(isSuccess = (badgeText == "✓"))
 
-        val isInfoBadge = badgeFillHex == "#1E3A5F"
-        val (resolvedBg, resolvedStroke, resolvedFg) = when {
-            badgeText == "✓" -> UiStyleHelper.positiveColors(this)
-            isInfoBadge -> UiStyleHelper.infoColors(this)
-            badgeFillHex == "#3B2810" -> UiStyleHelper.warningColors(this)
-            badgeFillHex == "#3B181E" -> UiStyleHelper.negativeColors(this)
-            else -> Triple(badgeFillHex, badgeStrokeHex, badgeTextHex)
+        val isSuccess = (style == ResultStyle.SUCCESS)
+        performResultHaptic(isSuccess = isSuccess)
+
+        val (resolvedBg, resolvedStroke, resolvedFg) = when (style) {
+            ResultStyle.SUCCESS -> UiStyleHelper.positiveColors(this)
+            ResultStyle.INFO -> UiStyleHelper.infoColors(this)
+            ResultStyle.WARNING -> UiStyleHelper.warningColors(this)
+            ResultStyle.ERROR -> UiStyleHelper.negativeColors(this)
         }
 
         progressBar.visibility = View.GONE
@@ -366,11 +375,11 @@ class QuickStampActivity : AppCompatActivity() {
             setColor(Color.parseColor(resolvedBg))
             setStroke(dp(1), Color.parseColor(resolvedStroke))
         }
-        statusBadge.text = badgeText
+        statusBadge.text = if (isSuccess) "✓" else "!"
         statusBadge.setTextColor(Color.parseColor(resolvedFg))
         statusBadge.visibility = View.VISIBLE
 
-        if (badgeText == "!" && !isInfoBadge) {
+        if (style == ResultStyle.WARNING || style == ResultStyle.ERROR) {
             greetingText.visibility = View.GONE
         }
 
@@ -385,23 +394,18 @@ class QuickStampActivity : AppCompatActivity() {
 
     private fun performResultHaptic(isSuccess: Boolean) {
         try {
-            val vibrator: android.os.Vibrator? = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
-                val vm = getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? android.os.VibratorManager
+            val vibrator: Vibrator? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                val vm = getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager
                 vm?.defaultVibrator
             } else {
                 @Suppress("DEPRECATION")
-                getSystemService(Context.VIBRATOR_SERVICE) as? android.os.Vibrator
+                getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
             }
             if (vibrator == null || !vibrator.hasVibrator()) return
-            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
-                if (isSuccess) {
-                    vibrator.vibrate(android.os.VibrationEffect.createOneShot(38L, android.os.VibrationEffect.DEFAULT_AMPLITUDE))
-                } else {
-                    vibrator.vibrate(android.os.VibrationEffect.createWaveform(longArrayOf(0L, 45L, 70L, 55L), -1))
-                }
+            if (isSuccess) {
+                vibrator.vibrate(VibrationEffect.createOneShot(38L, VibrationEffect.DEFAULT_AMPLITUDE))
             } else {
-                @Suppress("DEPRECATION")
-                if (isSuccess) vibrator.vibrate(38L) else vibrator.vibrate(longArrayOf(0L, 45L, 70L, 55L), -1)
+                vibrator.vibrate(VibrationEffect.createWaveform(longArrayOf(0L, 45L, 70L, 55L), -1))
             }
         } catch (_: Exception) {
         }
@@ -412,20 +416,23 @@ class QuickStampActivity : AppCompatActivity() {
         destroyHiddenWebView()
         if (!isFinishing && !isDestroyed) {
             finish()
-            overridePendingTransition(0, 0)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                overrideActivityTransition(OVERRIDE_TRANSITION_CLOSE, 0, 0)
+            } else {
+                @Suppress("DEPRECATION")
+                overridePendingTransition(0, 0)
+            }
         }
     }
 
     private fun scheduleTimeout(ms: Long = 22_000L) {
         cancelTimeout()
+        val en = DemoModeHelper.isEnglish(this)
         val r = Runnable {
             showFinalState(
-                title = "Aikakatkaisu",
-                subtitle = "Leimausta ei voitu vahvistaa ajoissa",
-                badgeText = "!",
-                badgeFillHex = "#3B2810",
-                badgeStrokeHex = "#F59E0B",
-                badgeTextHex = "#FBBF24",
+                title = if (en) "Timed out" else "Aikakatkaisu",
+                subtitle = if (en) "Stamp could not be confirmed in time" else "Leimausta ei voitu vahvistaa ajoissa",
+                style = ResultStyle.WARNING,
                 closeDelayMs = 1700L
             )
         }
@@ -476,10 +483,7 @@ class QuickStampActivity : AppCompatActivity() {
                 showFinalState(
                     title = if (en) "Test notification ($targetText)" else "Testi-ilmoitus ($targetText)",
                     subtitle = if (en) "No actual stamp was recorded" else "Oikeaa leimausta ei suoritettu",
-                    badgeText = "✓",
-                    badgeFillHex = "#0F2E26",
-                    badgeStrokeHex = "#10B981",
-                    badgeTextHex = "#34D399",
+                    style = ResultStyle.SUCCESS,
                     closeDelayMs = 1400L
                 )
             }
@@ -496,10 +500,7 @@ class QuickStampActivity : AppCompatActivity() {
             showFinalState(
                 title = if (en) "Credentials missing" else "Tunnukset puuttuvat",
                 subtitle = if (en) "Check login in the app" else "Tarkista kirjautuminen sovelluksesta",
-                badgeText = "!",
-                badgeFillHex = "#3B2810",
-                badgeStrokeHex = "#F59E0B",
-                badgeTextHex = "#FBBF24",
+                style = ResultStyle.WARNING,
                 closeDelayMs = 1700L
             )
             return
@@ -524,10 +525,7 @@ class QuickStampActivity : AppCompatActivity() {
                 showFinalState(
                     title = if (en) "Credentials missing" else "Tunnukset puuttuvat",
                     subtitle = if (en) "Check login in the app" else "Tarkista kirjautuminen sovelluksesta",
-                    badgeText = "!",
-                    badgeFillHex = "#3B2810",
-                    badgeStrokeHex = "#F59E0B",
-                    badgeTextHex = "#FBBF24",
+                    style = ResultStyle.WARNING,
                     closeDelayMs = 1700L
                 )
                 return@launch
@@ -537,10 +535,7 @@ class QuickStampActivity : AppCompatActivity() {
                 showFinalState(
                     title = if (en) "Login failed" else "Kirjautuminen epäonnistui",
                     subtitle = if (en) "Check username and password in Settings" else "Tarkista käyttäjätunnus ja salasana asetuksista",
-                    badgeText = "!",
-                    badgeFillHex = "#3B181E",
-                    badgeStrokeHex = "#EF4444",
-                    badgeTextHex = "#F87171",
+                    style = ResultStyle.ERROR,
                     closeDelayMs = 1700L
                 )
                 return@launch
@@ -562,14 +557,11 @@ class QuickStampActivity : AppCompatActivity() {
                 is StampSubmitResult.Success -> {
                     ShiftWidgetProvider.updateAllWidgets(this@QuickStampActivity)
                     QuickStampTileService.requestTileUpdate(this@QuickStampActivity)
-                    val nowTime = LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm"))
+                    val nowTime = LocalTime.now().format(FMT_TIME)
                     showFinalState(
                         title = if (en) "Stamp confirmed" else "Leimaus vahvistettu",
                         subtitle = if (en) "$targetText • at $nowTime" else "$targetText • klo $nowTime",
-                        badgeText = "✓",
-                        badgeFillHex = "#0F2E26",
-                        badgeStrokeHex = "#10B981",
-                        badgeTextHex = "#34D399",
+                        style = ResultStyle.SUCCESS,
                         closeDelayMs = 1150L
                     )
                 }
@@ -577,10 +569,7 @@ class QuickStampActivity : AppCompatActivity() {
                     showFinalState(
                         title = if (en) "Not stamped" else "Ei leimattu",
                         subtitle = if (en) "Already clocked $targetText" else "Olet jo leimannut tilaan: $targetText",
-                        badgeText = "!",
-                        badgeFillHex = "#1E3A5F",
-                        badgeStrokeHex = "#38BDF8",
-                        badgeTextHex = "#7DD3FC",
+                        style = ResultStyle.INFO,
                         closeDelayMs = 1400L
                     )
                 }
@@ -588,15 +577,16 @@ class QuickStampActivity : AppCompatActivity() {
                     showFinalState(
                         title = if (en) "Stamp rejected" else "Leimausta ei hyväksytty",
                         subtitle = result.message,
-                        badgeText = "!",
-                        badgeFillHex = "#3B2810",
-                        badgeStrokeHex = "#F59E0B",
-                        badgeTextHex = "#FBBF24",
+                        style = ResultStyle.WARNING,
                         closeDelayMs = 2000L
                     )
                 }
                 is StampSubmitResult.Failed -> {
-                    val blockedNow = if (result.fallbackToWebView) withContext(Dispatchers.IO) { BackgroundAuthHelper.isCredentialBlocked(this@QuickStampActivity) } else true
+                    val blockedNow = if (result.fallbackToWebView) {
+                        withContext(Dispatchers.IO) { BackgroundAuthHelper.isCredentialBlocked(this@QuickStampActivity) }
+                    } else {
+                        true
+                    }
                     if (result.fallbackToWebView && !blockedNow) {
                         statusText.text = if (en) "Opening time stamping…" else "Avataan työaikaleimaus…"
                         startHiddenStampingWebView(baseUrl, wantIn = wantIn, targetText = targetText)
@@ -604,10 +594,7 @@ class QuickStampActivity : AppCompatActivity() {
                         showFinalState(
                             title = if (en) "Stamp failed" else "Leimaus epäonnistui",
                             subtitle = result.message,
-                            badgeText = "!",
-                            badgeFillHex = "#3B181E",
-                            badgeStrokeHex = "#EF4444",
-                            badgeTextHex = "#F87171",
+                            style = ResultStyle.ERROR,
                             closeDelayMs = 1700L
                         )
                     }
@@ -621,37 +608,40 @@ class QuickStampActivity : AppCompatActivity() {
         statusText.text = if (en) "Recording demo stamp…" else "Suoritetaan demoleimaus…"
         activeJob = scope.launch {
             delay(550L)
-            val prefs = getSharedPreferences("NumeronPrefs", Context.MODE_PRIVATE)
+            val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             val currentlyIn = prefs.getBoolean("demo_stamped_in", false)
             if (wantIn != currentlyIn) {
-                val nowDate = LocalDate.now().format(DateTimeFormatter.ofPattern("dd.MM.yyyy"))
-                val nowTime = LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm"))
-                val yest = LocalDate.now().minusDays(1).format(DateTimeFormatter.ofPattern("dd.MM.yyyy"))
+                val nowDate = LocalDate.now().format(FMT_FULL_DATE)
+                val nowTime = LocalTime.now().format(FMT_TIME)
+                val yest = LocalDate.now().minusDays(1).format(FMT_FULL_DATE)
                 val defaultHistory = "$yest | 14:30 | Ulos\n$yest | 07:00 | Sisään"
                 val oldHistory = prefs.getString("demo_stamp_history", defaultHistory) ?: defaultHistory
-                val newHistory = "$nowDate | $nowTime | $targetText\n$oldHistory"
+                val dirFi = if (wantIn) "Sisään" else "Ulos"
+                val newHistory = ("$nowDate | $nowTime | $dirFi\n$oldHistory")
+                    .lineSequence()
+                    .map { it.trim() }
+                    .filter { it.isNotEmpty() }
+                    .take(MAX_DEMO_HISTORY_ROWS)
+                    .joinToString("\n")
                 prefs.edit()
                     .putBoolean("demo_stamped_in", wantIn)
                     .putString("demo_stamp_history", newHistory)
                     .apply()
 
+                ShiftWidgetProvider.updateAllWidgets(this@QuickStampActivity)
+                QuickStampTileService.requestTileUpdate(this@QuickStampActivity)
+
                 showFinalState(
                     title = if (en) "Demo stamp confirmed" else "Demoleimaus vahvistettu",
                     subtitle = if (en) "$targetText • at $nowTime" else "$targetText • klo $nowTime",
-                    badgeText = "✓",
-                    badgeFillHex = "#0F2E26",
-                    badgeStrokeHex = "#10B981",
-                    badgeTextHex = "#34D399",
+                    style = ResultStyle.SUCCESS,
                     closeDelayMs = 1200L
                 )
             } else {
                 showFinalState(
                     title = if (en) "Not stamped" else "Ei leimattu",
                     subtitle = if (en) "Demo mode: Already clocked $targetText" else "Demotila: Olet jo tilassa $targetText",
-                    badgeText = "!",
-                    badgeFillHex = "#1E3A5F",
-                    badgeStrokeHex = "#38BDF8",
-                    badgeTextHex = "#7DD3FC",
+                    style = ResultStyle.INFO,
                     closeDelayMs = 1400L
                 )
             }
@@ -661,17 +651,14 @@ class QuickStampActivity : AppCompatActivity() {
     @SuppressLint("SetJavaScriptEnabled")
     private fun startHiddenStampingWebView(baseUrl: String, wantIn: Boolean, targetText: String) {
         destroyHiddenWebView()
-
-        val root = findViewById<ViewGroup>(android.R.id.content).getChildAt(0) as? ViewGroup
-        val webHolder = root?.getChildAt(0) as? ViewGroup
+        val en = DemoModeHelper.isEnglish(this)
 
         val wv = WebView(this).apply {
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
-            settings.databaseEnabled = true
             settings.userAgentString = WebSettings.getDefaultUserAgent(this@QuickStampActivity)
         }
-        webHolder?.addView(wv, ViewGroup.LayoutParams(1, 1))
+        webHolder.addView(wv, ViewGroup.LayoutParams(1, 1))
         hiddenWebView = wv
         wv.resumeTimers()
         wv.onResume()
@@ -700,19 +687,16 @@ class QuickStampActivity : AppCompatActivity() {
             override fun onReceivedError(
                 view: WebView?,
                 request: WebResourceRequest?,
-                error: android.webkit.WebResourceError?
+                error: WebResourceError?
             ) {
                 super.onReceivedError(view, request, error)
                 if (request?.isForMainFrame != true || isCompleted) return
                 val code = error?.errorCode ?: 0
                 if (code == -1 || code == WebViewClient.ERROR_UNKNOWN) return
                 showFinalState(
-                    title = "Yhteysvirhe",
-                    subtitle = "Verkkoyhteys epäonnistui",
-                    badgeText = "!",
-                    badgeFillHex = "#3B181E",
-                    badgeStrokeHex = "#EF4444",
-                    badgeTextHex = "#F87171",
+                    title = if (en) "Connection error" else "Yhteysvirhe",
+                    subtitle = if (en) "Network connection failed" else "Verkkoyhteys epäonnistui",
+                    style = ResultStyle.ERROR,
                     closeDelayMs = 1600L
                 )
             }
@@ -721,9 +705,9 @@ class QuickStampActivity : AppCompatActivity() {
                 super.onPageStarted(view, url, favicon)
                 if (url == null || isCompleted) return
                 if (url.contains("/Login/Login", ignoreCase = true)) {
-                    statusText.text = "Kirjaudutaan sisään…"
+                    statusText.text = if (en) "Signing in…" else "Kirjaudutaan sisään…"
                 } else if (url.contains("/WorktimeStamping", ignoreCase = true) && !stampClicked) {
-                    statusText.text = "Haetaan leimaustilaa…"
+                    statusText.text = if (en) "Checking stamp status…" else "Haetaan leimaustilaa…"
                 }
             }
 
@@ -734,7 +718,7 @@ class QuickStampActivity : AppCompatActivity() {
                 CookieManager.getInstance().flush()
                 if (!url.contains("/Login/", ignoreCase = true)) {
                     SessionCookieStore.importFromWebViewCookieManager(this@QuickStampActivity, baseUrl)
-                    getSharedPreferences("NumeronPrefs", Context.MODE_PRIVATE)
+                    getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
                         .edit()
                         .putLong("last_valid_session_ms", System.currentTimeMillis())
                         .apply()
@@ -748,16 +732,13 @@ class QuickStampActivity : AppCompatActivity() {
                     url.contains("/Login/Login", ignoreCase = true) -> {
                         if (!loginAttempted) {
                             loginAttempted = true
-                            statusText.text = "Vahvistetaan kirjautuminen…"
+                            statusText.text = if (en) "Confirming sign-in…" else "Vahvistetaan kirjautuminen…"
                             submitAutoLogin(view)
                         } else {
                             showFinalState(
-                                title = "Kirjautuminen epäonnistui",
-                                subtitle = "Tarkista käyttäjätunnus ja salasana",
-                                badgeText = "!",
-                                badgeFillHex = "#3B181E",
-                                badgeStrokeHex = "#EF4444",
-                                badgeTextHex = "#F87171",
+                                title = if (en) "Login failed" else "Kirjautuminen epäonnistui",
+                                subtitle = if (en) "Check username and password" else "Tarkista käyttäjätunnus ja salasana",
+                                style = ResultStyle.ERROR,
                                 closeDelayMs = 1700L
                             )
                         }
@@ -765,7 +746,7 @@ class QuickStampActivity : AppCompatActivity() {
 
                     url.contains("/WorktimeStamping", ignoreCase = true) -> {
                         if (!stampClicked) {
-                            triggerStampClick(view, wantIn, targetText, 0) {
+                            triggerStampClick(view, baseUrl, wantIn, targetText, 0) {
                                 stampClicked = true
                             }
                         }
@@ -812,12 +793,14 @@ class QuickStampActivity : AppCompatActivity() {
 
     private fun triggerStampClick(
         view: WebView?,
+        baseUrl: String,
         wantIn: Boolean,
         targetText: String,
         attempt: Int,
         onClicked: () -> Unit
     ) {
         if (view == null || isCompleted) return
+        val en = DemoModeHelper.isEnglish(this)
 
         view.evaluateJavascript(StampingWebHelper.buildClickStampJs(wantIn)) { rawResult ->
             if (isCompleted) return@evaluateJavascript
@@ -831,36 +814,30 @@ class QuickStampActivity : AppCompatActivity() {
                     val beforeBtn = obj?.optString("btn", "") ?: ""
                     val beforeRow = obj?.optString("row", "") ?: ""
                     val beforeRowId = obj?.optString("rowId", "") ?: ""
-                    statusText.text = "Lähetetään leimaus ($targetText)…"
-                    verifyStampResult(view, wantIn, targetText, beforeDir, beforeBtn, beforeRow, beforeRowId, 0)
+                    statusText.text = if (en) "Sending stamp ($targetText)…" else "Lähetetään leimaus ($targetText)…"
+                    verifyStampResult(view, baseUrl, wantIn, targetText, beforeDir, beforeBtn, beforeRow, beforeRowId, 0)
                 }
 
                 status == "WRONG_DIRECTION" -> {
                     showFinalState(
-                        title = "Ei leimattu",
-                        subtitle = "Olet jo leimannut tilaan: $targetText",
-                        badgeText = "!",
-                        badgeFillHex = "#1E3A5F",
-                        badgeStrokeHex = "#38BDF8",
-                        badgeTextHex = "#7DD3FC",
+                        title = if (en) "Not stamped" else "Ei leimattu",
+                        subtitle = if (en) "Already clocked $targetText" else "Olet jo leimannut tilaan: $targetText",
+                        style = ResultStyle.INFO,
                         closeDelayMs = 1400L
                     )
                 }
 
                 status == "NO_BUTTON" && attempt < 12 -> {
                     mainHandler.postDelayed({
-                        triggerStampClick(view, wantIn, targetText, attempt + 1, onClicked)
+                        triggerStampClick(view, baseUrl, wantIn, targetText, attempt + 1, onClicked)
                     }, 250L)
                 }
 
                 else -> {
                     showFinalState(
-                        title = "Leimaus epäonnistui",
-                        subtitle = "Leimauspainiketta ei löytynyt sivulta",
-                        badgeText = "!",
-                        badgeFillHex = "#3B181E",
-                        badgeStrokeHex = "#EF4444",
-                        badgeTextHex = "#F87171",
+                        title = if (en) "Stamp failed" else "Leimaus epäonnistui",
+                        subtitle = if (en) "Stamp button not found on page" else "Leimauspainiketta ei löytynyt sivulta",
+                        style = ResultStyle.ERROR,
                         closeDelayMs = 1600L
                     )
                 }
@@ -870,6 +847,7 @@ class QuickStampActivity : AppCompatActivity() {
 
     private fun verifyStampResult(
         view: WebView?,
+        baseUrl: String,
         wantIn: Boolean,
         targetText: String,
         beforeDir: String,
@@ -879,6 +857,7 @@ class QuickStampActivity : AppCompatActivity() {
         checkAttempt: Int
     ) {
         if (view == null || isCompleted) return
+        val en = DemoModeHelper.isEnglish(this)
 
         mainHandler.postDelayed({
             if (isCompleted || isFinishing || isDestroyed) return@postDelayed
@@ -894,13 +873,13 @@ class QuickStampActivity : AppCompatActivity() {
                 if (sessionExpired) {
                     if (!sessionRetried) {
                         sessionRetried = true
-                        statusText.text = "Uusitaan istuntoa…"
-                        getSharedPreferences("NumeronPrefs", Context.MODE_PRIVATE)
+                        statusText.text = if (en) "Refreshing session…" else "Uusitaan istuntoa…"
+                        getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
                             .edit()
                             .putLong("last_valid_session_ms", 0L)
                             .apply()
-                        val baseUrl = UrlNormalizer.getSavedBaseUrl(this)
-                        scope.launch {
+                        activeJob?.cancel()
+                        activeJob = scope.launch {
                             BackgroundAuthHelper.ensureAuthenticatedSession(
                                 this@QuickStampActivity,
                                 forceRefresh = true
@@ -911,12 +890,9 @@ class QuickStampActivity : AppCompatActivity() {
                         }
                     } else {
                         showFinalState(
-                            title = "Istunto vanhentunut",
-                            subtitle = "Avaa sovellus ja tarkista kirjautuminen",
-                            badgeText = "!",
-                            badgeFillHex = "#3B181E",
-                            badgeStrokeHex = "#EF4444",
-                            badgeTextHex = "#F87171",
+                            title = if (en) "Session expired" else "Istunto vanhentunut",
+                            subtitle = if (en) "Open the app and check login" else "Avaa sovellus ja tarkista kirjautuminen",
+                            style = ResultStyle.ERROR,
                             closeDelayMs = 1700L
                         )
                     }
@@ -936,33 +912,28 @@ class QuickStampActivity : AppCompatActivity() {
                     )
                 ) {
                     CookieManager.getInstance().flush()
+                    SessionCookieStore.importFromWebViewCookieManager(this@QuickStampActivity, baseUrl)
                     ShiftWidgetProvider.updateAllWidgets(this@QuickStampActivity)
                     QuickStampTileService.requestTileUpdate(this@QuickStampActivity)
-                    val nowTime = LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm"))
+                    val nowTime = LocalTime.now().format(FMT_TIME)
                     showFinalState(
-                        title = "Leimaus vahvistettu",
-                        subtitle = "$targetText • klo $nowTime",
-                        badgeText = "✓",
-                        badgeFillHex = "#0F2E26",
-                        badgeStrokeHex = "#10B981",
-                        badgeTextHex = "#34D399",
+                        title = if (en) "Stamp confirmed" else "Leimaus vahvistettu",
+                        subtitle = if (en) "$targetText • at $nowTime" else "$targetText • klo $nowTime",
+                        style = ResultStyle.SUCCESS,
                         closeDelayMs = 1150L
                     )
                 } else if (checkAttempt < 25) {
                     if (checkAttempt == 2) {
-                        statusText.text = "Vahvistetaan leimausta…"
+                        statusText.text = if (en) "Confirming stamp…" else "Vahvistetaan leimausta…"
                     }
                     verifyStampResult(
-                        view, wantIn, targetText, beforeDir, beforeBtn, beforeRow, beforeRowId, checkAttempt + 1
+                        view, baseUrl, wantIn, targetText, beforeDir, beforeBtn, beforeRow, beforeRowId, checkAttempt + 1
                     )
                 } else {
                     showFinalState(
-                        title = "Vahvistus viivästyi",
-                        subtitle = "Tarkista leimaustila sovelluksesta",
-                        badgeText = "!",
-                        badgeFillHex = "#3B2810",
-                        badgeStrokeHex = "#F59E0B",
-                        badgeTextHex = "#FBBF24",
+                        title = if (en) "Confirmation delayed" else "Vahvistus viivästyi",
+                        subtitle = if (en) "Check stamp status in the app" else "Tarkista leimaustila sovelluksesta",
+                        style = ResultStyle.WARNING,
                         closeDelayMs = 1700L
                     )
                 }

@@ -17,7 +17,7 @@ class QuickStampTileService : TileService() {
 
     override fun onClick() {
         super.onClick()
-        val isEnding = resolveNextIsOut(this)
+        val isEnding = resolveStampDirection(this) == "OUT"
         val intent = Intent(this, QuickStampActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
             putExtra("AUTO_STAMP", true)
@@ -41,8 +41,9 @@ class QuickStampTileService : TileService() {
     private fun updateTileAppearance() {
         val tile = qsTile ?: return
         val en = DemoModeHelper.isEnglish(this)
-        val isOutNext = resolveNextIsOut(this)
-        val hasKnownState = hasKnownStampDirection(this)
+        val direction = resolveStampDirection(this)
+        val hasKnownState = direction != null
+        val isOutNext = direction == "OUT"
 
         tile.label = when {
             !hasKnownState -> if (en) "Quick stamp" else "Pikaleimaus"
@@ -61,19 +62,20 @@ class QuickStampTileService : TileService() {
     }
 
     companion object {
-        private fun hasKnownStampDirection(context: Context): Boolean {
-            if (DemoModeHelper.isDemoEnabled(context)) return true
-            val cached = NumeronApiClient.loadCachedStampingState(context)
-            return cached != null && (cached.nextDirection == "IN" || cached.nextDirection == "OUT")
-        }
+        private const val PREFS_NAME = "NumeronPrefs"
 
-        private fun resolveNextIsOut(context: Context): Boolean {
+        private fun resolveStampDirection(context: Context): String? {
             if (DemoModeHelper.isDemoEnabled(context)) {
-                return context.getSharedPreferences("NumeronPrefs", Context.MODE_PRIVATE)
+                val isIn = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
                     .getBoolean("demo_stamped_in", false)
+                return if (isIn) "OUT" else "IN"
             }
-            val cached = NumeronApiClient.loadCachedStampingState(context)
-            return cached?.nextDirection?.equals("OUT", ignoreCase = true) == true
+            val dir = NumeronApiClient.loadCachedStampingState(context)?.nextDirection
+            return when {
+                dir.equals("OUT", ignoreCase = true) -> "OUT"
+                dir.equals("IN", ignoreCase = true) -> "IN"
+                else -> null
+            }
         }
 
         fun requestTileUpdate(context: Context) {

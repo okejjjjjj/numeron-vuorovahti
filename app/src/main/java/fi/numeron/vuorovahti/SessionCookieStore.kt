@@ -11,6 +11,7 @@ import java.net.URL
  */
 object SessionCookieStore {
 
+    private const val PREFS_NAME = "NumeronPrefs"
     private const val KEY_HOST = "vv_session_cookie_host"
     private const val KEY_JSON = "vv_session_cookie_json"
     private const val PREF_WEBVIEW_CLEAR = "webview_cookies_need_clear"
@@ -114,9 +115,13 @@ object SessionCookieStore {
                 }
             }
             if (cachedHost == host && cachedCookies == filtered) return
+            val hostChanged = cachedHost.isNotEmpty() && cachedHost != host
             cachedHost = host
             cachedCookies.clear()
             cachedCookies.putAll(filtered)
+            if (hostChanged) {
+                sessionEpoch++
+            }
             persistLocked(context)
         }
     }
@@ -131,20 +136,26 @@ object SessionCookieStore {
         if (host.isEmpty()) return
         synchronized(lock) {
             ensureLoadedLocked(context)
+            var changed = false
             if (cachedHost.isNotEmpty() && cachedHost != host) {
                 cachedCookies.clear()
+                sessionEpoch++
+                changed = true
             }
             cachedHost = host
-            var changed = false
             for (raw in rawHeaders) {
-                val lower = raw.lowercase()
                 val pair = raw.substringBefore(";").trim()
                 val eqIdx = pair.indexOf('=')
                 if (eqIdx <= 0) continue
                 val name = pair.substring(0, eqIdx).trim()
                 val value = pair.substring(eqIdx + 1).trim()
-                val isExpired = value.isEmpty() || lower.contains("max-age=0")
-                if (isExpired) {
+                val attrs = raw.substringAfter(";", "")
+                val expiredByMaxAge = attrs.split(";").any { attr ->
+                    val trimmed = attr.trim()
+                    trimmed.equals("Max-Age=0", ignoreCase = true) ||
+                        trimmed.startsWith("Max-Age=-", ignoreCase = true)
+                }
+                if (value.isEmpty() || expiredByMaxAge) {
                     if (cachedCookies.remove(name) != null) changed = true
                 } else if (cachedCookies[name] != value) {
                     cachedCookies[name] = value
@@ -166,12 +177,20 @@ object SessionCookieStore {
             sessionEpoch++
         }
         try {
-            context.getSharedPreferences("NumeronPrefs", Context.MODE_PRIVATE)
+            context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
                 .edit()
                 .putBoolean(PREF_WEBVIEW_CLEAR, true)
                 .apply()
         } catch (_: Exception) {
         }
+    }
+
+    private fun writeCookiesToManager(cm: CookieManager, baseUrl: String, cookies: Map<String, String>) {
+        val secureAttr = if (baseUrl.startsWith("https://", ignoreCase = true)) "; Secure" else ""
+        for ((name, value) in cookies) {
+            cm.setCookie(baseUrl, "$name=$value; Path=/$secureAttr")
+        }
+        cm.flush()
     }
 
     /**
@@ -180,19 +199,21 @@ object SessionCookieStore {
     fun syncToWebViewCookieManager(context: Context, baseUrl: String) {
         if (baseUrl.isBlank()) return
         try {
-            val prefs = context.getSharedPreferences("NumeronPrefs", Context.MODE_PRIVATE)
+            val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             val cm = CookieManager.getInstance()
             cm.setAcceptCookie(true)
-            if (prefs.getBoolean(PREF_WEBVIEW_CLEAR, false)) {
-                cm.removeAllCookies(null)
-                prefs.edit().putBoolean(PREF_WEBVIEW_CLEAR, false).apply()
-            }
             val cookies = getCookieMap(context, baseUrl)
-            val secureAttr = if (baseUrl.startsWith("https://", ignoreCase = true)) "; Secure" else ""
-            for ((name, value) in cookies) {
-                cm.setCookie(baseUrl, "$name=$value; Path=/$secureAttr")
+            if (prefs.getBoolean(PREF_WEBVIEW_CLEAR, false)) {
+                prefs.edit().putBoolean(PREF_WEBVIEW_CLEAR, false).apply()
+                cm.removeAllCookies {
+                    try {
+                        writeCookiesToManager(cm, baseUrl, cookies)
+                    } catch (_: Exception) {
+                    }
+                }
+            } else {
+                writeCookiesToManager(cm, baseUrl, cookies)
             }
-            cm.flush()
         } catch (_: Exception) {
         }
     }
@@ -221,11 +242,13 @@ object SessionCookieStore {
                 val host = normalizeHost(baseUrl)
                 synchronized(lock) {
                     ensureLoadedLocked(context)
+                    var changed = false
                     if (cachedHost.isNotEmpty() && cachedHost != host) {
                         cachedCookies.clear()
+                        sessionEpoch++
+                        changed = true
                     }
                     cachedHost = host
-                    var changed = false
                     for ((k, v) in parsed) {
                         if (cachedCookies[k] != v) {
                             cachedCookies[k] = v

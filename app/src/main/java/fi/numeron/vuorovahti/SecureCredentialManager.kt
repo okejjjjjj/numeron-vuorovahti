@@ -4,9 +4,11 @@ import android.content.Context
 import android.content.SharedPreferences
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
+import java.security.KeyStore
 
 object SecureCredentialManager {
 
+    private const val LEGACY_PREFS_NAME = "NumeronPrefs"
     private const val PREFS_FILE = "secure_numeron_prefs"
     private const val KEY_USERNAME = "secure_username"
     private const val KEY_PASSWORD = "secure_password"
@@ -44,7 +46,7 @@ object SecureCredentialManager {
             } catch (_: Exception) {
                 try {
                     appCtx.deleteSharedPreferences(PREFS_FILE)
-                    val ks = java.security.KeyStore.getInstance("AndroidKeyStore")
+                    val ks = KeyStore.getInstance("AndroidKeyStore")
                     ks.load(null)
                     if (ks.containsAlias(MasterKey.DEFAULT_MASTER_KEY_ALIAS)) {
                         ks.deleteEntry(MasterKey.DEFAULT_MASTER_KEY_ALIAS)
@@ -58,7 +60,7 @@ object SecureCredentialManager {
     }
 
     private fun migrateLegacyIfNeeded(context: Context) {
-        val legacyPrefs = context.getSharedPreferences("NumeronPrefs", Context.MODE_PRIVATE)
+        val legacyPrefs = context.getSharedPreferences(LEGACY_PREFS_NAME, Context.MODE_PRIVATE)
         val legacyUser = legacyPrefs.getString("username", null)
         val legacyPass = legacyPrefs.getString("password", null)
         if (!legacyUser.isNullOrEmpty() || !legacyPass.isNullOrEmpty()) {
@@ -84,11 +86,13 @@ object SecureCredentialManager {
             if (credentialsLoaded) return
             migrateLegacyIfNeeded(context)
             val enc = getEncryptedPrefs(context)
-            val legacyPrefs = context.getSharedPreferences("NumeronPrefs", Context.MODE_PRIVATE)
-            val u = enc?.getString(KEY_USERNAME, null)?.takeIf { it.isNotEmpty() }
-                ?: legacyPrefs.getString("username", null)?.takeIf { it.isNotEmpty() }
-            val p = enc?.getString(KEY_PASSWORD, null)?.takeIf { it.isNotEmpty() }
-                ?: legacyPrefs.getString("password", null)?.takeIf { it.isNotEmpty() }
+            var u = enc?.getString(KEY_USERNAME, null)?.takeIf { it.isNotEmpty() }
+            var p = enc?.getString(KEY_PASSWORD, null)?.takeIf { it.isNotEmpty() }
+            if (u == null || p == null) {
+                val legacyPrefs = context.getSharedPreferences(LEGACY_PREFS_NAME, Context.MODE_PRIVATE)
+                if (u == null) u = legacyPrefs.getString("username", null)?.takeIf { it.isNotEmpty() }
+                if (p == null) p = legacyPrefs.getString("password", null)?.takeIf { it.isNotEmpty() }
+            }
             cachedUsername = u
             cachedPassword = p
             credentialsLoaded = true
@@ -100,17 +104,17 @@ object SecureCredentialManager {
             cachedUsername = username.takeIf { it.isNotEmpty() }
             cachedPassword = password.takeIf { it.isNotEmpty() }
             credentialsLoaded = true
+            getEncryptedPrefs(context)?.edit()?.apply {
+                if (username.isEmpty()) remove(KEY_USERNAME) else putString(KEY_USERNAME, username)
+                if (password.isEmpty()) remove(KEY_PASSWORD) else putString(KEY_PASSWORD, password)
+                apply()
+            }
+            context.getSharedPreferences(LEGACY_PREFS_NAME, Context.MODE_PRIVATE)
+                .edit()
+                .remove("username")
+                .remove("password")
+                .apply()
         }
-        getEncryptedPrefs(context)?.edit()?.apply {
-            if (username.isEmpty()) remove(KEY_USERNAME) else putString(KEY_USERNAME, username)
-            if (password.isEmpty()) remove(KEY_PASSWORD) else putString(KEY_PASSWORD, password)
-            apply()
-        }
-        context.getSharedPreferences("NumeronPrefs", Context.MODE_PRIVATE)
-            .edit()
-            .remove("username")
-            .remove("password")
-            .apply()
     }
 
     fun getUsername(context: Context): String? {
@@ -128,12 +132,16 @@ object SecureCredentialManager {
             cachedUsername = null
             cachedPassword = null
             credentialsLoaded = true
+            getEncryptedPrefs(context)?.edit()
+                ?.remove(KEY_USERNAME)
+                ?.remove(KEY_PASSWORD)
+                ?.apply()
+            context.getSharedPreferences(LEGACY_PREFS_NAME, Context.MODE_PRIVATE).edit()
+                .remove("username")
+                .remove("password")
+                .putBoolean("demo_mode", true)
+                .apply()
         }
-        getEncryptedPrefs(context)?.edit()?.clear()?.apply()
-        context.getSharedPreferences("NumeronPrefs", Context.MODE_PRIVATE).edit()
-            .remove("username")
-            .remove("password")
-            .putBoolean("demo_mode", true)
-            .apply()
+        SessionCookieStore.clear(context)
     }
 }
