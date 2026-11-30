@@ -1,15 +1,22 @@
 package fi.numeron.vuorovahti
 
 import android.Manifest
+import android.app.Activity
 import android.app.Dialog
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
 import android.graphics.Color
+import android.graphics.Paint
 import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
+import android.net.Uri
+import android.os.Build
+import android.os.PowerManager
 import android.provider.CalendarContract
+import android.provider.Settings
 import android.text.InputType
 import android.text.method.PasswordTransformationMethod
 import android.transition.Fade
@@ -19,6 +26,7 @@ import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.ViewTreeObserver
 import android.view.Window
 import android.view.WindowManager
 import android.widget.ArrayAdapter
@@ -30,16 +38,25 @@ import android.widget.ScrollView
 import android.widget.Spinner
 import android.widget.Switch
 import android.widget.TextView
+import android.widget.Toast
+import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import androidx.core.content.pm.PackageInfoCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.work.WorkManager
+import com.google.android.play.core.appupdate.AppUpdateManagerFactory
+import com.google.android.play.core.install.model.UpdateAvailability
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.time.DayOfWeek
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import kotlin.math.abs
 
 data class CalendarOption(
     val id: Long,
@@ -65,7 +82,12 @@ data class ShiftColorChoice(
 
 object SettingsDialogHelper {
 
+    private const val PREFS_NAME = "NumeronPrefs"
     const val PRIVACY_POLICY_URL = "https://github.com/okejjjjjj/numeron-vuorovahti/blob/main/privacy.md"
+
+    private val FMT_TS_FI: DateTimeFormatter = DateTimeFormatter.ofPattern("dd.MM.yyyy 'klo' HH:mm")
+    private val FMT_TS_EN: DateTimeFormatter = DateTimeFormatter.ofPattern("dd.MM.yyyy 'at' HH:mm")
+    private val FMT_DATE_DMY: DateTimeFormatter = DateTimeFormatter.ofPattern("dd.MM.yyyy")
 
     val SHIFT_COLOR_CHOICES = listOf(
         ShiftColorChoice("Basilika (Vihreä)", Color.rgb(11, 128, 67), "Basil (Green)"),
@@ -129,7 +151,7 @@ object SettingsDialogHelper {
 
     private fun formatTimestamp(ms: Long, fallback: String, en: Boolean = false): String {
         if (ms <= 0L) return fallback
-        val fmt = DateTimeFormatter.ofPattern(if (en) "dd.MM.yyyy 'at' HH:mm" else "dd.MM.yyyy 'klo' HH:mm")
+        val fmt = if (en) FMT_TS_EN else FMT_TS_FI
         return Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault()).format(fmt)
     }
 
@@ -142,7 +164,7 @@ object SettingsDialogHelper {
     ) {
         val en = DemoModeHelper.isEnglish(context)
         val isDemoActive = DemoModeHelper.isDemoEnabled(context)
-        val prefs = context.getSharedPreferences("NumeronPrefs", Context.MODE_PRIVATE)
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         fun dp(v: Int): Int = UiStyleHelper.dp(context, v)
 
         val isLight = UiStyleHelper.isLight(context)
@@ -163,6 +185,19 @@ object SettingsDialogHelper {
         val (themeInfoBg, themeInfoBd, themeInfoFg) = UiStyleHelper.infoColors(context)
         val (themeWarnBg, themeWarnBd, themeWarnFg) = UiStyleHelper.warningColors(context)
 
+        val bgColor = Color.parseColor(themeBgHex)
+        val cardColor = Color.parseColor(themeCardHex)
+        val borderColor = Color.parseColor(themeBorderHex)
+        val primaryTextColor = Color.parseColor(themeTextPrimary)
+        val softTextColor = Color.parseColor(themeTextSoft)
+        val secondaryTextColor = Color.parseColor(themeTextSecondary)
+        val mutedTextColor = Color.parseColor(themeTextMuted)
+        val hintTextColor = Color.parseColor(themeTextHint)
+        val accentColor = Color.parseColor(themeAccent)
+        val posTextColor = Color.parseColor(themePosText)
+        val negTextColor = Color.parseColor(themeNegText)
+        val warnIconColor = Color.parseColor(themeWarnIcon)
+
         fun makeCardBg(fillHex: String = themeCardHex, strokeHex: String = themeBorderHex, radiusDp: Int = 14): GradientDrawable {
             return GradientDrawable().apply {
                 setColor(Color.parseColor(fillHex))
@@ -173,14 +208,14 @@ object SettingsDialogHelper {
 
         val rootContainer = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.parseColor(themeBgHex))
+            setBackgroundColor(bgColor)
         }
 
         // === YLÄPALKKI ===
         val headerBar = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setBackgroundColor(Color.parseColor(themeCardHex))
+            setBackgroundColor(cardColor)
             setPadding(dp(18), dp(16), dp(16), dp(12))
         }
         val headerTitleCol = LinearLayout(context).apply {
@@ -191,19 +226,19 @@ object SettingsDialogHelper {
             text = if (en) "Settings" else "Asetukset"
             textSize = 20f
             setTypeface(null, Typeface.BOLD)
-            setTextColor(Color.parseColor(themeTextPrimary))
+            setTextColor(primaryTextColor)
         })
         headerTitleCol.addView(TextView(context).apply {
             text = if (en) "Vuorovahti" else "Numeron Vuorovahti"
             textSize = 12f
-            setTextColor(Color.parseColor(themeTextMuted))
+            setTextColor(mutedTextColor)
             setPadding(0, dp(1), 0, 0)
         })
         headerBar.addView(headerTitleCol)
 
         var dialogRef: Dialog? = null
         var testCredentialsJob: Job? = null
-        var asyncInitJob: Job? = null
+        var isDialogDismissed = false
 
         if (isDemoActive) {
             val langPill = LinearLayout(context).apply {
@@ -216,7 +251,7 @@ object SettingsDialogHelper {
                     text = label
                     textSize = 11f
                     setTypeface(null, Typeface.BOLD)
-                    setTextColor(Color.parseColor(if (active) "#FFFFFF" else themeTextMuted))
+                    setTextColor(if (active) Color.WHITE else mutedTextColor)
                     setPadding(dp(9), dp(5), dp(9), dp(5))
                     if (active) {
                         background = makeCardBg("#1982C4", "#38BDF8", 8)
@@ -239,7 +274,7 @@ object SettingsDialogHelper {
         // === 4 VÄLILEHDEN SEGMENTTIPALKKI ===
         val tabBarHost = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.parseColor(themeCardHex))
+            setBackgroundColor(cardColor)
             setPadding(dp(12), dp(2), dp(12), dp(10))
         }
         val tabBar = LinearLayout(context).apply {
@@ -251,7 +286,7 @@ object SettingsDialogHelper {
         rootContainer.addView(tabBarHost)
 
         val divider = View(context).apply {
-            setBackgroundColor(Color.parseColor(themeBorderHex))
+            setBackgroundColor(borderColor)
         }
         rootContainer.addView(divider, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1))
 
@@ -301,7 +336,7 @@ object SettingsDialogHelper {
                         if (shouldCheck) {
                             val dx = ev.x - swipeDownX
                             val dy = ev.y - swipeDownY
-                            if (kotlin.math.abs(dx) > swipeThresholdPx && kotlin.math.abs(dx) > kotlin.math.abs(dy) * 1.8f) {
+                            if (abs(dx) > swipeThresholdPx && abs(dx) > abs(dy) * 1.8f) {
                                 val dir = if (dx < 0f) 1 else -1
                                 if (onTabSwipe?.invoke(dir) == true) {
                                     val cancelEv = MotionEvent.obtain(ev)
@@ -376,7 +411,7 @@ object SettingsDialogHelper {
                 } else {
                     UiStyleHelper.rippleTransparentBg(context, 9f)
                 }
-                btn.setTextColor(if (active) Color.WHITE else Color.parseColor(themeTextMuted))
+                btn.setTextColor(if (active) Color.WHITE else mutedTextColor)
                 btn.setTypeface(null, if (active) Typeface.BOLD else Typeface.NORMAL)
             }
             scrollView.scrollTo(0, 0)
@@ -426,7 +461,7 @@ object SettingsDialogHelper {
                 textSize = 11f
                 letterSpacing = 0.06f
                 setTypeface(null, Typeface.BOLD)
-                setTextColor(Color.parseColor(themeAccent))
+                setTextColor(accentColor)
                 setPadding(0, 0, 0, dp(8))
             }
             card.addView(sectionHeader)
@@ -437,14 +472,14 @@ object SettingsDialogHelper {
         fun createLabel(text: String): TextView = TextView(context).apply {
             this.text = text
             textSize = 12.5f
-            setTextColor(Color.parseColor(themeTextSecondary))
+            setTextColor(secondaryTextColor)
             setPadding(dp(2), dp(10), 0, dp(5))
         }
 
         fun styleEditText(et: EditText) {
             et.background = makeCardBg(themeCardAltHex, themeBorderHex, 12)
-            et.setTextColor(Color.parseColor(themeTextPrimary))
-            et.setHintTextColor(Color.parseColor(themeTextHint))
+            et.setTextColor(primaryTextColor)
+            et.setHintTextColor(hintTextColor)
             et.setPadding(dp(12), dp(10), dp(12), dp(10))
             et.textSize = 14f
         }
@@ -500,12 +535,12 @@ object SettingsDialogHelper {
                 text = title
                 textSize = 14f
                 setTypeface(null, Typeface.BOLD)
-                setTextColor(Color.parseColor(themeTextPrimary))
+                setTextColor(primaryTextColor)
             })
             textCol.addView(TextView(context).apply {
                 text = subtitle
                 textSize = 12f
-                setTextColor(Color.parseColor(themeTextMuted))
+                setTextColor(mutedTextColor)
                 setPadding(0, dp(2), 0, 0)
             })
 
@@ -514,7 +549,7 @@ object SettingsDialogHelper {
                 thumbTintList = ColorStateList(
                     arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
                     intArrayOf(
-                        Color.parseColor(themeAccent),
+                        accentColor,
                         Color.parseColor(if (isLight) "#FFFFFF" else "#94A3B8")
                     )
                 )
@@ -541,15 +576,15 @@ object SettingsDialogHelper {
             return object : ArrayAdapter<Any>(context, android.R.layout.simple_spinner_item, items) {
                 override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
                     val tv = super.getView(position, convertView, parent) as TextView
-                    tv.setTextColor(Color.parseColor(themeTextPrimary))
+                    tv.setTextColor(primaryTextColor)
                     tv.textSize = 14f
                     return tv
                 }
 
                 override fun getDropDownView(position: Int, convertView: View?, parent: ViewGroup): View {
                     val tv = super.getDropDownView(position, convertView, parent) as TextView
-                    tv.setBackgroundColor(Color.parseColor(themeCardHex))
-                    tv.setTextColor(Color.parseColor(themeTextPrimary))
+                    tv.setBackgroundColor(cardColor)
+                    tv.setTextColor(primaryTextColor)
                     tv.setPadding(dp(14), dp(12), dp(14), dp(12))
                     tv.textSize = 14f
                     return tv
@@ -557,10 +592,10 @@ object SettingsDialogHelper {
             }
         }
 
-        fun launchSystemSettingsIntent(intent: android.content.Intent): Boolean {
+        fun launchSystemSettingsIntent(intent: Intent): Boolean {
             return try {
-                if (context !is android.app.Activity) {
-                    intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                if (context !is Activity) {
+                    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 }
                 context.startActivity(intent)
                 true
@@ -571,69 +606,58 @@ object SettingsDialogHelper {
 
         fun openPlayStorePage() {
             val pkg = context.packageName
-            val marketIntent = android.content.Intent(
-                android.content.Intent.ACTION_VIEW,
-                android.net.Uri.parse("market://details?id=$pkg")
-            )
+            val marketIntent = Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=$pkg"))
             if (!launchSystemSettingsIntent(marketIntent)) {
-                launchSystemSettingsIntent(
-                    android.content.Intent(
-                        android.content.Intent.ACTION_VIEW,
-                        android.net.Uri.parse("https://play.google.com/store/apps/details?id=$pkg")
-                    )
-                )
+                launchSystemSettingsIntent(Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/apps/details?id=$pkg")))
             }
         }
 
         fun openPrivacyPolicy() {
             val url = PRIVACY_POLICY_URL.trim()
             if (url.startsWith("https://") || url.startsWith("http://")) {
-                if (!launchSystemSettingsIntent(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url)))) {
-                    android.widget.Toast.makeText(
+                if (!launchSystemSettingsIntent(Intent(Intent.ACTION_VIEW, Uri.parse(url)))) {
+                    Toast.makeText(
                         context,
                         if (en) "Could not open browser" else "Selainta ei voitu avata",
-                        android.widget.Toast.LENGTH_SHORT
+                        Toast.LENGTH_SHORT
                     ).show()
                 }
             }
         }
 
         fun openBatteryOptimizationSettings() {
-            val pkgUri = android.net.Uri.parse("package:${context.packageName}")
-            if (!launchSystemSettingsIntent(android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkgUri))) {
-                launchSystemSettingsIntent(android.content.Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+            val pkgUri = Uri.parse("package:${context.packageName}")
+            if (!launchSystemSettingsIntent(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkgUri))) {
+                launchSystemSettingsIntent(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
             }
         }
 
         fun openNotificationSettings() {
-            val pkgUri = android.net.Uri.parse("package:${context.packageName}")
-            val notifIntent = android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
-                putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName)
+            val pkgUri = Uri.parse("package:${context.packageName}")
+            val notifIntent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
             }
             if (!launchSystemSettingsIntent(notifIntent)) {
-                launchSystemSettingsIntent(android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkgUri))
+                launchSystemSettingsIntent(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkgUri))
             }
         }
 
         fun openExactAlarmSettings() {
-            val pkgUri = android.net.Uri.parse("package:${context.packageName}")
-            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
-                val exactIntent = android.content.Intent(
-                    android.provider.Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
-                    pkgUri
-                )
+            val pkgUri = Uri.parse("package:${context.packageName}")
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                val exactIntent = Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, pkgUri)
                 if (!launchSystemSettingsIntent(exactIntent)) {
-                    launchSystemSettingsIntent(android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkgUri))
+                    launchSystemSettingsIntent(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkgUri))
                 }
             } else {
-                launchSystemSettingsIntent(android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkgUri))
+                launchSystemSettingsIntent(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkgUri))
             }
         }
 
         fun areAppNotificationsAllowed(): Boolean {
-            val hasRuntimePerm = android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.TIRAMISU ||
+            val hasRuntimePerm = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
                 ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
-            return hasRuntimePerm && androidx.core.app.NotificationManagerCompat.from(context).areNotificationsEnabled()
+            return hasRuntimePerm && NotificationManagerCompat.from(context).areNotificationsEnabled()
         }
 
         fun addStatusRow(parent: LinearLayout, title: String, value: String, subValue: String? = null): Pair<TextView, TextView> {
@@ -651,13 +675,13 @@ object SettingsDialogHelper {
             box.addView(TextView(context).apply {
                 text = title
                 textSize = 11f
-                setTextColor(Color.parseColor(themeTextMuted))
+                setTextColor(mutedTextColor)
             })
             val valueTv = TextView(context).apply {
                 text = value
                 textSize = 14f
                 setTypeface(null, Typeface.BOLD)
-                setTextColor(Color.parseColor(themeTextPrimary))
+                setTextColor(primaryTextColor)
                 setPadding(0, dp(2), 0, 0)
                 UiStyleHelper.applyTabularNums(this)
             }
@@ -665,7 +689,7 @@ object SettingsDialogHelper {
             val subTv = TextView(context).apply {
                 text = subValue ?: ""
                 textSize = 12f
-                setTextColor(Color.parseColor(themeAccent))
+                setTextColor(accentColor)
                 setPadding(0, dp(2), 0, 0)
                 visibility = if (!subValue.isNullOrEmpty()) View.VISIBLE else View.GONE
             }
@@ -692,7 +716,7 @@ object SettingsDialogHelper {
             textSize = 11f
             letterSpacing = 0.06f
             setTypeface(null, Typeface.BOLD)
-            setTextColor(Color.parseColor(themeWarnIcon))
+            setTextColor(warnIconColor)
         })
         val updateBannerSubTv = TextView(context).apply {
             text = if (en) {
@@ -756,7 +780,7 @@ object SettingsDialogHelper {
                 } else {
                     UiStyleHelper.rippleTransparentBg(context, 9f)
                 }
-                b.setTextColor(if (active) Color.WHITE else Color.parseColor(themeTextMuted))
+                b.setTextColor(if (active) Color.WHITE else mutedTextColor)
                 b.setTypeface(null, if (active) Typeface.BOLD else Typeface.NORMAL)
             }
         }
@@ -785,8 +809,9 @@ object SettingsDialogHelper {
         val authCard = createSectionCard(secConn, if (en) "Login and connection" else "Kirjautuminen ja yhteys")
 
         authCard.addView(createLabel(if (en) "Organization ID or address (e.g. demo)" else "Organisaatiotunnus tai osoite (esim. demo)"))
+        val savedServerUrlPref = (prefs.getString("server_url", "") ?: "").trim()
         val savedOrgPref = (prefs.getString("org_raw_input", "") ?: "").trim()
-            .ifEmpty { (prefs.getString("server_url", "") ?: "").trim() }
+            .ifEmpty { savedServerUrlPref }
         val editOrg = EditText(context).apply {
             hint = "demo"
             setText(savedOrgPref)
@@ -806,7 +831,10 @@ object SettingsDialogHelper {
         }
         authCard.addView(editUser)
 
+        var asyncInitCompleted = false
+        var initialUser = ""
         var existingPassword = ""
+        var wasBlockedOnOpen = false
 
         authCard.addView(createLabel(if (en) "Password" else "Salasana"))
         val editPass = EditText(context).apply {
@@ -821,7 +849,7 @@ object SettingsDialogHelper {
 
         val tvTestStatus = TextView(context).apply {
             text = ""
-            setTextColor(Color.parseColor(themeTextMuted))
+            setTextColor(mutedTextColor)
             textSize = 13f
             setPadding(0, dp(8), 0, dp(2))
         }
@@ -836,17 +864,17 @@ object SettingsDialogHelper {
                 val pass = if (typedPass.isNotEmpty()) typedPass else existingPassword
 
                 if (normalizedUrl.isEmpty()) {
-                    tvTestStatus.setTextColor(Color.parseColor(themeNegText))
+                    tvTestStatus.setTextColor(negTextColor)
                     tvTestStatus.text = if (en) "Error: Enter organization ID." else "Virhe: Syötä organisaatiotunnus."
                     return@setOnClickListener
                 }
                 if (user.isEmpty() || pass.isEmpty()) {
-                    tvTestStatus.setTextColor(Color.parseColor(themeNegText))
+                    tvTestStatus.setTextColor(negTextColor)
                     tvTestStatus.text = if (en) "Error: Enter username and password." else "Virhe: Syötä käyttäjätunnus ja salasana."
                     return@setOnClickListener
                 }
                 if (DemoModeHelper.isDemoCredentials(editOrg.text.toString(), user, pass)) {
-                    tvTestStatus.setTextColor(Color.parseColor(themePosText))
+                    tvTestStatus.setTextColor(posTextColor)
                     tvTestStatus.text = if (en) {
                         "Demo mode recognized! Save settings to enable demo mode."
                     } else {
@@ -856,15 +884,14 @@ object SettingsDialogHelper {
                 }
 
                 isEnabled = false
-                tvTestStatus.setTextColor(Color.parseColor(themeAccent))
+                tvTestStatus.setTextColor(accentColor)
                 tvTestStatus.text = if (en) "Testing address $normalizedUrl..." else "Testataan osoitetta $normalizedUrl..."
 
                 testCredentialsJob?.cancel()
-                testCredentialsJob = testLoginWithHiddenWebView(context, normalizedUrl, user, pass) { success, message ->
+                testCredentialsJob = testCredentialsAsync(normalizedUrl, user, pass) { success, message ->
+                    if (isDialogDismissed) return@testCredentialsAsync
                     isEnabled = true
-                    tvTestStatus.setTextColor(
-                        if (success) Color.parseColor(themePosText) else Color.parseColor(themeNegText)
-                    )
+                    tvTestStatus.setTextColor(if (success) posTextColor else negTextColor)
                     tvTestStatus.text = message
                 }
             }
@@ -878,15 +905,15 @@ object SettingsDialogHelper {
                 "Tunnukset tallennetaan vain laitteellesi ja välitetään ainoastaan antamaasi Numeron-osoitteeseen. Niitä ei tallenneta tai jaeta ulkopuolisille palvelimille."
             }
             textSize = 11f
-            setTextColor(Color.parseColor(themeTextMuted))
+            setTextColor(mutedTextColor)
             setPadding(0, dp(8), 0, dp(4))
         })
         authCard.addView(TextView(context).apply {
             text = if (en) "Read privacy policy →" else "Lue tietoturvaseloste →"
             textSize = 12.5f
             setTypeface(null, Typeface.BOLD)
-            setTextColor(Color.parseColor(themeAccent))
-            paintFlags = paintFlags or android.graphics.Paint.UNDERLINE_TEXT_FLAG
+            setTextColor(accentColor)
+            paintFlags = paintFlags or Paint.UNDERLINE_TEXT_FLAG
             setPadding(0, dp(4), 0, dp(2))
             setOnClickListener { openPrivacyPolicy() }
         })
@@ -920,6 +947,7 @@ object SettingsDialogHelper {
             try {
                 val future = WorkManager.getInstance(context).getWorkInfosForUniqueWork("NumeronVuorovahtiSync")
                 future.addListener({
+                    if (isDialogDismissed) return@addListener
                     try {
                         val infos = future.get()
                         val nextRun = infos.firstOrNull { !it.state.isFinished }?.nextScheduleTimeMillis ?: 0L
@@ -953,7 +981,7 @@ object SettingsDialogHelper {
             if (initialShiftReminders && nextNotifMs > System.currentTimeMillis()) nextNotifLabel else null
         )
 
-        val powerManager = context.getSystemService(Context.POWER_SERVICE) as android.os.PowerManager
+        val powerManager = context.getSystemService(Context.POWER_SERVICE) as PowerManager
         val (batteryOptValueTv, batteryOptSubTv) = addStatusRow(
             statusCard,
             if (en) "Battery optimization" else "Akun virransäästörajoitukset",
@@ -1000,7 +1028,6 @@ object SettingsDialogHelper {
         calDetailsContainer.addView(createLabel(if (en) "Target calendar" else "Kohdekalenteri"))
         val spinnerCalendar = Spinner(context).apply { styleSpinner(this) }
         spinnerCalendar.adapter = createDarkAdapter(listOf(if (en) "Loading calendars…" else "Haetaan kalentereita…"))
-        var loadedCalendars: List<CalendarOption> = emptyList()
         calDetailsContainer.addView(spinnerCalendar)
 
         calDetailsContainer.addView(createLabel(if (en) "Person tag for shared calendar (optional)" else "Henkilötunniste yhteiskalenteriin (valinnainen)"))
@@ -1022,6 +1049,9 @@ object SettingsDialogHelper {
         var selectedEveningRgb = prefs.getInt("color_evening_rgb", DEFAULT_EVENING_RGB)
         var selectedNightRgb = prefs.getInt("color_night_rgb", DEFAULT_NIGHT_RGB)
 
+        val dotActiveStrokeColor = if (isLight) Color.parseColor("#0F172A") else Color.WHITE
+        val dotIdleStrokeColor = Color.parseColor(if (isLight) "#330F172A" else "#33FFFFFF")
+
         fun addColorDotPicker(
             parent: LinearLayout,
             titlePrefix: String,
@@ -1035,7 +1065,7 @@ object SettingsDialogHelper {
             val lbl = TextView(context).apply {
                 text = "$titlePrefix  •  ${nameOf(currentRgb)}"
                 textSize = 12.5f
-                setTextColor(Color.parseColor(themeTextSecondary))
+                setTextColor(secondaryTextColor)
                 setPadding(dp(2), dp(8), 0, dp(6))
             }
             parent.addView(lbl)
@@ -1055,9 +1085,9 @@ object SettingsDialogHelper {
                         shape = GradientDrawable.OVAL
                         setColor(rgb)
                         if (active) {
-                            setStroke(dp(3), if (isLight) Color.parseColor("#0F172A") else Color.WHITE)
+                            setStroke(dp(3), dotActiveStrokeColor)
                         } else {
-                            setStroke(1, Color.parseColor(if (isLight) "#330F172A" else "#33FFFFFF"))
+                            setStroke(1, dotIdleStrokeColor)
                         }
                     }
                     v.scaleX = if (active) 1.12f else 1f
@@ -1122,9 +1152,9 @@ object SettingsDialogHelper {
 
         val savedAnchorIso = prefs.getString("shift_period_anchor_iso", "2026-12-28").orEmpty().trim()
         val initialAnchorDisplay = try {
-            java.time.LocalDate.parse(savedAnchorIso)
-                .with(java.time.DayOfWeek.MONDAY)
-                .format(DateTimeFormatter.ofPattern("dd.MM.yyyy"))
+            LocalDate.parse(savedAnchorIso)
+                .with(DayOfWeek.MONDAY)
+                .format(FMT_DATE_DMY)
         } catch (_: Exception) {
             "28.12.2026"
         }
@@ -1264,14 +1294,14 @@ object SettingsDialogHelper {
                 "Vuorovahti on maksuton ja itsenäinen harrastusprojekti. Kaikki ominaisuudet ovat aina kaikkien käytössä. Halutessasi voit tukea kehitystä vapaaehtoisella kertamaksulla:"
             }
             textSize = 12.5f
-            setTextColor(Color.parseColor(themeTextSecondary))
+            setTextColor(secondaryTextColor)
             setPadding(0, 0, 0, dp(8))
         })
 
         val tvSupportStatus = TextView(context).apply {
             text = if (en) "Fetching support options from Google Play..." else "Haetaan tukivaihtoehtoja Google Playsta..."
             textSize = 12f
-            setTextColor(Color.parseColor(themeTextMuted))
+            setTextColor(mutedTextColor)
             setPadding(0, dp(2), 0, dp(4))
         }
         supportCard.addView(tvSupportStatus)
@@ -1285,7 +1315,7 @@ object SettingsDialogHelper {
             text = if (en) "☕ Buy the developer a coffee" else "☕ Tarjoa kehittäjälle kahvit"
             styleButton(this, themeInfoBg, themeInfoBd, themeInfoFg)
             setOnClickListener {
-                tvSupportStatus.setTextColor(Color.parseColor(themeAccent))
+                tvSupportStatus.setTextColor(accentColor)
                 tvSupportStatus.text = if (en) "Connecting to Google Play..." else "Yhdistetään Google Playhin..."
                 billingHelper.startConnection()
             }
@@ -1295,7 +1325,7 @@ object SettingsDialogHelper {
         billingHelper = SupportBillingHelper(
             context = context,
             onProductsLoaded = { products ->
-                tvSupportStatus.setTextColor(Color.parseColor(themeTextMuted))
+                tvSupportStatus.setTextColor(mutedTextColor)
                 tvSupportStatus.text = if (en) "Choose a one-time tip (Google Play):" else "Valitse sopiva kertatuki (Google Play):"
                 tipButtonsContainer.removeAllViews()
                 val icons = listOf("☕", "🥐", "🍲")
@@ -1312,7 +1342,7 @@ object SettingsDialogHelper {
                 }
             },
             onStatusMessage = { msg, isSuccess ->
-                tvSupportStatus.setTextColor(Color.parseColor(if (isSuccess) themePosText else themeTextMuted))
+                tvSupportStatus.setTextColor(if (isSuccess) posTextColor else mutedTextColor)
                 tvSupportStatus.text = msg
             }
         )
@@ -1321,13 +1351,13 @@ object SettingsDialogHelper {
         val aboutCard = createSectionCard(secAbout, if (en) "About and privacy" else "Tietoja ja tietoturva")
 
         val (installedVersionName, installedVersionCode) = try {
-            val pInfo = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+            val pInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 context.packageManager.getPackageInfo(context.packageName, PackageManager.PackageInfoFlags.of(0))
             } else {
                 @Suppress("DEPRECATION")
                 context.packageManager.getPackageInfo(context.packageName, 0)
             }
-            val vCode = androidx.core.content.pm.PackageInfoCompat.getLongVersionCode(pInfo)
+            val vCode = PackageInfoCompat.getLongVersionCode(pInfo)
             (pInfo.versionName ?: "?") to vCode
         } catch (_: Exception) {
             "?" to 0L
@@ -1363,27 +1393,27 @@ object SettingsDialogHelper {
                 "Tämä on itsenäinen, epävirallinen kolmannen osapuolen asiakassovellus. Numeron vuorovahti ei ole millään tavalla sidoksissa Vismaan, Numeroniin tai muihin mahdollisiin tahoihin."
             }
             textSize = 11f
-            setTextColor(Color.parseColor(themeTextMuted))
+            setTextColor(mutedTextColor)
             setPadding(0, dp(10), 0, dp(2))
         })
 
         // === ALAPALKKI ===
         val bottomDivider = View(context).apply {
-            setBackgroundColor(Color.parseColor(themeBorderHex))
+            setBackgroundColor(borderColor)
         }
         rootContainer.addView(bottomDivider, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1))
 
         val footerBar = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.END
-            setBackgroundColor(Color.parseColor(themeCardHex))
+            setBackgroundColor(cardColor)
             setPadding(dp(16), dp(10), dp(16), dp(12))
         }
 
         val btnCancel = Button(context).apply {
             text = if (en) "Cancel" else "Peruuta"
             background = UiStyleHelper.rippleHairlineBg(context, themeBtnHex, 12f)
-            setTextColor(Color.parseColor(themeTextSecondary))
+            setTextColor(secondaryTextColor)
             isAllCaps = false
             textSize = 14f
             setPadding(dp(18), dp(10), dp(18), dp(10))
@@ -1415,24 +1445,25 @@ object SettingsDialogHelper {
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
         dialog.setContentView(rootContainer)
         dialog.window?.apply {
-            setBackgroundDrawable(ColorDrawable(Color.parseColor(themeBgHex)))
+            setBackgroundDrawable(ColorDrawable(bgColor))
             setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT)
-            statusBarColor = Color.parseColor(themeCardHex)
-            navigationBarColor = Color.parseColor(themeCardHex)
-            androidx.core.view.WindowInsetsControllerCompat(this, decorView).apply {
+            @Suppress("DEPRECATION")
+            run {
+                statusBarColor = cardColor
+                navigationBarColor = cardColor
+                setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+            }
+            WindowInsetsControllerCompat(this, decorView).apply {
                 isAppearanceLightStatusBars = isLight
                 isAppearanceLightNavigationBars = isLight
             }
-            setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
         }
         dialogRef = dialog
 
         selectSettingsTab(0)
 
-        var isDialogDismissed = false
-
         // Ladataan raskas I/O taustasäikeessä (kalenterit, salatut tunnukset, estotila, muutosten määrä)
-        asyncInitJob = CoroutineScope(Dispatchers.Main).launch {
+        val asyncInitJob = CoroutineScope(Dispatchers.Main).launch {
             val loadedData = withContext(Dispatchers.IO) {
                 val cals = getAvailableCalendars(context)
                 val u = SecureCredentialManager.getUsername(context) ?: ""
@@ -1444,11 +1475,13 @@ object SettingsDialogHelper {
             if (isDialogDismissed) return@launch
 
             @Suppress("UNCHECKED_CAST")
-            loadedCalendars = loadedData[0] as List<CalendarOption>
+            val cals = loadedData[0] as List<CalendarOption>
             val u = loadedData[1] as String
+            initialUser = u
             existingPassword = loadedData[2] as String
-            val blocked = loadedData[3] as Boolean
+            wasBlockedOnOpen = loadedData[3] as Boolean
             val pendingChangesCount = loadedData[4] as Int
+            asyncInitCompleted = true
 
             if (editUser.text.isNullOrEmpty() && u.isNotEmpty()) {
                 editUser.setText(u)
@@ -1456,18 +1489,18 @@ object SettingsDialogHelper {
             if (existingPassword.isNotEmpty()) {
                 editPass.hint = if (en) "•••••••• (saved – type new to change)" else "•••••••• (tallennettu – kirjoita uusi vaihtaaksesi)"
             }
-            if (blocked) {
-                tvTestStatus.setTextColor(Color.parseColor(themeNegText))
+            if (wasBlockedOnOpen) {
+                tvTestStatus.setTextColor(negTextColor)
                 tvTestStatus.text = if (en) {
                     "Automatic login paused after a rejected password. Please verify your credentials and save."
                 } else {
                     "Automaattinen kirjautuminen pysäytettiin virheellisen tunnuksen tai salasanan vuoksi. Tarkista tiedot ja tallenna."
                 }
             }
-            if (loadedCalendars.isNotEmpty()) {
-                spinnerCalendar.adapter = createDarkAdapter(loadedCalendars)
+            if (cals.isNotEmpty()) {
+                spinnerCalendar.adapter = createDarkAdapter(cals)
                 val savedCalId = prefs.getLong("calendar_id", -1L)
-                val idx = loadedCalendars.indexOfFirst { it.id == savedCalId }
+                val idx = cals.indexOfFirst { it.id == savedCalId }
                 spinnerCalendar.setSelection(if (idx >= 0) idx else 0)
             } else {
                 spinnerCalendar.adapter = createDarkAdapter(listOf(if (en) "No writable calendars" else "Ei kirjoitettavia kalentereita"))
@@ -1478,15 +1511,15 @@ object SettingsDialogHelper {
 
         fun checkForAppUpdate() {
             try {
-                val appUpdateManager = com.google.android.play.core.appupdate.AppUpdateManagerFactory.create(context.applicationContext)
+                val appUpdateManager = AppUpdateManagerFactory.create(context.applicationContext)
                 appUpdateManager.appUpdateInfo
                     .addOnSuccessListener { info ->
-                        val act = context as? android.app.Activity
+                        val act = context as? Activity
                         if (isDialogDismissed || (act != null && (act.isFinishing || act.isDestroyed))) return@addOnSuccessListener
                         val availability = info.updateAvailability()
                         val updateAvailable =
-                            availability == com.google.android.play.core.install.model.UpdateAvailability.UPDATE_AVAILABLE ||
-                            availability == com.google.android.play.core.install.model.UpdateAvailability.DEVELOPER_TRIGGERED_UPDATE_IN_PROGRESS
+                            availability == UpdateAvailability.UPDATE_AVAILABLE ||
+                                availability == UpdateAvailability.DEVELOPER_TRIGGERED_UPDATE_IN_PROGRESS
                         if (updateAvailable) {
                             val availCode = info.availableVersionCode()
                             updateBanner.visibility = View.VISIBLE
@@ -1496,25 +1529,25 @@ object SettingsDialogHelper {
                                 "Uudempi versio (koontiversio $availCode) on saatavilla Google Playssa. Päivitä sovellus saadaksesi uusimmat korjaukset."
                             }
                             versionSubTv.text = if (en) "Outdated – update available (build $availCode)" else "Vanhentunut – uusi versio saatavilla (koontiversio $availCode)"
-                            versionSubTv.setTextColor(Color.parseColor(themeWarnIcon))
+                            versionSubTv.setTextColor(warnIconColor)
                             versionSubTv.visibility = View.VISIBLE
                             btnUpdateApp.visibility = View.VISIBLE
                         } else {
                             versionSubTv.text = if (en) "Up to date" else "Sovellus on ajan tasalla"
-                            versionSubTv.setTextColor(Color.parseColor(themePosText))
+                            versionSubTv.setTextColor(posTextColor)
                             versionSubTv.visibility = View.VISIBLE
                         }
                     }
                     .addOnFailureListener {
-                        val act = context as? android.app.Activity
+                        val act = context as? Activity
                         if (isDialogDismissed || (act != null && (act.isFinishing || act.isDestroyed))) return@addOnFailureListener
                         versionSubTv.text = if (en) "Tap to check Google Play for updates" else "Napauta tarkistaaksesi päivitykset Google Playsta"
-                        versionSubTv.setTextColor(Color.parseColor(themeTextMuted))
+                        versionSubTv.setTextColor(mutedTextColor)
                         versionSubTv.visibility = View.VISIBLE
                     }
             } catch (_: Exception) {
                 versionSubTv.text = if (en) "Tap to check Google Play for updates" else "Napauta tarkistaaksesi päivitykset Google Playsta"
-                versionSubTv.setTextColor(Color.parseColor(themeTextMuted))
+                versionSubTv.setTextColor(mutedTextColor)
                 versionSubTv.visibility = View.VISIBLE
             }
         }
@@ -1534,14 +1567,14 @@ object SettingsDialogHelper {
             }
             sheetContent.addView(TextView(context).apply {
                 text = header.uppercase()
-                setTextColor(Color.parseColor(if (positiveDanger) themeWarnIcon else themeAccent))
+                setTextColor(if (positiveDanger) warnIconColor else accentColor)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
                 setTypeface(null, Typeface.BOLD)
                 letterSpacing = 0.06f
             })
             sheetContent.addView(TextView(context).apply {
                 text = message
-                setTextColor(Color.parseColor(themeTextSoft))
+                setTextColor(softTextColor)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
                 setPadding(0, dp(8), 0, dp(16))
             })
@@ -1552,7 +1585,7 @@ object SettingsDialogHelper {
             val bNeg = Button(context).apply {
                 text = negativeLabel
                 isAllCaps = false
-                setTextColor(Color.parseColor(themeTextSecondary))
+                setTextColor(secondaryTextColor)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
                 background = UiStyleHelper.rippleHairlineBg(context, themeBtnHex, 12f)
                 setOnClickListener {
@@ -1595,18 +1628,25 @@ object SettingsDialogHelper {
         btnCancel.setOnClickListener { dialog.dismiss() }
 
         btnSave.setOnClickListener {
+            btnSave.isEnabled = false
             val rawOrg = editOrg.text.toString().trim()
             val normalizedUrl = UrlNormalizer.normalizeOrgUrl(rawOrg)
             val selectedCal = spinnerCalendar.selectedItem as? CalendarOption
             val userTag = editUserTag.text.toString().trim()
             val reminderMins = (editReminder.text.toString().toIntOrNull() ?: 30).coerceIn(1, 240)
 
-            val savedUser = editUser.text.toString().trim()
+            val typedUser = editUser.text.toString().trim()
             val typedPass = editPass.text.toString()
+
+            // Suojaa tilanne, jossa käyttäjä painaa Tallenna ennen asyncInitJob:n valmistumista
+            val effectiveInitialUser = if (asyncInitCompleted) initialUser else SecureCredentialManager.getUsername(context).orEmpty()
+            val effectiveExistingPass = if (asyncInitCompleted) existingPassword else SecureCredentialManager.getPassword(context).orEmpty()
+
+            val savedUser = if (!asyncInitCompleted && typedUser.isEmpty()) effectiveInitialUser else typedUser
             val savedPass = when {
                 savedUser.isEmpty() -> ""
                 typedPass.isNotEmpty() -> typedPass
-                else -> existingPassword
+                else -> effectiveExistingPass
             }
             val newSyncCalendar = switchSyncCalendar.isChecked
             val newShiftReminders = switchShiftReminders.isChecked
@@ -1624,14 +1664,14 @@ object SettingsDialogHelper {
                 val parsedDate = if (rawAnchorInput.contains(".")) {
                     val p = rawAnchorInput.split(".").map { it.trim() }
                     if (p.size == 3) {
-                        java.time.LocalDate.of(p[2].toInt(), p[1].toInt(), p[0].toInt())
+                        LocalDate.of(p[2].toInt(), p[1].toInt(), p[0].toInt())
                     } else {
-                        java.time.LocalDate.of(2026, 12, 28)
+                        LocalDate.of(2026, 12, 28)
                     }
                 } else {
-                    java.time.LocalDate.parse(rawAnchorInput)
+                    LocalDate.parse(rawAnchorInput)
                 }
-                parsedDate.with(java.time.DayOfWeek.MONDAY).toString()
+                parsedDate.with(DayOfWeek.MONDAY).toString()
             } catch (_: Exception) {
                 prefs.getString("shift_period_anchor_iso", "2026-12-28") ?: "2026-12-28"
             }
@@ -1641,8 +1681,17 @@ object SettingsDialogHelper {
                 UrlNormalizer.isDemoInput(rawOrg) ||
                 DemoModeHelper.isDemoCredentials(rawOrg, savedUser, savedPass)
 
-            SecureCredentialManager.saveCredentials(context, savedUser, savedPass)
-            BackgroundAuthHelper.clearSessionCache(context)
+            val authChanged = (rawOrg != savedOrgPref) ||
+                (normalizedUrl != savedServerUrlPref) ||
+                (savedUser != effectiveInitialUser) ||
+                (savedPass != effectiveExistingPass) ||
+                (isDemo != isDemoActive) ||
+                wasBlockedOnOpen
+
+            if (authChanged) {
+                SecureCredentialManager.saveCredentials(context, savedUser, savedPass)
+                BackgroundAuthHelper.clearSessionCache(context)
+            }
 
             prefs.edit()
                 .putString("org_raw_input", rawOrg)
@@ -1683,7 +1732,6 @@ object SettingsDialogHelper {
 
             fun checkSyncDisableAndFinish() {
                 if (initialSyncCalendar && !newSyncCalendar) {
-                    btnSave.isEnabled = false
                     val appCtx = context.applicationContext
                     CoroutineScope(Dispatchers.IO).launch {
                         val targetCalId = selectedCal?.id ?: CalendarSyncHelper.getTargetCalendarId(appCtx)
@@ -1693,8 +1741,8 @@ object SettingsDialogHelper {
                             0
                         }
                         withContext(Dispatchers.Main) {
-                            val act = context as? android.app.Activity
-                            if (act != null && (act.isFinishing || act.isDestroyed)) return@withContext
+                            val act = context as? Activity
+                            if (isDialogDismissed || (act != null && (act.isFinishing || act.isDestroyed))) return@withContext
                             if (targetCalId != null && futureCount > 0) {
                                 showConfirmSheet(
                                     header = if (en) "Delete calendar events?" else "Poistetaanko kalenterimerkinnät?",
@@ -1710,7 +1758,7 @@ object SettingsDialogHelper {
                                         CoroutineScope(Dispatchers.IO).launch {
                                             CalendarSyncHelper.deleteFutureSyncedEvents(appCtx, targetCalId)
                                             withContext(Dispatchers.Main) {
-                                                val curAct = context as? android.app.Activity
+                                                val curAct = context as? Activity
                                                 if (curAct == null || (!curAct.isFinishing && !curAct.isDestroyed)) {
                                                     finishSave(forceSync = missingCacheForReminders)
                                                 }
@@ -1755,12 +1803,12 @@ object SettingsDialogHelper {
             val nowIgnoringBattery = powerManager.isIgnoringBatteryOptimizations(context.packageName)
             if (nowIgnoringBattery) {
                 batteryOptValueTv.text = if (en) "Unrestricted (background sync active)" else "Ei rajoitettu (taustasynkronointi aktiivinen)"
-                batteryOptValueTv.setTextColor(Color.parseColor(themePosText))
+                batteryOptValueTv.setTextColor(posTextColor)
                 batteryOptSubTv.text = if (en) "App info → Battery usage" else "Sovelluksen tiedot → Akun käyttö"
                 batteryOptSubTv.visibility = View.VISIBLE
             } else {
                 batteryOptValueTv.text = if (en) "Optimized – tap to remove restriction" else "Optimoitu – napauta poistaaksesi rajoitus"
-                batteryOptValueTv.setTextColor(Color.parseColor(themeTextPrimary))
+                batteryOptValueTv.setTextColor(primaryTextColor)
                 batteryOptSubTv.text = if (en) "Open App info → Battery usage → Allow background / Unrestricted" else "Avaa Sovelluksen tiedot → Akun käyttö → Salli taustatoiminta / Ei rajoitettu"
                 batteryOptSubTv.visibility = View.VISIBLE
             }
@@ -1768,12 +1816,12 @@ object SettingsDialogHelper {
             val exactAllowed = CalendarSyncHelper.canScheduleExactAlarms(context)
             if (exactAllowed) {
                 exactAlarmValueTv.text = if (en) "Allowed (on-time reminders)" else "Käytössä (ilmoitukset ajallaan)"
-                exactAlarmValueTv.setTextColor(Color.parseColor(themePosText))
+                exactAlarmValueTv.setTextColor(posTextColor)
                 exactAlarmSubTv.text = if (en) "Tap to open alarm settings" else "Napauta avataksesi hälytysasetukset"
                 exactAlarmSubTv.visibility = View.VISIBLE
             } else {
                 exactAlarmValueTv.text = if (en) "Restricted – tap to allow exact alarms" else "Rajoitettu – napauta salliaksesi tarkat hälytykset"
-                exactAlarmValueTv.setTextColor(Color.parseColor(themeWarnIcon))
+                exactAlarmValueTv.setTextColor(warnIconColor)
                 exactAlarmSubTv.text = if (en) "Prevents Android from delaying clock-in/out reminders" else "Estää Androidia viivästyttämästä leimausilmoituksia"
                 exactAlarmSubTv.visibility = View.VISIBLE
             }
@@ -1781,12 +1829,12 @@ object SettingsDialogHelper {
             val notifsAllowed = areAppNotificationsAllowed()
             if (notifsAllowed) {
                 notifPermValueTv.text = if (en) "Enabled" else "Käytössä"
-                notifPermValueTv.setTextColor(Color.parseColor(themePosText))
+                notifPermValueTv.setTextColor(posTextColor)
                 notifPermSubTv.text = if (en) "Tap to open notification settings" else "Napauta avataksesi ilmoitusasetukset"
                 notifPermSubTv.visibility = View.VISIBLE
             } else {
                 notifPermValueTv.text = if (en) "Blocked – tap to enable" else "Estetty – napauta ottaaksesi käyttöön"
-                notifPermValueTv.setTextColor(Color.parseColor(themeNegText))
+                notifPermValueTv.setTextColor(negTextColor)
                 notifPermSubTv.text = if (en) "Required for shift and calendar alerts" else "Vaaditaan leimaus- ja kalenteri-ilmoituksiin"
                 notifPermSubTv.visibility = View.VISIBLE
             }
@@ -1795,7 +1843,7 @@ object SettingsDialogHelper {
         refreshSystemPermissionStates()
 
         var lastExactAllowed = CalendarSyncHelper.canScheduleExactAlarms(context)
-        val focusListener = android.view.ViewTreeObserver.OnWindowFocusChangeListener { hasFocus ->
+        val focusListener = ViewTreeObserver.OnWindowFocusChangeListener { hasFocus ->
             if (hasFocus) {
                 refreshSystemPermissionStates()
                 val nowExact = CalendarSyncHelper.canScheduleExactAlarms(context)
@@ -1810,7 +1858,7 @@ object SettingsDialogHelper {
         dialog.setOnDismissListener {
             isDialogDismissed = true
             testCredentialsJob?.cancel()
-            asyncInitJob?.cancel()
+            asyncInitJob.cancel()
             rootContainer.viewTreeObserver.removeOnWindowFocusChangeListener(focusListener)
             billingHelper.destroy()
         }
@@ -1818,8 +1866,7 @@ object SettingsDialogHelper {
         checkForAppUpdate()
     }
 
-    private fun testLoginWithHiddenWebView(
-        @Suppress("UNUSED_PARAMETER") context: Context,
+    private fun testCredentialsAsync(
         baseUrl: String,
         username: String,
         password: String,

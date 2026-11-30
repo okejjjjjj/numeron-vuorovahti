@@ -4,16 +4,23 @@ import android.content.Context
 
 object UrlNormalizer {
 
+    private const val PREFS_NAME = "NumeronPrefs"
+    private val WHITESPACE_REGEX = Regex("\\s+")
+    private val NON_SLUG_REGEX = Regex("[^a-z0-9-]")
+
     fun isDemoInput(rawInput: String?): Boolean {
-        return rawInput?.trim()?.equals("demo", ignoreCase = true) == true
+        val clean = rawInput?.trim()?.trimEnd('/') ?: return false
+        return clean.equals("demo", ignoreCase = true) ||
+            clean.equals("demo.numeronwfm.com", ignoreCase = true) ||
+            clean.equals("https://demo.numeronwfm.com", ignoreCase = true) ||
+            clean.equals("http://demo.numeronwfm.com", ignoreCase = true)
     }
 
     /**
      * Muuntaa käyttäjän syötteen aina validiksi Numeron WFM -perusosoitteeksi.
      * Esimerkit:
      * - "demo" -> "demo"
-     * - "demo" -> "https://demo.numeronwfm.com"
-     * - "Hyvinvointialue Demo" -> "https://demo.numeronwfm.com"
+     * - "Hyvinvointialue Demo" -> "https://hyvinvointialuedemo.numeronwfm.com"
      * - "demo.numeronwfm.com/Login" -> "https://demo.numeronwfm.com"
      * - "https://oma.yritys.fi/wfm" -> "https://oma.yritys.fi/wfm" (jos oma domain)
      */
@@ -27,16 +34,18 @@ object UrlNormalizer {
 
         // Jos käyttäjä syötti oman custom-domainin protokollalla, säilytetään polun kirjainkoko
         if ((lower.startsWith("http://") || lower.startsWith("https://")) && !isNumeronHost) {
-            val hostPart = trimmed.substringAfter("://").substringBefore("/").substringBefore("?")
+            val cleanCustom = trimmed.substringBefore("?").substringBefore("#").trimEnd('/')
+            val hostPart = cleanCustom.substringAfter("://").substringBefore("/")
             if (hostPart.isBlank() || !hostPart.contains(".")) return ""
-            return trimmed.trimEnd('/')
+            return cleanCustom
         }
 
         // Jos käyttäjä syötti oman domainin ilman protokollaa (esim. wfm.yritys.fi)
         if (!isNumeronHost && !trimmed.contains(" ") && trimmed.substringBefore("/").contains(".")) {
-            val hostPart = trimmed.substringBefore("/").substringBefore("?")
+            val cleanCustom = trimmed.substringBefore("?").substringBefore("#").trimEnd('/')
+            val hostPart = cleanCustom.substringBefore("/")
             if (hostPart.startsWith(".") || hostPart.endsWith(".")) return ""
-            return "https://${trimmed.trimEnd('/')}"
+            return "https://$cleanCustom"
         }
 
         // Poistetaan protokolla, polut ja pääteosa, jotta jäljelle jää pelkkä organisaatiotunnus
@@ -45,10 +54,11 @@ object UrlNormalizer {
             .removePrefix("http://")
             .substringBefore("/")
             .substringBefore("?")
+            .substringBefore("#")
             .removeSuffix(".numeronwfm.com")
             .removeSuffix(".numeronwfm.fi")
-            .replace("\\s+".toRegex(), "")
-            .replace("[^a-z0-9-]".toRegex(), "")
+            .replace(WHITESPACE_REGEX, "")
+            .replace(NON_SLUG_REGEX, "")
 
         if (orgSlug.isEmpty()) return ""
 
@@ -56,11 +66,12 @@ object UrlNormalizer {
     }
 
     fun getSavedBaseUrl(context: Context): String {
-        val prefs = context.getSharedPreferences("NumeronPrefs", Context.MODE_PRIVATE)
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val serverUrl = (prefs.getString("server_url", "") ?: "").trim()
         val rawOrg = (prefs.getString("org_raw_input", "") ?: "").trim()
         val candidate = serverUrl.ifEmpty { rawOrg }
+        if (isDemoInput(candidate)) return ""
         val normalized = normalizeOrgUrl(candidate)
-        return if (normalized.equals("demo", ignoreCase = true)) "" else normalized
+        return if (isDemoInput(normalized)) "" else normalized
     }
 }

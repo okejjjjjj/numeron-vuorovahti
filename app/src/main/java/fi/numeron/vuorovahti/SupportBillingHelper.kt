@@ -16,6 +16,8 @@ import com.android.billingclient.api.Purchase
 import com.android.billingclient.api.PurchasesUpdatedListener
 import com.android.billingclient.api.QueryProductDetailsParams
 import com.android.billingclient.api.QueryPurchasesParams
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
 
 class SupportBillingHelper(
     private val context: Context,
@@ -34,7 +36,8 @@ class SupportBillingHelper(
 
     private val appContext: Context = context.applicationContext
     private val mainHandler = Handler(Looper.getMainLooper())
-    private val pendingConsumes = java.util.concurrent.atomic.AtomicInteger(0)
+    private val pendingConsumes = AtomicInteger(0)
+    private val inFlightPurchaseTokens = ConcurrentHashMap.newKeySet<String>()
 
     @Volatile
     private var isDestroyed = false
@@ -47,6 +50,8 @@ class SupportBillingHelper(
                 .build()
         )
         .build()
+
+    private fun isEn(): Boolean = DemoModeHelper.isEnglish(appContext)
 
     fun startConnection() {
         if (isDestroyed) return
@@ -66,7 +71,8 @@ class SupportBillingHelper(
                     consumeUnfinishedPurchases()
                 } else {
                     postStatus(
-                        "Google Play -laskutus ei ole käytettävissä tässä asennuksessa.",
+                        if (isEn()) "Google Play Billing is not available in this installation."
+                        else "Google Play -laskutus ei ole käytettävissä tässä asennuksessa.",
                         false
                     )
                 }
@@ -105,7 +111,8 @@ class SupportBillingHelper(
                 }
             } else {
                 postStatus(
-                    "Tukivaihtoehtoja ei löytynyt vielä Google Playsta.",
+                    if (isEn()) "Support options are not available on Google Play yet."
+                    else "Tukivaihtoehtoja ei löytynyt vielä Google Playsta.",
                     false
                 )
             }
@@ -115,11 +122,18 @@ class SupportBillingHelper(
     fun launchPurchase(productDetails: ProductDetails) {
         val activity = findActivity(context)
         if (activity == null) {
-            postStatus("Maksuikkunaa ei voitu avata.", false)
+            postStatus(
+                if (isEn()) "Could not open payment dialog." else "Maksuikkunaa ei voitu avata.",
+                false
+            )
             return
         }
         if (!billingClient.isReady) {
-            postStatus("Yhdistetään Google Playhin, yritä hetken kuluttua uudelleen.", false)
+            postStatus(
+                if (isEn()) "Connecting to Google Play, please try again in a moment."
+                else "Yhdistetään Google Playhin, yritä hetken kuluttua uudelleen.",
+                false
+            )
             startConnection()
             return
         }
@@ -146,11 +160,16 @@ class SupportBillingHelper(
             }
             BillingClient.BillingResponseCode.ITEM_ALREADY_OWNED -> {
                 consumeUnfinishedPurchases()
-                postStatus("Keskeneräinen tuki vahvistetaan – voit tukea uudelleen hetken kuluttua.", true)
+                postStatus(
+                    if (isEn()) "Finalizing a previous tip – you can support again in a moment."
+                    else "Keskeneräinen tuki vahvistetaan – voit tukea uudelleen hetken kuluttua.",
+                    true
+                )
             }
             else -> {
                 postStatus(
-                    "Maksutapahtuma keskeytyi (koodi ${billingResult.responseCode}).",
+                    if (isEn()) "Payment interrupted (code ${billingResult.responseCode})."
+                    else "Maksutapahtuma keskeytyi (koodi ${billingResult.responseCode}).",
                     false
                 )
             }
@@ -159,10 +178,13 @@ class SupportBillingHelper(
 
     private fun handlePurchase(purchase: Purchase) {
         if (purchase.purchaseState == Purchase.PurchaseState.PURCHASED) {
+            val token = purchase.purchaseToken
+            if (!inFlightPurchaseTokens.add(token)) return
+
             // Kulutetaan ostos heti, jotta tukeminen on mahdollista uudelleen myöhemmin
             // eikä Google Play palauta kuittaamatonta maksua automaattisesti
             val consumeParams = ConsumeParams.newBuilder()
-                .setPurchaseToken(purchase.purchaseToken)
+                .setPurchaseToken(token)
                 .build()
 
             pendingConsumes.incrementAndGet()
@@ -170,19 +192,31 @@ class SupportBillingHelper(
                 try {
                     if (!isDestroyed) {
                         if (billingResult.responseCode == BillingClient.BillingResponseCode.OK) {
-                            postStatus("Lämmin kiitos tuestasi! ☕", true)
+                            postStatus(
+                                if (isEn()) "Thank you so much for your support! ☕" else "Lämmin kiitos tuestasi! ☕",
+                                true
+                            )
                         } else {
-                            postStatus("Tuki rekisteröitiin, mutta kuittaus viivästyi (koodi ${billingResult.responseCode}).", false)
+                            postStatus(
+                                if (isEn()) "Support recorded, but acknowledgement was delayed (code ${billingResult.responseCode})."
+                                else "Tuki rekisteröitiin, mutta kuittaus viivästyi (koodi ${billingResult.responseCode}).",
+                                false
+                            )
                         }
                     }
                 } finally {
+                    inFlightPurchaseTokens.remove(token)
                     if (pendingConsumes.decrementAndGet() <= 0 && isDestroyed) {
                         endConnectionSafe()
                     }
                 }
             }
         } else if (purchase.purchaseState == Purchase.PurchaseState.PENDING) {
-            postStatus("Maksu odottaa Google Playn vahvistusta...", false)
+            postStatus(
+                if (isEn()) "Payment is waiting for Google Play confirmation..."
+                else "Maksu odottaa Google Playn vahvistusta...",
+                false
+            )
         }
     }
 
@@ -226,6 +260,7 @@ class SupportBillingHelper(
 
     fun destroy() {
         isDestroyed = true
+        mainHandler.removeCallbacksAndMessages(null)
         if (pendingConsumes.get() <= 0) {
             endConnectionSafe()
         }

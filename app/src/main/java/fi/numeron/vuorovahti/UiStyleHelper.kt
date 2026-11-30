@@ -34,6 +34,7 @@ import java.time.format.DateTimeFormatter
 
 object UiStyleHelper {
 
+    private const val PREFS_NAME = "NumeronPrefs"
     const val PREF_TINTED_SHIFTS = "tinted_shift_badges"
     const val PREF_THEME_MODE = "app_theme_mode"
     const val THEME_SYSTEM = "system"
@@ -41,8 +42,13 @@ object UiStyleHelper {
     const val THEME_DARK = "dark"
     const val THEME_AMOLED = "amoled"
 
+    private val FMT_TIME: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
+    private val FMT_DATE_TIME: DateTimeFormatter = DateTimeFormatter.ofPattern("dd.MM. HH:mm")
+
+    private enum class SurfaceStyle { LIGHT, AMOLED, DARK }
+
     fun getThemeMode(context: Context): String {
-        val prefs = context.getSharedPreferences("NumeronPrefs", Context.MODE_PRIVATE)
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val saved = prefs.getString(PREF_THEME_MODE, null)?.trim()
         if (saved == THEME_SYSTEM || saved == THEME_LIGHT || saved == THEME_DARK || saved == THEME_AMOLED) {
             return saved
@@ -55,153 +61,57 @@ object UiStyleHelper {
         return uiMode == Configuration.UI_MODE_NIGHT_YES
     }
 
-    fun isLight(context: Context): Boolean {
-        return when (getThemeMode(context)) {
-            THEME_LIGHT -> true
-            THEME_SYSTEM -> !isSystemDarkMode(context)
-            else -> false
-        }
+    private fun resolveSurfaceStyle(context: Context): SurfaceStyle = when (getThemeMode(context)) {
+        THEME_LIGHT -> SurfaceStyle.LIGHT
+        THEME_AMOLED -> SurfaceStyle.AMOLED
+        THEME_SYSTEM -> if (isSystemDarkMode(context)) SurfaceStyle.DARK else SurfaceStyle.LIGHT
+        else -> SurfaceStyle.DARK
     }
 
-    fun isAmoled(context: Context): Boolean {
-        return getThemeMode(context) == THEME_AMOLED
-    }
+    fun isLight(context: Context): Boolean = resolveSurfaceStyle(context) == SurfaceStyle.LIGHT
+
+    fun isAmoled(context: Context): Boolean = getThemeMode(context) == THEME_AMOLED
 
     fun themeCacheKey(context: Context): String {
-        return "${getThemeMode(context)}|${isLight(context)}"
+        val mode = getThemeMode(context)
+        val light = (mode == THEME_LIGHT) || (mode == THEME_SYSTEM && !isSystemDarkMode(context))
+        return "$mode|$light"
     }
 
     fun isTintedShifts(context: Context): Boolean {
-        return context.getSharedPreferences("NumeronPrefs", Context.MODE_PRIVATE)
+        return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .getBoolean(PREF_TINTED_SHIFTS, false)
     }
 
+    private fun pickSurface(context: Context, light: String, amoled: String, dark: String): String =
+        when (resolveSurfaceStyle(context)) {
+            SurfaceStyle.LIGHT -> light
+            SurfaceStyle.AMOLED -> amoled
+            SurfaceStyle.DARK -> dark
+        }
+
     // === Pinnat ===
-    fun bgHex(context: Context): String = when {
-        isLight(context) -> "#F4F6FA"
-        isAmoled(context) -> "#000000"
-        else -> "#0B111A"
-    }
-
-    fun barHex(context: Context): String = when {
-        isLight(context) -> "#FFFFFF"
-        isAmoled(context) -> "#000000"
-        else -> "#090E16"
-    }
-
-    fun cardHex(context: Context): String = when {
-        isLight(context) -> "#FFFFFF"
-        isAmoled(context) -> "#0C1017"
-        else -> "#141E2C"
-    }
-
-    fun cardAltHex(context: Context): String = when {
-        isLight(context) -> "#F1F5F9"
-        isAmoled(context) -> "#06080C"
-        else -> "#0F1722"
-    }
-
-    fun headerCellHex(context: Context): String = when {
-        isLight(context) -> "#E2E8F0"
-        isAmoled(context) -> "#141B26"
-        else -> "#1C2838"
-    }
-
-    fun weekendHeaderHex(context: Context): String = when {
-        isLight(context) -> "#E0ECFF"
-        isAmoled(context) -> "#0D141F"
-        else -> "#162232"
-    }
-
-    fun borderHex(context: Context): String = when {
-        isLight(context) -> "#CBD5E1"
-        isAmoled(context) -> "#182230"
-        else -> "#1E2C3E"
-    }
-
-    fun borderStrongHex(context: Context): String = when {
-        isLight(context) -> "#94A3B8"
-        isAmoled(context) -> "#243142"
-        else -> "#2B3C52"
-    }
-
-    fun hairlineHex(context: Context): String = when {
-        isLight(context) -> "#1A0F172A"
-        isAmoled(context) -> "#16FFFFFF"
-        else -> "#18FFFFFF"
-    }
-
-    fun gridDividerHex(context: Context): String = when {
-        isLight(context) -> "#140F172A"
-        isAmoled(context) -> "#12FFFFFF"
-        else -> "#14FFFFFF"
-    }
-
-    fun weekendCellHex(context: Context): String = when {
-        isLight(context) -> "#EDF4FF"
-        isAmoled(context) -> "#070B11"
-        else -> "#111A27"
-    }
-
-    fun pastCellHex(context: Context): String = when {
-        isLight(context) -> "#F1F5F9"
-        isAmoled(context) -> "#030508"
-        else -> "#0C131D"
-    }
-
-    fun pastWeekendCellHex(context: Context): String = when {
-        isLight(context) -> "#E8F0FC"
-        isAmoled(context) -> "#05080D"
-        else -> "#0E1621"
-    }
-
-    fun otherMonthCellHex(context: Context): String = when {
-        isLight(context) -> "#E9EEF5"
-        isAmoled(context) -> "#020305"
-        else -> "#090F17"
-    }
-
-    fun weekColHex(context: Context): String = when {
-        isLight(context) -> "#F1F5F9"
-        isAmoled(context) -> "#05070A"
-        else -> "#0D141F"
-    }
-
-    fun periodBarStartHex(context: Context): String = when {
-        isLight(context) -> "#E0F2FE"
-        isAmoled(context) -> "#0E1724"
-        else -> "#152336"
-    }
-
-    fun periodBarMidHex(context: Context): String = when {
-        isLight(context) -> "#E8EEF5"
-        isAmoled(context) -> "#080D14"
-        else -> "#101A28"
-    }
-
-    fun holidayCellHex(context: Context): String = when {
-        isLight(context) -> "#FEF2F2"
-        isAmoled(context) -> "#160A0E"
-        else -> "#1D1520"
-    }
-
-    fun todayCellHex(context: Context): String = when {
-        isLight(context) -> "#E0F2FE"
-        isAmoled(context) -> "#0C1B2E"
-        else -> "#14273E"
-    }
-
-    fun heroStartHex(context: Context): String = when {
-        isLight(context) -> "#FFFFFF"
-        isAmoled(context) -> "#111824"
-        else -> "#19283D"
-    }
-
-    fun heroEndHex(context: Context): String = when {
-        isLight(context) -> "#EFF6FF"
-        isAmoled(context) -> "#090C12"
-        else -> "#121B28"
-    }
+    fun bgHex(context: Context): String = pickSurface(context, "#F4F6FA", "#000000", "#0B111A")
+    fun barHex(context: Context): String = pickSurface(context, "#FFFFFF", "#000000", "#090E16")
+    fun cardHex(context: Context): String = pickSurface(context, "#FFFFFF", "#0C1017", "#141E2C")
+    fun cardAltHex(context: Context): String = pickSurface(context, "#F1F5F9", "#06080C", "#0F1722")
+    fun headerCellHex(context: Context): String = pickSurface(context, "#E2E8F0", "#141B26", "#1C2838")
+    fun weekendHeaderHex(context: Context): String = pickSurface(context, "#E0ECFF", "#0D141F", "#162232")
+    fun borderHex(context: Context): String = pickSurface(context, "#CBD5E1", "#182230", "#1E2C3E")
+    fun borderStrongHex(context: Context): String = pickSurface(context, "#94A3B8", "#243142", "#2B3C52")
+    fun hairlineHex(context: Context): String = pickSurface(context, "#1A0F172A", "#16FFFFFF", "#18FFFFFF")
+    fun gridDividerHex(context: Context): String = pickSurface(context, "#140F172A", "#12FFFFFF", "#14FFFFFF")
+    fun weekendCellHex(context: Context): String = pickSurface(context, "#EDF4FF", "#070B11", "#111A27")
+    fun pastCellHex(context: Context): String = pickSurface(context, "#F1F5F9", "#030508", "#0C131D")
+    fun pastWeekendCellHex(context: Context): String = pickSurface(context, "#E8F0FC", "#05080D", "#0E1621")
+    fun otherMonthCellHex(context: Context): String = pickSurface(context, "#E9EEF5", "#020305", "#090F17")
+    fun weekColHex(context: Context): String = pickSurface(context, "#F1F5F9", "#05070A", "#0D141F")
+    fun periodBarStartHex(context: Context): String = pickSurface(context, "#E0F2FE", "#0E1724", "#152336")
+    fun periodBarMidHex(context: Context): String = pickSurface(context, "#E8EEF5", "#080D14", "#101A28")
+    fun holidayCellHex(context: Context): String = pickSurface(context, "#FEF2F2", "#160A0E", "#1D1520")
+    fun todayCellHex(context: Context): String = pickSurface(context, "#E0F2FE", "#0C1B2E", "#14273E")
+    fun heroStartHex(context: Context): String = pickSurface(context, "#FFFFFF", "#111824", "#19283D")
+    fun heroEndHex(context: Context): String = pickSurface(context, "#EFF6FF", "#090C12", "#121B28")
 
     // === Tekstit & korostus ===
     fun textPrimaryHex(context: Context): String = if (isLight(context)) "#0F172A" else "#F1F5F9"
@@ -279,6 +189,20 @@ object UiStyleHelper {
         tv.fontFeatureSettings = "tnum"
     }
 
+    private fun wrapRipple(
+        context: Context,
+        content: Drawable?,
+        radiusDp: Float,
+        rippleHex: String
+    ): Drawable {
+        val mask = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            if (radiusDp > 0f) cornerRadius = dpF(context, radiusDp)
+            setColor(Color.WHITE)
+        }
+        return RippleDrawable(ColorStateList.valueOf(Color.parseColor(rippleHex)), content, mask)
+    }
+
     fun roundedBg(
         context: Context,
         fillHex: String,
@@ -318,15 +242,7 @@ object UiStyleHelper {
         radiusDp: Float,
         rippleHex: String = rippleAccentHex(context),
         strokeHex: String? = hairlineHex(context)
-    ): Drawable {
-        val content = hairlineBg(context, fillHex, radiusDp, strokeHex)
-        val mask = GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            cornerRadius = dpF(context, radiusDp)
-            setColor(Color.WHITE)
-        }
-        return RippleDrawable(ColorStateList.valueOf(Color.parseColor(rippleHex)), content, mask)
-    }
+    ): Drawable = wrapRipple(context, hairlineBg(context, fillHex, radiusDp, strokeHex), radiusDp, rippleHex)
 
     fun gradientRoundedBg(
         context: Context,
@@ -356,15 +272,12 @@ object UiStyleHelper {
         rippleHex: String = "#44FFFFFF",
         orientation: GradientDrawable.Orientation = GradientDrawable.Orientation.TOP_BOTTOM,
         strokeHex: String? = "#26FFFFFF"
-    ): Drawable {
-        val content = gradientRoundedBg(context, startHex, endHex, radiusDp, orientation, strokeHex)
-        val mask = GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            cornerRadius = dpF(context, radiusDp)
-            setColor(Color.WHITE)
-        }
-        return RippleDrawable(ColorStateList.valueOf(Color.parseColor(rippleHex)), content, mask)
-    }
+    ): Drawable = wrapRipple(
+        context,
+        gradientRoundedBg(context, startHex, endHex, radiusDp, orientation, strokeHex),
+        radiusDp,
+        rippleHex
+    )
 
     fun rippleRoundedBg(
         context: Context,
@@ -373,28 +286,13 @@ object UiStyleHelper {
         radiusDp: Float,
         rippleHex: String = rippleAccentHex(context),
         strokeWidthDp: Int = 1
-    ): Drawable {
-        val content = roundedBg(context, fillHex, strokeHex, radiusDp, strokeWidthDp)
-        val mask = GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            cornerRadius = dpF(context, radiusDp)
-            setColor(Color.WHITE)
-        }
-        return RippleDrawable(ColorStateList.valueOf(Color.parseColor(rippleHex)), content, mask)
-    }
+    ): Drawable = wrapRipple(context, roundedBg(context, fillHex, strokeHex, radiusDp, strokeWidthDp), radiusDp, rippleHex)
 
     fun rippleTransparentBg(
         context: Context,
         radiusDp: Float = 10f,
         rippleHex: String = rippleAccentHex(context)
-    ): Drawable {
-        val mask = GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            cornerRadius = dpF(context, radiusDp)
-            setColor(Color.WHITE)
-        }
-        return RippleDrawable(ColorStateList.valueOf(Color.parseColor(rippleHex)), null, mask)
-    }
+    ): Drawable = wrapRipple(context, null, radiusDp, rippleHex)
 
     fun cellBg(
         context: Context,
@@ -425,38 +323,19 @@ object UiStyleHelper {
         fillHex: String,
         strokeHex: String,
         rippleHex: String = rippleAccentHex(context)
-    ): Drawable {
-        val base = GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            setColor(Color.parseColor(fillHex))
-            if (strokeHex.isNotEmpty()) {
-                setStroke(1, Color.parseColor(strokeHex))
-            }
-        }
-        val mask = GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            setColor(Color.WHITE)
-        }
-        return RippleDrawable(ColorStateList.valueOf(Color.parseColor(rippleHex)), base, mask)
-    }
+    ): Drawable = wrapRipple(context, cellBg(context, fillHex, strokeHex), 0f, rippleHex)
 
     fun softCalendarCellBg(
         context: Context,
         fillHex: String,
         rippleHex: String = rippleAccentHex(context)
     ): Drawable {
-        val radius = dpF(context, 7f)
         val base = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
-            cornerRadius = radius
+            cornerRadius = dpF(context, 7f)
             setColor(Color.parseColor(fillHex))
         }
-        val mask = GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            cornerRadius = radius
-            setColor(Color.WHITE)
-        }
-        return RippleDrawable(ColorStateList.valueOf(Color.parseColor(rippleHex)), base, mask)
+        return wrapRipple(context, base, 7f, rippleHex)
     }
 
     fun softPeriodBarBg(
@@ -479,12 +358,7 @@ object UiStyleHelper {
             setLayerWidth(1, dp(context, 3))
             setLayerGravity(1, Gravity.START or Gravity.FILL_VERTICAL)
         }
-        val mask = GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            cornerRadius = radius
-            setColor(Color.WHITE)
-        }
-        return RippleDrawable(ColorStateList.valueOf(Color.parseColor(rippleAccentHex(context))), layered, mask)
+        return wrapRipple(context, layered, 8f, rippleAccentHex(context))
     }
 
     fun shiftBadgeDrawable(context: Context, rgb: Int, radiusDp: Float = 6f): Drawable {
@@ -496,13 +370,13 @@ object UiStyleHelper {
                 setColor(rgb)
             }
         }
-        val light = isLight(context)
-        val fillAlpha = when {
-            light -> 38
-            isAmoled(context) -> 48
-            else -> 56
+        val surface = resolveSurfaceStyle(context)
+        val fillAlpha = when (surface) {
+            SurfaceStyle.LIGHT -> 38
+            SurfaceStyle.AMOLED -> 48
+            SurfaceStyle.DARK -> 56
         }
-        val strokeAlpha = if (light) 95 else 105
+        val strokeAlpha = if (surface == SurfaceStyle.LIGHT) 95 else 105
         val fillColor = ColorUtils.setAlphaComponent(rgb, fillAlpha)
         val strokeColor = ColorUtils.setAlphaComponent(rgb, strokeAlpha)
         val base = GradientDrawable().apply {
@@ -655,12 +529,11 @@ object UiStyleHelper {
     fun formatUpdatedLabel(context: Context, savedAtMs: Long, isCache: Boolean): String {
         if (savedAtMs <= 0L) return ""
         val en = DemoModeHelper.isEnglish(context)
-        val zone = ZoneId.systemDefault()
-        val dt = Instant.ofEpochMilli(savedAtMs).atZone(zone).toLocalDateTime()
+        val dt = Instant.ofEpochMilli(savedAtMs).atZone(ZoneId.systemDefault()).toLocalDateTime()
         val timePart = if (dt.toLocalDate() == LocalDate.now()) {
-            dt.format(DateTimeFormatter.ofPattern("HH:mm"))
+            dt.format(FMT_TIME)
         } else {
-            dt.format(DateTimeFormatter.ofPattern("dd.MM. HH:mm"))
+            dt.format(FMT_DATE_TIME)
         }
         return if (isCache) {
             if (en) "Cached $timePart" else "Välimuisti $timePart"

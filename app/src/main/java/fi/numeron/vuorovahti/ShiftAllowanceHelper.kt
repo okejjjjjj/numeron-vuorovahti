@@ -3,6 +3,7 @@ package fi.numeron.vuorovahti
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.temporal.TemporalAdjusters
+import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 
 data class ShiftAllowanceSummary(
@@ -24,9 +25,14 @@ data class ShiftAllowanceSummary(
  */
 object ShiftAllowanceHelper {
 
+    private const val MAX_CACHED_YEARS = 32
     private val officialHolidayCache = ConcurrentHashMap<Int, Set<LocalDate>>()
 
     private fun officialHolidaysForYear(year: Int): Set<LocalDate> {
+        officialHolidayCache[year]?.let { return it }
+        if (officialHolidayCache.size >= MAX_CACHED_YEARS) {
+            officialHolidayCache.clear()
+        }
         return officialHolidayCache.getOrPut(year) {
             val easter = FinnishHolidays.easterSunday(year)
             val midsummerDay = LocalDate.of(year, 6, 20)
@@ -86,7 +92,7 @@ object ShiftAllowanceHelper {
                 totalMin += dur
 
                 var curDate = d
-                var curMin = shift.startMinutes
+                var curMin = shift.startMinutes.coerceIn(0, 24 * 60 - 1)
                 var remaining = dur
                 while (remaining > 0) {
                     val minsInThisDay = minOf(remaining, 24 * 60 - curMin)
@@ -101,12 +107,10 @@ object ShiftAllowanceHelper {
                     nightMin += overlap(segStart, segEnd, 22 * 60, 24 * 60)
 
                     // Sunnuntai / pyhä / aatto vs. lauantai
-                    val sunHol = isSundayOrOfficialHoliday(curDate)
-                    if (sunHol) {
+                    if (isSundayOrOfficialHoliday(curDate)) {
                         sundayMin += minsInThisDay
                     } else {
-                        val eve = isEveOfSundayOrHoliday(curDate)
-                        if (eve) {
+                        if (isEveOfSundayOrHoliday(curDate)) {
                             sundayMin += overlap(segStart, segEnd, 18 * 60, 24 * 60)
                         }
                         if (curDate.dayOfWeek == DayOfWeek.SATURDAY) {
@@ -139,22 +143,21 @@ object ShiftAllowanceHelper {
     }
 
     fun formatMinutesAsHoursAndMins(minutes: Int, en: Boolean): String {
-        val h = minutes / 60
-        val m = minutes % 60
-        val dec = String.format("%.1f", minutes / 60.0).replace(".", if (en) "." else ",")
-        return if (m == 0) {
-            "$h h"
-        } else {
-            if (en) "${h}h ${m}m ($dec h)" else "$h h $m min ($dec h)"
-        }
+        val safeMin = minutes.coerceAtLeast(0)
+        val h = safeMin / 60
+        val m = safeMin % 60
+        if (m == 0) return "$h h"
+        val dec = String.format(Locale.US, "%.1f", safeMin / 60.0).replace(".", if (en) "." else ",")
+        return if (en) "${h}h ${m}m ($dec h)" else "$h h $m min ($dec h)"
     }
 
     fun formatCompactHours(minutes: Int, en: Boolean): String {
+        val safeMin = minutes.coerceAtLeast(0)
         val sep = if (en) "." else ","
-        return if (minutes % 60 == 0) {
-            "${minutes / 60} h"
+        return if (safeMin % 60 == 0) {
+            "${safeMin / 60} h"
         } else {
-            String.format("%.1f", minutes / 60.0).replace(".", sep) + " h"
+            String.format(Locale.US, "%.1f", safeMin / 60.0).replace(".", sep) + " h"
         }
     }
 }

@@ -20,16 +20,33 @@ class ShiftWidgetProvider : AppWidgetProvider() {
         appWidgetManager: AppWidgetManager,
         appWidgetIds: IntArray
     ) {
+        if (appWidgetIds.isEmpty()) return
+        val snapshot = buildSnapshot(context)
         for (appWidgetId in appWidgetIds) {
-            updateWidget(context, appWidgetManager, appWidgetId)
+            applySnapshot(context, appWidgetManager, appWidgetId, snapshot)
         }
     }
 
     companion object {
-        private val timeFmt = DateTimeFormatter.ofPattern("HH:mm")
-        private val dateFmt = DateTimeFormatter.ofPattern("d.M.")
-        private val fiDow = arrayOf("Ma", "Ti", "Ke", "To", "Pe", "La", "Su")
-        private val enDow = arrayOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+        private const val PREFS_NAME = "NumeronPrefs"
+        private val FMT_TIME: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
+        private val FMT_DATE: DateTimeFormatter = DateTimeFormatter.ofPattern("d.M.")
+        private val FI_DOW = arrayOf("Ma", "Ti", "Ke", "To", "Pe", "La", "Su")
+        private val EN_DOW = arrayOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+
+        private data class WidgetSnapshot(
+            val isClockedIn: Boolean,
+            val cardBg: Int,
+            val accentColor: Int,
+            val statusText: String,
+            val statusColor: Int,
+            val mainLine: String,
+            val mainTextColor: Int,
+            val subLine: String,
+            val subTextColor: Int,
+            val btnLabel: String,
+            val btnBg: Int
+        )
 
         fun updateAllWidgets(context: Context) {
             try {
@@ -37,8 +54,9 @@ class ShiftWidgetProvider : AppWidgetProvider() {
                 val manager = AppWidgetManager.getInstance(appCtx)
                 val ids = manager.getAppWidgetIds(ComponentName(appCtx, ShiftWidgetProvider::class.java))
                 if (ids.isEmpty()) return
+                val snapshot = buildSnapshot(appCtx)
                 for (id in ids) {
-                    updateWidget(appCtx, manager, id)
+                    applySnapshot(appCtx, manager, id, snapshot)
                 }
             } catch (_: Exception) {
             }
@@ -46,7 +64,7 @@ class ShiftWidgetProvider : AppWidgetProvider() {
 
         private fun pickShiftColor(context: Context, shift: WorkShift?): Int {
             if (shift == null) return Color.parseColor(UiStyleHelper.accentHex(context))
-            val prefs = context.getSharedPreferences("NumeronPrefs", Context.MODE_PRIVATE)
+            val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             val morningRgb = prefs.getInt("color_morning_rgb", SettingsDialogHelper.DEFAULT_MORNING_RGB)
             val eveningRgb = prefs.getInt("color_evening_rgb", SettingsDialogHelper.DEFAULT_EVENING_RGB)
             val nightRgb = prefs.getInt("color_night_rgb", SettingsDialogHelper.DEFAULT_NIGHT_RGB)
@@ -64,22 +82,18 @@ class ShiftWidgetProvider : AppWidgetProvider() {
             val h = mins / 60L
             val m = mins % 60L
             return if (en) {
-                if (h > 0L) "${h}h ${m}m" else "${m}m"
+                if (h > 0L && m > 0L) "${h}h ${m}m" else if (h > 0L) "${h}h" else "${m}m"
             } else {
-                if (h > 0L) "$h h $m min" else "$m min"
+                if (h > 0L && m > 0L) "$h h $m min" else if (h > 0L) "$h h" else "$m min"
             }
         }
 
-        private fun updateWidget(
-            context: Context,
-            appWidgetManager: AppWidgetManager,
-            appWidgetId: Int
-        ) {
+        private fun buildSnapshot(context: Context): WidgetSnapshot {
             val en = DemoModeHelper.isEnglish(context)
             val isDemo = DemoModeHelper.isDemoEnabled(context)
             val isLight = UiStyleHelper.isLight(context)
             val isAmoled = UiStyleHelper.isAmoled(context)
-            val prefs = context.getSharedPreferences("NumeronPrefs", Context.MODE_PRIVATE)
+            val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
             val isClockedIn = if (isDemo) {
                 prefs.getBoolean("demo_stamped_in", false)
@@ -135,12 +149,13 @@ class ShiftWidgetProvider : AppWidgetProvider() {
                 val dayPrefix = when (displayShift.start.toLocalDate()) {
                     today -> if (en) "Today" else "Tänään"
                     today.plusDays(1) -> if (en) "Tomorrow" else "Huomenna"
+                    today.minusDays(1) -> if (en) "Yesterday" else "Eilen"
                     else -> {
-                        val dow = (if (en) enDow else fiDow)[displayShift.start.dayOfWeek.value - 1]
-                        "$dow ${displayShift.start.format(dateFmt)}"
+                        val dow = (if (en) EN_DOW else FI_DOW)[displayShift.start.dayOfWeek.value - 1]
+                        "$dow ${displayShift.start.format(FMT_DATE)}"
                     }
                 }
-                val timePart = "${displayShift.start.format(timeFmt)}–${displayShift.end.format(timeFmt)}"
+                val timePart = "${displayShift.start.format(FMT_TIME)}–${displayShift.end.format(FMT_TIME)}"
                 mainLine = "$dayPrefix $timePart"
                 val detailParts = listOf(
                     displayShift.location.trim(),
@@ -169,6 +184,27 @@ class ShiftWidgetProvider : AppWidgetProvider() {
             }
             val accentColor = pickShiftColor(context, displayShift)
 
+            return WidgetSnapshot(
+                isClockedIn = isClockedIn,
+                cardBg = cardBg,
+                accentColor = accentColor,
+                statusText = statusText,
+                statusColor = statusColor,
+                mainLine = mainLine,
+                mainTextColor = mainTextColor,
+                subLine = subLine,
+                subTextColor = subTextColor,
+                btnLabel = btnLabel,
+                btnBg = btnBg
+            )
+        }
+
+        private fun applySnapshot(
+            context: Context,
+            appWidgetManager: AppWidgetManager,
+            appWidgetId: Int,
+            snapshot: WidgetSnapshot
+        ) {
             val openAppIntent = Intent(context, MainActivity::class.java).apply {
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
             }
@@ -182,7 +218,7 @@ class ShiftWidgetProvider : AppWidgetProvider() {
             val stampIntent = Intent(context, QuickStampActivity::class.java).apply {
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
                 putExtra("AUTO_STAMP", true)
-                putExtra("IS_ENDING", isClockedIn)
+                putExtra("IS_ENDING", snapshot.isClockedIn)
                 putExtra("IS_TEST", false)
             }
             val stampPi = PendingIntent.getActivity(
@@ -193,16 +229,16 @@ class ShiftWidgetProvider : AppWidgetProvider() {
             )
 
             val views = RemoteViews(context.packageName, R.layout.widget_shift_info).apply {
-                setInt(R.id.widgetRoot, "setBackgroundResource", cardBg)
-                setInt(R.id.widgetAccentBar, "setBackgroundColor", accentColor)
-                setTextViewText(R.id.widgetStatus, statusText)
-                setTextColor(R.id.widgetStatus, statusColor)
-                setTextViewText(R.id.widgetShiftMain, mainLine)
-                setTextColor(R.id.widgetShiftMain, mainTextColor)
-                setTextViewText(R.id.widgetShiftSub, subLine)
-                setTextColor(R.id.widgetShiftSub, subTextColor)
-                setTextViewText(R.id.widgetBtnStamp, btnLabel)
-                setInt(R.id.widgetBtnStamp, "setBackgroundResource", btnBg)
+                setInt(R.id.widgetRoot, "setBackgroundResource", snapshot.cardBg)
+                setInt(R.id.widgetAccentBar, "setBackgroundColor", snapshot.accentColor)
+                setTextViewText(R.id.widgetStatus, snapshot.statusText)
+                setTextColor(R.id.widgetStatus, snapshot.statusColor)
+                setTextViewText(R.id.widgetShiftMain, snapshot.mainLine)
+                setTextColor(R.id.widgetShiftMain, snapshot.mainTextColor)
+                setTextViewText(R.id.widgetShiftSub, snapshot.subLine)
+                setTextColor(R.id.widgetShiftSub, snapshot.subTextColor)
+                setTextViewText(R.id.widgetBtnStamp, snapshot.btnLabel)
+                setInt(R.id.widgetBtnStamp, "setBackgroundResource", snapshot.btnBg)
                 setOnClickPendingIntent(R.id.widgetInfoArea, openAppPi)
                 setOnClickPendingIntent(R.id.widgetBtnStamp, stampPi)
             }

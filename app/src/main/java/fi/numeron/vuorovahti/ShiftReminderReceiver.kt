@@ -1,6 +1,7 @@
 package fi.numeron.vuorovahti
 
 import android.Manifest
+import android.app.AlarmManager
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -16,22 +17,35 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
+import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
+import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import org.jsoup.Jsoup
+import java.io.File
+import java.time.DayOfWeek
+import java.time.Duration
+import java.time.Instant
 import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.LocalTime
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.util.concurrent.TimeUnit
+import kotlin.random.Random
 
 class ShiftReminderReceiver : BroadcastReceiver() {
 
     override fun onReceive(context: Context, intent: Intent) {
         val action = intent.action
         val exactAlarmChanged = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
-            action == android.app.AlarmManager.ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED
+            action == AlarmManager.ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED
         if (action == Intent.ACTION_BOOT_COMPLETED || action == Intent.ACTION_MY_PACKAGE_REPLACED || exactAlarmChanged) {
             CalendarSyncHelper.scheduleShiftReminders(context)
             ensureBackgroundSyncScheduled(context)
@@ -64,7 +78,7 @@ class ShiftReminderReceiver : BroadcastReceiver() {
 
             if (action == ACTION_FORGOTTEN_STAMP_CHECK) {
                 val appCtx = context.applicationContext
-                val prefs = appCtx.getSharedPreferences("NumeronPrefs", Context.MODE_PRIVATE)
+                val prefs = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
                 if (!prefs.getBoolean("forgotten_stamp_guard_enabled", true) || DemoModeHelper.isDemoEnabled(appCtx)) {
                     return
                 }
@@ -76,7 +90,7 @@ class ShiftReminderReceiver : BroadcastReceiver() {
                 CoroutineScope(Dispatchers.IO).launch {
                     try {
                         if (BackgroundAuthHelper.isCredentialBlocked(appCtx)) return@launch
-                        val state = kotlinx.coroutines.withTimeoutOrNull(12_000L) {
+                        val state = withTimeoutOrNull(12_000L) {
                             NumeronApiClient.fetchStampingState(appCtx, forceRefreshSession = false)
                         } ?: return@launch
                         ShiftWidgetProvider.updateAllWidgets(appCtx)
@@ -85,7 +99,7 @@ class ShiftReminderReceiver : BroadcastReceiver() {
                         val missedIn = !isEnding && state.nextDirection.equals("IN", ignoreCase = true)
                         val missedOut = isEnding && state.nextDirection.equals("OUT", ignoreCase = true)
                         if (missedIn || missedOut) {
-                            ShiftReminderReceiver().showForgottenStampGuardNotification(
+                            showForgottenStampGuardNotificationInternal(
                                 context = appCtx,
                                 shiftTitle = title,
                                 timeStr = timeStr,
@@ -108,28 +122,30 @@ class ShiftReminderReceiver : BroadcastReceiver() {
             val shiftEndMs = intent.getLongExtra("SHIFT_END_MS", 0L)
 
             if (!isEnding && shiftStartMs > 0L) {
-                context.getSharedPreferences("NumeronPrefs", Context.MODE_PRIVATE)
+                context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
                     .edit()
                     .putLong("notified_ongoing_start_ms", shiftStartMs)
                     .apply()
             } else if (isEnding && shiftEndMs > 0L) {
-                context.getSharedPreferences("NumeronPrefs", Context.MODE_PRIVATE)
+                context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
                     .edit()
                     .putLong("notified_ongoing_end_ms", shiftEndMs)
                     .apply()
             }
 
-            ShiftReminderReceiver().showReminderNotification(context, title, timeStr, isEnding)
+            showReminderNotificationInternal(context, title, timeStr, isEnding)
 
             val appCtx = context.applicationContext
-            val pendingResult = goAsync()
-            CoroutineScope(Dispatchers.IO).launch {
-                try {
-                    kotlinx.coroutines.withTimeoutOrNull(7_000L) {
-                        BackgroundAuthHelper.ensureAuthenticatedSession(appCtx)
+            if (!DemoModeHelper.isDemoEnabled(appCtx)) {
+                val pendingResult = goAsync()
+                CoroutineScope(Dispatchers.IO).launch {
+                    try {
+                        withTimeoutOrNull(7_000L) {
+                            BackgroundAuthHelper.ensureAuthenticatedSession(appCtx)
+                        }
+                    } finally {
+                        pendingResult.finish()
                     }
-                } finally {
-                    pendingResult.finish()
                 }
             }
         }
@@ -143,121 +159,7 @@ class ShiftReminderReceiver : BroadcastReceiver() {
         isTest: Boolean = false,
         rescheduleNext: Boolean = true
     ) {
-        if (!canPostNotifications(context)) {
-            if (!isTest && rescheduleNext) {
-                CalendarSyncHelper.scheduleShiftReminders(context)
-            }
-            return
-        }
-
-        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        val channelId = "numeron_vuorovahti_reminders"
-
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val channel = NotificationChannel(
-                channelId,
-                "Työvuoro- ja kalenteri-ilmoitukset",
-                NotificationManager.IMPORTANCE_HIGH
-            )
-            nm.createNotificationChannel(channel)
-        }
-
-        val en = DemoModeHelper.isEnglish(context)
-        val notifId = when {
-            isTest -> 2999
-            isEnding -> 2002
-            else -> 1001
-        }
-        val fullButtonLabel = if (isTest) {
-            if (en) "TEST (NO STAMP)" else "TESTI (EI LEIMAA)"
-        } else if (en) {
-            if (isEnding) "CLOCK OUT" else "CLOCK IN"
-        } else {
-            if (isEnding) "LEIMAA ULOS" else "LEIMAA SISÄÄN"
-        }
-        val shortButtonLabel = if (isTest) {
-            if (en) "TEST" else "TESTI"
-        } else if (en) {
-            if (isEnding) "OUT" else "IN"
-        } else {
-            if (isEnding) "ULOS" else "SISÄÄN"
-        }
-        val contentTitle = if (en) {
-            if (isEnding) "Shift ends at $timeStr" else "Shift starts at $timeStr"
-        } else {
-            if (isEnding) "Vuoro päättyy klo $timeStr" else "Vuoro alkaa klo $timeStr"
-        }
-        val btnBgRes = if (isEnding) R.drawable.bg_notif_btn_out else R.drawable.bg_notif_btn_in
-
-        val dirTag = if (en) {
-            if (isEnding) "Out" else "In"
-        } else {
-            if (isEnding) "Ulos" else "Sisään"
-        }
-        val testSuffix = if (isTest) (if (en) " [Test]" else " [Testi]") else ""
-        context.getSharedPreferences("NumeronPrefs", Context.MODE_PRIVATE)
-            .edit()
-            .putLong("last_reminder_sent_ms", System.currentTimeMillis())
-            .putString("last_reminder_sent_label", "$dirTag – $shiftTitle$testSuffix")
-            .apply()
-
-        if (!isTest && rescheduleNext) {
-            CalendarSyncHelper.scheduleShiftReminders(context)
-        }
-
-        val stampIntent = Intent(context, QuickStampActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-            putExtra("AUTO_STAMP", true)
-            putExtra("IS_ENDING", isEnding)
-            putExtra("IS_TEST", isTest)
-            putExtra("NOTIF_ID", notifId)
-        }
-        val stampPi = PendingIntent.getActivity(
-            context,
-            notifId,
-            stampIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-
-        val openAppIntent = Intent(context, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-        }
-        val openAppPi = PendingIntent.getActivity(
-            context,
-            notifId + 10,
-            openAppIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-
-        val collapsedView = RemoteViews(context.packageName, R.layout.notification_stamp_collapsed).apply {
-            setTextViewText(R.id.notifTitleCollapsed, contentTitle)
-            setTextViewText(R.id.notifSubtitleCollapsed, shiftTitle)
-            setTextViewText(R.id.btnNotifStampCollapsed, shortButtonLabel)
-            setInt(R.id.btnNotifStampCollapsed, "setBackgroundResource", btnBgRes)
-            setOnClickPendingIntent(R.id.btnNotifStampCollapsed, stampPi)
-        }
-
-        val expandedView = RemoteViews(context.packageName, R.layout.notification_stamp_expanded).apply {
-            setTextViewText(R.id.notifTitle, contentTitle)
-            setTextViewText(R.id.notifSubtitle, shiftTitle)
-            setTextViewText(R.id.btnNotifStamp, fullButtonLabel)
-            setInt(R.id.btnNotifStamp, "setBackgroundResource", btnBgRes)
-            setOnClickPendingIntent(R.id.btnNotifStamp, stampPi)
-        }
-
-        val notification = NotificationCompat.Builder(context, channelId)
-            .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
-            .setContentTitle(contentTitle)
-            .setContentText(shiftTitle)
-            .setStyle(NotificationCompat.DecoratedCustomViewStyle())
-            .setCustomContentView(collapsedView)
-            .setCustomBigContentView(expandedView)
-            .setPriority(NotificationCompat.PRIORITY_HIGH)
-            .setAutoCancel(true)
-            .setContentIntent(openAppPi)
-            .build()
-
-        nm.notify(notifId, notification)
+        showReminderNotificationInternal(context, shiftTitle, timeStr, isEnding, isTest, rescheduleNext)
     }
 
     fun showForgottenStampGuardNotification(
@@ -266,106 +168,215 @@ class ShiftReminderReceiver : BroadcastReceiver() {
         timeStr: String,
         isEnding: Boolean
     ) {
-        if (!canPostNotifications(context)) return
-        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        val channelId = "numeron_vuorovahti_reminders"
-
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            nm.createNotificationChannel(
-                NotificationChannel(
-                    channelId,
-                    "Työvuoro- ja kalenteri-ilmoitukset",
-                    NotificationManager.IMPORTANCE_HIGH
-                )
-            )
-        }
-
-        val en = DemoModeHelper.isEnglish(context)
-        val notifId = if (isEnding) NOTIF_ID_FORGOTTEN_GUARD_OUT else NOTIF_ID_FORGOTTEN_GUARD_IN
-        val contentTitle = if (en) {
-            if (isEnding) "⚠ Forgot to clock out? ($timeStr)" else "⚠ Forgot to clock in? ($timeStr)"
-        } else {
-            if (isEnding) "⚠ Unohditko leimata ulos? ($timeStr)" else "⚠ Unohditko leimata sisään? ($timeStr)"
-        }
-        val subtitleText = if (en) {
-            if (isEnding) "Still clocked in • $shiftTitle" else "Not clocked in yet • $shiftTitle"
-        } else {
-            if (isEnding) "Olet yhä leimattuna sisään • $shiftTitle" else "Sisäänleimaus puuttuu • $shiftTitle"
-        }
-        val fullButtonLabel = if (en) {
-            if (isEnding) "CLOCK OUT NOW" else "CLOCK IN NOW"
-        } else {
-            if (isEnding) "LEIMAA ULOS NYT" else "LEIMAA SISÄÄN NYT"
-        }
-        val shortButtonLabel = if (en) {
-            if (isEnding) "OUT" else "IN"
-        } else {
-            if (isEnding) "ULOS" else "SISÄÄN"
-        }
-        val btnBgRes = if (isEnding) R.drawable.bg_notif_btn_out else R.drawable.bg_notif_btn_in
-
-        val stampIntent = Intent(context, QuickStampActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-            putExtra("AUTO_STAMP", true)
-            putExtra("IS_ENDING", isEnding)
-            putExtra("IS_TEST", false)
-            putExtra("NOTIF_ID", notifId)
-        }
-        val stampPi = PendingIntent.getActivity(
-            context,
-            notifId,
-            stampIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-
-        val openAppIntent = Intent(context, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-        }
-        val openAppPi = PendingIntent.getActivity(
-            context,
-            notifId + 10,
-            openAppIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-
-        val collapsedView = RemoteViews(context.packageName, R.layout.notification_stamp_collapsed).apply {
-            setTextViewText(R.id.notifTitleCollapsed, contentTitle)
-            setTextViewText(R.id.notifSubtitleCollapsed, subtitleText)
-            setTextViewText(R.id.btnNotifStampCollapsed, shortButtonLabel)
-            setInt(R.id.btnNotifStampCollapsed, "setBackgroundResource", btnBgRes)
-            setOnClickPendingIntent(R.id.btnNotifStampCollapsed, stampPi)
-        }
-
-        val expandedView = RemoteViews(context.packageName, R.layout.notification_stamp_expanded).apply {
-            setTextViewText(R.id.notifTitle, contentTitle)
-            setTextViewText(R.id.notifSubtitle, subtitleText)
-            setTextViewText(R.id.btnNotifStamp, fullButtonLabel)
-            setInt(R.id.btnNotifStamp, "setBackgroundResource", btnBgRes)
-            setOnClickPendingIntent(R.id.btnNotifStamp, stampPi)
-        }
-
-        val notification = NotificationCompat.Builder(context, channelId)
-            .setSmallIcon(android.R.drawable.ic_dialog_alert)
-            .setContentTitle(contentTitle)
-            .setContentText(subtitleText)
-            .setStyle(NotificationCompat.DecoratedCustomViewStyle())
-            .setCustomContentView(collapsedView)
-            .setCustomBigContentView(expandedView)
-            .setPriority(NotificationCompat.PRIORITY_HIGH)
-            .setAutoCancel(true)
-            .setContentIntent(openAppPi)
-            .build()
-
-        nm.notify(notifId, notification)
+        showForgottenStampGuardNotificationInternal(context, shiftTitle, timeStr, isEnding)
     }
 
     companion object {
+        private const val PREFS_NAME = "NumeronPrefs"
+        private const val CHANNEL_ID = "numeron_vuorovahti_reminders"
+        private const val MAX_NOTIFIED_REQUEST_IDS = 300
+        private val FMT_DATE_DMY: DateTimeFormatter = DateTimeFormatter.ofPattern("dd.MM.yyyy")
+
         const val ACTION_SHIFT_REMINDER = "fi.numeron.vuorovahti.ACTION_SHIFT_REMINDER"
         const val ACTION_FORGOTTEN_STAMP_CHECK = "fi.numeron.vuorovahti.ACTION_FORGOTTEN_STAMP_CHECK"
         const val ACTION_REVERT_ALL_CALENDAR_CHANGES = "fi.numeron.vuorovahti.ACTION_REVERT_ALL_CALENDAR_CHANGES"
         const val NOTIF_ID_FORGOTTEN_GUARD_IN = 3001
         const val NOTIF_ID_FORGOTTEN_GUARD_OUT = 3002
         const val NOTIF_ID_CALENDAR_CHANGES = 4001
+
+        private fun ensureNotificationChannel(nm: NotificationManager) {
+            nm.createNotificationChannel(
+                NotificationChannel(
+                    CHANNEL_ID,
+                    "Työvuoro- ja kalenteri-ilmoitukset",
+                    NotificationManager.IMPORTANCE_HIGH
+                )
+            )
+        }
+
+        private fun postCustomStampNotification(
+            context: Context,
+            notifId: Int,
+            smallIconRes: Int,
+            contentTitle: String,
+            subtitleText: String,
+            shortButtonLabel: String,
+            fullButtonLabel: String,
+            isEnding: Boolean,
+            isTest: Boolean
+        ) {
+            val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            ensureNotificationChannel(nm)
+
+            val btnBgRes = if (isEnding) R.drawable.bg_notif_btn_out else R.drawable.bg_notif_btn_in
+            val stampIntent = Intent(context, QuickStampActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                putExtra("AUTO_STAMP", true)
+                putExtra("IS_ENDING", isEnding)
+                putExtra("IS_TEST", isTest)
+                putExtra("NOTIF_ID", notifId)
+            }
+            val stampPi = PendingIntent.getActivity(
+                context,
+                notifId,
+                stampIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+
+            val openAppIntent = Intent(context, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            }
+            val openAppPi = PendingIntent.getActivity(
+                context,
+                notifId + 10,
+                openAppIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+
+            val collapsedView = RemoteViews(context.packageName, R.layout.notification_stamp_collapsed).apply {
+                setTextViewText(R.id.notifTitleCollapsed, contentTitle)
+                setTextViewText(R.id.notifSubtitleCollapsed, subtitleText)
+                setTextViewText(R.id.btnNotifStampCollapsed, shortButtonLabel)
+                setInt(R.id.btnNotifStampCollapsed, "setBackgroundResource", btnBgRes)
+                setOnClickPendingIntent(R.id.btnNotifStampCollapsed, stampPi)
+            }
+
+            val expandedView = RemoteViews(context.packageName, R.layout.notification_stamp_expanded).apply {
+                setTextViewText(R.id.notifTitle, contentTitle)
+                setTextViewText(R.id.notifSubtitle, subtitleText)
+                setTextViewText(R.id.btnNotifStamp, fullButtonLabel)
+                setInt(R.id.btnNotifStamp, "setBackgroundResource", btnBgRes)
+                setOnClickPendingIntent(R.id.btnNotifStamp, stampPi)
+            }
+
+            val notification = NotificationCompat.Builder(context, CHANNEL_ID)
+                .setSmallIcon(smallIconRes)
+                .setContentTitle(contentTitle)
+                .setContentText(subtitleText)
+                .setStyle(NotificationCompat.DecoratedCustomViewStyle())
+                .setCustomContentView(collapsedView)
+                .setCustomBigContentView(expandedView)
+                .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .setAutoCancel(true)
+                .setContentIntent(openAppPi)
+                .build()
+
+            nm.notify(notifId, notification)
+        }
+
+        private fun showReminderNotificationInternal(
+            context: Context,
+            shiftTitle: String,
+            timeStr: String,
+            isEnding: Boolean,
+            isTest: Boolean = false,
+            rescheduleNext: Boolean = true
+        ) {
+            if (!canPostNotifications(context)) {
+                if (!isTest && rescheduleNext) {
+                    CalendarSyncHelper.scheduleShiftReminders(context)
+                }
+                return
+            }
+
+            val en = DemoModeHelper.isEnglish(context)
+            val notifId = when {
+                isTest -> 2999
+                isEnding -> 2002
+                else -> 1001
+            }
+            val fullButtonLabel = if (isTest) {
+                if (en) "TEST (NO STAMP)" else "TESTI (EI LEIMAA)"
+            } else if (en) {
+                if (isEnding) "CLOCK OUT" else "CLOCK IN"
+            } else {
+                if (isEnding) "LEIMAA ULOS" else "LEIMAA SISÄÄN"
+            }
+            val shortButtonLabel = if (isTest) {
+                if (en) "TEST" else "TESTI"
+            } else if (en) {
+                if (isEnding) "OUT" else "IN"
+            } else {
+                if (isEnding) "ULOS" else "SISÄÄN"
+            }
+            val contentTitle = if (en) {
+                if (isEnding) "Shift ends at $timeStr" else "Shift starts at $timeStr"
+            } else {
+                if (isEnding) "Vuoro päättyy klo $timeStr" else "Vuoro alkaa klo $timeStr"
+            }
+
+            val dirTag = if (en) {
+                if (isEnding) "Out" else "In"
+            } else {
+                if (isEnding) "Ulos" else "Sisään"
+            }
+            val testSuffix = if (isTest) (if (en) " [Test]" else " [Testi]") else ""
+            context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .edit()
+                .putLong("last_reminder_sent_ms", System.currentTimeMillis())
+                .putString("last_reminder_sent_label", "$dirTag – $shiftTitle$testSuffix")
+                .apply()
+
+            if (!isTest && rescheduleNext) {
+                CalendarSyncHelper.scheduleShiftReminders(context)
+            }
+
+            postCustomStampNotification(
+                context = context,
+                notifId = notifId,
+                smallIconRes = android.R.drawable.ic_lock_idle_alarm,
+                contentTitle = contentTitle,
+                subtitleText = shiftTitle,
+                shortButtonLabel = shortButtonLabel,
+                fullButtonLabel = fullButtonLabel,
+                isEnding = isEnding,
+                isTest = isTest
+            )
+        }
+
+        private fun showForgottenStampGuardNotificationInternal(
+            context: Context,
+            shiftTitle: String,
+            timeStr: String,
+            isEnding: Boolean
+        ) {
+            if (!canPostNotifications(context)) return
+
+            val en = DemoModeHelper.isEnglish(context)
+            val notifId = if (isEnding) NOTIF_ID_FORGOTTEN_GUARD_OUT else NOTIF_ID_FORGOTTEN_GUARD_IN
+            val contentTitle = if (en) {
+                if (isEnding) "⚠ Forgot to clock out? ($timeStr)" else "⚠ Forgot to clock in? ($timeStr)"
+            } else {
+                if (isEnding) "⚠ Unohditko leimata ulos? ($timeStr)" else "⚠ Unohditko leimata sisään? ($timeStr)"
+            }
+            val subtitleText = if (en) {
+                if (isEnding) "Still clocked in • $shiftTitle" else "Not clocked in yet • $shiftTitle"
+            } else {
+                if (isEnding) "Olet yhä leimattuna sisään • $shiftTitle" else "Sisäänleimaus puuttuu • $shiftTitle"
+            }
+            val fullButtonLabel = if (en) {
+                if (isEnding) "CLOCK OUT NOW" else "CLOCK IN NOW"
+            } else {
+                if (isEnding) "LEIMAA ULOS NYT" else "LEIMAA SISÄÄN NYT"
+            }
+            val shortButtonLabel = if (en) {
+                if (isEnding) "OUT" else "IN"
+            } else {
+                if (isEnding) "ULOS" else "SISÄÄN"
+            }
+
+            postCustomStampNotification(
+                context = context,
+                notifId = notifId,
+                smallIconRes = android.R.drawable.ic_dialog_alert,
+                contentTitle = contentTitle,
+                subtitleText = subtitleText,
+                shortButtonLabel = shortButtonLabel,
+                fullButtonLabel = fullButtonLabel,
+                isEnding = isEnding,
+                isTest = false
+            )
+        }
 
         fun canPostNotifications(context: Context): Boolean {
             val hasPerm = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
@@ -379,13 +390,7 @@ class ShiftReminderReceiver : BroadcastReceiver() {
         fun showCalendarChangesNotification(context: Context, changes: List<CalendarChangeItem>) {
             if (changes.isEmpty() || !canPostNotifications(context)) return
             val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            val channelId = "numeron_vuorovahti_reminders"
-
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                nm.createNotificationChannel(
-                    NotificationChannel(channelId, "Työvuoro- ja kalenteri-ilmoitukset", NotificationManager.IMPORTANCE_HIGH)
-                )
-            }
+            ensureNotificationChannel(nm)
 
             val en = DemoModeHelper.isEnglish(context)
             val summary = CalendarChangeTracker.formatSummary(changes)
@@ -422,7 +427,7 @@ class ShiftReminderReceiver : BroadcastReceiver() {
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
 
-            val notification = NotificationCompat.Builder(context, channelId)
+            val notification = NotificationCompat.Builder(context, CHANNEL_ID)
                 .setSmallIcon(android.R.drawable.ic_menu_my_calendar)
                 .setContentTitle(
                     if (en) "Google Calendar updated ($summary)" else "Google-kalenteria päivitetty ($summary)"
@@ -440,28 +445,28 @@ class ShiftReminderReceiver : BroadcastReceiver() {
         }
 
         fun computeNextOfficeHourSyncMs(nowMs: Long = System.currentTimeMillis()): Long {
-            val zone = java.time.ZoneId.systemDefault()
-            val now = java.time.Instant.ofEpochMilli(nowMs).atZone(zone).toLocalDateTime()
+            val zone = ZoneId.systemDefault()
+            val now = Instant.ofEpochMilli(nowMs).atZone(zone).toLocalDateTime()
             val baseDate = now.toLocalDate()
             val minAllowed = now.plusMinutes(5)
             val windows = listOf(
-                Pair(java.time.LocalTime.of(10, 15), java.time.LocalTime.of(11, 0)),
-                Pair(java.time.LocalTime.of(14, 30), java.time.LocalTime.of(15, 0))
+                Pair(LocalTime.of(10, 15), LocalTime.of(11, 0)),
+                Pair(LocalTime.of(14, 30), LocalTime.of(15, 0))
             )
 
             for (dayOffset in 0..7) {
                 val date = baseDate.plusDays(dayOffset.toLong())
                 val dow = date.dayOfWeek
-                if (dow == java.time.DayOfWeek.SATURDAY || dow == java.time.DayOfWeek.SUNDAY) continue
+                if (dow == DayOfWeek.SATURDAY || dow == DayOfWeek.SUNDAY) continue
                 for ((startTime, endTime) in windows) {
-                    val windowStart = java.time.LocalDateTime.of(date, startTime)
+                    val windowStart = LocalDateTime.of(date, startTime)
                     if (dayOffset == 0 && !now.isBefore(windowStart)) continue
 
-                    val windowEnd = java.time.LocalDateTime.of(date, endTime)
+                    val windowEnd = LocalDateTime.of(date, endTime)
                     val earliest = if (minAllowed.isAfter(windowStart)) minAllowed else windowStart
-                    val spanSeconds = java.time.Duration.between(earliest, windowEnd).seconds.coerceAtLeast(0L)
+                    val spanSeconds = Duration.between(earliest, windowEnd).seconds.coerceAtLeast(0L)
                     val randomOffsetSec = if (spanSeconds > 0L) {
-                        kotlin.random.Random.nextLong(0L, spanSeconds + 1L)
+                        Random.nextLong(0L, spanSeconds + 1L)
                     } else {
                         0L
                     }
@@ -473,7 +478,7 @@ class ShiftReminderReceiver : BroadcastReceiver() {
         }
 
         fun ensureBackgroundSyncScheduled(context: Context, forceReplace: Boolean = false) {
-            val prefs = context.getSharedPreferences("NumeronPrefs", Context.MODE_PRIVATE)
+            val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             val syncCalendar = prefs.getBoolean("sync_calendar_enabled", true)
             val shiftReminders = prefs.getBoolean("shift_reminders_enabled", true)
             val trackRequests = prefs.getBoolean("track_requests", true)
@@ -492,16 +497,12 @@ class ShiftReminderReceiver : BroadcastReceiver() {
                 .setRequiredNetworkType(NetworkType.CONNECTED)
                 .build()
 
-            val syncRequest = androidx.work.OneTimeWorkRequestBuilder<BackgroundSyncWorker>()
+            val syncRequest = OneTimeWorkRequestBuilder<BackgroundSyncWorker>()
                 .setInitialDelay(delayMs, TimeUnit.MILLISECONDS)
                 .setConstraints(constraints)
                 .build()
 
-            val policy = if (forceReplace) {
-                androidx.work.ExistingWorkPolicy.REPLACE
-            } else {
-                androidx.work.ExistingWorkPolicy.KEEP
-            }
+            val policy = if (forceReplace) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.KEEP
 
             WorkManager.getInstance(context).enqueueUniqueWork(
                 "NumeronVuorovahtiSync",
@@ -521,13 +522,13 @@ class ShiftReminderReceiver : BroadcastReceiver() {
                 .setRequiredNetworkType(NetworkType.CONNECTED)
                 .build()
 
-            val immediateRequest = androidx.work.OneTimeWorkRequestBuilder<BackgroundSyncWorker>()
+            val immediateRequest = OneTimeWorkRequestBuilder<BackgroundSyncWorker>()
                 .setConstraints(constraints)
                 .build()
 
             WorkManager.getInstance(context).enqueueUniqueWork(
                 "NumeronVuorovahtiImmediateSync",
-                androidx.work.ExistingWorkPolicy.REPLACE,
+                ExistingWorkPolicy.REPLACE,
                 immediateRequest
             )
         }
@@ -535,12 +536,8 @@ class ShiftReminderReceiver : BroadcastReceiver() {
         fun showRequestDecisionNotification(context: Context, title: String, body: String, id: Int) {
             if (!canPostNotifications(context)) return
             val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            val channelId = "numeron_vuorovahti_reminders"
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                nm.createNotificationChannel(
-                    NotificationChannel(channelId, "Työvuoro- ja kalenteri-ilmoitukset", NotificationManager.IMPORTANCE_HIGH)
-                )
-            }
+            ensureNotificationChannel(nm)
+
             val openIntent = Intent(context, MainActivity::class.java).apply {
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
                 putExtra("OPEN_REQUESTS", true)
@@ -549,7 +546,7 @@ class ShiftReminderReceiver : BroadcastReceiver() {
             val pi = PendingIntent.getActivity(
                 context, notifId, openIntent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
-            val notif = NotificationCompat.Builder(context, channelId)
+            val notif = NotificationCompat.Builder(context, CHANNEL_ID)
                 .setSmallIcon(android.R.drawable.ic_dialog_info)
                 .setContentTitle(title)
                 .setContentText(body)
@@ -562,7 +559,7 @@ class ShiftReminderReceiver : BroadcastReceiver() {
 
         suspend fun syncRequestsAndNotify(context: Context, baseUrl: String): Int {
             if (baseUrl.isBlank()) return 0
-            val prefs = context.getSharedPreferences("NumeronPrefs", Context.MODE_PRIVATE)
+            val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             val result = NumeronApiClient.fetchRequests(context, "active")
             val items = result.items
             if (items == null || result.fromCache) {
@@ -577,27 +574,27 @@ class ShiftReminderReceiver : BroadcastReceiver() {
         private fun checkRequestUpdates(context: Context, items: List<PersonRequestItem>): Int {
             var sentCount = 0
             try {
-                val prefs = context.getSharedPreferences("NumeronPrefs", Context.MODE_PRIVATE)
+                val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
                 val notifiedIds = prefs.getStringSet("notified_request_ids", emptySet())?.toMutableSet() ?: mutableSetOf()
                 val baselineInitialized = prefs.getBoolean("requests_baseline_initialized", false) || notifiedIds.isNotEmpty()
                 val nowMs = System.currentTimeMillis()
-                val dateFmt = java.time.format.DateTimeFormatter.ofPattern("dd.MM.yyyy")
                 val en = DemoModeHelper.isEnglish(context)
                 var changed = false
                 var processedFound = 0
+                val currentActiveKeys = HashSet<String>()
 
                 for (item in items) {
                     val statusId = item.statusCode
                     if (item.id > 0 && (statusId == 50 || statusId == 80 || statusId == 40)) {
                         processedFound++
                         val key = "${item.id}_$statusId"
-                        if (!notifiedIds.contains(key)) {
-                            notifiedIds.add(key)
+                        currentActiveKeys.add(key)
+                        if (notifiedIds.add(key)) {
                             changed = true
                             val approvedMs = item.approvedDateMs
                             val approvedRecently = approvedMs != null && (nowMs - approvedMs) in 0L..(24L * 60L * 60L * 1000L)
                             if (baselineInitialized || approvedRecently) {
-                                val dateStr = item.dateFrom?.format(dateFmt).orEmpty()
+                                val dateStr = item.dateFrom?.format(FMT_DATE_DMY).orEmpty()
                                 val bodyText = if (dateStr.isNotEmpty()) "${item.type} ($dateStr)" else item.type
                                 showRequestDecisionNotification(
                                     context,
@@ -610,10 +607,20 @@ class ShiftReminderReceiver : BroadcastReceiver() {
                         }
                     }
                 }
+                if (notifiedIds.size > MAX_NOTIFIED_REQUEST_IDS) {
+                    val trimmed = LinkedHashSet<String>(currentActiveKeys)
+                    for (k in notifiedIds) {
+                        if (trimmed.size >= MAX_NOTIFIED_REQUEST_IDS) break
+                        trimmed.add(k)
+                    }
+                    notifiedIds.clear()
+                    notifiedIds.addAll(trimmed)
+                    changed = true
+                }
                 prefs.edit().apply {
                     putString("last_requests_check_status", "OK:${items.size}/$processedFound")
                     if (changed || !baselineInitialized) {
-                        putStringSet("notified_request_ids", notifiedIds)
+                        putStringSet("notified_request_ids", HashSet(notifiedIds))
                         putBoolean("requests_baseline_initialized", true)
                     }
                 }.apply()
@@ -629,12 +636,17 @@ class BackgroundSyncWorker(
     params: WorkerParameters
 ) : CoroutineWorker(appContext, params) {
 
+    companion object {
+        private const val PREFS_NAME = "NumeronPrefs"
+        private val MONTH_CACHE_FILE_REGEX = Regex("^vv_month_(\\d{4})_(\\d{1,2})\\.json$")
+    }
+
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
         if (DemoModeHelper.isDemoEnabled(appContext)) {
             return@withContext Result.success()
         }
 
-        val prefs = appContext.getSharedPreferences("NumeronPrefs", Context.MODE_PRIVATE)
+        val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val rawUser = SecureCredentialManager.getUsername(appContext) ?: ""
         val rawPass = SecureCredentialManager.getPassword(appContext) ?: ""
         val baseUrl = UrlNormalizer.getSavedBaseUrl(appContext)
@@ -649,6 +661,11 @@ class BackgroundSyncWorker(
 
         if (rawUser.isEmpty() || rawPass.isEmpty() || baseUrl.isEmpty()) {
             return@withContext Result.failure()
+        }
+
+        if (BackgroundAuthHelper.isCredentialBlocked(appContext)) {
+            ShiftReminderReceiver.ensureBackgroundSyncScheduled(appContext, forceReplace = true)
+            return@withContext Result.success()
         }
 
         val needShifts = syncCalendar || shiftReminders
@@ -667,7 +684,7 @@ class BackgroundSyncWorker(
             if (pages == null || pages.size < 2) {
                 null
             } else {
-                val docs = pages.map { org.jsoup.Jsoup.parse(it) }
+                val docs = pages.map { Jsoup.parse(it) }
                 val circleDates = mutableSetOf<LocalDate>()
                 docs.forEach { doc ->
                     val displayData = NumeronParser.parseMonthForDisplayDoc(doc)
@@ -731,7 +748,7 @@ class BackgroundSyncWorker(
             ShiftReminderReceiver.ensureBackgroundSyncScheduled(appContext, forceReplace = true)
             Result.success()
         } else {
-            if (runAttemptCount >= 3) {
+            if (runAttemptCount >= 3 || BackgroundAuthHelper.isCredentialBlocked(appContext)) {
                 ShiftReminderReceiver.ensureBackgroundSyncScheduled(appContext, forceReplace = true)
                 Result.failure()
             } else {
@@ -747,7 +764,7 @@ class BackgroundSyncWorker(
             val twelveMonthsAgo = LocalDate.now().minusMonths(12)
 
             // 1. Poista yli 7 päivää vanhat jaetut vuorolistakuvat
-            val shareDir = java.io.File(context.cacheDir, "shared_schedules")
+            val shareDir = File(context.cacheDir, "shared_schedules")
             if (shareDir.exists() && shareDir.isDirectory) {
                 shareDir.listFiles()?.forEach { f ->
                     if (f.isFile && (nowMs - f.lastModified()) > sevenDaysMs) {
@@ -756,10 +773,14 @@ class BackgroundSyncWorker(
                 }
             }
 
-            // 2. Poista yli 12 kuukautta vanhat kuukausivälimuistit (vv_month_YYYY_MM.json)
-            val monthRegex = Regex("^vv_month_(\\d{4})_(\\d{2})\\.json$")
+            // 2. Poista yli 12 kuukautta vanhat kuukausivälimuistit (vv_month_YYYY_M(M).json) ja vanhat .tmp-tiedostot
             context.cacheDir.listFiles()?.forEach { f ->
-                val m = monthRegex.matchEntire(f.name) ?: return@forEach
+                if (!f.isFile) return@forEach
+                if (f.name.endsWith(".tmp") && (nowMs - f.lastModified()) > sevenDaysMs) {
+                    f.delete()
+                    return@forEach
+                }
+                val m = MONTH_CACHE_FILE_REGEX.matchEntire(f.name) ?: return@forEach
                 val y = m.groupValues[1].toIntOrNull() ?: return@forEach
                 val mo = m.groupValues[2].toIntOrNull() ?: return@forEach
                 val ymDate = try { LocalDate.of(y, mo, 1) } catch (_: Exception) { null }

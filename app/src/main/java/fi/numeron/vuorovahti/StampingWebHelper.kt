@@ -8,6 +8,24 @@ import org.json.JSONTokener
  */
 object StampingWebHelper {
 
+    private val IN_WORD_REGEX = Regex("(?:^|[^a-zäöå])(sisään|in)(?:$|[^a-zäöå])", RegexOption.IGNORE_CASE)
+    private val OUT_WORD_REGEX = Regex("(?:^|[^a-zäöå])(ulos|out)(?:$|[^a-zäöå])", RegexOption.IGNORE_CASE)
+
+    private const val READ_LATEST_ROW_JS = """
+            var firstRow = '';
+            var firstRowId = '';
+            var rowEl = document.querySelector('#table-latest-stamps tbody tr, #table-latest-stamps tr');
+            if (rowEl) {
+                firstRow = (rowEl.innerText || rowEl.textContent || '').replace(/\s+/g, ' ').trim();
+                var idInput = rowEl.querySelector('input[name^="RowID_"]');
+                if (idInput && idInput.value) {
+                    firstRowId = String(idInput.value).trim();
+                } else {
+                    var idCell = rowEl.querySelector('td.punching-rowid-col');
+                    if (idCell) firstRowId = (idCell.innerText || idCell.textContent || '').trim();
+                }
+            }"""
+
     fun buildClickStampJs(wantIn: Boolean): String {
         val expectedDir = if (wantIn) "IN" else "OUT"
         val wordPattern = if (wantIn) {
@@ -24,15 +42,7 @@ object StampingWebHelper {
 
             var dirEl = document.querySelector('[data-next-stamp-direction]');
             var nextDir = dirEl ? (dirEl.getAttribute('data-next-stamp-direction') || '').trim().toUpperCase() : '';
-
-            var firstRow = '';
-            var firstRowId = '';
-            var rowEl = document.querySelector('#table-latest-stamps tbody tr, #table-latest-stamps tr');
-            if (rowEl) {
-                firstRow = (rowEl.innerText || rowEl.textContent || '').replace(/\s+/g, ' ').trim();
-                var idInput = rowEl.querySelector('input[name^="RowID_"]');
-                if (idInput && idInput.value) firstRowId = String(idInput.value).trim();
-            }
+$READ_LATEST_ROW_JS
 
             var matchesDir = false;
             if (nextDir === 'IN' || nextDir === 'OUT') {
@@ -61,8 +71,9 @@ object StampingWebHelper {
                 var st = window.getComputedStyle(m);
                 var vis = (m.offsetParent !== null) || (st && st.display !== 'none' && st.visibility !== 'hidden');
                 if (vis) {
+                    var idLow = (m.id || '').toLowerCase();
                     var t = (m.innerText || m.textContent || '').toLowerCase();
-                    if (m.id === 'session-expired-modal' || m.id === 'sessionExpiredModal' || t.indexOf('istunto vanhentunut') !== -1 || t.indexOf('session expired') !== -1) {
+                    if (idLow === 'session-expired-modal' || idLow === 'sessionexpiredmodal' || t.indexOf('istunto vanhentunut') !== -1 || t.indexOf('session expired') !== -1) {
                         expired = true;
                         break;
                     }
@@ -75,14 +86,7 @@ object StampingWebHelper {
             var nextDir = dirEl ? (dirEl.getAttribute('data-next-stamp-direction') || '').trim().toUpperCase() : '';
             var btn = document.getElementById('punchButton');
             var btnText = btn ? (btn.innerText || btn.textContent || '').trim() : '';
-            var firstRow = '';
-            var firstRowId = '';
-            var rowEl = document.querySelector('#table-latest-stamps tbody tr, #table-latest-stamps tr');
-            if (rowEl) {
-                firstRow = (rowEl.innerText || rowEl.textContent || '').replace(/\s+/g, ' ').trim();
-                var idInput = rowEl.querySelector('input[name^="RowID_"]');
-                if (idInput && idInput.value) firstRowId = String(idInput.value).trim();
-            }
+$READ_LATEST_ROW_JS
             return JSON.stringify({ dir: nextDir, btn: btnText, row: firstRow, rowId: firstRowId, expired: expired });
         })();
     """.trimIndent()
@@ -115,11 +119,7 @@ object StampingWebHelper {
         val dirFlipped = nowDir.equals(oppositeDir, ignoreCase = true) &&
             !nowDir.equals(beforeDir, ignoreCase = true)
         val rowIdChanged = nowRowId.isNotEmpty() && nowRowId != beforeRowId
-        val targetRegex = if (wantIn) {
-            Regex("(?:^|[^a-zäöå])(sisään|in)(?:$|[^a-zäöå])", RegexOption.IGNORE_CASE)
-        } else {
-            Regex("(?:^|[^a-zäöå])(ulos|out)(?:$|[^a-zäöå])", RegexOption.IGNORE_CASE)
-        }
+        val targetRegex = if (wantIn) IN_WORD_REGEX else OUT_WORD_REGEX
         val buttonFlipped = nowBtn.isNotEmpty() && nowBtn != beforeBtn && !targetRegex.containsMatchIn(nowBtn)
         val rowUpdated = nowRow.isNotEmpty() && nowRow != beforeRow
         return dirFlipped || rowIdChanged || buttonFlipped || rowUpdated
