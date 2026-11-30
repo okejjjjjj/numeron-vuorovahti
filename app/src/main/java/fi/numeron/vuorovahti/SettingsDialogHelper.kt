@@ -1,6 +1,9 @@
 package fi.numeron.vuorovahti
 
 import android.Manifest
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
+import android.animation.ValueAnimator
 import android.app.Activity
 import android.app.Dialog
 import android.content.Context
@@ -29,6 +32,7 @@ import android.view.ViewGroup
 import android.view.ViewTreeObserver
 import android.view.Window
 import android.view.WindowManager
+import android.view.animation.DecelerateInterpolator
 import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.EditText
@@ -183,7 +187,7 @@ object SettingsDialogHelper {
         val themeNegText = UiStyleHelper.negativeTextHex(context)
         val themeWarnIcon = UiStyleHelper.warningIconHex(context)
         val (themeInfoBg, themeInfoBd, themeInfoFg) = UiStyleHelper.infoColors(context)
-        val (themeWarnBg, themeWarnBd, themeWarnFg) = UiStyleHelper.warningColors(context)
+        val (themeWarnBg, _, themeWarnFg) = UiStyleHelper.warningColors(context)
 
         val bgColor = Color.parseColor(themeBgHex)
         val cardColor = Color.parseColor(themeCardHex)
@@ -444,10 +448,134 @@ object SettingsDialogHelper {
             tabBar.addView(btn, LinearLayout.LayoutParams(0, dp(34), 1f))
         }
 
-        fun createSectionCard(parentSection: LinearLayout, title: String): LinearLayout {
+        val collapsibleAnimators = HashMap<View, ValueAnimator>()
+
+        fun animateCollapsibleSection(container: View, expand: Boolean) {
+            collapsibleAnimators.remove(container)?.cancel()
+            val lp = container.layoutParams ?: return
+            if (expand) {
+                if (container.visibility == View.VISIBLE && lp.height == ViewGroup.LayoutParams.WRAP_CONTENT) {
+                    container.alpha = 1f
+                    return
+                }
+                val parentView = container.parent as? View
+                val availW = if (parentView != null && parentView.width > 0) {
+                    (parentView.width - parentView.paddingLeft - parentView.paddingRight).coerceAtLeast(1)
+                } else {
+                    0
+                }
+                if (availW <= 0) {
+                    lp.height = ViewGroup.LayoutParams.WRAP_CONTENT
+                    container.layoutParams = lp
+                    container.alpha = 1f
+                    container.visibility = View.VISIBLE
+                    return
+                }
+                val startH = if (container.visibility == View.VISIBLE) container.height.coerceAtLeast(0) else 0
+                val startAlpha = if (container.visibility == View.VISIBLE) container.alpha else 0f
+                container.measure(
+                    View.MeasureSpec.makeMeasureSpec(availW, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+                )
+                val targetH = container.measuredHeight.coerceAtLeast(1)
+                lp.height = startH
+                container.layoutParams = lp
+                container.alpha = startAlpha
+                container.visibility = View.VISIBLE
+
+                var cancelled = false
+                val anim = ValueAnimator.ofInt(startH, targetH).apply {
+                    duration = 210L
+                    interpolator = DecelerateInterpolator()
+                    addUpdateListener { va ->
+                        lp.height = va.animatedValue as Int
+                        container.layoutParams = lp
+                        container.alpha = startAlpha + (1f - startAlpha) * va.animatedFraction
+                    }
+                    addListener(object : AnimatorListenerAdapter() {
+                        override fun onAnimationCancel(animation: Animator) {
+                            cancelled = true
+                        }
+                        override fun onAnimationEnd(animation: Animator) {
+                            collapsibleAnimators.remove(container)
+                            if (!cancelled) {
+                                lp.height = ViewGroup.LayoutParams.WRAP_CONTENT
+                                container.layoutParams = lp
+                                container.alpha = 1f
+                            }
+                        }
+                    })
+                }
+                collapsibleAnimators[container] = anim
+                anim.start()
+            } else {
+                container.clearFocus()
+                if (container.visibility == View.GONE) return
+                val startH = container.height
+                if (startH <= 0) {
+                    container.visibility = View.GONE
+                    lp.height = ViewGroup.LayoutParams.WRAP_CONTENT
+                    container.layoutParams = lp
+                    container.alpha = 1f
+                    return
+                }
+                val startAlpha = container.alpha
+                var cancelled = false
+                val anim = ValueAnimator.ofInt(startH, 0).apply {
+                    duration = 190L
+                    interpolator = DecelerateInterpolator()
+                    addUpdateListener { va ->
+                        lp.height = va.animatedValue as Int
+                        container.layoutParams = lp
+                        container.alpha = startAlpha * (1f - va.animatedFraction)
+                    }
+                    addListener(object : AnimatorListenerAdapter() {
+                        override fun onAnimationCancel(animation: Animator) {
+                            cancelled = true
+                        }
+                        override fun onAnimationEnd(animation: Animator) {
+                            collapsibleAnimators.remove(container)
+                            if (!cancelled) {
+                                container.visibility = View.GONE
+                                lp.height = ViewGroup.LayoutParams.WRAP_CONTENT
+                                container.layoutParams = lp
+                                container.alpha = 1f
+                            }
+                        }
+                    })
+                }
+                collapsibleAnimators[container] = anim
+                anim.start()
+            }
+        }
+
+        fun createCollapsibleContainer(initialVisible: Boolean): LinearLayout =
+            LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                clipChildren = true
+                clipToPadding = true
+                visibility = if (initialVisible) View.VISIBLE else View.GONE
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                )
+            }
+
+        fun createSectionCard(
+            parentSection: LinearLayout,
+            title: String,
+            cardAccentHex: String = themeAccent,
+            strongAccent: Boolean = false
+        ): LinearLayout {
             val card = LinearLayout(context).apply {
                 orientation = LinearLayout.VERTICAL
-                background = makeCardBg(themeCardHex, themeBorderHex, 16)
+                background = UiStyleHelper.cardCornerAccentBg(
+                    context = context,
+                    fillHex = themeCardHex,
+                    radiusDp = 16f,
+                    accentHex = cardAccentHex,
+                    strong = strongAccent
+                )
                 setPadding(dp(16), dp(14), dp(16), dp(16))
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT,
@@ -717,7 +845,13 @@ object SettingsDialogHelper {
         // Päivitysbanneri ylimmäksi (näkyy välilehdestä riippumatta jos Play-kaupassa on uudempi versio)
         val updateBanner = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            background = makeCardBg(themeWarnBg, themeWarnBd, 14)
+            background = UiStyleHelper.cardCornerAccentBg(
+                context = context,
+                fillHex = themeWarnBg,
+                radiusDp = 14f,
+                accentHex = themeWarnIcon,
+                strong = true
+            )
             setPadding(dp(16), dp(14), dp(16), dp(14))
             visibility = View.GONE
             layoutParams = LinearLayout.LayoutParams(
@@ -1040,10 +1174,7 @@ object SettingsDialogHelper {
         // =====================================================================
         val calCard = createSectionCard(secCal, if (en) "Calendar sync" else "Kalenterisynkronointi")
 
-        val calDetailsContainer = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            visibility = if (initialSyncCalendar) View.VISIBLE else View.GONE
-        }
+        val calDetailsContainer = createCollapsibleContainer(initialSyncCalendar)
 
         val switchSyncCalendar = createToggleRow(
             parent = calCard,
@@ -1051,7 +1182,7 @@ object SettingsDialogHelper {
             subtitle = if (en) "Automatically export work shifts and leaves to the selected calendar" else "Vie työvuorot ja poissaolot valittuun kalenteriin automaattisesti",
             initialChecked = initialSyncCalendar
         ) { enabled ->
-            calDetailsContainer.visibility = if (enabled) View.VISIBLE else View.GONE
+            animateCollapsibleSection(calDetailsContainer, enabled)
         }
 
         calDetailsContainer.addView(createLabel(if (en) "Target calendar" else "Kohdekalenteri"))
@@ -1165,10 +1296,7 @@ object SettingsDialogHelper {
         val displayCard = createSectionCard(secCal, if (en) "Periods, balance & calendar" else "Jaksot, saldo ja kalenteri")
 
         val initialShowShiftPeriods = prefs.getBoolean("show_shift_periods", true)
-        val periodDetailsContainer = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            visibility = if (initialShowShiftPeriods) View.VISIBLE else View.GONE
-        }
+        val periodDetailsContainer = createCollapsibleContainer(initialShowShiftPeriods)
 
         val switchShowShiftPeriods = createToggleRow(
             parent = displayCard,
@@ -1176,7 +1304,7 @@ object SettingsDialogHelper {
             subtitle = if (en) "Marks 3-week schedule boundaries in the Shifts calendar" else "Näyttää 3 viikon työvuorolistojen rajat Vuorot-kalenterissa",
             initialChecked = initialShowShiftPeriods
         ) { enabled ->
-            periodDetailsContainer.visibility = if (enabled) View.VISIBLE else View.GONE
+            animateCollapsibleSection(periodDetailsContainer, enabled)
         }
 
         val savedAnchorIso = prefs.getString("shift_period_anchor_iso", "2026-12-28").orEmpty().trim()
@@ -1235,10 +1363,7 @@ object SettingsDialogHelper {
         // =====================================================================
         val actionCard = createSectionCard(secNotif, if (en) "Reminders and notifications" else "Muistutukset ja ilmoitukset")
 
-        val reminderDetailsContainer = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            visibility = if (initialShiftReminders) View.VISIBLE else View.GONE
-        }
+        val reminderDetailsContainer = createCollapsibleContainer(initialShiftReminders)
 
         val switchShiftReminders = createToggleRow(
             parent = actionCard,
@@ -1246,7 +1371,7 @@ object SettingsDialogHelper {
             subtitle = if (en) "Notification before shift start and end with quick-stamp action" else "Ilmoitus ennen vuoron alkua ja loppua pikaleimauspainikkeella",
             initialChecked = initialShiftReminders
         ) { enabled ->
-            reminderDetailsContainer.visibility = if (enabled) View.VISIBLE else View.GONE
+            animateCollapsibleSection(reminderDetailsContainer, enabled)
         }
 
         reminderDetailsContainer.addView(createLabel(if (en) "Reminder before shift (min)" else "Muistutus ennen vuoroa (min)"))
@@ -1258,11 +1383,10 @@ object SettingsDialogHelper {
             UiStyleHelper.applyTabularNums(this)
         }
         reminderDetailsContainer.addView(editReminder)
-        actionCard.addView(reminderDetailsContainer)
 
         val switchLivePill = if (Build.VERSION.SDK_INT >= 36) {
             createToggleRow(
-                parent = actionCard,
+                parent = reminderDetailsContainer,
                 title = if (en) "Status bar countdown pill" else "Yläpalkin lähtölaskentapilleri",
                 subtitle = if (en) "Shows live countdown to shift start/end in Android 16 Live Alerts" else "Näyttää vuoron lähtölaskennan yläpalkin Live-pillerinä (Android 16+)",
                 initialChecked = ShiftReminderReceiver.isLivePillEnabled(context)
@@ -1270,19 +1394,17 @@ object SettingsDialogHelper {
         } else {
             null
         }
+        actionCard.addView(reminderDetailsContainer)
 
         val initialGuardEnabled = prefs.getBoolean("forgotten_stamp_guard_enabled", true)
-        val guardDetailsContainer = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            visibility = if (initialGuardEnabled) View.VISIBLE else View.GONE
-        }
+        val guardDetailsContainer = createCollapsibleContainer(initialGuardEnabled)
         val switchForgottenGuard = createToggleRow(
             parent = actionCard,
             title = if (en) "Forgot-to-stamp safety check" else "Unohditko leimata? -turvavahti",
             subtitle = if (en) "Checks stamp status after shift start/end and alerts if a stamp is missing" else "Tarkistaa leimaustilan vuoron alun/lopun jälkeen ja muistuttaa jos leimaus puuttuu",
             initialChecked = initialGuardEnabled
         ) { enabled ->
-            guardDetailsContainer.visibility = if (enabled) View.VISIBLE else View.GONE
+            animateCollapsibleSection(guardDetailsContainer, enabled)
         }
         guardDetailsContainer.addView(
             createLabel(if (en) "Safety check delay after shift start/end (min)" else "Tarkistusviive vuoron alun/lopun jälkeen (min)")
@@ -1924,6 +2046,8 @@ object SettingsDialogHelper {
 
         dialog.setOnDismissListener {
             isDialogDismissed = true
+            collapsibleAnimators.values.toList().forEach { it.cancel() }
+            collapsibleAnimators.clear()
             testCredentialsJob?.cancel()
             asyncInitJob.cancel()
             rootContainer.viewTreeObserver.removeOnWindowFocusChangeListener(focusListener)
