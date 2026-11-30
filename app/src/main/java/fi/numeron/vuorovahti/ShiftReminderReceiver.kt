@@ -189,6 +189,7 @@ class ShiftReminderReceiver : BroadcastReceiver() {
     companion object {
         private const val PREFS_NAME = "NumeronPrefs"
         private const val CHANNEL_ID = "numeron_vuorovahti_reminders"
+        private const val CHANNEL_ID_LIVE_PILL = "numeron_vuorovahti_live_pill"
         private const val MAX_NOTIFIED_REQUEST_IDS = 300
         private val FMT_DATE_DMY: DateTimeFormatter = DateTimeFormatter.ofPattern("dd.MM.yyyy")
 
@@ -240,6 +241,16 @@ class ShiftReminderReceiver : BroadcastReceiver() {
             )
         }
 
+        private fun ensureLivePillNotificationChannel(nm: NotificationManager, en: Boolean) {
+            nm.createNotificationChannel(
+                NotificationChannel(
+                    CHANNEL_ID_LIVE_PILL,
+                    if (en) "Shift countdown pill (Live)" else "Työvuoron lähtölaskentapilleri (Live)",
+                    NotificationManager.IMPORTANCE_DEFAULT
+                )
+            )
+        }
+
         private fun createStampPendingIntent(
             context: Context,
             notifId: Int,
@@ -287,9 +298,9 @@ class ShiftReminderReceiver : BroadcastReceiver() {
             targetTimeMs: Long
         ) {
             val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            ensureNotificationChannel(nm)
-
             val en = DemoModeHelper.isEnglish(context)
+            ensureLivePillNotificationChannel(nm, en)
+
             val stampPi = createStampPendingIntent(context, notifId, isEnding, isTest)
             val openAppPi = createOpenAppPendingIntent(context, notifId)
             val dismissIntent = Intent(context, InternalReceiver::class.java).apply {
@@ -312,21 +323,26 @@ class ShiftReminderReceiver : BroadcastReceiver() {
             }
             val accentColor = Color.parseColor(if (isEnding) "#EA580C" else "#16A34A")
             val dismissLabel = if (en) "Dismiss" else "Ohita"
+            val actionLabel = fullButtonLabel
+                .lowercase()
+                .replaceFirstChar { if (it.isLowerCase()) it.titlecase() else it.toString() }
 
-            val builder = Notification.Builder(context, CHANNEL_ID)
+            val builder = Notification.Builder(context, CHANNEL_ID_LIVE_PILL)
                 .setSmallIcon(smallIconRes)
                 .setContentTitle(contentTitle)
                 .setContentText(subtitleText)
+                .setSubText(subtitleText)
                 .setCategory(Notification.CATEGORY_REMINDER)
                 .setColor(accentColor)
                 .setOngoing(true)
+                .setOnlyAlertOnce(true)
                 .setAutoCancel(true)
                 .setContentIntent(openAppPi)
                 .setTimeoutAfter(timeoutMs)
                 .addExtras(Bundle().apply {
                     putBoolean("android.requestPromotedOngoing", true)
                 })
-                .addAction(Notification.Action.Builder(null, fullButtonLabel, stampPi).build())
+                .addAction(Notification.Action.Builder(null, actionLabel, stampPi).build())
                 .addAction(Notification.Action.Builder(null, dismissLabel, dismissPi).build())
 
             if (hasFutureCountdown) {
