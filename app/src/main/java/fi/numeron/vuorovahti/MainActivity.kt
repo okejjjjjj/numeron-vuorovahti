@@ -66,6 +66,9 @@ import java.util.Locale
 class MainActivity : AppCompatActivity() {
 
     companion object {
+        private const val REQ_PERMS_ON_SAVE = 101
+        private const val REQ_PERMS_TEST_NOTIF = 102
+        private const val REQ_PERMS_MANUAL_SYNC = 103
         private const val PREFS_NAME = "NumeronPrefs"
         private val FMT_TIME: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
 
@@ -190,7 +193,6 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        requestNeededPermissions()
 
         btnWebOverlayBack.setOnClickListener {
             closeWebOverlay(refreshNative = true)
@@ -790,6 +792,7 @@ class MainActivity : AppCompatActivity() {
                     ShiftWidgetProvider.updateAllWidgets(this)
                     QuickStampTileService.requestTileUpdate(this)
                     navigateToTab(currentTab)
+                    requestNeededPermissionsForSettings()
                 }
             )
         }
@@ -816,6 +819,16 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun triggerTestReminderNotification() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            requestPermissionsIfMissing(
+                needCalendar = false,
+                needNotifications = true,
+                requestCode = REQ_PERMS_TEST_NOTIF
+            )
+            return
+        }
         val en = DemoModeHelper.isEnglish(this)
         val timeStr = LocalTime.now().plusMinutes(30).format(FMT_TIME)
         ShiftReminderReceiver().showReminderNotification(
@@ -892,9 +905,21 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun startCalendarSync() {
+    private fun startCalendarSync(allowPermissionPrompt: Boolean = true) {
         val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val syncCalendar = prefs.getBoolean("sync_calendar_enabled", true)
+        if (allowPermissionPrompt && syncCalendar) {
+            val missingCal = ContextCompat.checkSelfPermission(this, Manifest.permission.READ_CALENDAR) != PackageManager.PERMISSION_GRANTED ||
+                ContextCompat.checkSelfPermission(this, Manifest.permission.WRITE_CALENDAR) != PackageManager.PERMISSION_GRANTED
+            if (missingCal) {
+                requestPermissionsIfMissing(
+                    needCalendar = true,
+                    needNotifications = true,
+                    requestCode = REQ_PERMS_MANUAL_SYNC
+                )
+                return
+            }
+        }
 
         if (DemoModeHelper.isDemoEnabled(this)) {
             scope.launch(Dispatchers.IO) {
@@ -1004,19 +1029,39 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun requestNeededPermissions() {
-        val perms = mutableListOf(
-            Manifest.permission.READ_CALENDAR,
-            Manifest.permission.WRITE_CALENDAR
+    private fun requestNeededPermissionsForSettings() {
+        if (DemoModeHelper.isDemoEnabled(this)) return
+        val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val needCalendar = prefs.getBoolean("sync_calendar_enabled", true)
+        val needNotifications = prefs.getBoolean("shift_reminders_enabled", true) ||
+            prefs.getBoolean("forgotten_stamp_guard_enabled", true) ||
+            prefs.getBoolean("track_requests", true) ||
+            needCalendar
+        requestPermissionsIfMissing(
+            needCalendar = needCalendar,
+            needNotifications = needNotifications,
+            requestCode = REQ_PERMS_ON_SAVE
         )
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+    }
+
+    private fun requestPermissionsIfMissing(
+        needCalendar: Boolean,
+        needNotifications: Boolean,
+        requestCode: Int
+    ) {
+        val perms = mutableListOf<String>()
+        if (needCalendar) {
+            perms.add(Manifest.permission.READ_CALENDAR)
+            perms.add(Manifest.permission.WRITE_CALENDAR)
+        }
+        if (needNotifications && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             perms.add(Manifest.permission.POST_NOTIFICATIONS)
         }
         val missing = perms.filter {
             ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED
         }
         if (missing.isNotEmpty()) {
-            ActivityCompat.requestPermissions(this, missing.toTypedArray(), 101)
+            ActivityCompat.requestPermissions(this, missing.toTypedArray(), requestCode)
         }
     }
 
@@ -1026,19 +1071,39 @@ class MainActivity : AppCompatActivity() {
         grantResults: IntArray
     ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode == 101 && grantResults.any { it == PackageManager.PERMISSION_GRANTED }) {
-            CalendarSyncHelper.scheduleShiftReminders(this)
-            ShiftReminderReceiver.ensureBackgroundSyncScheduled(this)
-            val calGranted = ContextCompat.checkSelfPermission(
-                this,
-                Manifest.permission.READ_CALENDAR
-            ) == PackageManager.PERMISSION_GRANTED
-            if (calGranted &&
-                !DemoModeHelper.isDemoEnabled(this) &&
-                !CalendarSyncHelper.hasCachedShifts(this) &&
-                getBaseUrl().isNotEmpty()
-            ) {
-                ShiftReminderReceiver.triggerImmediateSync(this)
+        when (requestCode) {
+            REQ_PERMS_ON_SAVE -> {
+                if (grantResults.any { it == PackageManager.PERMISSION_GRANTED }) {
+                    CalendarSyncHelper.scheduleShiftReminders(this)
+                    ShiftReminderReceiver.ensureBackgroundSyncScheduled(this)
+                    val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                    val syncEnabled = prefs.getBoolean("sync_calendar_enabled", true)
+                    val calGranted = ContextCompat.checkSelfPermission(
+                        this,
+                        Manifest.permission.READ_CALENDAR
+                    ) == PackageManager.PERMISSION_GRANTED &&
+                        ContextCompat.checkSelfPermission(
+                            this,
+                            Manifest.permission.WRITE_CALENDAR
+                        ) == PackageManager.PERMISSION_GRANTED
+                    val neverSyncedCal = prefs.getLong("last_calendar_sync_ms", 0L) <= 0L
+                    if (calGranted &&
+                        syncEnabled &&
+                        !DemoModeHelper.isDemoEnabled(this) &&
+                        (neverSyncedCal || !CalendarSyncHelper.hasCachedShifts(this)) &&
+                        getBaseUrl().isNotEmpty()
+                    ) {
+                        ShiftReminderReceiver.triggerImmediateSync(this)
+                    }
+                }
+            }
+            REQ_PERMS_TEST_NOTIF -> {
+                if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) {
+                    triggerTestReminderNotification()
+                }
+            }
+            REQ_PERMS_MANUAL_SYNC -> {
+                startCalendarSync(allowPermissionPrompt = false)
             }
         }
     }

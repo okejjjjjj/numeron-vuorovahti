@@ -1503,7 +1503,13 @@ object SettingsDialogHelper {
                 val idx = cals.indexOfFirst { it.id == savedCalId }
                 spinnerCalendar.setSelection(if (idx >= 0) idx else 0)
             } else {
-                spinnerCalendar.adapter = createDarkAdapter(listOf(if (en) "No writable calendars" else "Ei kirjoitettavia kalentereita"))
+                val hasCalPerm = ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CALENDAR) == PackageManager.PERMISSION_GRANTED
+                val emptyLabel = if (hasCalPerm) {
+                    if (en) "No writable calendars" else "Ei kirjoitettavia kalentereita"
+                } else {
+                    if (en) "Calendar permission requested on save" else "Kalenterilupa pyydetään tallennettaessa"
+                }
+                spinnerCalendar.adapter = createDarkAdapter(listOf(emptyLabel))
             }
             val baseLabel = if (en) "Manage calendar changes" else "Hallitse kalenterimuutoksia"
             btnChanges.text = if (pendingChangesCount > 0) "$baseLabel ($pendingChangesCount)" else baseLabel
