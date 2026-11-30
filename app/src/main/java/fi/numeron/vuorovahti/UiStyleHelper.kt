@@ -53,7 +53,7 @@ object UiStyleHelper {
         if (saved == THEME_SYSTEM || saved == THEME_LIGHT || saved == THEME_DARK || saved == THEME_AMOLED) {
             return saved
         }
-        return if (prefs.getBoolean("amoled_black_theme", false)) THEME_AMOLED else THEME_DARK
+        return if (prefs.getBoolean("amoled_black_theme", false)) THEME_AMOLED else THEME_SYSTEM
     }
 
     fun isSystemDarkMode(context: Context): Boolean {
