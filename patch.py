@@ -1,19 +1,14 @@
 #!/usr/bin/env python3
 """
-Numeron Vuorovahti (V2-with-light-theme) – Asetuskorttien reunakorostukset ja animoitu alakohtien sulkeutuminen:
+Numeron Vuorovahti (V2-with-light-theme) – Saldoseurannan tekstien selkeytys (Vaihtoehto 1):
+- NativeShiftsView.kt:
+  * Korvaa epäselvät "alkamattomasta listasta" / "pohja" / "pohjasuunnitelma" -ilmaisut
+    selkeillä vertailutunti- ja seurantateksteillä (FI & EN)
 - SettingsDialogHelper.kt:
-  * Lisää kaikkiin asetuskortteihin (createSectionCard) ja päivitysbanneriin saman hennon,
-    vasempaan ja yläreunaan kaartuvan ja molemmista päistään häipyvän korostusviivan
-    (UiStyleHelper.cardCornerAccentBg – toimii vaaleassa, tummassa ja AMOLED-teemassa)
-  * Lisää sulavan korkeus- ja häivytysanimaation (ValueAnimator + DecelerateInterpolator)
-    alakohtien avautumiseen ja sulkeutumiseen, kun pääasetus kytketään päälle tai pois:
-    - Kalenterisynkronointi -> Kohdekalenteri & Henkilötunniste
-    - 3 viikon työvuorolistajaksot -> Jakson alkamismaanantai
-    - Työvuorojen leimausmuistutukset -> Muistutus ennen vuoroa (min) & Yläpalkin lähtölaskentapilleri (Android 16+)
-    - Unohditko leimata? -turvavahti -> Tarkistusviive vuoron alun/lopun jälkeen (min)
-  * Siivoaa käynnissä olevat animaatiot dialogin sulkeutuessa
+  * Yhtenäistää asetusten tuntisaldokuvauksen ja jakson alkamismaanantain vaihdon
+    vahvistusikkunan samalle selkeälle sanastolle (FI & EN)
 - app/build.gradle.kts:
-  * Nostaa versionCode +1 ja versionName +1 vain tiedoston muuttuessa (idempotentti)
+  * Nostaa versionCode +1 ja versionName +1 vain tiedostojen muuttuessa (idempotentti)
 """
 
 import re
@@ -61,393 +56,91 @@ def replace_once(content: str, old: str, new: str, label: str) -> str:
     return content
 
 
+def patch_native_shifts_view(path: Path) -> bool:
+    text, nl = read_text_keep_nl(path)
+    orig = text
+
+    replacements = [
+        (
+            'text = if (en) "Set current as plan" else "Aseta nykyinen pohjaksi"',
+            'text = if (en) "Update comparison hours" else "Päivitä vertailutunnit"',
+            "NativeShiftsView: Päivitä vertailutunnit -painike",
+        ),
+        (
+            'if (en) "Period baseline updated" else "Jakson pohjasuunnitelma päivitetty",',
+            'if (en) "Comparison hours updated" else "Vertailutunnit päivitetty",',
+            "NativeShiftsView: Vertailutunnit päivitetty -ilmoitus",
+        ),
+        (
+            'text = if (en) "Clear" else "Poista pohja"',
+            'text = if (en) "Remove tracking" else "Poista seuranta"',
+            "NativeShiftsView: Poista seuranta -painike",
+        ),
+        (
+            'if (en) "Baseline will be saved automatically once all shifts of this period are loaded."\n                            else "Pohjasuunnitelma tallentuu automaattisesti, kun listan vuorot on ladattu."',
+            'if (en) "Comparison hours will be saved automatically once the period\'s shifts are loaded."\n                            else "Vertailutunnit tallentuvat automaattisesti, kun listan vuorot on ladattu."',
+            "NativeShiftsView: tulevan jakson teksti",
+        ),
+        (
+            'if (en) "Automatic balance tracking starts from the next not-yet-started shift period."\n                            else "Automaattinen saldoseuranta alkaa seuraavasta vielä alkamattomasta listasta."',
+            'if (en) "No original comparison hours are saved for this period. Tracking starts automatically from the next new schedule."\n                            else "Tälle jaksolle ei ole tallennettu alkuperäisiä vertailutunteja. Seuranta alkaa automaattisesti seuraavasta uudesta listasta."',
+            "NativeShiftsView: puuttuvien vertailutuntien teksti (Vaihtoehto 1)",
+        ),
+        (
+            'text = if (en) "Track this period from current shifts" else "Aseta nykyinen lista pohjaksi"',
+            'text = if (en) "Start tracking with these shifts" else "Aloita seuranta näillä vuoroilla"',
+            "NativeShiftsView: Aloita seuranta näillä vuoroilla -painike",
+        ),
+        (
+            'if (en) "Baseline saved for this period" else "Pohjasuunnitelma tallennettu tälle jaksolle",',
+            'if (en) "Comparison hours saved for this period" else "Vertailutunnit tallennettu tälle jaksolle",',
+            "NativeShiftsView: Vertailutunnit tallennettu -ilmoitus",
+        ),
+    ]
+
+    for old, new, label in replacements:
+        text = replace_once(text, old, new, label)
+
+    if text != orig:
+        write_text_keep_nl(path, text, nl)
+        return True
+    return False
+
+
 def patch_settings_dialog_helper(path: Path) -> bool:
     text, nl = read_text_keep_nl(path)
     orig = text
 
-    # 1. Animaatioimportit
-    old_imp_manifest = "import android.Manifest\n"
-    new_imp_manifest = (
-        "import android.Manifest\n"
-        "import android.animation.Animator\n"
-        "import android.animation.AnimatorListenerAdapter\n"
-        "import android.animation.ValueAnimator\n"
-    )
-    if "import android.animation.ValueAnimator\n" not in text:
-        text = replace_once(text, old_imp_manifest, new_imp_manifest, "SettingsDialogHelper: Animator-importit")
-    else:
-        print("  [OK - jo sovellettu] SettingsDialogHelper: Animator-importit")
+    replacements = [
+        (
+            '"Compares worked hours against the published schedule (sick leaves are credited). Automatic tracking starts from the next not-yet-started period."',
+            '"Compares worked hours against the published schedule (sick leaves are credited). Automatic tracking starts from the next new schedule."',
+            "SettingsDialogHelper: tuntisaldokuvaus (EN)",
+        ),
+        (
+            '"Vertaa toteutuneita tunteja julkaistuun listaan (sairauslomat hyvitetään). Laskenta alkaa vasta seuraavasta vielä alkamattomasta listasta."',
+            '"Vertaa toteutuneita tunteja julkaistuun listaan (sairauslomat hyvitetään). Automaattinen seuranta alkaa seuraavasta uudesta listasta."',
+            "SettingsDialogHelper: tuntisaldokuvaus (FI)",
+        ),
+        (
+            '"Previously saved period hour balance baselines do not match the new 3-week boundaries. Clear old baselines so tracking starts cleanly from the next upcoming period?"',
+            '"Previously saved comparison hours no longer match the new 3-week boundaries. Reset old comparison hours so tracking starts cleanly from the next new schedule?"',
+            "SettingsDialogHelper: jaksorajavahvistus (EN)",
+        ),
+        (
+            '"Aiemmin tallennetut työvuorolistojen saldopohjat eivät enää osu uusiin 3 viikon jaksorajoihin. Nollataanko vanhat saldopohjat, jotta seuranta alkaa puhtaasti seuraavasta alkamattomasta listasta?"',
+            '"Aiemmin tallennetut vertailutunnit eivät enää osu uusiin 3 viikon jaksorajoihin. Nollataanko vanhat vertailutunnit, jotta seuranta alkaa puhtaasti seuraavasta uudesta listasta?"',
+            "SettingsDialogHelper: jaksorajavahvistus (FI)",
+        ),
+        (
+            'positiveLabel = if (en) "Clear old baselines" else "Nollaa vanhat pohjat",',
+            'positiveLabel = if (en) "Reset old hours" else "Nollaa vanhat",',
+            "SettingsDialogHelper: Nollaa vanhat -painike",
+        ),
+    ]
 
-    old_imp_wm = "import android.view.WindowManager\n"
-    new_imp_wm = (
-        "import android.view.WindowManager\n"
-        "import android.view.animation.DecelerateInterpolator\n"
-    )
-    if "import android.view.animation.DecelerateInterpolator\n" not in text:
-        text = replace_once(text, old_imp_wm, new_imp_wm, "SettingsDialogHelper: DecelerateInterpolator-import")
-    else:
-        print("  [OK - jo sovellettu] SettingsDialogHelper: DecelerateInterpolator-import")
-
-    # 2. Korttien hennot ylä- ja vasemman reunan korostukset + animoitu sulkeutuminen/avautuminen
-    old_create_card = """        fun createSectionCard(parentSection: LinearLayout, title: String): LinearLayout {
-            val card = LinearLayout(context).apply {
-                orientation = LinearLayout.VERTICAL
-                background = makeCardBg(themeCardHex, themeBorderHex, 16)
-                setPadding(dp(16), dp(14), dp(16), dp(16))
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply {
-                    bottomMargin = dp(12)
-                }
-            }
-            val sectionHeader = TextView(context).apply {
-                text = title.uppercase()
-                textSize = 11f
-                letterSpacing = 0.06f
-                setTypeface(null, Typeface.BOLD)
-                setTextColor(accentColor)
-                setPadding(0, 0, 0, dp(8))
-            }
-            card.addView(sectionHeader)
-            parentSection.addView(card)
-            return card
-        }"""
-
-    new_create_card = """        val collapsibleAnimators = HashMap<View, ValueAnimator>()
-
-        fun animateCollapsibleSection(container: View, expand: Boolean) {
-            collapsibleAnimators.remove(container)?.cancel()
-            val lp = container.layoutParams ?: return
-            if (expand) {
-                if (container.visibility == View.VISIBLE && lp.height == ViewGroup.LayoutParams.WRAP_CONTENT) {
-                    container.alpha = 1f
-                    return
-                }
-                val parentView = container.parent as? View
-                val availW = if (parentView != null && parentView.width > 0) {
-                    (parentView.width - parentView.paddingLeft - parentView.paddingRight).coerceAtLeast(1)
-                } else {
-                    0
-                }
-                if (availW <= 0) {
-                    lp.height = ViewGroup.LayoutParams.WRAP_CONTENT
-                    container.layoutParams = lp
-                    container.alpha = 1f
-                    container.visibility = View.VISIBLE
-                    return
-                }
-                val startH = if (container.visibility == View.VISIBLE) container.height.coerceAtLeast(0) else 0
-                val startAlpha = if (container.visibility == View.VISIBLE) container.alpha else 0f
-                container.measure(
-                    View.MeasureSpec.makeMeasureSpec(availW, View.MeasureSpec.EXACTLY),
-                    View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
-                )
-                val targetH = container.measuredHeight.coerceAtLeast(1)
-                lp.height = startH
-                container.layoutParams = lp
-                container.alpha = startAlpha
-                container.visibility = View.VISIBLE
-
-                var cancelled = false
-                val anim = ValueAnimator.ofInt(startH, targetH).apply {
-                    duration = 210L
-                    interpolator = DecelerateInterpolator()
-                    addUpdateListener { va ->
-                        lp.height = va.animatedValue as Int
-                        container.layoutParams = lp
-                        container.alpha = startAlpha + (1f - startAlpha) * va.animatedFraction
-                    }
-                    addListener(object : AnimatorListenerAdapter() {
-                        override fun onAnimationCancel(animation: Animator) {
-                            cancelled = true
-                        }
-                        override fun onAnimationEnd(animation: Animator) {
-                            collapsibleAnimators.remove(container)
-                            if (!cancelled) {
-                                lp.height = ViewGroup.LayoutParams.WRAP_CONTENT
-                                container.layoutParams = lp
-                                container.alpha = 1f
-                            }
-                        }
-                    })
-                }
-                collapsibleAnimators[container] = anim
-                anim.start()
-            } else {
-                container.clearFocus()
-                if (container.visibility == View.GONE) return
-                val startH = container.height
-                if (startH <= 0) {
-                    container.visibility = View.GONE
-                    lp.height = ViewGroup.LayoutParams.WRAP_CONTENT
-                    container.layoutParams = lp
-                    container.alpha = 1f
-                    return
-                }
-                val startAlpha = container.alpha
-                var cancelled = false
-                val anim = ValueAnimator.ofInt(startH, 0).apply {
-                    duration = 190L
-                    interpolator = DecelerateInterpolator()
-                    addUpdateListener { va ->
-                        lp.height = va.animatedValue as Int
-                        container.layoutParams = lp
-                        container.alpha = startAlpha * (1f - va.animatedFraction)
-                    }
-                    addListener(object : AnimatorListenerAdapter() {
-                        override fun onAnimationCancel(animation: Animator) {
-                            cancelled = true
-                        }
-                        override fun onAnimationEnd(animation: Animator) {
-                            collapsibleAnimators.remove(container)
-                            if (!cancelled) {
-                                container.visibility = View.GONE
-                                lp.height = ViewGroup.LayoutParams.WRAP_CONTENT
-                                container.layoutParams = lp
-                                container.alpha = 1f
-                            }
-                        }
-                    })
-                }
-                collapsibleAnimators[container] = anim
-                anim.start()
-            }
-        }
-
-        fun createCollapsibleContainer(initialVisible: Boolean): LinearLayout =
-            LinearLayout(context).apply {
-                orientation = LinearLayout.VERTICAL
-                clipChildren = true
-                clipToPadding = true
-                visibility = if (initialVisible) View.VISIBLE else View.GONE
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT
-                )
-            }
-
-        fun createSectionCard(
-            parentSection: LinearLayout,
-            title: String,
-            cardAccentHex: String = themeAccent,
-            strongAccent: Boolean = false
-        ): LinearLayout {
-            val card = LinearLayout(context).apply {
-                orientation = LinearLayout.VERTICAL
-                background = UiStyleHelper.cardCornerAccentBg(
-                    context = context,
-                    fillHex = themeCardHex,
-                    radiusDp = 16f,
-                    accentHex = cardAccentHex,
-                    strong = strongAccent
-                )
-                setPadding(dp(16), dp(14), dp(16), dp(16))
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply {
-                    bottomMargin = dp(12)
-                }
-            }
-            val sectionHeader = TextView(context).apply {
-                text = title.uppercase()
-                textSize = 11f
-                letterSpacing = 0.06f
-                setTypeface(null, Typeface.BOLD)
-                setTextColor(accentColor)
-                setPadding(0, 0, 0, dp(8))
-            }
-            card.addView(sectionHeader)
-            parentSection.addView(card)
-            return card
-        }"""
-
-    text = replace_once(text, old_create_card, new_create_card, "SettingsDialogHelper: animateCollapsibleSection + createSectionCard korostus")
-
-    # 3. Päivitysbannerin reunakorostus
-    old_banner_bg = """        val updateBanner = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            background = makeCardBg(themeWarnBg, themeWarnBd, 14)"""
-    new_banner_bg = """        val updateBanner = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            background = UiStyleHelper.cardCornerAccentBg(
-                context = context,
-                fillHex = themeWarnBg,
-                radiusDp = 14f,
-                accentHex = themeWarnIcon,
-                strong = true
-            )"""
-    text = replace_once(text, old_banner_bg, new_banner_bg, "SettingsDialogHelper: updateBanner reunakorostus")
-
-    # 4. Kalenterisynkronointi -> animoitu sulkeutuminen/avautuminen
-    old_cal_toggle = """        val calDetailsContainer = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            visibility = if (initialSyncCalendar) View.VISIBLE else View.GONE
-        }
-
-        val switchSyncCalendar = createToggleRow(
-            parent = calCard,
-            title = if (en) "Sync shifts to Google Calendar" else "Synkronoi työvuorot Google-kalenteriin",
-            subtitle = if (en) "Automatically export work shifts and leaves to the selected calendar" else "Vie työvuorot ja poissaolot valittuun kalenteriin automaattisesti",
-            initialChecked = initialSyncCalendar
-        ) { enabled ->
-            calDetailsContainer.visibility = if (enabled) View.VISIBLE else View.GONE
-        }"""
-
-    new_cal_toggle = """        val calDetailsContainer = createCollapsibleContainer(initialSyncCalendar)
-
-        val switchSyncCalendar = createToggleRow(
-            parent = calCard,
-            title = if (en) "Sync shifts to Google Calendar" else "Synkronoi työvuorot Google-kalenteriin",
-            subtitle = if (en) "Automatically export work shifts and leaves to the selected calendar" else "Vie työvuorot ja poissaolot valittuun kalenteriin automaattisesti",
-            initialChecked = initialSyncCalendar
-        ) { enabled ->
-            animateCollapsibleSection(calDetailsContainer, enabled)
-        }"""
-
-    text = replace_once(text, old_cal_toggle, new_cal_toggle, "SettingsDialogHelper: Kalenterisynkronoinnin animoitu alaosio")
-
-    # 5. 3 viikon työvuorolistajaksot -> animoitu sulkeutuminen/avautuminen
-    old_period_toggle = """        val periodDetailsContainer = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            visibility = if (initialShowShiftPeriods) View.VISIBLE else View.GONE
-        }
-
-        val switchShowShiftPeriods = createToggleRow(
-            parent = displayCard,
-            title = if (en) "Show 3-week shift periods" else "Näytä 3 viikon työvuorolistajaksot",
-            subtitle = if (en) "Marks 3-week schedule boundaries in the Shifts calendar" else "Näyttää 3 viikon työvuorolistojen rajat Vuorot-kalenterissa",
-            initialChecked = initialShowShiftPeriods
-        ) { enabled ->
-            periodDetailsContainer.visibility = if (enabled) View.VISIBLE else View.GONE
-        }"""
-
-    new_period_toggle = """        val periodDetailsContainer = createCollapsibleContainer(initialShowShiftPeriods)
-
-        val switchShowShiftPeriods = createToggleRow(
-            parent = displayCard,
-            title = if (en) "Show 3-week shift periods" else "Näytä 3 viikon työvuorolistajaksot",
-            subtitle = if (en) "Marks 3-week schedule boundaries in the Shifts calendar" else "Näyttää 3 viikon työvuorolistojen rajat Vuorot-kalenterissa",
-            initialChecked = initialShowShiftPeriods
-        ) { enabled ->
-            animateCollapsibleSection(periodDetailsContainer, enabled)
-        }"""
-
-    text = replace_once(text, old_period_toggle, new_period_toggle, "SettingsDialogHelper: 3 viikon jaksojen animoitu alaosio")
-
-    # 6. Leimausmuistutukset (+ Live-pilleri suoraan muistutusten alakohtana) & Turvavahti -> animoitu sulkeutuminen/avautuminen
-    old_notif_toggles = """        val reminderDetailsContainer = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            visibility = if (initialShiftReminders) View.VISIBLE else View.GONE
-        }
-
-        val switchShiftReminders = createToggleRow(
-            parent = actionCard,
-            title = if (en) "Shift stamp reminders" else "Työvuorojen leimausmuistutukset",
-            subtitle = if (en) "Notification before shift start and end with quick-stamp action" else "Ilmoitus ennen vuoron alkua ja loppua pikaleimauspainikkeella",
-            initialChecked = initialShiftReminders
-        ) { enabled ->
-            reminderDetailsContainer.visibility = if (enabled) View.VISIBLE else View.GONE
-        }
-
-        reminderDetailsContainer.addView(createLabel(if (en) "Reminder before shift (min)" else "Muistutus ennen vuoroa (min)"))
-        val editReminder = EditText(context).apply {
-            setText(prefs.getInt("reminder_minutes", 30).toString())
-            inputType = InputType.TYPE_CLASS_NUMBER
-            isSingleLine = true
-            styleEditText(this)
-            UiStyleHelper.applyTabularNums(this)
-        }
-        reminderDetailsContainer.addView(editReminder)
-        actionCard.addView(reminderDetailsContainer)
-
-        val switchLivePill = if (Build.VERSION.SDK_INT >= 36) {
-            createToggleRow(
-                parent = actionCard,
-                title = if (en) "Status bar countdown pill" else "Yläpalkin lähtölaskentapilleri",
-                subtitle = if (en) "Shows live countdown to shift start/end in Android 16 Live Alerts" else "Näyttää vuoron lähtölaskennan yläpalkin Live-pillerinä (Android 16+)",
-                initialChecked = ShiftReminderReceiver.isLivePillEnabled(context)
-            )
-        } else {
-            null
-        }
-
-        val initialGuardEnabled = prefs.getBoolean("forgotten_stamp_guard_enabled", true)
-        val guardDetailsContainer = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            visibility = if (initialGuardEnabled) View.VISIBLE else View.GONE
-        }
-        val switchForgottenGuard = createToggleRow(
-            parent = actionCard,
-            title = if (en) "Forgot-to-stamp safety check" else "Unohditko leimata? -turvavahti",
-            subtitle = if (en) "Checks stamp status after shift start/end and alerts if a stamp is missing" else "Tarkistaa leimaustilan vuoron alun/lopun jälkeen ja muistuttaa jos leimaus puuttuu",
-            initialChecked = initialGuardEnabled
-        ) { enabled ->
-            guardDetailsContainer.visibility = if (enabled) View.VISIBLE else View.GONE
-        }"""
-
-    new_notif_toggles = """        val reminderDetailsContainer = createCollapsibleContainer(initialShiftReminders)
-
-        val switchShiftReminders = createToggleRow(
-            parent = actionCard,
-            title = if (en) "Shift stamp reminders" else "Työvuorojen leimausmuistutukset",
-            subtitle = if (en) "Notification before shift start and end with quick-stamp action" else "Ilmoitus ennen vuoron alkua ja loppua pikaleimauspainikkeella",
-            initialChecked = initialShiftReminders
-        ) { enabled ->
-            animateCollapsibleSection(reminderDetailsContainer, enabled)
-        }
-
-        reminderDetailsContainer.addView(createLabel(if (en) "Reminder before shift (min)" else "Muistutus ennen vuoroa (min)"))
-        val editReminder = EditText(context).apply {
-            setText(prefs.getInt("reminder_minutes", 30).toString())
-            inputType = InputType.TYPE_CLASS_NUMBER
-            isSingleLine = true
-            styleEditText(this)
-            UiStyleHelper.applyTabularNums(this)
-        }
-        reminderDetailsContainer.addView(editReminder)
-
-        val switchLivePill = if (Build.VERSION.SDK_INT >= 36) {
-            createToggleRow(
-                parent = reminderDetailsContainer,
-                title = if (en) "Status bar countdown pill" else "Yläpalkin lähtölaskentapilleri",
-                subtitle = if (en) "Shows live countdown to shift start/end in Android 16 Live Alerts" else "Näyttää vuoron lähtölaskennan yläpalkin Live-pillerinä (Android 16+)",
-                initialChecked = ShiftReminderReceiver.isLivePillEnabled(context)
-            )
-        } else {
-            null
-        }
-        actionCard.addView(reminderDetailsContainer)
-
-        val initialGuardEnabled = prefs.getBoolean("forgotten_stamp_guard_enabled", true)
-        val guardDetailsContainer = createCollapsibleContainer(initialGuardEnabled)
-        val switchForgottenGuard = createToggleRow(
-            parent = actionCard,
-            title = if (en) "Forgot-to-stamp safety check" else "Unohditko leimata? -turvavahti",
-            subtitle = if (en) "Checks stamp status after shift start/end and alerts if a stamp is missing" else "Tarkistaa leimaustilan vuoron alun/lopun jälkeen ja muistuttaa jos leimaus puuttuu",
-            initialChecked = initialGuardEnabled
-        ) { enabled ->
-            animateCollapsibleSection(guardDetailsContainer, enabled)
-        }"""
-
-    text = replace_once(text, old_notif_toggles, new_notif_toggles, "SettingsDialogHelper: Muistutusten (+ Live-pilleri) ja turvavahdin animoitu alaosio")
-
-    # 7. Siivoa käyttämätön themeWarnBd-muuttuja (jos korvattu) ja peruuta animaatiot dialogin sulkeutuessa
-    old_warn_unpack = "        val (themeWarnBg, themeWarnBd, themeWarnFg) = UiStyleHelper.warningColors(context)\n"
-    new_warn_unpack = "        val (themeWarnBg, _, themeWarnFg) = UiStyleHelper.warningColors(context)\n"
-    if "themeWarnBd" in text and text.count("themeWarnBd") == 1:
-        text = replace_once(text, old_warn_unpack, new_warn_unpack, "SettingsDialogHelper: siistitty käyttämätön themeWarnBd")
-
-    old_dismiss = """        dialog.setOnDismissListener {
-            isDialogDismissed = true
-            testCredentialsJob?.cancel()"""
-    new_dismiss = """        dialog.setOnDismissListener {
-            isDialogDismissed = true
-            collapsibleAnimators.values.toList().forEach { it.cancel() }
-            collapsibleAnimators.clear()
-            testCredentialsJob?.cancel()"""
-    text = replace_once(text, old_dismiss, new_dismiss, "SettingsDialogHelper: animaatioiden siivous sulkeutuessa")
+    for old, new, label in replacements:
+        text = replace_once(text, old, new, label)
 
     if text != orig:
         write_text_keep_nl(path, text, nl)
@@ -485,27 +178,32 @@ def patch_build_gradle(path: Path, should_bump: bool) -> bool:
 
 def main() -> int:
     changed = 0
+    missing = 0
 
-    sdh_path = find_file("SettingsDialogHelper.kt")
-    if sdh_path is None:
-        print("[VIRHE] SettingsDialogHelper.kt ei löytynyt!")
-        return 1
+    for filename, fn in [
+        ("NativeShiftsView.kt", patch_native_shifts_view),
+        ("SettingsDialogHelper.kt", patch_settings_dialog_helper),
+    ]:
+        fpath = find_file(filename)
+        if fpath is None:
+            print(f"[VIRHE] {filename} ei löytynyt!")
+            missing += 1
+            continue
+        print(f"Käsitellään: {fpath}")
+        if fn(fpath):
+            changed += 1
 
-    print(f"Käsitellään: {sdh_path}")
-    sdh_changed = patch_settings_dialog_helper(sdh_path)
-    if sdh_changed:
-        changed += 1
-
+    total_changed = changed
     gr_path = find_file("build.gradle.kts")
     if gr_path is not None:
         print(f"Käsitellään: {gr_path}")
-        if patch_build_gradle(gr_path, should_bump=sdh_changed):
-            changed += 1
+        if patch_build_gradle(gr_path, should_bump=(changed > 0)):
+            total_changed += 1
     else:
         print("[EI LÖYTYNYT] build.gradle.kts")
 
-    print(f"\nValmis! Muokattuja tiedostoja: {changed}.")
-    return 0
+    print(f"\nValmis! Muokattuja tiedostoja: {total_changed}.")
+    return 1 if missing > 0 else 0
 
 
 if __name__ == "__main__":
