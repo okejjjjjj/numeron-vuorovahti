@@ -53,7 +53,7 @@ class NativeRequestsView(
     private val memoryByFilter = mutableMapOf<String, Pair<List<PersonRequestItem>, Long>>()
 
     private val topLoadingBar: ProgressBar
-    private val filterSegmentBar: LinearLayout
+    private val filterSegmentBar: UiStyleHelper.SlidingSegmentBar
     private val swipeRefresh: SwipeRefreshLayout
     private val txtTitle: TextView
     private val btnAdd: Button
@@ -91,7 +91,10 @@ class NativeRequestsView(
             scaleType = ImageView.ScaleType.CENTER
             setPadding(0, 0, 0, 0)
             contentDescription = "Päivitä"
-            setOnClickListener { loadRequests(forceNetwork = true, fromSwipe = false) }
+            setOnClickListener {
+                UiStyleHelper.animateRefreshSpin(it)
+                loadRequests(forceNetwork = true, fromSwipe = false)
+            }
         }
         titleRow.addView(
             btnRefresh,
@@ -122,19 +125,16 @@ class NativeRequestsView(
         titleRow.addView(btnAdd, LayoutParams(LayoutParams.WRAP_CONTENT, dp(38)))
         headerArea.addView(titleRow, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
 
-        // Yhtenäinen segmenttipalkki suodattimille
-        filterSegmentBar = LinearLayout(context).apply {
-            orientation = HORIZONTAL
-            setPadding(dp(4), dp(4), dp(4), dp(4))
-        }
+        // Yhtenäinen segmenttipalkki liukuvalla valintapillerillä
+        filterSegmentBar = UiStyleHelper.SlidingSegmentBar(context, paddingDp = 4)
 
         btnFilterActive = makeFilterButton("active")
         btnFilterOld = makeFilterButton("old")
         btnFilterRemoved = makeFilterButton("removed")
 
-        filterSegmentBar.addView(btnFilterActive, LayoutParams(0, dp(34), 1f))
-        filterSegmentBar.addView(btnFilterOld, LayoutParams(0, dp(34), 1f))
-        filterSegmentBar.addView(btnFilterRemoved, LayoutParams(0, dp(34), 1f))
+        filterSegmentBar.addSegmentButton(btnFilterActive, heightDp = 34)
+        filterSegmentBar.addSegmentButton(btnFilterOld, heightDp = 34)
+        filterSegmentBar.addSegmentButton(btnFilterRemoved, heightDp = 34)
         headerArea.addView(
             filterSegmentBar,
             LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
@@ -181,10 +181,10 @@ class NativeRequestsView(
         UiStyleHelper.configureSwipeRefresh(swipeRefresh)
         txtTitle.setTextColor(primaryColor)
         txtStatus.setTextColor(mutedColor)
-        filterSegmentBar.background = UiStyleHelper.hairlineBg(context, card, 12f)
+        filterSegmentBar.applyTheme(card)
         btnRefresh.setImageDrawable(UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_refresh, accent))
         btnRefresh.background = UiStyleHelper.rippleHairlineBg(context, headerBtn, 99f, strokeHex = null)
-        updateFilterStyles()
+        updateFilterStyles(animate = false)
         if (reRenderList) {
             lastRenderedItems?.let { renderRequestsIfChanged(it) }
         }
@@ -199,8 +199,9 @@ class NativeRequestsView(
             minimumHeight = dp(34)
             setOnClickListener {
                 if (currentFilter != filterKey) {
+                    UiStyleHelper.performTickHaptic(it)
                     currentFilter = filterKey
-                    updateFilterStyles()
+                    updateFilterStyles(animate = true)
                     loadRequests(forceNetwork = false, fromSwipe = false)
                 }
             }
@@ -228,23 +229,13 @@ class NativeRequestsView(
         btnFilterRemoved.text = if (en) "Removed" else "Poistetut"
     }
 
-    private fun updateFilterStyles() {
-        val mutedColor = Color.parseColor(UiStyleHelper.textMutedHex(context))
-        val pairs = listOf(
-            "active" to btnFilterActive,
-            "old" to btnFilterOld,
-            "removed" to btnFilterRemoved
-        )
-        for ((key, btn) in pairs) {
-            val selected = (key == currentFilter)
-            btn.background = if (selected) {
-                UiStyleHelper.rippleHairlineBg(context, "#1982C4", 9f, "#44FFFFFF", strokeHex = null)
-            } else {
-                UiStyleHelper.rippleTransparentBg(context, 9f)
-            }
-            btn.setTextColor(if (selected) Color.WHITE else mutedColor)
-            btn.setTypeface(null, if (selected) Typeface.BOLD else Typeface.NORMAL)
+    private fun updateFilterStyles(animate: Boolean = false) {
+        val idx = when (currentFilter) {
+            "old" -> 1
+            "removed" -> 2
+            else -> 0
         }
+        filterSegmentBar.selectIndex(idx, animate = animate)
     }
 
     private fun openNewRequest() {

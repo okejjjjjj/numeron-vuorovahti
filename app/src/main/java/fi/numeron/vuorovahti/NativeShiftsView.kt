@@ -273,6 +273,7 @@ class NativeShiftsView(
             setPadding(0, 0, 0, 0)
             contentDescription = "Edellinen kuukausi"
             setOnClickListener {
+                UiStyleHelper.performTickHaptic(it)
                 displayedMonth = displayedMonth.minusMonths(1)
                 animateMonthSlide(-1)
                 loadMonth(forceNetwork = false, fromSwipe = false)
@@ -307,6 +308,7 @@ class NativeShiftsView(
             setPadding(0, 0, 0, 0)
             contentDescription = "Seuraava kuukausi"
             setOnClickListener {
+                UiStyleHelper.performTickHaptic(it)
                 displayedMonth = displayedMonth.plusMonths(1)
                 animateMonthSlide(1)
                 loadMonth(forceNetwork = false, fromSwipe = false)
@@ -329,7 +331,10 @@ class NativeShiftsView(
             setPadding(dp(12), dp(2), dp(12), dp(2))
             minHeight = 0
             minimumHeight = dp(32)
-            setOnClickListener { jumpToCurrentMonth() }
+            setOnClickListener {
+                UiStyleHelper.performTickHaptic(it)
+                jumpToCurrentMonth()
+            }
         }
         actionRow.addView(btnToday, LayoutParams(LayoutParams.WRAP_CONTENT, dp(32)))
 
@@ -337,7 +342,10 @@ class NativeShiftsView(
             scaleType = ImageView.ScaleType.CENTER
             setPadding(0, 0, 0, 0)
             contentDescription = "Päivitä"
-            setOnClickListener { loadMonth(forceNetwork = true, fromSwipe = false) }
+            setOnClickListener {
+                UiStyleHelper.animateRefreshSpin(it)
+                loadMonth(forceNetwork = true, fromSwipe = false)
+            }
         }
         actionRow.addView(
             btnRefresh,
@@ -560,6 +568,7 @@ class NativeShiftsView(
                     super.dispatchTouchEvent(cancelEv)
                     cancelEv.recycle()
 
+                    UiStyleHelper.performTickHaptic(this)
                     val dir = if (dx < 0f) 1 else -1
                     displayedMonth = if (dir > 0) displayedMonth.plusMonths(1) else displayedMonth.minusMonths(1)
                     animateMonthSlide(dir)

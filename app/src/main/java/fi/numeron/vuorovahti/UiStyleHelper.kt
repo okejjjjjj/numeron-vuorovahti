@@ -15,6 +15,7 @@ import android.graphics.PixelFormat
 import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Shader
+import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
@@ -22,6 +23,7 @@ import android.graphics.drawable.LayerDrawable
 import android.graphics.drawable.RippleDrawable
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.VelocityTracker
 import android.view.View
@@ -30,6 +32,7 @@ import android.view.ViewGroup
 import android.view.Window
 import android.view.WindowManager
 import android.view.animation.DecelerateInterpolator
+import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ProgressBar
@@ -607,6 +610,130 @@ object UiStyleHelper {
             isIndeterminate = true
             indeterminateTintList = ColorStateList.valueOf(Color.parseColor(accentHex(context)))
             visibility = View.INVISIBLE
+        }
+    }
+
+    fun performTickHaptic(view: View) {
+        try {
+            view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+        } catch (_: Exception) {
+        }
+    }
+
+    fun animateRefreshSpin(view: View) {
+        performTickHaptic(view)
+        view.animate().cancel()
+        val startRot = view.rotation % 360f
+        view.rotation = startRot
+        view.animate()
+            .rotation(startRot + 360f)
+            .setDuration(440L)
+            .setInterpolator(DecelerateInterpolator())
+            .withEndAction { view.rotation = 0f }
+            .start()
+    }
+
+    class SlidingSegmentBar(
+        context: Context,
+        paddingDp: Int = 3
+    ) : FrameLayout(context) {
+        private val indicatorView = View(context).apply {
+            background = gradientRoundedBg(
+                context = context,
+                startHex = "#2090D8",
+                endHex = "#1675B5",
+                radiusDp = 9f,
+                orientation = GradientDrawable.Orientation.TOP_BOTTOM,
+                strokeHex = null
+            )
+            visibility = View.INVISIBLE
+        }
+        private val buttonRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+        }
+        private val buttons = mutableListOf<Button>()
+        private var selectedIndex: Int = 0
+        private var isIndicatorPlaced: Boolean = false
+
+        init {
+            val pad = dp(context, paddingDp)
+            setPadding(pad, pad, pad, pad)
+            clipChildren = false
+            clipToPadding = false
+            addView(
+                indicatorView,
+                LayoutParams(0, LayoutParams.WRAP_CONTENT, Gravity.START or Gravity.CENTER_VERTICAL)
+            )
+            addView(
+                buttonRow,
+                LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
+            )
+            buttonRow.addOnLayoutChangeListener { _, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom ->
+                val boundsChanged = left != oldLeft || top != oldTop || right != oldRight || bottom != oldBottom
+                if (!isIndicatorPlaced || boundsChanged) {
+                    positionIndicator(animate = false)
+                }
+            }
+        }
+
+        fun addSegmentButton(btn: Button, heightDp: Int = 34) {
+            btn.background = rippleTransparentBg(context, 9f)
+            btn.stateListAnimator = null
+            btn.elevation = 0f
+            buttons.add(btn)
+            buttonRow.addView(btn, LinearLayout.LayoutParams(0, dp(context, heightDp), 1f))
+            updateButtonTextStyles()
+        }
+
+        fun applyTheme(fillHex: String) {
+            background = hairlineBg(context, fillHex, 12f)
+            updateButtonTextStyles()
+        }
+
+        fun selectIndex(index: Int, animate: Boolean = true) {
+            if (buttons.isEmpty()) return
+            selectedIndex = index.coerceIn(0, buttons.lastIndex)
+            updateButtonTextStyles()
+            positionIndicator(animate = animate && isIndicatorPlaced && buttonRow.width > 0)
+        }
+
+        private fun updateButtonTextStyles() {
+            val mutedColor = Color.parseColor(textMutedHex(context))
+            for (i in buttons.indices) {
+                val active = (i == selectedIndex)
+                val b = buttons[i]
+                b.setTextColor(if (active) Color.WHITE else mutedColor)
+                b.setTypeface(null, if (active) Typeface.BOLD else Typeface.NORMAL)
+            }
+        }
+
+        private fun positionIndicator(animate: Boolean) {
+            val target = buttons.getOrNull(selectedIndex) ?: return
+            val w = target.width
+            val h = target.height
+            if (w <= 0 || h <= 0) return
+
+            val lp = indicatorView.layoutParams as LayoutParams
+            if (lp.width != w || lp.height != h) {
+                lp.width = w
+                lp.height = h
+                indicatorView.layoutParams = lp
+            }
+            if (indicatorView.visibility != View.VISIBLE) {
+                indicatorView.visibility = View.VISIBLE
+            }
+            val targetX = target.left.toFloat()
+            indicatorView.animate().cancel()
+            if (animate) {
+                indicatorView.animate()
+                    .translationX(targetX)
+                    .setDuration(155L)
+                    .setInterpolator(DecelerateInterpolator())
+                    .start()
+            } else {
+                indicatorView.translationX = targetX
+            }
+            isIndicatorPlaced = true
         }
     }
 

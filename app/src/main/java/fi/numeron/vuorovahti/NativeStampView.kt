@@ -1,10 +1,16 @@
 package fi.numeron.vuorovahti
 
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
+import android.animation.ObjectAnimator
+import android.animation.PropertyValuesHolder
+import android.animation.ValueAnimator
 import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
 import android.os.Handler
 import android.os.Looper
 import android.text.Editable
@@ -16,6 +22,8 @@ import android.util.TypedValue
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.View
+import android.view.animation.AccelerateDecelerateInterpolator
+import android.view.animation.DecelerateInterpolator
 import android.widget.Button
 import android.widget.EditText
 import android.widget.FrameLayout
@@ -26,6 +34,7 @@ import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import androidx.core.graphics.ColorUtils
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -116,7 +125,13 @@ class NativeStampView(
     private val txtTodayCaption: TextView
     private val btnRefresh: ImageButton
     private val txtStatus: TextView
+    private val workingPillBox: LinearLayout
+    private val workingPulseDot: View
     private val txtWorkingPill: TextView
+    private var workingDotAnimator: ObjectAnimator? = null
+    private var punchColorAnimator: ValueAnimator? = null
+    private var lastPunchVisualMode: String? = null
+    private var lastPunchColors: Pair<Int, Int>? = null
     private val txtShiftTimes: TextView
     private val txtShiftWorkplace: TextView
     private val txtShiftDetails: TextView
@@ -189,21 +204,38 @@ class NativeStampView(
             scaleType = ImageView.ScaleType.CENTER
             setPadding(0, 0, 0, 0)
             contentDescription = "Päivitä"
-            setOnClickListener { loadState(forceNetwork = true, fromSwipe = false) }
+            setOnClickListener {
+                UiStyleHelper.animateRefreshSpin(it)
+                loadState(forceNetwork = true, fromSwipe = false)
+            }
         }
         todayTopRow.addView(btnRefresh, LayoutParams(dp(34), dp(34)))
 
         todayCard.addView(todayTopRow, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
 
+        workingPillBox = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(11), dp(5), dp(12), dp(5))
+            visibility = View.GONE
+        }
+        workingPulseDot = View(context).apply {
+            visibility = View.GONE
+        }
+        workingPillBox.addView(
+            workingPulseDot,
+            LayoutParams(dp(8), dp(8)).apply {
+                marginEnd = dp(7)
+            }
+        )
         txtWorkingPill = TextView(context).apply {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
             setTypeface(null, Typeface.BOLD)
-            setPadding(dp(12), dp(5), dp(12), dp(5))
-            visibility = View.GONE
             UiStyleHelper.applyTabularNums(this)
         }
+        workingPillBox.addView(txtWorkingPill, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
         todayCard.addView(
-            txtWorkingPill,
+            workingPillBox,
             LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
                 topMargin = dp(8)
                 bottomMargin = dp(2)
@@ -333,6 +365,7 @@ class NativeStampView(
             minimumHeight = dp(40)
             compoundDrawablePadding = dp(6)
             setOnClickListener {
+                UiStyleHelper.performTickHaptic(it)
                 try {
                     TransitionManager.beginDelayedTransition(
                         stampCard,
@@ -556,14 +589,112 @@ class NativeStampView(
         }
     }
 
+    private fun startWorkingDotPulse() {
+        if (workingDotAnimator?.isRunning == true) return
+        workingDotAnimator?.cancel()
+        workingPulseDot.alpha = 1f
+        workingPulseDot.scaleX = 1f
+        workingPulseDot.scaleY = 1f
+        workingDotAnimator = ObjectAnimator.ofPropertyValuesHolder(
+            workingPulseDot,
+            PropertyValuesHolder.ofFloat(View.ALPHA, 1f, 0.28f),
+            PropertyValuesHolder.ofFloat(View.SCALE_X, 1f, 0.78f),
+            PropertyValuesHolder.ofFloat(View.SCALE_Y, 1f, 0.78f)
+        ).apply {
+            duration = 1150L
+            repeatCount = ValueAnimator.INFINITE
+            repeatMode = ValueAnimator.REVERSE
+            interpolator = AccelerateDecelerateInterpolator()
+            start()
+        }
+    }
+
+    private fun stopWorkingDotPulse() {
+        workingDotAnimator?.cancel()
+        workingDotAnimator = null
+        workingPulseDot.alpha = 1f
+        workingPulseDot.scaleX = 1f
+        workingPulseDot.scaleY = 1f
+    }
+
+    private fun applyPunchButtonStyle(
+        mode: String,
+        startColor: Int,
+        endColor: Int,
+        textColor: Int,
+        rippleHex: String,
+        strokeHex: String?,
+        finalDrawable: android.graphics.drawable.Drawable
+    ) {
+        btnPunch.setTextColor(textColor)
+        val prevMode = lastPunchVisualMode
+        val prevColors = lastPunchColors
+        lastPunchVisualMode = mode
+        lastPunchColors = startColor to endColor
+        punchColorAnimator?.cancel()
+        punchColorAnimator = null
+
+        if (prevMode != null && prevMode != mode && prevColors != null && isAttachedToWindow) {
+            val radiusPx = UiStyleHelper.dpF(context, 12f)
+            val strokeCol = strokeHex?.takeIf { it.isNotEmpty() }?.let { Color.parseColor(it) }
+            val animGrad = GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(prevColors.first, prevColors.second)
+            ).apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = radiusPx
+                if (strokeCol != null) setStroke(1, strokeCol)
+            }
+            val mask = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = radiusPx
+                setColor(Color.WHITE)
+            }
+            btnPunch.background = RippleDrawable(ColorStateList.valueOf(Color.parseColor(rippleHex)), animGrad, mask)
+
+            var cancelled = false
+            punchColorAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+                duration = 260L
+                interpolator = DecelerateInterpolator()
+                addUpdateListener { va ->
+                    val f = va.animatedFraction
+                    animGrad.colors = intArrayOf(
+                        ColorUtils.blendARGB(prevColors.first, startColor, f),
+                        ColorUtils.blendARGB(prevColors.second, endColor, f)
+                    )
+                }
+                addListener(object : AnimatorListenerAdapter() {
+                    override fun onAnimationCancel(animation: Animator) {
+                        cancelled = true
+                    }
+                    override fun onAnimationEnd(animation: Animator) {
+                        punchColorAnimator = null
+                        if (!cancelled) {
+                            btnPunch.background = finalDrawable
+                        }
+                    }
+                })
+                start()
+            }
+        } else {
+            btnPunch.background = finalDrawable
+        }
+    }
+
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         tickerHandler.removeCallbacks(liveDurationRunnable)
         tickerHandler.postDelayed(liveDurationRunnable, 30_000L)
+        if (workingPillBox.visibility == View.VISIBLE && workingPulseDot.visibility == View.VISIBLE) {
+            startWorkingDotPulse()
+        }
     }
 
     override fun onDetachedFromWindow() {
         tickerHandler.removeCallbacks(liveDurationRunnable)
+        stopWorkingDotPulse()
+        punchColorAnimator?.cancel()
+        punchColorAnimator = null
         loadJob?.cancel()
         moreStampsJob?.cancel()
         super.onDetachedFromWindow()
@@ -833,7 +964,9 @@ class NativeStampView(
             swipeRefresh.isRefreshing = false
             topLoadingBar.visibility = View.INVISIBLE
             txtStatus.text = ""
-            txtWorkingPill.visibility = View.GONE
+            workingPillBox.visibility = View.GONE
+            workingPulseDot.visibility = View.GONE
+            stopWorkingDotPulse()
             shiftProgressContainer.visibility = View.GONE
             txtPeriodBalance.visibility = View.GONE
             txtNextShift.visibility = View.GONE
@@ -849,9 +982,16 @@ class NativeStampView(
             txtShiftDetails.alpha = 1f
             lastRenderedState = null
             btnPunch.isEnabled = true
-            btnPunch.setTextColor(Color.WHITE)
             btnPunch.text = if (en) "Open Settings" else "Avaa asetukset"
-            btnPunch.background = UiStyleHelper.rippleGradientRoundedBg(context, "#2090D8", "#1675B5", 12f)
+            applyPunchButtonStyle(
+                mode = "SETTINGS",
+                startColor = Color.parseColor("#2090D8"),
+                endColor = Color.parseColor("#1675B5"),
+                textColor = Color.WHITE,
+                rippleHex = "#44FFFFFF",
+                strokeHex = "#26FFFFFF",
+                finalDrawable = UiStyleHelper.rippleGradientRoundedBg(context, "#2090D8", "#1675B5", 12f)
+            )
             btnPunch.setOnClickListener { onOpenSettings() }
             return
         }
@@ -1038,8 +1178,15 @@ class NativeStampView(
         val isLightTheme = UiStyleHelper.isLight(context)
         val stampCardHex = UiStyleHelper.cardHex(context)
         if (isOutNext) {
-            btnPunch.setTextColor(Color.WHITE)
-            btnPunch.background = UiStyleHelper.rippleGradientRoundedBg(context, "#DC2626", "#B91C1C", 12f)
+            applyPunchButtonStyle(
+                mode = "OUT",
+                startColor = Color.parseColor("#DC2626"),
+                endColor = Color.parseColor("#B91C1C"),
+                textColor = Color.WHITE,
+                rippleHex = "#44FFFFFF",
+                strokeHex = "#26FFFFFF",
+                finalDrawable = UiStyleHelper.rippleGradientRoundedBg(context, "#DC2626", "#B91C1C", 12f)
+            )
             stampCard.background = UiStyleHelper.cardCornerAccentBg(
                 context = context,
                 fillHex = stampCardHex,
@@ -1049,13 +1196,21 @@ class NativeStampView(
             )
         } else if (completed != null) {
             val (_, posBorder, _) = UiStyleHelper.positiveColors(context)
-            btnPunch.setTextColor(Color.parseColor(UiStyleHelper.textSecondaryHex(context)))
-            btnPunch.background = UiStyleHelper.rippleHairlineBg(
-                context,
-                UiStyleHelper.headerCellHex(context),
-                12f,
-                "#3322C55E",
-                posBorder
+            val neutralColor = Color.parseColor(UiStyleHelper.headerCellHex(context))
+            applyPunchButtonStyle(
+                mode = "DONE",
+                startColor = neutralColor,
+                endColor = neutralColor,
+                textColor = Color.parseColor(UiStyleHelper.textSecondaryHex(context)),
+                rippleHex = "#3322C55E",
+                strokeHex = posBorder,
+                finalDrawable = UiStyleHelper.rippleHairlineBg(
+                    context,
+                    UiStyleHelper.headerCellHex(context),
+                    12f,
+                    "#3322C55E",
+                    posBorder
+                )
             )
             stampCard.background = UiStyleHelper.cardCornerAccentBg(
                 context = context,
@@ -1065,8 +1220,15 @@ class NativeStampView(
                 strong = false
             )
         } else {
-            btnPunch.setTextColor(Color.WHITE)
-            btnPunch.background = UiStyleHelper.rippleGradientRoundedBg(context, "#16A34A", "#15803D", 12f)
+            applyPunchButtonStyle(
+                mode = "IN",
+                startColor = Color.parseColor("#16A34A"),
+                endColor = Color.parseColor("#15803D"),
+                textColor = Color.WHITE,
+                rippleHex = "#44FFFFFF",
+                strokeHex = "#26FFFFFF",
+                finalDrawable = UiStyleHelper.rippleGradientRoundedBg(context, "#16A34A", "#15803D", 12f)
+            )
             stampCard.background = UiStyleHelper.cardCornerAccentBg(
                 context = context,
                 fillHex = stampCardHex,
@@ -1265,7 +1427,9 @@ class NativeStampView(
     private fun updateWorkingStatusPill(completedOverride: CompletedShiftInfo? = null) {
         val state = currentState
         if (state == null) {
-            txtWorkingPill.visibility = View.GONE
+            workingPillBox.visibility = View.GONE
+            workingPulseDot.visibility = View.GONE
+            stopWorkingDotPulse()
             shiftProgressContainer.visibility = View.GONE
             return
         }
@@ -1273,6 +1437,8 @@ class NativeStampView(
 
         if (!state.nextDirection.equals("OUT", ignoreCase = true)) {
             shiftProgressContainer.visibility = View.GONE
+            workingPulseDot.visibility = View.GONE
+            stopWorkingDotPulse()
             val completed = completedOverride ?: detectCompletedShiftToday(state)
             if (completed != null) {
                 val inStr = completed.inDt.format(FMT_TIME)
@@ -1289,11 +1455,11 @@ class NativeStampView(
                 }
                 val (posBg, posBd, posFg) = UiStyleHelper.positiveColors(context)
                 txtWorkingPill.setTextColor(Color.parseColor(posFg))
-                txtWorkingPill.background = UiStyleHelper.hairlineBg(context, posBg, 99f, posBd)
+                workingPillBox.background = UiStyleHelper.hairlineBg(context, posBg, 99f, posBd)
                 txtWorkingPill.text = "$label • $inStr–$outStr ($durStr$deltaPart)"
-                txtWorkingPill.visibility = View.VISIBLE
+                workingPillBox.visibility = View.VISIBLE
             } else {
-                txtWorkingPill.visibility = View.GONE
+                workingPillBox.visibility = View.GONE
             }
             return
         }
@@ -1305,8 +1471,14 @@ class NativeStampView(
         updateShiftProgressBar(state, inDt)
 
         val (posBg, posBd, posFg) = UiStyleHelper.positiveColors(context)
-        txtWorkingPill.setTextColor(Color.parseColor(posFg))
-        txtWorkingPill.background = UiStyleHelper.hairlineBg(context, posBg, 99f, posBd)
+        val fgColor = Color.parseColor(posFg)
+        txtWorkingPill.setTextColor(fgColor)
+        workingPillBox.background = UiStyleHelper.hairlineBg(context, posBg, 99f, posBd)
+        workingPulseDot.background = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(fgColor)
+        }
+        workingPulseDot.visibility = View.VISIBLE
 
         if (inDt != null && !inDt.isAfter(now.plusMinutes(2))) {
             val mins = Duration.between(inDt, now).toMinutes().coerceAtLeast(0L)
@@ -1314,17 +1486,19 @@ class NativeStampView(
                 val timeStr = inDt.format(FMT_TIME)
                 val durStr = formatDurationCompact(mins, en)
                 txtWorkingPill.text = if (en) {
-                    "● Clocked in • $timeStr • $durStr"
+                    "Clocked in • $timeStr • $durStr"
                 } else {
-                    "● Töissä • sisään klo $timeStr • $durStr"
+                    "Töissä • sisään klo $timeStr • $durStr"
                 }
-                txtWorkingPill.visibility = View.VISIBLE
+                workingPillBox.visibility = View.VISIBLE
+                startWorkingDotPulse()
                 return
             }
         }
 
-        txtWorkingPill.text = if (en) "● Clocked in" else "● Töissä (leimattu sisään)"
-        txtWorkingPill.visibility = View.VISIBLE
+        txtWorkingPill.text = if (en) "Clocked in" else "Töissä (leimattu sisään)"
+        workingPillBox.visibility = View.VISIBLE
+        startWorkingDotPulse()
     }
 
     private fun findNextUpcomingShiftText(preloadedShifts: List<WorkShift>? = null): String? {

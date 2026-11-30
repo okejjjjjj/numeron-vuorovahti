@@ -281,10 +281,8 @@ object SettingsDialogHelper {
             setBackgroundColor(cardColor)
             setPadding(dp(12), dp(2), dp(12), dp(10))
         }
-        val tabBar = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            background = makeCardBg(themeCardAltHex, themeBorderHex, 12)
-            setPadding(dp(3), dp(3), dp(3), dp(3))
+        val tabBar = UiStyleHelper.SlidingSegmentBar(context, paddingDp = 3).apply {
+            applyTheme(themeCardAltHex)
         }
         tabBarHost.addView(tabBar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         rootContainer.addView(tabBarHost)
@@ -375,10 +373,9 @@ object SettingsDialogHelper {
             Triple(if (en) "Alerts" else "Ilmoitukset", secNotif, 2),
             Triple(if (en) "About" else "Tietoja", secAbout, 3)
         )
-        val tabButtons = mutableListOf<Button>()
         var activeTabIdx = 0
 
-        fun selectSettingsTab(idx: Int, slideDirection: Int = 0) {
+        fun selectSettingsTab(idx: Int, slideDirection: Int = 0, animatePill: Boolean = true) {
             activeTabIdx = idx
             if (slideDirection == 0) {
                 try {
@@ -408,23 +405,15 @@ object SettingsDialogHelper {
                     sec.alpha = 1f
                 }
             }
-            tabButtons.forEachIndexed { i, btn ->
-                val active = (i == idx)
-                btn.background = if (active) {
-                    UiStyleHelper.rippleHairlineBg(context, "#1982C4", 9f, "#44FFFFFF", strokeHex = null)
-                } else {
-                    UiStyleHelper.rippleTransparentBg(context, 9f)
-                }
-                btn.setTextColor(if (active) Color.WHITE else mutedTextColor)
-                btn.setTypeface(null, if (active) Typeface.BOLD else Typeface.NORMAL)
-            }
+            tabBar.selectIndex(idx, animate = animatePill)
             scrollView.scrollTo(0, 0)
         }
 
         onTabSwipe = { dir ->
             val nextIdx = (activeTabIdx + dir).coerceIn(0, tabSections.lastIndex)
             if (nextIdx != activeTabIdx) {
-                selectSettingsTab(nextIdx, slideDirection = dir)
+                UiStyleHelper.performTickHaptic(tabBar)
+                selectSettingsTab(nextIdx, slideDirection = dir, animatePill = true)
                 true
             } else {
                 false
@@ -442,10 +431,14 @@ object SettingsDialogHelper {
                 minHeight = 0
                 minimumHeight = dp(34)
                 maxLines = 1
-                setOnClickListener { selectSettingsTab(idx) }
+                setOnClickListener {
+                    if (activeTabIdx != idx) {
+                        UiStyleHelper.performTickHaptic(it)
+                        selectSettingsTab(idx, slideDirection = 0, animatePill = true)
+                    }
+                }
             }
-            tabButtons.add(btn)
-            tabBar.addView(btn, LinearLayout.LayoutParams(0, dp(34), 1f))
+            tabBar.addSegmentButton(btn, heightDp = 34)
         }
 
         val collapsibleAnimators = HashMap<View, ValueAnimator>()
@@ -688,7 +681,8 @@ object SettingsDialogHelper {
                         Color.parseColor(if (isLight) "#CBD5E1" else "#233040")
                     )
                 )
-                setOnCheckedChangeListener { _, checked ->
+                setOnCheckedChangeListener { swView, checked ->
+                    UiStyleHelper.performTickHaptic(swView)
                     onToggle?.invoke(checked)
                 }
             }
@@ -904,10 +898,8 @@ object SettingsDialogHelper {
         val themeCard = createSectionCard(secConn, if (en) "Appearance" else "Ulkoasu")
         var selectedThemeMode = UiStyleHelper.getThemeMode(context)
         themeCard.addView(createLabel(if (en) "App theme" else "Sovelluksen teema"))
-        val themeSegBar = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            background = makeCardBg(themeCardAltHex, themeBorderHex, 12)
-            setPadding(dp(3), dp(3), dp(3), dp(3))
+        val themeSegBar = UiStyleHelper.SlidingSegmentBar(context, paddingDp = 3).apply {
+            applyTheme(themeCardAltHex)
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
@@ -921,18 +913,9 @@ object SettingsDialogHelper {
             UiStyleHelper.THEME_DARK to (if (en) "Dark" else "Tumma"),
             UiStyleHelper.THEME_AMOLED to "AMOLED"
         )
-        val themeModeBtns = mutableListOf<Pair<String, Button>>()
-        fun refreshThemeModeBtns() {
-            for ((modeKey, b) in themeModeBtns) {
-                val active = (modeKey == selectedThemeMode)
-                b.background = if (active) {
-                    UiStyleHelper.rippleHairlineBg(context, "#1982C4", 9f, "#44FFFFFF", strokeHex = null)
-                } else {
-                    UiStyleHelper.rippleTransparentBg(context, 9f)
-                }
-                b.setTextColor(if (active) Color.WHITE else mutedTextColor)
-                b.setTypeface(null, if (active) Typeface.BOLD else Typeface.NORMAL)
-            }
+        fun refreshThemeModeBtns(animate: Boolean = true) {
+            val idx = themeModeChoices.indexOfFirst { it.first == selectedThemeMode }.coerceAtLeast(0)
+            themeSegBar.selectIndex(idx, animate = animate)
         }
         for ((modeKey, modeLabel) in themeModeChoices) {
             val b = Button(context).apply {
@@ -946,14 +929,16 @@ object SettingsDialogHelper {
                 minimumHeight = dp(34)
                 maxLines = 1
                 setOnClickListener {
-                    selectedThemeMode = modeKey
-                    refreshThemeModeBtns()
+                    if (selectedThemeMode != modeKey) {
+                        UiStyleHelper.performTickHaptic(it)
+                        selectedThemeMode = modeKey
+                        refreshThemeModeBtns(animate = true)
+                    }
                 }
             }
-            themeModeBtns.add(modeKey to b)
-            themeSegBar.addView(b, LinearLayout.LayoutParams(0, dp(34), 1f))
+            themeSegBar.addSegmentButton(b, heightDp = 34)
         }
-        refreshThemeModeBtns()
+        refreshThemeModeBtns(animate = false)
         themeCard.addView(themeSegBar)
 
         val authCard = createSectionCard(secConn, if (en) "Login and connection" else "Kirjautuminen ja yhteys")
@@ -1237,7 +1222,7 @@ object SettingsDialogHelper {
             }
             val dotViews = mutableListOf<Pair<Int, View>>()
 
-            fun refreshDots() {
+            fun refreshDots(animate: Boolean = false) {
                 lbl.text = "$titlePrefix  •  ${nameOf(currentRgb)}"
                 for ((rgb, v) in dotViews) {
                     val active = (rgb == currentRgb)
@@ -1250,8 +1235,19 @@ object SettingsDialogHelper {
                             setStroke(1, dotIdleStrokeColor)
                         }
                     }
-                    v.scaleX = if (active) 1.12f else 1f
-                    v.scaleY = if (active) 1.12f else 1f
+                    val targetScale = if (active) 1.12f else 1f
+                    if (animate) {
+                        v.animate().cancel()
+                        v.animate()
+                            .scaleX(targetScale)
+                            .scaleY(targetScale)
+                            .setDuration(135L)
+                            .setInterpolator(DecelerateInterpolator())
+                            .start()
+                    } else {
+                        v.scaleX = targetScale
+                        v.scaleY = targetScale
+                    }
                 }
             }
 
@@ -1259,9 +1255,12 @@ object SettingsDialogHelper {
                 val dot = View(context).apply {
                     contentDescription = choice.toString()
                     setOnClickListener {
-                        currentRgb = choice.rgb
-                        onPicked(choice.rgb)
-                        refreshDots()
+                        if (currentRgb != choice.rgb) {
+                            UiStyleHelper.performTickHaptic(it)
+                            currentRgb = choice.rgb
+                            onPicked(choice.rgb)
+                            refreshDots(animate = true)
+                        }
                     }
                 }
                 dotViews.add(choice.rgb to dot)
@@ -1272,7 +1271,7 @@ object SettingsDialogHelper {
                     }
                 )
             }
-            refreshDots()
+            refreshDots(animate = false)
 
             val hScroll = HorizontalScrollView(context).apply {
                 isHorizontalScrollBarEnabled = false
@@ -1622,7 +1621,7 @@ object SettingsDialogHelper {
         }
         dialogRef = dialog
 
-        selectSettingsTab(0)
+        selectSettingsTab(0, slideDirection = 0, animatePill = false)
 
         // Ladataan raskas I/O taustasäikeessä (kalenterit, salatut tunnukset, estotila, muutosten määrä)
         val asyncInitJob = CoroutineScope(Dispatchers.Main).launch {
