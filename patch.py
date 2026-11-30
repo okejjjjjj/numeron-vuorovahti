@@ -1,13 +1,17 @@
 #!/usr/bin/env python3
 """
-Numeron Vuorovahti (V2-with-light-theme) – Väliaikaisen leimausruututestin poistoskripti:
-- SettingsDialogHelper.kt:
-  * Poistaa väliaikaisen "Testaa leimausruutu (10 s)" -painikkeen ja sen klikkauskuuntelijan
-- QuickStampActivity.kt:
-  * Poistaa väliaikaisen IS_PREVIEW-testihaaran ja sen käyttämän Random-importin
-  * Säilyttää kaikki uudet kaksiosaiset toivotukset, ulkoasupäivitykset ja animaatiot ennallaan
+Numeron Vuorovahti (V2-with-light-theme) – Yhtenäinen, molemmista päistä häipyvä työvuorolistan reunaviiva:
+- NativeShiftsView.kt:
+  * Ryhmittelee saman 3 viikon työvuorolistajakson otsikkopalkin ja viikkorivit yhteen
+    PeriodAccentGroup-säiliöön
+  * Piirtää ohuen (1,5 dp) yhtenäisen kaareutuvan korostusviivan (8 dp kulmasäde), joka kulkee
+    katkeamatta pystysuoraan jakson vasenta reunaa, kaartaa otsikkopalkin päälle vaakasuoraan
+    ja häipyy pehmeästi molemmista päistään (oikealle otsikon yläreunassa sekä alas jakson
+    alareunassa) ilman saumoja (clipRect + kaksi LinearGradientia)
+  * Poistaa otsikkopalkin ja yksittäisten viikkonumerosolujen erilliset katkeilevat reunapalkit
+    sekä käyttämättömäksi jäävän LayerDrawable-importin
 - app/build.gradle.kts:
-  * Nostaa versionCode +1 ja versionName +1 vain tiedostojen muuttuessa (idempotentti)
+  * Nostaa versionCode +1 ja versionName +1 vain tiedoston muuttuessa (idempotentti)
 """
 
 import re
@@ -44,131 +48,302 @@ def write_text_keep_nl(path: Path, content: str, newline: str) -> None:
     path.write_bytes(normalized.encode("utf-8"))
 
 
-def patch_settings_dialog_helper(path: Path) -> bool:
+def replace_once(content: str, old: str, new: str, label: str) -> str:
+    if new in content:
+        print(f"  [OK - jo sovellettu] {label}")
+        return content
+    if old in content:
+        print(f"  [PÄIVITETTY] {label}")
+        return content.replace(old, new, 1)
+    print(f"  [VAROITUS - kohdetta ei löytynyt] {label}")
+    return content
+
+
+def patch_native_shifts_view(path: Path) -> bool:
     text, nl = read_text_keep_nl(path)
     orig = text
 
-    btn_block = """
+    # 1. Päivitä piirtoimportit (poista käyttämätön LayerDrawable, lisää Canvas/LinearGradient/Paint/Path/RectF/Shader/ceil)
+    old_imports = """import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.LayerDrawable"""
 
-        val btnTestStampScreen = Button(context).apply {
-            text = if (en) "Test stamp screen (10 s)" else "Testaa leimausruutu (10 s)"
-            styleButton(this, themeBtnHex, themeBorderHex, themeAccent)
+    new_imports = """import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.RectF
+import android.graphics.Shader
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable"""
+
+    text = replace_once(text, old_imports, new_imports, "NativeShiftsView: grafiikkaimportit")
+
+    old_math_import = "import kotlin.math.abs\n"
+    new_math_imports = "import kotlin.math.abs\nimport kotlin.math.ceil\n"
+    if "import kotlin.math.ceil\n" not in text:
+        text = replace_once(text, old_math_import, new_math_imports, "NativeShiftsView: ceil-import")
+    else:
+        print("  [OK - jo sovellettu] NativeShiftsView: ceil-import")
+
+    # 2. Lisää PeriodAccentGroup-sisäluokka (yhtenäinen 1,5 dp kaareutuva ja molemmista päistä häipyvä viiva)
+    old_class_marker = """    private data class SearchRow(
+        val date: LocalDate,
+        val title: String,
+        val subtitle: String,
+        val badgeHex: String
+    )"""
+
+    new_class_marker = """    private data class SearchRow(
+        val date: LocalDate,
+        val title: String,
+        val subtitle: String,
+        val badgeHex: String
+    )
+
+    private class PeriodAccentGroup(
+        context: Context,
+        accentRgb: Int,
+        alphaInt: Int
+    ) : LinearLayout(context) {
+        private val strokeWidthPx = UiStyleHelper.dpF(context, 1.5f)
+        private val cornerRadiusPx = UiStyleHelper.dpF(context, 8f)
+        private val verticalFadeTailPx = UiStyleHelper.dpF(context, 58f)
+        private val solidColor = Color.argb(
+            alphaInt.coerceIn(0, 255),
+            Color.red(accentRgb),
+            Color.green(accentRgb),
+            Color.blue(accentRgb)
+        )
+        private val transparentColor = Color.argb(
+            0,
+            Color.red(accentRgb),
+            Color.green(accentRgb),
+            Color.blue(accentRgb)
+        )
+
+        private val borderPath = Path()
+        private val arcRect = RectF()
+        private var splitX = 0f
+
+        private val verticalPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = strokeWidthPx
+            strokeCap = Paint.Cap.BUTT
+            strokeJoin = Paint.Join.ROUND
         }
-        toolsCard.addView(btnTestStampScreen)"""
+        private val horizontalPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = strokeWidthPx
+            strokeCap = Paint.Cap.BUTT
+            strokeJoin = Paint.Join.ROUND
+        }
 
-    if btn_block in text:
-        text = text.replace(btn_block, "", 1)
-        print("  [PÄIVITETTY] SettingsDialogHelper: poistettu btnTestStampScreen-painike")
-    else:
-        print("  [OK - jo poistettu] SettingsDialogHelper: btnTestStampScreen-painike")
+        init {
+            orientation = VERTICAL
+        }
 
-    click_block = """
-        btnTestStampScreen.setOnClickListener {
-            dialog.dismiss()
-            val previewIntent = Intent(context, QuickStampActivity::class.java).apply {
-                putExtra("IS_PREVIEW", true)
-                putExtra("PREVIEW_DELAY_MS", 10_000L)
-                if (context !is Activity) {
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                }
+        override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+            super.onSizeChanged(w, h, oldw, oldh)
+            if (w <= 0 || h <= 0) return
+
+            val half = strokeWidthPx / 2f
+            val r = cornerRadiusPx.coerceAtMost(minOf(w, h) / 2f - half).coerceAtLeast(1f)
+            val cornerEndX = half + r
+            val cornerEndY = half + r
+            splitX = ceil(cornerEndX.toDouble()).toFloat().coerceAtMost(w.toFloat())
+            val topEndX = (w * 0.88f).coerceAtLeast(splitX + 1f)
+            val bottomEndY = (h - half).coerceAtLeast(cornerEndY + 1f)
+
+            borderPath.reset()
+            borderPath.moveTo(half, bottomEndY)
+            borderPath.lineTo(half, cornerEndY)
+            arcRect.set(half, half, half + 2f * r, half + 2f * r)
+            borderPath.arcTo(arcRect, 180f, 90f, false)
+            borderPath.lineTo(topEndX, half)
+
+            val armH = (bottomEndY - cornerEndY).coerceAtLeast(1f)
+            val fadeTail = minOf(armH * 0.52f, verticalFadeTailPx)
+            val vFadeStart = ((armH - fadeTail) / armH).coerceIn(0.35f, 0.78f)
+            verticalPaint.shader = LinearGradient(
+                0f, cornerEndY,
+                0f, bottomEndY,
+                intArrayOf(solidColor, solidColor, transparentColor),
+                floatArrayOf(0f, vFadeStart, 1f),
+                Shader.TileMode.CLAMP
+            )
+
+            horizontalPaint.shader = LinearGradient(
+                splitX, 0f,
+                topEndX, 0f,
+                intArrayOf(solidColor, solidColor, transparentColor),
+                floatArrayOf(0f, 0.34f, 1f),
+                Shader.TileMode.CLAMP
+            )
+        }
+
+        override fun dispatchDraw(canvas: Canvas) {
+            super.dispatchDraw(canvas)
+            if (width <= 0 || height <= 0) return
+
+            val saveLeft = canvas.save()
+            canvas.clipRect(0f, 0f, splitX, height.toFloat())
+            canvas.drawPath(borderPath, verticalPaint)
+            canvas.restoreToCount(saveLeft)
+
+            if (splitX < width.toFloat()) {
+                val saveTop = canvas.save()
+                canvas.clipRect(splitX, 0f, width.toFloat(), height.toFloat())
+                canvas.drawPath(borderPath, horizontalPaint)
+                canvas.restoreToCount(saveTop)
             }
-            context.startActivity(previewIntent)
-        }"""
+        }
+    }"""
 
-    if click_block in text:
-        text = text.replace(click_block, "", 1)
-        print("  [PÄIVITETTY] SettingsDialogHelper: poistettu btnTestStampScreen-kuuntelija")
-    else:
-        print("  [OK - jo poistettu] SettingsDialogHelper: btnTestStampScreen-kuuntelija")
+    text = replace_once(text, old_class_marker, new_class_marker, "NativeShiftsView: PeriodAccentGroup-kehysluokka")
 
-    if text != orig:
-        write_text_keep_nl(path, text, nl)
-        return True
-    return False
+    # 3. Ryhmittele jaksojen otsikkopalkit ja viikkorivit PeriodAccentGroup-säiliöön
+    old_loop_init = """        var isFirstWeekRow = true
 
+        while (!weekStart.isAfter(endSunday)) {"""
 
-def patch_quick_stamp_activity(path: Path) -> bool:
-    text, nl = read_text_keep_nl(path)
-    orig = text
+    new_loop_init = """        var isFirstWeekRow = true
+        var currentPeriodGroup: LinearLayout? = null
 
-    preview_block = """
+        while (!weekStart.isAfter(endSunday)) {"""
 
-        // Väliaikainen testi: satunnainen leimausruudun esikatselu ilman oikeaa leimausta
-        if (incoming?.getBooleanExtra("IS_PREVIEW", false) == true) {
-            val previewEnding = Random.nextBoolean()
-            val previewCloseMs = incoming.getLongExtra("PREVIEW_DELAY_MS", 10_000L).coerceIn(2_000L, 30_000L)
-            val targetText = if (en) {
-                if (previewEnding) "Out" else "In"
-            } else {
-                if (previewEnding) "Ulos" else "Sisään"
-            }
-            val actionTitle = if (en) {
-                if (previewEnding) "Clocking out" else "Clocking in"
-            } else {
-                if (previewEnding) "Leimataan ulos" else "Leimataan sisään"
-            }
-            val dirColor = Color.parseColor(if (previewEnding) "#EA580C" else "#16A34A")
-            accentBar.setBackgroundColor(dirColor)
-            progressBar.indeterminateTintList = ColorStateList.valueOf(dirColor)
-            titleText.text = actionTitle
-            statusText.text = if (en) "Previewing stamp screen ($targetText)…" else "Esikatsellaan leimausruutua ($targetText)…"
+    text = replace_once(text, old_loop_init, new_loop_init, "NativeShiftsView: currentPeriodGroup-alustus")
 
-            val randomCtx = if (previewEnding) {
-                listOf(
-                    GreetingContext.VACATION_START,
-                    GreetingContext.LONG_BREAK,
-                    GreetingContext.FREE_WEEKEND,
-                    GreetingContext.HOLIDAY_TOMORROW,
-                    GreetingContext.DAY_OFF_TOMORROW,
-                    GreetingContext.NIGHT_SHIFT_END,
-                    GreetingContext.NORMAL_OUT
-                ).random()
-            } else {
-                listOf(
-                    GreetingContext.LAST_BEFORE_VACATION,
-                    GreetingContext.LAST_BEFORE_WEEKEND,
-                    GreetingContext.NORMAL_IN
-                ).random()
-            }
-            val sampleHoliday = if (randomCtx == GreetingContext.HOLIDAY_TOMORROW) {
-                if (en) {
-                    listOf("Midsummer Eve", "Christmas Eve", "May Day", "Independence Day").random()
-                } else {
-                    listOf("Juhannusaatto", "Jouluaatto", "Vappu", "Itsenäisyyspäivä").random()
-                }
-            } else {
-                null
-            }
-            applyGreetingPayload(buildGreeting(previewEnding, forcedContext = randomCtx, forcedHolidayName = sampleHoliday))
+    old_period_bar_bg = """                val periodBar = LinearLayout(context).apply {
+                    orientation = HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    background = UiStyleHelper.softPeriodBarBg(
+                        context = context,
+                        fillHex = if (isPeriodStartRow) periodBarStartHex else periodBarMidHex,
+                        leftAccentHex = periodAccentHex
+                    )
+                    setPadding(dp(10), dp(5), dp(6), dp(5))"""
 
-            activeJob = scope.launch {
-                delay(550L)
-                val nowTime = LocalTime.now().format(FMT_TIME)
-                val secs = (previewCloseMs / 1000L).toInt()
-                showFinalState(
-                    title = if (en) "Stamp confirmed (Test)" else "Leimaus vahvistettu (Testi)",
-                    subtitle = if (en) {
-                        "$targetText • at $nowTime • Tap to close (${secs}s)"
-                    } else {
-                        "$targetText • klo $nowTime • Napauta sulkeaksesi ($secs s)"
-                    },
-                    style = ResultStyle.SUCCESS,
-                    closeDelayMs = previewCloseMs
+    new_period_bar_bg = """                val periodGroup = PeriodAccentGroup(
+                    context = context,
+                    accentRgb = periodAccentColor,
+                    alphaInt = if (isPeriodStartRow) 235 else 195
                 )
+                gridContainer.addView(
+                    periodGroup,
+                    LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                        topMargin = if (isFirstWeekRow) dp(6) else dp(8)
+                        bottomMargin = dp(2)
+                    }
+                )
+                currentPeriodGroup = periodGroup
+
+                val periodBar = LinearLayout(context).apply {
+                    orientation = HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    background = UiStyleHelper.rippleHairlineBg(
+                        context = context,
+                        fillHex = if (isPeriodStartRow) periodBarStartHex else periodBarMidHex,
+                        radiusDp = 8f,
+                        strokeHex = null
+                    )
+                    setPadding(dp(10), dp(6), dp(6), dp(5))"""
+
+    text = replace_once(text, old_period_bar_bg, new_period_bar_bg, "NativeShiftsView: periodGroup & pehmeä periodBar")
+
+    old_period_bar_add = """                gridContainer.addView(
+                    periodBar,
+                    LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                        topMargin = if (isFirstWeekRow) dp(6) else dp(8)
+                        bottomMargin = dp(3)
+                    }
+                )
+            } else if (!isFirstWeekRow) {
+                val weekDivider = View(context).apply { setBackgroundColor(dividerColor) }
+                gridContainer.addView(weekDivider, LayoutParams(LayoutParams.MATCH_PARENT, 1))
+            }"""
+
+    new_period_bar_add = """                periodGroup.addView(
+                    periodBar,
+                    LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                        bottomMargin = dp(3)
+                    }
+                )
+            } else if (!isFirstWeekRow) {
+                val weekDivider = View(context).apply { setBackgroundColor(dividerColor) }
+                val dividerTarget = currentPeriodGroup ?: gridContainer
+                dividerTarget.addView(
+                    weekDivider,
+                    LayoutParams(LayoutParams.MATCH_PARENT, 1).apply {
+                        if (currentPeriodGroup != null) marginStart = dp(4)
+                    }
+                )
+            }"""
+
+    text = replace_once(text, old_period_bar_add, new_period_bar_add, "NativeShiftsView: periodBar & weekDivider lisäys periodGroupiin")
+
+    # 4. Poista yksittäisen viikkonumerosolun katkeileva LayerDrawable-reunaraita
+    old_wk_tv = """            // Viikkonumero + hento vasen jaksoraita LayerDrawablena (ei View(MATCH_PARENT) -venymistä)
+            val weekNum = weekStart.get(weekFields.weekOfWeekBasedYear())
+            val wkTv = TextView(context).apply {
+                text = weekNum.toString()
+                gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+                setTextColor(textMutedColor)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f)
+                setPadding(dp(4), dp(5), dp(2), dp(4))
+                UiStyleHelper.applyTabularNums(this)
+                if (showShiftPeriods) {
+                    val accent = GradientDrawable().apply {
+                        shape = GradientDrawable.RECTANGLE
+                        cornerRadius = UiStyleHelper.dpF(context, 99f)
+                        setColor(periodAccentColor)
+                        alpha = 190
+                    }
+                    background = LayerDrawable(arrayOf(accent)).apply {
+                        setLayerWidth(0, dp(2))
+                        setLayerGravity(0, Gravity.START or Gravity.FILL_VERTICAL)
+                        setLayerInsetTop(0, dp(3))
+                        setLayerInsetBottom(0, dp(3))
+                    }
+                }
+            }"""
+
+    new_wk_tv = """            // Viikkonumero (yhtenäinen jaksoraita piirretään PeriodAccentGroupin reunaan)
+            val weekNum = weekStart.get(weekFields.weekOfWeekBasedYear())
+            val wkTv = TextView(context).apply {
+                text = weekNum.toString()
+                gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+                setTextColor(textMutedColor)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f)
+                setPadding(dp(5), dp(5), dp(2), dp(4))
+                UiStyleHelper.applyTabularNums(this)
+            }"""
+
+    text = replace_once(text, old_wk_tv, new_wk_tv, "NativeShiftsView: poistettu yksittäinen viikkoraita wkTv:stä")
+
+    # 5. Lisää viikkorivi (row tai weekFrame) nykyiseen periodGroupiin
+    old_row_add = """            if (weekSpans.isEmpty()) {
+                gridContainer.addView(row, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+            } else {"""
+
+    new_row_add = """            val weekTarget = currentPeriodGroup ?: gridContainer
+            if (weekSpans.isEmpty()) {
+                weekTarget.addView(row, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+            } else {"""
+
+    text = replace_once(text, old_row_add, new_row_add, "NativeShiftsView: row lisäys periodGroupiin")
+
+    old_frame_add = """                gridContainer.addView(weekFrame, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
             }
-            return
-        }"""
+            weekStart = weekStart.plusWeeks(1)"""
 
-    if preview_block in text:
-        text = text.replace(preview_block, "", 1)
-        print("  [PÄIVITETTY] QuickStampActivity: poistettu väliaikainen IS_PREVIEW-esikatselu")
-    else:
-        print("  [OK - jo poistettu] QuickStampActivity: IS_PREVIEW-esikatselu")
+    new_frame_add = """                weekTarget.addView(weekFrame, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+            }
+            weekStart = weekStart.plusWeeks(1)"""
 
-    random_import = "import kotlin.random.Random\n"
-    if random_import in text and "Random." not in text:
-        text = text.replace(random_import, "", 1)
-        print("  [PÄIVITETTY] QuickStampActivity: poistettu käyttämätön Random-import")
+    text = replace_once(text, old_frame_add, new_frame_add, "NativeShiftsView: weekFrame lisäys periodGroupiin")
 
     if text != orig:
         write_text_keep_nl(path, text, nl)
@@ -206,32 +381,27 @@ def patch_build_gradle(path: Path, should_bump: bool) -> bool:
 
 def main() -> int:
     changed = 0
-    missing = 0
 
-    for filename, fn in [
-        ("SettingsDialogHelper.kt", patch_settings_dialog_helper),
-        ("QuickStampActivity.kt", patch_quick_stamp_activity),
-    ]:
-        fpath = find_file(filename)
-        if fpath is None:
-            print(f"[VIRHE] {filename} ei löytynyt!")
-            missing += 1
-            continue
-        print(f"Käsitellään: {fpath}")
-        if fn(fpath):
-            changed += 1
+    nsv_path = find_file("NativeShiftsView.kt")
+    if nsv_path is None:
+        print("[VIRHE] NativeShiftsView.kt ei löytynyt!")
+        return 1
 
-    total_changed = changed
+    print(f"Käsitellään: {nsv_path}")
+    nsv_changed = patch_native_shifts_view(nsv_path)
+    if nsv_changed:
+        changed += 1
+
     gr_path = find_file("build.gradle.kts")
     if gr_path is not None:
         print(f"Käsitellään: {gr_path}")
-        if patch_build_gradle(gr_path, should_bump=(changed > 0)):
-            total_changed += 1
+        if patch_build_gradle(gr_path, should_bump=nsv_changed):
+            changed += 1
     else:
         print("[EI LÖYTYNYT] build.gradle.kts")
 
-    print(f"\nValmis! Muokattuja tiedostoja: {total_changed}.")
-    return 1 if missing > 0 else 0
+    print(f"\nValmis! Muokattuja tiedostoja: {changed}.")
+    return 0
 
 
 if __name__ == "__main__":
