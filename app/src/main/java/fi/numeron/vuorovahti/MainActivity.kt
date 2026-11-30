@@ -462,12 +462,12 @@ class MainActivity : AppCompatActivity() {
 
         val sheetContent = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp20, 0, dp20, UiStyleHelper.dp(this, 4))
+            setPadding(dp20, 0, dp20, UiStyleHelper.dp(this@MainActivity, 4))
         }
 
         val headerArea = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(0, UiStyleHelper.dp(this, 2), 0, UiStyleHelper.dp(this, 10))
+            setPadding(0, UiStyleHelper.dp(this@MainActivity, 2), 0, UiStyleHelper.dp(this@MainActivity, 10))
         }
         headerArea.addView(
             TextView(this).apply {
