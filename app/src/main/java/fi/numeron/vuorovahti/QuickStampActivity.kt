@@ -13,9 +13,6 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
-import android.os.VibrationEffect
-import android.os.Vibrator
-import android.os.VibratorManager
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -903,7 +900,11 @@ class QuickStampActivity : AppCompatActivity() {
         cancelTimeout()
 
         val isSuccess = (style == ResultStyle.SUCCESS)
-        performResultHaptic(isSuccess = isSuccess)
+        when (style) {
+            ResultStyle.SUCCESS -> UiStyleHelper.performStampSuccessHaptic(this)
+            ResultStyle.INFO -> UiStyleHelper.performStampInfoHaptic(this)
+            ResultStyle.WARNING, ResultStyle.ERROR -> UiStyleHelper.performStampErrorHaptic(this)
+        }
 
         val (resolvedBg, resolvedStroke, resolvedFg) = when (style) {
             ResultStyle.SUCCESS -> UiStyleHelper.positiveColors(this)
@@ -950,25 +951,6 @@ class QuickStampActivity : AppCompatActivity() {
         val r = Runnable { finishCleanly() }
         closeRunnable = r
         mainHandler.postDelayed(r, closeDelayMs)
-    }
-
-    private fun performResultHaptic(isSuccess: Boolean) {
-        try {
-            val vibrator: Vibrator? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                val vm = getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager
-                vm?.defaultVibrator
-            } else {
-                @Suppress("DEPRECATION")
-                getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
-            }
-            if (vibrator == null || !vibrator.hasVibrator()) return
-            if (isSuccess) {
-                vibrator.vibrate(VibrationEffect.createOneShot(38L, VibrationEffect.DEFAULT_AMPLITUDE))
-            } else {
-                vibrator.vibrate(VibrationEffect.createWaveform(longArrayOf(0L, 45L, 70L, 55L), -1))
-            }
-        } catch (_: Exception) {
-        }
     }
 
     private fun finishCleanly() {

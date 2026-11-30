@@ -723,6 +723,7 @@ class NativeStampView(
             val dirLabel = if (en) (if (wantIn) "In" else "Out") else (if (wantIn) "Sisään" else "Ulos")
             if (wantIn != currentlyIn) {
                 recordDemoStamp(wantIn)
+                UiStyleHelper.performStampSuccessHaptic(context)
                 ShiftReminderReceiver.cancelActiveStampNotifications(context)
                 ShiftWidgetProvider.updateAllWidgets(context)
                 QuickStampTileService.requestTileUpdate(context)
@@ -732,6 +733,7 @@ class NativeStampView(
                     Toast.LENGTH_SHORT
                 ).show()
             } else {
+                UiStyleHelper.performStampInfoHaptic(context)
                 Toast.makeText(
                     context,
                     if (en) "Demo mode: Already clocked $dirLabel" else "Demotila: Olet jo leimannut tilaan $dirLabel",
@@ -759,6 +761,7 @@ class NativeStampView(
             setControlsBusy(false, "")
             when (res) {
                 is StampSubmitResult.Success -> {
+                    UiStyleHelper.performStampSuccessHaptic(context)
                     val nowMs = System.currentTimeMillis()
                     lastSuccessfulStampMs = nowMs
                     lastNetworkFetchMs = nowMs
@@ -778,6 +781,7 @@ class NativeStampView(
                     postDelayed(onFinished, 1200L)
                 }
                 is StampSubmitResult.AlreadyInDirection -> {
+                    UiStyleHelper.performStampInfoHaptic(context)
                     ShiftReminderReceiver.cancelActiveStampNotifications(context)
                     Toast.makeText(
                         context,
@@ -788,10 +792,12 @@ class NativeStampView(
                     postDelayed(onFinished, 1400L)
                 }
                 is StampSubmitResult.ValidationRejected -> {
+                    UiStyleHelper.performStampErrorHaptic(context)
                     Toast.makeText(context, res.message, Toast.LENGTH_LONG).show()
                     loadState(forceNetwork = true, fromSwipe = false)
                 }
                 is StampSubmitResult.Failed -> {
+                    UiStyleHelper.performStampErrorHaptic(context)
                     Toast.makeText(context, res.message, Toast.LENGTH_LONG).show()
                     loadState(forceNetwork = true, fromSwipe = false)
                 }
@@ -1801,6 +1807,7 @@ class NativeStampView(
             val currentlyIn = prefs.getBoolean("demo_stamped_in", false)
             val wantIn = !currentlyIn
             recordDemoStamp(wantIn)
+            UiStyleHelper.performStampSuccessHaptic(context)
             editComment.setText("")
             ShiftReminderReceiver.cancelActiveStampNotifications(context)
             ShiftWidgetProvider.updateAllWidgets(context)
@@ -1832,6 +1839,7 @@ class NativeStampView(
 
             when (result) {
                 is StampSubmitResult.Success -> {
+                    UiStyleHelper.performStampSuccessHaptic(context)
                     lastSuccessfulStampMs = System.currentTimeMillis()
                     lastNetworkFetchMs = lastSuccessfulStampMs
                     editComment.setText("")
@@ -1858,10 +1866,12 @@ class NativeStampView(
                     ).show()
                 }
                 is StampSubmitResult.AlreadyInDirection -> {
+                    UiStyleHelper.performStampInfoHaptic(context)
                     ShiftReminderReceiver.cancelActiveStampNotifications(context)
                     loadState(forceNetwork = true, fromSwipe = false)
                 }
                 is StampSubmitResult.ValidationRejected -> {
+                    UiStyleHelper.performStampErrorHaptic(context)
                     val root = LinearLayout(context).apply {
                         orientation = VERTICAL
                         setPadding(dp(20), dp(4), dp(20), dp(8))
@@ -1898,6 +1908,7 @@ class NativeStampView(
                     loadState(forceNetwork = true, fromSwipe = false)
                 }
                 is StampSubmitResult.Failed -> {
+                    UiStyleHelper.performStampErrorHaptic(context)
                     Toast.makeText(context, result.message, Toast.LENGTH_LONG).show()
                     loadState(forceNetwork = true, fromSwipe = false)
                 }

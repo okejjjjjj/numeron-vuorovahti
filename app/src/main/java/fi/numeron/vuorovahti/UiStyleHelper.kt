@@ -593,17 +593,24 @@ object UiStyleHelper {
         }
     }
 
-    fun performTickHaptic(view: View, strong: Boolean = false) {
-        try {
-            val ctx = view.context
+    private fun getVibrator(context: Context): Vibrator? {
+        return try {
             val vibrator: Vibrator? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                val vm = ctx.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager
+                val vm = context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager
                 vm?.defaultVibrator
             } else {
                 @Suppress("DEPRECATION")
-                ctx.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+                context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
             }
-            if (vibrator == null || !vibrator.hasVibrator()) return
+            if (vibrator != null && vibrator.hasVibrator()) vibrator else null
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    fun performTickHaptic(view: View, strong: Boolean = false) {
+        try {
+            val vibrator = getVibrator(view.context) ?: return
             val durationMs = if (strong) 26L else 15L
             val amplitude = if (vibrator.hasAmplitudeControl()) {
                 if (strong) 185 else 135
@@ -611,6 +618,43 @@ object UiStyleHelper {
                 VibrationEffect.DEFAULT_AMPLITUDE
             }
             vibrator.vibrate(VibrationEffect.createOneShot(durationMs, amplitude))
+        } catch (_: Exception) {
+        }
+    }
+
+    fun performStampSuccessHaptic(context: Context) {
+        try {
+            val vibrator = getVibrator(context) ?: return
+            val amplitude = if (vibrator.hasAmplitudeControl()) 210 else VibrationEffect.DEFAULT_AMPLITUDE
+            vibrator.vibrate(VibrationEffect.createOneShot(42L, amplitude))
+        } catch (_: Exception) {
+        }
+    }
+
+    fun performStampInfoHaptic(context: Context) {
+        try {
+            val vibrator = getVibrator(context) ?: return
+            val timings = longArrayOf(0L, 32L, 55L, 32L)
+            val effect = if (vibrator.hasAmplitudeControl()) {
+                VibrationEffect.createWaveform(timings, intArrayOf(0, 160, 0, 160), -1)
+            } else {
+                VibrationEffect.createWaveform(timings, -1)
+            }
+            vibrator.vibrate(effect)
+        } catch (_: Exception) {
+        }
+    }
+
+    fun performStampErrorHaptic(context: Context) {
+        try {
+            val vibrator = getVibrator(context) ?: return
+            val timings = longArrayOf(0L, 80L, 65L, 80L, 65L, 120L)
+            val effect = if (vibrator.hasAmplitudeControl()) {
+                VibrationEffect.createWaveform(timings, intArrayOf(0, 245, 0, 245, 0, 255), -1)
+            } else {
+                VibrationEffect.createWaveform(timings, -1)
+            }
+            vibrator.vibrate(effect)
         } catch (_: Exception) {
         }
     }
