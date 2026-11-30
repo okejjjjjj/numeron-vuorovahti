@@ -827,7 +827,8 @@ object CalendarSyncHelper {
                                 shiftTitle = current.displayTitle,
                                 timeStr = startStr,
                                 isEnding = false,
-                                rescheduleNext = false
+                                rescheduleNext = false,
+                                targetTimeMs = current.startMs
                             )
                         }
                     }
@@ -877,7 +878,8 @@ object CalendarSyncHelper {
                                 shiftTitle = current.displayTitle,
                                 timeStr = endStr,
                                 isEnding = true,
-                                rescheduleNext = false
+                                rescheduleNext = false,
+                                targetTimeMs = current.endMs
                             )
                         }
                     }

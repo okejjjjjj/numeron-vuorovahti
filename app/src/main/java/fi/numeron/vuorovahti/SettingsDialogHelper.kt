@@ -642,6 +642,22 @@ object SettingsDialogHelper {
             }
         }
 
+        fun openLiveUpdatesSettings() {
+            val pkgUri = Uri.parse("package:${context.packageName}")
+            val liveIntent = Intent("android.settings.APP_NOTIFICATION_PROMOTION_SETTINGS").apply {
+                putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                data = pkgUri
+            }
+            if (!launchSystemSettingsIntent(liveIntent)) {
+                val fallbackLiveIntent = Intent("android.settings.APP_NOTIFICATION_PROMOTION_SETTINGS").apply {
+                    putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                }
+                if (!launchSystemSettingsIntent(fallbackLiveIntent)) {
+                    openNotificationSettings()
+                }
+            }
+        }
+
         fun openExactAlarmSettings() {
             val pkgUri = Uri.parse("package:${context.packageName}")
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -1006,6 +1022,19 @@ object SettingsDialogHelper {
         )
         statusCard.getChildAt(statusCard.childCount - 1).setOnClickListener { openNotificationSettings() }
 
+        val livePillStatusPair = if (Build.VERSION.SDK_INT >= 36) {
+            addStatusRow(
+                statusCard,
+                if (en) "Live Updates pill (status bar)" else "Yläpalkin Live-ilmoitukset",
+                "",
+                ""
+            ).also {
+                statusCard.getChildAt(statusCard.childCount - 1).setOnClickListener { openLiveUpdatesSettings() }
+            }
+        } else {
+            null
+        }
+
         // =====================================================================
         // OSIO 2: KALENTERI & ULKOASU (secCal)
         // =====================================================================
@@ -1230,6 +1259,17 @@ object SettingsDialogHelper {
         }
         reminderDetailsContainer.addView(editReminder)
         actionCard.addView(reminderDetailsContainer)
+
+        val switchLivePill = if (Build.VERSION.SDK_INT >= 36) {
+            createToggleRow(
+                parent = actionCard,
+                title = if (en) "Status bar countdown pill" else "Yläpalkin lähtölaskentapilleri",
+                subtitle = if (en) "Shows live countdown to shift start/end in Android 16 Live Alerts" else "Näyttää vuoron lähtölaskennan yläpalkin Live-pillerinä (Android 16+)",
+                initialChecked = ShiftReminderReceiver.isLivePillEnabled(context)
+            )
+        } else {
+            null
+        }
 
         val initialGuardEnabled = prefs.getBoolean("forgotten_stamp_guard_enabled", true)
         val guardDetailsContainer = LinearLayout(context).apply {
@@ -1721,6 +1761,7 @@ object SettingsDialogHelper {
                 .putInt("color_morning_rgb", selectedMorningRgb)
                 .putInt("color_evening_rgb", selectedEveningRgb)
                 .putInt("color_night_rgb", selectedNightRgb)
+                .also { if (switchLivePill != null) it.putBoolean(ShiftReminderReceiver.PREF_LIVE_PILL_ENABLED, switchLivePill.isChecked) }
                 .also { if (selectedCal != null) it.putLong("calendar_id", selectedCal.id) }
                 .apply()
 
@@ -1843,6 +1884,22 @@ object SettingsDialogHelper {
                 notifPermValueTv.setTextColor(negTextColor)
                 notifPermSubTv.text = if (en) "Required for shift and calendar alerts" else "Vaaditaan leimaus- ja kalenteri-ilmoituksiin"
                 notifPermSubTv.visibility = View.VISIBLE
+            }
+
+            if (livePillStatusPair != null) {
+                val (liveValTv, liveSubTv) = livePillStatusPair
+                val liveAllowed = ShiftReminderReceiver.canPostPromotedNotifications(context)
+                if (liveAllowed) {
+                    liveValTv.text = if (en) "Allowed (countdown pill active)" else "Käytössä (lähtölaskentapilleri)"
+                    liveValTv.setTextColor(posTextColor)
+                    liveSubTv.text = if (en) "Tap to open Live Updates settings" else "Napauta avataksesi Live-ilmoitusasetukset"
+                    liveSubTv.visibility = View.VISIBLE
+                } else {
+                    liveValTv.text = if (en) "Disabled – tap to enable" else "Ei sallittu – napauta ottaaksesi käyttöön"
+                    liveValTv.setTextColor(warnIconColor)
+                    liveSubTv.text = if (en) "Shows shift countdown in the status bar pill" else "Näyttää vuoron lähtölaskennan yläpalkin pillerissä"
+                    liveSubTv.visibility = View.VISIBLE
+                }
             }
         }
 

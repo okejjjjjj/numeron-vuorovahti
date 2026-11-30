@@ -836,7 +836,8 @@ class MainActivity : AppCompatActivity() {
             shiftTitle = if (en) "Morning Shift (Test notification)" else "Aamuvuoro (Testi-ilmoitus)",
             timeStr = timeStr,
             isEnding = false,
-            isTest = true
+            isTest = true,
+            targetTimeMs = System.currentTimeMillis() + 30L * 60_000L
         )
     }
 

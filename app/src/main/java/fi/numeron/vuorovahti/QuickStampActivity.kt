@@ -555,6 +555,7 @@ class QuickStampActivity : AppCompatActivity() {
 
             when (result) {
                 is StampSubmitResult.Success -> {
+                    ShiftReminderReceiver.cancelActiveStampNotifications(this@QuickStampActivity)
                     ShiftWidgetProvider.updateAllWidgets(this@QuickStampActivity)
                     QuickStampTileService.requestTileUpdate(this@QuickStampActivity)
                     val nowTime = LocalTime.now().format(FMT_TIME)
@@ -566,6 +567,7 @@ class QuickStampActivity : AppCompatActivity() {
                     )
                 }
                 is StampSubmitResult.AlreadyInDirection -> {
+                    ShiftReminderReceiver.cancelActiveStampNotifications(this@QuickStampActivity)
                     showFinalState(
                         title = if (en) "Not stamped" else "Ei leimattu",
                         subtitle = if (en) "Already clocked $targetText" else "Olet jo leimannut tilaan: $targetText",
@@ -628,6 +630,7 @@ class QuickStampActivity : AppCompatActivity() {
                     .putString("demo_stamp_history", newHistory)
                     .apply()
 
+                ShiftReminderReceiver.cancelActiveStampNotifications(this@QuickStampActivity)
                 ShiftWidgetProvider.updateAllWidgets(this@QuickStampActivity)
                 QuickStampTileService.requestTileUpdate(this@QuickStampActivity)
 
@@ -913,6 +916,7 @@ class QuickStampActivity : AppCompatActivity() {
                 ) {
                     CookieManager.getInstance().flush()
                     SessionCookieStore.importFromWebViewCookieManager(this@QuickStampActivity, baseUrl)
+                    ShiftReminderReceiver.cancelActiveStampNotifications(this@QuickStampActivity)
                     ShiftWidgetProvider.updateAllWidgets(this@QuickStampActivity)
                     QuickStampTileService.requestTileUpdate(this@QuickStampActivity)
                     val nowTime = LocalTime.now().format(FMT_TIME)

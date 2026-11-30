@@ -2,6 +2,7 @@ package fi.numeron.vuorovahti
 
 import android.Manifest
 import android.app.AlarmManager
+import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -9,9 +10,12 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Color
 import android.os.Build
+import android.os.Bundle
 import android.widget.RemoteViews
 import android.widget.Toast
+import androidx.annotation.RequiresApi
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
@@ -55,6 +59,15 @@ class ShiftReminderReceiver : BroadcastReceiver() {
     class InternalReceiver : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             val action = intent.action
+
+            if (action == ACTION_DISMISS_STAMP_NOTIF) {
+                val nid = intent.getIntExtra("NOTIF_ID", -1)
+                if (nid > 0) {
+                    val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+                    nm.cancel(nid)
+                }
+                return
+            }
 
             if (action == ACTION_REVERT_ALL_CALENDAR_CHANGES) {
                 val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
@@ -133,7 +146,8 @@ class ShiftReminderReceiver : BroadcastReceiver() {
                     .apply()
             }
 
-            showReminderNotificationInternal(context, title, timeStr, isEnding)
+            val targetTimeMs = if (isEnding) shiftEndMs else shiftStartMs
+            showReminderNotificationInternal(context, title, timeStr, isEnding, targetTimeMs = targetTimeMs)
 
             val appCtx = context.applicationContext
             if (!DemoModeHelper.isDemoEnabled(appCtx)) {
@@ -157,9 +171,10 @@ class ShiftReminderReceiver : BroadcastReceiver() {
         timeStr: String,
         isEnding: Boolean,
         isTest: Boolean = false,
-        rescheduleNext: Boolean = true
+        rescheduleNext: Boolean = true,
+        targetTimeMs: Long = 0L
     ) {
-        showReminderNotificationInternal(context, shiftTitle, timeStr, isEnding, isTest, rescheduleNext)
+        showReminderNotificationInternal(context, shiftTitle, timeStr, isEnding, isTest, rescheduleNext, targetTimeMs)
     }
 
     fun showForgottenStampGuardNotification(
@@ -177,12 +192,43 @@ class ShiftReminderReceiver : BroadcastReceiver() {
         private const val MAX_NOTIFIED_REQUEST_IDS = 300
         private val FMT_DATE_DMY: DateTimeFormatter = DateTimeFormatter.ofPattern("dd.MM.yyyy")
 
+        const val PREF_LIVE_PILL_ENABLED = "live_stamp_pill_enabled"
         const val ACTION_SHIFT_REMINDER = "fi.numeron.vuorovahti.ACTION_SHIFT_REMINDER"
         const val ACTION_FORGOTTEN_STAMP_CHECK = "fi.numeron.vuorovahti.ACTION_FORGOTTEN_STAMP_CHECK"
         const val ACTION_REVERT_ALL_CALENDAR_CHANGES = "fi.numeron.vuorovahti.ACTION_REVERT_ALL_CALENDAR_CHANGES"
+        const val ACTION_DISMISS_STAMP_NOTIF = "fi.numeron.vuorovahti.ACTION_DISMISS_STAMP_NOTIF"
+        const val NOTIF_ID_REMINDER_IN = 1001
+        const val NOTIF_ID_REMINDER_OUT = 2002
+        const val NOTIF_ID_REMINDER_TEST = 2999
         const val NOTIF_ID_FORGOTTEN_GUARD_IN = 3001
         const val NOTIF_ID_FORGOTTEN_GUARD_OUT = 3002
         const val NOTIF_ID_CALENDAR_CHANGES = 4001
+
+        fun isLivePillEnabled(context: Context): Boolean {
+            return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .getBoolean(PREF_LIVE_PILL_ENABLED, true)
+        }
+
+        fun canPostPromotedNotifications(context: Context): Boolean {
+            if (Build.VERSION.SDK_INT < 36) return false
+            return try {
+                val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+                nm.canPostPromotedNotifications()
+            } catch (_: Exception) {
+                false
+            }
+        }
+
+        fun cancelActiveStampNotifications(context: Context) {
+            try {
+                val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+                nm.cancel(NOTIF_ID_REMINDER_IN)
+                nm.cancel(NOTIF_ID_REMINDER_OUT)
+                nm.cancel(NOTIF_ID_FORGOTTEN_GUARD_IN)
+                nm.cancel(NOTIF_ID_FORGOTTEN_GUARD_OUT)
+            } catch (_: Exception) {
+            }
+        }
 
         private fun ensureNotificationChannel(nm: NotificationManager) {
             nm.createNotificationChannel(
@@ -192,6 +238,110 @@ class ShiftReminderReceiver : BroadcastReceiver() {
                     NotificationManager.IMPORTANCE_HIGH
                 )
             )
+        }
+
+        private fun createStampPendingIntent(
+            context: Context,
+            notifId: Int,
+            isEnding: Boolean,
+            isTest: Boolean
+        ): PendingIntent {
+            val stampIntent = Intent(context, QuickStampActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                putExtra("AUTO_STAMP", true)
+                putExtra("IS_ENDING", isEnding)
+                putExtra("IS_TEST", isTest)
+                putExtra("NOTIF_ID", notifId)
+            }
+            return PendingIntent.getActivity(
+                context,
+                notifId,
+                stampIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+        }
+
+        private fun createOpenAppPendingIntent(context: Context, notifId: Int): PendingIntent {
+            val openAppIntent = Intent(context, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            }
+            return PendingIntent.getActivity(
+                context,
+                notifId + 10,
+                openAppIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+        }
+
+        @RequiresApi(36)
+        private fun postLiveUpdateStampNotification(
+            context: Context,
+            notifId: Int,
+            smallIconRes: Int,
+            contentTitle: String,
+            subtitleText: String,
+            fullButtonLabel: String,
+            fallbackChipText: String,
+            isEnding: Boolean,
+            isTest: Boolean,
+            targetTimeMs: Long
+        ) {
+            val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            ensureNotificationChannel(nm)
+
+            val en = DemoModeHelper.isEnglish(context)
+            val stampPi = createStampPendingIntent(context, notifId, isEnding, isTest)
+            val openAppPi = createOpenAppPendingIntent(context, notifId)
+            val dismissIntent = Intent(context, InternalReceiver::class.java).apply {
+                action = ACTION_DISMISS_STAMP_NOTIF
+                putExtra("NOTIF_ID", notifId)
+            }
+            val dismissPi = PendingIntent.getBroadcast(
+                context,
+                notifId + 20,
+                dismissIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+
+            val nowMs = System.currentTimeMillis()
+            val hasFutureCountdown = targetTimeMs > nowMs + 15_000L
+            val timeoutMs = when {
+                isTest -> 2L * 60_000L
+                hasFutureCountdown -> ((targetTimeMs + 30L * 60_000L) - nowMs).coerceIn(30L * 60_000L, 90L * 60_000L)
+                else -> 45L * 60_000L
+            }
+            val accentColor = Color.parseColor(if (isEnding) "#EA580C" else "#16A34A")
+            val dismissLabel = if (en) "Dismiss" else "Ohita"
+
+            val builder = Notification.Builder(context, CHANNEL_ID)
+                .setSmallIcon(smallIconRes)
+                .setContentTitle(contentTitle)
+                .setContentText(subtitleText)
+                .setCategory(Notification.CATEGORY_REMINDER)
+                .setColor(accentColor)
+                .setOngoing(true)
+                .setAutoCancel(true)
+                .setContentIntent(openAppPi)
+                .setTimeoutAfter(timeoutMs)
+                .addExtras(Bundle().apply {
+                    putBoolean("android.requestPromotedOngoing", true)
+                })
+                .addAction(Notification.Action.Builder(null, fullButtonLabel, stampPi).build())
+                .addAction(Notification.Action.Builder(null, dismissLabel, dismissPi).build())
+
+            if (hasFutureCountdown) {
+                builder
+                    .setWhen(targetTimeMs)
+                    .setShowWhen(true)
+                    .setUsesChronometer(true)
+                    .setChronometerCountDown(true)
+            } else {
+                builder
+                    .setShowWhen(false)
+                    .setShortCriticalText(fallbackChipText)
+            }
+
+            nm.notify(notifId, builder.build())
         }
 
         private fun postCustomStampNotification(
@@ -209,29 +359,8 @@ class ShiftReminderReceiver : BroadcastReceiver() {
             ensureNotificationChannel(nm)
 
             val btnBgRes = if (isEnding) R.drawable.bg_notif_btn_out else R.drawable.bg_notif_btn_in
-            val stampIntent = Intent(context, QuickStampActivity::class.java).apply {
-                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-                putExtra("AUTO_STAMP", true)
-                putExtra("IS_ENDING", isEnding)
-                putExtra("IS_TEST", isTest)
-                putExtra("NOTIF_ID", notifId)
-            }
-            val stampPi = PendingIntent.getActivity(
-                context,
-                notifId,
-                stampIntent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-            )
-
-            val openAppIntent = Intent(context, MainActivity::class.java).apply {
-                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-            }
-            val openAppPi = PendingIntent.getActivity(
-                context,
-                notifId + 10,
-                openAppIntent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-            )
+            val stampPi = createStampPendingIntent(context, notifId, isEnding, isTest)
+            val openAppPi = createOpenAppPendingIntent(context, notifId)
 
             val collapsedView = RemoteViews(context.packageName, R.layout.notification_stamp_collapsed).apply {
                 setTextViewText(R.id.notifTitleCollapsed, contentTitle)
@@ -264,13 +393,58 @@ class ShiftReminderReceiver : BroadcastReceiver() {
             nm.notify(notifId, notification)
         }
 
+        private fun postStampNotification(
+            context: Context,
+            notifId: Int,
+            smallIconRes: Int,
+            contentTitle: String,
+            subtitleText: String,
+            shortButtonLabel: String,
+            fullButtonLabel: String,
+            fallbackChipText: String,
+            isEnding: Boolean,
+            isTest: Boolean,
+            targetTimeMs: Long
+        ) {
+            if (Build.VERSION.SDK_INT >= 36 &&
+                isLivePillEnabled(context) &&
+                canPostPromotedNotifications(context)
+            ) {
+                postLiveUpdateStampNotification(
+                    context = context,
+                    notifId = notifId,
+                    smallIconRes = smallIconRes,
+                    contentTitle = contentTitle,
+                    subtitleText = subtitleText,
+                    fullButtonLabel = fullButtonLabel,
+                    fallbackChipText = fallbackChipText,
+                    isEnding = isEnding,
+                    isTest = isTest,
+                    targetTimeMs = targetTimeMs
+                )
+            } else {
+                postCustomStampNotification(
+                    context = context,
+                    notifId = notifId,
+                    smallIconRes = smallIconRes,
+                    contentTitle = contentTitle,
+                    subtitleText = subtitleText,
+                    shortButtonLabel = shortButtonLabel,
+                    fullButtonLabel = fullButtonLabel,
+                    isEnding = isEnding,
+                    isTest = isTest
+                )
+            }
+        }
+
         private fun showReminderNotificationInternal(
             context: Context,
             shiftTitle: String,
             timeStr: String,
             isEnding: Boolean,
             isTest: Boolean = false,
-            rescheduleNext: Boolean = true
+            rescheduleNext: Boolean = true,
+            targetTimeMs: Long = 0L
         ) {
             if (!canPostNotifications(context)) {
                 if (!isTest && rescheduleNext) {
@@ -281,9 +455,9 @@ class ShiftReminderReceiver : BroadcastReceiver() {
 
             val en = DemoModeHelper.isEnglish(context)
             val notifId = when {
-                isTest -> 2999
-                isEnding -> 2002
-                else -> 1001
+                isTest -> NOTIF_ID_REMINDER_TEST
+                isEnding -> NOTIF_ID_REMINDER_OUT
+                else -> NOTIF_ID_REMINDER_IN
             }
             val fullButtonLabel = if (isTest) {
                 if (en) "TEST (NO STAMP)" else "TESTI (EI LEIMAA)"
@@ -321,7 +495,13 @@ class ShiftReminderReceiver : BroadcastReceiver() {
                 CalendarSyncHelper.scheduleShiftReminders(context)
             }
 
-            postCustomStampNotification(
+            val fallbackChipText = if (en) {
+                if (isEnding) "Out" else "In"
+            } else {
+                if (isEnding) "Ulos" else "Sisään"
+            }
+
+            postStampNotification(
                 context = context,
                 notifId = notifId,
                 smallIconRes = android.R.drawable.ic_lock_idle_alarm,
@@ -329,8 +509,10 @@ class ShiftReminderReceiver : BroadcastReceiver() {
                 subtitleText = shiftTitle,
                 shortButtonLabel = shortButtonLabel,
                 fullButtonLabel = fullButtonLabel,
+                fallbackChipText = fallbackChipText,
                 isEnding = isEnding,
-                isTest = isTest
+                isTest = isTest,
+                targetTimeMs = targetTimeMs
             )
         }
 
@@ -364,8 +546,9 @@ class ShiftReminderReceiver : BroadcastReceiver() {
             } else {
                 if (isEnding) "ULOS" else "SISÄÄN"
             }
+            val fallbackChipText = if (en) "Stamp!" else "Leimaa!"
 
-            postCustomStampNotification(
+            postStampNotification(
                 context = context,
                 notifId = notifId,
                 smallIconRes = android.R.drawable.ic_dialog_alert,
@@ -373,8 +556,10 @@ class ShiftReminderReceiver : BroadcastReceiver() {
                 subtitleText = subtitleText,
                 shortButtonLabel = shortButtonLabel,
                 fullButtonLabel = fullButtonLabel,
+                fallbackChipText = fallbackChipText,
                 isEnding = isEnding,
-                isTest = false
+                isTest = false,
+                targetTimeMs = 0L
             )
         }
 
