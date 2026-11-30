@@ -1,15 +1,17 @@
 #!/usr/bin/env python3
 """
-Numeron Vuorovahti (V2-with-light-theme) – Live-pilleri suoraan yläpalkkiin (patch_live_pill_direct.py):
+Numeron Vuorovahti (V2-with-light-theme) – Live-pillerin värit, tekstin katkaisukorjaus ja testi-ilmoituksen aika:
 - ShiftReminderReceiver.kt:
-  * Luo Live-lähtölaskentapillerille oman IMPORTANCE_DEFAULT -ilmoituskanavan
-    ("numeron_vuorovahti_live_pill"), jotta Android 16 / OxygenOS 16 sijoittaa pillerin
-    suoraan yläpalkkiin ilman isoa ponnahduskorttia (heads-up)
-  * Lisää setOnlyAlertOnce(true) ja setSubText(subtitleText), jotta vuoron tiedot näkyvät
-    kortissa myös lähtölaskennan aikana
-  * Yhtenäistää Live-kortin toimintopainikkeiden kirjainkoon (esim. "Leimaa sisään" / "Ohita")
+  * Lisää värillisen pyöreän largeIcon-merkin (vihreä #16A34A sisäänleimaukselle, oranssi #EA580C ulosleimaukselle)
+    Android 16+ Live Alerts -korttiin (monokromaattisen järjestelmäikonin sijaan)
+  * Asettaa lyhyen setShortCriticalText()-tekstin ("Sisään"/"Ulos", EN "In"/"Out") aina mukaan,
+    jotta OxygenOS 16:n yläpalkin pilleri ei katkaise pitkää otsikkoa muotoon "Vuoro alkaa kl",
+    samalla kun lähtölaskenta tikittää avatussa kortissa
+- MainActivity.kt & SettingsDialogHelper.kt:
+  * Testi-ilmoitus lukee nyt asetuksista valitun muistutusajan (editReminder / reminder_minutes)
+    kovakoodatun 30 minuutin sijaan – toimii myös heti kentän muokkauksen jälkeen ennen tallennusta
 - app/build.gradle.kts:
-  * Nostaa versionCode +1 ja versionName +1 vain tiedoston muuttuessa (idempotentti)
+  * Nostaa versionCode +1 ja versionName +1 vain tiedostojen muuttuessa (idempotentti)
 """
 
 import re
@@ -61,148 +63,22 @@ def patch_shift_reminder_receiver(path: Path) -> bool:
     text, nl = read_text_keep_nl(path)
     orig = text
 
-    # 1. Lisää CHANNEL_ID_LIVE_PILL -vakio
-    old_channel_const = '        private const val CHANNEL_ID = "numeron_vuorovahti_reminders"'
-    new_channel_const = (
-        '        private const val CHANNEL_ID = "numeron_vuorovahti_reminders"\n'
-        '        private const val CHANNEL_ID_LIVE_PILL = "numeron_vuorovahti_live_pill"'
+    # 1. Importit värillisen pillerimerkin (Bitmap/Canvas/Paint) piirtämiseen
+    old_color_import = "import android.graphics.Color\n"
+    new_color_imports = (
+        "import android.graphics.Bitmap\n"
+        "import android.graphics.Canvas\n"
+        "import android.graphics.Color\n"
+        "import android.graphics.Paint\n"
+        "import android.graphics.Path\n"
     )
-    text = replace_once(text, old_channel_const, new_channel_const, "ShiftReminderReceiver: CHANNEL_ID_LIVE_PILL-vakio")
+    if "import android.graphics.Bitmap\n" not in text:
+        text = replace_once(text, old_color_import, new_color_imports, "ShiftReminderReceiver: Bitmap/Canvas/Paint-importit")
+    else:
+        print("  [OK - jo sovellettu] ShiftReminderReceiver: Bitmap/Canvas/Paint-importit")
 
-    # 2. Lisää ensureLivePillNotificationChannel() (IMPORTANCE_DEFAULT -> suoraan pilleriin ilman heads-up-korttia)
-    old_ensure_ch = """        private fun ensureNotificationChannel(nm: NotificationManager) {
-            nm.createNotificationChannel(
-                NotificationChannel(
-                    CHANNEL_ID,
-                    "Työvuoro- ja kalenteri-ilmoitukset",
-                    NotificationManager.IMPORTANCE_HIGH
-                )
-            )
-        }"""
-
-    new_ensure_ch = """        private fun ensureNotificationChannel(nm: NotificationManager) {
-            nm.createNotificationChannel(
-                NotificationChannel(
-                    CHANNEL_ID,
-                    "Työvuoro- ja kalenteri-ilmoitukset",
-                    NotificationManager.IMPORTANCE_HIGH
-                )
-            )
-        }
-
-        private fun ensureLivePillNotificationChannel(nm: NotificationManager, en: Boolean) {
-            nm.createNotificationChannel(
-                NotificationChannel(
-                    CHANNEL_ID_LIVE_PILL,
-                    if (en) "Shift countdown pill (Live)" else "Työvuoron lähtölaskentapilleri (Live)",
-                    NotificationManager.IMPORTANCE_DEFAULT
-                )
-            )
-        }"""
-
-    text = replace_once(text, old_ensure_ch, new_ensure_ch, "ShiftReminderReceiver: IMPORTANCE_DEFAULT Live-kanava")
-
-    # 3. Päivitä postLiveUpdateStampNotification käyttämään Live-kanavaa, subTextiä ja yhtenäistä kirjainkokoa
-    old_live_fn = """        @RequiresApi(36)
-        private fun postLiveUpdateStampNotification(
-            context: Context,
-            notifId: Int,
-            smallIconRes: Int,
-            contentTitle: String,
-            subtitleText: String,
-            fullButtonLabel: String,
-            fallbackChipText: String,
-            isEnding: Boolean,
-            isTest: Boolean,
-            targetTimeMs: Long
-        ) {
-            val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            ensureNotificationChannel(nm)
-
-            val en = DemoModeHelper.isEnglish(context)
-            val stampPi = createStampPendingIntent(context, notifId, isEnding, isTest)
-            val openAppPi = createOpenAppPendingIntent(context, notifId)
-            val dismissIntent = Intent(context, InternalReceiver::class.java).apply {
-                action = ACTION_DISMISS_STAMP_NOTIF
-                putExtra("NOTIF_ID", notifId)
-            }
-            val dismissPi = PendingIntent.getBroadcast(
-                context,
-                notifId + 20,
-                dismissIntent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-            )
-
-            val nowMs = System.currentTimeMillis()
-            val hasFutureCountdown = targetTimeMs > nowMs + 15_000L
-            val timeoutMs = when {
-                isTest -> 2L * 60_000L
-                hasFutureCountdown -> ((targetTimeMs + 30L * 60_000L) - nowMs).coerceIn(30L * 60_000L, 90L * 60_000L)
-                else -> 45L * 60_000L
-            }
-            val accentColor = Color.parseColor(if (isEnding) "#EA580C" else "#16A34A")
-            val dismissLabel = if (en) "Dismiss" else "Ohita"
-
-            val builder = Notification.Builder(context, CHANNEL_ID)
-                .setSmallIcon(smallIconRes)
-                .setContentTitle(contentTitle)
-                .setContentText(subtitleText)
-                .setCategory(Notification.CATEGORY_REMINDER)
-                .setColor(accentColor)
-                .setOngoing(true)
-                .setAutoCancel(true)
-                .setContentIntent(openAppPi)
-                .setTimeoutAfter(timeoutMs)
-                .addExtras(Bundle().apply {
-                    putBoolean("android.requestPromotedOngoing", true)
-                })
-                .addAction(Notification.Action.Builder(null, fullButtonLabel, stampPi).build())
-                .addAction(Notification.Action.Builder(null, dismissLabel, dismissPi).build())"""
-
-    new_live_fn = """        @RequiresApi(36)
-        private fun postLiveUpdateStampNotification(
-            context: Context,
-            notifId: Int,
-            smallIconRes: Int,
-            contentTitle: String,
-            subtitleText: String,
-            fullButtonLabel: String,
-            fallbackChipText: String,
-            isEnding: Boolean,
-            isTest: Boolean,
-            targetTimeMs: Long
-        ) {
-            val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            val en = DemoModeHelper.isEnglish(context)
-            ensureLivePillNotificationChannel(nm, en)
-
-            val stampPi = createStampPendingIntent(context, notifId, isEnding, isTest)
-            val openAppPi = createOpenAppPendingIntent(context, notifId)
-            val dismissIntent = Intent(context, InternalReceiver::class.java).apply {
-                action = ACTION_DISMISS_STAMP_NOTIF
-                putExtra("NOTIF_ID", notifId)
-            }
-            val dismissPi = PendingIntent.getBroadcast(
-                context,
-                notifId + 20,
-                dismissIntent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-            )
-
-            val nowMs = System.currentTimeMillis()
-            val hasFutureCountdown = targetTimeMs > nowMs + 15_000L
-            val timeoutMs = when {
-                isTest -> 2L * 60_000L
-                hasFutureCountdown -> ((targetTimeMs + 30L * 60_000L) - nowMs).coerceIn(30L * 60_000L, 90L * 60_000L)
-                else -> 45L * 60_000L
-            }
-            val accentColor = Color.parseColor(if (isEnding) "#EA580C" else "#16A34A")
-            val dismissLabel = if (en) "Dismiss" else "Ohita"
-            val actionLabel = fullButtonLabel
-                .lowercase()
-                .replaceFirstChar { if (it.isLowerCase()) it.titlecase() else it.toString() }
-
-            val builder = Notification.Builder(context, CHANNEL_ID_LIVE_PILL)
+    # 2. Lisää createColoredStampBadgeBitmap() ja päivitä postLiveUpdateStampNotification()
+    old_live_tail = """            val builder = Notification.Builder(context, CHANNEL_ID_LIVE_PILL)
                 .setSmallIcon(smallIconRes)
                 .setContentTitle(contentTitle)
                 .setContentText(subtitleText)
@@ -218,9 +94,225 @@ def patch_shift_reminder_receiver(path: Path) -> bool:
                     putBoolean("android.requestPromotedOngoing", true)
                 })
                 .addAction(Notification.Action.Builder(null, actionLabel, stampPi).build())
-                .addAction(Notification.Action.Builder(null, dismissLabel, dismissPi).build())"""
+                .addAction(Notification.Action.Builder(null, dismissLabel, dismissPi).build())
 
-    text = replace_once(text, old_live_fn, new_live_fn, "ShiftReminderReceiver.postLiveUpdateStampNotification: suoraan pilleriin + subText + kirjainkoko")
+            if (hasFutureCountdown) {
+                builder
+                    .setWhen(targetTimeMs)
+                    .setShowWhen(true)
+                    .setUsesChronometer(true)
+                    .setChronometerCountDown(true)
+            } else {
+                builder
+                    .setShowWhen(false)
+                    .setShortCriticalText(fallbackChipText)
+            }
+
+            nm.notify(notifId, builder.build())"""
+
+    new_live_tail = """            val badgeBitmap = createColoredStampBadgeBitmap(accentColor, isEnding)
+            val builder = Notification.Builder(context, CHANNEL_ID_LIVE_PILL)
+                .setSmallIcon(smallIconRes)
+                .setLargeIcon(badgeBitmap)
+                .setContentTitle(contentTitle)
+                .setContentText(subtitleText)
+                .setSubText(subtitleText)
+                .setShortCriticalText(fallbackChipText)
+                .setCategory(Notification.CATEGORY_REMINDER)
+                .setColor(accentColor)
+                .setOngoing(true)
+                .setOnlyAlertOnce(true)
+                .setAutoCancel(true)
+                .setContentIntent(openAppPi)
+                .setTimeoutAfter(timeoutMs)
+                .addExtras(Bundle().apply {
+                    putBoolean("android.requestPromotedOngoing", true)
+                })
+                .addAction(Notification.Action.Builder(null, actionLabel, stampPi).build())
+                .addAction(Notification.Action.Builder(null, dismissLabel, dismissPi).build())
+
+            if (hasFutureCountdown) {
+                builder
+                    .setWhen(targetTimeMs)
+                    .setShowWhen(true)
+                    .setUsesChronometer(true)
+                    .setChronometerCountDown(true)
+            } else {
+                builder.setShowWhen(false)
+            }
+
+            nm.notify(notifId, builder.build())"""
+
+    text = replace_once(text, old_live_tail, new_live_tail, "ShiftReminderReceiver: värillinen largeIcon + siisti pilleriteksti")
+
+    old_live_marker = "        @RequiresApi(36)\n        private fun postLiveUpdateStampNotification("
+    badge_helper = """        private fun createColoredStampBadgeBitmap(accentColor: Int, isEnding: Boolean): Bitmap {
+            val size = 96
+            val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(bmp)
+            val cx = size / 2f
+            val cy = size / 2f
+
+            val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.FILL
+                color = accentColor
+            }
+            canvas.drawCircle(cx, cy, size * 0.46f, bgPaint)
+
+            val iconPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.STROKE
+                color = Color.WHITE
+                strokeWidth = 7.5f
+                strokeCap = Paint.Cap.ROUND
+                strokeJoin = Paint.Join.ROUND
+            }
+            // Piirretään selkeä sisään- (oikealle) tai ulos- (vasemmalle) nuoli + kehysviiva
+            val doorX = if (isEnding) size * 0.30f else size * 0.70f
+            val doorBack = if (isEnding) size * 0.42f else size * 0.58f
+            val doorPath = Path().apply {
+                moveTo(doorBack, size * 0.28f)
+                lineTo(doorX, size * 0.28f)
+                lineTo(doorX, size * 0.72f)
+                lineTo(doorBack, size * 0.72f)
+            }
+            canvas.drawPath(doorPath, iconPaint)
+
+            val shaftStartX = if (isEnding) size * 0.72f else size * 0.28f
+            val tipX = if (isEnding) size * 0.44f else size * 0.56f
+            val headOffset = if (isEnding) 11f else -11f
+            canvas.drawLine(shaftStartX, cy, tipX, cy, iconPaint)
+            val headPath = Path().apply {
+                moveTo(tipX + headOffset, cy - 11f)
+                lineTo(tipX, cy)
+                lineTo(tipX + headOffset, cy + 11f)
+            }
+            canvas.drawPath(headPath, iconPaint)
+            return bmp
+        }
+
+        @RequiresApi(36)
+        private fun postLiveUpdateStampNotification("""
+
+    if "private fun createColoredStampBadgeBitmap(" not in text:
+        text = replace_once(text, old_live_marker, badge_helper, "ShiftReminderReceiver: createColoredStampBadgeBitmap()")
+    else:
+        print("  [OK - jo sovellettu] ShiftReminderReceiver: createColoredStampBadgeBitmap()")
+
+    if text != orig:
+        write_text_keep_nl(path, text, nl)
+        return True
+    return False
+
+
+def patch_settings_dialog_helper(path: Path) -> bool:
+    text, nl = read_text_keep_nl(path)
+    orig = text
+
+    old_sig = """        onTestNotification: () -> Unit,"""
+    new_sig = """        onTestNotification: (Int) -> Unit,"""
+    text = replace_once(text, old_sig, new_sig, "SettingsDialogHelper: onTestNotification(Int)-allekirjoitus")
+
+    old_btn_click = """        btnTestNotif.setOnClickListener { onTestNotification() }"""
+    new_btn_click = """        btnTestNotif.setOnClickListener {
+            val testMins = (editReminder.text.toString().toIntOrNull()
+                ?: prefs.getInt("reminder_minutes", 30)).coerceIn(1, 240)
+            onTestNotification(testMins)
+        }"""
+    text = replace_once(text, old_btn_click, new_btn_click, "SettingsDialogHelper: testi-ilmoitus lukee editReminder-ajan")
+
+    if text != orig:
+        write_text_keep_nl(path, text, nl)
+        return True
+    return False
+
+
+def patch_main_activity(path: Path) -> bool:
+    text, nl = read_text_keep_nl(path)
+    orig = text
+
+    # 1. Lisää pendingTestNotifMinutes-jäsenmuuttuja
+    old_field = "    private var pendingAction: Action = Action.NONE\n"
+    new_field = (
+        "    private var pendingAction: Action = Action.NONE\n"
+        "    private var pendingTestNotifMinutes: Int? = null\n"
+    )
+    if "pendingTestNotifMinutes" not in text:
+        text = replace_once(text, old_field, new_field, "MainActivity: pendingTestNotifMinutes-kenttä")
+    else:
+        print("  [OK - jo sovellettu] MainActivity: pendingTestNotifMinutes-kenttä")
+
+    # 2. Välitä minuutit SettingsDialogHelperin onTestNotification-callbackista
+    old_cb = """                onTestNotification = { triggerTestReminderNotification() },"""
+    new_cb = """                onTestNotification = { mins -> triggerTestReminderNotification(mins) },"""
+    text = replace_once(text, old_cb, new_cb, "MainActivity: onTestNotification välittää minuutit")
+
+    # 3. Käytä asetettua minuuttimäärää triggerTestReminderNotification()-metodissa
+    old_fn = """    private fun triggerTestReminderNotification() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            requestPermissionsIfMissing(
+                needCalendar = false,
+                needNotifications = true,
+                requestCode = REQ_PERMS_TEST_NOTIF
+            )
+            return
+        }
+        val en = DemoModeHelper.isEnglish(this)
+        val timeStr = LocalTime.now().plusMinutes(30).format(FMT_TIME)
+        ShiftReminderReceiver().showReminderNotification(
+            context = this,
+            shiftTitle = if (en) "Morning Shift (Test notification)" else "Aamuvuoro (Testi-ilmoitus)",
+            timeStr = timeStr,
+            isEnding = false,
+            isTest = true,
+            targetTimeMs = System.currentTimeMillis() + 30L * 60_000L
+        )
+    }"""
+
+    new_fn = """    private fun triggerTestReminderNotification(overrideMinutes: Int? = null) {
+        val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val reminderMins = (overrideMinutes ?: prefs.getInt("reminder_minutes", 30)).coerceIn(1, 240)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            pendingTestNotifMinutes = reminderMins
+            requestPermissionsIfMissing(
+                needCalendar = false,
+                needNotifications = true,
+                requestCode = REQ_PERMS_TEST_NOTIF
+            )
+            return
+        }
+        pendingTestNotifMinutes = null
+        val en = DemoModeHelper.isEnglish(this)
+        val timeStr = LocalTime.now().plusMinutes(reminderMins.toLong()).format(FMT_TIME)
+        ShiftReminderReceiver().showReminderNotification(
+            context = this,
+            shiftTitle = if (en) "Morning Shift (Test notification)" else "Aamuvuoro (Testi-ilmoitus)",
+            timeStr = timeStr,
+            isEnding = false,
+            isTest = true,
+            targetTimeMs = System.currentTimeMillis() + reminderMins * 60_000L
+        )
+    }"""
+
+    text = replace_once(text, old_fn, new_fn, "MainActivity.triggerTestReminderNotification: dynaaminen muistutusaika")
+
+    # 4. Välitä talteen otettu pendingTestNotifMinutes lupapyynnön jälkeen
+    old_perm_res = """            REQ_PERMS_TEST_NOTIF -> {
+                if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) {
+                    triggerTestReminderNotification()
+                }
+            }"""
+    new_perm_res = """            REQ_PERMS_TEST_NOTIF -> {
+                val mins = pendingTestNotifMinutes
+                pendingTestNotifMinutes = null
+                if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) {
+                    triggerTestReminderNotification(mins)
+                }
+            }"""
+    text = replace_once(text, old_perm_res, new_perm_res, "MainActivity.onRequestPermissionsResult: pendingTestNotifMinutes")
 
     if text != orig:
         write_text_keep_nl(path, text, nl)
@@ -258,27 +350,35 @@ def patch_build_gradle(path: Path, should_bump: bool) -> bool:
 
 def main() -> int:
     changed = 0
+    missing = 0
 
-    srr_path = find_file("ShiftReminderReceiver.kt")
-    if srr_path is None:
-        print("[VIRHE] ShiftReminderReceiver.kt ei löytynyt!")
-        return 1
+    targets = [
+        ("ShiftReminderReceiver.kt", patch_shift_reminder_receiver),
+        ("SettingsDialogHelper.kt", patch_settings_dialog_helper),
+        ("MainActivity.kt", patch_main_activity),
+    ]
 
-    print(f"Käsitellään: {srr_path}")
-    srr_changed = patch_shift_reminder_receiver(srr_path)
-    if srr_changed:
-        changed += 1
+    for filename, fn in targets:
+        fpath = find_file(filename)
+        if fpath is None:
+            print(f"[VIRHE] {filename} ei löytynyt!")
+            missing += 1
+            continue
+        print(f"Käsitellään: {fpath}")
+        if fn(fpath):
+            changed += 1
 
+    total_changed = changed
     gr_path = find_file("build.gradle.kts")
     if gr_path is not None:
         print(f"Käsitellään: {gr_path}")
-        if patch_build_gradle(gr_path, should_bump=srr_changed):
-            changed += 1
+        if patch_build_gradle(gr_path, should_bump=(changed > 0)):
+            total_changed += 1
     else:
         print("[EI LÖYTYNYT] build.gradle.kts")
 
-    print(f"\nValmis! Muokattuja tiedostoja: {changed}.")
-    return 0
+    print(f"\nValmis! Muokattuja tiedostoja: {total_changed}.")
+    return 1 if missing > 0 else 0
 
 
 if __name__ == "__main__":
