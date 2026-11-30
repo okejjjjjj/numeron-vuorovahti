@@ -494,15 +494,28 @@ class NativeStampView(
         setBackgroundColor(Color.parseColor(bg))
         topLoadingBar.indeterminateTintList = ColorStateList.valueOf(accentColor)
         UiStyleHelper.configureSwipeRefresh(swipeRefresh)
-        todayCard.background = UiStyleHelper.gradientRoundedBg(
-            context,
-            UiStyleHelper.heroStartHex(context),
-            UiStyleHelper.heroEndHex(context),
-            16f,
-            GradientDrawable.Orientation.TL_BR
+        todayCard.background = UiStyleHelper.heroCornerAccentBg(
+            context = context,
+            startHex = UiStyleHelper.heroStartHex(context),
+            endHex = UiStyleHelper.heroEndHex(context),
+            radiusDp = 16f,
+            accentHex = accent,
+            strong = true
         )
-        stampCard.background = UiStyleHelper.hairlineBg(context, card, 16f)
-        historyCard.background = UiStyleHelper.hairlineBg(context, card, 16f)
+        stampCard.background = UiStyleHelper.cardCornerAccentBg(
+            context = context,
+            fillHex = card,
+            radiusDp = 16f,
+            accentHex = accent,
+            strong = false
+        )
+        historyCard.background = UiStyleHelper.cardCornerAccentBg(
+            context = context,
+            fillHex = card,
+            radiusDp = 16f,
+            accentHex = accent,
+            strong = false
+        )
 
         txtTodayCaption.setTextColor(mutedColor)
         txtStatus.setTextColor(mutedColor)
@@ -1022,9 +1035,18 @@ class NativeStampView(
                 if (isOutNext) "Leimaa Ulos" else "Leimaa Sisään"
             }
         }
+        val isLightTheme = UiStyleHelper.isLight(context)
+        val stampCardHex = UiStyleHelper.cardHex(context)
         if (isOutNext) {
             btnPunch.setTextColor(Color.WHITE)
             btnPunch.background = UiStyleHelper.rippleGradientRoundedBg(context, "#DC2626", "#B91C1C", 12f)
+            stampCard.background = UiStyleHelper.cardCornerAccentBg(
+                context = context,
+                fillHex = stampCardHex,
+                radiusDp = 16f,
+                accentHex = if (isLightTheme) "#DC2626" else "#F87171",
+                strong = true
+            )
         } else if (completed != null) {
             val (_, posBorder, _) = UiStyleHelper.positiveColors(context)
             btnPunch.setTextColor(Color.parseColor(UiStyleHelper.textSecondaryHex(context)))
@@ -1035,9 +1057,23 @@ class NativeStampView(
                 "#3322C55E",
                 posBorder
             )
+            stampCard.background = UiStyleHelper.cardCornerAccentBg(
+                context = context,
+                fillHex = stampCardHex,
+                radiusDp = 16f,
+                accentHex = UiStyleHelper.accentHex(context),
+                strong = false
+            )
         } else {
             btnPunch.setTextColor(Color.WHITE)
             btnPunch.background = UiStyleHelper.rippleGradientRoundedBg(context, "#16A34A", "#15803D", 12f)
+            stampCard.background = UiStyleHelper.cardCornerAccentBg(
+                context = context,
+                fillHex = stampCardHex,
+                radiusDp = 16f,
+                accentHex = if (isLightTheme) "#16A34A" else "#22C55E",
+                strong = true
+            )
         }
 
         renderStampsTable(state.latestStamps)

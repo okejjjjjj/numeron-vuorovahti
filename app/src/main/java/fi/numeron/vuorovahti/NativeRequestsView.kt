@@ -446,7 +446,7 @@ class NativeRequestsView(
                 setTextColor(mutedColor)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
                 gravity = Gravity.CENTER
-                background = UiStyleHelper.hairlineBg(context, cardHex, 16f)
+                background = UiStyleHelper.cardCornerAccentBg(context, cardHex, 16f, UiStyleHelper.accentHex(context), strong = false)
                 setPadding(dp(16), dp(26), dp(16), dp(26))
             }
             listContainer.addView(emptyCard, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
@@ -485,8 +485,14 @@ class NativeRequestsView(
 
             val cardOuter = LinearLayout(context).apply {
                 orientation = HORIZONTAL
-                background = UiStyleHelper.rippleHairlineBg(context, cardHex, 16f)
-                setPadding(dp(12), dp(14), dp(16), dp(14))
+                background = UiStyleHelper.rippleCardCornerAccentBg(
+                    context = context,
+                    fillHex = cardHex,
+                    radiusDp = 16f,
+                    accentHex = barAccentHex,
+                    strong = true
+                )
+                setPadding(dp(15), dp(14), dp(15), dp(14))
                 setOnClickListener {
                     if (isDemo) {
                         Toast.makeText(
@@ -499,16 +505,6 @@ class NativeRequestsView(
                     }
                 }
             }
-
-            val accentBar = View(context).apply {
-                background = UiStyleHelper.roundedBg(context, barAccentHex, barAccentHex, 99f, 0)
-            }
-            cardOuter.addView(
-                accentBar,
-                LayoutParams(dp(4), LayoutParams.MATCH_PARENT).apply {
-                    marginEnd = dp(12)
-                }
-            )
 
             val cardBody = LinearLayout(context).apply {
                 orientation = VERTICAL

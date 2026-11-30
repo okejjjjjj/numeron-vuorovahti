@@ -526,7 +526,7 @@ class NativeShiftsView(
         txtSummarySub.setTextColor(mutedColor)
         txtSummaryHint.setTextColor(mutedColor)
         sumArrow.setImageDrawable(UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_chevron_small, muted))
-        monthSummaryCard.background = UiStyleHelper.rippleHairlineBg(context, card, 16f)
+        monthSummaryCard.background = UiStyleHelper.rippleCardCornerAccentBg(context, card, 16f, accentHex = accent, strong = false)
 
         if (reRenderGrid) {
             renderCalendarGridIfChanged()
@@ -580,6 +580,8 @@ class NativeShiftsView(
         applyThemeColors(reRenderGrid = false)
         loadMonth(forceNetwork = true, fromSwipe = false)
     }
+
+    fun isOnCurrentMonth(): Boolean = displayedMonth == YearMonth.now()
 
     fun jumpToCurrentMonth() {
         val nowYm = YearMonth.now()

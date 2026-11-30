@@ -5,7 +5,16 @@ import android.app.Dialog
 import android.content.Context
 import android.content.res.ColorStateList
 import android.content.res.Configuration
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.ColorFilter
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.PixelFormat
+import android.graphics.Rect
+import android.graphics.RectF
+import android.graphics.Shader
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
@@ -14,11 +23,14 @@ import android.graphics.drawable.RippleDrawable
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.MotionEvent
+import android.view.VelocityTracker
 import android.view.View
+import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.view.Window
 import android.view.WindowManager
 import android.view.animation.DecelerateInterpolator
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.ScrollView
@@ -31,6 +43,8 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import kotlin.math.abs
+import kotlin.math.ceil
 
 object UiStyleHelper {
 
@@ -219,6 +233,175 @@ object UiStyleHelper {
             }
         }
     }
+
+    private class CornerAccentDrawable(
+        context: Context,
+        accentRgb: Int,
+        radiusDp: Float,
+        strokeDp: Float,
+        alphaInt: Int,
+        private val topWidthFraction: Float = 0.64f,
+        private val maxLeftFadeDp: Float = 66f
+    ) : Drawable() {
+        private val strokeWidthPx = dpF(context, strokeDp)
+        private val cornerRadiusPx = dpF(context, radiusDp)
+        private val maxLeftFadePx = dpF(context, maxLeftFadeDp)
+        private val solidColor = Color.argb(
+            alphaInt.coerceIn(0, 255),
+            Color.red(accentRgb),
+            Color.green(accentRgb),
+            Color.blue(accentRgb)
+        )
+        private val transparentColor = Color.argb(
+            0,
+            Color.red(accentRgb),
+            Color.green(accentRgb),
+            Color.blue(accentRgb)
+        )
+
+        private val borderPath = Path()
+        private val arcRect = RectF()
+        private var splitX = 0f
+
+        private val verticalPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = strokeWidthPx
+            strokeCap = Paint.Cap.BUTT
+            strokeJoin = Paint.Join.ROUND
+        }
+        private val horizontalPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = strokeWidthPx
+            strokeCap = Paint.Cap.BUTT
+            strokeJoin = Paint.Join.ROUND
+        }
+
+        override fun onBoundsChange(bounds: Rect) {
+            super.onBoundsChange(bounds)
+            val w = bounds.width().toFloat()
+            val h = bounds.height().toFloat()
+            if (w <= 2f || h <= 2f) return
+
+            val left = bounds.left.toFloat()
+            val top = bounds.top.toFloat()
+            val half = strokeWidthPx / 2f
+            val r = cornerRadiusPx.coerceAtMost(minOf(w, h) / 2f - half).coerceAtLeast(1f)
+            val cornerEndX = left + half + r
+            val cornerEndY = top + half + r
+            splitX = ceil(cornerEndX.toDouble()).toFloat().coerceAtMost(left + w)
+
+            val topEndX = (left + w * topWidthFraction).coerceAtLeast(splitX + 1f)
+            val maxBottom = (top + h - half).coerceAtLeast(cornerEndY + 1f)
+            val desiredBottom = cornerEndY + minOf((maxBottom - cornerEndY) * 0.72f, maxLeftFadePx)
+            val bottomEndY = desiredBottom.coerceAtMost(maxBottom).coerceAtLeast(cornerEndY + 1f)
+
+            borderPath.reset()
+            borderPath.moveTo(left + half, bottomEndY)
+            borderPath.lineTo(left + half, cornerEndY)
+            arcRect.set(left + half, top + half, left + half + 2f * r, top + half + 2f * r)
+            borderPath.arcTo(arcRect, 180f, 90f, false)
+            borderPath.lineTo(topEndX, top + half)
+
+            verticalPaint.shader = LinearGradient(
+                left, cornerEndY,
+                left, bottomEndY,
+                intArrayOf(solidColor, solidColor, transparentColor),
+                floatArrayOf(0f, 0.22f, 1f),
+                Shader.TileMode.CLAMP
+            )
+
+            horizontalPaint.shader = LinearGradient(
+                splitX, top,
+                topEndX, top,
+                intArrayOf(solidColor, solidColor, transparentColor),
+                floatArrayOf(0f, 0.24f, 1f),
+                Shader.TileMode.CLAMP
+            )
+        }
+
+        override fun draw(canvas: Canvas) {
+            if (bounds.isEmpty) return
+            val saveLeft = canvas.save()
+            canvas.clipRect(bounds.left.toFloat(), bounds.top.toFloat(), splitX, bounds.bottom.toFloat())
+            canvas.drawPath(borderPath, verticalPaint)
+            canvas.restoreToCount(saveLeft)
+
+            if (splitX < bounds.right.toFloat()) {
+                val saveTop = canvas.save()
+                canvas.clipRect(splitX, bounds.top.toFloat(), bounds.right.toFloat(), bounds.bottom.toFloat())
+                canvas.drawPath(borderPath, horizontalPaint)
+                canvas.restoreToCount(saveTop)
+            }
+        }
+
+        override fun setAlpha(alpha: Int) {
+            verticalPaint.alpha = alpha
+            horizontalPaint.alpha = alpha
+        }
+
+        override fun setColorFilter(colorFilter: ColorFilter?) {
+            verticalPaint.colorFilter = colorFilter
+            horizontalPaint.colorFilter = colorFilter
+        }
+
+        @Suppress("OVERRIDE_DEPRECATION")
+        override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
+    }
+
+    private fun cardAccentAlpha(context: Context, strong: Boolean): Int =
+        when (resolveSurfaceStyle(context)) {
+            SurfaceStyle.LIGHT -> if (strong) 125 else 85
+            SurfaceStyle.AMOLED -> if (strong) 175 else 120
+            SurfaceStyle.DARK -> if (strong) 150 else 102
+        }
+
+    fun cardCornerAccentBg(
+        context: Context,
+        fillHex: String,
+        radiusDp: Float = 16f,
+        accentHex: String = accentHex(context),
+        strong: Boolean = false
+    ): Drawable {
+        val base = hairlineBg(context, fillHex, radiusDp)
+        val accent = CornerAccentDrawable(
+            context = context,
+            accentRgb = Color.parseColor(accentHex),
+            radiusDp = radiusDp,
+            strokeDp = if (strong) 1.35f else 1.15f,
+            alphaInt = cardAccentAlpha(context, strong)
+        )
+        return LayerDrawable(arrayOf(base, accent))
+    }
+
+    fun heroCornerAccentBg(
+        context: Context,
+        startHex: String,
+        endHex: String,
+        radiusDp: Float = 16f,
+        accentHex: String = accentHex(context),
+        strong: Boolean = true
+    ): Drawable {
+        val base = gradientRoundedBg(context, startHex, endHex, radiusDp, GradientDrawable.Orientation.TL_BR)
+        val accent = CornerAccentDrawable(
+            context = context,
+            accentRgb = Color.parseColor(accentHex),
+            radiusDp = radiusDp,
+            strokeDp = 1.4f,
+            alphaInt = cardAccentAlpha(context, strong),
+            topWidthFraction = 0.72f,
+            maxLeftFadeDp = 82f
+        )
+        return LayerDrawable(arrayOf(base, accent))
+    }
+
+    fun rippleCardCornerAccentBg(
+        context: Context,
+        fillHex: String,
+        radiusDp: Float = 16f,
+        accentHex: String = accentHex(context),
+        strong: Boolean = false,
+        rippleHex: String = rippleAccentHex(context)
+    ): Drawable = wrapRipple(context, cardCornerAccentBg(context, fillHex, radiusDp, accentHex, strong), radiusDp, rippleHex)
 
     fun hairlineBg(
         context: Context,
@@ -444,73 +627,253 @@ object UiStyleHelper {
         }
     }
 
-    fun createBottomSheetDialog(context: Context, contentView: View): Dialog {
+    private class SwipeDismissSheetLayout(
+        context: Context,
+        private val dragHeaderBottomProvider: () -> Int,
+        private val canChildScrollUpProvider: () -> Boolean,
+        private val onDismissRequested: () -> Unit
+    ) : LinearLayout(context) {
+        private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
+        private val dismissThresholdPx = dp(context, 108).toFloat()
+        private var downX = 0f
+        private var downY = 0f
+        private var dragStartRawY = 0f
+        private var startedInDragHeader = false
+        private var isDragging = false
+        private var isDismissing = false
+        private var velocityTracker: VelocityTracker? = null
+
+        override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
+            if (isDismissing) return true
+            when (ev.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    downX = ev.x
+                    downY = ev.y
+                    dragStartRawY = ev.rawY
+                    startedInDragHeader = (ev.y <= dragHeaderBottomProvider().toFloat())
+                    isDragging = false
+                    velocityTracker?.recycle()
+                    velocityTracker = VelocityTracker.obtain().apply { addMovement(ev) }
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    velocityTracker?.addMovement(ev)
+                    val dx = ev.x - downX
+                    val dy = ev.y - downY
+                    if (dy > touchSlop && dy > abs(dx) * 1.25f) {
+                        if (startedInDragHeader || !canChildScrollUpProvider()) {
+                            isDragging = true
+                            dragStartRawY = ev.rawY
+                            animate().cancel()
+                            return true
+                        }
+                    }
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    isDragging = false
+                    velocityTracker?.recycle()
+                    velocityTracker = null
+                }
+            }
+            return false
+        }
+
+        @SuppressLint("ClickableViewAccessibility")
+        override fun onTouchEvent(ev: MotionEvent): Boolean {
+            if (isDismissing) return true
+            velocityTracker?.addMovement(ev)
+            when (ev.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    downX = ev.x
+                    downY = ev.y
+                    dragStartRawY = ev.rawY
+                    startedInDragHeader = (ev.y <= dragHeaderBottomProvider().toFloat())
+                    if (velocityTracker == null) {
+                        velocityTracker = VelocityTracker.obtain().apply { addMovement(ev) }
+                    }
+                    return true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    if (!isDragging) {
+                        val dx = ev.x - downX
+                        val dy = ev.y - downY
+                        if (dy > touchSlop && dy > abs(dx) * 1.15f && (startedInDragHeader || !canChildScrollUpProvider())) {
+                            isDragging = true
+                            dragStartRawY = ev.rawY
+                            animate().cancel()
+                        }
+                    }
+                    if (isDragging) {
+                        val deltaY = (ev.rawY - dragStartRawY).coerceAtLeast(0f)
+                        translationY = deltaY
+                        val h = height.coerceAtLeast(1).toFloat()
+                        alpha = (1f - (deltaY / (h * 1.9f))).coerceIn(0.62f, 1f)
+                    }
+                    return true
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    var vy = 0f
+                    velocityTracker?.let { vt ->
+                        vt.computeCurrentVelocity(1000)
+                        vy = vt.yVelocity
+                        vt.recycle()
+                    }
+                    velocityTracker = null
+                    if (isDragging) {
+                        isDragging = false
+                        val threshold = minOf(dismissThresholdPx, height * 0.28f).coerceAtLeast(dp(context, 64).toFloat())
+                        val shouldDismiss = (translationY > threshold) || (vy > 1100f && translationY > dp(context, 24))
+                        if (shouldDismiss) {
+                            isDismissing = true
+                            val targetY = height.coerceAtLeast(dp(context, 220)).toFloat()
+                            animate()
+                                .translationY(targetY)
+                                .alpha(0f)
+                                .setDuration(155L)
+                                .setInterpolator(DecelerateInterpolator())
+                                .withEndAction { onDismissRequested() }
+                                .start()
+                        } else {
+                            animate()
+                                .translationY(0f)
+                                .alpha(1f)
+                                .setDuration(175L)
+                                .setInterpolator(DecelerateInterpolator())
+                                .start()
+                        }
+                    }
+                    return true
+                }
+            }
+            return super.onTouchEvent(ev)
+        }
+    }
+
+    fun createBottomSheetDialog(
+        context: Context,
+        contentView: View,
+        accentHex: String? = null,
+        wrapInScrollView: Boolean = true,
+        dragHeaderExtraPx: Int = 0,
+        canChildScrollUp: (() -> Boolean)? = null
+    ): Dialog {
         val cardBg = cardHex(context)
+        val resolvedAccent = accentHex ?: accentHex(context)
         val topR = dpF(context, 22f)
-        val sheetBg = GradientDrawable().apply {
+        val sheetBaseBg = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
             setColor(Color.parseColor(cardBg))
             cornerRadii = floatArrayOf(topR, topR, topR, topR, 0f, 0f, 0f, 0f)
             setStroke(1, Color.parseColor(hairlineHex(context)))
         }
+        val sheetAccent = CornerAccentDrawable(
+            context = context,
+            accentRgb = Color.parseColor(resolvedAccent),
+            radiusDp = 22f,
+            strokeDp = 1.4f,
+            alphaInt = cardAccentAlpha(context, strong = true),
+            topWidthFraction = 0.78f,
+            maxLeftFadeDp = 64f
+        )
+        val sheetBg = LayerDrawable(arrayOf(sheetBaseBg, sheetAccent))
 
-        val sheetRoot = LinearLayout(context).apply {
+        val dialog = Dialog(context)
+        var scrollViewRef: ScrollView? = null
+        var handleZoneRef: FrameLayout? = null
+
+        val sheetRoot = SwipeDismissSheetLayout(
+            context = context,
+            dragHeaderBottomProvider = {
+                val baseH = handleZoneRef?.bottom?.takeIf { it > 0 } ?: dp(context, 34)
+                baseH + dragHeaderExtraPx.coerceAtLeast(0)
+            },
+            canChildScrollUpProvider = {
+                canChildScrollUp?.invoke() ?: ((scrollViewRef?.scrollY ?: 0) > 0)
+            },
+            onDismissRequested = {
+                if (dialog.isShowing) dialog.dismiss()
+            }
+        ).apply {
             orientation = LinearLayout.VERTICAL
             background = sheetBg
-            setPadding(0, dp(context, 10), 0, dp(context, 12))
+            setPadding(0, 0, 0, dp(context, 12))
         }
 
+        val handleZone = FrameLayout(context).apply {
+            setPadding(0, dp(context, 11), 0, dp(context, 9))
+            isClickable = true
+        }
+        handleZoneRef = handleZone
         val handle = View(context).apply {
             background = roundedBg(context, sheetHandleHex(context), "#00000000", 99f, 0)
         }
-        sheetRoot.addView(
+        handleZone.addView(
             handle,
-            LinearLayout.LayoutParams(dp(context, 38), dp(context, 4)).apply {
-                gravity = Gravity.CENTER_HORIZONTAL
-                bottomMargin = dp(context, 8)
-            }
-        )
-
-        val scroll = ScrollView(context).apply {
-            isFillViewport = false
-            overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
-        }
-        scroll.addView(
-            contentView,
-            ViewGroup.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-            )
+            FrameLayout.LayoutParams(dp(context, 40), dp(context, 4), Gravity.CENTER)
         )
         sheetRoot.addView(
-            scroll,
+            handleZone,
             LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
+                LinearLayout.LayoutParams.WRAP_CONTENT
             )
         )
 
-        val dialog = Dialog(context)
+        if (wrapInScrollView) {
+            val scroll = ScrollView(context).apply {
+                isFillViewport = false
+                overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
+            }
+            scrollViewRef = scroll
+            scroll.addView(
+                contentView,
+                ViewGroup.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                )
+            )
+            sheetRoot.addView(
+                scroll,
+                LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                )
+            )
+        } else {
+            sheetRoot.addView(
+                contentView,
+                LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                )
+            )
+        }
+
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
         dialog.setContentView(sheetRoot)
         dialog.setCancelable(true)
         dialog.setCanceledOnTouchOutside(true)
 
+        val dimAmount = when (resolveSurfaceStyle(context)) {
+            SurfaceStyle.LIGHT -> 0.42f
+            SurfaceStyle.AMOLED -> 0.72f
+            SurfaceStyle.DARK -> 0.62f
+        }
         dialog.window?.apply {
             setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
             setGravity(Gravity.BOTTOM)
             setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.WRAP_CONTENT)
-            setDimAmount(if (isLight(context)) 0.42f else 0.62f)
+            setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+            setDimAmount(dimAmount)
             addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
         }
 
         dialog.setOnShowListener {
-            sheetRoot.translationY = dp(context, 48).toFloat()
-            sheetRoot.alpha = 0.7f
+            sheetRoot.translationY = dp(context, 56).toFloat()
+            sheetRoot.alpha = 0.75f
             sheetRoot.animate()
                 .translationY(0f)
                 .alpha(1f)
-                .setDuration(190L)
+                .setDuration(200L)
                 .setInterpolator(DecelerateInterpolator())
                 .start()
         }

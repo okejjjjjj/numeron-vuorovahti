@@ -2,6 +2,7 @@ package fi.numeron.vuorovahti
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.app.Dialog
 import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
@@ -14,6 +15,7 @@ import android.graphics.RenderEffect
 import android.graphics.Shader
 import android.graphics.Typeface
 import android.net.Uri
+import android.util.TypedValue
 import android.os.Build
 import android.os.Bundle
 import android.view.Gravity
@@ -108,6 +110,7 @@ class MainActivity : AppCompatActivity() {
     private var isWebOverlayOpen: Boolean = false
     private var pendingOverlayUrl: String? = null
     private var pendingOverlayAction: String? = null
+    private var activeStampSheetDialog: Dialog? = null
 
     private lateinit var bannerDemoMode: TextView
     private lateinit var btnNavStamp: Button
@@ -269,26 +272,10 @@ class MainActivity : AppCompatActivity() {
             context = this,
             scope = scope,
             onOpenForgottenStampWeb = {
-                val baseUrl = getBaseUrl()
-                val en = DemoModeHelper.isEnglish(this)
-                if (baseUrl.isNotBlank()) {
-                    openWebOverlayUrl(
-                        url = "$baseUrl/WorktimeStamping",
-                        title = if (en) "Missing stamp" else "Puuttuva leimaus",
-                        overlayAction = "FORGOTTEN"
-                    )
-                }
+                openStampFormBottomSheet(action = "FORGOTTEN")
             },
             onOpenEditStampWeb = { rowId ->
-                val baseUrl = getBaseUrl()
-                val en = DemoModeHelper.isEnglish(this)
-                if (baseUrl.isNotBlank()) {
-                    openWebOverlayUrl(
-                        url = "$baseUrl/WorktimeStamping",
-                        title = if (en) "Edit stamp" else "Muokkaa leimausta",
-                        overlayAction = "EDIT:$rowId"
-                    )
-                }
+                openStampFormBottomSheet(action = "EDIT:$rowId")
             },
             onOpenSettings = { btnNavSettings.performClick() }
         )
@@ -439,6 +426,670 @@ class MainActivity : AppCompatActivity() {
                 Tab.REQUESTS -> ensureNativeRequestsView().refreshAfterWebEdit()
             }
         }
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun openStampFormBottomSheet(action: String) {
+        val baseUrl = getBaseUrl()
+        val en = DemoModeHelper.isEnglish(this)
+        if (baseUrl.isBlank()) {
+            Toast.makeText(
+                this,
+                if (en) "Set organization ID in settings first" else "Aseta ensin organisaatiotunnus asetuksista",
+                Toast.LENGTH_LONG
+            ).show()
+            return
+        }
+
+        try {
+            activeStampSheetDialog?.dismiss()
+        } catch (_: Exception) {
+        }
+        activeStampSheetDialog = null
+
+        val isEdit = action.startsWith("EDIT:")
+        val rowIdDigits = if (isEdit) action.removePrefix("EDIT:").filter { it.isDigit() } else ""
+        val isLightSheet = UiStyleHelper.isLight(this)
+        val isAmoledSheet = UiStyleHelper.isAmoled(this)
+        val cardHex = UiStyleHelper.cardHex(this)
+        val cardColor = Color.parseColor(cardHex)
+        val accentHex = UiStyleHelper.accentHex(this)
+        val sheetAccentHex = if (isEdit) accentHex else (if (isLightSheet) "#16A34A" else "#22C55E")
+        val primaryColor = Color.parseColor(UiStyleHelper.textPrimaryHex(this))
+        val mutedColor = Color.parseColor(UiStyleHelper.textMutedHex(this))
+
+        val dp20 = UiStyleHelper.dp(this, 20)
+
+        val sheetContent = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp20, 0, dp20, UiStyleHelper.dp(this, 4))
+        }
+
+        val headerArea = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, UiStyleHelper.dp(this, 2), 0, UiStyleHelper.dp(this, 10))
+        }
+        headerArea.addView(
+            TextView(this).apply {
+                text = if (en) "TIME STAMPING" else "TYÖAIKALEIMAUS"
+                setTextColor(Color.parseColor(sheetAccentHex))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                setTypeface(null, Typeface.BOLD)
+                letterSpacing = 0.06f
+            }
+        )
+        headerArea.addView(
+            TextView(this).apply {
+                text = if (isEdit) {
+                    if (en) "Edit stamp" else "Muokkaa leimausta"
+                } else {
+                    if (en) "New stamp" else "Uusi leimaus"
+                }
+                setTextColor(primaryColor)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 19f)
+                setTypeface(null, Typeface.BOLD)
+                setPadding(0, UiStyleHelper.dp(this@MainActivity, 2), 0, 0)
+            }
+        )
+        sheetContent.addView(
+            headerArea,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+        )
+
+        val screenH = resources.displayMetrics.heightPixels
+        val formHeightPx = minOf(UiStyleHelper.dp(this, 490), (screenH * 0.66f).toInt())
+            .coerceAtLeast(UiStyleHelper.dp(this, 360))
+
+        val formHost = FrameLayout(this).apply {
+            setBackgroundColor(cardColor)
+        }
+        val sheetWebView = WebView(this).apply {
+            setBackgroundColor(cardColor)
+            alpha = 0f
+            settings.javaScriptEnabled = true
+            settings.domStorageEnabled = true
+            settings.userAgentString = WebSettings.getDefaultUserAgent(this@MainActivity)
+            webChromeClient = WebChromeClient()
+        }
+        formHost.addView(
+            sheetWebView,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
+        )
+
+        val loadingSpinner = ProgressBar(this).apply {
+            isIndeterminate = true
+            indeterminateTintList = ColorStateList.valueOf(Color.parseColor(accentHex))
+        }
+        formHost.addView(
+            loadingSpinner,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.CENTER
+            )
+        )
+        sheetContent.addView(
+            formHost,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, formHeightPx)
+        )
+
+        var sheetClosed = false
+        var formRevealed = false
+        var reauthAttempted = false
+        var sheetLoadJob: Job? = null
+
+        val sheetDialog = UiStyleHelper.createBottomSheetDialog(
+            context = this,
+            contentView = sheetContent,
+            accentHex = sheetAccentHex,
+            wrapInScrollView = false,
+            dragHeaderExtraPx = UiStyleHelper.dp(this, 58),
+            canChildScrollUp = { true }
+        )
+        activeStampSheetDialog = sheetDialog
+
+        val btnCloseSheet = Button(this).apply {
+            text = if (en) "Close" else "Sulje"
+            isAllCaps = false
+            setTextColor(mutedColor)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+            background = UiStyleHelper.rippleTransparentBg(this@MainActivity, 12f)
+            setOnClickListener { sheetDialog.dismiss() }
+        }
+        sheetContent.addView(
+            btnCloseSheet,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                UiStyleHelper.dp(this, 40)
+            ).apply {
+                topMargin = UiStyleHelper.dp(this@MainActivity, 6)
+            }
+        )
+
+        fun revealForm() {
+            if (sheetClosed || formRevealed) return
+            formRevealed = true
+            loadingSpinner.visibility = View.GONE
+            sheetWebView.animate()
+                .alpha(1f)
+                .setDuration(160L)
+                .start()
+        }
+
+        fun closeSheet(refreshNative: Boolean) {
+            if (sheetClosed) return
+            sheetClosed = true
+            if (sheetDialog.isShowing) {
+                sheetDialog.dismiss()
+            }
+            if (refreshNative && !isFinishing && !isDestroyed) {
+                SessionCookieStore.importFromWebViewCookieManager(this@MainActivity, baseUrl)
+                ensureNativeStampView().refreshFromNetwork()
+            }
+        }
+
+        val sheetCssVars = when {
+            isLightSheet -> ":root{" +
+                "--vv-bg:#FFFFFF;--vv-card:#FFFFFF;--vv-card-alt:#F1F5F9;--vv-input:#F1F5F9;" +
+                "--vv-btn:#E2E8F0;--vv-border:#E2E8F0;--vv-border-strong:#CBD5E1;--vv-hover:#E2E8F0;" +
+                "--vv-text:#0F172A;--vv-text-sec:#334155;--vv-muted:#64748B;--vv-hint:#94A3B8;" +
+                "--vv-accent:#0284C7;--vv-primary:#16A34A;--vv-primary-fg:#FFFFFF;" +
+                "--vv-danger-bg:#FEE2E2;--vv-danger-bd:#DC2626;--vv-danger-fg:#991B1B;" +
+                "--vv-warn-bg:#FEF3C7;--vv-warn-bd:#D97706;--vv-warn-fg:#92400E;" +
+                "--vv-ok-bg:#DCFCE7;--vv-ok-bd:#16A34A;--vv-ok-fg:#166534;" +
+                "}"
+            isAmoledSheet -> ":root{" +
+                "--vv-bg:#0C1017;--vv-card:#0C1017;--vv-card-alt:#06080C;--vv-input:#06080C;" +
+                "--vv-btn:#141B26;--vv-border:#1E293B;--vv-border-strong:#263447;--vv-hover:#1E293B;" +
+                "--vv-text:#F1F5F9;--vv-text-sec:#CBD5E1;--vv-muted:#94A3B8;--vv-hint:#64748B;" +
+                "--vv-accent:#38BDF8;--vv-primary:#16A34A;--vv-primary-fg:#FFFFFF;" +
+                "--vv-danger-bg:#3F1D24;--vv-danger-bd:#DC2626;--vv-danger-fg:#FEE2E2;" +
+                "--vv-warn-bg:#3B2810;--vv-warn-bd:#F59E0B;--vv-warn-fg:#FEF3C7;" +
+                "--vv-ok-bg:#0F2E26;--vv-ok-bd:#10B981;--vv-ok-fg:#D1FAE5;" +
+                "}"
+            else -> ":root{" +
+                "--vv-bg:#141E2C;--vv-card:#141E2C;--vv-card-alt:#0F1722;--vv-input:#0F1722;" +
+                "--vv-btn:#1C2838;--vv-border:#253447;--vv-border-strong:#314359;--vv-hover:#253447;" +
+                "--vv-text:#F1F5F9;--vv-text-sec:#CBD5E1;--vv-muted:#94A3B8;--vv-hint:#64748B;" +
+                "--vv-accent:#38BDF8;--vv-primary:#16A34A;--vv-primary-fg:#FFFFFF;" +
+                "--vv-danger-bg:#3F1D24;--vv-danger-bd:#DC2626;--vv-danger-fg:#FEE2E2;" +
+                "--vv-warn-bg:#3B2810;--vv-warn-bd:#F59E0B;--vv-warn-fg:#FEF3C7;" +
+                "--vv-ok-bg:#0F2E26;--vv-ok-bd:#10B981;--vv-ok-fg:#D1FAE5;" +
+                "}"
+        }
+
+        val sheetFormCss = (sheetCssVars + """
+            html, body {
+                background-color: var(--vv-card) !important;
+                background-image: none !important;
+                color: var(--vv-text) !important;
+                font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif !important;
+                margin: 0 !important;
+                padding: 0 !important;
+                overflow: hidden !important;
+            }
+            header, nav, footer, .drw-fog-of-war, .modal-backdrop, #waitPunch, .fog-of-war-punch, #wait, .fog-of-war {
+                display: none !important;
+            }
+            #forgotStampPanel:not(.force-open) { display: none !important; }
+            #forgotStampPanel.force-open:not(.minimized) {
+                display: block !important;
+                position: fixed !important;
+                inset: 0 !important;
+                z-index: 1050 !important;
+                background-color: var(--vv-card) !important;
+                border: none !important;
+                border-radius: 0 !important;
+                box-shadow: none !important;
+                padding: 0 2px 10px 2px !important;
+                margin: 0 !important;
+                max-height: none !important;
+                overflow-y: auto !important;
+                -webkit-overflow-scrolling: touch !important;
+                color: var(--vv-text) !important;
+            }
+            #forgotStampPanel .panel, #forgotStampPanel .panel-default, #forgotStampPanel .panel-body,
+            #forgotStampPanel .whitebox, #forgotStampPanel .box {
+                background: transparent !important;
+                border: none !important;
+                box-shadow: none !important;
+                padding: 0 !important;
+                margin: 0 !important;
+            }
+            #forgotStampPanel h1, #forgotStampPanel h2, #forgotStampPanel h3, #forgotStampPanel h4,
+            #cancelPunchForgottenButtonHeader, #forgotStampPanel button.close, #forgotStampPanel .close,
+            #cancelPunchForgottenButton,
+            .modal .modal-header, .modal button.close {
+                display: none !important;
+            }
+            .modal.in, .modal.show {
+                display: block !important;
+                position: fixed !important;
+                inset: 0 !important;
+                z-index: 1060 !important;
+                background-color: var(--vv-card) !important;
+                padding: 0 !important;
+                overflow-y: auto !important;
+            }
+            .modal.in .modal-dialog, .modal.show .modal-dialog {
+                margin: 0 !important;
+                width: 100% !important;
+                max-width: 100% !important;
+            }
+            .modal .modal-content {
+                background-color: var(--vv-card) !important;
+                border: none !important;
+                border-radius: 0 !important;
+                box-shadow: none !important;
+                color: var(--vv-text) !important;
+            }
+            .modal .modal-body { padding: 0 2px 8px 2px !important; }
+            .modal .modal-footer {
+                background: transparent !important;
+                border: none !important;
+                padding: 10px 2px 4px 2px !important;
+            }
+            .forgotten-stamp-labels, #forgotStampPanel label, .modal label {
+                color: var(--vv-muted) !important;
+                font-size: 12.5px !important;
+                font-weight: 600 !important;
+                margin-top: 8px !important;
+                margin-bottom: 4px !important;
+                display: block !important;
+            }
+            #forgotStampPanel p, .modal p {
+                color: var(--vv-text-sec) !important;
+                font-size: 13px !important;
+            }
+            #dropdownMenu2, #dropdownMenuStampDirection,
+            #forgotStampPanel input, #forgotStampPanel select, #forgotStampPanel textarea, #forgotStampPanel .form-control,
+            .modal input, .modal select, .modal textarea, .modal .form-control {
+                background-color: var(--vv-input) !important;
+                color: var(--vv-text) !important;
+                border: 1px solid var(--vv-border-strong) !important;
+                border-radius: 12px !important;
+                box-shadow: none !important;
+                font-size: 14px !important;
+            }
+            #dropdownMenu2, #dropdownMenuStampDirection {
+                width: 100% !important;
+                display: flex !important;
+                justify-content: space-between !important;
+                align-items: center !important;
+                padding: 10px 12px !important;
+                min-height: 42px !important;
+            }
+            #forgotStampPanel textarea, .modal textarea {
+                padding: 10px 12px !important;
+                min-height: 74px !important;
+            }
+            .k-widget, .k-dropdown-wrap, .k-picker-wrap, .k-numeric-wrap, .k-select, .k-input,
+            .k-picker, .k-dropdownlist, .k-input-inner, .k-input-value-text {
+                background-color: var(--vv-input) !important;
+                color: var(--vv-text) !important;
+                border-color: var(--vv-border-strong) !important;
+                border-radius: 12px !important;
+            }
+            .k-input-button {
+                background-color: var(--vv-btn) !important;
+                color: var(--vv-text) !important;
+                border-left: 1px solid var(--vv-border-strong) !important;
+            }
+            .k-animation-container, .k-popup, .k-list-container, .k-list, .k-list-ul, .k-calendar, .k-time-list-wrapper {
+                z-index: 10002 !important;
+                background-color: var(--vv-card) !important;
+                color: var(--vv-text) !important;
+                border: 1px solid var(--vv-border-strong) !important;
+                border-radius: 12px !important;
+            }
+            .k-calendar-header, .k-calendar-view, .k-calendar td, .k-calendar th {
+                background-color: var(--vv-card) !important;
+                color: var(--vv-text) !important;
+                border-color: var(--vv-border) !important;
+            }
+            .k-calendar td.k-selected .k-link, .k-calendar td.k-state-selected .k-link {
+                background-color: var(--vv-accent) !important;
+                color: #FFFFFF !important;
+            }
+            .k-list .k-item, .k-list-item, .k-time-list .k-item {
+                color: var(--vv-text) !important;
+                background-color: var(--vv-card) !important;
+                padding: 10px 12px !important;
+            }
+            .k-list .k-item:hover, .k-list .k-state-focused, .k-list .k-state-selected,
+            .k-list-item:hover, .k-list-item.k-hover, .k-list-item.k-selected, .k-list-item.k-focus {
+                background-color: var(--vv-hover) !important;
+                color: var(--vv-text) !important;
+            }
+            .dropdown-menu {
+                background-color: var(--vv-card) !important;
+                border: 1px solid var(--vv-border-strong) !important;
+                border-radius: 12px !important;
+                z-index: 10002 !important;
+            }
+            .dropdown-menu > li > a {
+                color: var(--vv-text) !important;
+                padding: 10px 14px !important;
+            }
+            .dropdown-menu > li > a:hover, .dropdown-menu > li > a:focus {
+                background-color: var(--vv-hover) !important;
+                color: var(--vv-text) !important;
+            }
+            #forgotStampPanel .btn-primary, .modal .btn-primary, #savePunchForgottenButton {
+                width: 100% !important;
+                display: block !important;
+                margin-top: 12px !important;
+                padding: 12px 16px !important;
+                min-height: 46px !important;
+                border-radius: 12px !important;
+                border: none !important;
+                background: linear-gradient(180deg, #16A34A, #15803D) !important;
+                color: #FFFFFF !important;
+                font-size: 15px !important;
+                font-weight: 700 !important;
+                text-align: center !important;
+            }
+            .alert-danger { background-color: var(--vv-danger-bg) !important; border-color: var(--vv-danger-bd) !important; color: var(--vv-danger-fg) !important; border-radius: 10px !important; padding: 10px 12px !important; }
+            .alert-warning { background-color: var(--vv-warn-bg) !important; border-color: var(--vv-warn-bd) !important; color: var(--vv-warn-fg) !important; border-radius: 10px !important; padding: 10px 12px !important; }
+            .alert-success { background-color: var(--vv-ok-bg) !important; border-color: var(--vv-ok-bd) !important; color: var(--vv-ok-fg) !important; border-radius: 10px !important; padding: 10px 12px !important; }
+        """).trimIndent()
+            .replace("\r", " ")
+            .replace("\n", " ")
+            .replace("\\", "\\\\")
+            .replace("'", "\\'")
+
+        sheetWebView.addJavascriptInterface(
+            object {
+                @JavascriptInterface
+                fun onFormReady() {
+                    runOnUiThread { revealForm() }
+                }
+
+                @JavascriptInterface
+                fun onSheetClose(refreshNative: Boolean) {
+                    runOnUiThread { closeSheet(refreshNative) }
+                }
+            },
+            "SheetBridge"
+        )
+
+        CookieManager.getInstance().setAcceptCookie(true)
+        CookieManager.getInstance().setAcceptThirdPartyCookies(sheetWebView, true)
+
+        sheetWebView.webViewClient = object : WebViewClient() {
+            override fun shouldInterceptRequest(
+                view: WebView?,
+                request: WebResourceRequest?
+            ): WebResourceResponse? {
+                val url = request?.url?.toString()?.lowercase()
+                    ?: return super.shouldInterceptRequest(view, request)
+                if (url.contains("amplitude") || url.contains("eligibility.")) {
+                    return WebResourceResponse("application/javascript", "UTF-8", ByteArrayInputStream(ByteArray(0)))
+                }
+                if (BLOCKED_CSS_PATTERNS.any { url.contains(it) }) {
+                    return WebResourceResponse("text/css", "UTF-8", ByteArrayInputStream(ByteArray(0)))
+                }
+                return super.shouldInterceptRequest(view, request)
+            }
+
+            override fun onPageFinished(view: WebView?, url: String?) {
+                super.onPageFinished(view, url)
+                if (url == null || sheetClosed || isFinishing || isDestroyed) return
+
+                if (url.contains("/Login/", ignoreCase = true)) {
+                    if (!reauthAttempted) {
+                        reauthAttempted = true
+                        sheetLoadJob?.cancel()
+                        sheetLoadJob = scope.launch {
+                            val ok = BackgroundAuthHelper.ensureAuthenticatedSession(this@MainActivity, forceRefresh = true)
+                            if (!sheetClosed && !isFinishing && !isDestroyed) {
+                                if (ok) {
+                                    SessionCookieStore.syncToWebViewCookieManager(this@MainActivity, baseUrl)
+                                    sheetWebView.loadUrl("$baseUrl/WorktimeStamping")
+                                } else {
+                                    closeSheet(refreshNative = false)
+                                    Toast.makeText(
+                                        this@MainActivity,
+                                        if (en) "Session expired – check login in Settings" else "Istunto vanhentunut – tarkista kirjautuminen asetuksista",
+                                        Toast.LENGTH_LONG
+                                    ).show()
+                                }
+                            }
+                        }
+                    } else {
+                        closeSheet(refreshNative = false)
+                    }
+                    return
+                }
+
+                if (!url.contains("/WorktimeStamping", ignoreCase = true)) {
+                    view?.loadUrl("$baseUrl/WorktimeStamping")
+                    return
+                }
+
+                SessionCookieStore.importFromWebViewCookieManager(this@MainActivity, baseUrl)
+                val openActionJs = if (isEdit && rowIdDigits.isNotEmpty()) {
+                    """
+                    var triggered = false;
+                    if (typeof window.getStampEditModal === 'function') {
+                        try { window.getStampEditModal($rowIdDigits); triggered = true; } catch(e) {}
+                    }
+                    if (!triggered) {
+                        var rows = document.querySelectorAll('#table-latest-stamps tbody tr');
+                        for (var ri = 0; ri < rows.length; ri++) {
+                            var tr = rows[ri];
+                            var meta = (tr.getAttribute('onclick') || '') + ' ' + (tr.getAttribute('data-id') || '') + ' ' + (tr.id || '');
+                            if (meta.indexOf('$rowIdDigits') !== -1) { tr.click(); break; }
+                        }
+                    }
+                    """.trimIndent()
+                } else {
+                    """
+                    try {
+                        if (typeof window.reloadForgottenStampPane === 'function') window.reloadForgottenStampPane();
+                        if (typeof window.openForgottenStampPane === 'function') window.openForgottenStampPane();
+                        var fb = document.getElementById('forgottenStampButton');
+                        if (fb) fb.click();
+                    } catch(e) {}
+                    """.trimIndent()
+                }
+
+                val initJs = """
+                    (function() {
+                        var st = document.getElementById('vv-sheet-theme');
+                        if (!st) {
+                            st = document.createElement('style');
+                            st.id = 'vv-sheet-theme';
+                            (document.head || document.documentElement).appendChild(st);
+                        }
+                        st.textContent = '$sheetFormCss';
+
+                        window._vvSheetCloseSent = false;
+                        window._vvSheetSeenOpen = false;
+                        window._vvSheetReadySent = false;
+                        window._vvSheetOpenedAt = Date.now();
+
+                        function getPanel() {
+                            return document.getElementById('forgotStampPanel') || document.querySelector('[id*="forgotStampPanel" i], [id*="ForgotStampPanel" i]');
+                        }
+                        function isVis(el) {
+                            if (!el) return false;
+                            if (el.classList.contains('minimized') || el.classList.contains('hidden') || el.classList.contains('hide')) return false;
+                            var cs = window.getComputedStyle(el);
+                            return cs && cs.display !== 'none' && cs.visibility !== 'hidden' && parseFloat(cs.opacity || '1') > 0;
+                        }
+                        function hasOpenModal() {
+                            var ms = document.querySelectorAll('.modal');
+                            for (var i = 0; i < ms.length; i++) {
+                                var m = ms[i];
+                                if (m.id && m.id.toLowerCase().indexOf('session') !== -1) continue;
+                                if ((m.classList.contains('in') || m.classList.contains('show')) && isVis(m)) return true;
+                            }
+                            return false;
+                        }
+                        function hideCancelButtons(rootEl) {
+                            if (!rootEl) return;
+                            var btns = rootEl.querySelectorAll('button, input[type="button"], a.btn');
+                            for (var i = 0; i < btns.length; i++) {
+                                var lbl = (btns[i].innerText || btns[i].value || '').replace(/\s+/g, ' ').trim().toLowerCase();
+                                if (lbl === 'peruuta' || lbl === 'cancel' || lbl === 'sulje' || lbl === 'close' || lbl === 'avbryt') {
+                                    btns[i].style.setProperty('display', 'none', 'important');
+                                }
+                            }
+                        }
+                        function notifyReady() {
+                            if (window._vvSheetReadySent) return;
+                            window._vvSheetReadySent = true;
+                            if (window.SheetBridge && typeof window.SheetBridge.onFormReady === 'function') {
+                                window.SheetBridge.onFormReady();
+                            }
+                        }
+                        function notifyClose(refreshNative) {
+                            if (window._vvSheetCloseSent) return;
+                            window._vvSheetCloseSent = true;
+                            if (window.SheetBridge && typeof window.SheetBridge.onSheetClose === 'function') {
+                                window.SheetBridge.onSheetClose(!!refreshNative);
+                            }
+                        }
+                        function forceShowPanel() {
+                            var p = getPanel();
+                            if (p) {
+                                p.classList.remove('minimized', 'hidden', 'hide');
+                                p.classList.add('force-open');
+                                p.style.display = 'block';
+                                hideCancelButtons(p);
+                                window._vvSheetSeenOpen = true;
+                                notifyReady();
+                            }
+                        }
+
+                        if (typeof window.openForgottenStampPane === 'function' && !window._vvSheetOpenWrap) {
+                            window._vvSheetOpenWrap = true;
+                            var origOpen = window.openForgottenStampPane;
+                            window.openForgottenStampPane = function() {
+                                var r = origOpen.apply(this, arguments);
+                                forceShowPanel();
+                                return r;
+                            };
+                        }
+                        if (typeof window.closeForgottenStampPane === 'function' && !window._vvSheetCloseWrap) {
+                            window._vvSheetCloseWrap = true;
+                            var origClose = window.closeForgottenStampPane;
+                            window.closeForgottenStampPane = function() {
+                                var r = origClose.apply(this, arguments);
+                                if (window._vvSheetSeenOpen && (Date.now() - window._vvSheetOpenedAt) > 650) {
+                                    notifyClose(true);
+                                }
+                                return r;
+                            };
+                        }
+                        if (window.jQuery && !window._vvSheetJqBound) {
+                            window._vvSheetJqBound = true;
+                            try {
+                                window.jQuery(document).on('shown.bs.modal', '.modal', function() {
+                                    hideCancelButtons(this);
+                                    window._vvSheetSeenOpen = true;
+                                    window._vvSheetOpenedAt = Date.now();
+                                    notifyReady();
+                                });
+                                window.jQuery(document).on('hidden.bs.modal', '.modal', function() {
+                                    if (window._vvSheetSeenOpen && !window._vvSheetCloseSent) {
+                                        notifyClose(true);
+                                    }
+                                });
+                            } catch(e) {}
+                        }
+                        if (document.body && !document.body._vvSheetObs && typeof MutationObserver !== 'undefined') {
+                            document.body._vvSheetObs = true;
+                            new MutationObserver(function() {
+                                if (window._vvSheetCloseSent) return;
+                                if (hasOpenModal()) {
+                                    var mVis = document.querySelector('.modal.in, .modal.show');
+                                    hideCancelButtons(mVis);
+                                    window._vvSheetSeenOpen = true;
+                                    notifyReady();
+                                    return;
+                                }
+                                var p = getPanel();
+                                if (p && p.classList.contains('force-open') && isVis(p)) {
+                                    hideCancelButtons(p);
+                                    window._vvSheetSeenOpen = true;
+                                    notifyReady();
+                                    return;
+                                }
+                                if (window._vvSheetSeenOpen && (Date.now() - window._vvSheetOpenedAt) > 650) {
+                                    notifyClose(true);
+                                }
+                            }).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'style'] });
+                        }
+
+                        $openActionJs
+                        setTimeout(function() {
+                            if (hasOpenModal()) {
+                                hideCancelButtons(document.querySelector('.modal.in, .modal.show'));
+                                window._vvSheetSeenOpen = true;
+                                notifyReady();
+                            } else {
+                                forceShowPanel();
+                            }
+                        }, 180);
+                        setTimeout(function() {
+                            if (!window._vvSheetReadySent) {
+                                forceShowPanel();
+                                notifyReady();
+                            }
+                        }, 550);
+                    })();
+                """.trimIndent()
+                view?.evaluateJavascript(initJs, null)
+            }
+        }
+
+        sheetDialog.setOnDismissListener {
+            sheetClosed = true
+            sheetLoadJob?.cancel()
+            if (activeStampSheetDialog === sheetDialog) {
+                activeStampSheetDialog = null
+            }
+            try {
+                CookieManager.getInstance().flush()
+                SessionCookieStore.importFromWebViewCookieManager(this@MainActivity, baseUrl)
+            } catch (_: Exception) {
+            }
+            try {
+                (sheetWebView.parent as? ViewGroup)?.removeView(sheetWebView)
+                sheetWebView.stopLoading()
+                sheetWebView.destroy()
+            } catch (_: Exception) {
+            }
+        }
+
+        sheetDialog.show()
+
+        sheetLoadJob = scope.launch {
+            if (!NumeronApiClient.isSessionLikelyValid(this@MainActivity, baseUrl, isAutoStamping = false)) {
+                try {
+                    BackgroundAuthHelper.ensureAuthenticatedSession(this@MainActivity)
+                } catch (_: Exception) {
+                }
+            }
+            if (!sheetClosed && !isFinishing && !isDestroyed) {
+                SessionCookieStore.syncToWebViewCookieManager(this@MainActivity, baseUrl)
+                sheetWebView.loadUrl("$baseUrl/WorktimeStamping")
+            }
+        }
+
+        sheetWebView.postDelayed({
+            if (!sheetClosed && !formRevealed && !isFinishing && !isDestroyed) {
+                revealForm()
+            }
+        }, 3200L)
     }
 
     private fun applyAppThemeColors() {
@@ -812,8 +1463,22 @@ class MainActivity : AppCompatActivity() {
                         closeWebOverlay(refreshNative = true)
                         return
                     }
-                    isEnabled = false
-                    onBackPressedDispatcher.onBackPressed()
+                    when (currentTab) {
+                        Tab.SHIFTS -> {
+                            val shiftsView = nativeShiftsView
+                            if (shiftsView != null && !shiftsView.isOnCurrentMonth()) {
+                                shiftsView.jumpToCurrentMonth()
+                            } else {
+                                navigateToTab(Tab.STAMP)
+                            }
+                        }
+                        Tab.REQUESTS -> {
+                            navigateToTab(Tab.STAMP)
+                        }
+                        Tab.STAMP -> {
+                            moveTaskToBack(true)
+                        }
+                    }
                 }
             }
         )
@@ -2463,6 +3128,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        try {
+            activeStampSheetDialog?.dismiss()
+        } catch (_: Exception) {}
+        activeStampSheetDialog = null
         navigateJob?.cancel()
         sessionRecoveryJob?.cancel()
         webViewSlot.removeCallbacks(transitionFallbackRunnable)
