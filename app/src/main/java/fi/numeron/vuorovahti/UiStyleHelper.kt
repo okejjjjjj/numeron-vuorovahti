@@ -21,9 +21,12 @@ import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.LayerDrawable
 import android.graphics.drawable.RippleDrawable
+import android.os.Build
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
 import android.util.TypedValue
 import android.view.Gravity
-import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.VelocityTracker
 import android.view.View
@@ -590,9 +593,24 @@ object UiStyleHelper {
         }
     }
 
-    fun performTickHaptic(view: View) {
+    fun performTickHaptic(view: View, strong: Boolean = false) {
         try {
-            view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+            val ctx = view.context
+            val vibrator: Vibrator? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                val vm = ctx.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager
+                vm?.defaultVibrator
+            } else {
+                @Suppress("DEPRECATION")
+                ctx.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+            }
+            if (vibrator == null || !vibrator.hasVibrator()) return
+            val durationMs = if (strong) 26L else 15L
+            val amplitude = if (vibrator.hasAmplitudeControl()) {
+                if (strong) 185 else 135
+            } else {
+                VibrationEffect.DEFAULT_AMPLITUDE
+            }
+            vibrator.vibrate(VibrationEffect.createOneShot(durationMs, amplitude))
         } catch (_: Exception) {
         }
     }

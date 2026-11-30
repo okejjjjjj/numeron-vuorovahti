@@ -20,7 +20,6 @@ import android.transition.AutoTransition
 import android.transition.TransitionManager
 import android.util.TypedValue
 import android.view.Gravity
-import android.view.HapticFeedbackConstants
 import android.view.View
 import android.view.animation.AccelerateDecelerateInterpolator
 import android.view.animation.DecelerateInterpolator
@@ -1717,7 +1716,7 @@ class NativeStampView(
 
     private fun handlePunchClick() {
         if (isSubmitting) return
-        btnPunch.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+        UiStyleHelper.performTickHaptic(btnPunch, strong = true)
 
         val state = currentState
         val isDemo = DemoModeHelper.isDemoEnabled(context)
