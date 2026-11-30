@@ -1,9 +1,12 @@
 package fi.numeron.vuorovahti
 
+import android.annotation.SuppressLint
 import android.content.Context
+import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.LayerDrawable
 import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
@@ -11,10 +14,10 @@ import android.view.MotionEvent
 import android.view.View
 import android.widget.Button
 import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
 import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.LinearLayout
-import android.widget.HorizontalScrollView
 import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
@@ -37,6 +40,7 @@ import java.time.LocalTime
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
+import java.time.temporal.TemporalAdjusters
 import java.time.temporal.WeekFields
 import kotlin.math.abs
 
@@ -45,6 +49,67 @@ class NativeShiftsView(
     private val scope: CoroutineScope,
     private val onOpenWebUrl: (url: String, title: String) -> Unit
 ) : LinearLayout(context) {
+
+    private enum class ShiftKind { MORNING, EVENING, NIGHT }
+
+    private data class PeriodRange(
+        val index: Long,
+        val start: LocalDate,
+        val end: LocalDate
+    )
+
+    private data class PeriodStats(
+        val shiftCount: Int,
+        val totalMinutes: Int,
+        val morningCount: Int,
+        val eveningCount: Int,
+        val nightCount: Int
+    )
+
+    private data class WeekAbsenceSpan(
+        val key: String,
+        val title: String,
+        val kind: String,
+        val startOffset: Int,
+        val endOffset: Int,
+        val continuesLeft: Boolean,
+        val continuesRight: Boolean,
+        val lane: Int,
+        val hasCurrentMonthDay: Boolean
+    )
+
+    private data class SearchRow(
+        val date: LocalDate,
+        val title: String,
+        val subtitle: String,
+        val badgeHex: String
+    )
+
+    companion object {
+        private const val PERIOD_DAYS = 21L
+        private val FMT_SHORT_DATE: DateTimeFormatter = DateTimeFormatter.ofPattern("d.M.")
+        private val FMT_DATE_SINGLE: DateTimeFormatter = DateTimeFormatter.ofPattern("d.M.yyyy")
+        private val FMT_DATE_PADDED: DateTimeFormatter = DateTimeFormatter.ofPattern("dd.MM.yyyy")
+
+        private val FI_MONTHS = arrayOf(
+            "Tammikuu", "Helmikuu", "Maaliskuu", "Huhtikuu", "Toukokuu", "Kesäkuu",
+            "Heinäkuu", "Elokuu", "Syyskuu", "Lokakuu", "Marraskuu", "Joulukuu"
+        )
+        private val EN_MONTHS = arrayOf(
+            "January", "February", "March", "April", "May", "June",
+            "July", "August", "September", "October", "November", "December"
+        )
+        private val FI_SHORT_MONTHS = arrayOf(
+            "Tammi", "Helmi", "Maalis", "Huhti", "Touko", "Kesä",
+            "Heinä", "Elo", "Syys", "Loka", "Marras", "Joulu"
+        )
+        private val EN_SHORT_MONTHS = arrayOf(
+            "Jan", "Feb", "Mar", "Apr", "May", "Jun",
+            "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"
+        )
+        private val FI_WEEKDAYS = arrayOf("Ma", "Ti", "Ke", "To", "Pe", "La", "Su")
+        private val EN_WEEKDAYS = arrayOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+    }
 
     private var displayedMonth: YearMonth = YearMonth.now()
     private var currentData: MonthDisplayData? = null
@@ -57,6 +122,7 @@ class NativeShiftsView(
     private var lastRenderedRenderKey: String? = null
     private var lastRenderedData: MonthDisplayData? = null
     private var lastRenderedAdjacentMap: Map<LocalDate, CalendarDisplayDay>? = null
+    private val memoryMonthsLock = Any()
     private val memoryMonths = LinkedHashMap<YearMonth, Pair<MonthDisplayData, Long>>()
 
     private var swipeDownX: Float = 0f
@@ -80,23 +146,6 @@ class NativeShiftsView(
     private val txtSummaryHint: TextView
     private val sumArrow: ImageView
 
-    private val fiMonths = arrayOf(
-        "Tammikuu", "Helmikuu", "Maaliskuu", "Huhtikuu", "Toukokuu", "Kesäkuu",
-        "Heinäkuu", "Elokuu", "Syyskuu", "Lokakuu", "Marraskuu", "Joulukuu"
-    )
-    private val enMonths = arrayOf(
-        "January", "February", "March", "April", "May", "June",
-        "July", "August", "September", "October", "November", "December"
-    )
-    private val fiShortMonths = arrayOf(
-        "Tammi", "Helmi", "Maalis", "Huhti", "Touko", "Kesä",
-        "Heinä", "Elo", "Syys", "Loka", "Marras", "Joulu"
-    )
-    private val enShortMonths = arrayOf(
-        "Jan", "Feb", "Mar", "Apr", "May", "Jun",
-        "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"
-    )
-
     init {
         orientation = VERTICAL
 
@@ -115,7 +164,6 @@ class NativeShiftsView(
         }
 
         btnPrev = ImageButton(context).apply {
-            setImageDrawable(UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_chevron_left, "#38BDF8"))
             scaleType = ImageView.ScaleType.CENTER
             setPadding(0, 0, 0, 0)
             contentDescription = "Edellinen kuukausi"
@@ -128,18 +176,11 @@ class NativeShiftsView(
         navRow.addView(btnPrev, LayoutParams(dp(40), dp(38)))
 
         txtMonthTitle = TextView(context).apply {
-            setTextColor(Color.parseColor("#F1F5F9"))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 18.5f)
             setTypeface(null, Typeface.BOLD)
             gravity = Gravity.CENTER
             setPadding(dp(12), dp(6), dp(12), dp(6))
             compoundDrawablePadding = dp(4)
-            setCompoundDrawables(
-                null,
-                null,
-                UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_chevron_down, "#38BDF8", 18),
-                null
-            )
             setOnClickListener { showMonthJumpDialog() }
         }
         val titleWrap = FrameLayout(context).apply {
@@ -157,7 +198,6 @@ class NativeShiftsView(
         )
 
         btnNext = ImageButton(context).apply {
-            setImageDrawable(UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_chevron_right, "#38BDF8"))
             scaleType = ImageView.ScaleType.CENTER
             setPadding(0, 0, 0, 0)
             contentDescription = "Seuraava kuukausi"
@@ -179,21 +219,16 @@ class NativeShiftsView(
 
         btnToday = Button(context).apply {
             isAllCaps = false
-            setTextColor(Color.parseColor("#E2E8F0"))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             setTypeface(null, Typeface.BOLD)
             setPadding(dp(12), dp(2), dp(12), dp(2))
             minHeight = 0
             minimumHeight = dp(32)
-            setOnClickListener {
-                displayedMonth = YearMonth.now()
-                loadMonth(forceNetwork = false, fromSwipe = false)
-            }
+            setOnClickListener { jumpToCurrentMonth() }
         }
         actionRow.addView(btnToday, LayoutParams(LayoutParams.WRAP_CONTENT, dp(32)))
 
         btnRefresh = ImageButton(context).apply {
-            setImageDrawable(UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_refresh, "#38BDF8"))
             scaleType = ImageView.ScaleType.CENTER
             setPadding(0, 0, 0, 0)
             contentDescription = "Päivitä"
@@ -208,7 +243,6 @@ class NativeShiftsView(
 
         btnShare = Button(context).apply {
             isAllCaps = false
-            setTextColor(Color.parseColor("#E2E8F0"))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             setTypeface(null, Typeface.BOLD)
             setPadding(dp(10), dp(2), dp(12), dp(2))
@@ -217,12 +251,6 @@ class NativeShiftsView(
             minHeight = 0
             minimumHeight = dp(32)
             compoundDrawablePadding = dp(5)
-            setCompoundDrawables(
-                UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_share, "#94A3B8", 14),
-                null,
-                null,
-                null
-            )
             setOnClickListener { openShareMenu() }
         }
         actionRow.addView(
@@ -233,7 +261,6 @@ class NativeShiftsView(
         )
 
         btnSearch = ImageButton(context).apply {
-            setImageDrawable(UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_search, "#CBD5E1"))
             scaleType = ImageView.ScaleType.CENTER
             setPadding(0, 0, 0, 0)
             contentDescription = "Etsi vuoroja ja vapaita"
@@ -250,7 +277,6 @@ class NativeShiftsView(
         actionRow.addView(spacer, LayoutParams(0, 1, 1f))
 
         txtStatus = TextView(context).apply {
-            setTextColor(Color.parseColor("#94A3B8"))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
             setPadding(dp(6), 0, 0, 0)
             UiStyleHelper.applyTabularNums(this)
@@ -288,13 +314,11 @@ class NativeShiftsView(
             orientation = VERTICAL
         }
         txtSummaryMain = TextView(context).apply {
-            setTextColor(Color.parseColor("#F1F5F9"))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
             setTypeface(null, Typeface.BOLD)
             UiStyleHelper.applyTabularNums(this)
         }
         txtSummarySub = TextView(context).apply {
-            setTextColor(Color.parseColor("#94A3B8"))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
             setPadding(0, dp(2), 0, 0)
             UiStyleHelper.applyTabularNums(this)
@@ -304,7 +328,6 @@ class NativeShiftsView(
         monthSummaryCard.addView(sumLeft, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
 
         txtSummaryHint = TextView(context).apply {
-            setTextColor(Color.parseColor("#94A3B8"))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             setTypeface(null, Typeface.BOLD)
         }
@@ -315,7 +338,6 @@ class NativeShiftsView(
             }
         )
         sumArrow = ImageView(context).apply {
-            setImageDrawable(UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_chevron_small, "#64748B"))
             scaleType = ImageView.ScaleType.CENTER_INSIDE
         }
         monthSummaryCard.addView(
@@ -327,7 +349,7 @@ class NativeShiftsView(
         monthSummaryCard.setOnClickListener {
             val summary = lastMonthAllowance ?: return@setOnClickListener
             val en = DemoModeHelper.isEnglish(context)
-            val mName = (if (en) enMonths else fiMonths)[displayedMonth.monthValue - 1]
+            val mName = (if (en) EN_MONTHS else FI_MONTHS)[displayedMonth.monthValue - 1]
             showAllowanceBottomSheet("$mName ${displayedMonth.year}", summary)
         }
 
@@ -345,10 +367,10 @@ class NativeShiftsView(
         swipeRefresh.addView(scroll)
         addView(swipeRefresh, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
 
-        applyThemeColors()
+        applyThemeColors(reRenderGrid = false)
     }
 
-    fun applyThemeColors() {
+    fun applyThemeColors(reRenderGrid: Boolean = true) {
         val bg = UiStyleHelper.bgHex(context)
         val card = UiStyleHelper.cardHex(context)
         val chipBg = UiStyleHelper.headerCellHex(context)
@@ -356,16 +378,21 @@ class NativeShiftsView(
         val primary = UiStyleHelper.textPrimaryHex(context)
         val soft = UiStyleHelper.textSoftHex(context)
         val muted = UiStyleHelper.textMutedHex(context)
+        val secondary = UiStyleHelper.textSecondaryHex(context)
+
+        val primaryColor = Color.parseColor(primary)
+        val softColor = Color.parseColor(soft)
+        val mutedColor = Color.parseColor(muted)
 
         setBackgroundColor(Color.parseColor(bg))
-        topLoadingBar.indeterminateTintList = android.content.res.ColorStateList.valueOf(Color.parseColor(accent))
+        topLoadingBar.indeterminateTintList = ColorStateList.valueOf(Color.parseColor(accent))
         UiStyleHelper.configureSwipeRefresh(swipeRefresh)
 
         btnPrev.setImageDrawable(UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_chevron_left, accent))
         btnPrev.background = UiStyleHelper.rippleHairlineBg(context, chipBg, 99f, strokeHex = null)
         btnNext.setImageDrawable(UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_chevron_right, accent))
         btnNext.background = UiStyleHelper.rippleHairlineBg(context, chipBg, 99f, strokeHex = null)
-        txtMonthTitle.setTextColor(Color.parseColor(primary))
+        txtMonthTitle.setTextColor(primaryColor)
         txtMonthTitle.setCompoundDrawables(
             null,
             null,
@@ -374,11 +401,11 @@ class NativeShiftsView(
         )
         txtMonthTitle.background = UiStyleHelper.rippleTransparentBg(context, 12f)
 
-        btnToday.setTextColor(Color.parseColor(soft))
+        btnToday.setTextColor(softColor)
         btnToday.background = UiStyleHelper.rippleHairlineBg(context, chipBg, 99f, strokeHex = null)
         btnRefresh.setImageDrawable(UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_refresh, accent))
         btnRefresh.background = UiStyleHelper.rippleHairlineBg(context, chipBg, 99f, strokeHex = null)
-        btnShare.setTextColor(Color.parseColor(soft))
+        btnShare.setTextColor(softColor)
         btnShare.setCompoundDrawables(
             UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_share, muted, 14),
             null,
@@ -386,16 +413,19 @@ class NativeShiftsView(
             null
         )
         btnShare.background = UiStyleHelper.rippleHairlineBg(context, chipBg, 99f, strokeHex = null)
-        btnSearch.setImageDrawable(UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_search, UiStyleHelper.textSecondaryHex(context)))
+        btnSearch.setImageDrawable(UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_search, secondary))
         btnSearch.background = UiStyleHelper.rippleHairlineBg(context, chipBg, 99f, strokeHex = null)
-        txtStatus.setTextColor(Color.parseColor(muted))
+        txtStatus.setTextColor(mutedColor)
 
-        txtSummaryMain.setTextColor(Color.parseColor(primary))
-        txtSummarySub.setTextColor(Color.parseColor(muted))
-        txtSummaryHint.setTextColor(Color.parseColor(muted))
+        txtSummaryMain.setTextColor(primaryColor)
+        txtSummarySub.setTextColor(mutedColor)
+        txtSummaryHint.setTextColor(mutedColor)
         sumArrow.setImageDrawable(UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_chevron_small, muted))
         monthSummaryCard.background = UiStyleHelper.rippleHairlineBg(context, card, 16f)
-        renderCalendarGridIfChanged()
+
+        if (reRenderGrid) {
+            renderCalendarGridIfChanged()
+        }
     }
 
     private fun animateMonthSlide(direction: Int) {
@@ -437,31 +467,29 @@ class NativeShiftsView(
     }
 
     fun onShow(forceNetwork: Boolean = false) {
-        applyThemeColors()
-        updateLocalizedLabels()
+        applyThemeColors(reRenderGrid = false)
         loadMonth(forceNetwork = forceNetwork, fromSwipe = false)
     }
 
     fun refreshFromCacheAndNetwork() {
-        applyThemeColors()
-        updateLocalizedLabels()
+        applyThemeColors(reRenderGrid = false)
         loadMonth(forceNetwork = true, fromSwipe = false)
     }
 
     fun jumpToCurrentMonth() {
         val nowYm = YearMonth.now()
-        if (displayedMonth != nowYm) {
+        val prevMonth = displayedMonth
+        if (prevMonth != nowYm) {
             displayedMonth = nowYm
-            animateMonthSlide(if (nowYm.isAfter(displayedMonth)) 1 else -1)
+            animateMonthSlide(if (nowYm.isAfter(prevMonth)) 1 else -1)
         }
-        applyThemeColors()
-        updateLocalizedLabels()
+        applyThemeColors(reRenderGrid = false)
         loadMonth(forceNetwork = false, fromSwipe = false)
     }
 
     private fun updateLocalizedLabels() {
         val en = DemoModeHelper.isEnglish(context)
-        val monthName = (if (en) enMonths else fiMonths)[displayedMonth.monthValue - 1]
+        val monthName = (if (en) EN_MONTHS else FI_MONTHS)[displayedMonth.monthValue - 1]
         txtMonthTitle.text = "$monthName ${displayedMonth.year}"
         btnToday.text = if (en) "Today" else "Tänään"
         btnShare.text = if (en) "Share" else "Jaa"
@@ -475,6 +503,24 @@ class NativeShiftsView(
         return combined
     }
 
+    private fun getMemoryMonth(ym: YearMonth): Pair<MonthDisplayData, Long>? =
+        synchronized(memoryMonthsLock) { memoryMonths[ym] }
+
+    private fun clearMemoryMonths() {
+        synchronized(memoryMonthsLock) { memoryMonths.clear() }
+    }
+
+    private fun storeMemoryMonth(ym: YearMonth, data: MonthDisplayData, fetchedAtMs: Long) {
+        synchronized(memoryMonthsLock) {
+            memoryMonths.remove(ym)
+            memoryMonths[ym] = data to fetchedAtMs
+            if (memoryMonths.size > 12) {
+                val oldest = memoryMonths.keys.firstOrNull()
+                if (oldest != null) memoryMonths.remove(oldest)
+            }
+        }
+    }
+
     private fun loadAdjacentMonthsCacheSync(ym: YearMonth): Pair<Map<LocalDate, CalendarDisplayDay>, Set<String>> {
         val map = LinkedHashMap<LocalDate, CalendarDisplayDay>()
         val loadedKeys = LinkedHashSet<String>()
@@ -486,9 +532,9 @@ class NativeShiftsView(
             NumeronApiClient.buildMonthDisplayFromCachedShifts(demoShifts, nextYm.year, nextYm.monthValue)?.days?.let { map.putAll(it) }
             return map to loadedKeys
         }
-        val cachedShifts = CalendarSyncHelper.loadCachedShifts(context)
+        val cachedShifts by lazy { CalendarSyncHelper.loadCachedShifts(context) }
         for (adjYm in listOf(prevYm, nextYm)) {
-            val mem = memoryMonths[adjYm]?.first
+            val mem = getMemoryMonth(adjYm)?.first
             val disk = mem ?: NumeronApiClient.loadMonthDisplayCache(context, adjYm.year, adjYm.monthValue)
             if (disk != null) {
                 loadedKeys.add(adjYm.toString())
@@ -533,15 +579,6 @@ class NativeShiftsView(
         renderCalendarGrid()
     }
 
-    private fun storeMemoryMonth(ym: YearMonth, data: MonthDisplayData, fetchedAtMs: Long) {
-        memoryMonths.remove(ym)
-        memoryMonths[ym] = data to fetchedAtMs
-        if (memoryMonths.size > 12) {
-            val oldest = memoryMonths.keys.firstOrNull()
-            if (oldest != null) memoryMonths.remove(oldest)
-        }
-    }
-
     private fun scheduleNextMonthPrefetch(baseYm: YearMonth) {
         if (DemoModeHelper.isDemoEnabled(context)) return
         val baseUrl = UrlNormalizer.getSavedBaseUrl(context)
@@ -549,7 +586,7 @@ class NativeShiftsView(
 
         val nowMs = System.currentTimeMillis()
         val targets = listOf(baseYm.plusMonths(1), baseYm.minusMonths(1)).filter { targetYm ->
-            val existingMem = memoryMonths[targetYm]
+            val existingMem = getMemoryMonth(targetYm)
             existingMem == null || (nowMs - existingMem.second) >= 5L * 60_000L
         }
         if (targets.isEmpty()) return
@@ -598,7 +635,7 @@ class NativeShiftsView(
         val epoch = SessionCookieStore.sessionEpoch
         if (epoch != lastSessionEpoch) {
             lastSessionEpoch = epoch
-            memoryMonths.clear()
+            clearMemoryMonths()
             adjacentDayMap = emptyMap()
             adjacentLoadedMonths = emptySet()
             currentMonthLoaded = false
@@ -613,9 +650,13 @@ class NativeShiftsView(
             val demoShifts = DemoModeHelper.generateDemoWorkShifts(context)
             currentData = NumeronApiClient.buildMonthDisplayFromCachedShifts(demoShifts, ym.year, ym.monthValue)
                 ?: MonthDisplayData(ym.year, ym.monthValue, emptyMap())
-            val adjPair = loadAdjacentMonthsCacheSync(ym)
-            adjacentDayMap = adjPair.first
-            adjacentLoadedMonths = adjPair.second
+            val adjMap = LinkedHashMap<LocalDate, CalendarDisplayDay>()
+            val prevYm = ym.minusMonths(1)
+            val nextYm = ym.plusMonths(1)
+            NumeronApiClient.buildMonthDisplayFromCachedShifts(demoShifts, prevYm.year, prevYm.monthValue)?.days?.let { adjMap.putAll(it) }
+            NumeronApiClient.buildMonthDisplayFromCachedShifts(demoShifts, nextYm.year, nextYm.monthValue)?.days?.let { adjMap.putAll(it) }
+            adjacentDayMap = adjMap
+            adjacentLoadedMonths = emptySet()
             currentMonthLoaded = false
             renderCalendarGridIfChanged()
             return
@@ -634,7 +675,7 @@ class NativeShiftsView(
             return
         }
 
-        val memEntry = memoryMonths[ym]
+        val memEntry = getMemoryMonth(ym)
         if (memEntry != null) {
             currentData = memEntry.first
             currentMonthLoaded = true
@@ -747,25 +788,46 @@ class NativeShiftsView(
         return parsed.with(DayOfWeek.MONDAY)
     }
 
-    private data class PeriodStats(
-        val shiftCount: Int,
-        val totalMinutes: Int,
-        val morningCount: Int,
-        val eveningCount: Int,
-        val nightCount: Int
-    )
+    private fun resolvePeriodRange(date: LocalDate, anchorMonday: LocalDate): PeriodRange {
+        val monday = date.with(DayOfWeek.MONDAY)
+        val idx = Math.floorDiv(ChronoUnit.DAYS.between(anchorMonday, monday), PERIOD_DAYS)
+        val start = anchorMonday.plusDays(idx * PERIOD_DAYS)
+        return PeriodRange(idx, start, start.plusDays(PERIOD_DAYS - 1L))
+    }
 
-    private data class WeekAbsenceSpan(
-        val key: String,
-        val title: String,
-        val kind: String,
-        val startOffset: Int,
-        val endOffset: Int,
-        val continuesLeft: Boolean,
-        val continuesRight: Boolean,
-        val lane: Int,
-        val hasCurrentMonthDay: Boolean
-    )
+    private fun classifyShift(shift: CalendarDisplayShift): ShiftKind {
+        val crossesMidnight = shift.endMinutes < shift.startMinutes
+        return when {
+            crossesMidnight || shift.startMinutes >= 20 * 60 || shift.startMinutes < 4 * 60 -> ShiftKind.NIGHT
+            shift.startMinutes >= 11 * 60 + 30 -> ShiftKind.EVENING
+            else -> ShiftKind.MORNING
+        }
+    }
+
+    private fun shiftDurationMinutes(shift: CalendarDisplayShift): Int =
+        if (shift.endMinutes >= shift.startMinutes) {
+            shift.endMinutes - shift.startMinutes
+        } else {
+            (24 * 60 - shift.startMinutes) + shift.endMinutes
+        }
+
+    private fun formatShiftBreakdown(morning: Int, evening: Int, night: Int, en: Boolean): String {
+        val parts = mutableListOf<String>()
+        if (morning > 0) parts.add(if (en) "$morning morn" else "$morning aamu")
+        if (evening > 0) parts.add(if (en) "$evening eve" else "$evening ilta")
+        if (night > 0) parts.add(if (en) "$night night" else "$night yö")
+        return parts.joinToString(" / ")
+    }
+
+    private fun createDialogCloseButton(en: Boolean, onClick: () -> Unit): Button =
+        Button(context).apply {
+            text = if (en) "Close" else "Sulje"
+            isAllCaps = false
+            setTextColor(Color.parseColor(UiStyleHelper.textMutedHex(context)))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+            background = UiStyleHelper.rippleTransparentBg(context, 12f)
+            setOnClickListener { onClick() }
+        }
 
     private fun computePeriodStats(
         periodStart: LocalDate,
@@ -783,17 +845,11 @@ class NativeShiftsView(
             if (day != null) {
                 for (shift in day.shifts) {
                     count++
-                    val dur = if (shift.endMinutes >= shift.startMinutes) {
-                        shift.endMinutes - shift.startMinutes
-                    } else {
-                        (24 * 60 - shift.startMinutes) + shift.endMinutes
-                    }
-                    mins += dur
-                    val crossesMidnight = shift.endMinutes < shift.startMinutes
-                    when {
-                        crossesMidnight || shift.startMinutes >= 20 * 60 || shift.startMinutes < 4 * 60 -> night++
-                        shift.startMinutes >= 11 * 60 + 30 -> evening++
-                        else -> morning++
+                    mins += shiftDurationMinutes(shift)
+                    when (classifyShift(shift)) {
+                        ShiftKind.NIGHT -> night++
+                        ShiftKind.EVENING -> evening++
+                        ShiftKind.MORNING -> morning++
                     }
                 }
             }
@@ -830,28 +886,25 @@ class NativeShiftsView(
 
         val prevEnd = latestPrevEnd ?: return null
         val restMins = Duration.between(prevEnd, firstStartDt).toMinutes()
-        return if (restMins in 1L..659L) restMins else null
+        return if (restMins in 0L..659L) restMins else null
     }
 
     private fun openShareMenu() {
         val en = DemoModeHelper.isEnglish(context)
         val ym = displayedMonth
-        val monthName = (if (en) enMonths else fiMonths)[ym.monthValue - 1]
+        val monthName = (if (en) EN_MONTHS else FI_MONTHS)[ym.monthValue - 1]
         val monthTitle = "$monthName ${ym.year}"
         val anchorMonday = resolvePeriodAnchorMonday()
         val refDate = if (YearMonth.now() == ym) LocalDate.now() else ym.atDay(1)
-        val refMonday = refDate.with(DayOfWeek.MONDAY)
-        val periodIdx = Math.floorDiv(ChronoUnit.DAYS.between(anchorMonday, refMonday), 21L)
-        val periodStart = anchorMonday.plusDays(periodIdx * 21L)
-        val periodEnd = periodStart.plusDays(20L)
+        val period = resolvePeriodRange(refDate, anchorMonday)
 
         ScheduleShareHelper.showShareDialog(
             context = context,
             ym = ym,
             monthTitle = monthTitle,
             allDayMap = buildCombinedDayMap(),
-            periodStart = periodStart,
-            periodEnd = periodEnd
+            periodStart = period.start,
+            periodEnd = period.end
         )
     }
 
@@ -865,7 +918,6 @@ class NativeShiftsView(
         val en = DemoModeHelper.isEnglish(context)
         val altBg = UiStyleHelper.cardAltHex(context)
         val btnBg = UiStyleHelper.headerCellHex(context)
-        val fmt = DateTimeFormatter.ofPattern("d.M.yyyy")
 
         val root = LinearLayout(context).apply {
             orientation = VERTICAL
@@ -883,7 +935,7 @@ class NativeShiftsView(
         )
         root.addView(
             TextView(context).apply {
-                text = "${periodStart.format(fmt)} – ${periodEnd.format(fmt)}"
+                text = "${periodStart.format(FMT_DATE_SINGLE)} – ${periodEnd.format(FMT_DATE_SINGLE)}"
                 setTextColor(Color.parseColor(UiStyleHelper.textPrimaryHex(context)))
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
                 setTypeface(null, Typeface.BOLD)
@@ -914,14 +966,11 @@ class NativeShiftsView(
                     UiStyleHelper.applyTabularNums(this)
                 }
             )
-            val parts = mutableListOf<String>()
-            if (stats.morningCount > 0) parts.add(if (en) "${stats.morningCount} morn" else "${stats.morningCount} aamu")
-            if (stats.eveningCount > 0) parts.add(if (en) "${stats.eveningCount} eve" else "${stats.eveningCount} ilta")
-            if (stats.nightCount > 0) parts.add(if (en) "${stats.nightCount} night" else "${stats.nightCount} yö")
-            if (parts.isNotEmpty()) {
+            val breakdown = formatShiftBreakdown(stats.morningCount, stats.eveningCount, stats.nightCount, en)
+            if (breakdown.isNotEmpty()) {
                 summaryBox.addView(
                     TextView(context).apply {
-                        text = parts.joinToString(" / ")
+                        text = breakdown
                         setTextColor(Color.parseColor(UiStyleHelper.textMutedHex(context)))
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
                         setPadding(0, dp(4), 0, 0)
@@ -1145,16 +1194,8 @@ class NativeShiftsView(
         shareRow.addView(btnShareTxt, LayoutParams(0, dp(44), 1f))
         root.addView(shareRow)
 
-        val btnClose = Button(context).apply {
-            text = if (en) "Close" else "Sulje"
-            isAllCaps = false
-            setTextColor(Color.parseColor(UiStyleHelper.textMutedHex(context)))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
-            background = UiStyleHelper.rippleTransparentBg(context, 12f)
-            setOnClickListener { dialog.dismiss() }
-        }
         root.addView(
-            btnClose,
+            createDialogCloseButton(en) { dialog.dismiss() },
             LayoutParams(LayoutParams.MATCH_PARENT, dp(40)).apply {
                 topMargin = dp(6)
             }
@@ -1163,6 +1204,7 @@ class NativeShiftsView(
         dialog.show()
     }
 
+    @SuppressLint("ClickableViewAccessibility")
     private fun renderCalendarGrid() {
         gridContainer.removeAllViews()
         val en = DemoModeHelper.isEnglish(context)
@@ -1177,11 +1219,45 @@ class NativeShiftsView(
         val showShiftPeriods = prefs.getBoolean("show_shift_periods", true)
         val showHolidays = prefs.getBoolean("show_finnish_holidays", true)
         val showShortRest = prefs.getBoolean("show_short_rest_warning", true)
-        val periodDays = 21L
         val anchorMonday = resolvePeriodAnchorMonday()
-        val shortDateFmt = DateTimeFormatter.ofPattern("d.M.")
+
+        // Ratkaistaan teemavärit kerran ennen viikko- ja päiväsilmukoita
+        val accentHex = UiStyleHelper.accentHex(context)
+        val accentAltHex = UiStyleHelper.accentAltHex(context)
+        val periodBarStartHex = UiStyleHelper.periodBarStartHex(context)
+        val periodBarMidHex = UiStyleHelper.periodBarMidHex(context)
+        val textMutedHex = UiStyleHelper.textMutedHex(context)
+        val warningIconHex = UiStyleHelper.warningIconHex(context)
+        val otherMonthCellHex = UiStyleHelper.otherMonthCellHex(context)
+        val holidayCellHex = UiStyleHelper.holidayCellHex(context)
+        val todayCellHex = UiStyleHelper.todayCellHex(context)
+        val pastWeekendCellHex = UiStyleHelper.pastWeekendCellHex(context)
+        val pastCellHex = UiStyleHelper.pastCellHex(context)
+        val weekendCellHex = UiStyleHelper.weekendCellHex(context)
+        val cardHex = UiStyleHelper.cardHex(context)
+        val (reqBg, reqBd, reqFgHex) = UiStyleHelper.requestColors(context)
 
         val dividerColor = Color.parseColor(UiStyleHelper.gridDividerHex(context))
+        val textHintColor = Color.parseColor(UiStyleHelper.textHintHex(context))
+        val textMutedColor = Color.parseColor(textMutedHex)
+        val textSoftColor = Color.parseColor(UiStyleHelper.textSoftHex(context))
+        val weekendTextColor = Color.parseColor(UiStyleHelper.weekendTextHex(context))
+        val holidayTextColor = Color.parseColor(UiStyleHelper.holidayTextHex(context))
+        val holidaySubTextColor = Color.parseColor(UiStyleHelper.holidaySubTextHex(context))
+        val otherMonthTextColor = Color.parseColor(UiStyleHelper.otherMonthTextHex(context))
+        val otherMonthWeekendTextColor = Color.parseColor(UiStyleHelper.otherMonthWeekendTextHex(context))
+        val otherMonthHolidayTextColor = Color.parseColor(UiStyleHelper.otherMonthHolidayTextHex(context))
+        val todayCircleTextColor = Color.parseColor(UiStyleHelper.todayCircleTextHex(context))
+        val accentColor = Color.parseColor(accentHex)
+        val positiveTextColor = Color.parseColor(UiStyleHelper.positiveTextHex(context))
+        val negativeTextColor = Color.parseColor(UiStyleHelper.negativeTextHex(context))
+        val reqFgColor = Color.parseColor(reqFgHex)
+        val commentDotColor = Color.parseColor("#F59E0B")
+        val sickSubTextColor = Color.parseColor("#FECACA")
+        val vacBgColor = Color.parseColor("#15803D")
+        val sickBgColor = Color.parseColor("#B91C1C")
+        val otherAbsBgColor = Color.parseColor("#334155")
+        val otherAbsFgColor = Color.parseColor("#F1F5F9")
 
         // Pehmeä viikonpäiväotsikkorivi ilman raskaita ristikon pystyviivoja
         val headerRow = LinearLayout(context).apply {
@@ -1198,7 +1274,13 @@ class NativeShiftsView(
             val tv = TextView(context).apply {
                 text = dayHeaders[i]
                 gravity = Gravity.CENTER
-                setTextColor(Color.parseColor(if (i == 0) UiStyleHelper.textHintHex(context) else if (isWeekendHeader) UiStyleHelper.weekendTextHex(context) else UiStyleHelper.textMutedHex(context)))
+                setTextColor(
+                    when {
+                        i == 0 -> textHintColor
+                        isWeekendHeader -> weekendTextColor
+                        else -> textMutedColor
+                    }
+                )
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, if (i == 0) 9.5f else 11.5f)
                 setTypeface(null, Typeface.BOLD)
             }
@@ -1235,12 +1317,12 @@ class NativeShiftsView(
         var isFirstWeekRow = true
 
         while (!weekStart.isAfter(endSunday)) {
-            val daysFromAnchor = ChronoUnit.DAYS.between(anchorMonday, weekStart)
-            val periodIdx = Math.floorDiv(daysFromAnchor, periodDays)
-            val periodStart = anchorMonday.plusDays(periodIdx * periodDays)
-            val periodEnd = periodStart.plusDays(periodDays - 1L)
+            val period = resolvePeriodRange(weekStart, anchorMonday)
+            val periodStart = period.start
+            val periodEnd = period.end
             val isPeriodStartRow = (weekStart == periodStart)
-            val periodAccentHex = if (abs(periodIdx) % 2L == 0L) UiStyleHelper.accentHex(context) else UiStyleHelper.accentAltHex(context)
+            val periodAccentHex = if (abs(period.index) % 2L == 0L) accentHex else accentAltHex
+            val periodAccentColor = Color.parseColor(periodAccentHex)
 
             val periodBalance = if (balanceEnabled) {
                 periodBalanceCache.getOrPut(periodStart) {
@@ -1264,7 +1346,7 @@ class NativeShiftsView(
                     gravity = Gravity.CENTER_VERTICAL
                     background = UiStyleHelper.softPeriodBarBg(
                         context = context,
-                        fillHex = if (isPeriodStartRow) UiStyleHelper.periodBarStartHex(context) else UiStyleHelper.periodBarMidHex(context),
+                        fillHex = if (isPeriodStartRow) periodBarStartHex else periodBarMidHex,
                         leftAccentHex = periodAccentHex
                     )
                     setPadding(dp(10), dp(5), dp(6), dp(5))
@@ -1282,10 +1364,10 @@ class NativeShiftsView(
                     gravity = Gravity.CENTER_VERTICAL
                 }
                 val labelPrefix = if (en) "Period" else "Työvuorolista"
-                val rangeText = "${periodStart.format(shortDateFmt)}–${periodEnd.format(shortDateFmt)}"
+                val rangeText = "${periodStart.format(FMT_SHORT_DATE)}–${periodEnd.format(FMT_SHORT_DATE)}"
                 val pTv = TextView(context).apply {
                     text = "$labelPrefix $rangeText"
-                    setTextColor(Color.parseColor(if (isPeriodStartRow) periodAccentHex else UiStyleHelper.textMutedHex(context)))
+                    setTextColor(if (isPeriodStartRow) periodAccentColor else textMutedColor)
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
                     setTypeface(null, if (isPeriodStartRow) Typeface.BOLD else Typeface.NORMAL)
                     maxLines = 1
@@ -1296,16 +1378,13 @@ class NativeShiftsView(
                 if (pStats.shiftCount > 0) {
                     val pHours = ScheduleShareHelper.formatHours(pStats.totalMinutes, en)
                     val unitShort = if (en) "sh" else "v"
-                    val pBreakdownParts = mutableListOf<String>()
-                    if (pStats.morningCount > 0) pBreakdownParts.add(if (en) "${pStats.morningCount} morn" else "${pStats.morningCount} aamu")
-                    if (pStats.eveningCount > 0) pBreakdownParts.add(if (en) "${pStats.eveningCount} eve" else "${pStats.eveningCount} ilta")
-                    if (pStats.nightCount > 0) pBreakdownParts.add(if (en) "${pStats.nightCount} night" else "${pStats.nightCount} yö")
-                    val pBreakdownSuffix = if (pBreakdownParts.isNotEmpty()) " • ${pBreakdownParts.joinToString(" / ")}" else ""
+                    val pBreakdown = formatShiftBreakdown(pStats.morningCount, pStats.eveningCount, pStats.nightCount, en)
+                    val pBreakdownSuffix = if (pBreakdown.isNotEmpty()) " • $pBreakdown" else ""
 
                     val hTv = TextView(context).apply {
                         text = "${pStats.shiftCount} $unitShort • $pHours h$pBreakdownSuffix"
                         gravity = Gravity.END
-                        setTextColor(Color.parseColor(if (isPeriodStartRow) UiStyleHelper.textSoftHex(context) else UiStyleHelper.textMutedHex(context)))
+                        setTextColor(if (isPeriodStartRow) textSoftColor else textMutedColor)
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
                         setTypeface(null, Typeface.BOLD)
                         maxLines = 1
@@ -1335,7 +1414,7 @@ class NativeShiftsView(
                     }
                     val origTv = TextView(context).apply {
                         text = (if (en) "Plan $planH h" else "Alkup. $planH h") + sickTag
-                        setTextColor(Color.parseColor(UiStyleHelper.textMutedHex(context)))
+                        setTextColor(textMutedColor)
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f)
                         maxLines = 1
                         ellipsize = TextUtils.TruncateAt.END
@@ -1346,14 +1425,14 @@ class NativeShiftsView(
                     })
 
                     val signedStr = PeriodBalanceManager.formatSignedHours(periodBalance.diffMinutes, en)
-                    val balColorHex = when {
-                        periodBalance.diffMinutes > 0 -> UiStyleHelper.positiveTextHex(context)
-                        periodBalance.diffMinutes < 0 -> UiStyleHelper.negativeTextHex(context)
-                        else -> UiStyleHelper.textMutedHex(context)
+                    val balColor = when {
+                        periodBalance.diffMinutes > 0 -> positiveTextColor
+                        periodBalance.diffMinutes < 0 -> negativeTextColor
+                        else -> textMutedColor
                     }
                     val balTv = TextView(context).apply {
                         text = if (en) "Bal $signedStr" else "Saldo $signedStr"
-                        setTextColor(Color.parseColor(balColorHex))
+                        setTextColor(balColor)
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
                         setTypeface(null, Typeface.BOLD)
                         maxLines = 1
@@ -1369,7 +1448,7 @@ class NativeShiftsView(
                         UiStyleHelper.tintedIconDrawable(
                             context,
                             R.drawable.ic_chevron_small,
-                            UiStyleHelper.textMutedHex(context)
+                            textMutedHex
                         )
                     )
                     scaleType = ImageView.ScaleType.CENTER_INSIDE
@@ -1500,7 +1579,7 @@ class NativeShiftsView(
             val wkTv = TextView(context).apply {
                 text = weekNum.toString()
                 gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-                setTextColor(Color.parseColor(UiStyleHelper.textMutedHex(context)))
+                setTextColor(textMutedColor)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f)
                 setPadding(dp(4), dp(5), dp(2), dp(4))
                 UiStyleHelper.applyTabularNums(this)
@@ -1508,10 +1587,10 @@ class NativeShiftsView(
                     val accent = GradientDrawable().apply {
                         shape = GradientDrawable.RECTANGLE
                         cornerRadius = UiStyleHelper.dpF(context, 99f)
-                        setColor(Color.parseColor(periodAccentHex))
+                        setColor(periodAccentColor)
                         alpha = 190
                     }
-                    background = android.graphics.drawable.LayerDrawable(arrayOf(accent)).apply {
+                    background = LayerDrawable(arrayOf(accent)).apply {
                         setLayerWidth(0, dp(2))
                         setLayerGravity(0, Gravity.START or Gravity.FILL_VERTICAL)
                         setLayerInsetTop(0, dp(3))
@@ -1540,28 +1619,22 @@ class NativeShiftsView(
                 if (isCurrentMonth && dayData != null) {
                     for (shift in dayData.shifts) {
                         shiftCount++
-                        val dur = if (shift.endMinutes >= shift.startMinutes) {
-                            shift.endMinutes - shift.startMinutes
-                        } else {
-                            (24 * 60 - shift.startMinutes) + shift.endMinutes
-                        }
-                        totalMinutes += dur
-                        val crossesMidnight = shift.endMinutes < shift.startMinutes
-                        when {
-                            crossesMidnight || shift.startMinutes >= 20 * 60 || shift.startMinutes < 4 * 60 -> nightCount++
-                            shift.startMinutes >= 11 * 60 + 30 -> eveningCount++
-                            else -> morningCount++
+                        totalMinutes += shiftDurationMinutes(shift)
+                        when (classifyShift(shift)) {
+                            ShiftKind.NIGHT -> nightCount++
+                            ShiftKind.EVENING -> eveningCount++
+                            ShiftKind.MORNING -> morningCount++
                         }
                     }
                 }
 
                 val cellBgColor = when {
-                    !isCurrentMonth -> UiStyleHelper.otherMonthCellHex(context)
-                    holidayName != null -> UiStyleHelper.holidayCellHex(context)
-                    isToday -> UiStyleHelper.todayCellHex(context)
-                    isPast -> if (isWeekend) UiStyleHelper.pastWeekendCellHex(context) else UiStyleHelper.pastCellHex(context)
-                    isWeekend -> UiStyleHelper.weekendCellHex(context)
-                    else -> UiStyleHelper.cardHex(context)
+                    !isCurrentMonth -> otherMonthCellHex
+                    holidayName != null -> holidayCellHex
+                    isToday -> todayCellHex
+                    isPast -> if (isWeekend) pastWeekendCellHex else pastCellHex
+                    isWeekend -> weekendCellHex
+                    else -> cardHex
                 }
 
                 val clickAction: () -> Unit = { showDayDetailsDialog(date, dayData, holidayName, shortRestMins, dayBalance) }
@@ -1576,7 +1649,7 @@ class NativeShiftsView(
                 }
                 dayCells[offset] = cell
 
-                // 0. Päivänumero (tänään kirkas #38BDF8-ympyrä) + varoitusikoni + kommenttipallukka
+                // 0. Päivänumero (tänään kirkas korostusympyrä) + varoitusikoni + kommenttipallukka
                 val topRow = LinearLayout(context).apply {
                     orientation = HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
@@ -1590,22 +1663,22 @@ class NativeShiftsView(
                     includeFontPadding = false
                     UiStyleHelper.applyTabularNums(this)
                     if (isToday) {
-                        setTextColor(Color.parseColor(UiStyleHelper.todayCircleTextHex(context)))
+                        setTextColor(todayCircleTextColor)
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
                         setTypeface(null, Typeface.BOLD)
                         background = GradientDrawable().apply {
                             shape = GradientDrawable.OVAL
-                            setColor(Color.parseColor(UiStyleHelper.accentHex(context)))
+                            setColor(accentColor)
                         }
                     } else {
                         setTextColor(
                             when {
-                                !isCurrentMonth && holidayName != null -> Color.parseColor(UiStyleHelper.otherMonthHolidayTextHex(context))
-                                !isCurrentMonth && isWeekend -> Color.parseColor(UiStyleHelper.otherMonthWeekendTextHex(context))
-                                !isCurrentMonth -> Color.parseColor(UiStyleHelper.otherMonthTextHex(context))
-                                holidayName != null -> Color.parseColor(UiStyleHelper.holidayTextHex(context))
-                                isWeekend -> Color.parseColor(UiStyleHelper.weekendTextHex(context))
-                                else -> Color.parseColor(UiStyleHelper.textSoftHex(context))
+                                !isCurrentMonth && holidayName != null -> otherMonthHolidayTextColor
+                                !isCurrentMonth && isWeekend -> otherMonthWeekendTextColor
+                                !isCurrentMonth -> otherMonthTextColor
+                                holidayName != null -> holidayTextColor
+                                isWeekend -> weekendTextColor
+                                else -> textSoftColor
                             }
                         )
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
@@ -1622,7 +1695,7 @@ class NativeShiftsView(
 
                 if (shortRestMins != null) {
                     val warnIv = ImageView(context).apply {
-                        setImageDrawable(UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_warning, UiStyleHelper.warningIconHex(context)))
+                        setImageDrawable(UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_warning, warningIconHex))
                         scaleType = ImageView.ScaleType.FIT_CENTER
                         alpha = contentAlpha
                     }
@@ -1638,7 +1711,7 @@ class NativeShiftsView(
                     val dot = View(context).apply {
                         background = GradientDrawable().apply {
                             shape = GradientDrawable.OVAL
-                            setColor(Color.parseColor("#F59E0B"))
+                            setColor(commentDotColor)
                         }
                         alpha = contentAlpha
                     }
@@ -1708,7 +1781,7 @@ class NativeShiftsView(
                         sickBox.addView(
                             TextView(context).apply {
                                 text = if (en) "SL cred." else "SL hyv."
-                                setTextColor(Color.parseColor("#FECACA"))
+                                setTextColor(sickSubTextColor)
                                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 8f)
                                 setTypeface(null, Typeface.BOLD)
                                 gravity = Gravity.CENTER
@@ -1767,17 +1840,17 @@ class NativeShiftsView(
                     if (!isCredited && itemKey !in spannedKeysByDay[offset]) {
                         val connectedLeft = prevAbsences.any { it.title.equals(absItem.title, ignoreCase = true) }
                         val connectedRight = nextAbsences.any { it.title.equals(absItem.title, ignoreCase = true) }
-                        val (bgHex, fgHex) = when (absItem.kind) {
-                            "vacation" -> "#15803D" to "#FFFFFF"
-                            "sick" -> "#B91C1C" to "#FFFFFF"
-                            else -> "#334155" to "#F1F5F9"
+                        val (bgColor, fgColor) = when (absItem.kind) {
+                            "vacation" -> vacBgColor to Color.WHITE
+                            "sick" -> sickBgColor to Color.WHITE
+                            else -> otherAbsBgColor to otherAbsFgColor
                         }
                         val r = dp(5).toFloat()
                         val rL = if (connectedLeft) 0f else r
                         val rR = if (connectedRight) 0f else r
                         val badge = TextView(context).apply {
                             text = if (connectedLeft && offset > 0) " " else absItem.title
-                            setTextColor(Color.parseColor(fgHex))
+                            setTextColor(fgColor)
                             setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f)
                             setTypeface(null, Typeface.BOLD)
                             maxLines = 1
@@ -1785,7 +1858,7 @@ class NativeShiftsView(
                             includeFontPadding = false
                             background = GradientDrawable().apply {
                                 shape = GradientDrawable.RECTANGLE
-                                setColor(Color.parseColor(bgHex))
+                                setColor(bgColor)
                                 cornerRadii = floatArrayOf(rL, rL, rR, rR, rR, rR, rL, rL)
                             }
                             setPadding(if (connectedLeft && offset > 0) 0 else dp(3), dp(2), if (connectedRight && offset < 6) 0 else dp(3), dp(2))
@@ -1804,7 +1877,7 @@ class NativeShiftsView(
                 if (holidayName != null) {
                     val holTv = TextView(context).apply {
                         text = holidayName
-                        setTextColor(Color.parseColor(UiStyleHelper.holidaySubTextHex(context)))
+                        setTextColor(holidaySubTextColor)
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, 8.5f)
                         setTypeface(null, Typeface.BOLD)
                         maxLines = 1
@@ -1824,9 +1897,8 @@ class NativeShiftsView(
                 // 4. TOIVEET
                 dayData?.requests?.forEach { req ->
                     val badge = TextView(context).apply {
-                        val (reqBg, reqBd, reqFg) = UiStyleHelper.requestColors(context)
                         text = req.title
-                        setTextColor(Color.parseColor(reqFg))
+                        setTextColor(reqFgColor)
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f)
                         setTypeface(null, Typeface.BOLD)
                         maxLines = 1
@@ -1862,18 +1934,18 @@ class NativeShiftsView(
                 val spanBindings = mutableListOf<Triple<WeekAbsenceSpan, TextView, View>>()
                 for (span in weekSpans) {
                     val placeholder = spanStartPlaceholders[span] ?: continue
-                    val (bgHex, fgHex) = when (span.kind) {
-                        "vacation" -> "#15803D" to "#FFFFFF"
-                        "sick" -> "#B91C1C" to "#FFFFFF"
-                        else -> "#334155" to "#F1F5F9"
+                    val (bgColor, fgColor) = when (span.kind) {
+                        "vacation" -> vacBgColor to Color.WHITE
+                        "sick" -> sickBgColor to Color.WHITE
+                        else -> otherAbsBgColor to otherAbsFgColor
                     }
                     val r = dp(5).toFloat()
                     val rL = if (span.continuesLeft) 0f else r
                     val rR = if (span.continuesRight) 0f else r
-                    var lastTapX = 0f
+                    var lastTapX = -1f
                     val spanTv = TextView(context).apply {
                         text = span.title
-                        setTextColor(Color.parseColor(fgHex))
+                        setTextColor(fgColor)
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f)
                         setTypeface(null, Typeface.BOLD)
                         gravity = Gravity.CENTER_VERTICAL or Gravity.START
@@ -1882,21 +1954,22 @@ class NativeShiftsView(
                         includeFontPadding = false
                         background = GradientDrawable().apply {
                             shape = GradientDrawable.RECTANGLE
-                            setColor(Color.parseColor(bgHex))
+                            setColor(bgColor)
                             cornerRadii = floatArrayOf(rL, rL, rR, rR, rR, rR, rL, rL)
                         }
                         setPadding(dp(5), dp(2), dp(5), dp(2))
                         alpha = if (span.hasCurrentMonthDay) 1f else 0.45f
                         visibility = View.INVISIBLE
                         setOnTouchListener { _, ev ->
-                            if (ev.actionMasked == MotionEvent.ACTION_DOWN || ev.actionMasked == MotionEvent.ACTION_UP) {
-                                lastTapX = ev.x
+                            when (ev.actionMasked) {
+                                MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP -> lastTapX = ev.x
+                                MotionEvent.ACTION_CANCEL -> lastTapX = -1f
                             }
                             false
                         }
                         setOnClickListener { v ->
                             val spanDays = (span.endOffset - span.startOffset + 1).coerceAtLeast(1)
-                            val frac = if (v.width > 0) (lastTapX / v.width.toFloat()).coerceIn(0f, 0.9999f) else 0f
+                            val frac = if (v.width > 0 && lastTapX >= 0f) (lastTapX / v.width.toFloat()).coerceIn(0f, 0.9999f) else 0f
                             val tappedOffset = (span.startOffset + (frac * spanDays).toInt()).coerceIn(span.startOffset, span.endOffset)
                             dayClickActions[tappedOffset]?.invoke()
                         }
@@ -1910,27 +1983,30 @@ class NativeShiftsView(
 
                 row.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
                     val insetPx = dp(2)
-                    weekFrame.post {
-                        for ((span, spanTv, placeholder) in spanBindings) {
-                            val startCell = dayCells[span.startOffset] ?: continue
-                            val endCell = dayCells[span.endOffset] ?: continue
-                            val leftPx = if (span.continuesLeft) startCell.left else startCell.left + insetPx
-                            val rightPx = if (span.continuesRight) endCell.right else endCell.right - insetPx
-                            val targetW = (rightPx - leftPx).coerceAtLeast(0)
-                            val targetH = placeholder.height
-                            val topPx = row.top + startCell.top + placeholder.top
-                            if (targetW > 0 && targetH > 0) {
-                                val lp = spanTv.layoutParams as FrameLayout.LayoutParams
-                                if (lp.width != targetW || lp.height != targetH || lp.leftMargin != leftPx || lp.topMargin != topPx) {
-                                    lp.width = targetW
-                                    lp.height = targetH
-                                    lp.leftMargin = leftPx
-                                    lp.topMargin = topPx
-                                    spanTv.layoutParams = lp
-                                }
-                                if (spanTv.visibility != View.VISIBLE) {
-                                    spanTv.visibility = View.VISIBLE
-                                }
+                    for ((span, spanTv, placeholder) in spanBindings) {
+                        val startCell = dayCells[span.startOffset] ?: continue
+                        val endCell = dayCells[span.endOffset] ?: continue
+                        val leftPx = if (span.continuesLeft) startCell.left else startCell.left + insetPx
+                        val rightPx = if (span.continuesRight) endCell.right else endCell.right - insetPx
+                        val targetW = (rightPx - leftPx).coerceAtLeast(0)
+                        val targetH = placeholder.height
+                        val topPx = row.top + startCell.top + placeholder.top
+                        if (targetW > 0 && targetH > 0) {
+                            val lp = spanTv.layoutParams as FrameLayout.LayoutParams
+                            val changed = lp.width != targetW || lp.height != targetH || lp.leftMargin != leftPx || lp.topMargin != topPx
+                            if (changed) {
+                                lp.width = targetW
+                                lp.height = targetH
+                                lp.leftMargin = leftPx
+                                lp.topMargin = topPx
+                                spanTv.measure(
+                                    MeasureSpec.makeMeasureSpec(targetW, MeasureSpec.EXACTLY),
+                                    MeasureSpec.makeMeasureSpec(targetH, MeasureSpec.EXACTLY)
+                                )
+                                spanTv.layout(leftPx, topPx, leftPx + targetW, topPx + targetH)
+                            }
+                            if (spanTv.visibility != View.VISIBLE) {
+                                spanTv.visibility = View.VISIBLE
                             }
                         }
                     }
@@ -1945,10 +2021,7 @@ class NativeShiftsView(
         if (shiftCount > 0) {
             lastMonthAllowance = ShiftAllowanceHelper.computeRangeAllowances(firstOfMonth, lastOfMonth, combinedMap)
             val hoursStr = ScheduleShareHelper.formatHours(totalMinutes, en)
-            val breakdownParts = mutableListOf<String>()
-            if (morningCount > 0) breakdownParts.add(if (en) "$morningCount morn" else "$morningCount aamu")
-            if (eveningCount > 0) breakdownParts.add(if (en) "$eveningCount eve" else "$eveningCount ilta")
-            if (nightCount > 0) breakdownParts.add(if (en) "$nightCount night" else "$nightCount yö")
+            val breakdown = formatShiftBreakdown(morningCount, eveningCount, nightCount, en)
 
             val shiftWord = if (en) {
                 if (shiftCount == 1) "shift" else "shifts"
@@ -1956,8 +2029,8 @@ class NativeShiftsView(
                 if (shiftCount == 1) "vuoro" else "vuoroa"
             }
             txtSummaryMain.text = "$shiftCount $shiftWord  •  $hoursStr h"
-            if (breakdownParts.isNotEmpty()) {
-                txtSummarySub.text = breakdownParts.joinToString(" / ")
+            if (breakdown.isNotEmpty()) {
+                txtSummarySub.text = breakdown
                 txtSummarySub.visibility = View.VISIBLE
             } else {
                 txtSummarySub.visibility = View.GONE
@@ -1979,10 +2052,8 @@ class NativeShiftsView(
         dayBalance: DayBalanceInfo?
     ) {
         val en = DemoModeHelper.isEnglish(context)
-        val fiWeekdays = arrayOf("Ma", "Ti", "Ke", "To", "Pe", "La", "Su")
-        val enWeekdays = arrayOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
-        val dowStr = (if (en) enWeekdays else fiWeekdays)[date.dayOfWeek.value - 1]
-        val dateStr = date.format(DateTimeFormatter.ofPattern("dd.MM.yyyy"))
+        val dowStr = (if (en) EN_WEEKDAYS else FI_WEEKDAYS)[date.dayOfWeek.value - 1]
+        val dateStr = date.format(FMT_DATE_PADDED)
 
         val altBg = UiStyleHelper.cardAltHex(context)
         val btnBg = UiStyleHelper.headerCellHex(context)
@@ -2313,16 +2384,8 @@ class NativeShiftsView(
             }
         }
 
-        val btnClose = Button(context).apply {
-            text = if (en) "Close" else "Sulje"
-            isAllCaps = false
-            setTextColor(Color.parseColor(UiStyleHelper.textMutedHex(context)))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
-            background = UiStyleHelper.rippleTransparentBg(context, 12f)
-            setOnClickListener { dialog.dismiss() }
-        }
         root.addView(
-            btnClose,
+            createDialogCloseButton(en) { dialog.dismiss() },
             LayoutParams(LayoutParams.MATCH_PARENT, dp(40)).apply {
                 topMargin = dp(6)
             }
@@ -2333,7 +2396,7 @@ class NativeShiftsView(
 
     private fun showMonthJumpDialog() {
         val en = DemoModeHelper.isEnglish(context)
-        val shortNames = if (en) enShortMonths else fiShortMonths
+        val shortNames = if (en) EN_SHORT_MONTHS else FI_SHORT_MONTHS
         var selectedYear = displayedMonth.year
         val realNow = YearMonth.now()
         val altBg = UiStyleHelper.cardAltHex(context)
@@ -2458,8 +2521,7 @@ class NativeShiftsView(
             background = UiStyleHelper.rippleHairlineBg(context, btnBg, 12f)
             setOnClickListener {
                 dialog.dismiss()
-                displayedMonth = YearMonth.now()
-                loadMonth(forceNetwork = false, fromSwipe = false)
+                jumpToCurrentMonth()
             }
         }
         val btnCancel = Button(context).apply {
@@ -2477,7 +2539,6 @@ class NativeShiftsView(
         renderMonths()
         dialog.show()
     }
-
 
     private fun buildAllowanceCardView(summary: ShiftAllowanceSummary, en: Boolean): LinearLayout {
         val altBg = UiStyleHelper.cardAltHex(context)
@@ -2601,15 +2662,7 @@ class NativeShiftsView(
         )
 
         val dialog = UiStyleHelper.createBottomSheetDialog(context, root)
-        val btnClose = Button(context).apply {
-            text = if (en) "Close" else "Sulje"
-            isAllCaps = false
-            setTextColor(Color.parseColor(UiStyleHelper.textMutedHex(context)))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
-            background = UiStyleHelper.rippleTransparentBg(context, 12f)
-            setOnClickListener { dialog.dismiss() }
-        }
-        root.addView(btnClose, LayoutParams(LayoutParams.MATCH_PARENT, dp(40)))
+        root.addView(createDialogCloseButton(en) { dialog.dismiss() }, LayoutParams(LayoutParams.MATCH_PARENT, dp(40)))
         dialog.show()
     }
 
@@ -2658,15 +2711,10 @@ class NativeShiftsView(
 
         val dialog = UiStyleHelper.createBottomSheetDialog(context, root)
 
-        val btnClose = Button(context).apply {
-            text = if (en) "Close" else "Sulje"
-            isAllCaps = false
-            setTextColor(Color.parseColor(UiStyleHelper.textMutedHex(context)))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
-            background = UiStyleHelper.rippleTransparentBg(context, 12f)
-            setOnClickListener { dialog.dismiss() }
-        }
-        root.addView(btnClose, LayoutParams(LayoutParams.MATCH_PARENT, dp(40)).apply { topMargin = dp(6) })
+        root.addView(
+            createDialogCloseButton(en) { dialog.dismiss() },
+            LayoutParams(LayoutParams.MATCH_PARENT, dp(40)).apply { topMargin = dp(6) }
+        )
 
         var selectedFilter = "FREE_WEEKENDS"
         val filterDefs = listOf(
@@ -2678,12 +2726,8 @@ class NativeShiftsView(
         )
         val filterButtons = mutableMapOf<String, Button>()
         var loadedDaysMap: Map<LocalDate, CalendarDisplayDay> = emptyMap()
+        var loadedYearMonths: Set<YearMonth> = emptySet()
         var maxKnownDate: LocalDate = LocalDate.now()
-
-        val fiDow = arrayOf("Ma", "Ti", "Ke", "To", "Pe", "La", "Su")
-        val enDow = arrayOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
-        val dateFmt = DateTimeFormatter.ofPattern("d.M.yyyy")
-        val shortFmt = DateTimeFormatter.ofPattern("d.M.")
 
         fun jumpToDate(targetDate: LocalDate) {
             dialog.dismiss()
@@ -2692,12 +2736,29 @@ class NativeShiftsView(
                 displayedMonth = targetYm
                 loadMonth(forceNetwork = false, fromSwipe = false)
             }
+            val prefs = context.getSharedPreferences("NumeronPrefs", Context.MODE_PRIVATE)
             val dayData = loadedDaysMap[targetDate]
-            val holiday = if (context.getSharedPreferences("NumeronPrefs", Context.MODE_PRIVATE).getBoolean("show_finnish_holidays", true)) {
+            val holiday = if (prefs.getBoolean("show_finnish_holidays", true)) {
                 FinnishHolidays.getHolidayName(targetDate, en)
             } else null
+            val shortRestMins = if (prefs.getBoolean("show_short_rest_warning", true)) {
+                computeShortRestMinutes(targetDate, loadedDaysMap)
+            } else null
+            val dayBalance = if (PeriodBalanceManager.isEnabled(context) && !DemoModeHelper.isDemoEnabled(context)) {
+                val period = resolvePeriodRange(targetDate, resolvePeriodAnchorMonday())
+                val available = loadedYearMonths.mapTo(LinkedHashSet()) { it.toString() }
+                PeriodBalanceManager.computePeriodBalance(
+                    context = context,
+                    periodStart = period.start,
+                    periodEnd = period.end,
+                    combinedDayMap = loadedDaysMap,
+                    availableMonths = available
+                )?.dayDetails?.get(targetDate)
+            } else null
             postDelayed({
-                showDayDetailsDialog(targetDate, dayData, holiday, null, null)
+                if (isAttachedToWindow) {
+                    showDayDetailsDialog(targetDate, dayData, holiday, shortRestMins, dayBalance)
+                }
             }, 140L)
         }
 
@@ -2714,26 +2775,26 @@ class NativeShiftsView(
 
             resultsHost.removeAllViews()
             val today = LocalDate.now()
-
-            data class SearchRow(val date: LocalDate, val title: String, val subtitle: String, val badgeHex: String)
             val rows = mutableListOf<SearchRow>()
 
             if (selectedFilter == "FREE_WEEKENDS") {
-                var sat = today.with(java.time.temporal.TemporalAdjusters.nextOrSame(DayOfWeek.SATURDAY))
+                var sat = today.with(TemporalAdjusters.nextOrSame(DayOfWeek.SATURDAY))
                 while (!sat.isAfter(maxKnownDate) && rows.size < 10) {
                     val sun = sat.plusDays(1)
-                    val satShifts = loadedDaysMap[sat]?.shifts.orEmpty()
-                    val sunShifts = loadedDaysMap[sun]?.shifts.orEmpty()
-                    if (satShifts.isEmpty() && sunShifts.isEmpty()) {
-                        val wk = sat.get(WeekFields.ISO.weekOfWeekBasedYear())
-                        val absNote = (loadedDaysMap[sat]?.absences.orEmpty() + loadedDaysMap[sun]?.absences.orEmpty())
-                            .map { it.title }.distinct().joinToString(", ")
-                        val sub = if (absNote.isNotEmpty()) {
-                            (if (en) "Wk $wk • $absNote" else "Vko $wk • $absNote")
-                        } else {
-                            if (en) "Wk $wk • Sat & Sun off" else "Vko $wk • La & Su vapaana"
+                    if (YearMonth.from(sat) in loadedYearMonths && YearMonth.from(sun) in loadedYearMonths) {
+                        val satShifts = loadedDaysMap[sat]?.shifts.orEmpty()
+                        val sunShifts = loadedDaysMap[sun]?.shifts.orEmpty()
+                        if (satShifts.isEmpty() && sunShifts.isEmpty()) {
+                            val wk = sat.get(WeekFields.ISO.weekOfWeekBasedYear())
+                            val absNote = (loadedDaysMap[sat]?.absences.orEmpty() + loadedDaysMap[sun]?.absences.orEmpty())
+                                .map { it.title }.distinct().joinToString(", ")
+                            val sub = if (absNote.isNotEmpty()) {
+                                (if (en) "Wk $wk • $absNote" else "Vko $wk • $absNote")
+                            } else {
+                                if (en) "Wk $wk • Sat & Sun off" else "Vko $wk • La & Su vapaana"
+                            }
+                            rows.add(SearchRow(sat, "${sat.format(FMT_SHORT_DATE)}–${sun.format(FMT_DATE_SINGLE)}", sub, "#22C55E"))
                         }
-                        rows.add(SearchRow(sat, "${sat.format(shortFmt)}–${sun.format(dateFmt)}", sub, "#22C55E"))
                     }
                     sat = sat.plusWeeks(1)
                 }
@@ -2742,13 +2803,13 @@ class NativeShiftsView(
                 for (d in sortedDates) {
                     if (rows.size >= 14) break
                     val day = loadedDaysMap[d] ?: continue
-                    val dow = (if (en) enDow else fiDow)[d.dayOfWeek.value - 1]
+                    val dow = (if (en) EN_WEEKDAYS else FI_WEEKDAYS)[d.dayOfWeek.value - 1]
                     if (selectedFilter == "LEAVES") {
                         for (a in day.absences) {
                             rows.add(
                                 SearchRow(
                                     d,
-                                    "$dow ${d.format(dateFmt)}",
+                                    "$dow ${d.format(FMT_DATE_SINGLE)}",
                                     a.title,
                                     if (a.kind == "sick") "#EF4444" else "#22C55E"
                                 )
@@ -2756,20 +2817,15 @@ class NativeShiftsView(
                         }
                     } else {
                         for (s in day.shifts) {
-                            val crosses = s.endMinutes < s.startMinutes
-                            val kind = when {
-                                crosses || s.startMinutes >= 20 * 60 || s.startMinutes < 4 * 60 -> "NIGHT"
-                                s.startMinutes >= 11 * 60 + 30 -> "EVENING"
-                                else -> "MORNING"
-                            }
-                            if (kind == selectedFilter) {
+                            val kind = classifyShift(s)
+                            if (kind.name == selectedFilter) {
                                 val col = when (kind) {
-                                    "NIGHT" -> "#A855F7"
-                                    "EVENING" -> "#F59E0B"
-                                    else -> "#22C55E"
+                                    ShiftKind.NIGHT -> "#A855F7"
+                                    ShiftKind.EVENING -> "#F59E0B"
+                                    ShiftKind.MORNING -> "#22C55E"
                                 }
                                 val loc = s.location.takeIf { it.isNotBlank() }?.let { " • $it" }.orEmpty()
-                                rows.add(SearchRow(d, "$dow ${d.format(dateFmt)}", "${s.startText}–${s.endText}$loc", col))
+                                rows.add(SearchRow(d, "$dow ${d.format(FMT_DATE_SINGLE)}", "${s.startText}–${s.endText}$loc", col))
                             }
                         }
                     }
@@ -2866,37 +2922,47 @@ class NativeShiftsView(
         scope.launch {
             val collected = withContext(Dispatchers.IO) {
                 val map = LinkedHashMap<LocalDate, CalendarDisplayDay>()
+                val monthsWithData = LinkedHashSet<YearMonth>()
                 val nowYm = YearMonth.now()
                 if (DemoModeHelper.isDemoEnabled(context)) {
                     val demoShifts = DemoModeHelper.generateDemoWorkShifts(context)
                     for (mOff in 0L..5L) {
                         val ym = nowYm.plusMonths(mOff)
-                        NumeronApiClient.buildMonthDisplayFromCachedShifts(demoShifts, ym.year, ym.monthValue)
-                            ?.days?.let { map.putAll(it) }
+                        val data = NumeronApiClient.buildMonthDisplayFromCachedShifts(demoShifts, ym.year, ym.monthValue)
+                        if (data != null) {
+                            map.putAll(data.days)
+                            monthsWithData.add(ym)
+                        }
                     }
                 } else {
-                    val cachedShifts = CalendarSyncHelper.loadCachedShifts(context)
+                    val cachedShifts by lazy { CalendarSyncHelper.loadCachedShifts(context) }
                     for (mOff in 0L..5L) {
                         val ym = nowYm.plusMonths(mOff)
-                        val mem = memoryMonths[ym]?.first
+                        val mem = getMemoryMonth(ym)?.first
                         val disk = mem ?: NumeronApiClient.loadMonthDisplayCache(context, ym.year, ym.monthValue)
                         val data = disk ?: cachedShifts?.let {
                             NumeronApiClient.buildMonthDisplayFromCachedShifts(it, ym.year, ym.monthValue)
                         }
-                        data?.days?.let { map.putAll(it) }
+                        if (data != null) {
+                            map.putAll(data.days)
+                            if (disk != null || data.days.values.any { it.shifts.isNotEmpty() || it.absences.isNotEmpty() }) {
+                                monthsWithData.add(ym)
+                            }
+                        }
                     }
                 }
-                // Etsitään viimeisin kuukausi jolla on merkintöjä (jotta tyhjistä lataamattomista kuukausista ei väitetä vapaaksi)
+                // Rajataan vapaa-viikonloppuhaku vain oikeasti ladattuihin kuukausiin viimeisimpään merkintään asti
                 val lastShiftDate = map.entries
                     .filter { it.value.shifts.isNotEmpty() || it.value.absences.isNotEmpty() }
                     .maxOfOrNull { it.key }
                     ?: nowYm.atEndOfMonth()
                 val horizon = YearMonth.from(lastShiftDate).atEndOfMonth()
-                map to horizon
+                Triple(map, monthsWithData, horizon)
             }
             if (dialog.isShowing) {
                 loadedDaysMap = collected.first
-                maxKnownDate = collected.second
+                loadedYearMonths = collected.second
+                maxKnownDate = collected.third
                 renderFilterResults()
             }
         }
@@ -2907,13 +2973,10 @@ class NativeShiftsView(
         morningRgb: Int,
         eveningRgb: Int,
         nightRgb: Int
-    ): Int {
-        val crossesMidnight = shift.endMinutes < shift.startMinutes
-        return when {
-            crossesMidnight || shift.startMinutes >= 20 * 60 || shift.startMinutes < 4 * 60 -> nightRgb
-            shift.startMinutes >= 11 * 60 + 30 -> eveningRgb
-            else -> morningRgb
-        }
+    ): Int = when (classifyShift(shift)) {
+        ShiftKind.NIGHT -> nightRgb
+        ShiftKind.EVENING -> eveningRgb
+        ShiftKind.MORNING -> morningRgb
     }
 
     private fun dp(value: Int): Int = UiStyleHelper.dp(context, value)
