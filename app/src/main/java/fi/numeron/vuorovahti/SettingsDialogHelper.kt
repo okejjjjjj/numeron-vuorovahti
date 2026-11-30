@@ -159,7 +159,7 @@ object SettingsDialogHelper {
         context: Context,
         onManualSync: () -> Unit,
         onManageChanges: () -> Unit,
-        onTestNotification: () -> Unit,
+        onTestNotification: (Int) -> Unit,
         onSaved: () -> Unit
     ) {
         val en = DemoModeHelper.isEnglish(context)
@@ -1670,7 +1670,11 @@ object SettingsDialogHelper {
             dialog.dismiss()
             onManageChanges()
         }
-        btnTestNotif.setOnClickListener { onTestNotification() }
+        btnTestNotif.setOnClickListener {
+            val testMins = (editReminder.text.toString().toIntOrNull()
+                ?: prefs.getInt("reminder_minutes", 30)).coerceIn(1, 240)
+            onTestNotification(testMins)
+        }
         btnCancel.setOnClickListener { dialog.dismiss() }
 
         btnSave.setOnClickListener {

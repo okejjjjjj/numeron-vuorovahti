@@ -10,7 +10,11 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Path
 import android.os.Build
 import android.os.Bundle
 import android.widget.RemoteViews
@@ -284,6 +288,50 @@ class ShiftReminderReceiver : BroadcastReceiver() {
             )
         }
 
+        private fun createColoredStampBadgeBitmap(accentColor: Int, isEnding: Boolean): Bitmap {
+            val size = 96
+            val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(bmp)
+            val cx = size / 2f
+            val cy = size / 2f
+
+            val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.FILL
+                color = accentColor
+            }
+            canvas.drawCircle(cx, cy, size * 0.46f, bgPaint)
+
+            val iconPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.STROKE
+                color = Color.WHITE
+                strokeWidth = 7.5f
+                strokeCap = Paint.Cap.ROUND
+                strokeJoin = Paint.Join.ROUND
+            }
+            // Piirretään selkeä sisään- (oikealle) tai ulos- (vasemmalle) nuoli + kehysviiva
+            val doorX = if (isEnding) size * 0.30f else size * 0.70f
+            val doorBack = if (isEnding) size * 0.42f else size * 0.58f
+            val doorPath = Path().apply {
+                moveTo(doorBack, size * 0.28f)
+                lineTo(doorX, size * 0.28f)
+                lineTo(doorX, size * 0.72f)
+                lineTo(doorBack, size * 0.72f)
+            }
+            canvas.drawPath(doorPath, iconPaint)
+
+            val shaftStartX = if (isEnding) size * 0.72f else size * 0.28f
+            val tipX = if (isEnding) size * 0.44f else size * 0.56f
+            val headOffset = if (isEnding) 11f else -11f
+            canvas.drawLine(shaftStartX, cy, tipX, cy, iconPaint)
+            val headPath = Path().apply {
+                moveTo(tipX + headOffset, cy - 11f)
+                lineTo(tipX, cy)
+                lineTo(tipX + headOffset, cy + 11f)
+            }
+            canvas.drawPath(headPath, iconPaint)
+            return bmp
+        }
+
         @RequiresApi(36)
         private fun postLiveUpdateStampNotification(
             context: Context,
@@ -327,11 +375,14 @@ class ShiftReminderReceiver : BroadcastReceiver() {
                 .lowercase()
                 .replaceFirstChar { if (it.isLowerCase()) it.titlecase() else it.toString() }
 
+            val badgeBitmap = createColoredStampBadgeBitmap(accentColor, isEnding)
             val builder = Notification.Builder(context, CHANNEL_ID_LIVE_PILL)
                 .setSmallIcon(smallIconRes)
+                .setLargeIcon(badgeBitmap)
                 .setContentTitle(contentTitle)
                 .setContentText(subtitleText)
                 .setSubText(subtitleText)
+                .setShortCriticalText(fallbackChipText)
                 .setCategory(Notification.CATEGORY_REMINDER)
                 .setColor(accentColor)
                 .setOngoing(true)
@@ -352,9 +403,7 @@ class ShiftReminderReceiver : BroadcastReceiver() {
                     .setUsesChronometer(true)
                     .setChronometerCountDown(true)
             } else {
-                builder
-                    .setShowWhen(false)
-                    .setShortCriticalText(fallbackChipText)
+                builder.setShowWhen(false)
             }
 
             nm.notify(notifId, builder.build())

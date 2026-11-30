@@ -127,6 +127,7 @@ class MainActivity : AppCompatActivity() {
     private var lastThemedAtMs: Long = 0L
 
     private var pendingAction: Action = Action.NONE
+    private var pendingTestNotifMinutes: Int? = null
     private var lastSessionRecoveryMs: Long = 0L
     private var currentTab: Tab = Tab.STAMP
     private var dashboardRedirectCount: Int = 0
@@ -782,7 +783,7 @@ class MainActivity : AppCompatActivity() {
                 context = this,
                 onManualSync = { startCalendarSync() },
                 onManageChanges = { CalendarChangeTracker.showManageChangesDialog(this) },
-                onTestNotification = { triggerTestReminderNotification() },
+                onTestNotification = { mins -> triggerTestReminderNotification(mins) },
                 onSaved = {
                     lastThemedUrl = null
                     lastThemedColorKey = null
@@ -818,10 +819,13 @@ class MainActivity : AppCompatActivity() {
         )
     }
 
-    private fun triggerTestReminderNotification() {
+    private fun triggerTestReminderNotification(overrideMinutes: Int? = null) {
+        val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val reminderMins = (overrideMinutes ?: prefs.getInt("reminder_minutes", 30)).coerceIn(1, 240)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) {
+            pendingTestNotifMinutes = reminderMins
             requestPermissionsIfMissing(
                 needCalendar = false,
                 needNotifications = true,
@@ -829,15 +833,16 @@ class MainActivity : AppCompatActivity() {
             )
             return
         }
+        pendingTestNotifMinutes = null
         val en = DemoModeHelper.isEnglish(this)
-        val timeStr = LocalTime.now().plusMinutes(30).format(FMT_TIME)
+        val timeStr = LocalTime.now().plusMinutes(reminderMins.toLong()).format(FMT_TIME)
         ShiftReminderReceiver().showReminderNotification(
             context = this,
             shiftTitle = if (en) "Morning Shift (Test notification)" else "Aamuvuoro (Testi-ilmoitus)",
             timeStr = timeStr,
             isEnding = false,
             isTest = true,
-            targetTimeMs = System.currentTimeMillis() + 30L * 60_000L
+            targetTimeMs = System.currentTimeMillis() + reminderMins * 60_000L
         )
     }
 
@@ -1099,8 +1104,10 @@ class MainActivity : AppCompatActivity() {
                 }
             }
             REQ_PERMS_TEST_NOTIF -> {
+                val mins = pendingTestNotifMinutes
+                pendingTestNotifMinutes = null
                 if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) {
-                    triggerTestReminderNotification()
+                    triggerTestReminderNotification(mins)
                 }
             }
             REQ_PERMS_MANUAL_SYNC -> {
