@@ -19,6 +19,9 @@ import android.os.VibratorManager
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.view.ViewOutlineProvider
+import android.view.animation.DecelerateInterpolator
+import android.view.animation.OvershootInterpolator
 import android.webkit.CookieManager
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
@@ -41,20 +44,47 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.ByteArrayInputStream
+import java.time.DayOfWeek
 import java.time.LocalDate
+import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
+import java.time.temporal.ChronoUnit
+import kotlin.random.Random
 
 class QuickStampActivity : AppCompatActivity() {
 
     companion object {
         private const val PREFS_NAME = "NumeronPrefs"
         private const val MAX_DEMO_HISTORY_ROWS = 20
+        private const val NORMAL_SUCCESS_CLOSE_MS = 1650L
+        private const val EXTENDED_SUCCESS_CLOSE_MS = 2150L
         private val FMT_TIME: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
         private val FMT_FULL_DATE: DateTimeFormatter = DateTimeFormatter.ofPattern("dd.MM.yyyy")
     }
 
     private enum class ResultStyle { SUCCESS, INFO, WARNING, ERROR }
+
+    private enum class GreetingTone { DEFAULT, POSITIVE, SPECIAL }
+
+    private enum class GreetingContext {
+        VACATION_START,
+        LONG_BREAK,
+        FREE_WEEKEND,
+        HOLIDAY_TOMORROW,
+        DAY_OFF_TOMORROW,
+        NIGHT_SHIFT_END,
+        NORMAL_OUT,
+        LAST_BEFORE_VACATION,
+        LAST_BEFORE_WEEKEND,
+        NORMAL_IN
+    }
+
+    private data class GreetingPayload(
+        val text: String,
+        val tone: GreetingTone,
+        val extendedReadTime: Boolean
+    )
 
     private val scope = CoroutineScope(Dispatchers.Main + SupervisorJob())
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -62,6 +92,9 @@ class QuickStampActivity : AppCompatActivity() {
     private var timeoutRunnable: Runnable? = null
     private var closeRunnable: Runnable? = null
 
+    private lateinit var dimView: View
+    private lateinit var cardContainer: LinearLayout
+    private lateinit var accentBar: View
     private lateinit var progressBar: ProgressBar
     private lateinit var statusBadge: TextView
     private lateinit var titleText: TextView
@@ -71,7 +104,9 @@ class QuickStampActivity : AppCompatActivity() {
     private var hiddenWebView: WebView? = null
 
     private var isCompleted = false
+    private var isClosing = false
     private var sessionRetried = false
+    private var currentGreetingExtendedRead = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         setTheme(R.style.Theme_Vuorovahti_Translucent)
@@ -84,6 +119,7 @@ class QuickStampActivity : AppCompatActivity() {
         }
 
         buildOverlayUi()
+        playEntranceAnimation()
         processIntent(intent)
     }
 
@@ -92,12 +128,14 @@ class QuickStampActivity : AppCompatActivity() {
         setIntent(intent)
         if (intent != null) {
             isCompleted = false
+            isClosing = false
             sessionRetried = false
             activeJob?.cancel()
             mainHandler.removeCallbacksAndMessages(null)
             cancelTimeout()
             destroyHiddenWebView()
             resetToLoadingUi()
+            playEntranceAnimation()
             processIntent(intent)
         }
     }
@@ -106,6 +144,7 @@ class QuickStampActivity : AppCompatActivity() {
 
     private fun buildOverlayUi() {
         val en = DemoModeHelper.isEnglish(this)
+        val isLight = UiStyleHelper.isLight(this)
         val accentColor = Color.parseColor(UiStyleHelper.accentHex(this))
 
         val root = FrameLayout(this).apply {
@@ -114,30 +153,73 @@ class QuickStampActivity : AppCompatActivity() {
                 ViewGroup.LayoutParams.MATCH_PARENT
             )
             setBackgroundColor(Color.TRANSPARENT)
+        }
+
+        dimView = View(this).apply {
+            setBackgroundColor(Color.argb(if (isLight) 96 else 138, 0, 0, 0))
+            alpha = 0f
+            layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
             setOnClickListener {
                 if (isCompleted) {
                     finishCleanly()
                 }
             }
         }
+        root.addView(dimView)
 
-        val card = LinearLayout(this).apply {
+        val cardWidthPx = minOf(resources.displayMetrics.widthPixels - dp(44), dp(332)).coerceAtLeast(dp(268))
+        cardContainer = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
-            background = UiStyleHelper.hairlineBg(this@QuickStampActivity, UiStyleHelper.cardHex(this@QuickStampActivity), 22f)
-            elevation = dp(12).toFloat()
-            setPadding(dp(26), dp(24), dp(26), dp(22))
+            background = UiStyleHelper.gradientRoundedBg(
+                context = this@QuickStampActivity,
+                startHex = UiStyleHelper.heroStartHex(this@QuickStampActivity),
+                endHex = UiStyleHelper.heroEndHex(this@QuickStampActivity),
+                radiusDp = 24f,
+                orientation = GradientDrawable.Orientation.TL_BR,
+                strokeHex = UiStyleHelper.borderHex(this@QuickStampActivity)
+            )
+            elevation = dp(16).toFloat()
+            outlineProvider = ViewOutlineProvider.BACKGROUND
+            clipToOutline = true
             isClickable = true
             isFocusable = true
+            setOnClickListener {
+                if (isCompleted) {
+                    finishCleanly()
+                }
+            }
             layoutParams = FrameLayout.LayoutParams(
-                dp(296),
+                cardWidthPx,
                 ViewGroup.LayoutParams.WRAP_CONTENT,
                 Gravity.CENTER
             )
         }
 
+        accentBar = View(this).apply {
+            setBackgroundColor(accentColor)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                dp(4)
+            )
+        }
+        cardContainer.addView(accentBar)
+
+        val body = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(dp(24), dp(22), dp(24), dp(22))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+        }
+
         val indicatorContainer = FrameLayout(this).apply {
-            layoutParams = LinearLayout.LayoutParams(dp(48), dp(48)).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(58), dp(58)).apply {
                 bottomMargin = dp(14)
             }
         }
@@ -145,39 +227,39 @@ class QuickStampActivity : AppCompatActivity() {
         progressBar = ProgressBar(this).apply {
             isIndeterminate = true
             indeterminateTintList = ColorStateList.valueOf(accentColor)
-            layoutParams = FrameLayout.LayoutParams(dp(42), dp(42), Gravity.CENTER)
+            layoutParams = FrameLayout.LayoutParams(dp(44), dp(44), Gravity.CENTER)
         }
         indicatorContainer.addView(progressBar)
 
         statusBadge = TextView(this).apply {
-            textSize = 20f
+            textSize = 24f
             setTypeface(null, Typeface.BOLD)
             gravity = Gravity.CENTER
             visibility = View.GONE
-            layoutParams = FrameLayout.LayoutParams(dp(44), dp(44), Gravity.CENTER)
+            layoutParams = FrameLayout.LayoutParams(dp(54), dp(54), Gravity.CENTER)
         }
         indicatorContainer.addView(statusBadge)
 
-        card.addView(indicatorContainer)
+        body.addView(indicatorContainer)
 
         titleText = TextView(this).apply {
             text = if (en) "Recording stamp" else "Suoritetaan leimausta"
-            textSize = 16f
+            textSize = 18.5f
             setTypeface(null, Typeface.BOLD)
-            setTextColor(Color.parseColor(UiStyleHelper.textPrimaryHex(this@QuickStampActivity)))
+            setTextColor(Color.parseColor(UiStyleHelper.textStrongHex(this@QuickStampActivity)))
             gravity = Gravity.CENTER
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply {
-                bottomMargin = dp(6)
+                bottomMargin = dp(5)
             }
         }
-        card.addView(titleText)
+        body.addView(titleText)
 
         statusText = TextView(this).apply {
             text = if (en) "Preparing connection…" else "Valmistellaan yhteyttä…"
-            textSize = 13.5f
+            textSize = 14.5f
             setTextColor(Color.parseColor(UiStyleHelper.textMutedHex(this@QuickStampActivity)))
             gravity = Gravity.CENTER
             UiStyleHelper.applyTabularNums(this)
@@ -186,29 +268,24 @@ class QuickStampActivity : AppCompatActivity() {
                 LinearLayout.LayoutParams.WRAP_CONTENT
             )
         }
-        card.addView(statusText)
+        body.addView(statusText)
 
         greetingText = TextView(this).apply {
-            text = buildGreeting(isEnding = false)
-            textSize = 13f
+            textSize = 15.5f
             setTypeface(null, Typeface.BOLD)
-            setTextColor(accentColor)
-            background = UiStyleHelper.hairlineBg(
-                this@QuickStampActivity,
-                UiStyleHelper.cardAltHex(this@QuickStampActivity),
-                12f,
-                strokeHex = null
-            )
             gravity = Gravity.CENTER
-            setPadding(dp(12), dp(8), dp(12), dp(8))
+            setLineSpacing(dp(3).toFloat(), 1f)
+            setPadding(dp(16), dp(13), dp(16), dp(13))
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply {
-                topMargin = dp(14)
+                topMargin = dp(16)
             }
         }
-        card.addView(greetingText)
+        body.addView(greetingText)
+
+        cardContainer.addView(body)
 
         webHolder = FrameLayout(this).apply {
             visibility = View.INVISIBLE
@@ -216,135 +293,602 @@ class QuickStampActivity : AppCompatActivity() {
             layoutParams = FrameLayout.LayoutParams(1, 1)
         }
         root.addView(webHolder)
-        root.addView(card)
+        root.addView(cardContainer)
 
         setContentView(root)
     }
 
-    private fun buildGreeting(isEnding: Boolean): String {
-        val en = DemoModeHelper.isEnglish(this)
-        val hour = LocalTime.now().hour
-        val options = if (en) {
-            if (isEnding) {
-                when (hour) {
-                    in 5..10 -> listOf(
-                        "Good morning, thank you for the night shift!",
-                        "Morning has arrived – get some well-earned rest!",
-                        "Night shift complete, have a restful day!"
-                    )
-                    in 11..16 -> listOf(
-                        "Thanks for your shift, enjoy the rest of your day!",
-                        "Shift wrapped up – have a great afternoon!",
-                        "Work done for now, enjoy your time off!"
-                    )
-                    in 17..21 -> listOf(
-                        "Good evening, thank you for your shift!",
-                        "Evening shift done – have a relaxing evening!",
-                        "Thanks for today's shift, enjoy your evening!"
-                    )
-                    else -> listOf(
-                        "Good night, thank you for your shift!",
-                        "Thanks for the late shift, sleep well!",
-                        "Shift complete – have a peaceful night!"
-                    )
-                }
-            } else {
-                when (hour) {
-                    in 4..9 -> listOf(
-                        "Good morning and have a great shift!",
-                        "Morning! Wishing you a smooth and steady shift!",
-                        "Have a pleasant morning shift!"
-                    )
-                    in 10..13 -> listOf(
-                        "Good day and have a smooth shift!",
-                        "Wishing you a productive day shift!",
-                        "Have a great shift today!"
-                    )
-                    in 14..17 -> listOf(
-                        "Good afternoon and have a great evening shift!",
-                        "Wishing you a smooth evening shift!",
-                        "Have a pleasant afternoon and evening shift!"
-                    )
-                    in 18..21 -> listOf(
-                        "Good evening and have a smooth shift!",
-                        "Wishing you a calm and steady evening!",
-                        "Have a great shift tonight!"
-                    )
-                    else -> listOf(
-                        "Good night and have a smooth night shift!",
-                        "Wishing you a calm and steady night shift!",
-                        "Have a great night shift!"
-                    )
-                }
+    private fun playEntranceAnimation() {
+        dimView.animate().cancel()
+        cardContainer.animate().cancel()
+
+        dimView.alpha = 0f
+        dimView.animate()
+            .alpha(1f)
+            .setDuration(180L)
+            .setInterpolator(DecelerateInterpolator())
+            .start()
+
+        cardContainer.alpha = 0f
+        cardContainer.scaleX = 0.92f
+        cardContainer.scaleY = 0.92f
+        cardContainer.animate()
+            .alpha(1f)
+            .scaleX(1f)
+            .scaleY(1f)
+            .setDuration(200L)
+            .setInterpolator(DecelerateInterpolator())
+            .start()
+    }
+
+    private fun applyGreetingPayload(payload: GreetingPayload) {
+        currentGreetingExtendedRead = payload.extendedReadTime
+        greetingText.text = payload.text
+        when (payload.tone) {
+            GreetingTone.POSITIVE, GreetingTone.SPECIAL -> {
+                val (bgHex, bdHex, fgHex) = UiStyleHelper.positiveColors(this)
+                greetingText.background = UiStyleHelper.hairlineBg(this, bgHex, 14f, bdHex)
+                greetingText.setTextColor(Color.parseColor(fgHex))
             }
-        } else {
-            if (isEnding) {
-                when (hour) {
-                    in 5..10 -> listOf(
-                        "Hyvää huomenta, kiitos yövuorosta!",
-                        "Aamu valkenee – hyvää lepoa vuoron päälle!",
-                        "Kiitos yövuorosta, nyt ansaituille unille!",
-                        "Hyvää huomenta ja rentouttavaa vapaata!"
-                    )
-                    in 11..16 -> listOf(
-                        "Kiitos työvuorosta, mukavaa loppupäivää!",
-                        "Vuoro paketissa – nauti loppupäivästä!",
-                        "Hyvää loppupäivää, kiitos panoksestasi!",
-                        "Työt tehty tältä erää, rentoa loppupäivää!"
-                    )
-                    in 17..21 -> listOf(
-                        "Hyvää iltaa, kiitos työvuorosta!",
-                        "Iltavuoro takana – mukavaa iltaa!",
-                        "Kiitos tästä vuorosta, rentouttavaa iltaa!",
-                        "Vuoro pulkassa, rauhallista iltaa!"
-                    )
-                    else -> listOf(
-                        "Hyvää yötä, kiitos työvuorosta!",
-                        "Kiitos myöhäisestä vuorosta, hyvää yötä!",
-                        "Työpäivä taputeltu – rauhallista yötä!",
-                        "Hyvää yötä ja mukavaa palautumista!"
-                    )
-                }
-            } else {
-                when (hour) {
-                    in 4..9 -> listOf(
-                        "Hyvää huomenta ja mukavaa työvuoroa!",
-                        "Huomenta! Virkeää mieltä ja sujuvaa vuoroa!",
-                        "Hyvää huomenta, tästä se työpäivä lähtee!",
-                        "Mukavaa aamuvuoroa ja hyvää työvirettä!"
-                    )
-                    in 10..13 -> listOf(
-                        "Hyvää päivää ja mukavaa työvuoroa!",
-                        "Mukavaa työpäivää, hommat rullaamaan!",
-                        "Hyvää päivää ja sujuvaa vuoroa!",
-                        "Tsemppiä päivän vuoroon!"
-                    )
-                    in 14..17 -> listOf(
-                        "Hyvää iltapäivää ja mukavaa iltavuoroa!",
-                        "Tsemppiä iltavuoroon ja hyvää työvirettä!",
-                        "Hyvää iltapäivää, sujuvaa vuoroa!",
-                        "Mukavaa ja sujuvaa iltavuoroa!"
-                    )
-                    in 18..21 -> listOf(
-                        "Hyvää iltaa ja tsemppiä vuoroon!",
-                        "Rauhallista ja sujuvaa iltaa vuoroon!",
-                        "Hyvää iltaa, hyvää virettä työvuoroon!",
-                        "Tsemppiä alkavaan vuoroon!"
-                    )
-                    else -> listOf(
-                        "Hyvää yötä ja tsemppiä yövuoroon!",
-                        "Rauhallista yövuoroa ja hyvää virettä!",
-                        "Tsemppiä yövuoroon, kyllä se siitä rullaa!",
-                        "Sujuvaa ja rauhallista yötä töihin!"
-                    )
-                }
+            GreetingTone.DEFAULT -> {
+                greetingText.background = UiStyleHelper.hairlineBg(
+                    this,
+                    UiStyleHelper.cardAltHex(this),
+                    14f,
+                    UiStyleHelper.hairlineHex(this)
+                )
+                greetingText.setTextColor(Color.parseColor(UiStyleHelper.accentHex(this)))
             }
         }
-        return options.random()
+        greetingText.visibility = View.VISIBLE
+    }
+
+    private fun isVacationLeave(shift: WorkShift): Boolean {
+        if (!shift.isAllDayLeave) return false
+        val t = shift.title.lowercase()
+        if (t.contains("sairaus") || t.contains("sick")) return false
+        return t.contains("loma") ||
+            t.contains("säästövapaa") ||
+            t.contains("lomarahavapaa") ||
+            t.contains("vacation") ||
+            t.contains("leave") ||
+            t.contains("holiday")
+    }
+
+    private fun detectGreetingContext(isEnding: Boolean): Pair<GreetingContext, String?> {
+        val en = DemoModeHelper.isEnglish(this)
+        val now = LocalDateTime.now()
+        val today = now.toLocalDate()
+        val tomorrow = today.plusDays(1)
+        val hour = now.hour
+
+        val shifts = try {
+            if (DemoModeHelper.isDemoEnabled(this)) {
+                DemoModeHelper.generateDemoWorkShifts(this)
+            } else {
+                CalendarSyncHelper.loadCachedShifts(this).orEmpty()
+            }
+        } catch (_: Exception) {
+            emptyList()
+        }
+
+        fun hasWorkOn(date: LocalDate): Boolean =
+            shifts.any { !it.isAllDayLeave && it.start.toLocalDate() == date }
+
+        fun hasVacationOn(date: LocalDate): Boolean =
+            shifts.any {
+                isVacationLeave(it) &&
+                    !date.isBefore(it.start.toLocalDate()) &&
+                    date.isBefore(it.end.toLocalDate())
+            }
+
+        if (isEnding) {
+            if (shifts.isNotEmpty()) {
+                // 1. Lomalle jäänti (heti tänään yövuorosta, huomenna tai välivapaan jälkeen 3 pv sisällä)
+                if (hour in 4..10 && hasVacationOn(today)) {
+                    return GreetingContext.VACATION_START to null
+                }
+                for (offset in 1L..3L) {
+                    val d = today.plusDays(offset)
+                    if (hasVacationOn(d)) {
+                        val anyWorkBefore = (1L until offset).any { hasWorkOn(today.plusDays(it)) }
+                        if (!anyWorkBefore) return GreetingContext.VACATION_START to null
+                    }
+                    if (hasWorkOn(d)) break
+                }
+
+                // 2. Pitkä vapaaputki (>= 3 kokonaista vapaapäivää ennen seuraavaa vuoroa)
+                val nextWork = shifts
+                    .filter { !it.isAllDayLeave && it.start.isAfter(now.plusHours(2)) }
+                    .minByOrNull { it.start }
+                if (nextWork != null) {
+                    val gapDays = ChronoUnit.DAYS.between(today, nextWork.start.toLocalDate())
+                    val fullOffDays = if (hour in 4..10) gapDays else (gapDays - 1L)
+                    if (fullOffDays >= 3L) {
+                        return GreetingContext.LONG_BREAK to null
+                    }
+                }
+
+                // 3. Viikonloppuvapaa (perjantai-ilta/iltapäivä tai lauantaiaamun yövuoron loppu)
+                val isFreeWeekend = when {
+                    today.dayOfWeek == DayOfWeek.FRIDAY &&
+                        !hasWorkOn(today.plusDays(1)) &&
+                        !hasWorkOn(today.plusDays(2)) -> true
+                    today.dayOfWeek == DayOfWeek.SATURDAY &&
+                        hour in 4..10 &&
+                        !hasWorkOn(today) &&
+                        !hasWorkOn(today.plusDays(1)) -> true
+                    else -> false
+                }
+                if (isFreeWeekend) {
+                    return GreetingContext.FREE_WEEKEND to null
+                }
+
+                // 4. Arkipyhävapaa tänään (aatto) tai huomenna
+                val todayHoliday = FinnishHolidays.getHolidayName(today, en)
+                val tomorrowHoliday = FinnishHolidays.getHolidayName(tomorrow, en)
+                if (tomorrowHoliday != null && !hasWorkOn(tomorrow)) {
+                    return GreetingContext.HOLIDAY_TOMORROW to tomorrowHoliday
+                }
+                if (todayHoliday != null && !hasWorkOn(tomorrow)) {
+                    return GreetingContext.HOLIDAY_TOMORROW to todayHoliday
+                }
+
+                // 5. Yksittäinen vapaapäivä huomenna (muu kuin yövuoron lopetus)
+                if (hour !in 5..10 && nextWork != null && !hasWorkOn(tomorrow)) {
+                    return GreetingContext.DAY_OFF_TOMORROW to null
+                }
+            }
+
+            if (hour in 5..10) {
+                return GreetingContext.NIGHT_SHIFT_END to null
+            }
+            return GreetingContext.NORMAL_OUT to null
+        } else {
+            if (shifts.isNotEmpty()) {
+                val vacationSoon = hasVacationOn(tomorrow) || (!hasWorkOn(tomorrow) && hasVacationOn(today.plusDays(2)))
+                if (vacationSoon) {
+                    return GreetingContext.LAST_BEFORE_VACATION to null
+                }
+                if (today.dayOfWeek == DayOfWeek.FRIDAY &&
+                    !hasWorkOn(today.plusDays(1)) &&
+                    !hasWorkOn(today.plusDays(2))
+                ) {
+                    return GreetingContext.LAST_BEFORE_WEEKEND to null
+                }
+            }
+            return GreetingContext.NORMAL_IN to null
+        }
+    }
+
+    private fun buildGreeting(
+        isEnding: Boolean,
+        forcedContext: GreetingContext? = null,
+        forcedHolidayName: String? = null
+    ): GreetingPayload {
+        val en = DemoModeHelper.isEnglish(this)
+        val hour = LocalTime.now().hour
+        val (ctx, detectedHoliday) = if (forcedContext != null) {
+            forcedContext to forcedHolidayName
+        } else {
+            detectGreetingContext(isEnding)
+        }
+        val holidayName = forcedHolidayName ?: detectedHoliday
+
+        fun combine(part1: List<String>, part2: List<String>, prefix: String = ""): String {
+            return "$prefix${part1.random()} ${part2.random()}"
+        }
+
+        val inTimeOpenersFi = when (hour) {
+            in 4..9 -> listOf("Hyvää huomenta!", "Huomenta!", "Pirteää aamua!", "Uusi päivä käyntiin!")
+            in 10..13 -> listOf("Hyvää päivää!", "Mukavaa päivää!", "Hyvää keskipäivää!", "Hommat rullaamaan!")
+            in 14..17 -> listOf("Hyvää iltapäivää!", "Mukavaa iltapäivää!", "Hyvää alkuiltaa!", "Tästä iltavuoroon!")
+            in 18..21 -> listOf("Hyvää iltaa!", "Rauhallista iltaa!", "Ilta käyntiin!", "Tsemppiä vuoroon!")
+            else -> listOf("Hyvää yötä!", "Rauhallista yötä!", "Tsemppiä yöhön!", "Yövuoroon!")
+        }
+        val inTimeOpenersEn = when (hour) {
+            in 4..9 -> listOf("Good morning!", "Morning!", "Fresh start!", "Ready for the morning!")
+            in 10..13 -> listOf("Good day!", "Have a great day!", "Midday shift ahead!", "Let's get rolling!")
+            in 14..17 -> listOf("Good afternoon!", "Afternoon!", "Evening shift ahead!", "Ready for the afternoon!")
+            in 18..21 -> listOf("Good evening!", "Peaceful evening!", "Evening shift time!", "Here we go!")
+            else -> listOf("Good night!", "Calm night ahead!", "Night shift time!", "Steady night ahead!")
+        }
+
+        return when (ctx) {
+            GreetingContext.VACATION_START -> {
+                val text = if (en) {
+                    combine(
+                        listOf("Shift complete!", "Thanks for your shift!", "Work is done for now!", "Time to switch off!"),
+                        listOf(
+                            "Have a wonderful, relaxing holiday!",
+                            "Enjoy your well-earned time off!",
+                            "Wishing you a refreshing vacation!",
+                            "Holiday mode starts now — enjoy every day!"
+                        ),
+                        prefix = "☀️ "
+                    )
+                } else {
+                    combine(
+                        listOf("Vuoro paketissa!", "Kiitos työvuorosta!", "Työt tehty tältä erää!", "Nyt saa hengähtää!"),
+                        listOf(
+                            "Ihanaa ja rentouttavaa lomaa!",
+                            "Nauti ansaitusta lomasta täysillä!",
+                            "Hyvää lomaa ja akkujen latausta!",
+                            "Loma alkaa nyt — nauti joka päivästä!"
+                        ),
+                        prefix = "☀️ "
+                    )
+                }
+                GreetingPayload(text, GreetingTone.SPECIAL, extendedReadTime = true)
+            }
+
+            GreetingContext.LONG_BREAK -> {
+                val text = if (en) {
+                    combine(
+                        listOf("Great job!", "Thanks for your shift!", "Shift wrapped up!", "Work all done!"),
+                        listOf(
+                            "Enjoy your well-deserved stretch of days off!",
+                            "Plenty of free days ahead — take it easy!",
+                            "Have a restful extended break!",
+                            "Time to recharge over the next few days!"
+                        ),
+                        prefix = "✨ "
+                    )
+                } else {
+                    combine(
+                        listOf("Hieno puristus!", "Kiitos työvuorosta!", "Vuoro hoidettu!", "Työt taputeltu!"),
+                        listOf(
+                            "Nauti useamman päivän vapaaputkesta!",
+                            "Edessä reilusti vapaata — ota rennosti!",
+                            "Hyvää pitkää vapaata ja lepoa!",
+                            "Nyt ehtii kunnolla palautua vapailla!"
+                        ),
+                        prefix = "✨ "
+                    )
+                }
+                GreetingPayload(text, GreetingTone.POSITIVE, extendedReadTime = true)
+            }
+
+            GreetingContext.FREE_WEEKEND -> {
+                val text = if (en) {
+                    combine(
+                        listOf("Shift wrapped up!", "Thanks for your work this week!", "All done!", "Great effort!"),
+                        listOf(
+                            "Have a relaxing free weekend!",
+                            "Enjoy your weekend off!",
+                            "Wishing you a peaceful weekend!",
+                            "Time to unwind this weekend!"
+                        ),
+                        prefix = "✨ "
+                    )
+                } else {
+                    combine(
+                        listOf("Vuoro pulkassa!", "Kiitos tästä viikosta!", "Työt tehty!", "Hienoa työtä!"),
+                        listOf(
+                            "Rentouttavaa viikonloppuvapaata!",
+                            "Nauti vapaasta viikonlopusta!",
+                            "Mukavaa ja leppoisaa viikonloppua!",
+                            "Hyvää vapaaviikonloppua!"
+                        ),
+                        prefix = "✨ "
+                    )
+                }
+                GreetingPayload(text, GreetingTone.POSITIVE, extendedReadTime = true)
+            }
+
+            GreetingContext.HOLIDAY_TOMORROW -> {
+                val hLow = holidayName.orEmpty().lowercase()
+                val text = when {
+                    hLow.contains("joulu") || hLow.contains("christmas") -> {
+                        if (en) {
+                            combine(
+                                listOf("Shift complete!", "Thanks for your shift!"),
+                                listOf("Wishing you a peaceful and warm Christmas!", "Enjoy a relaxing Christmas holiday!"),
+                                prefix = "🎄 "
+                            )
+                        } else {
+                            combine(
+                                listOf("Vuoro hoidettu!", "Kiitos työvuorosta!"),
+                                listOf("Rauhallista ja tunnelmallista joulun aikaa!", "Ihanaa ja leppoisaa joulua!"),
+                                prefix = "🎄 "
+                            )
+                        }
+                    }
+                    hLow.contains("juhannus") || hLow.contains("midsummer") -> {
+                        if (en) {
+                            combine(
+                                listOf("Shift complete!", "Thanks for your shift!"),
+                                listOf("Have a wonderful and relaxing Midsummer!", "Enjoy a bright Midsummer holiday!"),
+                                prefix = "☀️ "
+                            )
+                        } else {
+                            combine(
+                                listOf("Vuoro paketissa!", "Kiitos työvuorosta!"),
+                                listOf("Hyvää ja rentouttavaa juhannusta!", "Nauti kesäisestä juhannusvapaasta!"),
+                                prefix = "☀️ "
+                            )
+                        }
+                    }
+                    else -> {
+                        val hTag = holidayName?.takeIf { it.isNotBlank() }?.let { " ($it)" }.orEmpty()
+                        if (en) {
+                            combine(
+                                listOf("Shift complete!", "Thanks for your shift!", "Work wrapped up!"),
+                                listOf(
+                                    "Enjoy your holiday off$hTag!",
+                                    "Have a peaceful public holiday!",
+                                    "Relax and enjoy the holiday!"
+                                ),
+                                prefix = "✨ "
+                            )
+                        } else {
+                            combine(
+                                listOf("Vuoro hoidettu!", "Kiitos työvuorosta!", "Työt tehty!"),
+                                listOf(
+                                    "Hyvää vapaata pyhäpäivää$hTag!",
+                                    "Nauti vapaasta pyhäpäivästä!",
+                                    "Rauhallista pyhäpäivän jatkoa!"
+                                ),
+                                prefix = "✨ "
+                            )
+                        }
+                    }
+                }
+                GreetingPayload(text, GreetingTone.POSITIVE, extendedReadTime = true)
+            }
+
+            GreetingContext.DAY_OFF_TOMORROW -> {
+                val p1 = if (en) {
+                    when (hour) {
+                        in 11..16 -> listOf("Thanks for your shift!", "Shift wrapped up!", "Good afternoon!")
+                        in 17..21 -> listOf("Good evening!", "Thanks for your shift!", "Evening shift done!")
+                        else -> listOf("Good night!", "Thanks for your shift!", "All done for today!")
+                    }
+                } else {
+                    when (hour) {
+                        in 11..16 -> listOf("Kiitos työvuorosta!", "Vuoro paketissa!", "Hyvää iltapäivää!")
+                        in 17..21 -> listOf("Hyvää iltaa!", "Kiitos työvuorosta!", "Iltavuoro takana!")
+                        else -> listOf("Hyvää yötä!", "Kiitos työvuorosta!", "Työpäivä taputeltu!")
+                    }
+                }
+                val p2 = if (en) {
+                    listOf(
+                        "Enjoy your day off tomorrow!",
+                        "Take it easy — tomorrow is yours to rest!",
+                        "Have a relaxing day off ahead!",
+                        "Rest well and enjoy tomorrow off!"
+                    )
+                } else {
+                    listOf(
+                        "Nauti huomisen vapaapäivästä!",
+                        "Mukavaa vapaapäivää huomiselle!",
+                        "Ota rennosti — huomenna saa levätä!",
+                        "Hyvää palautumista vapaapäivään!"
+                    )
+                }
+                GreetingPayload(combine(p1, p2), GreetingTone.POSITIVE, extendedReadTime = false)
+            }
+
+            GreetingContext.NIGHT_SHIFT_END -> {
+                val text = if (en) {
+                    combine(
+                        listOf("Good morning!", "Morning has arrived!", "Thanks for the night shift!", "Night shift complete!"),
+                        listOf(
+                            "Get some well-earned sleep and rest!",
+                            "Have a peaceful, restful day ahead.",
+                            "Sleep well and recharge.",
+                            "Time for some much-deserved rest!"
+                        ),
+                        prefix = "🌙 "
+                    )
+                } else {
+                    combine(
+                        listOf("Hyvää huomenta!", "Aamu valkenee!", "Kiitos yövuorosta!", "Yövuoro takana!"),
+                        listOf(
+                            "Nyt ansaituille unille ja hyvää lepoa.",
+                            "Rentouttavaa vapaata yövuoron päälle!",
+                            "Nuku hyvin ja palaudu rauhassa.",
+                            "Kiitos yön uurastuksesta — hyviä unia!"
+                        ),
+                        prefix = "🌙 "
+                    )
+                }
+                GreetingPayload(text, GreetingTone.DEFAULT, extendedReadTime = false)
+            }
+
+            GreetingContext.NORMAL_OUT -> {
+                val text = if (en) {
+                    when (hour) {
+                        in 11..16 -> combine(
+                            listOf("Thanks for your shift!", "Shift wrapped up!", "Work done for now!", "Good afternoon!"),
+                            listOf(
+                                "Enjoy the rest of your day!",
+                                "Have a great, relaxing afternoon!",
+                                "Take it easy for the rest of the day.",
+                                "Wishing you a pleasant afternoon!"
+                            )
+                        )
+                        in 17..21 -> combine(
+                            listOf("Good evening!", "Evening shift done!", "Thanks for today's shift!", "Shift complete!"),
+                            listOf(
+                                "Have a calm and relaxing evening!",
+                                "Enjoy your evening off.",
+                                "Unwind and have a lovely evening!",
+                                "Wishing you a restful evening!"
+                            )
+                        )
+                        else -> combine(
+                            listOf("Good night!", "Thanks for the late shift!", "Shift complete!", "All wrapped up!"),
+                            listOf(
+                                "Sleep well and have a peaceful night!",
+                                "Rest up and recharge overnight.",
+                                "Wishing you a quiet, restful night!",
+                                "Get some good rest!"
+                            )
+                        )
+                    }
+                } else {
+                    when (hour) {
+                        in 11..16 -> combine(
+                            listOf("Kiitos työvuorosta!", "Vuoro paketissa!", "Työt tehty tältä erää!", "Hyvää iltapäivää!"),
+                            listOf(
+                                "Mukavaa ja rentoa loppupäivää!",
+                                "Nauti loppupäivästä!",
+                                "Hyvää palautumista iltapäivään.",
+                                "Ota loppupäivä rennosti!"
+                            )
+                        )
+                        in 17..21 -> combine(
+                            listOf("Hyvää iltaa!", "Iltavuoro takana!", "Kiitos tästä vuorosta!", "Vuoro pulkassa!"),
+                            listOf(
+                                "Mukavaa ja rauhallista iltaa!",
+                                "Rentouttavaa iltaa sinulle.",
+                                "Nauti rauhallisesta illasta!",
+                                "Hyvää lepoa illan päälle."
+                            )
+                        )
+                        else -> combine(
+                            listOf("Hyvää yötä!", "Kiitos myöhäisestä vuorosta!", "Työpäivä taputeltu!", "Vuoro paketissa!"),
+                            listOf(
+                                "Rauhallista yötä ja hyviä unia!",
+                                "Mukavaa palautumista ja hyvää yötä.",
+                                "Nuku hyvin!",
+                                "Leppoisaa yötä sinulle."
+                            )
+                        )
+                    }
+                }
+                GreetingPayload(text, GreetingTone.DEFAULT, extendedReadTime = false)
+            }
+
+            GreetingContext.LAST_BEFORE_VACATION -> {
+                val text = if (en) {
+                    combine(
+                        inTimeOpenersEn,
+                        listOf(
+                            "Last shift before holiday — you've got this!",
+                            "Just this shift left before vacation!",
+                            "Have a great final shift before your time off!"
+                        ),
+                        prefix = "☀️ "
+                    )
+                } else {
+                    combine(
+                        inTimeOpenersFi,
+                        listOf(
+                            "Viimeinen vuoro ennen lomaa — tsemppiä!",
+                            "Enää tämä vuoro, sitten alkaa loma!",
+                            "Hyvää työvirettä viimeiseen vuoroon ennen lomaa!"
+                        ),
+                        prefix = "☀️ "
+                    )
+                }
+                GreetingPayload(text, GreetingTone.SPECIAL, extendedReadTime = true)
+            }
+
+            GreetingContext.LAST_BEFORE_WEEKEND -> {
+                val text = if (en) {
+                    combine(
+                        inTimeOpenersEn,
+                        listOf(
+                            "Free weekend waiting right after this shift!",
+                            "Have a smooth shift — weekend off ahead!",
+                            "Great shift ahead, then enjoy your weekend off!"
+                        ),
+                        prefix = "✨ "
+                    )
+                } else {
+                    combine(
+                        inTimeOpenersFi,
+                        listOf(
+                            "Tämän jälkeen kohti vapaata viikonloppua!",
+                            "Hyvää työvirettä — viikonloppuvapaa häämöttää!",
+                            "Sujuvaa vuoroa ja sitten viikonlopun viettoon!"
+                        ),
+                        prefix = "✨ "
+                    )
+                }
+                GreetingPayload(text, GreetingTone.POSITIVE, extendedReadTime = false)
+            }
+
+            GreetingContext.NORMAL_IN -> {
+                val text = if (en) {
+                    val p2 = when (hour) {
+                        in 4..9 -> listOf(
+                            "Wishing you a smooth and steady morning shift.",
+                            "Have a pleasant and productive shift!",
+                            "Great energy for the morning ahead!",
+                            "Have a calm and easy morning shift."
+                        )
+                        in 10..13 -> listOf(
+                            "Have a smooth and steady day shift.",
+                            "Wishing you a productive shift today!",
+                            "Great energy for the day ahead!",
+                            "Have a pleasant shift today!"
+                        )
+                        in 14..17 -> listOf(
+                            "Wishing you a smooth evening shift!",
+                            "Have a pleasant afternoon and evening shift.",
+                            "Steady pace and great focus ahead!",
+                            "Have a great shift today!"
+                        )
+                        in 18..21 -> listOf(
+                            "Wishing you a calm and steady evening.",
+                            "Have a great shift tonight!",
+                            "Smooth sailing for the shift ahead!",
+                            "Have a pleasant evening shift."
+                        )
+                        else -> listOf(
+                            "Wishing you a calm and steady night shift!",
+                            "Have a smooth night shift ahead.",
+                            "Steady pace and peaceful hours tonight!",
+                            "Have a great night shift!"
+                        )
+                    }
+                    combine(inTimeOpenersEn, p2)
+                } else {
+                    val p2 = when (hour) {
+                        in 4..9 -> listOf(
+                            "Virkeää mieltä ja sujuvaa aamuvuoroa.",
+                            "Mukavaa ja tasaista työvuoroa!",
+                            "Hyvää työvirettä päivään!",
+                            "Sujuvaa ja mukavaa aamuvuoroa."
+                        )
+                        in 10..13 -> listOf(
+                            "Sujuvaa ja mukavaa työvuoroa.",
+                            "Tsemppiä päivän vuoroon!",
+                            "Hyvää työvirettä ja rauhallista tahtia.",
+                            "Mukavaa ja sujuvaa vuoroa!"
+                        )
+                        in 14..17 -> listOf(
+                            "Tsemppiä iltavuoroon ja hyvää työvirettä!",
+                            "Sujuvaa ja mukavaa iltavuoroa.",
+                            "Rauhallista ja tasaista iltavuoroa!",
+                            "Hyvää virettä loppupäivän vuoroon."
+                        )
+                        in 18..21 -> listOf(
+                            "Sujuvaa ja rauhallista vuoroa.",
+                            "Hyvää virettä alkavaan vuoroon!",
+                            "Tasaista ja mukavaa iltavuoroa.",
+                            "Sujuvaa työtä iltaan!"
+                        )
+                        else -> listOf(
+                            "Rauhallista yövuoroa ja hyvää virettä!",
+                            "Sujuvaa ja tasaista yötä töihin.",
+                            "Kyllä se siitä rullaa — mukavaa yövuoroa!",
+                            "Tasaista ja leppoisaa yövuoroa."
+                        )
+                    }
+                    combine(inTimeOpenersFi, p2)
+                }
+                GreetingPayload(text, GreetingTone.DEFAULT, extendedReadTime = false)
+            }
+        }
     }
 
     private fun resetToLoadingUi() {
         progressBar.visibility = View.VISIBLE
+        statusBadge.animate().cancel()
         statusBadge.visibility = View.GONE
         greetingText.visibility = View.VISIBLE
     }
@@ -353,7 +897,7 @@ class QuickStampActivity : AppCompatActivity() {
         title: String,
         subtitle: String,
         style: ResultStyle,
-        closeDelayMs: Long = 1200L
+        closeDelayMs: Long = NORMAL_SUCCESS_CLOSE_MS
     ) {
         if (isCompleted || isFinishing || isDestroyed) return
         isCompleted = true
@@ -368,16 +912,33 @@ class QuickStampActivity : AppCompatActivity() {
             ResultStyle.WARNING -> UiStyleHelper.warningColors(this)
             ResultStyle.ERROR -> UiStyleHelper.negativeColors(this)
         }
+        val barColorHex = when (style) {
+            ResultStyle.SUCCESS -> "#16A34A"
+            ResultStyle.INFO -> UiStyleHelper.accentHex(this)
+            ResultStyle.WARNING -> "#F59E0B"
+            ResultStyle.ERROR -> "#EF4444"
+        }
+        accentBar.setBackgroundColor(Color.parseColor(barColorHex))
 
         progressBar.visibility = View.GONE
         statusBadge.background = GradientDrawable().apply {
             shape = GradientDrawable.OVAL
             setColor(Color.parseColor(resolvedBg))
-            setStroke(dp(1), Color.parseColor(resolvedStroke))
+            setStroke(dp(2), Color.parseColor(resolvedStroke))
         }
         statusBadge.text = if (isSuccess) "✓" else "!"
         statusBadge.setTextColor(Color.parseColor(resolvedFg))
+        statusBadge.scaleX = 0.55f
+        statusBadge.scaleY = 0.55f
+        statusBadge.alpha = 0f
         statusBadge.visibility = View.VISIBLE
+        statusBadge.animate()
+            .scaleX(1f)
+            .scaleY(1f)
+            .alpha(1f)
+            .setDuration(260L)
+            .setInterpolator(OvershootInterpolator(1.6f))
+            .start()
 
         if (style == ResultStyle.WARNING || style == ResultStyle.ERROR) {
             greetingText.visibility = View.GONE
@@ -412,17 +973,34 @@ class QuickStampActivity : AppCompatActivity() {
     }
 
     private fun finishCleanly() {
+        if (isClosing) return
+        isClosing = true
         cancelTimeout()
         destroyHiddenWebView()
-        if (!isFinishing && !isDestroyed) {
-            finish()
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                overrideActivityTransition(OVERRIDE_TRANSITION_CLOSE, 0, 0)
-            } else {
-                @Suppress("DEPRECATION")
-                overridePendingTransition(0, 0)
+        if (isFinishing || isDestroyed) return
+
+        val doFinish = {
+            if (!isFinishing && !isDestroyed) {
+                finish()
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                    overrideActivityTransition(OVERRIDE_TRANSITION_CLOSE, 0, 0)
+                } else {
+                    @Suppress("DEPRECATION")
+                    overridePendingTransition(0, 0)
+                }
             }
         }
+
+        dimView.animate().cancel()
+        cardContainer.animate().cancel()
+        dimView.animate().alpha(0f).setDuration(140L).start()
+        cardContainer.animate()
+            .alpha(0f)
+            .scaleX(0.94f)
+            .scaleY(0.94f)
+            .setDuration(140L)
+            .withEndAction { doFinish() }
+            .start()
     }
 
     private fun scheduleTimeout(ms: Long = 22_000L) {
@@ -433,7 +1011,7 @@ class QuickStampActivity : AppCompatActivity() {
                 title = if (en) "Timed out" else "Aikakatkaisu",
                 subtitle = if (en) "Stamp could not be confirmed in time" else "Leimausta ei voitu vahvistaa ajoissa",
                 style = ResultStyle.WARNING,
-                closeDelayMs = 1700L
+                closeDelayMs = 1900L
             )
         }
         timeoutRunnable = r
@@ -447,6 +1025,9 @@ class QuickStampActivity : AppCompatActivity() {
         closeRunnable = null
     }
 
+    private fun successCloseDelayMs(): Long =
+        if (currentGreetingExtendedRead) EXTENDED_SUCCESS_CLOSE_MS else NORMAL_SUCCESS_CLOSE_MS
+
     private fun processIntent(incoming: Intent?) {
         val notifId = incoming?.getIntExtra("NOTIF_ID", -1) ?: -1
         if (notifId > 0) {
@@ -455,6 +1036,73 @@ class QuickStampActivity : AppCompatActivity() {
         }
 
         val en = DemoModeHelper.isEnglish(this)
+
+        // Väliaikainen testi: satunnainen leimausruudun esikatselu ilman oikeaa leimausta
+        if (incoming?.getBooleanExtra("IS_PREVIEW", false) == true) {
+            val previewEnding = Random.nextBoolean()
+            val previewCloseMs = incoming.getLongExtra("PREVIEW_DELAY_MS", 10_000L).coerceIn(2_000L, 30_000L)
+            val targetText = if (en) {
+                if (previewEnding) "Out" else "In"
+            } else {
+                if (previewEnding) "Ulos" else "Sisään"
+            }
+            val actionTitle = if (en) {
+                if (previewEnding) "Clocking out" else "Clocking in"
+            } else {
+                if (previewEnding) "Leimataan ulos" else "Leimataan sisään"
+            }
+            val dirColor = Color.parseColor(if (previewEnding) "#EA580C" else "#16A34A")
+            accentBar.setBackgroundColor(dirColor)
+            progressBar.indeterminateTintList = ColorStateList.valueOf(dirColor)
+            titleText.text = actionTitle
+            statusText.text = if (en) "Previewing stamp screen ($targetText)…" else "Esikatsellaan leimausruutua ($targetText)…"
+
+            val randomCtx = if (previewEnding) {
+                listOf(
+                    GreetingContext.VACATION_START,
+                    GreetingContext.LONG_BREAK,
+                    GreetingContext.FREE_WEEKEND,
+                    GreetingContext.HOLIDAY_TOMORROW,
+                    GreetingContext.DAY_OFF_TOMORROW,
+                    GreetingContext.NIGHT_SHIFT_END,
+                    GreetingContext.NORMAL_OUT
+                ).random()
+            } else {
+                listOf(
+                    GreetingContext.LAST_BEFORE_VACATION,
+                    GreetingContext.LAST_BEFORE_WEEKEND,
+                    GreetingContext.NORMAL_IN
+                ).random()
+            }
+            val sampleHoliday = if (randomCtx == GreetingContext.HOLIDAY_TOMORROW) {
+                if (en) {
+                    listOf("Midsummer Eve", "Christmas Eve", "May Day", "Independence Day").random()
+                } else {
+                    listOf("Juhannusaatto", "Jouluaatto", "Vappu", "Itsenäisyyspäivä").random()
+                }
+            } else {
+                null
+            }
+            applyGreetingPayload(buildGreeting(previewEnding, forcedContext = randomCtx, forcedHolidayName = sampleHoliday))
+
+            activeJob = scope.launch {
+                delay(550L)
+                val nowTime = LocalTime.now().format(FMT_TIME)
+                val secs = (previewCloseMs / 1000L).toInt()
+                showFinalState(
+                    title = if (en) "Stamp confirmed (Test)" else "Leimaus vahvistettu (Testi)",
+                    subtitle = if (en) {
+                        "$targetText • at $nowTime • Tap to close (${secs}s)"
+                    } else {
+                        "$targetText • klo $nowTime • Napauta sulkeaksesi ($secs s)"
+                    },
+                    style = ResultStyle.SUCCESS,
+                    closeDelayMs = previewCloseMs
+                )
+            }
+            return
+        }
+
         val isEnding = incoming?.getBooleanExtra("IS_ENDING", false) ?: false
         val isTest = incoming?.getBooleanExtra("IS_TEST", false) ?: false
         val targetText = if (en) {
@@ -468,13 +1116,12 @@ class QuickStampActivity : AppCompatActivity() {
             if (isEnding) "Leimataan ulos" else "Leimataan sisään"
         }
 
-        greetingText.text = buildGreeting(isEnding)
-        greetingText.visibility = View.VISIBLE
+        applyGreetingPayload(buildGreeting(isEnding))
 
+        val dirColor = Color.parseColor(if (isEnding) "#EA580C" else "#16A34A")
+        accentBar.setBackgroundColor(dirColor)
         titleText.text = actionTitle
-        progressBar.indeterminateTintList = ColorStateList.valueOf(
-            Color.parseColor(if (isEnding) "#F97316" else UiStyleHelper.accentHex(this))
-        )
+        progressBar.indeterminateTintList = ColorStateList.valueOf(dirColor)
 
         if (isTest) {
             statusText.text = if (en) "Test notification ($targetText)…" else "Testi-ilmoitus ($targetText)…"
@@ -484,7 +1131,7 @@ class QuickStampActivity : AppCompatActivity() {
                     title = if (en) "Test notification ($targetText)" else "Testi-ilmoitus ($targetText)",
                     subtitle = if (en) "No actual stamp was recorded" else "Oikeaa leimausta ei suoritettu",
                     style = ResultStyle.SUCCESS,
-                    closeDelayMs = 1400L
+                    closeDelayMs = EXTENDED_SUCCESS_CLOSE_MS
                 )
             }
             return
@@ -501,7 +1148,7 @@ class QuickStampActivity : AppCompatActivity() {
                 title = if (en) "Credentials missing" else "Tunnukset puuttuvat",
                 subtitle = if (en) "Check login in the app" else "Tarkista kirjautuminen sovelluksesta",
                 style = ResultStyle.WARNING,
-                closeDelayMs = 1700L
+                closeDelayMs = 1900L
             )
             return
         }
@@ -526,7 +1173,7 @@ class QuickStampActivity : AppCompatActivity() {
                     title = if (en) "Credentials missing" else "Tunnukset puuttuvat",
                     subtitle = if (en) "Check login in the app" else "Tarkista kirjautuminen sovelluksesta",
                     style = ResultStyle.WARNING,
-                    closeDelayMs = 1700L
+                    closeDelayMs = 1900L
                 )
                 return@launch
             }
@@ -536,7 +1183,7 @@ class QuickStampActivity : AppCompatActivity() {
                     title = if (en) "Login failed" else "Kirjautuminen epäonnistui",
                     subtitle = if (en) "Check username and password in Settings" else "Tarkista käyttäjätunnus ja salasana asetuksista",
                     style = ResultStyle.ERROR,
-                    closeDelayMs = 1700L
+                    closeDelayMs = 1900L
                 )
                 return@launch
             }
@@ -563,7 +1210,7 @@ class QuickStampActivity : AppCompatActivity() {
                         title = if (en) "Stamp confirmed" else "Leimaus vahvistettu",
                         subtitle = if (en) "$targetText • at $nowTime" else "$targetText • klo $nowTime",
                         style = ResultStyle.SUCCESS,
-                        closeDelayMs = 1150L
+                        closeDelayMs = successCloseDelayMs()
                     )
                 }
                 is StampSubmitResult.AlreadyInDirection -> {
@@ -572,7 +1219,7 @@ class QuickStampActivity : AppCompatActivity() {
                         title = if (en) "Not stamped" else "Ei leimattu",
                         subtitle = if (en) "Already clocked $targetText" else "Olet jo leimannut tilaan: $targetText",
                         style = ResultStyle.INFO,
-                        closeDelayMs = 1400L
+                        closeDelayMs = 1650L
                     )
                 }
                 is StampSubmitResult.ValidationRejected -> {
@@ -580,7 +1227,7 @@ class QuickStampActivity : AppCompatActivity() {
                         title = if (en) "Stamp rejected" else "Leimausta ei hyväksytty",
                         subtitle = result.message,
                         style = ResultStyle.WARNING,
-                        closeDelayMs = 2000L
+                        closeDelayMs = 2200L
                     )
                 }
                 is StampSubmitResult.Failed -> {
@@ -597,7 +1244,7 @@ class QuickStampActivity : AppCompatActivity() {
                             title = if (en) "Stamp failed" else "Leimaus epäonnistui",
                             subtitle = result.message,
                             style = ResultStyle.ERROR,
-                            closeDelayMs = 1700L
+                            closeDelayMs = 1900L
                         )
                     }
                 }
@@ -638,14 +1285,14 @@ class QuickStampActivity : AppCompatActivity() {
                     title = if (en) "Demo stamp confirmed" else "Demoleimaus vahvistettu",
                     subtitle = if (en) "$targetText • at $nowTime" else "$targetText • klo $nowTime",
                     style = ResultStyle.SUCCESS,
-                    closeDelayMs = 1200L
+                    closeDelayMs = successCloseDelayMs()
                 )
             } else {
                 showFinalState(
                     title = if (en) "Not stamped" else "Ei leimattu",
                     subtitle = if (en) "Demo mode: Already clocked $targetText" else "Demotila: Olet jo tilassa $targetText",
                     style = ResultStyle.INFO,
-                    closeDelayMs = 1400L
+                    closeDelayMs = 1650L
                 )
             }
         }
@@ -700,7 +1347,7 @@ class QuickStampActivity : AppCompatActivity() {
                     title = if (en) "Connection error" else "Yhteysvirhe",
                     subtitle = if (en) "Network connection failed" else "Verkkoyhteys epäonnistui",
                     style = ResultStyle.ERROR,
-                    closeDelayMs = 1600L
+                    closeDelayMs = 1800L
                 )
             }
 
@@ -742,7 +1389,7 @@ class QuickStampActivity : AppCompatActivity() {
                                 title = if (en) "Login failed" else "Kirjautuminen epäonnistui",
                                 subtitle = if (en) "Check username and password" else "Tarkista käyttäjätunnus ja salasana",
                                 style = ResultStyle.ERROR,
-                                closeDelayMs = 1700L
+                                closeDelayMs = 1900L
                             )
                         }
                     }
@@ -826,7 +1473,7 @@ class QuickStampActivity : AppCompatActivity() {
                         title = if (en) "Not stamped" else "Ei leimattu",
                         subtitle = if (en) "Already clocked $targetText" else "Olet jo leimannut tilaan: $targetText",
                         style = ResultStyle.INFO,
-                        closeDelayMs = 1400L
+                        closeDelayMs = 1650L
                     )
                 }
 
@@ -841,7 +1488,7 @@ class QuickStampActivity : AppCompatActivity() {
                         title = if (en) "Stamp failed" else "Leimaus epäonnistui",
                         subtitle = if (en) "Stamp button not found on page" else "Leimauspainiketta ei löytynyt sivulta",
                         style = ResultStyle.ERROR,
-                        closeDelayMs = 1600L
+                        closeDelayMs = 1800L
                     )
                 }
             }
@@ -896,7 +1543,7 @@ class QuickStampActivity : AppCompatActivity() {
                             title = if (en) "Session expired" else "Istunto vanhentunut",
                             subtitle = if (en) "Open the app and check login" else "Avaa sovellus ja tarkista kirjautuminen",
                             style = ResultStyle.ERROR,
-                            closeDelayMs = 1700L
+                            closeDelayMs = 1900L
                         )
                     }
                     return@evaluateJavascript
@@ -924,7 +1571,7 @@ class QuickStampActivity : AppCompatActivity() {
                         title = if (en) "Stamp confirmed" else "Leimaus vahvistettu",
                         subtitle = if (en) "$targetText • at $nowTime" else "$targetText • klo $nowTime",
                         style = ResultStyle.SUCCESS,
-                        closeDelayMs = 1150L
+                        closeDelayMs = successCloseDelayMs()
                     )
                 } else if (checkAttempt < 25) {
                     if (checkAttempt == 2) {
@@ -938,7 +1585,7 @@ class QuickStampActivity : AppCompatActivity() {
                         title = if (en) "Confirmation delayed" else "Vahvistus viivästyi",
                         subtitle = if (en) "Check stamp status in the app" else "Tarkista leimaustila sovelluksesta",
                         style = ResultStyle.WARNING,
-                        closeDelayMs = 1700L
+                        closeDelayMs = 1900L
                     )
                 }
             }
@@ -960,6 +1607,7 @@ class QuickStampActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         isCompleted = true
+        isClosing = true
         activeJob?.cancel()
         mainHandler.removeCallbacksAndMessages(null)
         cancelTimeout()
