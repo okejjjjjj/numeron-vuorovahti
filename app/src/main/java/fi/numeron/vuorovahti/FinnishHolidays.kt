@@ -11,7 +11,9 @@ import java.util.concurrent.ConcurrentHashMap
  */
 object FinnishHolidays {
 
-    private val cache = ConcurrentHashMap<Pair<Int, Boolean>, Map<LocalDate, String>>()
+    private const val MAX_CACHED_YEARS = 32
+    private val cacheFi = ConcurrentHashMap<Int, Map<LocalDate, String>>()
+    private val cacheEn = ConcurrentHashMap<Int, Map<LocalDate, String>>()
 
     fun easterSunday(year: Int): LocalDate {
         val a = year % 19
@@ -32,7 +34,14 @@ object FinnishHolidays {
     }
 
     fun getHolidaysForYear(year: Int, en: Boolean = false): Map<LocalDate, String> {
-        return cache.getOrPut(year to en) {
+        val targetCache = if (en) cacheEn else cacheFi
+        targetCache[year]?.let { return it }
+
+        if (targetCache.size >= MAX_CACHED_YEARS) {
+            targetCache.clear()
+        }
+
+        return targetCache.getOrPut(year) {
             val easter = easterSunday(year)
             val midsummerDay = LocalDate.of(year, 6, 20)
                 .with(TemporalAdjusters.nextOrSame(DayOfWeek.SATURDAY))
@@ -40,23 +49,28 @@ object FinnishHolidays {
             val allSaintsDay = LocalDate.of(year, 10, 31)
                 .with(TemporalAdjusters.nextOrSame(DayOfWeek.SATURDAY))
 
-            linkedMapOf(
-                LocalDate.of(year, 1, 1) to (if (en) "New Year's Day" else "Uudenvuodenpäivä"),
-                LocalDate.of(year, 1, 6) to (if (en) "Epiphany" else "Loppiainen"),
-                easter.minusDays(2) to (if (en) "Good Friday" else "Pitkäperjantai"),
-                easter to (if (en) "Easter Sunday" else "Pääsiäispäivä"),
-                easter.plusDays(1) to (if (en) "Easter Monday" else "2. pääsiäispäivä"),
-                LocalDate.of(year, 5, 1) to (if (en) "May Day" else "Vappu"),
-                easter.plusDays(39) to (if (en) "Ascension Day" else "Helatorstai"),
-                easter.plusDays(49) to (if (en) "Pentecost" else "Helluntaipäivä"),
-                midsummerEve to (if (en) "Midsummer Eve" else "Juhannusaatto"),
-                midsummerDay to (if (en) "Midsummer Day" else "Juhannuspäivä"),
-                allSaintsDay to (if (en) "All Saints' Day" else "Pyhäinpäivä"),
-                LocalDate.of(year, 12, 6) to (if (en) "Independence Day" else "Itsenäisyyspäivä"),
-                LocalDate.of(year, 12, 24) to (if (en) "Christmas Eve" else "Jouluaatto"),
-                LocalDate.of(year, 12, 25) to (if (en) "Christmas Day" else "Joulupäivä"),
-                LocalDate.of(year, 12, 26) to (if (en) "Boxing Day" else "Tapaninpäivä")
-            )
+            val map = LinkedHashMap<LocalDate, String>(16)
+            fun addHoliday(date: LocalDate, name: String) {
+                val existing = map[date]
+                map[date] = if (existing == null) name else "$existing / $name"
+            }
+
+            addHoliday(LocalDate.of(year, 1, 1), if (en) "New Year's Day" else "Uudenvuodenpäivä")
+            addHoliday(LocalDate.of(year, 1, 6), if (en) "Epiphany" else "Loppiainen")
+            addHoliday(easter.minusDays(2), if (en) "Good Friday" else "Pitkäperjantai")
+            addHoliday(easter, if (en) "Easter Sunday" else "Pääsiäispäivä")
+            addHoliday(easter.plusDays(1), if (en) "Easter Monday" else "2. pääsiäispäivä")
+            addHoliday(LocalDate.of(year, 5, 1), if (en) "May Day" else "Vappu")
+            addHoliday(easter.plusDays(39), if (en) "Ascension Day" else "Helatorstai")
+            addHoliday(easter.plusDays(49), if (en) "Pentecost" else "Helluntaipäivä")
+            addHoliday(midsummerEve, if (en) "Midsummer Eve" else "Juhannusaatto")
+            addHoliday(midsummerDay, if (en) "Midsummer Day" else "Juhannuspäivä")
+            addHoliday(allSaintsDay, if (en) "All Saints' Day" else "Pyhäinpäivä")
+            addHoliday(LocalDate.of(year, 12, 6), if (en) "Independence Day" else "Itsenäisyyspäivä")
+            addHoliday(LocalDate.of(year, 12, 24), if (en) "Christmas Eve" else "Jouluaatto")
+            addHoliday(LocalDate.of(year, 12, 25), if (en) "Christmas Day" else "Joulupäivä")
+            addHoliday(LocalDate.of(year, 12, 26), if (en) "Boxing Day" else "Tapaninpäivä")
+            map
         }
     }
 

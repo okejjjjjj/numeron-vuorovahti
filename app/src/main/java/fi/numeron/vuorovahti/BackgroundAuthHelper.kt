@@ -13,9 +13,12 @@ import java.io.OutputStreamWriter
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
-import java.util.concurrent.ConcurrentHashMap
+import java.security.MessageDigest
 
 object BackgroundAuthHelper {
+    private const val PREFS_NAME = "NumeronPrefs"
+    private const val USER_AGENT = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36"
+
     private val cookieSyncLock = Any()
     private val authMutex = Mutex()
     @Volatile
@@ -25,10 +28,22 @@ object BackgroundAuthHelper {
     @Volatile
     private var blockedCredentialFingerprint: String = ""
 
+    private data class HttpResult(
+        val finalUrl: String,
+        val statusCode: Int,
+        val body: String
+    )
+
+    private sealed class LoginAttempt {
+        object Success : LoginAttempt()
+        data class InvalidCredentials(val reason: String) : LoginAttempt()
+        data class Failure(val message: String) : LoginAttempt()
+    }
+
     fun computeCredentialFingerprint(baseUrl: String, username: String, password: String): String {
         val raw = "${baseUrl.trim()}\u0000${username.trim()}\u0000$password"
         return try {
-            val digest = java.security.MessageDigest.getInstance("SHA-256")
+            val digest = MessageDigest.getInstance("SHA-256")
                 .digest(raw.toByteArray(Charsets.UTF_8))
             digest.joinToString("") { "%02x".format(it) }
         } catch (_: Exception) {
@@ -43,7 +58,7 @@ object BackgroundAuthHelper {
         if (baseUrl.isBlank() || username.isBlank() || password.isBlank()) return false
         val fp = computeCredentialFingerprint(baseUrl, username, password)
         if (blockedCredentialFingerprint == fp) return true
-        val storedFp = context.getSharedPreferences("NumeronPrefs", Context.MODE_PRIVATE)
+        val storedFp = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .getString("failed_auth_fingerprint", "")
             .orEmpty()
         if (storedFp == fp) {
@@ -54,7 +69,7 @@ object BackgroundAuthHelper {
     }
 
     fun getBlockedReason(context: Context): String {
-        return context.getSharedPreferences("NumeronPrefs", Context.MODE_PRIVATE)
+        return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .getString("failed_auth_message", "")
             .orEmpty()
     }
@@ -71,7 +86,7 @@ object BackgroundAuthHelper {
         blockedCredentialFingerprint = fp
         lastAuthSuccessMs = 0L
         lastAuthBaseUrl = ""
-        context.getSharedPreferences("NumeronPrefs", Context.MODE_PRIVATE)
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit()
             .putString("failed_auth_fingerprint", fp)
             .putString("failed_auth_message", reason)
@@ -84,7 +99,7 @@ object BackgroundAuthHelper {
         lastAuthBaseUrl = ""
         blockedCredentialFingerprint = ""
         if (context != null) {
-            context.getSharedPreferences("NumeronPrefs", Context.MODE_PRIVATE)
+            context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
                 .edit()
                 .putLong("last_valid_session_ms", 0L)
                 .remove("failed_auth_fingerprint")
@@ -125,27 +140,58 @@ object BackgroundAuthHelper {
                 return@withLock true
             }
 
-        val cookieStore = mutableMapOf<String, String>()
+            val cookieStore = LinkedHashMap<String, String>()
+            when (val attempt = submitLoginForm(baseUrl, username, password, cookieStore)) {
+                is LoginAttempt.Success -> {
+                    SessionCookieStore.replaceAll(context, baseUrl, cookieStore)
+                    lastAuthBaseUrl = baseUrl
+                    lastAuthSuccessMs = System.currentTimeMillis()
+                    true
+                }
+                is LoginAttempt.InvalidCredentials -> {
+                    markCredentialFailed(
+                        context = context,
+                        baseUrl = baseUrl,
+                        username = username,
+                        password = password,
+                        reason = attempt.reason
+                    )
+                    false
+                }
+                is LoginAttempt.Failure -> false
+            }
+        }
+    }
 
-        try {
+    private fun resolveUrl(baseUrl: String, target: String): String {
+        return if (target.startsWith("http://", ignoreCase = true) || target.startsWith("https://", ignoreCase = true)) {
+            target
+        } else {
+            URL(URL(baseUrl), target).toString()
+        }
+    }
+
+    private fun submitLoginForm(
+        baseUrl: String,
+        username: String,
+        password: String,
+        cookieStore: MutableMap<String, String>
+    ): LoginAttempt {
+        return try {
             // 1. Hae kirjautumissivu ja poimi lomake + __RequestVerificationToken
             val initial = executeRequest(
                 urlString = "$baseUrl/Login/Login",
                 method = "GET",
                 cookieStore = cookieStore
-            ) ?: return@withContext false
+            ) ?: return LoginAttempt.Failure("Yhteysvirhe: Organisaatiota '$baseUrl' ei löytynyt tai verkkoyhteys puuttuu.")
 
             val doc = Jsoup.parse(initial.body, initial.finalUrl)
             val form = doc.selectFirst("#LoginForm")
                 ?: doc.selectFirst("form:has(input[type=password])")
-                ?: return@withContext false
+                ?: return LoginAttempt.Failure("Virhe: Kirjautumislomaketta ei tunnistettu sivulta.")
 
             val actionAttr = form.attr("action").ifBlank { initial.finalUrl }
-            val postUrl = if (actionAttr.startsWith("http")) {
-                actionAttr
-            } else {
-                URL(URL(initial.finalUrl), actionAttr).toString()
-            }
+            val postUrl = resolveUrl(initial.finalUrl, actionAttr)
 
             val formParams = mutableListOf<Pair<String, String>>()
             form.select("input[type=hidden]").forEach { input ->
@@ -176,52 +222,38 @@ object BackgroundAuthHelper {
                 cookieStore = cookieStore,
                 postBody = encodedBody,
                 stopAfterRedirect = true
-            ) ?: return@withContext false
+            ) ?: return LoginAttempt.Failure("Yhteysvirhe kirjautumisen aikana.")
 
-            val stillOnLogin = if (loginResp.body.isNotEmpty()) {
-                Jsoup.parse(loginResp.body).selectFirst("#LoginForm, input[type=password]") != null
+            if (loginResp.statusCode !in 200..399) {
+                return LoginAttempt.Failure("Palvelinvirhe kirjautumisessa (HTTP ${loginResp.statusCode}).")
+            }
+
+            val respDoc = if (loginResp.body.isNotEmpty()) Jsoup.parse(loginResp.body) else null
+            val stillOnLogin = if (respDoc != null) {
+                respDoc.selectFirst("#LoginForm, input[type=password]") != null
             } else {
                 loginResp.finalUrl.contains("/Login", ignoreCase = true)
             }
-            if (loginResp.statusCode !in 200..399 || stillOnLogin || cookieStore.isEmpty()) {
-                if (loginResp.statusCode in 200..399 && stillOnLogin) {
-                    val errReason = if (loginResp.body.isNotEmpty()) {
-                        Jsoup.parse(loginResp.body)
-                            .selectFirst(".validation-summary-errors, .alert-danger")
-                            ?.text()
-                            ?.trim()
-                            .orEmpty()
-                    } else {
-                        ""
-                    }
-                    markCredentialFailed(
-                        context = context,
-                        baseUrl = baseUrl,
-                        username = username,
-                        password = password,
-                        reason = errReason.ifEmpty { "Virheellinen käyttäjätunnus tai salasana." }
-                    )
-                }
-                return@withContext false
+
+            if (stillOnLogin) {
+                val errText = respDoc
+                    ?.selectFirst(".validation-summary-errors, .alert-danger")
+                    ?.text()
+                    ?.trim()
+                    .orEmpty()
+                return LoginAttempt.InvalidCredentials(
+                    errText.ifEmpty { "Virheellinen käyttäjätunnus tai salasana." }
+                )
+            }
+            if (cookieStore.isEmpty()) {
+                return LoginAttempt.Failure("Virheellinen käyttäjätunnus tai salasana.")
             }
 
-            // 3. Tallenna evästeet natiiviin SessionCookieStoreen (ilman Chromiumia)
-            SessionCookieStore.replaceAll(context, baseUrl, cookieStore)
-            lastAuthBaseUrl = baseUrl
-            lastAuthSuccessMs = System.currentTimeMillis()
-
-            true
-        } catch (_: Exception) {
-            false
-        }
+            LoginAttempt.Success
+        } catch (e: Exception) {
+            LoginAttempt.Failure("Yhteysvirhe: ${e.message ?: "Palvelimeen ei saatu yhteyttä"}")
         }
     }
-
-    private data class HttpResult(
-        val finalUrl: String,
-        val statusCode: Int,
-        val body: String
-    )
 
     private fun executeRequest(
         urlString: String,
@@ -241,7 +273,7 @@ object BackgroundAuthHelper {
                 requestMethod = currentMethod
                 connectTimeout = 15000
                 readTimeout = 15000
-                setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36")
+                setRequestProperty("User-Agent", USER_AGENT)
 
                 if (cookieStore.isNotEmpty()) {
                     val cookieHeader = cookieStore.entries.joinToString("; ") { "${it.key}=${it.value}" }
@@ -271,7 +303,13 @@ object BackgroundAuthHelper {
                         if (eqIndex > 0) {
                             val name = pair.substring(0, eqIndex).trim()
                             val value = pair.substring(eqIndex + 1).trim()
-                            if (value.isNotEmpty()) {
+                            val attrs = rawCookie.substringAfter(";", "")
+                            val expired = attrs.split(";").any { attr ->
+                                val trimmed = attr.trim()
+                                trimmed.equals("Max-Age=0", ignoreCase = true) ||
+                                    trimmed.startsWith("Max-Age=-", ignoreCase = true)
+                            }
+                            if (value.isNotEmpty() && !expired) {
                                 cookieStore[name] = value
                             } else {
                                 cookieStore.remove(name)
@@ -281,11 +319,7 @@ object BackgroundAuthHelper {
 
                 if (code in 300..399) {
                     val location = conn.getHeaderField("Location") ?: return null
-                    val nextUrl = if (location.startsWith("http")) {
-                        location
-                    } else {
-                        URL(URL(currentUrl), location).toString()
-                    }
+                    val nextUrl = resolveUrl(currentUrl, location)
                     if (stopAfterRedirect && cookieStore.isNotEmpty() && !nextUrl.contains("/Login", ignoreCase = true)) {
                         return HttpResult(nextUrl, code, "")
                     }
@@ -294,7 +328,7 @@ object BackgroundAuthHelper {
                     currentBody = null
                 } else {
                     val stream = if (code in 200..299) conn.inputStream else conn.errorStream
-                    val text = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
+                    val text = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
                     return HttpResult(currentUrl, code, text)
                 }
             } finally {
@@ -305,77 +339,24 @@ object BackgroundAuthHelper {
     }
 
     fun testCredentials(baseUrl: String, username: String, password: String): Pair<Boolean, String> {
-        val cookieStore = mutableMapOf<String, String>()
-        return try {
-            val initial = executeRequest(
-                urlString = "$baseUrl/Login/Login",
-                method = "GET",
-                cookieStore = cookieStore
-            ) ?: return false to "Yhteysvirhe: Organisaatiota '$baseUrl' ei löytynyt tai verkkoyhteys puuttuu."
-
-            val doc = Jsoup.parse(initial.body, initial.finalUrl)
-            val form = doc.selectFirst("#LoginForm")
-                ?: doc.selectFirst("form:has(input[type=password])")
-                ?: return false to "Virhe: Kirjautumislomaketta ei tunnistettu sivulta."
-
-            val actionAttr = form.attr("action").ifBlank { initial.finalUrl }
-            val postUrl = if (actionAttr.startsWith("http")) {
-                actionAttr
-            } else {
-                URL(URL(initial.finalUrl), actionAttr).toString()
-            }
-
-            val formParams = mutableListOf<Pair<String, String>>()
-            form.select("input[type=hidden]").forEach { input ->
-                val name = input.attr("name")
-                if (name.isNotBlank()) {
-                    formParams.add(name to input.attr("value"))
-                }
-            }
-
-            val userField = form.selectFirst("#Username, input[name=Username], input[type=text]")
-                ?.attr("name")
-                ?.ifBlank { "Username" } ?: "Username"
-            val passField = form.selectFirst("#Password, input[name=Password], input[type=password]")
-                ?.attr("name")
-                ?.ifBlank { "Password" } ?: "Password"
-
-            formParams.add(userField to username)
-            formParams.add(passField to password)
-
-            val encodedBody = formParams.joinToString("&") { (k, v) ->
-                "${URLEncoder.encode(k, "UTF-8")}=${URLEncoder.encode(v, "UTF-8")}"
-            }
-
-            val loginResp = executeRequest(
-                urlString = postUrl,
-                method = "POST",
-                cookieStore = cookieStore,
-                postBody = encodedBody
-            ) ?: return false to "Yhteysvirhe kirjautumisen aikana."
-
-            if (loginResp.statusCode !in 200..399) {
-                return false to "Palvelinvirhe kirjautumisessa (HTTP ${loginResp.statusCode})."
-            }
-            val respDoc = Jsoup.parse(loginResp.body)
-            val stillOnLogin = respDoc.selectFirst("#LoginForm, input[type=password]") != null
-            if (stillOnLogin || cookieStore.isEmpty()) {
-                val errText = respDoc.selectFirst(".validation-summary-errors, .alert-danger")?.text()?.trim().orEmpty()
-                if (errText.isNotEmpty()) {
-                    false to "Kirjautuminen epäonnistui: $errText"
+        val cookieStore = LinkedHashMap<String, String>()
+        return when (val attempt = submitLoginForm(baseUrl, username, password, cookieStore)) {
+            is LoginAttempt.Success -> true to "Yhteys ja tunnukset toimivat! ($baseUrl)"
+            is LoginAttempt.InvalidCredentials -> {
+                val msg = if (attempt.reason == "Virheellinen käyttäjätunnus tai salasana.") {
+                    attempt.reason
                 } else {
-                    false to "Virheellinen käyttäjätunnus tai salasana."
+                    "Kirjautuminen epäonnistui: ${attempt.reason}"
                 }
-            } else {
-                true to "Yhteys ja tunnukset toimivat! ($baseUrl)"
+                false to msg
             }
-        } catch (e: Exception) {
-            false to "Yhteysvirhe: ${e.message ?: "Palvelimeen ei saatu yhteyttä"}"
+            is LoginAttempt.Failure -> false to attempt.message
         }
     }
 
     suspend fun fetchAuthenticatedPages(context: Context, urls: List<String>): List<String>? = withContext(Dispatchers.IO) {
         if (urls.isEmpty()) return@withContext emptyList()
+        if (DemoModeHelper.isDemoEnabled(context)) return@withContext null
         val baseUrl = UrlNormalizer.getSavedBaseUrl(context)
         if (baseUrl.isBlank()) return@withContext null
 
@@ -385,13 +366,36 @@ object BackgroundAuthHelper {
 
         fun persistUpdatedCookies(updated: Map<String, String>, original: Map<String, String>) = synchronized(cookieSyncLock) {
             if (updated == original) return
-            SessionCookieStore.replaceAll(context, baseUrl, updated)
+            val merged = SessionCookieStore.getCookieMap(context, baseUrl).toMutableMap()
+            var changed = false
+            for ((k, v) in updated) {
+                if (original[k] != v && merged[k] != v) {
+                    merged[k] = v
+                    changed = true
+                }
+            }
+            for (k in original.keys) {
+                if (k !in updated && merged.remove(k) != null) {
+                    changed = true
+                }
+            }
+            if (changed) {
+                SessionCookieStore.replaceAll(context, baseUrl, merged)
+            }
+        }
+
+        fun isUnauthenticatedResponse(res: HttpResult?): Boolean {
+            return res == null ||
+                res.statusCode == 401 ||
+                res.statusCode == 403 ||
+                res.finalUrl.contains("/Login", ignoreCase = true) ||
+                res.body.contains("id=\"LoginForm\"", ignoreCase = true)
         }
 
         suspend fun fetchAllParallel(baseCookies: Map<String, String>): List<HttpResult?> = coroutineScope {
             urls.map { targetUrl ->
                 async(Dispatchers.IO) {
-                    val localStore = ConcurrentHashMap(baseCookies)
+                    val localStore = LinkedHashMap(baseCookies)
                     val res = executeRequest(targetUrl, "GET", localStore)
                     if (res != null) {
                         persistUpdatedCookies(localStore, baseCookies)
@@ -408,13 +412,7 @@ object BackgroundAuthHelper {
         }
 
         var responses = fetchAllParallel(cookies)
-        val anyNeedsLogin = responses.any { res ->
-            res == null ||
-                res.finalUrl.contains("/Login", ignoreCase = true) ||
-                res.body.contains("id=\"LoginForm\"", ignoreCase = true)
-        }
-
-        if (anyNeedsLogin) {
+        if (responses.any(::isUnauthenticatedResponse)) {
             if (!ensureAuthenticatedSession(context, forceRefresh = true)) return@withContext null
             cookies = readCookiesFromManager()
             responses = fetchAllParallel(cookies)
@@ -422,18 +420,14 @@ object BackgroundAuthHelper {
 
         val bodies = ArrayList<String>(responses.size)
         for (res in responses) {
-            if (res == null ||
-                res.statusCode !in 200..299 ||
-                res.finalUrl.contains("/Login", ignoreCase = true) ||
-                res.body.contains("id=\"LoginForm\"", ignoreCase = true)
-            ) {
+            if (res == null || res.statusCode !in 200..299 || isUnauthenticatedResponse(res)) {
                 return@withContext null
             }
             NumeronApiClient.extractAndSaveMaxSessionTime(context, res.body)
             bodies.add(res.body)
         }
 
-        context.getSharedPreferences("NumeronPrefs", Context.MODE_PRIVATE)
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit()
             .putLong("last_valid_session_ms", System.currentTimeMillis())
             .apply()

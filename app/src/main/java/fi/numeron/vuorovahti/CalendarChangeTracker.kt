@@ -1,24 +1,24 @@
 package fi.numeron.vuorovahti
 
-import android.app.Dialog
+import android.app.Activity
 import android.app.DatePickerDialog
+import android.app.Dialog
 import android.app.TimePickerDialog
 import android.content.ContentUris
 import android.content.ContentValues
 import android.content.Context
+import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Typeface
-import android.graphics.drawable.GradientDrawable
+import android.os.Handler
+import android.os.Looper
 import android.provider.CalendarContract
 import android.text.InputType
-import android.view.Gravity
 import android.view.View
-import android.view.ViewGroup
 import android.widget.Button
 import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.LinearLayout
-import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import org.json.JSONArray
@@ -27,6 +27,7 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
+import java.util.concurrent.Executors
 
 
 enum class ChangeType {
@@ -104,7 +105,30 @@ object CalendarChangeTracker {
     private const val PREFS_NAME = "NumeronPrefs"
     private const val KEY_CHANGES = "last_calendar_changes"
 
-    fun saveChanges(context: Context, changes: List<CalendarChangeItem>) {
+    private val FMT_DATE: DateTimeFormatter = DateTimeFormatter.ofPattern("dd.MM.yyyy")
+    private val FMT_TIME: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
+
+    private val trackerLock = Any()
+    private val ioExecutor = Executors.newSingleThreadExecutor()
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    private fun <T> runAsyncThenUi(
+        context: Context,
+        work: (Context) -> T,
+        onResult: (T) -> Unit
+    ) {
+        val appCtx = context.applicationContext
+        ioExecutor.execute {
+            val result = work(appCtx)
+            mainHandler.post {
+                val act = context as? Activity
+                if (act != null && (act.isFinishing || act.isDestroyed)) return@post
+                onResult(result)
+            }
+        }
+    }
+
+    fun saveChanges(context: Context, changes: List<CalendarChangeItem>) = synchronized(trackerLock) {
         val arr = JSONArray()
         for (item in changes) {
             arr.put(item.toJson())
@@ -115,22 +139,25 @@ object CalendarChangeTracker {
             .apply()
     }
 
-    fun getLastChanges(context: Context): List<CalendarChangeItem> {
+    fun getLastChanges(context: Context): List<CalendarChangeItem> = synchronized(trackerLock) {
         val raw = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .getString(KEY_CHANGES, null) ?: return emptyList()
+            .getString(KEY_CHANGES, null) ?: return@synchronized emptyList()
         val result = mutableListOf<CalendarChangeItem>()
         try {
             val arr = JSONArray(raw)
             for (i in 0 until arr.length()) {
-                result.add(CalendarChangeItem.fromJson(arr.getJSONObject(i)))
+                try {
+                    result.add(CalendarChangeItem.fromJson(arr.getJSONObject(i)))
+                } catch (_: Exception) {
+                }
             }
         } catch (_: Exception) {
         }
-        return result
+        result
     }
 
-    fun mergeChanges(context: Context, newChanges: List<CalendarChangeItem>) {
-        if (newChanges.isEmpty()) return
+    fun mergeChanges(context: Context, newChanges: List<CalendarChangeItem>) = synchronized(trackerLock) {
+        if (newChanges.isEmpty()) return@synchronized
         val existing = getLastChanges(context).toMutableList()
         for (item in newChanges) {
             if (item.eventId != null) {
@@ -155,7 +182,7 @@ object CalendarChangeTracker {
         saveChanges(context, pruned)
     }
 
-    fun clearChanges(context: Context) {
+    fun clearChanges(context: Context) = synchronized(trackerLock) {
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit()
             .remove(KEY_CHANGES)
@@ -175,23 +202,22 @@ object CalendarChangeTracker {
     }
 
     private fun formatRange(startMs: Long, endMs: Long, isAllDay: Boolean): String {
-        val dateFmt = DateTimeFormatter.ofPattern("dd.MM.yyyy")
-        val timeFmt = DateTimeFormatter.ofPattern("HH:mm")
         return if (isAllDay) {
             val sDate = Instant.ofEpochMilli(startMs).atZone(ZoneOffset.UTC).toLocalDate()
             val eDate = Instant.ofEpochMilli(endMs).atZone(ZoneOffset.UTC).toLocalDate().minusDays(1)
             if (eDate.isAfter(sDate)) {
-                "${sDate.format(dateFmt)} – ${eDate.format(dateFmt)} (koko päivä)"
+                "${sDate.format(FMT_DATE)} – ${eDate.format(FMT_DATE)} (koko päivä)"
             } else {
-                "${sDate.format(dateFmt)} (koko päivä)"
+                "${sDate.format(FMT_DATE)} (koko päivä)"
             }
         } else {
-            val sDt = Instant.ofEpochMilli(startMs).atZone(ZoneId.systemDefault()).toLocalDateTime()
-            val eDt = Instant.ofEpochMilli(endMs).atZone(ZoneId.systemDefault()).toLocalDateTime()
+            val zone = ZoneId.systemDefault()
+            val sDt = Instant.ofEpochMilli(startMs).atZone(zone).toLocalDateTime()
+            val eDt = Instant.ofEpochMilli(endMs).atZone(zone).toLocalDateTime()
             if (sDt.toLocalDate() == eDt.toLocalDate()) {
-                "${sDt.format(dateFmt)} klo ${sDt.format(timeFmt)}–${eDt.format(timeFmt)}"
+                "${sDt.format(FMT_DATE)} klo ${sDt.format(FMT_TIME)}–${eDt.format(FMT_TIME)}"
             } else {
-                "${sDt.format(dateFmt)} klo ${sDt.format(timeFmt)} – ${eDt.format(dateFmt)} klo ${eDt.format(timeFmt)}"
+                "${sDt.format(FMT_DATE)} klo ${sDt.format(FMT_TIME)} – ${eDt.format(FMT_DATE)} klo ${eDt.format(FMT_TIME)}"
             }
         }
     }
@@ -214,20 +240,19 @@ object CalendarChangeTracker {
         if (prevStart != null && prevEnd != null &&
             (prevStart != item.startMs || prevEnd != item.endMs || item.prevIsAllDay != item.isAllDay)
         ) {
-            val dateFmt = DateTimeFormatter.ofPattern("dd.MM.yyyy")
-            val timeFmt = DateTimeFormatter.ofPattern("HH:mm")
             if (!item.prevIsAllDay && !item.isAllDay) {
-                val oldStartDt = Instant.ofEpochMilli(prevStart).atZone(ZoneId.systemDefault()).toLocalDateTime()
-                val oldEndDt = Instant.ofEpochMilli(prevEnd).atZone(ZoneId.systemDefault()).toLocalDateTime()
-                val newStartDt = Instant.ofEpochMilli(item.startMs).atZone(ZoneId.systemDefault()).toLocalDateTime()
-                val newEndDt = Instant.ofEpochMilli(item.endMs).atZone(ZoneId.systemDefault()).toLocalDateTime()
+                val zone = ZoneId.systemDefault()
+                val oldStartDt = Instant.ofEpochMilli(prevStart).atZone(zone).toLocalDateTime()
+                val oldEndDt = Instant.ofEpochMilli(prevEnd).atZone(zone).toLocalDateTime()
+                val newStartDt = Instant.ofEpochMilli(item.startMs).atZone(zone).toLocalDateTime()
+                val newEndDt = Instant.ofEpochMilli(item.endMs).atZone(zone).toLocalDateTime()
 
                 if (oldStartDt.toLocalDate() == newStartDt.toLocalDate() &&
                     oldEndDt.toLocalDate() == newEndDt.toLocalDate()
                 ) {
-                    val oldTime = "klo ${oldStartDt.format(timeFmt)}–${oldEndDt.format(timeFmt)}"
-                    val newTime = "klo ${newStartDt.format(timeFmt)}–${newEndDt.format(timeFmt)}"
-                    diffs.add("Kellonaika (${newStartDt.format(dateFmt)}): $oldTime → $newTime")
+                    val oldTime = "klo ${oldStartDt.format(FMT_TIME)}–${oldEndDt.format(FMT_TIME)}"
+                    val newTime = "klo ${newStartDt.format(FMT_TIME)}–${newEndDt.format(FMT_TIME)}"
+                    diffs.add("Kellonaika (${newStartDt.format(FMT_DATE)}): $oldTime → $newTime")
                 } else {
                     val oldFull = formatRange(prevStart, prevEnd, false)
                     val newFull = formatRange(item.startMs, item.endMs, false)
@@ -403,14 +428,16 @@ object CalendarChangeTracker {
 
     fun revertSingleChangeAndSave(context: Context, item: CalendarChangeItem): Boolean {
         if (!revertSingleChange(context, item)) return false
-        val remaining = getLastChanges(context).filterNot { it.id == item.id }
-        saveChanges(context, remaining)
+        synchronized(trackerLock) {
+            val remaining = getLastChanges(context).filterNot { it.id == item.id }
+            saveChanges(context, remaining)
+        }
         invalidateShiftCacheAndReschedule(context)
         return true
     }
 
     fun revertAllChanges(context: Context): Int {
-        val current = getLastChanges(context).toList()
+        val current = getLastChanges(context)
         val succeededIds = mutableSetOf<String>()
         for (item in current) {
             if (revertSingleChange(context, item)) {
@@ -418,8 +445,10 @@ object CalendarChangeTracker {
             }
         }
         if (succeededIds.isNotEmpty()) {
-            val remaining = current.filterNot { it.id in succeededIds }
-            saveChanges(context, remaining)
+            synchronized(trackerLock) {
+                val remaining = getLastChanges(context).filterNot { it.id in succeededIds }
+                saveChanges(context, remaining)
+            }
             invalidateShiftCacheAndReschedule(context)
         }
         return succeededIds.size
@@ -471,8 +500,10 @@ object CalendarChangeTracker {
                 endMs = newEndMs,
                 isAllDay = newIsAllDay
             )
-            val updatedList = getLastChanges(context).map { if (it.id == item.id) updatedItem else it }
-            saveChanges(context, updatedList)
+            synchronized(trackerLock) {
+                val updatedList = getLastChanges(context).map { if (it.id == item.id) updatedItem else it }
+                saveChanges(context, updatedList)
+            }
             invalidateShiftCacheAndReschedule(context)
             true
         } catch (_: Exception) {
@@ -485,7 +516,15 @@ object CalendarChangeTracker {
         fun dp(v: Int): Int = UiStyleHelper.dp(context, v)
 
         val themeCardAltHex = UiStyleHelper.cardAltHex(context)
-        val themeBtnHex = UiStyleHelper.headerCellHex(context)
+        val accentColor = Color.parseColor(UiStyleHelper.accentHex(context))
+        val textPrimaryColor = Color.parseColor(UiStyleHelper.textPrimaryHex(context))
+        val textMutedColor = Color.parseColor(UiStyleHelper.textMutedHex(context))
+        val positiveColor = Color.parseColor(UiStyleHelper.positiveTextHex(context))
+        val negativeColor = Color.parseColor(UiStyleHelper.negativeTextHex(context))
+        val (infoBg, infoBd, infoFgHex) = UiStyleHelper.infoColors(context)
+        val infoFgColor = Color.parseColor(infoFgHex)
+        val (negBg, negBd, negFgHex) = UiStyleHelper.negativeColors(context)
+        val negFgColor = Color.parseColor(negFgHex)
 
         val rootLayout = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
@@ -497,13 +536,13 @@ object CalendarChangeTracker {
             textSize = 11.5f
             letterSpacing = 0.06f
             setTypeface(null, Typeface.BOLD)
-            setTextColor(Color.parseColor(UiStyleHelper.accentHex(context)))
+            setTextColor(accentColor)
         })
         rootLayout.addView(TextView(context).apply {
             text = if (changes.isEmpty()) "Ei avoimia muutoksia" else "Yhteenveto: ${formatSummary(changes)}"
             textSize = 16.5f
             setTypeface(null, Typeface.BOLD)
-            setTextColor(Color.parseColor(UiStyleHelper.textPrimaryHex(context)))
+            setTextColor(textPrimaryColor)
             setPadding(0, dp(3), 0, dp(12))
         })
 
@@ -517,7 +556,7 @@ object CalendarChangeTracker {
             }
             emptyBox.addView(TextView(context).apply {
                 text = "Ei viimeisimpiä synkronoinnin tekemiä kalenterimuutoksia."
-                setTextColor(Color.parseColor(UiStyleHelper.textMutedHex(context)))
+                setTextColor(textMutedColor)
                 textSize = 14f
             })
             rootLayout.addView(
@@ -530,16 +569,16 @@ object CalendarChangeTracker {
         } else {
             rootLayout.addView(TextView(context).apply {
                 text = "Voit perua yksittäisiä muutoksia, muokata niiden tietoja tai kumota kaikki kerralla:"
-                setTextColor(Color.parseColor(UiStyleHelper.textMutedHex(context)))
+                setTextColor(textMutedColor)
                 textSize = 12.5f
                 setPadding(0, 0, 0, dp(10))
             })
 
             for (item in changes) {
-                val accentHex = when (item.type) {
-                    ChangeType.ADDED -> UiStyleHelper.positiveTextHex(context)
-                    ChangeType.MODIFIED -> UiStyleHelper.accentHex(context)
-                    ChangeType.REMOVED -> UiStyleHelper.negativeTextHex(context)
+                val badgeColor = when (item.type) {
+                    ChangeType.ADDED -> positiveColor
+                    ChangeType.MODIFIED -> accentColor
+                    ChangeType.REMOVED -> negativeColor
                 }
 
                 val card = LinearLayout(context).apply {
@@ -563,14 +602,14 @@ object CalendarChangeTracker {
                     textSize = 10.5f
                     letterSpacing = 0.06f
                     setTypeface(null, Typeface.BOLD)
-                    setTextColor(Color.parseColor(accentHex))
+                    setTextColor(badgeColor)
                     setPadding(0, 0, 0, dp(4))
                 })
 
                 val bodyLines = formatChangeDisplay(item).substringAfter("] ").trim()
                 card.addView(TextView(context).apply {
                     text = bodyLines
-                    setTextColor(Color.parseColor(UiStyleHelper.textPrimaryHex(context)))
+                    setTextColor(textPrimaryColor)
                     textSize = 13.5f
                     UiStyleHelper.applyTabularNums(this)
                 })
@@ -580,14 +619,13 @@ object CalendarChangeTracker {
                     setPadding(0, dp(10), 0, 0)
                 }
 
-                val (infoBg, infoBd, infoFg) = UiStyleHelper.infoColors(context)
                 val btnEdit = Button(context).apply {
                     text = "Muokkaa"
                     isAllCaps = false
                     textSize = 13f
                     setTypeface(null, Typeface.BOLD)
                     background = UiStyleHelper.rippleHairlineBg(context, infoBg, 10f, strokeHex = infoBd)
-                    setTextColor(Color.parseColor(infoFg))
+                    setTextColor(infoFgColor)
                     setPadding(dp(12), dp(8), dp(12), dp(8))
                     minHeight = 0
                     minimumHeight = dp(38)
@@ -596,14 +634,13 @@ object CalendarChangeTracker {
                     }
                 }
 
-                val (negBg, negBd, negFg) = UiStyleHelper.negativeColors(context)
                 val btnRevert = Button(context).apply {
                     text = "Peru muutos"
                     isAllCaps = false
                     textSize = 13f
                     setTypeface(null, Typeface.BOLD)
                     background = UiStyleHelper.rippleHairlineBg(context, negBg, 10f, "#33F87171", negBd)
-                    setTextColor(Color.parseColor(negFg))
+                    setTextColor(negFgColor)
                     setPadding(dp(12), dp(8), dp(12), dp(8))
                     minHeight = 0
                     minimumHeight = dp(38)
@@ -626,17 +663,11 @@ object CalendarChangeTracker {
                 }
                 btnRevert.setOnClickListener {
                     btnRevert.isEnabled = false
-                    val appCtx = context.applicationContext
-                    val exec = java.util.concurrent.Executors.newSingleThreadExecutor()
-                    exec.execute {
-                        val ok = try {
-                            revertSingleChangeAndSave(appCtx, item)
-                        } finally {
-                            exec.shutdown()
-                        }
-                        android.os.Handler(android.os.Looper.getMainLooper()).post {
-                            val act = context as? android.app.Activity
-                            if (act != null && (act.isFinishing || act.isDestroyed)) return@post
+                    runAsyncThenUi(
+                        context = context,
+                        work = { appCtx -> revertSingleChangeAndSave(appCtx, item) },
+                        onResult = { ok ->
+                            val appCtx = context.applicationContext
                             if (ok) {
                                 Toast.makeText(appCtx, "Muutos peruttu: ${item.title}", Toast.LENGTH_SHORT).show()
                                 if (dialogRef?.isShowing == true) {
@@ -649,7 +680,7 @@ object CalendarChangeTracker {
                                 Toast.makeText(appCtx, "Muutoksen peruminen epäonnistui", Toast.LENGTH_SHORT).show()
                             }
                         }
-                    }
+                    )
                 }
             }
         }
@@ -660,35 +691,27 @@ object CalendarChangeTracker {
         }
 
         if (changes.isNotEmpty()) {
-            val (negAllBg, negAllBd, negAllFg) = UiStyleHelper.negativeColors(context)
             val btnRevertAll = Button(context).apply {
                 text = "Peru kaikki (${changes.size})"
                 isAllCaps = false
                 textSize = 13f
                 setTypeface(null, Typeface.BOLD)
-                background = UiStyleHelper.rippleHairlineBg(context, negAllBg, 12f, "#33F87171", negAllBd)
-                setTextColor(Color.parseColor(negAllFg))
+                background = UiStyleHelper.rippleHairlineBg(context, negBg, 12f, "#33F87171", negBd)
+                setTextColor(negFgColor)
                 setPadding(dp(12), dp(10), dp(12), dp(10))
                 setOnClickListener {
                     isEnabled = false
-                    val appCtx = context.applicationContext
-                    val exec = java.util.concurrent.Executors.newSingleThreadExecutor()
-                    exec.execute {
-                        val reverted = try {
-                            revertAllChanges(appCtx)
-                        } finally {
-                            exec.shutdown()
-                        }
-                        android.os.Handler(android.os.Looper.getMainLooper()).post {
-                            val act = context as? android.app.Activity
-                            if (act != null && (act.isFinishing || act.isDestroyed)) return@post
-                            Toast.makeText(appCtx, "Peruttu $reverted kalenterimuutosta", Toast.LENGTH_LONG).show()
+                    runAsyncThenUi(
+                        context = context,
+                        work = { appCtx -> revertAllChanges(appCtx) },
+                        onResult = { reverted ->
+                            Toast.makeText(context.applicationContext, "Peruttu $reverted kalenterimuutosta", Toast.LENGTH_LONG).show()
                             if (dialogRef?.isShowing == true) {
                                 dialogRef?.dismiss()
                             }
                             onChanged?.invoke()
                         }
-                    }
+                    )
                 }
             }
             actionRow.addView(btnRevertAll, LinearLayout.LayoutParams(0, dp(44), 1f).apply { marginEnd = dp(8) })
@@ -716,7 +739,7 @@ object CalendarChangeTracker {
             isAllCaps = false
             textSize = 13.5f
             background = UiStyleHelper.rippleTransparentBg(context, 12f)
-            setTextColor(Color.parseColor(UiStyleHelper.textMutedHex(context)))
+            setTextColor(textMutedColor)
             setOnClickListener { dialogRef?.dismiss() }
         }
         rootLayout.addView(
@@ -739,6 +762,7 @@ object CalendarChangeTracker {
         fun dp(v: Int): Int = UiStyleHelper.dp(context, v)
         val themeCardAltHex = UiStyleHelper.cardAltHex(context)
         val themeBtnHex = UiStyleHelper.headerCellHex(context)
+        val accentColor = Color.parseColor(UiStyleHelper.accentHex(context))
 
         val layout = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
@@ -750,7 +774,7 @@ object CalendarChangeTracker {
             textSize = 11.5f
             letterSpacing = 0.06f
             setTypeface(null, Typeface.BOLD)
-            setTextColor(Color.parseColor(UiStyleHelper.accentHex(context)))
+            setTextColor(accentColor)
             setPadding(0, 0, 0, dp(10))
         })
 
@@ -773,7 +797,7 @@ object CalendarChangeTracker {
             text = "Koko päivän tapahtuma (loma/vapaa)"
             isChecked = item.isAllDay
             setTextColor(Color.parseColor(UiStyleHelper.textSoftHex(context)))
-            buttonTintList = android.content.res.ColorStateList.valueOf(Color.parseColor(UiStyleHelper.accentHex(context)))
+            buttonTintList = ColorStateList.valueOf(accentColor)
             setPadding(dp(4), dp(12), 0, dp(12))
         }
 
@@ -784,17 +808,15 @@ object CalendarChangeTracker {
         }
 
         var selectedEnd = if (item.isAllDay) {
-            Instant.ofEpochMilli(item.endMs).atZone(ZoneOffset.UTC).toLocalDateTime().minusDays(1)
+            val rawEnd = Instant.ofEpochMilli(item.endMs).atZone(ZoneOffset.UTC).toLocalDateTime().minusDays(1)
+            if (rawEnd.toLocalDate().isBefore(selectedStart.toLocalDate())) selectedStart else rawEnd
         } else {
             Instant.ofEpochMilli(item.endMs).atZone(ZoneId.systemDefault()).toLocalDateTime()
         }
 
-        val dateFmt = DateTimeFormatter.ofPattern("dd.MM.yyyy")
-        val timeFmt = DateTimeFormatter.ofPattern("HH:mm")
-
         fun stylePickerBtn(btn: Button) {
             btn.background = UiStyleHelper.rippleHairlineBg(context, themeCardAltHex, 12f)
-            btn.setTextColor(Color.parseColor(UiStyleHelper.accentHex(context)))
+            btn.setTextColor(accentColor)
             btn.isAllCaps = false
             btn.textSize = 14f
             btn.setTypeface(null, Typeface.BOLD)
@@ -809,19 +831,19 @@ object CalendarChangeTracker {
         }
 
         val btnStartDate = Button(context).apply {
-            text = "Alkupäivä: ${selectedStart.format(dateFmt)}"
+            text = "Alkupäivä: ${selectedStart.format(FMT_DATE)}"
             stylePickerBtn(this)
         }
         val btnStartTime = Button(context).apply {
-            text = "Alkuaika: ${selectedStart.format(timeFmt)}"
+            text = "Alkuaika: ${selectedStart.format(FMT_TIME)}"
             stylePickerBtn(this)
         }
         val btnEndDate = Button(context).apply {
-            text = "Loppupäivä: ${selectedEnd.format(dateFmt)}"
+            text = "Loppupäivä: ${selectedEnd.format(FMT_DATE)}"
             stylePickerBtn(this)
         }
         val btnEndTime = Button(context).apply {
-            text = "Loppuaika: ${selectedEnd.format(timeFmt)}"
+            text = "Loppuaika: ${selectedEnd.format(FMT_TIME)}"
             stylePickerBtn(this)
         }
 
@@ -838,28 +860,28 @@ object CalendarChangeTracker {
         btnStartDate.setOnClickListener {
             DatePickerDialog(context, { _, y, m, d ->
                 selectedStart = selectedStart.withYear(y).withMonth(m + 1).withDayOfMonth(d)
-                btnStartDate.text = "Alkupäivä: ${selectedStart.format(dateFmt)}"
+                btnStartDate.text = "Alkupäivä: ${selectedStart.format(FMT_DATE)}"
             }, selectedStart.year, selectedStart.monthValue - 1, selectedStart.dayOfMonth).show()
         }
 
         btnStartTime.setOnClickListener {
             TimePickerDialog(context, { _, h, min ->
                 selectedStart = selectedStart.withHour(h).withMinute(min)
-                btnStartTime.text = "Alkuaika: ${selectedStart.format(timeFmt)}"
+                btnStartTime.text = "Alkuaika: ${selectedStart.format(FMT_TIME)}"
             }, selectedStart.hour, selectedStart.minute, true).show()
         }
 
         btnEndDate.setOnClickListener {
             DatePickerDialog(context, { _, y, m, d ->
                 selectedEnd = selectedEnd.withYear(y).withMonth(m + 1).withDayOfMonth(d)
-                btnEndDate.text = "Loppupäivä: ${selectedEnd.format(dateFmt)}"
+                btnEndDate.text = "Loppupäivä: ${selectedEnd.format(FMT_DATE)}"
             }, selectedEnd.year, selectedEnd.monthValue - 1, selectedEnd.dayOfMonth).show()
         }
 
         btnEndTime.setOnClickListener {
             TimePickerDialog(context, { _, h, min ->
                 selectedEnd = selectedEnd.withHour(h).withMinute(min)
-                btnEndTime.text = "Loppuaika: ${selectedEnd.format(timeFmt)}"
+                btnEndTime.text = "Loppuaika: ${selectedEnd.format(FMT_TIME)}"
             }, selectedEnd.hour, selectedEnd.minute, true).show()
         }
 
@@ -913,24 +935,19 @@ object CalendarChangeTracker {
                 finalStartMs = sDate.atStartOfDay().toInstant(ZoneOffset.UTC).toEpochMilli()
                 finalEndMs = eDate.plusDays(1).atStartOfDay().toInstant(ZoneOffset.UTC).toEpochMilli()
             } else {
-                finalStartMs = selectedStart.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+                val zone = ZoneId.systemDefault()
+                finalStartMs = selectedStart.atZone(zone).toInstant().toEpochMilli()
                 var eDt = selectedEnd
                 if (!eDt.isAfter(selectedStart)) eDt = selectedStart.plusHours(8)
-                finalEndMs = eDt.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+                finalEndMs = eDt.atZone(zone).toInstant().toEpochMilli()
             }
 
             btnSave.isEnabled = false
-            val appCtx = context.applicationContext
-            val exec = java.util.concurrent.Executors.newSingleThreadExecutor()
-            exec.execute {
-                val ok = try {
-                    updateSingleEvent(appCtx, item, titleStr, finalStartMs, finalEndMs, allDay)
-                } finally {
-                    exec.shutdown()
-                }
-                android.os.Handler(android.os.Looper.getMainLooper()).post {
-                    val act = context as? android.app.Activity
-                    if (act != null && (act.isFinishing || act.isDestroyed)) return@post
+            runAsyncThenUi(
+                context = context,
+                work = { appCtx -> updateSingleEvent(appCtx, item, titleStr, finalStartMs, finalEndMs, allDay) },
+                onResult = { ok ->
+                    val appCtx = context.applicationContext
                     if (ok) {
                         Toast.makeText(appCtx, "Tapahtuma päivitetty kalenteriin", Toast.LENGTH_SHORT).show()
                         if (dialog.isShowing) {
@@ -942,7 +959,7 @@ object CalendarChangeTracker {
                         Toast.makeText(appCtx, "Tapahtuman päivitys epäonnistui", Toast.LENGTH_SHORT).show()
                     }
                 }
-            }
+            )
         }
 
         dialog.show()

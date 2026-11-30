@@ -19,12 +19,16 @@ import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
-import java.util.TimeZone
 import java.util.UUID
+import kotlin.math.abs
 
 object CalendarSyncHelper {
 
     const val EVENT_DESCRIPTION_TAG = "Synkronoitu Numeron Vuorovahti -sovelluksesta"
+    private const val PREFS_NAME = "NumeronPrefs"
+
+    private val FMT_TIME: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
+    private val USER_TAG_REGEX = Regex("${Regex.escape(EVENT_DESCRIPTION_TAG)}\\s*\\[(.+?)]")
     private val syncLock = Any()
 
     private val KNOWN_SHIFT_OR_LEAVE_KEYWORDS = listOf(
@@ -67,7 +71,7 @@ object CalendarSyncHelper {
     )
 
     fun getTargetCalendarId(context: Context): Long? {
-        val prefs = context.getSharedPreferences("NumeronPrefs", Context.MODE_PRIVATE)
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val available = SettingsDialogHelper.getAvailableCalendars(context)
         val savedId = prefs.getLong("calendar_id", -1L)
         if (savedId > 0 && available.any { it.id == savedId }) return savedId
@@ -80,8 +84,8 @@ object CalendarSyncHelper {
     }
 
     private fun getUserTag(context: Context): String {
-        val prefs = context.getSharedPreferences("NumeronPrefs", Context.MODE_PRIVATE)
-        return (prefs.getString("calendar_user_tag", "") ?: "").trim()
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        return prefs.getString("calendar_user_tag", "").orEmpty().trim()
     }
 
     private fun formatShiftTitle(baseTitle: String, userTag: String): String {
@@ -99,7 +103,7 @@ object CalendarSyncHelper {
     }
 
     private fun resolveGoogleShiftColorKeys(context: Context, calendarId: Long): ShiftColorKeys {
-        val prefs = context.getSharedPreferences("NumeronPrefs", Context.MODE_PRIVATE)
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val morningRgb = prefs.getInt("color_morning_rgb", SettingsDialogHelper.DEFAULT_MORNING_RGB)
         val eveningRgb = prefs.getInt("color_evening_rgb", SettingsDialogHelper.DEFAULT_EVENING_RGB)
         val nightRgb = prefs.getInt("color_night_rgb", SettingsDialogHelper.DEFAULT_NIGHT_RGB)
@@ -155,10 +159,11 @@ object CalendarSyncHelper {
             }?.first
         }
 
-        val greenKey = findClosestKey(morningRgb)
-        val orangeKey = findClosestKey(eveningRgb)
-        val purpleKey = findClosestKey(nightRgb)
-        return ShiftColorKeys(greenKey, orangeKey, purpleKey)
+        return ShiftColorKeys(
+            greenKey = findClosestKey(morningRgb),
+            orangeKey = findClosestKey(eveningRgb),
+            purpleKey = findClosestKey(nightRgb)
+        )
     }
 
     private fun pickColorKeyForShift(shift: WorkShift, keys: ShiftColorKeys): String? {
@@ -177,16 +182,15 @@ object CalendarSyncHelper {
     private fun belongsToCurrentUser(description: String, title: String, userTag: String): Boolean {
         if (!description.contains(EVENT_DESCRIPTION_TAG)) return false
         if (userTag.isEmpty()) {
-            val bracketRegex = Regex("Synkronoitu Numeron Vuorovahti -sovelluksesta\\s*\\[.+?]")
-            return !bracketRegex.containsMatchIn(description)
+            return !USER_TAG_REGEX.containsMatchIn(description)
         }
         return description.contains("[$userTag]", ignoreCase = true) ||
-               title.endsWith("($userTag)", ignoreCase = true)
+            title.endsWith("($userTag)", ignoreCase = true)
     }
 
     private fun belongsToAnotherUser(description: String, userTag: String): Boolean {
         if (!description.contains(EVENT_DESCRIPTION_TAG)) return false
-        val match = Regex("Synkronoitu Numeron Vuorovahti -sovelluksesta\\s*\\[(.+?)]").find(description)
+        val match = USER_TAG_REGEX.find(description)
         if (match != null) {
             val owner = match.groupValues[1].trim()
             return !owner.equals(userTag, ignoreCase = true)
@@ -211,14 +215,17 @@ object CalendarSyncHelper {
         shifts: List<WorkShift>
     ): List<CalendarChangeItem> = synchronized(syncLock) {
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.WRITE_CALENDAR) != PackageManager.PERMISSION_GRANTED ||
-            ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CALENDAR) != PackageManager.PERMISSION_GRANTED) {
+            ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CALENDAR) != PackageManager.PERMISSION_GRANTED
+        ) {
             return@synchronized emptyList()
         }
 
         val resolver = context.contentResolver
+        val systemZone = ZoneId.systemDefault()
+        val systemZoneId = systemZone.id
         val now = LocalDateTime.now()
         val today = now.toLocalDate()
-        val nowMs = now.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+        val nowMs = now.atZone(systemZone).toInstant().toEpochMilli()
         val todayStartUtcMs = today.atStartOfDay().toInstant(ZoneOffset.UTC).toEpochMilli()
         val queryMinEndMs = minOf(nowMs, todayStartUtcMs)
         val colorKeys = resolveGoogleShiftColorKeys(context, calendarId)
@@ -244,8 +251,8 @@ object CalendarSyncHelper {
             CalendarContract.Events.ALL_DAY
         )
         val selection = "${CalendarContract.Events.CALENDAR_ID} = ? AND " +
-                "${CalendarContract.Events.DTEND} > ? AND " +
-                "${CalendarContract.Events.DELETED} = 0"
+            "${CalendarContract.Events.DTEND} > ? AND " +
+            "${CalendarContract.Events.DELETED} = 0"
         val selectionArgs = arrayOf(calendarId.toString(), queryMinEndMs.toString())
 
         resolver.query(CalendarContract.Events.CONTENT_URI, projection, selection, selectionArgs, null)?.use { c ->
@@ -284,12 +291,12 @@ object CalendarSyncHelper {
             val newStartMs = if (shift.isAllDayLeave) {
                 shift.start.toInstant(ZoneOffset.UTC).toEpochMilli()
             } else {
-                shift.start.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+                shift.start.atZone(systemZone).toInstant().toEpochMilli()
             }
             val newEndMs = if (shift.isAllDayLeave) {
                 shift.end.toInstant(ZoneOffset.UTC).toEpochMilli()
             } else {
-                shift.end.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+                shift.end.atZone(systemZone).toInstant().toEpochMilli()
             }
             PreparedShift(
                 shift = shift,
@@ -307,12 +314,12 @@ object CalendarSyncHelper {
             val shift = prep.shift
             val exactMatch = unmatchedOwned.firstOrNull {
                 it.title == prep.desiredTitle &&
-                it.location == shift.location &&
-                it.description == prep.fullDescription &&
-                it.colorKey == prep.desiredColorKey &&
-                it.startMs == prep.newStartMs &&
-                it.endMs == prep.newEndMs &&
-                it.isAllDay == shift.isAllDayLeave
+                    it.location == shift.location &&
+                    it.description == prep.fullDescription &&
+                    it.colorKey == prep.desiredColorKey &&
+                    it.startMs == prep.newStartMs &&
+                    it.endMs == prep.newEndMs &&
+                    it.isAllDay == shift.isAllDayLeave
             }
             if (exactMatch != null) {
                 unmatchedOwned.remove(exactMatch)
@@ -322,9 +329,9 @@ object CalendarSyncHelper {
             if (shift.isAllDayLeave) {
                 val coveringOwned = unmatchedOwned.firstOrNull { ex ->
                     ex.isAllDay &&
-                    ex.title.equals(prep.desiredTitle, ignoreCase = true) &&
-                    ex.startMs < prep.newStartMs &&
-                    ex.endMs == prep.newEndMs
+                        ex.title.equals(prep.desiredTitle, ignoreCase = true) &&
+                        ex.startMs < prep.newStartMs &&
+                        ex.endMs == prep.newEndMs
                 }
                 if (coveringOwned != null) {
                     unmatchedOwned.remove(coveringOwned)
@@ -332,9 +339,9 @@ object CalendarSyncHelper {
                 }
                 val coveringExternal = unmatchedExternal.firstOrNull { ex ->
                     ex.isAllDay &&
-                    ex.title.equals(prep.desiredTitle, ignoreCase = true) &&
-                    ex.startMs < prep.newStartMs &&
-                    ex.endMs == prep.newEndMs
+                        ex.title.equals(prep.desiredTitle, ignoreCase = true) &&
+                        ex.startMs < prep.newStartMs &&
+                        ex.endMs == prep.newEndMs
                 }
                 if (coveringExternal != null) {
                     unmatchedExternal.remove(coveringExternal)
@@ -357,31 +364,32 @@ object CalendarSyncHelper {
             val sameDayOwned = unmatchedOwned
                 .filter { ex ->
                     ex.isAllDay == shift.isAllDayLeave &&
-                    isSameCalendarDay(ex.startMs, newStartMs, shift.isAllDayLeave) &&
-                    (!shift.isAllDayLeave || ex.title.equals(desiredTitle, ignoreCase = true) || ex.startMs == newStartMs)
+                        isSameCalendarDay(ex.startMs, newStartMs, shift.isAllDayLeave, systemZone) &&
+                        (!shift.isAllDayLeave || ex.title.equals(desiredTitle, ignoreCase = true) || ex.startMs == newStartMs)
                 }
-                .minByOrNull { kotlin.math.abs(it.startMs - newStartMs) }
+                .minByOrNull { abs(it.startMs - newStartMs) }
                 ?: unmatchedOwned.firstOrNull { ex ->
                     shift.isAllDayLeave &&
-                    ex.isAllDay &&
-                    ex.title.equals(desiredTitle, ignoreCase = true) &&
-                    ex.startMs < newStartMs &&
-                    ex.endMs > newStartMs
+                        ex.isAllDay &&
+                        ex.title.equals(desiredTitle, ignoreCase = true) &&
+                        ex.startMs < newStartMs &&
+                        ex.endMs > newStartMs
                 }
                 ?: unmatchedOwned
                     .filter { ex ->
-                        ex.isAllDay == shift.isAllDayLeave && isSameCalendarDay(ex.startMs, newStartMs, shift.isAllDayLeave)
+                        ex.isAllDay == shift.isAllDayLeave &&
+                            isSameCalendarDay(ex.startMs, newStartMs, shift.isAllDayLeave, systemZone)
                     }
-                    .minByOrNull { kotlin.math.abs(it.startMs - newStartMs) }
+                    .minByOrNull { abs(it.startMs - newStartMs) }
 
             val sameDayExternal = if (sameDayOwned == null) {
                 unmatchedExternal
                     .filter { ex ->
                         ex.isAllDay == shift.isAllDayLeave &&
-                        isSameCalendarDay(ex.startMs, newStartMs, shift.isAllDayLeave) &&
-                        looksLikeShiftOrLeave(ex.title, desiredTitle, userTag)
+                            isSameCalendarDay(ex.startMs, newStartMs, shift.isAllDayLeave, systemZone) &&
+                            looksLikeShiftOrLeave(ex.title, desiredTitle, userTag)
                     }
-                    .minByOrNull { kotlin.math.abs(it.startMs - newStartMs) }
+                    .minByOrNull { abs(it.startMs - newStartMs) }
             } else {
                 null
             }
@@ -411,21 +419,21 @@ object CalendarSyncHelper {
                         putNull(CalendarContract.Events.EVENT_COLOR_KEY)
                     }
                     put(CalendarContract.Events.ALL_DAY, if (shift.isAllDayLeave) 1 else 0)
-                    put(CalendarContract.Events.EVENT_TIMEZONE, if (shift.isAllDayLeave) "UTC" else TimeZone.getDefault().id)
+                    put(CalendarContract.Events.EVENT_TIMEZONE, if (shift.isAllDayLeave) "UTC" else systemZoneId)
                     put(CalendarContract.Events.DTSTART, effectiveStartMs)
                     put(CalendarContract.Events.DTEND, newEndMs)
                 }
-                resolver.update(uri, values, null, null)
+                val updatedRows = resolver.update(uri, values, null, null)
 
                 val contentChanged =
                     targetMatch.title != desiredTitle ||
-                    targetMatch.location != shift.location ||
-                    targetMatch.description != fullDescription ||
-                    targetMatch.startMs != effectiveStartMs ||
-                    targetMatch.endMs != newEndMs ||
-                    targetMatch.isAllDay != shift.isAllDayLeave
+                        targetMatch.location != shift.location ||
+                        targetMatch.description != fullDescription ||
+                        targetMatch.startMs != effectiveStartMs ||
+                        targetMatch.endMs != newEndMs ||
+                        targetMatch.isAllDay != shift.isAllDayLeave
 
-                if (contentChanged) {
+                if (updatedRows > 0 && contentChanged) {
                     detectedChanges.add(
                         CalendarChangeItem(
                             id = UUID.randomUUID().toString(),
@@ -457,27 +465,28 @@ object CalendarSyncHelper {
                         put(CalendarContract.Events.EVENT_COLOR_KEY, desiredColorKey)
                     }
                     put(CalendarContract.Events.ALL_DAY, if (shift.isAllDayLeave) 1 else 0)
-                    put(CalendarContract.Events.EVENT_TIMEZONE, if (shift.isAllDayLeave) "UTC" else TimeZone.getDefault().id)
+                    put(CalendarContract.Events.EVENT_TIMEZONE, if (shift.isAllDayLeave) "UTC" else systemZoneId)
                     put(CalendarContract.Events.DTSTART, newStartMs)
                     put(CalendarContract.Events.DTEND, newEndMs)
                 }
                 val insertedUri = resolver.insert(CalendarContract.Events.CONTENT_URI, values)
-                val newEventId = insertedUri?.lastPathSegment?.toLongOrNull()
-
-                detectedChanges.add(
-                    CalendarChangeItem(
-                        id = UUID.randomUUID().toString(),
-                        type = ChangeType.ADDED,
-                        calendarId = calendarId,
-                        eventId = newEventId,
-                        title = desiredTitle,
-                        startMs = newStartMs,
-                        endMs = newEndMs,
-                        isAllDay = shift.isAllDayLeave,
-                        location = shift.location,
-                        description = fullDescription
+                if (insertedUri != null) {
+                    val newEventId = insertedUri.lastPathSegment?.toLongOrNull()
+                    detectedChanges.add(
+                        CalendarChangeItem(
+                            id = UUID.randomUUID().toString(),
+                            type = ChangeType.ADDED,
+                            calendarId = calendarId,
+                            eventId = newEventId,
+                            title = desiredTitle,
+                            startMs = newStartMs,
+                            endMs = newEndMs,
+                            isAllDay = shift.isAllDayLeave,
+                            location = shift.location,
+                            description = fullDescription
+                        )
                     )
-                )
+                }
             }
         }
 
@@ -489,31 +498,31 @@ object CalendarSyncHelper {
             }
             if (alreadyStarted) continue
             val uri = ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, removedEx.eventId)
-            resolver.delete(uri, null, null)
-
-            detectedChanges.add(
-                CalendarChangeItem(
-                    id = UUID.randomUUID().toString(),
-                    type = ChangeType.REMOVED,
-                    calendarId = calendarId,
-                    eventId = null,
-                    title = removedEx.title,
-                    startMs = removedEx.startMs,
-                    endMs = removedEx.endMs,
-                    isAllDay = removedEx.isAllDay,
-                    location = removedEx.location,
-                    description = removedEx.description,
-                    prevTitle = removedEx.title,
-                    prevStartMs = removedEx.startMs,
-                    prevEndMs = removedEx.endMs,
-                    prevIsAllDay = removedEx.isAllDay,
-                    prevLocation = removedEx.location,
-                    prevDescription = removedEx.description
+            if (resolver.delete(uri, null, null) > 0) {
+                detectedChanges.add(
+                    CalendarChangeItem(
+                        id = UUID.randomUUID().toString(),
+                        type = ChangeType.REMOVED,
+                        calendarId = calendarId,
+                        eventId = null,
+                        title = removedEx.title,
+                        startMs = removedEx.startMs,
+                        endMs = removedEx.endMs,
+                        isAllDay = removedEx.isAllDay,
+                        location = removedEx.location,
+                        description = removedEx.description,
+                        prevTitle = removedEx.title,
+                        prevStartMs = removedEx.startMs,
+                        prevEndMs = removedEx.endMs,
+                        prevIsAllDay = removedEx.isAllDay,
+                        prevLocation = removedEx.location,
+                        prevDescription = removedEx.description
+                    )
                 )
-            )
+            }
         }
 
-        context.getSharedPreferences("NumeronPrefs", Context.MODE_PRIVATE)
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit()
             .putLong("last_calendar_sync_ms", System.currentTimeMillis())
             .apply()
@@ -525,8 +534,8 @@ object CalendarSyncHelper {
         detectedChanges
     }
 
-    private fun isSameCalendarDay(ms1: Long, ms2: Long, isAllDay: Boolean): Boolean {
-        val zone = if (isAllDay) ZoneOffset.UTC else ZoneId.systemDefault()
+    private fun isSameCalendarDay(ms1: Long, ms2: Long, isAllDay: Boolean, systemZone: ZoneId): Boolean {
+        val zone = if (isAllDay) ZoneOffset.UTC else systemZone
         val d1 = Instant.ofEpochMilli(ms1).atZone(zone).toLocalDate()
         val d2 = Instant.ofEpochMilli(ms2).atZone(zone).toLocalDate()
         return d1 == d2
@@ -546,7 +555,7 @@ object CalendarSyncHelper {
             }
             arr.put(obj)
         }
-        context.getSharedPreferences("NumeronPrefs", Context.MODE_PRIVATE)
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit()
             .putString("cached_work_shifts_json", arr.toString())
             .apply()
@@ -554,13 +563,13 @@ object CalendarSyncHelper {
     }
 
     fun hasCachedShifts(context: Context): Boolean {
-        val raw = context.getSharedPreferences("NumeronPrefs", Context.MODE_PRIVATE)
+        val raw = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .getString("cached_work_shifts_json", null)
         return !raw.isNullOrBlank()
     }
 
     fun loadCachedShifts(context: Context): List<WorkShift>? {
-        val raw = context.getSharedPreferences("NumeronPrefs", Context.MODE_PRIVATE)
+        val raw = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .getString("cached_work_shifts_json", null) ?: return null
         return try {
             val zone = ZoneId.systemDefault()
@@ -587,76 +596,61 @@ object CalendarSyncHelper {
         }
     }
 
-    fun countFutureSyncedEvents(context: Context, calendarId: Long): Int {
+    private fun queryFutureOwnedEventIds(context: Context, calendarId: Long): List<Long> {
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CALENDAR) != PackageManager.PERMISSION_GRANTED) {
-            return 0
+            return emptyList()
         }
         val nowMs = System.currentTimeMillis()
         val userTag = getUserTag(context)
-        var count = 0
-        val projection = arrayOf(
-            CalendarContract.Events.TITLE,
-            CalendarContract.Events.DESCRIPTION
-        )
-        val selection = "${CalendarContract.Events.CALENDAR_ID} = ? AND " +
-                "${CalendarContract.Events.DTEND} > ? AND " +
-                "${CalendarContract.Events.DELETED} = 0"
-        val selectionArgs = arrayOf(calendarId.toString(), nowMs.toString())
-
-        context.contentResolver.query(CalendarContract.Events.CONTENT_URI, projection, selection, selectionArgs, null)?.use { c ->
-            while (c.moveToNext()) {
-                val title = c.getString(0) ?: ""
-                val desc = c.getString(1) ?: ""
-                if (belongsToAnotherUser(desc, userTag)) continue
-                if (belongsToCurrentUser(desc, title, userTag)) {
-                    count++
-                }
-            }
-        }
-        return count
-    }
-
-    fun deleteFutureSyncedEvents(context: Context, calendarId: Long): Int {
-        if (ContextCompat.checkSelfPermission(context, Manifest.permission.WRITE_CALENDAR) != PackageManager.PERMISSION_GRANTED ||
-            ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CALENDAR) != PackageManager.PERMISSION_GRANTED) {
-            return 0
-        }
-        val resolver = context.contentResolver
-        val nowMs = System.currentTimeMillis()
-        val userTag = getUserTag(context)
-        val toDeleteIds = mutableListOf<Long>()
-
+        val ids = mutableListOf<Long>()
         val projection = arrayOf(
             CalendarContract.Events._ID,
             CalendarContract.Events.TITLE,
             CalendarContract.Events.DESCRIPTION
         )
         val selection = "${CalendarContract.Events.CALENDAR_ID} = ? AND " +
-                "${CalendarContract.Events.DTEND} > ? AND " +
-                "${CalendarContract.Events.DELETED} = 0"
+            "${CalendarContract.Events.DTEND} > ? AND " +
+            "${CalendarContract.Events.DELETED} = 0"
         val selectionArgs = arrayOf(calendarId.toString(), nowMs.toString())
 
-        resolver.query(CalendarContract.Events.CONTENT_URI, projection, selection, selectionArgs, null)?.use { c ->
+        context.contentResolver.query(CalendarContract.Events.CONTENT_URI, projection, selection, selectionArgs, null)?.use { c ->
             while (c.moveToNext()) {
                 val id = c.getLong(0)
                 val title = c.getString(1) ?: ""
                 val desc = c.getString(2) ?: ""
                 if (belongsToAnotherUser(desc, userTag)) continue
                 if (belongsToCurrentUser(desc, title, userTag)) {
-                    toDeleteIds.add(id)
+                    ids.add(id)
                 }
             }
         }
+        return ids
+    }
 
+    fun countFutureSyncedEvents(context: Context, calendarId: Long): Int {
+        return queryFutureOwnedEventIds(context, calendarId).size
+    }
+
+    fun deleteFutureSyncedEvents(context: Context, calendarId: Long): Int {
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.WRITE_CALENDAR) != PackageManager.PERMISSION_GRANTED ||
+            ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CALENDAR) != PackageManager.PERMISSION_GRANTED
+        ) {
+            return 0
+        }
+        val resolver = context.contentResolver
+        val toDeleteIds = queryFutureOwnedEventIds(context, calendarId)
+        var deletedCount = 0
         for (id in toDeleteIds) {
             val uri = ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, id)
-            resolver.delete(uri, null, null)
+            if (resolver.delete(uri, null, null) > 0) {
+                deletedCount++
+            }
         }
-        if (toDeleteIds.isNotEmpty()) {
-            CalendarChangeTracker.saveChanges(context, emptyList())
+        if (deletedCount > 0) {
+            CalendarChangeTracker.clearChanges(context)
             scheduleShiftReminders(context, calendarId)
         }
-        return toDeleteIds.size
+        return deletedCount
     }
 
     fun canScheduleExactAlarms(context: Context): Boolean {
@@ -665,43 +659,47 @@ object CalendarSyncHelper {
         return alarmManager.canScheduleExactAlarms()
     }
 
+    private fun cancelAlarmCodes(
+        context: Context,
+        alarmManager: AlarmManager,
+        actionName: String,
+        codes: Set<String>,
+        keepCodes: Set<String> = emptySet()
+    ) {
+        for (codeStr in codes) {
+            if (codeStr in keepCodes) continue
+            val reqCode = codeStr.toIntOrNull() ?: continue
+            val cancelIntent = Intent(context, ShiftReminderReceiver.InternalReceiver::class.java).apply {
+                action = actionName
+            }
+            val existingPi = PendingIntent.getBroadcast(
+                context,
+                reqCode,
+                cancelIntent,
+                PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE
+            )
+            if (existingPi != null) {
+                alarmManager.cancel(existingPi)
+                existingPi.cancel()
+            }
+        }
+    }
+
     fun cancelAllShiftReminders(context: Context) {
-        val prefs = context.getSharedPreferences("NumeronPrefs", Context.MODE_PRIVATE)
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-        val oldReqCodes = prefs.getStringSet("scheduled_alarm_req_codes", emptySet()) ?: emptySet()
-        for (oldCodeStr in oldReqCodes) {
-            val oldCode = oldCodeStr.toIntOrNull() ?: continue
-            val cancelIntent = Intent(context, ShiftReminderReceiver.InternalReceiver::class.java).apply {
-                action = ShiftReminderReceiver.ACTION_SHIFT_REMINDER
-            }
-            val existingPi = PendingIntent.getBroadcast(
-                context,
-                oldCode,
-                cancelIntent,
-                PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE
-            )
-            if (existingPi != null) {
-                alarmManager.cancel(existingPi)
-                existingPi.cancel()
-            }
-        }
-        val oldGuardCodes = prefs.getStringSet("scheduled_guard_req_codes", emptySet()) ?: emptySet()
-        for (oldCodeStr in oldGuardCodes) {
-            val oldCode = oldCodeStr.toIntOrNull() ?: continue
-            val cancelIntent = Intent(context, ShiftReminderReceiver.InternalReceiver::class.java).apply {
-                action = ShiftReminderReceiver.ACTION_FORGOTTEN_STAMP_CHECK
-            }
-            val existingPi = PendingIntent.getBroadcast(
-                context,
-                oldCode,
-                cancelIntent,
-                PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE
-            )
-            if (existingPi != null) {
-                alarmManager.cancel(existingPi)
-                existingPi.cancel()
-            }
-        }
+        cancelAlarmCodes(
+            context,
+            alarmManager,
+            ShiftReminderReceiver.ACTION_SHIFT_REMINDER,
+            prefs.getStringSet("scheduled_alarm_req_codes", emptySet()).orEmpty()
+        )
+        cancelAlarmCodes(
+            context,
+            alarmManager,
+            ShiftReminderReceiver.ACTION_FORGOTTEN_STAMP_CHECK,
+            prefs.getStringSet("scheduled_guard_req_codes", emptySet()).orEmpty()
+        )
         prefs.edit()
             .remove("scheduled_alarm_req_codes")
             .remove("scheduled_guard_req_codes")
@@ -711,7 +709,7 @@ object CalendarSyncHelper {
     }
 
     fun scheduleShiftReminders(context: Context, calendarId: Long? = getTargetCalendarId(context)) {
-        val prefs = context.getSharedPreferences("NumeronPrefs", Context.MODE_PRIVATE)
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val remindersEnabled = prefs.getBoolean("shift_reminders_enabled", true)
         val guardEnabled = prefs.getBoolean("forgotten_stamp_guard_enabled", true)
         if (!remindersEnabled && !guardEnabled) {
@@ -727,7 +725,6 @@ object CalendarSyncHelper {
         val guardWindowMs = (guardDelayMins + 15L) * 60_000L
         val minEndMs = now - guardWindowMs
         val twoWeeksAhead = now + 14L * 24 * 60 * 60 * 1000L
-        val timeFmt = DateTimeFormatter.ofPattern("HH:mm")
         val zone = ZoneId.systemDefault()
 
         val userShifts = mutableListOf<ReminderEventItem>()
@@ -756,10 +753,10 @@ object CalendarSyncHelper {
                 CalendarContract.Events.ALL_DAY
             )
             val selection = "${CalendarContract.Events.CALENDAR_ID} = ? AND " +
-                    "${CalendarContract.Events.DESCRIPTION} LIKE ? AND " +
-                    "${CalendarContract.Events.DTEND} > ? AND " +
-                    "${CalendarContract.Events.DTSTART} < ? AND " +
-                    "${CalendarContract.Events.DELETED} = 0"
+                "${CalendarContract.Events.DESCRIPTION} LIKE ? AND " +
+                "${CalendarContract.Events.DTEND} > ? AND " +
+                "${CalendarContract.Events.DTSTART} < ? AND " +
+                "${CalendarContract.Events.DELETED} = 0"
             val selectionArgs = arrayOf(calendarId.toString(), "%$EVENT_DESCRIPTION_TAG%", minEndMs.toString(), twoWeeksAhead.toString())
 
             context.contentResolver.query(
@@ -790,8 +787,8 @@ object CalendarSyncHelper {
         val maxGapMs = 15L * 60_000L
         var earliestNextTriggerMs = Long.MAX_VALUE
         var earliestNextLabel = ""
-        val newReqCodes = mutableSetOf<String>()
-        val newGuardCodes = mutableSetOf<String>()
+        val newReqCodes = HashSet<String>()
+        val newGuardCodes = HashSet<String>()
 
         for (i in sortedShifts.indices) {
             val current = sortedShifts[i]
@@ -802,7 +799,7 @@ object CalendarSyncHelper {
             val continuesToNext = next != null && (next.startMs - current.endMs) in (-maxGapMs)..maxGapMs
 
             if (!continuesFromPrev) {
-                val startStr = Instant.ofEpochMilli(current.startMs).atZone(ZoneId.systemDefault()).toLocalTime().format(timeFmt)
+                val startStr = Instant.ofEpochMilli(current.startMs).atZone(zone).toLocalTime().format(FMT_TIME)
                 if (remindersEnabled) {
                     val startTrigger = current.startMs - (minutesBefore * 60_000L)
                     if (startTrigger > now) {
@@ -852,7 +849,7 @@ object CalendarSyncHelper {
             }
 
             if (!continuesToNext) {
-                val endStr = Instant.ofEpochMilli(current.endMs).atZone(ZoneId.systemDefault()).toLocalTime().format(timeFmt)
+                val endStr = Instant.ofEpochMilli(current.endMs).atZone(zone).toLocalTime().format(FMT_TIME)
                 if (remindersEnabled) {
                     val endTrigger = current.endMs - (minutesBefore * 60_000L)
                     if (endTrigger > now) {
@@ -902,45 +899,20 @@ object CalendarSyncHelper {
             }
         }
 
-        val oldReqCodes = prefs.getStringSet("scheduled_alarm_req_codes", emptySet()) ?: emptySet()
-        for (oldCodeStr in oldReqCodes) {
-            if (oldCodeStr !in newReqCodes) {
-                val oldCode = oldCodeStr.toIntOrNull() ?: continue
-                val cancelIntent = Intent(context, ShiftReminderReceiver.InternalReceiver::class.java).apply {
-                    action = ShiftReminderReceiver.ACTION_SHIFT_REMINDER
-                }
-                val existingPi = PendingIntent.getBroadcast(
-                    context,
-                    oldCode,
-                    cancelIntent,
-                    PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE
-                )
-                if (existingPi != null) {
-                    alarmManager.cancel(existingPi)
-                    existingPi.cancel()
-                }
-            }
-        }
-
-        val oldGuardCodes = prefs.getStringSet("scheduled_guard_req_codes", emptySet()) ?: emptySet()
-        for (oldCodeStr in oldGuardCodes) {
-            if (oldCodeStr !in newGuardCodes) {
-                val oldCode = oldCodeStr.toIntOrNull() ?: continue
-                val cancelIntent = Intent(context, ShiftReminderReceiver.InternalReceiver::class.java).apply {
-                    action = ShiftReminderReceiver.ACTION_FORGOTTEN_STAMP_CHECK
-                }
-                val existingPi = PendingIntent.getBroadcast(
-                    context,
-                    oldCode,
-                    cancelIntent,
-                    PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE
-                )
-                if (existingPi != null) {
-                    alarmManager.cancel(existingPi)
-                    existingPi.cancel()
-                }
-            }
-        }
+        cancelAlarmCodes(
+            context,
+            alarmManager,
+            ShiftReminderReceiver.ACTION_SHIFT_REMINDER,
+            prefs.getStringSet("scheduled_alarm_req_codes", emptySet()).orEmpty(),
+            keepCodes = newReqCodes
+        )
+        cancelAlarmCodes(
+            context,
+            alarmManager,
+            ShiftReminderReceiver.ACTION_FORGOTTEN_STAMP_CHECK,
+            prefs.getStringSet("scheduled_guard_req_codes", emptySet()).orEmpty(),
+            keepCodes = newGuardCodes
+        )
 
         prefs.edit().apply {
             putStringSet("scheduled_alarm_req_codes", newReqCodes)
@@ -953,6 +925,30 @@ object CalendarSyncHelper {
                 remove("next_reminder_label")
             }
         }.apply()
+    }
+
+    private fun scheduleAlarmBroadcast(
+        context: Context,
+        alarmManager: AlarmManager,
+        reqCode: Int,
+        intent: Intent,
+        triggerMs: Long
+    ) {
+        val pi = PendingIntent.getBroadcast(
+            context,
+            reqCode,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        try {
+            if (canScheduleExactAlarms(context)) {
+                alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerMs, pi)
+            } else {
+                alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerMs, pi)
+            }
+        } catch (_: SecurityException) {
+            alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerMs, pi)
+        }
     }
 
     private fun setExactAlarmSafe(
@@ -978,22 +974,7 @@ object CalendarSyncHelper {
                 putExtra("SHIFT_END_MS", shiftEndMs)
             }
         }
-        val pi = PendingIntent.getBroadcast(
-            context,
-            reqCode,
-            intent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-
-        try {
-            if (canScheduleExactAlarms(context)) {
-                alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerMs, pi)
-            } else {
-                alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerMs, pi)
-            }
-        } catch (_: SecurityException) {
-            alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerMs, pi)
-        }
+        scheduleAlarmBroadcast(context, alarmManager, reqCode, intent, triggerMs)
         return reqCode
     }
 
@@ -1012,21 +993,7 @@ object CalendarSyncHelper {
             putExtra("SHIFT_TIME", timeStr)
             putExtra("IS_ENDING", isEnding)
         }
-        val pi = PendingIntent.getBroadcast(
-            context,
-            reqCode,
-            intent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-        try {
-            if (canScheduleExactAlarms(context)) {
-                alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerMs, pi)
-            } else {
-                alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerMs, pi)
-            }
-        } catch (_: SecurityException) {
-            alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerMs, pi)
-        }
+        scheduleAlarmBroadcast(context, alarmManager, reqCode, intent, triggerMs)
         return reqCode
     }
 }
