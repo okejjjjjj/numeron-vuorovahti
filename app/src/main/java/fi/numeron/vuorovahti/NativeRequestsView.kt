@@ -1,6 +1,7 @@
 package fi.numeron.vuorovahti
 
 import android.content.Context
+import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Typeface
 import android.util.TypedValue
@@ -32,9 +33,18 @@ class NativeRequestsView(
     private val onOpenWebUrl: (url: String, title: String) -> Unit
 ) : LinearLayout(context) {
 
+    companion object {
+        private val FMT_DATE: DateTimeFormatter = DateTimeFormatter.ofPattern("dd.MM.yyyy")
+        private val FMT_SHORT_DATE: DateTimeFormatter = DateTimeFormatter.ofPattern("dd.MM.")
+        private val FMT_DATE_TIME: DateTimeFormatter = DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm")
+        private val FI_DOW = arrayOf("Ma", "Ti", "Ke", "To", "Pe", "La", "Su")
+        private val EN_DOW = arrayOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+    }
+
     private var currentFilter: String = "active"
     private var loadJob: Job? = null
     private var lastSessionEpoch: Long = -1L
+    private var lastDemoMode: Boolean? = null
     private var lastRenderedItems: List<PersonRequestItem>? = null
     private var lastRenderedFilter: String? = null
     private var lastRenderedLangEn: Boolean? = null
@@ -54,12 +64,6 @@ class NativeRequestsView(
     private val txtStatus: TextView
     private val listContainer: LinearLayout
 
-    private val dateFmt = DateTimeFormatter.ofPattern("dd.MM.yyyy")
-    private val shortDateFmt = DateTimeFormatter.ofPattern("dd.MM.")
-    private val dateTimeFmt = DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm")
-    private val fiDow = arrayOf("Ma", "Ti", "Ke", "To", "Pe", "La", "Su")
-    private val enDow = arrayOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
-
     init {
         orientation = VERTICAL
 
@@ -78,14 +82,12 @@ class NativeRequestsView(
         }
 
         txtTitle = TextView(context).apply {
-            setTextColor(Color.parseColor(UiStyleHelper.textPrimaryHex(context)))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 21f)
             setTypeface(null, Typeface.BOLD)
         }
         titleRow.addView(txtTitle, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
 
         btnRefresh = ImageButton(context).apply {
-            setImageDrawable(UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_refresh, "#38BDF8"))
             scaleType = ImageView.ScaleType.CENTER
             setPadding(0, 0, 0, 0)
             contentDescription = "Päivitä"
@@ -141,7 +143,6 @@ class NativeRequestsView(
         )
 
         txtStatus = TextView(context).apply {
-            setTextColor(Color.parseColor(UiStyleHelper.textMutedHex(context)))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
             setPadding(dp(2), dp(8), 0, 0)
             UiStyleHelper.applyTabularNums(this)
@@ -164,25 +165,29 @@ class NativeRequestsView(
         scroll.addView(listContainer, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         swipeRefresh.addView(scroll)
         addView(swipeRefresh, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
-        applyThemeColors()
+        applyThemeColors(reRenderList = false)
     }
 
-    fun applyThemeColors() {
+    fun applyThemeColors(reRenderList: Boolean = true) {
         val bg = UiStyleHelper.bgHex(context)
         val card = UiStyleHelper.cardHex(context)
         val headerBtn = UiStyleHelper.headerCellHex(context)
         val accent = UiStyleHelper.accentHex(context)
+        val primaryColor = Color.parseColor(UiStyleHelper.textPrimaryHex(context))
+        val mutedColor = Color.parseColor(UiStyleHelper.textMutedHex(context))
 
         setBackgroundColor(Color.parseColor(bg))
-        topLoadingBar.indeterminateTintList = android.content.res.ColorStateList.valueOf(Color.parseColor(accent))
+        topLoadingBar.indeterminateTintList = ColorStateList.valueOf(Color.parseColor(accent))
         UiStyleHelper.configureSwipeRefresh(swipeRefresh)
-        txtTitle.setTextColor(Color.parseColor(UiStyleHelper.textPrimaryHex(context)))
-        txtStatus.setTextColor(Color.parseColor(UiStyleHelper.textMutedHex(context)))
+        txtTitle.setTextColor(primaryColor)
+        txtStatus.setTextColor(mutedColor)
         filterSegmentBar.background = UiStyleHelper.hairlineBg(context, card, 12f)
         btnRefresh.setImageDrawable(UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_refresh, accent))
         btnRefresh.background = UiStyleHelper.rippleHairlineBg(context, headerBtn, 99f, strokeHex = null)
         updateFilterStyles()
-        lastRenderedItems?.let { renderRequestsIfChanged(it) }
+        if (reRenderList) {
+            lastRenderedItems?.let { renderRequestsIfChanged(it) }
+        }
     }
 
     private fun makeFilterButton(filterKey: String): Button {
@@ -203,13 +208,13 @@ class NativeRequestsView(
     }
 
     fun onShow(forceNetwork: Boolean = false) {
-        applyThemeColors()
+        applyThemeColors(reRenderList = false)
         updateLocalizedLabels()
         loadRequests(forceNetwork = forceNetwork, fromSwipe = false)
     }
 
     fun refreshAfterWebEdit() {
-        applyThemeColors()
+        applyThemeColors(reRenderList = false)
         updateLocalizedLabels()
         loadRequests(forceNetwork = true, fromSwipe = false)
     }
@@ -224,6 +229,7 @@ class NativeRequestsView(
     }
 
     private fun updateFilterStyles() {
+        val mutedColor = Color.parseColor(UiStyleHelper.textMutedHex(context))
         val pairs = listOf(
             "active" to btnFilterActive,
             "old" to btnFilterOld,
@@ -236,7 +242,7 @@ class NativeRequestsView(
             } else {
                 UiStyleHelper.rippleTransparentBg(context, 9f)
             }
-            btn.setTextColor(if (selected) Color.WHITE else Color.parseColor(UiStyleHelper.textMutedHex(context)))
+            btn.setTextColor(if (selected) Color.WHITE else mutedColor)
             btn.setTypeface(null, if (selected) Typeface.BOLD else Typeface.NORMAL)
         }
     }
@@ -261,6 +267,16 @@ class NativeRequestsView(
             return
         }
         onOpenWebUrl("$baseUrl/PersonRequests/Edit", if (en) "New request" else "Uusi toive")
+    }
+
+    private fun formatStatusLine(count: Int, timestampMs: Long, isCache: Boolean, en: Boolean): String {
+        val countPart = if (en) {
+            if (count == 1) "1 request" else "$count requests"
+        } else {
+            if (count == 1) "1 toive" else "$count toivetta"
+        }
+        val timePart = UiStyleHelper.formatUpdatedLabel(context, timestampMs, isCache = isCache)
+        return if (timePart.isNotEmpty()) "$countPart • $timePart" else countPart
     }
 
     private fun renderRequestsIfChanged(items: List<PersonRequestItem>, forceRender: Boolean = false) {
@@ -291,8 +307,9 @@ class NativeRequestsView(
         loadJob?.cancel()
 
         val epoch = SessionCookieStore.sessionEpoch
-        if (epoch != lastSessionEpoch || lastRenderedDemo != isDemo) {
+        if (epoch != lastSessionEpoch || lastDemoMode != isDemo) {
             lastSessionEpoch = epoch
+            lastDemoMode = isDemo
             memoryByFilter.clear()
             lastRenderedItems = null
         }
@@ -351,9 +368,7 @@ class NativeRequestsView(
             if (!forceNetwork && (System.currentTimeMillis() - mem.second) < 45_000L) {
                 swipeRefresh.isRefreshing = false
                 topLoadingBar.visibility = View.INVISIBLE
-                val countPart = if (en) "${mem.first.size} requests" else "${mem.first.size} toivetta"
-                val timePart = UiStyleHelper.formatUpdatedLabel(context, mem.second, isCache = false)
-                txtStatus.text = if (timePart.isNotEmpty()) "$countPart • $timePart" else countPart
+                txtStatus.text = formatStatusLine(mem.first.size, mem.second, isCache = false, en = en)
                 return
             }
         }
@@ -396,13 +411,14 @@ class NativeRequestsView(
                     memoryByFilter[filter] = result.items to nowMs
                 }
                 renderRequestsIfChanged(result.items)
-                val countPart = if (en) "${result.items.size} requests" else "${result.items.size} toivetta"
-                val timePart = UiStyleHelper.formatUpdatedLabel(
-                    context,
-                    if (result.fromCache) cachedAtMs else nowMs,
-                    isCache = result.fromCache
-                )
-                txtStatus.text = if (timePart.isNotEmpty()) "$countPart • $timePart" else countPart
+                val tsMs = if (result.fromCache) {
+                    if (cachedAtMs > 0L) cachedAtMs else withContext(Dispatchers.IO) {
+                        NumeronApiClient.getRequestsCacheSavedAtMs(context, filter)
+                    }
+                } else {
+                    nowMs
+                }
+                txtStatus.text = formatStatusLine(result.items.size, tsMs, isCache = result.fromCache, en = en)
             } else {
                 txtStatus.text = result.errorMessage ?: (if (en) "Failed to load" else "Haku epäonnistui")
                 if (cached == null) {
@@ -413,22 +429,24 @@ class NativeRequestsView(
     }
 
     private fun formatDateWithDow(date: LocalDate, en: Boolean, includeYear: Boolean = true): String {
-        val dow = (if (en) enDow else fiDow)[date.dayOfWeek.value - 1]
-        val dStr = date.format(if (includeYear) dateFmt else shortDateFmt)
+        val dow = (if (en) EN_DOW else FI_DOW)[date.dayOfWeek.value - 1]
+        val dStr = date.format(if (includeYear) FMT_DATE else FMT_SHORT_DATE)
         return "$dow $dStr"
     }
 
     private fun renderRequests(items: List<PersonRequestItem>) {
         listContainer.removeAllViews()
         val en = DemoModeHelper.isEnglish(context)
+        val cardHex = UiStyleHelper.cardHex(context)
+        val mutedColor = Color.parseColor(UiStyleHelper.textMutedHex(context))
 
         if (items.isEmpty()) {
             val emptyCard = TextView(context).apply {
                 text = if (en) "No requests in this view." else "Ei toiveita tässä näkymässä."
-                setTextColor(Color.parseColor(UiStyleHelper.textMutedHex(context)))
+                setTextColor(mutedColor)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
                 gravity = Gravity.CENTER
-                background = UiStyleHelper.hairlineBg(context, UiStyleHelper.cardHex(context), 16f)
+                background = UiStyleHelper.hairlineBg(context, cardHex, 16f)
                 setPadding(dp(16), dp(26), dp(16), dp(26))
             }
             listContainer.addView(emptyCard, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
@@ -437,24 +455,37 @@ class NativeRequestsView(
 
         val baseUrl = UrlNormalizer.getSavedBaseUrl(context)
         val isDemo = DemoModeHelper.isDemoEnabled(context)
+        val accentHex = UiStyleHelper.accentHex(context)
+        val accentColor = Color.parseColor(accentHex)
+        val primaryColor = Color.parseColor(UiStyleHelper.textPrimaryHex(context))
+        val secondaryColor = Color.parseColor(UiStyleHelper.textSecondaryHex(context))
+        val posColors = UiStyleHelper.positiveColors(context)
+        val warnColors = UiStyleHelper.warningColors(context)
+        val negColors = UiStyleHelper.negativeColors(context)
+        val infoColors = UiStyleHelper.infoColors(context)
+        val posFgColor = Color.parseColor(posColors.third)
+        val warnFgColor = Color.parseColor(warnColors.third)
+        val negFgColor = Color.parseColor(negColors.third)
+        val infoFgColor = Color.parseColor(infoColors.third)
+        val systemZone = ZoneId.systemDefault()
 
         for (item in items) {
-            val (badgeBg, badgeBorder, badgeFg) = when (item.statusCode) {
-                50 -> UiStyleHelper.positiveColors(context)
-                40 -> UiStyleHelper.warningColors(context)
-                80 -> UiStyleHelper.negativeColors(context)
-                else -> UiStyleHelper.infoColors(context)
+            val (badgeBg, badgeBorder, badgeFgColor) = when (item.statusCode) {
+                50 -> Triple(posColors.first, posColors.second, posFgColor)
+                40 -> Triple(warnColors.first, warnColors.second, warnFgColor)
+                80 -> Triple(negColors.first, negColors.second, negFgColor)
+                else -> Triple(infoColors.first, infoColors.second, infoFgColor)
             }
             val barAccentHex = when (item.statusCode) {
                 50 -> "#22C55E"
                 40 -> "#F59E0B"
                 80 -> "#EF4444"
-                else -> UiStyleHelper.accentHex(context)
+                else -> accentHex
             }
 
             val cardOuter = LinearLayout(context).apply {
                 orientation = HORIZONTAL
-                background = UiStyleHelper.rippleHairlineBg(context, UiStyleHelper.cardHex(context), 16f)
+                background = UiStyleHelper.rippleHairlineBg(context, cardHex, 16f)
                 setPadding(dp(12), dp(14), dp(16), dp(14))
                 setOnClickListener {
                     if (isDemo) {
@@ -490,7 +521,7 @@ class NativeRequestsView(
 
             val typeTv = TextView(context).apply {
                 text = item.type
-                setTextColor(Color.parseColor(UiStyleHelper.textPrimaryHex(context)))
+                setTextColor(primaryColor)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.5f)
                 setTypeface(null, Typeface.BOLD)
             }
@@ -498,7 +529,7 @@ class NativeRequestsView(
 
             val statusTv = TextView(context).apply {
                 text = item.statusDescription
-                setTextColor(Color.parseColor(badgeFg))
+                setTextColor(badgeFgColor)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
                 setTypeface(null, Typeface.BOLD)
                 background = UiStyleHelper.hairlineBg(context, badgeBg, 99f, badgeBorder)
@@ -541,7 +572,7 @@ class NativeRequestsView(
                 cardBody.addView(
                     TextView(context).apply {
                         text = dateLine
-                        setTextColor(Color.parseColor(UiStyleHelper.accentHex(context)))
+                        setTextColor(accentColor)
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
                         setTypeface(null, Typeface.BOLD)
                         setPadding(0, dp(6), 0, 0)
@@ -554,7 +585,7 @@ class NativeRequestsView(
                 cardBody.addView(
                     TextView(context).apply {
                         text = item.info
-                        setTextColor(Color.parseColor(UiStyleHelper.textSecondaryHex(context)))
+                        setTextColor(secondaryColor)
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
                         setPadding(0, dp(4), 0, 0)
                     }
@@ -564,9 +595,9 @@ class NativeRequestsView(
             val metaParts = mutableListOf<String>()
             if (item.approvedDateMs != null && item.approvedDateMs > 0L) {
                 val dtStr = Instant.ofEpochMilli(item.approvedDateMs)
-                    .atZone(ZoneId.systemDefault())
+                    .atZone(systemZone)
                     .toLocalDateTime()
-                    .format(dateTimeFmt)
+                    .format(FMT_DATE_TIME)
                 metaParts.add(dtStr)
             }
             if (item.approvedBy.isNotEmpty()) {
@@ -576,7 +607,7 @@ class NativeRequestsView(
                 cardBody.addView(
                     TextView(context).apply {
                         text = metaParts.joinToString(" • ")
-                        setTextColor(Color.parseColor(UiStyleHelper.textMutedHex(context)))
+                        setTextColor(mutedColor)
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
                         setPadding(0, dp(6), 0, 0)
                         UiStyleHelper.applyTabularNums(this)

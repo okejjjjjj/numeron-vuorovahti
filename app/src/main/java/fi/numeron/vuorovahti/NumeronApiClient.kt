@@ -13,7 +13,9 @@ import java.net.URL
 import java.net.URLEncoder
 import java.time.Instant
 import java.time.LocalDate
+import java.time.YearMonth
 import java.time.ZoneId
+import java.util.Locale
 
 data class PersonRequestItem(
     val id: Int,
@@ -82,10 +84,18 @@ sealed class StampSubmitResult {
 
 object NumeronApiClient {
 
-    private val MAX_SESSION_REGEX = Regex("maxSessionTimeInMilliseconds\\s*=\\s*(\\d+)")
-    private val DOTNET_DATE_REGEX = Regex("/Date\\((-?\\d+)\\)/")
+    private const val PREFS_NAME = "NumeronPrefs"
     private const val MOBILE_UA =
         "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36"
+
+    private val MAX_SESSION_REGEX = Regex("maxSessionTimeInMilliseconds\\s*=\\s*(\\d+)")
+    private val DOTNET_DATE_REGEX = Regex("/Date\\((-?\\d+)\\)/")
+    private val ISO_DATE_PREFIX_REGEX = Regex("^(\\d{4}-\\d{2}-\\d{2})")
+    private val WHITESPACE_REGEX = Regex("\\s+")
+    private val WORD_OUT_REGEX = Regex("\\bout\\b")
+    private val WORD_IN_REGEX = Regex("\\bin\\b")
+
+    private val cacheIoLock = Any()
 
     private data class SimpleHttpResponse(
         val statusCode: Int,
@@ -93,13 +103,46 @@ object NumeronApiClient {
         val location: String = ""
     )
 
+    private fun normalizeSpaces(text: String?): String =
+        text?.replace(WHITESPACE_REGEX, " ")?.trim().orEmpty()
+
+    private fun optCleanString(obj: JSONObject, key: String, fallback: String = ""): String {
+        if (obj.isNull(key)) return fallback
+        val v = obj.optString(key, fallback).trim()
+        return if (v.equals("null", ignoreCase = true)) fallback else v
+    }
+
+    private fun writeFileAtomically(file: File, content: String) {
+        synchronized(cacheIoLock) {
+            val tmp = File(file.parentFile, "${file.name}.tmp")
+            try {
+                tmp.writeText(content, Charsets.UTF_8)
+                if (!tmp.renameTo(file)) {
+                    file.writeText(content, Charsets.UTF_8)
+                    tmp.delete()
+                }
+            } catch (_: Exception) {
+                tmp.delete()
+                try {
+                    file.writeText(content, Charsets.UTF_8)
+                } catch (_: Exception) {
+                }
+            }
+        }
+    }
+
+    private fun normalizeRequestFilter(filter: String): String = when (filter) {
+        "old", "removed" -> filter
+        else -> "active"
+    }
+
     fun extractAndSaveMaxSessionTime(context: Context, html: String) {
         if (html.isEmpty()) return
         val match = MAX_SESSION_REGEX.find(html) ?: return
         val expiryMs = match.groupValues[1].toLongOrNull() ?: return
         val nowMs = System.currentTimeMillis()
         if (expiryMs > nowMs) {
-            context.getSharedPreferences("NumeronPrefs", Context.MODE_PRIVATE)
+            context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
                 .edit()
                 .putLong("server_session_expiry_ms", expiryMs)
                 .putLong("last_valid_session_ms", nowMs)
@@ -116,7 +159,7 @@ object NumeronApiClient {
         val existingCookies = SessionCookieStore.getCookieHeader(context, baseUrl)
         if (existingCookies.isNullOrBlank()) return false
 
-        val prefs = context.getSharedPreferences("NumeronPrefs", Context.MODE_PRIVATE)
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val nowMs = System.currentTimeMillis()
         val serverExpiryMs = prefs.getLong("server_session_expiry_ms", 0L)
         if (serverExpiryMs > 0L) {
@@ -143,6 +186,74 @@ object NumeronApiClient {
         }
     }
 
+    private fun executeAjaxRequest(
+        context: Context,
+        baseUrl: String,
+        urlString: String,
+        method: String,
+        body: String? = null,
+        accept: String = "text/html, */*; q=0.01",
+        refererPath: String = "/WorktimeStamping"
+    ): SimpleHttpResponse? {
+        var conn: HttpURLConnection? = null
+        return try {
+            val cookies = SessionCookieStore.getCookieHeader(context, baseUrl)
+            if (cookies.isNullOrBlank()) return null
+
+            conn = (URL(urlString).openConnection() as HttpURLConnection).apply {
+                requestMethod = method
+                instanceFollowRedirects = false
+                setRequestProperty("Cookie", cookies)
+                setRequestProperty("Accept", accept)
+                setRequestProperty("X-Requested-With", "XMLHttpRequest")
+                setRequestProperty("Referer", resolveAbsoluteUrl(baseUrl, refererPath))
+                setRequestProperty("User-Agent", MOBILE_UA)
+                connectTimeout = 15_000
+                readTimeout = 15_000
+
+                if (method == "POST" && body != null) {
+                    val origin = try {
+                        val u = URL(baseUrl)
+                        val portPart = if (u.port > 0 && u.port != u.defaultPort) ":${u.port}" else ""
+                        "${u.protocol}://${u.host}$portPart"
+                    } catch (_: Exception) {
+                        baseUrl.trimEnd('/')
+                    }
+                    setRequestProperty("Content-Type", "application/x-www-form-urlencoded; charset=UTF-8")
+                    setRequestProperty("Origin", origin)
+                    doOutput = true
+                }
+            }
+
+            if (method == "POST" && body != null) {
+                OutputStreamWriter(conn.outputStream, Charsets.UTF_8).use { writer ->
+                    writer.write(body)
+                    writer.flush()
+                }
+            }
+
+            val code = conn.responseCode
+            val location = conn.getHeaderField("Location").orEmpty()
+            val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+            val text = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+
+            // Päivitetään mahdolliset Set-Cookie-otsikot natiiviin SessionCookieStoreen (myös GET-pyynnöistä)
+            val setCookies = conn.headerFields
+                .filterKeys { it != null && it.equals("Set-Cookie", ignoreCase = true) }
+                .values
+                .flatten()
+            if (setCookies.isNotEmpty()) {
+                SessionCookieStore.mergeFromSetCookieHeaders(context, baseUrl, setCookies)
+            }
+
+            SimpleHttpResponse(statusCode = code, body = text, location = location)
+        } catch (_: Exception) {
+            null
+        } finally {
+            conn?.disconnect()
+        }
+    }
+
     private fun executeAjaxPost(
         context: Context,
         baseUrl: String,
@@ -150,94 +261,30 @@ object NumeronApiClient {
         body: String,
         accept: String,
         refererPath: String = "/WorktimeStamping"
-    ): SimpleHttpResponse? {
-        var conn: HttpURLConnection? = null
-        return try {
-            val cookies = SessionCookieStore.getCookieHeader(context, baseUrl)
-            if (cookies.isNullOrBlank()) return null
-
-            val origin = try {
-                val u = URL(baseUrl)
-                val portPart = if (u.port > 0 && u.port != u.defaultPort) ":${u.port}" else ""
-                "${u.protocol}://${u.host}$portPart"
-            } catch (_: Exception) {
-                baseUrl.trimEnd('/')
-            }
-
-            conn = (URL(urlString).openConnection() as HttpURLConnection).apply {
-                requestMethod = "POST"
-                instanceFollowRedirects = false
-                setRequestProperty("Cookie", cookies)
-                setRequestProperty("Content-Type", "application/x-www-form-urlencoded; charset=UTF-8")
-                setRequestProperty("Accept", accept)
-                setRequestProperty("X-Requested-With", "XMLHttpRequest")
-                setRequestProperty("Origin", origin)
-                setRequestProperty("Referer", resolveAbsoluteUrl(baseUrl, refererPath))
-                setRequestProperty("User-Agent", MOBILE_UA)
-                doOutput = true
-                connectTimeout = 15_000
-                readTimeout = 15_000
-            }
-
-            OutputStreamWriter(conn.outputStream, Charsets.UTF_8).use { writer ->
-                writer.write(body)
-                writer.flush()
-            }
-
-            val code = conn.responseCode
-            val location = conn.getHeaderField("Location").orEmpty()
-            val stream = if (code in 200..299) conn.inputStream else conn.errorStream
-            val text = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
-
-            // Päivitetään mahdolliset Set-Cookie-otsikot natiiviin SessionCookieStoreen
-            val setCookies = conn.headerFields
-                .filterKeys { it != null && it.equals("Set-Cookie", ignoreCase = true) }
-                .values
-                .flatten()
-            SessionCookieStore.mergeFromSetCookieHeaders(context, baseUrl, setCookies)
-
-            SimpleHttpResponse(statusCode = code, body = text, location = location)
-        } catch (_: Exception) {
-            null
-        } finally {
-            conn?.disconnect()
-        }
-    }
+    ): SimpleHttpResponse? = executeAjaxRequest(
+        context = context,
+        baseUrl = baseUrl,
+        urlString = urlString,
+        method = "POST",
+        body = body,
+        accept = accept,
+        refererPath = refererPath
+    )
 
     private fun executeAjaxGet(
         context: Context,
         baseUrl: String,
         urlString: String,
         refererPath: String = "/WorktimeStamping"
-    ): SimpleHttpResponse? {
-        var conn: HttpURLConnection? = null
-        return try {
-            val cookies = SessionCookieStore.getCookieHeader(context, baseUrl)
-            if (cookies.isNullOrBlank()) return null
-
-            conn = (URL(urlString).openConnection() as HttpURLConnection).apply {
-                requestMethod = "GET"
-                instanceFollowRedirects = false
-                setRequestProperty("Cookie", cookies)
-                setRequestProperty("Accept", "text/html, */*; q=0.01")
-                setRequestProperty("X-Requested-With", "XMLHttpRequest")
-                setRequestProperty("Referer", resolveAbsoluteUrl(baseUrl, refererPath))
-                setRequestProperty("User-Agent", MOBILE_UA)
-                connectTimeout = 15_000
-                readTimeout = 15_000
-            }
-
-            val code = conn.responseCode
-            val location = conn.getHeaderField("Location").orEmpty()
-            val stream = if (code in 200..299) conn.inputStream else conn.errorStream
-            val text = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
-            SimpleHttpResponse(statusCode = code, body = text, location = location)
-        } catch (_: Exception) {
-            null
-        } finally {
-            conn?.disconnect()
-        }
-    }
+    ): SimpleHttpResponse? = executeAjaxRequest(
+        context = context,
+        baseUrl = baseUrl,
+        urlString = urlString,
+        method = "GET",
+        body = null,
+        accept = "text/html, */*; q=0.01",
+        refererPath = refererPath
+    )
 
     private fun isSessionExpiredResponse(resp: SimpleHttpResponse?): Boolean {
         if (resp == null) return false
@@ -255,6 +302,7 @@ object NumeronApiClient {
         context: Context,
         forceRefreshSession: Boolean = false
     ): StampingPageState? = withContext(Dispatchers.IO) {
+        if (DemoModeHelper.isDemoEnabled(context)) return@withContext null
         val baseUrl = UrlNormalizer.getSavedBaseUrl(context)
         if (baseUrl.isBlank()) return@withContext null
         if (BackgroundAuthHelper.isCredentialBlocked(context)) return@withContext null
@@ -281,7 +329,9 @@ object NumeronApiClient {
     ): Pair<List<StampHistoryRow>, Boolean>? = withContext(Dispatchers.IO) {
         val baseUrl = UrlNormalizer.getSavedBaseUrl(context)
         if (baseUrl.isBlank()) return@withContext null
-        val target = resolveAbsoluteUrl(baseUrl, getMoreStampsUrlPath) + "?take=$take"
+        val baseTarget = resolveAbsoluteUrl(baseUrl, getMoreStampsUrlPath)
+        val sep = if ('?' in baseTarget) "&" else "?"
+        val target = "$baseTarget${sep}take=$take"
 
         var resp = executeAjaxGet(context, baseUrl, target)
         if (isSessionExpiredResponse(resp)) {
@@ -391,7 +441,7 @@ object NumeronApiClient {
                 try {
                     val obj = JSONObject(trimmedVal)
                     if (obj.has("success") && !obj.optBoolean("success", true)) {
-                        val msg = obj.optString("message", "").trim()
+                        val msg = optCleanString(obj, "message")
                             .ifEmpty { if (en) "Stamping is not allowed right now." else "Leimaus ei ole juuri nyt sallittu." }
                         return StampSubmitResult.ValidationRejected(msg) to false
                     }
@@ -459,7 +509,7 @@ object NumeronApiClient {
                     fromCache = false
                 )
                 saveCachedStampingState(context, merged)
-                context.getSharedPreferences("NumeronPrefs", Context.MODE_PRIVATE)
+                context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
                     .edit()
                     .putLong("last_valid_session_ms", System.currentTimeMillis())
                     .apply()
@@ -532,7 +582,7 @@ object NumeronApiClient {
         val doc = Jsoup.parseBodyFragment(resp.body)
         val texts = doc.select(".alert").map { el ->
             el.select("button.close").remove()
-            el.text().replace(Regex("\\s+"), " ").trim()
+            normalizeSpaces(el.text())
         }.filter { it.isNotEmpty() }
         return if (texts.isEmpty()) null else texts.joinToString("\n")
     }
@@ -547,7 +597,7 @@ object NumeronApiClient {
     private fun parseBottomContainerFragment(htmlFragment: String): BottomControlsData? {
         val doc = Jsoup.parseBodyFragment(htmlFragment)
         val btn = doc.selectFirst("#punchButton")
-        val btnText = btn?.text()?.replace(Regex("\\s+"), " ")?.trim().orEmpty()
+        val btnText = normalizeSpaces(btn?.text())
         var nextDir = doc.selectFirst("[data-next-stamp-direction]")
             ?.attr("data-next-stamp-direction")
             ?.trim()
@@ -556,8 +606,8 @@ object NumeronApiClient {
         if (nextDir != "IN" && nextDir != "OUT") {
             val lower = btnText.lowercase()
             nextDir = when {
-                lower.contains("ulos") || Regex("\\bout\\b").containsMatchIn(lower) -> "OUT"
-                lower.contains("sisään") || Regex("\\bin\\b").containsMatchIn(lower) -> "IN"
+                lower.contains("ulos") || WORD_OUT_REGEX.containsMatchIn(lower) -> "OUT"
+                lower.contains("sisään") || WORD_IN_REGEX.containsMatchIn(lower) -> "IN"
                 else -> ""
             }
         }
@@ -567,7 +617,7 @@ object NumeronApiClient {
         val reasonCodes = mutableListOf<StampReasonCode>()
         doc.select(".punch-reason-code-selector ul.dropdown-menu li a[data-reason-code-id]").forEach { a ->
             val rcId = a.attr("data-reason-code-id").trim().toIntOrNull() ?: return@forEach
-            val label = a.text().replace(Regex("\\s+"), " ").trim()
+            val label = normalizeSpaces(a.text())
             if (label.isNotEmpty() && reasonCodes.none { it.id == rcId }) {
                 reasonCodes.add(StampReasonCode(rcId, label))
             }
@@ -587,10 +637,10 @@ object NumeronApiClient {
             val rowId = tr.selectFirst("input[name^=RowID_]")?.attr("value")?.trim()
                 ?: tr.selectFirst("td.punching-rowid-col")?.text()?.trim()
                 ?: ""
-            val dayText = tr.selectFirst("td.punching-day-col")?.text()?.replace(Regex("\\s+"), " ")?.trim().orEmpty()
-            val timeText = tr.selectFirst("td.punching-times-col")?.text()?.replace(Regex("\\s+"), " ")?.trim().orEmpty()
-            val dirText = tr.selectFirst("td.punching-direction-col")?.text()?.replace(Regex("\\s+"), " ")?.trim().orEmpty()
-            val typeText = tr.selectFirst("td.punching-type-col")?.text()?.replace(Regex("\\s+"), " ")?.trim().orEmpty()
+            val dayText = normalizeSpaces(tr.selectFirst("td.punching-day-col")?.text())
+            val timeText = normalizeSpaces(tr.selectFirst("td.punching-times-col")?.text())
+            val dirText = normalizeSpaces(tr.selectFirst("td.punching-direction-col")?.text())
+            val typeText = normalizeSpaces(tr.selectFirst("td.punching-type-col")?.text())
 
             if (dayText.isNotEmpty() || timeText.isNotEmpty() || dirText.isNotEmpty()) {
                 val lowerDir = dirText.lowercase()
@@ -620,8 +670,8 @@ object NumeronApiClient {
             doc.selectFirst("#bottomContainer")?.outerHtml() ?: html
         ) ?: return null
 
-        val shiftTimes = doc.selectFirst(".punching-shift-times")?.text()?.replace(Regex("\\s+"), " ")?.trim().orEmpty()
-        val shiftRawName = doc.selectFirst(".punching-shift-name")?.text()?.replace(Regex("\\s+"), " ")?.trim().orEmpty()
+        val shiftTimes = normalizeSpaces(doc.selectFirst(".punching-shift-times")?.text())
+        val shiftRawName = normalizeSpaces(doc.selectFirst(".punching-shift-name")?.text())
         val (workplace, details) = NumeronParser.formatShiftBannerLines(shiftRawName)
 
         val (stamps, hasMore) = parseLatestStampsFragment(
@@ -693,7 +743,7 @@ object NumeronApiClient {
                 })
             }
             root.put("latestStamps", stArr)
-            stampingCacheFile(context).writeText(root.toString(), Charsets.UTF_8)
+            writeFileAtomically(stampingCacheFile(context), root.toString())
         } catch (_: Exception) {
         }
     }
@@ -759,6 +809,7 @@ object NumeronApiClient {
 
     suspend fun fetchMonthCalendarHtml(context: Context, year: Int, month: Int): String? =
         withContext(Dispatchers.IO) {
+            if (DemoModeHelper.isDemoEnabled(context)) return@withContext null
             val baseUrl = UrlNormalizer.getSavedBaseUrl(context)
             if (baseUrl.isBlank()) return@withContext null
             val url = "$baseUrl/Calendar/Month?month=$month&year=$year"
@@ -771,12 +822,19 @@ object NumeronApiClient {
 
     suspend fun fetchRequests(context: Context, filter: String = "active"): RequestsFetchResult =
         withContext(Dispatchers.IO) {
+            val en = DemoModeHelper.isEnglish(context)
             val baseUrl = UrlNormalizer.getSavedBaseUrl(context)
             if (baseUrl.isBlank()) {
-                return@withContext RequestsFetchResult(null, errorMessage = "Organisaatio puuttuu")
+                return@withContext RequestsFetchResult(
+                    null,
+                    errorMessage = if (en) "Organization not configured" else "Organisaatio puuttuu"
+                )
             }
             if (BackgroundAuthHelper.isCredentialBlocked(context)) {
-                return@withContext RequestsFetchResult(null, errorMessage = "Tarkista tunnukset asetuksista")
+                return@withContext RequestsFetchResult(
+                    null,
+                    errorMessage = if (en) "Check credentials in Settings" else "Tarkista tunnukset asetuksista"
+                )
             }
 
             if (!isSessionLikelyValid(context, baseUrl, isAutoStamping = false)) {
@@ -794,30 +852,37 @@ object NumeronApiClient {
             if (json == null) {
                 val cached = loadCachedRequests(context, filter)
                 return@withContext if (cached != null) {
-                    RequestsFetchResult(cached, fromCache = true, errorMessage = "Näytetään välimuisti")
+                    RequestsFetchResult(
+                        cached,
+                        fromCache = true,
+                        errorMessage = if (en) "Showing cached data" else "Näytetään välimuisti"
+                    )
                 } else {
-                    RequestsFetchResult(null, errorMessage = "Toiveiden haku epäonnistui")
+                    RequestsFetchResult(
+                        null,
+                        errorMessage = if (en) "Failed to load requests" else "Toiveiden haku epäonnistui"
+                    )
                 }
             }
 
             val parsed = parseRequestsJson(context, json)
             if (parsed != null) {
                 saveCachedRequestsJson(context, filter, json)
-                context.getSharedPreferences("NumeronPrefs", Context.MODE_PRIVATE)
+                context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
                     .edit()
                     .putLong("last_valid_session_ms", System.currentTimeMillis())
                     .apply()
                 RequestsFetchResult(parsed, fromCache = false)
             } else {
-                RequestsFetchResult(null, errorMessage = "Vastauksen lukeminen epäonnistui")
+                RequestsFetchResult(
+                    null,
+                    errorMessage = if (en) "Failed to parse response" else "Vastauksen lukeminen epäonnistui"
+                )
             }
         }
 
     private fun executeRequestsPost(context: Context, baseUrl: String, filter: String): String? {
-        val safeFilter = when (filter) {
-            "old", "removed" -> filter
-            else -> "active"
-        }
+        val safeFilter = normalizeRequestFilter(filter)
         val resp = executeAjaxPost(
             context = context,
             baseUrl = baseUrl,
@@ -842,22 +907,22 @@ object NumeronApiClient {
                 val id = item.optInt("Id", -1).let { if (it > 0) it else item.optInt("RowId", -1) }
                 if (id <= 0) continue
 
-                val rawStatus = item.optString("Status", "").trim().toIntOrNull()
-                    ?: item.optString("StatusId", "").trim().toIntOrNull()
+                val rawStatus = optCleanString(item, "Status").toIntOrNull()
+                    ?: optCleanString(item, "StatusId").toIntOrNull()
                     ?: item.optInt("Status", -1).let { if (it > 0) it else item.optInt("StatusId", -1) }
-                val rawDesc = item.optString("StatusDescription", "").trim()
+                val rawDesc = optCleanString(item, "StatusDescription")
                 val statusCode = resolveStatusCode(rawStatus, rawDesc)
                 val statusDesc = rawDesc.ifEmpty { fallbackStatusLabel(statusCode, en) }
 
-                val type = item.optString("Type", if (en) "Request" else "Toive").trim()
-                val dateFrom = parseLocalDate(item.optString("DateFrom", ""))
-                val dateTo = parseLocalDate(item.optString("DateTo", ""))
+                val type = optCleanString(item, "Type", if (en) "Request" else "Toive")
+                val dateFrom = parseLocalDate(optCleanString(item, "DateFrom"))
+                val dateTo = parseLocalDate(optCleanString(item, "DateTo"))
                 val timeFromText = parseTimeSpan(item.optJSONObject("TimeFromTimeSpan"))
                 val timeToText = parseTimeSpan(item.optJSONObject("TimeToTimeSpan"))
-                val info = item.optString("Info", "").let { if (it.equals("null", true)) "" else it.trim() }
+                val info = optCleanString(item, "Info")
                 val belongsToSeries = item.optBoolean("BelongsToSeries", false)
-                val approvedBy = item.optString("ApprovedBy", "").let { if (it.equals("null", true)) "" else it.trim() }
-                val approvedDateMs = parseDotNetDateMs(item.optString("ApprovedDate", ""))
+                val approvedBy = optCleanString(item, "ApprovedBy")
+                val approvedDateMs = parseDotNetDateMs(optCleanString(item, "ApprovedDate"))
 
                 list.add(
                     PersonRequestItem(
@@ -915,7 +980,7 @@ object NumeronApiClient {
         if (ms != null) {
             return Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault()).toLocalDate()
         }
-        val iso = Regex("^(\\d{4}-\\d{2}-\\d{2})").find(trimmed)?.groupValues?.get(1)
+        val iso = ISO_DATE_PREFIX_REGEX.find(trimmed)?.groupValues?.get(1)
         if (iso != null) {
             return try {
                 LocalDate.parse(iso)
@@ -931,22 +996,16 @@ object NumeronApiClient {
         val hours = obj.optInt("Hours", 0)
         val minutes = obj.optInt("Minutes", 0)
         if (hours == 0 && minutes == 0) return ""
-        return String.format("%02d:%02d", hours, minutes)
+        return String.format(Locale.US, "%02d:%02d", hours, minutes)
     }
 
     private fun requestsCacheFile(context: Context, filter: String): File {
-        val safe = when (filter) {
-            "old", "removed" -> filter
-            else -> "active"
-        }
+        val safe = normalizeRequestFilter(filter)
         return File(context.cacheDir, "vv_requests_$safe.json")
     }
 
     private fun saveCachedRequestsJson(context: Context, filter: String, json: String) {
-        try {
-            requestsCacheFile(context, filter).writeText(json, Charsets.UTF_8)
-        } catch (_: Exception) {
-        }
+        writeFileAtomically(requestsCacheFile(context, filter), json)
     }
 
     fun loadCachedRequests(context: Context, filter: String): List<PersonRequestItem>? {
@@ -1014,7 +1073,7 @@ object NumeronApiClient {
                 daysArr.put(dObj)
             }
             root.put("days", daysArr)
-            monthCacheFile(context, data.year, data.month).writeText(root.toString(), Charsets.UTF_8)
+            writeFileAtomically(monthCacheFile(context, data.year, data.month), root.toString())
         } catch (_: Exception) {
         }
     }
@@ -1099,7 +1158,7 @@ object NumeronApiClient {
         year: Int,
         month: Int
     ): MonthDisplayData? {
-        val targetYm = java.time.YearMonth.of(year, month)
+        val targetYm = YearMonth.of(year, month)
         val firstDay = targetYm.atDay(1)
         val lastDay = targetYm.atEndOfMonth()
 
@@ -1130,8 +1189,8 @@ object NumeronApiClient {
                 val d = shift.start.toLocalDate()
                 if (!d.isBefore(firstDay) && !d.isAfter(lastDay)) {
                     matchedAny = true
-                    val startText = String.format("%d:%02d", shift.start.hour, shift.start.minute)
-                    val endText = String.format("%d:%02d", shift.end.hour, shift.end.minute)
+                    val startText = String.format(Locale.US, "%d:%02d", shift.start.hour, shift.start.minute)
+                    val endText = String.format(Locale.US, "%d:%02d", shift.end.hour, shift.end.minute)
                     val startMin = shift.start.hour * 60 + shift.start.minute
                     val endMin = shift.end.hour * 60 + shift.end.minute
                     val list = shiftsByDate.getOrPut(d) { mutableListOf() }

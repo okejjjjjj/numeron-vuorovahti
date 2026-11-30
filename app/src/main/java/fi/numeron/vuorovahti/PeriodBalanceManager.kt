@@ -11,6 +11,7 @@ import java.time.LocalTime
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
+import java.util.Locale
 import kotlin.math.abs
 
 data class PlannedDayBaseline(
@@ -82,11 +83,13 @@ data class PeriodBalanceResult(
 object PeriodBalanceManager {
 
     const val PREF_ENABLED = "period_balance_tracking_enabled"
+    private const val PREFS_NAME = "NumeronPrefs"
     private const val FILE_NAME = "vv_period_baselines.json"
     private const val PERIOD_DAYS = 21L
     private const val DAILY_DETAIL_RETENTION_DAYS = 60L
     private const val FROZEN_SUMMARY_RETENTION_DAYS = 450L
 
+    private val FMT_TIME_H_MM: DateTimeFormatter = DateTimeFormatter.ofPattern("H:mm")
     private val lock = Any()
     private var loaded: Boolean = false
     private val baselines = LinkedHashMap<LocalDate, PeriodBaseline>()
@@ -96,7 +99,7 @@ object PeriodBalanceManager {
         private set
 
     fun isEnabled(context: Context): Boolean {
-        return context.getSharedPreferences("NumeronPrefs", Context.MODE_PRIVATE)
+        return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .getBoolean(PREF_ENABLED, true)
     }
 
@@ -129,7 +132,7 @@ object PeriodBalanceManager {
     }
 
     fun resolveAnchorMonday(context: Context): LocalDate {
-        val prefs = context.getSharedPreferences("NumeronPrefs", Context.MODE_PRIVATE)
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val raw = prefs.getString("shift_period_anchor_iso", "2026-12-28").orEmpty().trim()
         val parsed = try {
             LocalDate.parse(raw)
@@ -161,63 +164,66 @@ object PeriodBalanceManager {
             val arr = root.optJSONArray("periods") ?: return
             baselines.clear()
             for (i in 0 until arr.length()) {
-                val obj = arr.optJSONObject(i) ?: continue
-                val start = try {
-                    LocalDate.parse(obj.optString("periodStart", ""))
-                } catch (_: Exception) {
-                    continue
-                }
-                val end = try {
-                    LocalDate.parse(obj.optString("periodEnd", ""))
-                } catch (_: Exception) {
-                    start.plusDays(PERIOD_DAYS - 1L)
-                }
-                val months = mutableSetOf<String>()
-                val mArr = obj.optJSONArray("capturedMonths")
-                if (mArr != null) {
-                    for (j in 0 until mArr.length()) {
-                        val m = mArr.optString(j, "").trim()
-                        if (m.isNotEmpty()) months.add(m)
+                try {
+                    val obj = arr.optJSONObject(i) ?: continue
+                    val start = try {
+                        LocalDate.parse(obj.optString("periodStart", ""))
+                    } catch (_: Exception) {
+                        continue
                     }
-                }
-                val daysMap = LinkedHashMap<LocalDate, PlannedDayBaseline>()
-                val dArr = obj.optJSONArray("plannedDays")
-                if (dArr != null) {
-                    for (j in 0 until dArr.length()) {
-                        val dObj = dArr.optJSONObject(j) ?: continue
-                        val dDate = try {
-                            LocalDate.parse(dObj.optString("date", ""))
-                        } catch (_: Exception) {
-                            continue
-                        }
-                        val mins = dObj.optInt("minutes", 0)
-                        if (mins > 0) {
-                            daysMap[dDate] = PlannedDayBaseline(
-                                minutes = mins,
-                                startText = dObj.optString("startText", ""),
-                                endText = dObj.optString("endText", "")
-                            )
+                    val end = try {
+                        LocalDate.parse(obj.optString("periodEnd", ""))
+                    } catch (_: Exception) {
+                        start.plusDays(PERIOD_DAYS - 1L)
+                    }
+                    val months = mutableSetOf<String>()
+                    val mArr = obj.optJSONArray("capturedMonths")
+                    if (mArr != null) {
+                        for (j in 0 until mArr.length()) {
+                            val m = mArr.optString(j, "").trim()
+                            if (m.isNotEmpty()) months.add(m)
                         }
                     }
+                    val daysMap = LinkedHashMap<LocalDate, PlannedDayBaseline>()
+                    val dArr = obj.optJSONArray("plannedDays")
+                    if (dArr != null) {
+                        for (j in 0 until dArr.length()) {
+                            val dObj = dArr.optJSONObject(j) ?: continue
+                            val dDate = try {
+                                LocalDate.parse(dObj.optString("date", ""))
+                            } catch (_: Exception) {
+                                continue
+                            }
+                            val mins = dObj.optInt("minutes", 0)
+                            if (mins > 0) {
+                                daysMap[dDate] = PlannedDayBaseline(
+                                    minutes = mins,
+                                    startText = dObj.optString("startText", ""),
+                                    endText = dObj.optString("endText", "")
+                                )
+                            }
+                        }
+                    }
+                    val isFrozen = obj.optBoolean("isFrozen", false)
+                    val frozenPlan = obj.optInt("frozenPlannedMinutes", 0)
+                    val lastEff = if (obj.has("lastEffectiveMinutes") && !obj.isNull("lastEffectiveMinutes")) obj.optInt("lastEffectiveMinutes") else null
+                    val lastDiff = if (obj.has("lastDiffMinutes") && !obj.isNull("lastDiffMinutes")) obj.optInt("lastDiffMinutes") else null
+                    baselines[start] = PeriodBaseline(
+                        periodStart = start,
+                        periodEnd = end,
+                        plannedDays = daysMap,
+                        capturedMonths = months,
+                        manualOverride = obj.optBoolean("manualOverride", false),
+                        updatedAtMs = obj.optLong("updatedAtMs", 0L),
+                        isFrozen = isFrozen,
+                        frozenPlannedMinutes = frozenPlan,
+                        lastEffectiveMinutes = lastEff,
+                        lastDiffMinutes = lastDiff,
+                        lastCreditedSickDays = obj.optInt("lastCreditedSickDays", 0),
+                        lastCreditedSickMinutes = obj.optInt("lastCreditedSickMinutes", 0)
+                    )
+                } catch (_: Exception) {
                 }
-                val isFrozen = obj.optBoolean("isFrozen", false)
-                val frozenPlan = obj.optInt("frozenPlannedMinutes", 0)
-                val lastEff = if (obj.has("lastEffectiveMinutes")) obj.optInt("lastEffectiveMinutes") else null
-                val lastDiff = if (obj.has("lastDiffMinutes")) obj.optInt("lastDiffMinutes") else null
-                baselines[start] = PeriodBaseline(
-                    periodStart = start,
-                    periodEnd = end,
-                    plannedDays = daysMap,
-                    capturedMonths = months,
-                    manualOverride = obj.optBoolean("manualOverride", false),
-                    updatedAtMs = obj.optLong("updatedAtMs", 0L),
-                    isFrozen = isFrozen,
-                    frozenPlannedMinutes = frozenPlan,
-                    lastEffectiveMinutes = lastEff,
-                    lastDiffMinutes = lastDiff,
-                    lastCreditedSickDays = obj.optInt("lastCreditedSickDays", 0),
-                    lastCreditedSickMinutes = obj.optInt("lastCreditedSickMinutes", 0)
-                )
             }
         } catch (_: Exception) {
         }
@@ -294,7 +300,15 @@ object PeriodBalanceManager {
                 arr.put(obj)
             }
             root.put("periods", arr)
-            storageFile(context).writeText(root.toString(), Charsets.UTF_8)
+
+            val file = storageFile(context)
+            val tmp = File(file.parentFile, "$FILE_NAME.tmp")
+            val jsonText = root.toString()
+            tmp.writeText(jsonText, Charsets.UTF_8)
+            if (!tmp.renameTo(file)) {
+                file.writeText(jsonText, Charsets.UTF_8)
+                tmp.delete()
+            }
         } catch (_: Exception) {
         }
     }
@@ -319,11 +333,34 @@ object PeriodBalanceManager {
         val total = shifts.sumOf { shiftDurationMinutes(it) }
         if (total <= 0) return null
         val first = shifts.minByOrNull { it.startMinutes } ?: shifts.first()
-        val last = shifts.maxByOrNull { it.startMinutes } ?: shifts.last()
+        val last = shifts.maxByOrNull { s ->
+            if (s.endMinutes < s.startMinutes) s.endMinutes + 24 * 60 else s.endMinutes
+        } ?: shifts.last()
         return PlannedDayBaseline(
             minutes = total,
             startText = first.startText,
             endText = last.endText
+        )
+    }
+
+    private fun buildFrozenSummaryResult(
+        periodStart: LocalDate,
+        periodEnd: LocalDate,
+        baseline: PeriodBaseline
+    ): PeriodBalanceResult? {
+        val eff = baseline.lastEffectiveMinutes ?: return null
+        val diff = baseline.lastDiffMinutes ?: return null
+        return PeriodBalanceResult(
+            periodStart = periodStart,
+            periodEnd = periodEnd,
+            baseline = baseline,
+            plannedMinutes = baseline.totalPlannedMinutes(),
+            effectiveMinutes = eff,
+            diffMinutes = diff,
+            creditedSickDays = baseline.lastCreditedSickDays,
+            creditedSickMinutes = baseline.lastCreditedSickMinutes,
+            dayDetails = emptyMap(),
+            isFrozenSummary = true
         )
     }
 
@@ -490,6 +527,7 @@ object PeriodBalanceManager {
                     lastCreditedSickDays = creditedSickDays,
                     lastCreditedSickMinutes = creditedSickMinutes
                 )
+                if (shouldFreezeNow) version++
                 persistLocked(context)
             }
         }
@@ -507,39 +545,14 @@ object PeriodBalanceManager {
         if (!baseline.isComplete()) return null
 
         // 1. Jäädytetty loppusaldo toimii ilman kuukausivälimuistia
-        if (baseline.isFrozen && baseline.lastEffectiveMinutes != null && baseline.lastDiffMinutes != null) {
-            return PeriodBalanceResult(
-                periodStart = periodStart,
-                periodEnd = periodEnd,
-                baseline = baseline,
-                plannedMinutes = baseline.totalPlannedMinutes(),
-                effectiveMinutes = baseline.lastEffectiveMinutes,
-                diffMinutes = baseline.lastDiffMinutes,
-                creditedSickDays = baseline.lastCreditedSickDays,
-                creditedSickMinutes = baseline.lastCreditedSickMinutes,
-                dayDetails = emptyMap(),
-                isFrozenSummary = true
-            )
+        if (baseline.isFrozen) {
+            return buildFrozenSummaryResult(periodStart, periodEnd, baseline)
         }
 
         val reqMonths = baseline.requiredMonths()
         if (!reqMonths.all { it in availableMonths }) {
             // Jos cacheDir on tyhjentynyt mutta meillä on viimeksi laskettu loppusaldo päättyneelle jaksolle, näytetään se
-            if (baseline.lastEffectiveMinutes != null && baseline.lastDiffMinutes != null) {
-                return PeriodBalanceResult(
-                    periodStart = periodStart,
-                    periodEnd = periodEnd,
-                    baseline = baseline,
-                    plannedMinutes = baseline.totalPlannedMinutes(),
-                    effectiveMinutes = baseline.lastEffectiveMinutes,
-                    diffMinutes = baseline.lastDiffMinutes,
-                    creditedSickDays = baseline.lastCreditedSickDays,
-                    creditedSickMinutes = baseline.lastCreditedSickMinutes,
-                    dayDetails = emptyMap(),
-                    isFrozenSummary = true
-                )
-            }
-            return null
+            return buildFrozenSummaryResult(periodStart, periodEnd, baseline)
         }
 
         val today = LocalDate.now()
@@ -561,7 +574,7 @@ object PeriodBalanceManager {
             val hasSick = currentDay?.absences?.any { it.kind == "sick" } == true
             val hasOtherAbsence = currentDay?.absences?.any { it.kind != "sick" } == true
 
-            var effectiveMin: Int
+            val effectiveMin: Int
             var isCreditedSick = false
             var isCreditedOther = false
 
@@ -655,10 +668,9 @@ object PeriodBalanceManager {
 
     private fun parsePlannedEndDateTime(date: LocalDate, entry: PlannedDayBaseline?): LocalDateTime? {
         if (entry == null || entry.endText.isBlank()) return null
-        val fmt = DateTimeFormatter.ofPattern("H:mm")
         return try {
-            val sTime = if (entry.startText.isNotBlank()) LocalTime.parse(entry.startText.trim(), fmt) else null
-            val eTime = LocalTime.parse(entry.endText.trim(), fmt)
+            val sTime = if (entry.startText.isNotBlank()) LocalTime.parse(entry.startText.trim(), FMT_TIME_H_MM) else null
+            val eTime = LocalTime.parse(entry.endText.trim(), FMT_TIME_H_MM)
             val endDate = if (sTime != null && eTime.isBefore(sTime)) date.plusDays(1) else date
             LocalDateTime.of(endDate, eTime)
         } catch (_: Exception) {
@@ -674,7 +686,7 @@ object PeriodBalanceManager {
         if (absMin < 60 && absMin % 6 != 0) {
             return if (en) "${sign}${absMin}m" else "${sign}${absMin} min"
         }
-        val hoursStr = String.format("%.1f", absMin / 60.0).replace(".", sep)
+        val hoursStr = String.format(Locale.US, "%.1f", absMin / 60.0).replace(".", sep)
         return "$sign$hoursStr h"
     }
 
@@ -693,6 +705,6 @@ object PeriodBalanceManager {
 
     fun formatHoursDecimal(totalMinutes: Int, en: Boolean): String {
         val sep = if (en) "." else ","
-        return String.format("%.1f", totalMinutes / 60.0).replace(".", sep)
+        return String.format(Locale.US, "%.1f", totalMinutes / 60.0).replace(".", sep)
     }
 }

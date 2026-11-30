@@ -1,15 +1,20 @@
 package fi.numeron.vuorovahti
 
 import org.jsoup.Jsoup
+import org.jsoup.nodes.Document
 import java.net.HttpURLConnection
 import java.net.URL
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
+import java.time.YearMonth
 import java.time.format.DateTimeFormatter
+import java.util.Locale
 import java.util.concurrent.Callable
-import java.util.concurrent.Executors
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
 import kotlin.math.roundToInt
 
 data class WorkShift(
@@ -59,6 +64,26 @@ data class MonthDisplayData(
 
 object NumeronParser {
 
+    private const val MOBILE_UA =
+        "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36"
+
+    private val FMT_TIME_H_MM: DateTimeFormatter = DateTimeFormatter.ofPattern("H:mm")
+    private val LEADING_DIGITS_REGEX = Regex("^\\d+\\s*")
+    private val WHITESPACE_REGEX = Regex("\\s+")
+    private val TIME_DASH_REGEX = Regex("[-–—]")
+    private val STYLE_WIDTH_PCT_REGEX = Regex("width\\s*:\\s*(\\d+(?:\\.\\d+)?)%", RegexOption.IGNORE_CASE)
+    private val NO_WORK_REGEX = Regex(
+        "^(ei\\s+suunniteltuja\\s+töitä|ei\\s+(työ)?vuoroa|vapaa|vapaapäivä|arkipyhävapaa|arkipyhä|viikkolepo|viikkovapaa|tasausvapaa|saldovapaa|pekkanen|pekkaspäivä|vuosiloma|sairaus|hoitovapaa|poissaolo)",
+        RegexOption.IGNORE_CASE
+    )
+    private val SHIFT_KEYWORDS = setOf(
+        "aamu", "aamuvuoro",
+        "ilta", "iltavuoro",
+        "yö", "yövuoro",
+        "päivä", "päivävuoro",
+        "väli", "välivuoro"
+    )
+
     private val finnishMonths = mapOf(
         "tammikuu" to 1, "helmikuu" to 2, "maaliskuu" to 3, "huhtikuu" to 4,
         "toukokuu" to 5, "kesäkuu" to 6, "heinäkuu" to 7, "elokuu" to 8,
@@ -70,26 +95,58 @@ object NumeronParser {
         "juni" to 6, "juli" to 7, "augusti" to 8, "oktober" to 10
     )
 
+    private val commentFetchPool = ThreadPoolExecutor(
+        4,
+        4,
+        60L,
+        TimeUnit.SECONDS,
+        LinkedBlockingQueue()
+    ).apply {
+        allowCoreThreadTimeOut(true)
+    }
+
     private data class ParsedShiftText(
         val location: String,
         val shiftName: String,
         val role: String
     )
 
+    private fun parseMonthHeader(doc: Document): Pair<Int, Int>? {
+        val monthHeader = doc.selectFirst("#monthText")?.text()?.trim()?.lowercase() ?: return null
+        val parts = monthHeader.split(WHITESPACE_REGEX)
+        if (parts.size < 2) return null
+        val month = finnishMonths[parts[0]] ?: return null
+        val year = parts[1].toIntOrNull() ?: return null
+        return year to month
+    }
+
+    private fun buildListUrl(baseUrl: String, date: LocalDate): String {
+        val cleanBase = baseUrl.trimEnd('/')
+        return "$cleanBase/Calendar/List?date=${date.monthValue}%2F${date.dayOfMonth}%2F${date.year}%2000%3A00%3A00"
+    }
+
+    private fun parseShiftTimeRange(timesText: String): Pair<LocalTime, LocalTime>? {
+        val timeParts = timesText.split(TIME_DASH_REGEX).map { it.trim() }
+        if (timeParts.size != 2) return null
+        return try {
+            val startTime = LocalTime.parse(timeParts[0], FMT_TIME_H_MM)
+            val endTime = LocalTime.parse(timeParts[1], FMT_TIME_H_MM)
+            startTime to endTime
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     private fun parseShiftText(rawName: String): ParsedShiftText {
-        val cleaned = rawName.trim().replace(Regex("^\\d+\\s*"), "").trim()
+        val cleaned = rawName.trim().replace(LEADING_DIGITS_REGEX, "").trim()
         if (cleaned.isEmpty()) {
             return ParsedShiftText(location = "", shiftName = "", role = "")
         }
-        val noWorkRegex = Regex(
-            "^(ei\\s+suunniteltuja\\s+töitä|ei\\s+(työ)?vuoroa|vapaa|vapaapäivä|arkipyhävapaa|arkipyhä|viikkolepo|viikkovapaa|tasausvapaa|saldovapaa|pekkanen|pekkaspäivä|vuosiloma|sairaus|hoitovapaa|poissaolo)",
-            RegexOption.IGNORE_CASE
-        )
-        if (noWorkRegex.containsMatchIn(cleaned)) {
+        if (NO_WORK_REGEX.containsMatchIn(cleaned)) {
             val formatted = cleaned.replaceFirstChar { if (it.isLowerCase()) it.titlecase() else it.toString() }
             return ParsedShiftText(location = formatted, shiftName = "", role = "")
         }
-        val tokens = cleaned.split(Regex("\\s+")).filter { it.isNotBlank() }
+        val tokens = cleaned.split(WHITESPACE_REGEX).filter { it.isNotBlank() }
         if (tokens.isEmpty()) {
             return ParsedShiftText(location = "", shiftName = "", role = "")
         }
@@ -100,19 +157,11 @@ object NumeronParser {
             return ParsedShiftText(location = location, shiftName = "", role = "K-vuoro")
         }
 
-        val shiftKeywords = setOf(
-            "aamu", "aamuvuoro",
-            "ilta", "iltavuoro",
-            "yö", "yövuoro",
-            "päivä", "päivävuoro",
-            "väli", "välivuoro"
-        )
-
-        val firstKwIdx = tokens.indexOfFirst { it.lowercase() in shiftKeywords }
+        val firstKwIdx = tokens.indexOfFirst { it.lowercase() in SHIFT_KEYWORDS }
         return if (firstKwIdx != -1) {
             val location = tokens.subList(0, firstKwIdx).joinToString(" ")
             val remainder = tokens.subList(firstKwIdx, tokens.size)
-            val lastKwOffset = remainder.indexOfLast { it.lowercase() in shiftKeywords }
+            val lastKwOffset = remainder.indexOfLast { it.lowercase() in SHIFT_KEYWORDS }
             val shiftName = remainder.subList(0, lastKwOffset + 1).joinToString(" ")
                 .replaceFirstChar { if (it.isLowerCase()) it.titlecase() else it.toString() }
             val role = remainder.subList(lastKwOffset + 1, remainder.size).joinToString(" ")
@@ -128,12 +177,12 @@ object NumeronParser {
     }
 
     private fun parseAbsenceSpanDays(styleAttr: String): Int {
-        val match = Regex("width\\s*:\\s*(\\d+(?:\\.\\d+)?)%", RegexOption.IGNORE_CASE).find(styleAttr)
+        val match = STYLE_WIDTH_PCT_REGEX.find(styleAttr)
         val pct = match?.groupValues?.getOrNull(1)?.toDoubleOrNull() ?: return 1
         return (pct / 100.0).roundToInt().coerceAtLeast(1)
     }
 
-    private fun isIgnoredDayOffOrSick(nameText: String): Boolean {
+    private fun isDisplayIgnoredAbsence(nameText: String): Boolean {
         val lower = nameText.trim().lowercase()
         return lower == "vapaa" ||
             lower.startsWith("vapaapäivä") ||
@@ -146,8 +195,11 @@ object NumeronParser {
             lower.startsWith("pekkaspäivä") ||
             lower.startsWith("ei suunniteltuja töitä") ||
             lower == "ei työvuoroa" ||
-            lower == "ei vuoroa" ||
-            lower.contains("sairaus")
+            lower == "ei vuoroa"
+    }
+
+    private fun isIgnoredDayOffOrSick(nameText: String): Boolean {
+        return isDisplayIgnoredAbsence(nameText) || nameText.contains("sairaus", ignoreCase = true)
     }
 
     private fun isTrainingAbsence(nameText: String): Boolean {
@@ -156,20 +208,14 @@ object NumeronParser {
 
     fun parseCalendarHtml(html: String): List<WorkShift>? = parseCalendarDoc(Jsoup.parse(html))
 
-    fun parseCalendarDoc(doc: org.jsoup.nodes.Document): List<WorkShift>? {
-        val shifts = mutableListOf<WorkShift>()
-
-        val monthHeader = doc.selectFirst("#monthText")?.text()?.trim()?.lowercase() ?: return null
-        val parts = monthHeader.split(Regex("\\s+"))
-        if (parts.size < 2) return null
-
-        val currentMonth = finnishMonths[parts[0]] ?: return null
-        val currentYear = parts[1].toIntOrNull() ?: return null
-        val now = LocalDateTime.now()
-        val today = now.toLocalDate()
-
+    fun parseCalendarDoc(doc: Document): List<WorkShift>? {
+        val (currentYear, currentMonth) = parseMonthHeader(doc) ?: return null
         val dayCells = doc.select("table.month-table td.month-day")
         if (dayCells.isEmpty()) return null
+
+        val shifts = mutableListOf<WorkShift>()
+        val now = LocalDateTime.now()
+        val today = now.toLocalDate()
 
         val trainingTitleByDate = mutableMapOf<LocalDate, String>()
         val matchedTrainingDates = mutableSetOf<LocalDate>()
@@ -178,7 +224,11 @@ object NumeronParser {
             if (cell.hasClass("day-different-month")) continue
 
             val dayNum = cell.selectFirst(".dayNum")?.text()?.trim()?.toIntOrNull() ?: continue
-            val date = LocalDate.of(currentYear, currentMonth, dayNum)
+            val date = try {
+                LocalDate.of(currentYear, currentMonth, dayNum)
+            } catch (_: Exception) {
+                continue
+            }
 
             cell.select(".month-item.absence").forEach { item ->
                 val nameText = item.selectFirst(".itemName")?.text()?.trim() ?: return@forEach
@@ -216,7 +266,7 @@ object NumeronParser {
         val allowPrevMonthOverflow = today.dayOfMonth == 1 &&
             currentYear == today.year &&
             currentMonth == today.monthValue
-        val prevMonthYm = java.time.YearMonth.of(currentYear, currentMonth).minusMonths(1)
+        val prevMonthYm = YearMonth.of(currentYear, currentMonth).minusMonths(1)
 
         for (cell in dayCells) {
             val dayNum = cell.selectFirst(".dayNum")?.text()?.trim()?.toIntOrNull() ?: continue
@@ -239,52 +289,32 @@ object NumeronParser {
             val trainingTitle = trainingTitleByDate[date]
 
             cell.select(".month-item.work").forEach { item ->
-                val timesText = item.selectFirst(".itemTimes")?.text()?.trim() ?: ""
-                val rawNameText = item.selectFirst(".itemName")?.text()?.trim() ?: ""
+                val timesText = item.selectFirst(".itemTimes")?.text()?.trim().orEmpty()
+                val rawNameText = item.selectFirst(".itemName")?.text()?.trim().orEmpty()
+                val (startTime, endTime) = parseShiftTimeRange(timesText) ?: return@forEach
 
-                val timeParts = timesText.split("-").map { it.trim() }
-                if (timeParts.size == 2) {
-                    val startTime = try {
-                        LocalTime.parse(timeParts[0], DateTimeFormatter.ofPattern("H:mm"))
-                    } catch (_: Exception) {
-                        return@forEach
-                    }
-                    val endTime = try {
-                        LocalTime.parse(timeParts[1], DateTimeFormatter.ofPattern("H:mm"))
-                    } catch (_: Exception) {
-                        return@forEach
-                    }
+                val startDateTime = LocalDateTime.of(date, startTime)
+                val endDate = if (endTime.isBefore(startTime)) date.plusDays(1) else date
+                val endDateTime = LocalDateTime.of(endDate, endTime)
 
-                    val startDateTime = LocalDateTime.of(date, startTime)
-                    var endDate = date
-                    if (endTime.isBefore(startTime)) {
-                        endDate = date.plusDays(1)
-                    }
-                    val endDateTime = LocalDateTime.of(endDate, endTime)
-
-                    if (trainingTitle != null) {
-                        matchedTrainingDates.add(date)
-                    }
-
-                    // Huomioidaan tulevat sekä parhaillaan meneillään olevat työvuorot
-                    if (!endDateTime.isAfter(now)) return@forEach
-
-                    val parsed = parseShiftText(rawNameText)
-                    val comment = listOf(parsed.shiftName, parsed.role)
-                        .filter { it.isNotBlank() }
-                        .joinToString(" • ")
-
-                    shifts.add(
-                        WorkShift(
-                            title = trainingTitle ?: "Työvuoro",
-                            start = startDateTime,
-                            end = endDateTime,
-                            isAllDayLeave = false,
-                            location = parsed.location,
-                            description = comment
-                        )
-                    )
+                if (trainingTitle != null) {
+                    matchedTrainingDates.add(date)
                 }
+
+                // Huomioidaan tulevat sekä parhaillaan meneillään olevat työvuorot
+                if (!endDateTime.isAfter(now)) return@forEach
+
+                val (location, comment) = formatShiftBannerLines(rawNameText)
+                shifts.add(
+                    WorkShift(
+                        title = trainingTitle ?: "Työvuoro",
+                        start = startDateTime,
+                        end = endDateTime,
+                        isAllDayLeave = false,
+                        location = location,
+                        description = comment
+                    )
+                )
             }
         }
 
@@ -311,13 +341,8 @@ object NumeronParser {
 
     fun extractCircleDates(html: String): Set<LocalDate> = extractCircleDatesFromDoc(Jsoup.parse(html))
 
-    fun extractCircleDatesFromDoc(doc: org.jsoup.nodes.Document): Set<LocalDate> {
-        val monthHeader = doc.selectFirst("#monthText")?.text()?.trim()?.lowercase() ?: return emptySet()
-        val parts = monthHeader.split(Regex("\\s+"))
-        if (parts.size < 2) return emptySet()
-
-        val currentMonth = finnishMonths[parts[0]] ?: return emptySet()
-        val currentYear = parts[1].toIntOrNull() ?: return emptySet()
+    fun extractCircleDatesFromDoc(doc: Document): Set<LocalDate> {
+        val (currentYear, currentMonth) = parseMonthHeader(doc) ?: return emptySet()
 
         val result = mutableSetOf<LocalDate>()
         for (cell in doc.select("table.month-table td.month-day")) {
@@ -335,7 +360,6 @@ object NumeronParser {
     fun parseListCommentsHtml(listHtml: String): Map<Pair<LocalDate, LocalTime?>, String> {
         val doc = Jsoup.parse(listHtml)
         val comments = mutableMapOf<Pair<LocalDate, LocalTime?>, String>()
-        val timeFormatter = DateTimeFormatter.ofPattern("H:mm")
 
         for (dayContainer in doc.select("div.schedule-day-container[date]")) {
             val dateAttr = dayContainer.attr("date").trim()
@@ -353,15 +377,15 @@ object NumeronParser {
             val workItems = dayContainer.select(".schedule-item-container.schedule-item-work")
             for (workItem in workItems) {
                 val commentParts = workItem.select(".schedule-item-comment")
-                    .map { it.text().replace(Regex("\\s+"), " ").trim() }
+                    .map { it.text().replace(WHITESPACE_REGEX, " ").trim() }
                     .filter { it.isNotEmpty() }
                 if (commentParts.isEmpty()) continue
 
                 val commentText = commentParts.joinToString("; ")
-                val timesText = workItem.selectFirst(".schedule-item-times")?.text()?.trim() ?: ""
-                val startToken = timesText.split("-").firstOrNull()?.trim() ?: ""
+                val timesText = workItem.selectFirst(".schedule-item-times")?.text()?.trim().orEmpty()
+                val startToken = timesText.split(TIME_DASH_REGEX).firstOrNull()?.trim().orEmpty()
                 val startTime = try {
-                    if (startToken.isNotEmpty()) LocalTime.parse(startToken, timeFormatter) else null
+                    if (startToken.isNotEmpty()) LocalTime.parse(startToken, FMT_TIME_H_MM) else null
                 } catch (_: Exception) {
                     null
                 }
@@ -388,16 +412,13 @@ object NumeronParser {
                 if (!cookieHeader.isNullOrBlank()) {
                     setRequestProperty("Cookie", cookieHeader)
                 }
-                setRequestProperty(
-                    "User-Agent",
-                    "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36"
-                )
+                setRequestProperty("User-Agent", MOBILE_UA)
             }
-            if (conn.responseCode in 200..299) {
-                conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
-            } else {
-                null
+            val code = conn.responseCode
+            if (code !in 200..299 || conn.url.toString().contains("/Login", ignoreCase = true)) {
+                return null
             }
+            conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
         } catch (_: Exception) {
             null
         } finally {
@@ -435,32 +456,24 @@ object NumeronParser {
             .map { it.first() }
 
         val commentsMap = mutableMapOf<Pair<LocalDate, LocalTime?>, String>()
-        val cleanBase = baseUrl.trimEnd('/')
         if (weekSampleDates.size == 1) {
-            val sampleDate = weekSampleDates.first()
-            val listUrl = "$cleanBase/Calendar/List?date=${sampleDate.monthValue}%2F${sampleDate.dayOfMonth}%2F${sampleDate.year}%2000%3A00%3A00"
+            val listUrl = buildListUrl(baseUrl, weekSampleDates.first())
             val listHtml = fetchHtmlWithCookies(listUrl, cookieHeader)
             if (listHtml != null) {
                 commentsMap.putAll(parseListCommentsHtml(listHtml))
             }
         } else {
-            val pool = Executors.newFixedThreadPool(weekSampleDates.size.coerceAtMost(4))
-            try {
-                val tasks = weekSampleDates.map { sampleDate ->
-                    Callable {
-                        val listUrl = "$cleanBase/Calendar/List?date=${sampleDate.monthValue}%2F${sampleDate.dayOfMonth}%2F${sampleDate.year}%2000%3A00%3A00"
-                        val listHtml = fetchHtmlWithCookies(listUrl, cookieHeader)
-                        if (listHtml != null) parseListCommentsHtml(listHtml) else emptyMap()
-                    }
+            val tasks = weekSampleDates.map { sampleDate ->
+                Callable {
+                    val listHtml = fetchHtmlWithCookies(buildListUrl(baseUrl, sampleDate), cookieHeader)
+                    if (listHtml != null) parseListCommentsHtml(listHtml) else emptyMap()
                 }
-                for (future in pool.invokeAll(tasks)) {
-                    try {
-                        commentsMap.putAll(future.get())
-                    } catch (_: Exception) {
-                    }
+            }
+            for (future in commentFetchPool.invokeAll(tasks)) {
+                try {
+                    commentsMap.putAll(future.get())
+                } catch (_: Exception) {
                 }
-            } finally {
-                pool.shutdown()
             }
         }
 
@@ -490,14 +503,16 @@ object NumeronParser {
     fun mergeConsecutiveLeaves(rawShifts: List<WorkShift>): List<WorkShift> {
         val workShifts = rawShifts.filter { !it.isAllDayLeave }.toMutableList()
         val leaves = rawShifts.filter { it.isAllDayLeave }
-            .sortedWith(compareBy<WorkShift> { it.title }.thenBy { it.start })
+            .sortedWith(compareBy<WorkShift> { it.title.trim().lowercase() }.thenBy { it.start })
 
         if (leaves.isEmpty()) return workShifts
 
         var currentLeave = leaves.first()
         for (i in 1 until leaves.size) {
             val next = leaves[i]
-            if (next.title == currentLeave.title && !next.start.toLocalDate().isAfter(currentLeave.end.toLocalDate())) {
+            if (next.title.trim().equals(currentLeave.title.trim(), ignoreCase = true) &&
+                !next.start.toLocalDate().isAfter(currentLeave.end.toLocalDate())
+            ) {
                 val mergedEnd = if (next.end.isAfter(currentLeave.end)) next.end else currentLeave.end
                 currentLeave = currentLeave.copy(end = mergedEnd)
             } else {
@@ -507,22 +522,6 @@ object NumeronParser {
         }
         workShifts.add(currentLeave)
         return workShifts.sortedBy { it.start }
-    }
-
-    private fun isDisplayIgnoredAbsence(nameText: String): Boolean {
-        val lower = nameText.trim().lowercase()
-        return lower == "vapaa" ||
-            lower.startsWith("vapaapäivä") ||
-            lower.startsWith("arkipyhä") ||
-            lower.startsWith("viikkolepo") ||
-            lower.startsWith("viikkovapaa") ||
-            lower.startsWith("tasausvapaa") ||
-            lower.startsWith("saldovapaa") ||
-            lower.startsWith("pekkanen") ||
-            lower.startsWith("pekkaspäivä") ||
-            lower.startsWith("ei suunniteltuja töitä") ||
-            lower == "ei työvuoroa" ||
-            lower == "ei vuoroa"
     }
 
     private fun classifyDisplayAbsence(nameText: String): String {
@@ -536,13 +535,8 @@ object NumeronParser {
 
     fun parseMonthForDisplay(html: String): MonthDisplayData? = parseMonthForDisplayDoc(Jsoup.parse(html))
 
-    fun parseMonthForDisplayDoc(doc: org.jsoup.nodes.Document): MonthDisplayData? {
-        val monthHeader = doc.selectFirst("#monthText")?.text()?.trim()?.lowercase() ?: return null
-        val parts = monthHeader.split(Regex("\\s+"))
-        if (parts.size < 2) return null
-
-        val currentMonth = finnishMonths[parts[0]] ?: return null
-        val currentYear = parts[1].toIntOrNull() ?: return null
+    fun parseMonthForDisplayDoc(doc: Document): MonthDisplayData? {
+        val (currentYear, currentMonth) = parseMonthHeader(doc) ?: return null
         val dayCells = doc.select("table.month-table td.month-day")
         if (dayCells.isEmpty()) return null
 
@@ -550,7 +544,6 @@ object NumeronParser {
         val absencesByDate = mutableMapOf<LocalDate, MutableList<CalendarDisplayAbsence>>()
         val requestsByDate = mutableMapOf<LocalDate, MutableList<CalendarDisplayRequest>>()
         val circleDates = mutableSetOf<LocalDate>()
-        val timeFmt = DateTimeFormatter.ofPattern("H:mm")
 
         for (cell in dayCells) {
             if (cell.hasClass("day-different-month")) continue
@@ -584,40 +577,29 @@ object NumeronParser {
 
             // Työvuorot (sekä menneet että tulevat koko kuukaudelta)
             cell.select(".month-item.work").forEach { item ->
-                val timesText = item.selectFirst(".itemTimes")?.text()?.trim() ?: ""
-                val rawNameText = item.selectFirst(".itemName")?.text()?.trim() ?: ""
-                val timeParts = timesText.split("-").map { it.trim() }
-                if (timeParts.size == 2) {
-                    val startTime = try {
-                        LocalTime.parse(timeParts[0], timeFmt)
-                    } catch (_: Exception) {
-                        return@forEach
-                    }
-                    val endTime = try {
-                        LocalTime.parse(timeParts[1], timeFmt)
-                    } catch (_: Exception) {
-                        return@forEach
-                    }
-                    val parsed = parseShiftText(rawNameText)
-                    val list = shiftsByDate.getOrPut(date) { mutableListOf() }
-                    list.add(
-                        CalendarDisplayShift(
-                            startText = String.format("%d:%02d", startTime.hour, startTime.minute),
-                            endText = String.format("%d:%02d", endTime.hour, endTime.minute),
-                            startMinutes = startTime.hour * 60 + startTime.minute,
-                            endMinutes = endTime.hour * 60 + endTime.minute,
-                            location = parsed.location,
-                            shiftName = parsed.shiftName,
-                            role = parsed.role,
-                            rawTitle = rawNameText
-                        )
+                val timesText = item.selectFirst(".itemTimes")?.text()?.trim().orEmpty()
+                val rawNameText = item.selectFirst(".itemName")?.text()?.trim().orEmpty()
+                val (startTime, endTime) = parseShiftTimeRange(timesText) ?: return@forEach
+
+                val parsed = parseShiftText(rawNameText)
+                val list = shiftsByDate.getOrPut(date) { mutableListOf() }
+                list.add(
+                    CalendarDisplayShift(
+                        startText = String.format(Locale.US, "%d:%02d", startTime.hour, startTime.minute),
+                        endText = String.format(Locale.US, "%d:%02d", endTime.hour, endTime.minute),
+                        startMinutes = startTime.hour * 60 + startTime.minute,
+                        endMinutes = endTime.hour * 60 + endTime.minute,
+                        location = parsed.location,
+                        shiftName = parsed.shiftName,
+                        role = parsed.role,
+                        rawTitle = rawNameText
                     )
-                }
+                )
             }
 
             // Toiveet kalenterissa
             cell.select(".month-item.request").forEach { item ->
-                val title = (item.selectFirst(".itemName")?.text() ?: item.text()).replace(Regex("\\s+"), " ").trim()
+                val title = (item.selectFirst(".itemName")?.text() ?: item.text()).replace(WHITESPACE_REGEX, " ").trim()
                 if (title.isNotEmpty()) {
                     val list = requestsByDate.getOrPut(date) { mutableListOf() }
                     if (list.none { it.title.equals(title, ignoreCase = true) }) {
@@ -643,9 +625,7 @@ object NumeronParser {
 
     fun fetchDayComments(baseUrl: String, cookieHeader: String?, date: LocalDate): String? {
         if (baseUrl.isBlank()) return null
-        val cleanBase = baseUrl.trimEnd('/')
-        val listUrl = "$cleanBase/Calendar/List?date=${date.monthValue}%2F${date.dayOfMonth}%2F${date.year}%2000%3A00%3A00"
-        val html = fetchHtmlWithCookies(listUrl, cookieHeader) ?: return null
+        val html = fetchHtmlWithCookies(buildListUrl(baseUrl, date), cookieHeader) ?: return null
         val parsed = parseListCommentsHtml(html)
         val comments = parsed.entries
             .filter { it.key.first == date }
