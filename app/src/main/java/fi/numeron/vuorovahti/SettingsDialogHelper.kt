@@ -1335,9 +1335,9 @@ object SettingsDialogHelper {
             parent = displayCard,
             title = if (en) "Track 3-week period hour balance" else "Seuraa työvuorolistan tuntisaldoa",
             subtitle = if (en) {
-                "Compares worked hours against the published schedule (sick leaves are credited). Automatic tracking starts from the next not-yet-started period."
+                "Compares worked hours against the published schedule (sick leaves are credited). Automatic tracking starts from the next new schedule."
             } else {
-                "Vertaa toteutuneita tunteja julkaistuun listaan (sairauslomat hyvitetään). Laskenta alkaa vasta seuraavasta vielä alkamattomasta listasta."
+                "Vertaa toteutuneita tunteja julkaistuun listaan (sairauslomat hyvitetään). Automaattinen seuranta alkaa seuraavasta uudesta listasta."
             },
             initialChecked = initialPeriodBalance
         )
@@ -1954,11 +1954,11 @@ object SettingsDialogHelper {
                 showConfirmSheet(
                     header = if (en) "Shift period start changed" else "Jakson alkamismaanantai vaihtui",
                     message = if (en) {
-                        "Previously saved period hour balance baselines do not match the new 3-week boundaries. Clear old baselines so tracking starts cleanly from the next upcoming period?"
+                        "Previously saved comparison hours no longer match the new 3-week boundaries. Reset old comparison hours so tracking starts cleanly from the next new schedule?"
                     } else {
-                        "Aiemmin tallennetut työvuorolistojen saldopohjat eivät enää osu uusiin 3 viikon jaksorajoihin. Nollataanko vanhat saldopohjat, jotta seuranta alkaa puhtaasti seuraavasta alkamattomasta listasta?"
+                        "Aiemmin tallennetut vertailutunnit eivät enää osu uusiin 3 viikon jaksorajoihin. Nollataanko vanhat vertailutunnit, jotta seuranta alkaa puhtaasti seuraavasta uudesta listasta?"
                     },
-                    positiveLabel = if (en) "Clear old baselines" else "Nollaa vanhat pohjat",
+                    positiveLabel = if (en) "Reset old hours" else "Nollaa vanhat",
                     negativeLabel = if (en) "Keep old" else "Säilytä vanhat",
                     positiveDanger = true,
                     onPositive = {

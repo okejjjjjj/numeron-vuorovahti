@@ -1156,7 +1156,7 @@ class NativeShiftsView(
                     setPadding(0, dp(10), 0, 0)
                 }
                 val btnResetBase = Button(context).apply {
-                    text = if (en) "Set current as plan" else "Aseta nykyinen pohjaksi"
+                    text = if (en) "Update comparison hours" else "Päivitä vertailutunnit"
                     isAllCaps = false
                     setTextColor(Color.parseColor(UiStyleHelper.accentHex(context)))
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
@@ -1171,7 +1171,7 @@ class NativeShiftsView(
                             renderCalendarGridIfChanged(forceRender = true)
                             Toast.makeText(
                                 context,
-                                if (en) "Period baseline updated" else "Jakson pohjasuunnitelma päivitetty",
+                                if (en) "Comparison hours updated" else "Vertailutunnit päivitetty",
                                 Toast.LENGTH_SHORT
                             ).show()
                         }
@@ -1179,7 +1179,7 @@ class NativeShiftsView(
                 }
                 val btnClearBase = Button(context).apply {
                     val (negBg, negBd, negFg) = UiStyleHelper.negativeColors(context)
-                    text = if (en) "Clear" else "Poista pohja"
+                    text = if (en) "Remove tracking" else "Poista seuranta"
                     isAllCaps = false
                     setTextColor(Color.parseColor(negFg))
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
@@ -1207,11 +1207,11 @@ class NativeShiftsView(
                 balBox.addView(
                     TextView(context).apply {
                         text = if (isFuture) {
-                            if (en) "Baseline will be saved automatically once all shifts of this period are loaded."
-                            else "Pohjasuunnitelma tallentuu automaattisesti, kun listan vuorot on ladattu."
+                            if (en) "Comparison hours will be saved automatically once the period's shifts are loaded."
+                            else "Vertailutunnit tallentuvat automaattisesti, kun listan vuorot on ladattu."
                         } else {
-                            if (en) "Automatic balance tracking starts from the next not-yet-started shift period."
-                            else "Automaattinen saldoseuranta alkaa seuraavasta vielä alkamattomasta listasta."
+                            if (en) "No original comparison hours are saved for this period. Tracking starts automatically from the next new schedule."
+                            else "Tälle jaksolle ei ole tallennettu alkuperäisiä vertailutunteja. Seuranta alkaa automaattisesti seuraavasta uudesta listasta."
                         }
                         setTextColor(Color.parseColor(UiStyleHelper.textMutedHex(context)))
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
@@ -1219,7 +1219,7 @@ class NativeShiftsView(
                 )
                 if (stats.shiftCount > 0) {
                     val btnStartNow = Button(context).apply {
-                        text = if (en) "Track this period from current shifts" else "Aseta nykyinen lista pohjaksi"
+                        text = if (en) "Start tracking with these shifts" else "Aloita seuranta näillä vuoroilla"
                         isAllCaps = false
                         setTextColor(Color.parseColor(UiStyleHelper.accentHex(context)))
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
@@ -1234,7 +1234,7 @@ class NativeShiftsView(
                                 renderCalendarGridIfChanged(forceRender = true)
                                 Toast.makeText(
                                     context,
-                                    if (en) "Baseline saved for this period" else "Pohjasuunnitelma tallennettu tälle jaksolle",
+                                    if (en) "Comparison hours saved for this period" else "Vertailutunnit tallennettu tälle jaksolle",
                                     Toast.LENGTH_SHORT
                                 ).show()
                             }
