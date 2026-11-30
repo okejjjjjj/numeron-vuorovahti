@@ -1214,7 +1214,7 @@ class MainActivity : AppCompatActivity() {
                                     val rowId = action.removePrefix("EDIT:").filter { it.isDigit() }
                                     if (rowId.isNotEmpty()) {
                                         view.evaluateJavascript(
-                                            "(function(){ try { window._vvOverlayCloseSent = false; window._vvOverlayOpenedAt = Date.now(); if (typeof window.getStampEditModal === 'function') window.getStampEditModal($rowId); } catch(e){} })();",
+                                            "(function(){ try { if (typeof window._vvOpenEditStamp === 'function') { window._vvOpenEditStamp($rowId); } else { window._vvOverlayCloseSent = false; window._vvOverlayOpenedAt = Date.now(); if (typeof window.getStampEditModal === 'function') window.getStampEditModal($rowId); if (typeof window._vvOpenForgotPanel === 'function') window._vvOpenForgotPanel(); } } catch(e){} })();",
                                             null
                                         )
                                     }
@@ -1224,7 +1224,7 @@ class MainActivity : AppCompatActivity() {
                                 if (!isAutoSubmittingLogin) {
                                     endSnapshotTransition()
                                 }
-                            }, 360L)
+                            }, 460L)
                             return
                         }
                     }
@@ -1755,9 +1755,7 @@ class MainActivity : AppCompatActivity() {
                         var st = window.getComputedStyle(el);
                         return st && st.display !== 'none' && st.visibility !== 'hidden' && parseFloat(st.opacity || '1') > 0;
                     }
-                    function hasOpenStampDialog() {
-                        var panel = getForgotPanel();
-                        if (panel && panel.classList.contains('force-open') && isElVisible(panel)) return true;
+                    function isAnyNonSessionModalOpen() {
                         var modals = document.querySelectorAll('.modal');
                         for (var i = 0; i < modals.length; i++) {
                             var m = modals[i];
@@ -1765,6 +1763,25 @@ class MainActivity : AppCompatActivity() {
                             if ((m.classList.contains('in') || m.classList.contains('show')) && isElVisible(m)) return true;
                         }
                         return false;
+                    }
+                    function hasOpenStampDialog() {
+                        var panel = getForgotPanel();
+                        if (panel && panel.classList.contains('force-open') && isElVisible(panel)) return true;
+                        return isAnyNonSessionModalOpen();
+                    }
+                    function hideForgotPanelSilently() {
+                        var panel = getForgotPanel();
+                        if (panel) {
+                            panel.classList.remove('force-open');
+                            panel.classList.add('minimized');
+                            panel.style.top = '100%';
+                            panel.style.display = 'none';
+                        }
+                        var fog = document.querySelector('.drw-fog-of-war');
+                        if (fog) {
+                            fog.classList.remove('showing');
+                            fog.style.display = 'none';
+                        }
                     }
                     function openForgotPanel() {
                         window._vvOverlayCloseSent = false;
@@ -1784,26 +1801,64 @@ class MainActivity : AppCompatActivity() {
                         }
                     }
                     function closeForgotPanel(refreshNative) {
-                        var panel = getForgotPanel();
-                        if (panel) {
-                            panel.classList.remove('force-open');
-                            panel.classList.add('minimized');
-                            panel.style.top = '100%';
-                            panel.style.display = 'none';
-                        }
-                        var fog = document.querySelector('.drw-fog-of-war');
-                        if (fog) {
-                            fog.classList.remove('showing');
-                            fog.style.display = 'none';
-                        }
+                        hideForgotPanelSilently();
                         notifyCloseOverlay(!!refreshNative);
+                    }
+                    function openEditStamp(rowId) {
+                        window._vvOverlayCloseSent = false;
+                        window._vvOverlayPanelSeenOpen = false;
+                        window._vvOverlayOpenedAt = Date.now();
+                        var triggered = false;
+                        if (typeof window.getStampEditModal === 'function') {
+                            try {
+                                window.getStampEditModal(rowId);
+                                triggered = true;
+                            } catch (_editErr) {}
+                        }
+                        if (!triggered) {
+                            var rows = document.querySelectorAll('#table-latest-stamps tbody tr');
+                            var idStr = String(rowId);
+                            for (var i = 0; i < rows.length; i++) {
+                                var tr = rows[i];
+                                var meta = (tr.getAttribute('onclick') || '') + ' ' + (tr.getAttribute('data-id') || '') + ' ' + (tr.id || '');
+                                if (meta.indexOf(idStr) !== -1) {
+                                    tr.click();
+                                    triggered = true;
+                                    break;
+                                }
+                            }
+                        }
+                        function ensureEditVisible() {
+                            if (window._vvOverlayCloseSent) return;
+                            if (isAnyNonSessionModalOpen()) {
+                                hideForgotPanelSilently();
+                                window._vvOverlayPanelSeenOpen = true;
+                                return;
+                            }
+                            var panel = getForgotPanel();
+                            if (panel) {
+                                openForgotPanel();
+                            }
+                        }
+                        setTimeout(ensureEditVisible, 120);
+                        setTimeout(ensureEditVisible, 300);
+                        setTimeout(ensureEditVisible, 550);
+                    }
+                    if (typeof window.openForgottenStampPane === 'function' && !window._vvOpenPaneWrapped) {
+                        window._vvOpenPaneWrapped = true;
+                        var origOpenPane = window.openForgottenStampPane;
+                        window.openForgottenStampPane = function() {
+                            var res = origOpenPane.apply(this, arguments);
+                            openForgotPanel();
+                            return res;
+                        };
                     }
                     if (typeof window.closeForgottenStampPane === 'function' && !window._vvClosePaneWrapped) {
                         window._vvClosePaneWrapped = true;
                         var origClosePane = window.closeForgottenStampPane;
                         window.closeForgottenStampPane = function() {
                             var res = origClosePane.apply(this, arguments);
-                            if (window._vvOverlayPanelSeenOpen && (Date.now() - (window._vvOverlayOpenedAt || 0)) > 400) {
+                            if (window._vvOverlayPanelSeenOpen && (Date.now() - (window._vvOverlayOpenedAt || 0)) > 650) {
                                 closeForgotPanel(true);
                             }
                             return res;
@@ -1844,6 +1899,7 @@ class MainActivity : AppCompatActivity() {
                         try {
                             window.jQuery(document).on('shown.bs.modal', '.modal', function() {
                                 if (isWorktimeStampingPage()) {
+                                    hideForgotPanelSilently();
                                     window._vvOverlayPanelSeenOpen = true;
                                     window._vvOverlayOpenedAt = Date.now();
                                 }
@@ -1859,16 +1915,30 @@ class MainActivity : AppCompatActivity() {
                         document.body._vvDialogCloseObs = true;
                         new MutationObserver(function() {
                             if (!isWorktimeStampingPage() || window._vvOverlayCloseSent) return;
+                            if (isAnyNonSessionModalOpen()) {
+                                var pOpen = getForgotPanel();
+                                if (pOpen && pOpen.classList.contains('force-open')) {
+                                    hideForgotPanelSilently();
+                                }
+                                window._vvOverlayPanelSeenOpen = true;
+                                return;
+                            }
+                            var p = getForgotPanel();
+                            if (p && !p.classList.contains('minimized') && !p.classList.contains('force-open') && (Date.now() - (window._vvOverlayOpenedAt || 0)) < 3000) {
+                                openForgotPanel();
+                                return;
+                            }
                             if (hasOpenStampDialog()) {
                                 window._vvOverlayPanelSeenOpen = true;
                                 return;
                             }
-                            if (window._vvOverlayPanelSeenOpen && (Date.now() - (window._vvOverlayOpenedAt || 0)) > 500) {
+                            if (window._vvOverlayPanelSeenOpen && (Date.now() - (window._vvOverlayOpenedAt || 0)) > 650) {
                                 notifyCloseOverlay(true);
                             }
                         }).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'style'] });
                     }
                     window._vvOpenForgotPanel = openForgotPanel;
+                    window._vvOpenEditStamp = openEditStamp;
                 }
 
                 // === AJAX- JA FETCH-ISTUNTOVALVONTA ===
