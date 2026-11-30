@@ -524,29 +524,6 @@ object UiStyleHelper {
         return wrapRipple(context, base, 7f, rippleHex)
     }
 
-    fun softPeriodBarBg(
-        context: Context,
-        fillHex: String,
-        leftAccentHex: String
-    ): Drawable {
-        val radius = dpF(context, 8f)
-        val base = GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            cornerRadius = radius
-            setColor(Color.parseColor(fillHex))
-        }
-        val accent = GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            cornerRadii = floatArrayOf(radius, radius, 0f, 0f, 0f, 0f, radius, radius)
-            setColor(Color.parseColor(leftAccentHex))
-        }
-        val layered = LayerDrawable(arrayOf(base, accent)).apply {
-            setLayerWidth(1, dp(context, 3))
-            setLayerGravity(1, Gravity.START or Gravity.FILL_VERTICAL)
-        }
-        return wrapRipple(context, layered, 8f, rippleAccentHex(context))
-    }
-
     fun shiftBadgeDrawable(context: Context, rgb: Int, radiusDp: Float = 6f): Drawable {
         val r = dpF(context, radiusDp)
         if (!isTintedShifts(context)) {

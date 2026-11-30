@@ -109,7 +109,6 @@ class MainActivity : AppCompatActivity() {
     private var nativeRequestsView: NativeRequestsView? = null
     private var isWebOverlayOpen: Boolean = false
     private var pendingOverlayUrl: String? = null
-    private var pendingOverlayAction: String? = null
     private var activeStampSheetDialog: Dialog? = null
 
     private lateinit var bannerDemoMode: TextView
@@ -199,6 +198,7 @@ class MainActivity : AppCompatActivity() {
 
 
         btnWebOverlayBack.setOnClickListener {
+            UiStyleHelper.performTickHaptic(it)
             closeWebOverlay(refreshNative = true)
         }
 
@@ -351,7 +351,7 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun openWebOverlayUrl(url: String, title: String, overlayAction: String? = null) {
+    private fun openWebOverlayUrl(url: String, title: String) {
         val baseUrl = getBaseUrl()
         val en = DemoModeHelper.isEnglish(this)
         if (baseUrl.isBlank()) {
@@ -364,7 +364,6 @@ class MainActivity : AppCompatActivity() {
         }
         isWebOverlayOpen = true
         pendingOverlayUrl = url
-        pendingOverlayAction = overlayAction
         dashboardRedirectCount = 0
         isAutoSubmittingLogin = false
         val token = ++navigationToken
@@ -405,7 +404,6 @@ class MainActivity : AppCompatActivity() {
     private fun closeWebOverlay(refreshNative: Boolean) {
         isWebOverlayOpen = false
         pendingOverlayUrl = null
-        pendingOverlayAction = null
         isAutoSubmittingLogin = false
         navigationToken++
         navigateJob?.cancel()
@@ -534,6 +532,57 @@ class MainActivity : AppCompatActivity() {
                 Gravity.CENTER
             )
         )
+
+        val (errBgHex, errBdHex, errFgHex) = UiStyleHelper.negativeColors(this)
+        val errorBox = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(UiStyleHelper.dp(this@MainActivity, 18), UiStyleHelper.dp(this@MainActivity, 18), UiStyleHelper.dp(this@MainActivity, 18), UiStyleHelper.dp(this@MainActivity, 18))
+            visibility = View.GONE
+        }
+        val errorMessageTv = TextView(this).apply {
+            gravity = Gravity.CENTER
+            setTextColor(Color.parseColor(errFgHex))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+            setTypeface(null, Typeface.BOLD)
+            background = UiStyleHelper.hairlineBg(this@MainActivity, errBgHex, 12f, errBdHex)
+            setPadding(UiStyleHelper.dp(this@MainActivity, 14), UiStyleHelper.dp(this@MainActivity, 12), UiStyleHelper.dp(this@MainActivity, 14), UiStyleHelper.dp(this@MainActivity, 12))
+        }
+        errorBox.addView(
+            errorMessageTv,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                bottomMargin = UiStyleHelper.dp(this@MainActivity, 14)
+            }
+        )
+        val btnRetrySheet = Button(this).apply {
+            text = if (en) "Try again" else "Yritä uudelleen"
+            isAllCaps = false
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            setTypeface(null, Typeface.BOLD)
+            background = UiStyleHelper.rippleGradientRoundedBg(this@MainActivity, "#2090D8", "#1675B5", 12f)
+            setPadding(UiStyleHelper.dp(this@MainActivity, 20), UiStyleHelper.dp(this@MainActivity, 10), UiStyleHelper.dp(this@MainActivity, 20), UiStyleHelper.dp(this@MainActivity, 10))
+            UiStyleHelper.attachPressScale(this)
+        }
+        errorBox.addView(
+            btnRetrySheet,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                UiStyleHelper.dp(this, 44)
+            )
+        )
+        formHost.addView(
+            errorBox,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.CENTER
+            )
+        )
+
         sheetContent.addView(
             formHost,
             LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, formHeightPx)
@@ -541,6 +590,7 @@ class MainActivity : AppCompatActivity() {
 
         var sheetClosed = false
         var formRevealed = false
+        var hasLoadError = false
         var reauthAttempted = false
         var sheetLoadJob: Job? = null
 
@@ -573,13 +623,76 @@ class MainActivity : AppCompatActivity() {
         )
 
         fun revealForm() {
-            if (sheetClosed || formRevealed) return
+            if (sheetClosed || formRevealed || hasLoadError) return
             formRevealed = true
             loadingSpinner.visibility = View.GONE
+            errorBox.visibility = View.GONE
+            sheetWebView.visibility = View.VISIBLE
             sheetWebView.animate()
                 .alpha(1f)
                 .setDuration(160L)
                 .start()
+        }
+
+        val fallbackRevealRunnable = Runnable {
+            if (!sheetClosed && !formRevealed && !hasLoadError && !isFinishing && !isDestroyed) {
+                revealForm()
+            }
+        }
+
+        fun showSheetError(message: String) {
+            if (sheetClosed || isFinishing || isDestroyed) return
+            hasLoadError = true
+            sheetWebView.removeCallbacks(fallbackRevealRunnable)
+            sheetWebView.animate().cancel()
+            sheetWebView.alpha = 0f
+            sheetWebView.visibility = View.INVISIBLE
+            loadingSpinner.visibility = View.GONE
+            errorMessageTv.text = message
+            errorBox.visibility = View.VISIBLE
+        }
+
+        fun startSheetLoad(forceReauth: Boolean = false) {
+            if (sheetClosed || isFinishing || isDestroyed) return
+            hasLoadError = false
+            formRevealed = false
+            errorBox.visibility = View.GONE
+            loadingSpinner.visibility = View.VISIBLE
+            sheetWebView.animate().cancel()
+            sheetWebView.alpha = 0f
+            sheetWebView.visibility = View.VISIBLE
+            sheetWebView.removeCallbacks(fallbackRevealRunnable)
+            sheetWebView.postDelayed(fallbackRevealRunnable, 3500L)
+
+            sheetLoadJob?.cancel()
+            sheetLoadJob = scope.launch {
+                val needAuth = forceReauth || !NumeronApiClient.isSessionLikelyValid(this@MainActivity, baseUrl, isAutoStamping = false)
+                var authOk = true
+                if (needAuth) {
+                    authOk = try {
+                        BackgroundAuthHelper.ensureAuthenticatedSession(this@MainActivity, forceRefresh = forceReauth)
+                    } catch (_: Exception) {
+                        false
+                    }
+                }
+                if (sheetClosed || isFinishing || isDestroyed) return@launch
+                if (forceReauth && !authOk) {
+                    showSheetError(
+                        if (en) "Session expired – check login in Settings."
+                        else "Istunto vanhentunut – tarkista kirjautuminen asetuksista."
+                    )
+                    return@launch
+                }
+                SessionCookieStore.syncToWebViewCookieManager(this@MainActivity, baseUrl)
+                sheetWebView.stopLoading()
+                sheetWebView.loadUrl("$baseUrl/WorktimeStamping")
+            }
+        }
+
+        btnRetrySheet.setOnClickListener {
+            UiStyleHelper.performTickHaptic(it)
+            reauthAttempted = false
+            startSheetLoad(forceReauth = false)
         }
 
         fun closeSheet(refreshNative: Boolean) {
@@ -838,32 +951,62 @@ class MainActivity : AppCompatActivity() {
                 return super.shouldInterceptRequest(view, request)
             }
 
+            override fun onReceivedError(
+                view: WebView?,
+                request: WebResourceRequest?,
+                error: WebResourceError?
+            ) {
+                super.onReceivedError(view, request, error)
+                if (request?.isForMainFrame != true || sheetClosed || isFinishing || isDestroyed) return
+                val code = error?.errorCode ?: 0
+                if (code == -1 || code == ERROR_UNKNOWN) return
+                showSheetError(
+                    if (en) "Could not load stamp form – check your internet connection."
+                    else "Lomakkeen lataus epäonnistui – tarkista verkkoyhteys."
+                )
+            }
+
+            override fun onReceivedHttpError(
+                view: WebView?,
+                request: WebResourceRequest?,
+                errorResponse: WebResourceResponse?
+            ) {
+                super.onReceivedHttpError(view, request, errorResponse)
+                if (request?.isForMainFrame != true || sheetClosed || isFinishing || isDestroyed) return
+                val status = errorResponse?.statusCode ?: 0
+                if (status == 401 || status == 403) {
+                    if (!reauthAttempted) {
+                        reauthAttempted = true
+                        startSheetLoad(forceReauth = true)
+                    } else {
+                        showSheetError(
+                            if (en) "Session expired – check login in Settings."
+                            else "Istunto vanhentunut – tarkista kirjautuminen asetuksista."
+                        )
+                    }
+                    return
+                }
+                if (status >= 400) {
+                    showSheetError(
+                        if (en) "Server error (HTTP $status). Please try again."
+                        else "Palvelinvirhe (HTTP $status). Yritä hetken kuluttua uudelleen."
+                    )
+                }
+            }
+
             override fun onPageFinished(view: WebView?, url: String?) {
                 super.onPageFinished(view, url)
-                if (url == null || sheetClosed || isFinishing || isDestroyed) return
+                if (url == null || sheetClosed || hasLoadError || isFinishing || isDestroyed) return
 
                 if (url.contains("/Login/", ignoreCase = true)) {
                     if (!reauthAttempted) {
                         reauthAttempted = true
-                        sheetLoadJob?.cancel()
-                        sheetLoadJob = scope.launch {
-                            val ok = BackgroundAuthHelper.ensureAuthenticatedSession(this@MainActivity, forceRefresh = true)
-                            if (!sheetClosed && !isFinishing && !isDestroyed) {
-                                if (ok) {
-                                    SessionCookieStore.syncToWebViewCookieManager(this@MainActivity, baseUrl)
-                                    sheetWebView.loadUrl("$baseUrl/WorktimeStamping")
-                                } else {
-                                    closeSheet(refreshNative = false)
-                                    Toast.makeText(
-                                        this@MainActivity,
-                                        if (en) "Session expired – check login in Settings" else "Istunto vanhentunut – tarkista kirjautuminen asetuksista",
-                                        Toast.LENGTH_LONG
-                                    ).show()
-                                }
-                            }
-                        }
+                        startSheetLoad(forceReauth = true)
                     } else {
-                        closeSheet(refreshNative = false)
+                        showSheetError(
+                            if (en) "Session expired – check login in Settings."
+                            else "Istunto vanhentunut – tarkista kirjautuminen asetuksista."
+                        )
                     }
                     return
                 }
@@ -1054,6 +1197,7 @@ class MainActivity : AppCompatActivity() {
         sheetDialog.setOnDismissListener {
             sheetClosed = true
             sheetLoadJob?.cancel()
+            sheetWebView.removeCallbacks(fallbackRevealRunnable)
             if (activeStampSheetDialog === sheetDialog) {
                 activeStampSheetDialog = null
             }
@@ -1071,25 +1215,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         sheetDialog.show()
-
-        sheetLoadJob = scope.launch {
-            if (!NumeronApiClient.isSessionLikelyValid(this@MainActivity, baseUrl, isAutoStamping = false)) {
-                try {
-                    BackgroundAuthHelper.ensureAuthenticatedSession(this@MainActivity)
-                } catch (_: Exception) {
-                }
-            }
-            if (!sheetClosed && !isFinishing && !isDestroyed) {
-                SessionCookieStore.syncToWebViewCookieManager(this@MainActivity, baseUrl)
-                sheetWebView.loadUrl("$baseUrl/WorktimeStamping")
-            }
-        }
-
-        sheetWebView.postDelayed({
-            if (!sheetClosed && !formRevealed && !isFinishing && !isDestroyed) {
-                revealForm()
-            }
-        }, 3200L)
+        startSheetLoad(forceReauth = false)
     }
 
     private fun applyAppThemeColors() {
@@ -1327,7 +1453,6 @@ class MainActivity : AppCompatActivity() {
         currentTab = tab
         isWebOverlayOpen = false
         pendingOverlayUrl = null
-        pendingOverlayAction = null
         dashboardRedirectCount = 0
         isAutoSubmittingLogin = false
         navigationToken++
@@ -1378,6 +1503,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun setupBottomBar() {
         btnNavStamp.setOnClickListener {
+            UiStyleHelper.performTickHaptic(it)
             pendingAction = Action.NONE
             navigateToTab(Tab.STAMP)
         }
@@ -1395,6 +1521,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         btnNavRequests.setOnClickListener {
+            UiStyleHelper.performTickHaptic(it)
             pendingAction = Action.NONE
             navigateToTab(Tab.REQUESTS)
         }
@@ -1412,6 +1539,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         btnNavShifts.setOnClickListener {
+            UiStyleHelper.performTickHaptic(it)
             pendingAction = Action.NONE
             navigateToTab(Tab.SHIFTS)
         }
@@ -1429,6 +1557,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         btnNavSettings.setOnClickListener {
+            UiStyleHelper.performTickHaptic(it)
             endSnapshotTransition()
             SettingsDialogHelper.showSettingsDialog(
                 context = this,
@@ -1450,6 +1579,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         btnNavClose.setOnClickListener {
+            UiStyleHelper.performTickHaptic(it)
             finishAndRemoveTask()
         }
     }
@@ -1809,15 +1939,6 @@ class MainActivity : AppCompatActivity() {
                         handleWebSessionExpiringSoon()
                     }
                 }
-
-                @JavascriptInterface
-                fun onCloseOverlay(refreshNative: Boolean) {
-                    runOnUiThread {
-                        if (isWebOverlayOpen && !isFinishing && !isDestroyed) {
-                            closeWebOverlay(refreshNative = refreshNative)
-                        }
-                    }
-                }
             },
             "SessionBridge"
         )
@@ -2013,33 +2134,6 @@ class MainActivity : AppCompatActivity() {
                     url.contains("/WorktimeStamping", ignoreCase = true) -> {
                         isAutoSubmittingLogin = false
                         if (!isWebOverlayOpen && pendingAction != Action.SYNC_CALENDAR) setActiveTab(btnNavStamp)
-                        val action = pendingOverlayAction
-                        if (isWebOverlayOpen && action != null) {
-                            pendingOverlayAction = null
-                            view?.postDelayed({
-                                if (isFinishing || isDestroyed || !isWebOverlayOpen || pageNavToken != navigationToken) return@postDelayed
-                                if (action == "FORGOTTEN") {
-                                    view.evaluateJavascript(
-                                        "(function(){ try { window._vvOverlayCloseSent = false; window._vvOverlayOpenedAt = Date.now(); if (typeof window.reloadForgottenStampPane === 'function') window.reloadForgottenStampPane(); if (typeof window.openForgottenStampPane === 'function') window.openForgottenStampPane(); if (typeof window._vvOpenForgotPanel === 'function') window._vvOpenForgotPanel(); var b = document.getElementById('forgottenStampButton'); if (b) b.click(); } catch(e){} })();",
-                                        null
-                                    )
-                                } else if (action.startsWith("EDIT:")) {
-                                    val rowId = action.removePrefix("EDIT:").filter { it.isDigit() }
-                                    if (rowId.isNotEmpty()) {
-                                        view.evaluateJavascript(
-                                            "(function(){ try { if (typeof window._vvOpenEditStamp === 'function') { window._vvOpenEditStamp($rowId); } else { window._vvOverlayCloseSent = false; window._vvOverlayOpenedAt = Date.now(); if (typeof window.getStampEditModal === 'function') window.getStampEditModal($rowId); if (typeof window._vvOpenForgotPanel === 'function') window._vvOpenForgotPanel(); } } catch(e){} })();",
-                                            null
-                                        )
-                                    }
-                                }
-                            }, 250L)
-                            view?.postDelayed({
-                                if (!isFinishing && !isDestroyed && !isAutoSubmittingLogin && pageNavToken == navigationToken) {
-                                    endSnapshotTransition()
-                                }
-                            }, 460L)
-                            return
-                        }
                     }
                     url.contains("/PersonRequests", ignoreCase = true) -> {
                         isAutoSubmittingLogin = false
@@ -2262,46 +2356,8 @@ class MainActivity : AppCompatActivity() {
             #LoginForm .pull-left, #LoginForm .pull-right { margin-bottom: 12px !important; font-size: 13px !important; }
             #LoginForm input[type="submit"] { margin-top: 8px !important; padding: 12px !important; font-size: 16px !important; }
 
-            /* === 4. PUUTTUVA / MUOKATTAVA LEIMAUS (#forgotStampPanel & KENDO PICKER) === */
-            .forgotten-stamp-labels {
-                color: var(--vv-text-sec) !important;
-                font-size: 13px !important;
-                margin-top: 10px !important;
-                margin-bottom: 4px !important;
-            }
-            #dropdownMenu2, #dropdownMenuStampDirection {
-                width: 100% !important;
-                display: flex !important;
-                justify-content: space-between !important;
-                align-items: center !important;
-                background-color: var(--vv-input) !important;
-            }
-            #forgotStampPanel:not(.force-open) { display: none !important; }
-            #forgotStampPanel.force-open:not(.minimized) {
-                display: block !important;
-                position: fixed !important;
-                left: 12px !important;
-                right: 12px !important;
-                bottom: 12px !important;
-                top: auto !important;
-                z-index: 1050 !important;
-                background-color: var(--vv-card) !important;
-                border: 1px solid var(--vv-border) !important;
-                border-radius: 14px !important;
-                padding: 16px !important;
-                box-shadow: var(--vv-shadow) !important;
-                max-height: 85vh !important;
-                overflow-y: auto !important;
-                color: var(--vv-text) !important;
-            }
-            .drw-fog-of-war.showing {
-                display: block !important;
-                position: fixed !important;
-                inset: 0 !important;
-                background-color: var(--vv-fog) !important;
-                z-index: 1040 !important;
-            }
-            #waitPunch, .fog-of-war-punch, #wait, .container .fog-of-war { display: none !important; }
+            /* === 4. KENDO-VALITSIMET === */
+            #wait, .container .fog-of-war { display: none !important; }
             .k-widget, .k-dropdown-wrap, .k-picker-wrap, .k-numeric-wrap, .k-select, .k-input,
             .k-picker, .k-dropdownlist, .k-input-inner, .k-input-value-text {
                 background-color: var(--vv-input) !important;
@@ -2549,217 +2605,6 @@ class MainActivity : AppCompatActivity() {
                 if (window._vvCheckSessionModal && document.body && !document.body._vvSessionObs && typeof MutationObserver !== 'undefined') {
                     document.body._vvSessionObs = true;
                     new MutationObserver(window._vvCheckSessionModal).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['style', 'class'] });
-                }
-
-                // === PUUTTUVAN / MUOKATTAVAN LEIMAUKSEN PANEELIN TUKI ===
-                if (!window._forgotStampHelperInstalled) {
-                    window._forgotStampHelperInstalled = true;
-                    window._vvOverlayCloseSent = false;
-                    window._vvOverlayPanelSeenOpen = false;
-                    window._vvOverlayOpenedAt = Date.now();
-                    function isWorktimeStampingPage() {
-                        return (window.location.pathname || '').toLowerCase().indexOf('/worktimestamping') !== -1;
-                    }
-                    function notifyCloseOverlay(refreshNative) {
-                        if (!isWorktimeStampingPage() || window._vvOverlayCloseSent) return;
-                        window._vvOverlayCloseSent = true;
-                        if (window.SessionBridge && typeof window.SessionBridge.onCloseOverlay === 'function') {
-                            window.SessionBridge.onCloseOverlay(!!refreshNative);
-                        }
-                    }
-                    function getForgotPanel() {
-                        return document.getElementById('forgotStampPanel') || document.querySelector('[id*="forgotStampPanel" i], [id*="ForgotStampPanel" i]');
-                    }
-                    function isElVisible(el) {
-                        if (!el) return false;
-                        if (el.classList.contains('minimized') || el.classList.contains('hidden') || el.classList.contains('hide')) return false;
-                        var st = window.getComputedStyle(el);
-                        return st && st.display !== 'none' && st.visibility !== 'hidden' && parseFloat(st.opacity || '1') > 0;
-                    }
-                    function isAnyNonSessionModalOpen() {
-                        var modals = document.querySelectorAll('.modal');
-                        for (var i = 0; i < modals.length; i++) {
-                            var m = modals[i];
-                            if (m.id && m.id.toLowerCase().indexOf('session') !== -1) continue;
-                            if ((m.classList.contains('in') || m.classList.contains('show')) && isElVisible(m)) return true;
-                        }
-                        return false;
-                    }
-                    function hasOpenStampDialog() {
-                        var panel = getForgotPanel();
-                        if (panel && panel.classList.contains('force-open') && isElVisible(panel)) return true;
-                        return isAnyNonSessionModalOpen();
-                    }
-                    function hideForgotPanelSilently() {
-                        var panel = getForgotPanel();
-                        if (panel) {
-                            panel.classList.remove('force-open');
-                            panel.classList.add('minimized');
-                            panel.style.top = '100%';
-                            panel.style.display = 'none';
-                        }
-                        var fog = document.querySelector('.drw-fog-of-war');
-                        if (fog) {
-                            fog.classList.remove('showing');
-                            fog.style.display = 'none';
-                        }
-                    }
-                    function openForgotPanel() {
-                        window._vvOverlayCloseSent = false;
-                        window._vvOverlayPanelSeenOpen = true;
-                        window._vvOverlayOpenedAt = Date.now();
-                        var panel = getForgotPanel();
-                        if (panel) {
-                            panel.classList.remove('minimized', 'hidden', 'hide');
-                            panel.classList.add('force-open');
-                            panel.style.top = '10%';
-                            panel.style.display = 'block';
-                        }
-                        var fog = document.querySelector('.drw-fog-of-war');
-                        if (fog) {
-                            fog.classList.add('showing');
-                            fog.style.display = 'block';
-                        }
-                    }
-                    function closeForgotPanel(refreshNative) {
-                        hideForgotPanelSilently();
-                        notifyCloseOverlay(!!refreshNative);
-                    }
-                    function openEditStamp(rowId) {
-                        window._vvOverlayCloseSent = false;
-                        window._vvOverlayPanelSeenOpen = false;
-                        window._vvOverlayOpenedAt = Date.now();
-                        var triggered = false;
-                        if (typeof window.getStampEditModal === 'function') {
-                            try {
-                                window.getStampEditModal(rowId);
-                                triggered = true;
-                            } catch (_editErr) {}
-                        }
-                        if (!triggered) {
-                            var rows = document.querySelectorAll('#table-latest-stamps tbody tr');
-                            var idStr = String(rowId);
-                            for (var i = 0; i < rows.length; i++) {
-                                var tr = rows[i];
-                                var meta = (tr.getAttribute('onclick') || '') + ' ' + (tr.getAttribute('data-id') || '') + ' ' + (tr.id || '');
-                                if (meta.indexOf(idStr) !== -1) {
-                                    tr.click();
-                                    triggered = true;
-                                    break;
-                                }
-                            }
-                        }
-                        function ensureEditVisible() {
-                            if (window._vvOverlayCloseSent) return;
-                            if (isAnyNonSessionModalOpen()) {
-                                hideForgotPanelSilently();
-                                window._vvOverlayPanelSeenOpen = true;
-                                return;
-                            }
-                            var panel = getForgotPanel();
-                            if (panel) {
-                                openForgotPanel();
-                            }
-                        }
-                        setTimeout(ensureEditVisible, 120);
-                        setTimeout(ensureEditVisible, 300);
-                        setTimeout(ensureEditVisible, 550);
-                    }
-                    if (typeof window.openForgottenStampPane === 'function' && !window._vvOpenPaneWrapped) {
-                        window._vvOpenPaneWrapped = true;
-                        var origOpenPane = window.openForgottenStampPane;
-                        window.openForgottenStampPane = function() {
-                            var res = origOpenPane.apply(this, arguments);
-                            openForgotPanel();
-                            return res;
-                        };
-                    }
-                    if (typeof window.closeForgottenStampPane === 'function' && !window._vvClosePaneWrapped) {
-                        window._vvClosePaneWrapped = true;
-                        var origClosePane = window.closeForgottenStampPane;
-                        window.closeForgottenStampPane = function() {
-                            var res = origClosePane.apply(this, arguments);
-                            if (window._vvOverlayPanelSeenOpen && (Date.now() - (window._vvOverlayOpenedAt || 0)) > 650) {
-                                closeForgotPanel(true);
-                            }
-                            return res;
-                        };
-                    }
-                    document.addEventListener('click', function(e) {
-                        if (!e.target) return;
-                        var openBtn = e.target.closest('#forgottenStampButton, #table-latest-stamps tbody tr');
-                        if (openBtn && !e.target.closest('#forgotStampPanel') && !e.target.closest('.modal')) {
-                            openForgotPanel();
-                            setTimeout(openForgotPanel, 80);
-                            setTimeout(openForgotPanel, 250);
-                            return;
-                        }
-                        var cancelBtn = e.target.closest('#cancelPunchForgottenButton, #cancelPunchForgottenButtonHeader, .drw-fog-of-war, .modal-backdrop');
-                        if (cancelBtn) {
-                            closeForgotPanel(false);
-                            return;
-                        }
-                        var inDialog = e.target.closest('#forgotStampPanel, .modal');
-                        if (inDialog && isWorktimeStampingPage()) {
-                            var dismissEl = e.target.closest('[data-dismiss="modal"], button.close, .close');
-                            if (dismissEl) {
-                                closeForgotPanel(false);
-                                return;
-                            }
-                            var clickedBtn = e.target.closest('button, input[type="button"], a.btn');
-                            if (clickedBtn) {
-                                var lbl = (clickedBtn.innerText || clickedBtn.value || '').replace(/\s+/g, ' ').trim().toLowerCase();
-                                if (lbl === 'peruuta' || lbl === 'cancel' || lbl === 'sulje' || lbl === 'close' || lbl === 'avbryt') {
-                                    closeForgotPanel(false);
-                                    return;
-                                }
-                            }
-                        }
-                    }, true);
-                    if (window.jQuery) {
-                        try {
-                            window.jQuery(document).on('shown.bs.modal', '.modal', function() {
-                                if (isWorktimeStampingPage()) {
-                                    hideForgotPanelSilently();
-                                    window._vvOverlayPanelSeenOpen = true;
-                                    window._vvOverlayOpenedAt = Date.now();
-                                }
-                            });
-                            window.jQuery(document).on('hidden.bs.modal', '.modal', function() {
-                                if (isWorktimeStampingPage() && window._vvOverlayPanelSeenOpen && !window._vvOverlayCloseSent) {
-                                    notifyCloseOverlay(true);
-                                }
-                            });
-                        } catch (_jqErr) {}
-                    }
-                    if (document.body && !document.body._vvDialogCloseObs && typeof MutationObserver !== 'undefined') {
-                        document.body._vvDialogCloseObs = true;
-                        new MutationObserver(function() {
-                            if (!isWorktimeStampingPage() || window._vvOverlayCloseSent) return;
-                            if (isAnyNonSessionModalOpen()) {
-                                var pOpen = getForgotPanel();
-                                if (pOpen && pOpen.classList.contains('force-open')) {
-                                    hideForgotPanelSilently();
-                                }
-                                window._vvOverlayPanelSeenOpen = true;
-                                return;
-                            }
-                            var p = getForgotPanel();
-                            if (p && !p.classList.contains('minimized') && !p.classList.contains('force-open') && (Date.now() - (window._vvOverlayOpenedAt || 0)) < 3000) {
-                                openForgotPanel();
-                                return;
-                            }
-                            if (hasOpenStampDialog()) {
-                                window._vvOverlayPanelSeenOpen = true;
-                                return;
-                            }
-                            if (window._vvOverlayPanelSeenOpen && (Date.now() - (window._vvOverlayOpenedAt || 0)) > 650) {
-                                notifyCloseOverlay(true);
-                            }
-                        }).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'style'] });
-                    }
-                    window._vvOpenForgotPanel = openForgotPanel;
-                    window._vvOpenEditStamp = openEditStamp;
                 }
 
                 // === AJAX- JA FETCH-ISTUNTOVALVONTA ===
