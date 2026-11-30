@@ -3,10 +3,15 @@ package fi.numeron.vuorovahti
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.res.ColorStateList
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.RectF
+import android.graphics.Shader
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
-import android.graphics.drawable.LayerDrawable
 import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
@@ -43,6 +48,7 @@ import java.time.temporal.ChronoUnit
 import java.time.temporal.TemporalAdjusters
 import java.time.temporal.WeekFields
 import kotlin.math.abs
+import kotlin.math.ceil
 
 class NativeShiftsView(
     private val context: Context,
@@ -84,6 +90,105 @@ class NativeShiftsView(
         val subtitle: String,
         val badgeHex: String
     )
+
+    private class PeriodAccentGroup(
+        context: Context,
+        accentRgb: Int,
+        alphaInt: Int
+    ) : LinearLayout(context) {
+        private val strokeWidthPx = UiStyleHelper.dpF(context, 1.5f)
+        private val cornerRadiusPx = UiStyleHelper.dpF(context, 8f)
+        private val verticalFadeTailPx = UiStyleHelper.dpF(context, 58f)
+        private val solidColor = Color.argb(
+            alphaInt.coerceIn(0, 255),
+            Color.red(accentRgb),
+            Color.green(accentRgb),
+            Color.blue(accentRgb)
+        )
+        private val transparentColor = Color.argb(
+            0,
+            Color.red(accentRgb),
+            Color.green(accentRgb),
+            Color.blue(accentRgb)
+        )
+
+        private val borderPath = Path()
+        private val arcRect = RectF()
+        private var splitX = 0f
+
+        private val verticalPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = strokeWidthPx
+            strokeCap = Paint.Cap.BUTT
+            strokeJoin = Paint.Join.ROUND
+        }
+        private val horizontalPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = strokeWidthPx
+            strokeCap = Paint.Cap.BUTT
+            strokeJoin = Paint.Join.ROUND
+        }
+
+        init {
+            orientation = VERTICAL
+        }
+
+        override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+            super.onSizeChanged(w, h, oldw, oldh)
+            if (w <= 0 || h <= 0) return
+
+            val half = strokeWidthPx / 2f
+            val r = cornerRadiusPx.coerceAtMost(minOf(w, h) / 2f - half).coerceAtLeast(1f)
+            val cornerEndX = half + r
+            val cornerEndY = half + r
+            splitX = ceil(cornerEndX.toDouble()).toFloat().coerceAtMost(w.toFloat())
+            val topEndX = (w * 0.88f).coerceAtLeast(splitX + 1f)
+            val bottomEndY = (h - half).coerceAtLeast(cornerEndY + 1f)
+
+            borderPath.reset()
+            borderPath.moveTo(half, bottomEndY)
+            borderPath.lineTo(half, cornerEndY)
+            arcRect.set(half, half, half + 2f * r, half + 2f * r)
+            borderPath.arcTo(arcRect, 180f, 90f, false)
+            borderPath.lineTo(topEndX, half)
+
+            val armH = (bottomEndY - cornerEndY).coerceAtLeast(1f)
+            val fadeTail = minOf(armH * 0.52f, verticalFadeTailPx)
+            val vFadeStart = ((armH - fadeTail) / armH).coerceIn(0.35f, 0.78f)
+            verticalPaint.shader = LinearGradient(
+                0f, cornerEndY,
+                0f, bottomEndY,
+                intArrayOf(solidColor, solidColor, transparentColor),
+                floatArrayOf(0f, vFadeStart, 1f),
+                Shader.TileMode.CLAMP
+            )
+
+            horizontalPaint.shader = LinearGradient(
+                splitX, 0f,
+                topEndX, 0f,
+                intArrayOf(solidColor, solidColor, transparentColor),
+                floatArrayOf(0f, 0.34f, 1f),
+                Shader.TileMode.CLAMP
+            )
+        }
+
+        override fun dispatchDraw(canvas: Canvas) {
+            super.dispatchDraw(canvas)
+            if (width <= 0 || height <= 0) return
+
+            val saveLeft = canvas.save()
+            canvas.clipRect(0f, 0f, splitX, height.toFloat())
+            canvas.drawPath(borderPath, verticalPaint)
+            canvas.restoreToCount(saveLeft)
+
+            if (splitX < width.toFloat()) {
+                val saveTop = canvas.save()
+                canvas.clipRect(splitX, 0f, width.toFloat(), height.toFloat())
+                canvas.drawPath(borderPath, horizontalPaint)
+                canvas.restoreToCount(saveTop)
+            }
+        }
+    }
 
     companion object {
         private const val PERIOD_DAYS = 21L
@@ -1315,6 +1420,7 @@ class NativeShiftsView(
         var nightCount = 0
 
         var isFirstWeekRow = true
+        var currentPeriodGroup: LinearLayout? = null
 
         while (!weekStart.isAfter(endSunday)) {
             val period = resolvePeriodRange(weekStart, anchorMonday)
@@ -1341,15 +1447,30 @@ class NativeShiftsView(
             // 3 viikon työvuorolistajakson otsikkopalkki
             if (showShiftPeriods && (isPeriodStartRow || weekStart == startMonday)) {
                 val pStats = computePeriodStats(periodStart, periodEnd, combinedMap)
+                val periodGroup = PeriodAccentGroup(
+                    context = context,
+                    accentRgb = periodAccentColor,
+                    alphaInt = if (isPeriodStartRow) 235 else 195
+                )
+                gridContainer.addView(
+                    periodGroup,
+                    LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                        topMargin = if (isFirstWeekRow) dp(6) else dp(8)
+                        bottomMargin = dp(2)
+                    }
+                )
+                currentPeriodGroup = periodGroup
+
                 val periodBar = LinearLayout(context).apply {
                     orientation = HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
-                    background = UiStyleHelper.softPeriodBarBg(
+                    background = UiStyleHelper.rippleHairlineBg(
                         context = context,
                         fillHex = if (isPeriodStartRow) periodBarStartHex else periodBarMidHex,
-                        leftAccentHex = periodAccentHex
+                        radiusDp = 8f,
+                        strokeHex = null
                     )
-                    setPadding(dp(10), dp(5), dp(6), dp(5))
+                    setPadding(dp(10), dp(6), dp(6), dp(5))
                     setOnClickListener {
                         showPeriodSummaryDialog(periodStart, periodEnd, pStats, periodBalance, combinedMap)
                     }
@@ -1460,16 +1581,21 @@ class NativeShiftsView(
                     }
                 )
 
-                gridContainer.addView(
+                periodGroup.addView(
                     periodBar,
                     LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
-                        topMargin = if (isFirstWeekRow) dp(6) else dp(8)
                         bottomMargin = dp(3)
                     }
                 )
             } else if (!isFirstWeekRow) {
                 val weekDivider = View(context).apply { setBackgroundColor(dividerColor) }
-                gridContainer.addView(weekDivider, LayoutParams(LayoutParams.MATCH_PARENT, 1))
+                val dividerTarget = currentPeriodGroup ?: gridContainer
+                dividerTarget.addView(
+                    weekDivider,
+                    LayoutParams(LayoutParams.MATCH_PARENT, 1).apply {
+                        if (currentPeriodGroup != null) marginStart = dp(4)
+                    }
+                )
             }
             isFirstWeekRow = false
 
@@ -1574,29 +1700,15 @@ class NativeShiftsView(
                 setPadding(0, dp(2), 0, dp(2))
             }
 
-            // Viikkonumero + hento vasen jaksoraita LayerDrawablena (ei View(MATCH_PARENT) -venymistä)
+            // Viikkonumero (yhtenäinen jaksoraita piirretään PeriodAccentGroupin reunaan)
             val weekNum = weekStart.get(weekFields.weekOfWeekBasedYear())
             val wkTv = TextView(context).apply {
                 text = weekNum.toString()
                 gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
                 setTextColor(textMutedColor)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f)
-                setPadding(dp(4), dp(5), dp(2), dp(4))
+                setPadding(dp(5), dp(5), dp(2), dp(4))
                 UiStyleHelper.applyTabularNums(this)
-                if (showShiftPeriods) {
-                    val accent = GradientDrawable().apply {
-                        shape = GradientDrawable.RECTANGLE
-                        cornerRadius = UiStyleHelper.dpF(context, 99f)
-                        setColor(periodAccentColor)
-                        alpha = 190
-                    }
-                    background = LayerDrawable(arrayOf(accent)).apply {
-                        setLayerWidth(0, dp(2))
-                        setLayerGravity(0, Gravity.START or Gravity.FILL_VERTICAL)
-                        setLayerInsetTop(0, dp(3))
-                        setLayerInsetBottom(0, dp(3))
-                    }
-                }
             }
             row.addView(wkTv, LayoutParams(dp(24), LayoutParams.MATCH_PARENT))
 
@@ -1925,8 +2037,9 @@ class NativeShiftsView(
                 )
             }
 
+            val weekTarget = currentPeriodGroup ?: gridContainer
             if (weekSpans.isEmpty()) {
-                gridContainer.addView(row, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+                weekTarget.addView(row, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
             } else {
                 val weekFrame = FrameLayout(context)
                 weekFrame.addView(row, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
@@ -2012,7 +2125,7 @@ class NativeShiftsView(
                     }
                 }
 
-                gridContainer.addView(weekFrame, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+                weekTarget.addView(weekFrame, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
             }
             weekStart = weekStart.plusWeeks(1)
         }
