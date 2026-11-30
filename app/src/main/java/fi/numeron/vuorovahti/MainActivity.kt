@@ -2,50 +2,73 @@ package fi.numeron.vuorovahti
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.ColorStateList
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.RenderEffect
+import android.graphics.Shader
+import android.graphics.Typeface
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.view.Gravity
+import android.view.HapticFeedbackConstants
 import android.view.View
+import android.view.ViewGroup
 import android.webkit.CookieManager
+import android.webkit.JavascriptInterface
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Button
+import android.widget.FrameLayout
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.ProgressBar
 import android.widget.TextView
 import android.widget.Toast
+import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import androidx.core.graphics.ColorUtils
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import androidx.core.widget.TextViewCompat
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.json.JSONObject
 import org.json.JSONTokener
+import org.jsoup.Jsoup
+import java.io.ByteArrayInputStream
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
-import android.graphics.Bitmap
-import android.widget.ImageView
-import android.graphics.Canvas
-import android.graphics.Color
-import android.widget.ProgressBar
-import android.widget.FrameLayout
-import android.view.ViewGroup
-import android.view.Gravity
-import android.content.res.ColorStateList
-import android.webkit.WebResourceRequest
-import android.webkit.WebResourceResponse
-import java.io.ByteArrayInputStream
+import java.util.Locale
 
 
 class MainActivity : AppCompatActivity() {
 
     companion object {
+        private const val PREFS_NAME = "NumeronPrefs"
+        private val FMT_TIME: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
+
         @Volatile
         private var cachedSafeDarkCss: String? = null
 
@@ -62,8 +85,14 @@ class MainActivity : AppCompatActivity() {
     }
 
     private var webView: WebView? = null
-    private lateinit var webViewHost: android.widget.LinearLayout
-    private lateinit var webOverlayHeader: android.widget.LinearLayout
+    private var rootContentFrame: ViewGroup? = null
+    private var activityRootView: View? = null
+    private var contentContainerView: View? = null
+    private var bottomNavDividerView: View? = null
+    private var bottomNavBarView: View? = null
+
+    private lateinit var webViewHost: LinearLayout
+    private lateinit var webOverlayHeader: LinearLayout
     private lateinit var btnWebOverlayBack: Button
     private lateinit var txtWebOverlayTitle: TextView
     private lateinit var webViewSlot: FrameLayout
@@ -86,10 +115,12 @@ class MainActivity : AppCompatActivity() {
 
     private val scope = CoroutineScope(Dispatchers.Main + SupervisorJob())
     private var navigateJob: Job? = null
+    private var sessionRecoveryJob: Job? = null
     private var navigationToken: Int = 0
     private var isAutoSubmittingLogin: Boolean = false
     private var webLoginAttemptFingerprint: String = ""
     private var lastThemedUrl: String? = null
+    private var lastThemedColorKey: String? = null
     private var lastThemedAtMs: Long = 0L
 
     private var pendingAction: Action = Action.NONE
@@ -98,6 +129,19 @@ class MainActivity : AppCompatActivity() {
     private var dashboardRedirectCount: Int = 0
     private var syncStep = 0
     private val collectedCalendarHtml = mutableListOf<String>()
+
+    private var lastActiveNavBtn: Button? = null
+    private var lastAppliedThemeKey: String = ""
+    private var transitionOverlay: FrameLayout? = null
+    private var transitionScrim: View? = null
+    private var transitionSpinner: ProgressBar? = null
+    private var snapshotView: ImageView? = null
+    private var snapshotBitmap: Bitmap? = null
+    private var isTransitionActive: Boolean = false
+    private val transitionFallbackRunnable = Runnable {
+        isAutoSubmittingLogin = false
+        endSnapshotTransition()
+    }
 
     enum class Action {
         NONE, STAMP_IN, STAMP_OUT, SYNC_CALENDAR
@@ -113,22 +157,11 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
 
-        androidx.core.view.WindowInsetsControllerCompat(window, window.decorView).apply {
-            isAppearanceLightStatusBars = false
-            isAppearanceLightNavigationBars = false
-        }
-        val contentFrame = findViewById<ViewGroup>(android.R.id.content)
-        applyAppThemeColors()
-        val activityRoot = contentFrame.getChildAt(0)
-        if (activityRoot != null) {
-            androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(activityRoot) { v, windowInsets ->
-                val insets = windowInsets.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars() or androidx.core.view.WindowInsetsCompat.Type.ime())
-                v.setPadding(insets.left, insets.top, insets.right, insets.bottom)
-                windowInsets
-            }
-        }
-
-        requestNeededPermissions()
+        rootContentFrame = findViewById(android.R.id.content)
+        activityRootView = findViewById(R.id.activityRoot)
+        contentContainerView = findViewById(R.id.contentContainer)
+        bottomNavDividerView = findViewById(R.id.bottomNavDivider)
+        bottomNavBarView = findViewById(R.id.bottomNavBar)
 
         webViewHost = findViewById(R.id.webViewHost)
         webOverlayHeader = findViewById(R.id.webOverlayHeader)
@@ -146,6 +179,19 @@ class MainActivity : AppCompatActivity() {
         btnNavSettings = findViewById(R.id.btnNavSettings)
         btnNavClose = findViewById(R.id.btnNavClose)
 
+        applyAppThemeColors()
+
+        val insetTarget = rootContentFrame?.getChildAt(0)
+        if (insetTarget != null) {
+            ViewCompat.setOnApplyWindowInsetsListener(insetTarget) { v, windowInsets ->
+                val insets = windowInsets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.ime())
+                v.setPadding(insets.left, insets.top, insets.right, insets.bottom)
+                windowInsets
+            }
+        }
+
+        requestNeededPermissions()
+
         btnWebOverlayBack.setOnClickListener {
             closeWebOverlay(refreshNative = true)
         }
@@ -153,22 +199,11 @@ class MainActivity : AppCompatActivity() {
         setupBottomBar()
         setupBackNavigation()
         handleIncomingIntent(intent)
-
-        if (intent?.getBooleanExtra("OPEN_REQUESTS", false) == true) {
-            intent.removeExtra("OPEN_REQUESTS")
-            navigateToTab(Tab.REQUESTS)
-        } else {
-            navigateToTab(Tab.STAMP)
-        }
-
-        if (intent?.getBooleanExtra("OPEN_CALENDAR_CHANGES", false) == true) {
-            intent.removeExtra("OPEN_CALENDAR_CHANGES")
-            CalendarChangeTracker.showManageChangesDialog(this)
-        }
+        handleNavigationExtras(intent, isInitialLaunch = true)
 
         scope.launch(Dispatchers.IO) {
             SecureCredentialManager.getUsername(this@MainActivity)
-            kotlinx.coroutines.delay(1500L)
+            delay(1500L)
             if (!isFinishing && !isDestroyed) {
                 ShiftReminderReceiver.ensureBackgroundSyncScheduled(this@MainActivity)
                 CalendarSyncHelper.scheduleShiftReminders(this@MainActivity)
@@ -176,6 +211,26 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun handleNavigationExtras(incoming: Intent?, isInitialLaunch: Boolean) {
+        val openRequests = incoming?.getBooleanExtra("OPEN_REQUESTS", false) == true
+        if (openRequests) {
+            incoming?.removeExtra("OPEN_REQUESTS")
+        }
+        val openChanges = incoming?.getBooleanExtra("OPEN_CALENDAR_CHANGES", false) == true
+        if (openChanges) {
+            incoming?.removeExtra("OPEN_CALENDAR_CHANGES")
+        }
+
+        when {
+            pendingAction == Action.STAMP_IN || pendingAction == Action.STAMP_OUT -> navigateToTab(Tab.STAMP)
+            openRequests -> navigateToTab(Tab.REQUESTS)
+            isInitialLaunch -> navigateToTab(Tab.STAMP)
+        }
+
+        if (openChanges) {
+            CalendarChangeTracker.showManageChangesDialog(this)
+        }
+    }
 
     private fun resolveResumeUrl(baseUrl: String): String {
         val overlayUrl = pendingOverlayUrl
@@ -284,6 +339,28 @@ class MainActivity : AppCompatActivity() {
         return v
     }
 
+    private fun showNativeTabContainer(tab: Tab, animate: Boolean) {
+        val containers = listOf(
+            Tab.STAMP to nativeStampContainer,
+            Tab.SHIFTS to nativeShiftsContainer,
+            Tab.REQUESTS to nativeRequestsContainer
+        )
+        for ((t, container) in containers) {
+            if (t == tab) {
+                val wasVisible = container.visibility == View.VISIBLE
+                if (animate && !wasVisible) {
+                    animateTabReveal(container)
+                } else {
+                    container.animate().cancel()
+                    container.alpha = 1f
+                    container.visibility = View.VISIBLE
+                }
+            } else {
+                container.visibility = View.GONE
+            }
+        }
+    }
+
     private fun openWebOverlayUrl(url: String, title: String, overlayAction: String? = null) {
         val baseUrl = getBaseUrl()
         val en = DemoModeHelper.isEnglish(this)
@@ -302,6 +379,7 @@ class MainActivity : AppCompatActivity() {
         isAutoSubmittingLogin = false
         val token = ++navigationToken
         navigateJob?.cancel()
+        sessionRecoveryJob?.cancel()
 
         btnWebOverlayBack.text = if (en) "← Back" else "← Takaisin"
         txtWebOverlayTitle.text = title
@@ -313,7 +391,7 @@ class MainActivity : AppCompatActivity() {
 
         val wv = ensureWebView()
         startSnapshotTransition {
-            if (token != navigationToken) return@startSnapshotTransition
+            if (token != navigationToken || !isWebOverlayOpen) return@startSnapshotTransition
             if (!NumeronApiClient.isSessionLikelyValid(this, baseUrl, isAutoStamping = false)) {
                 navigateJob = scope.launch {
                     try {
@@ -339,6 +417,9 @@ class MainActivity : AppCompatActivity() {
         pendingOverlayUrl = null
         pendingOverlayAction = null
         isAutoSubmittingLogin = false
+        navigationToken++
+        navigateJob?.cancel()
+        sessionRecoveryJob?.cancel()
         endSnapshotTransition()
         webOverlayHeader.visibility = View.GONE
         if (webView != null) {
@@ -347,30 +428,12 @@ class MainActivity : AppCompatActivity() {
         webView?.stopLoading()
         webViewHost.visibility = View.GONE
 
-        when (currentTab) {
-            Tab.STAMP -> {
-                nativeShiftsContainer.visibility = View.GONE
-                nativeRequestsContainer.visibility = View.GONE
-                nativeStampContainer.visibility = View.VISIBLE
-                if (refreshNative) {
-                    ensureNativeStampView().refreshFromNetwork()
-                }
-            }
-            Tab.SHIFTS -> {
-                nativeStampContainer.visibility = View.GONE
-                nativeRequestsContainer.visibility = View.GONE
-                nativeShiftsContainer.visibility = View.VISIBLE
-                if (refreshNative) {
-                    ensureNativeShiftsView().refreshFromCacheAndNetwork()
-                }
-            }
-            Tab.REQUESTS -> {
-                nativeStampContainer.visibility = View.GONE
-                nativeShiftsContainer.visibility = View.GONE
-                nativeRequestsContainer.visibility = View.VISIBLE
-                if (refreshNative) {
-                    ensureNativeRequestsView().refreshAfterWebEdit()
-                }
+        showNativeTabContainer(currentTab, animate = false)
+        if (refreshNative) {
+            when (currentTab) {
+                Tab.STAMP -> ensureNativeStampView().refreshFromNetwork()
+                Tab.SHIFTS -> ensureNativeShiftsView().refreshFromCacheAndNetwork()
+                Tab.REQUESTS -> ensureNativeRequestsView().refreshAfterWebEdit()
             }
         }
     }
@@ -385,41 +448,42 @@ class MainActivity : AppCompatActivity() {
         val accentColor = Color.parseColor(UiStyleHelper.accentHex(this))
         val primaryColor = Color.parseColor(UiStyleHelper.textPrimaryHex(this))
 
-        window.statusBarColor = bg
-        window.navigationBarColor = bar
-        androidx.core.view.WindowInsetsControllerCompat(window, window.decorView).apply {
+        @Suppress("DEPRECATION")
+        run {
+            window.statusBarColor = bg
+            window.navigationBarColor = bar
+        }
+        WindowInsetsControllerCompat(window, window.decorView).apply {
             isAppearanceLightStatusBars = isLight
             isAppearanceLightNavigationBars = isLight
         }
-        findViewById<ViewGroup>(android.R.id.content)?.setBackgroundColor(bg)
-        findViewById<View>(R.id.activityRoot)?.setBackgroundColor(bg)
-        findViewById<View>(R.id.contentContainer)?.setBackgroundColor(bg)
-        findViewById<View>(R.id.webViewHost)?.setBackgroundColor(bg)
-        findViewById<View>(R.id.webViewSlot)?.setBackgroundColor(bg)
-        findViewById<View>(R.id.webOverlayHeader)?.setBackgroundColor(card)
-        findViewById<TextView>(R.id.txtWebOverlayTitle)?.setTextColor(primaryColor)
-        findViewById<Button>(R.id.btnWebOverlayBack)?.setTextColor(accentColor)
-        findViewById<View>(R.id.nativeStampContainer)?.setBackgroundColor(bg)
-        findViewById<View>(R.id.nativeShiftsContainer)?.setBackgroundColor(bg)
-        findViewById<View>(R.id.nativeRequestsContainer)?.setBackgroundColor(bg)
-        findViewById<View>(R.id.bottomNavDivider)?.setBackgroundColor(divider)
-        findViewById<View>(R.id.bottomNavBar)?.setBackgroundColor(bar)
+        rootContentFrame?.setBackgroundColor(bg)
+        activityRootView?.setBackgroundColor(bg)
+        contentContainerView?.setBackgroundColor(bg)
+        webViewHost.setBackgroundColor(bg)
+        webViewSlot.setBackgroundColor(bg)
+        webOverlayHeader.setBackgroundColor(card)
+        txtWebOverlayTitle.setTextColor(primaryColor)
+        btnWebOverlayBack.setTextColor(accentColor)
+        nativeStampContainer.setBackgroundColor(bg)
+        nativeShiftsContainer.setBackgroundColor(bg)
+        nativeRequestsContainer.setBackgroundColor(bg)
+        bottomNavDividerView?.setBackgroundColor(divider)
+        bottomNavBarView?.setBackgroundColor(bar)
 
-        findViewById<Button>(R.id.btnNavSettings)?.let { b ->
-            b.setTextColor(mutedColor)
-            androidx.core.widget.TextViewCompat.setCompoundDrawableTintList(b, ColorStateList.valueOf(mutedColor))
-        }
-        findViewById<Button>(R.id.btnNavClose)?.let { b ->
-            b.setBackgroundResource(if (isLight) R.drawable.nav_btn_close_light else R.drawable.nav_btn_close)
-            val closeTint = Color.parseColor(if (isLight) "#DC2626" else "#F87171")
-            androidx.core.widget.TextViewCompat.setCompoundDrawableTintList(b, ColorStateList.valueOf(closeTint))
-        }
+        btnNavSettings.setTextColor(mutedColor)
+        TextViewCompat.setCompoundDrawableTintList(btnNavSettings, ColorStateList.valueOf(mutedColor))
+
+        btnNavClose.setBackgroundResource(if (isLight) R.drawable.nav_btn_close_light else R.drawable.nav_btn_close)
+        val closeTint = Color.parseColor(if (isLight) "#DC2626" else "#F87171")
+        TextViewCompat.setCompoundDrawableTintList(btnNavClose, ColorStateList.valueOf(closeTint))
+
         lastActiveNavBtn?.let { setActiveTab(it) }
 
         lastAppliedThemeKey = UiStyleHelper.themeCacheKey(this)
         webView?.setBackgroundColor(bg)
         transitionOverlay?.setBackgroundColor(bg)
-        transitionScrim?.setBackgroundColor(androidx.core.graphics.ColorUtils.setAlphaComponent(bg, 102))
+        transitionScrim?.setBackgroundColor(ColorUtils.setAlphaComponent(bg, 102))
         transitionSpinner?.indeterminateTintList = ColorStateList.valueOf(accentColor)
         nativeStampView?.applyThemeColors()
         nativeShiftsView?.applyThemeColors()
@@ -436,9 +500,7 @@ class MainActivity : AppCompatActivity() {
             .start()
     }
 
-    private fun getBaseUrl(): String {
-        return UrlNormalizer.getSavedBaseUrl(this)
-    }
+    private fun getBaseUrl(): String = UrlNormalizer.getSavedBaseUrl(this)
 
     private fun updateDemoBanner() {
         val isDemo = DemoModeHelper.isDemoEnabled(this)
@@ -455,25 +517,13 @@ class MainActivity : AppCompatActivity() {
         btnNavSettings.text = if (en) "Settings" else "Asetukset"
     }
 
-    private var lastAppliedThemeKey: String = ""
-    private var transitionOverlay: FrameLayout? = null
-    private var transitionScrim: View? = null
-    private var transitionSpinner: ProgressBar? = null
-    private var snapshotView: ImageView? = null
-    private var snapshotBitmap: Bitmap? = null
-    private var isTransitionActive: Boolean = false
-    private val transitionFallbackRunnable = Runnable {
-        isAutoSubmittingLogin = false
-        endSnapshotTransition()
-    }
-
     private fun ensureTransitionOverlay(): FrameLayout {
         transitionOverlay?.let { overlay ->
             syncOverlayBoundsToWebView(overlay)
             return overlay
         }
 
-        val rootContent = findViewById<FrameLayout>(android.R.id.content)
+        val rootContent = rootContentFrame as FrameLayout
         val overlayBg = Color.parseColor(UiStyleHelper.bgHex(this))
         val overlay = FrameLayout(this).apply {
             setBackgroundColor(overlayBg)
@@ -487,9 +537,9 @@ class MainActivity : AppCompatActivity() {
             scaleType = ImageView.ScaleType.FIT_XY
             alpha = 1f
             visibility = View.GONE
-            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 try {
-                    val blur = android.graphics.RenderEffect.createBlurEffect(24f, 24f, android.graphics.Shader.TileMode.CLAMP)
+                    val blur = RenderEffect.createBlurEffect(24f, 24f, Shader.TileMode.CLAMP)
                     setRenderEffect(blur)
                 } catch (_: Exception) {}
             }
@@ -504,7 +554,7 @@ class MainActivity : AppCompatActivity() {
         snapshotView = snap
 
         val scrim = View(this).apply {
-            setBackgroundColor(androidx.core.graphics.ColorUtils.setAlphaComponent(overlayBg, 102))
+            setBackgroundColor(ColorUtils.setAlphaComponent(overlayBg, 102))
         }
         transitionScrim = scrim
         overlay.addView(
@@ -537,18 +587,22 @@ class MainActivity : AppCompatActivity() {
 
     private fun syncOverlayBoundsToWebView(overlay: FrameLayout) {
         if (webViewSlot.width <= 0 || webViewSlot.height <= 0) return
-        val rootContent = findViewById<View>(android.R.id.content)
+        val rootContent = rootContentFrame ?: return
         val webLoc = IntArray(2)
         val rootLoc = IntArray(2)
         webViewSlot.getLocationInWindow(webLoc)
         rootContent.getLocationInWindow(rootLoc)
 
         val lp = overlay.layoutParams as FrameLayout.LayoutParams
-        lp.width = webViewSlot.width
-        lp.height = webViewSlot.height
-        lp.leftMargin = webLoc[0] - rootLoc[0]
-        lp.topMargin = webLoc[1] - rootLoc[1]
-        overlay.layoutParams = lp
+        val left = webLoc[0] - rootLoc[0]
+        val top = webLoc[1] - rootLoc[1]
+        if (lp.width != webViewSlot.width || lp.height != webViewSlot.height || lp.leftMargin != left || lp.topMargin != top) {
+            lp.width = webViewSlot.width
+            lp.height = webViewSlot.height
+            lp.leftMargin = left
+            lp.topMargin = top
+            overlay.layoutParams = lp
+        }
     }
 
     private fun recycleSnapshotBitmap() {
@@ -563,6 +617,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun startSnapshotTransition(onReady: (() -> Unit)? = null) {
+        if (!isWebOverlayOpen && webViewHost.visibility != View.VISIBLE) {
+            onReady?.invoke()
+            return
+        }
         val overlay = ensureTransitionOverlay()
         overlay.animate().cancel()
         webViewSlot.removeCallbacks(transitionFallbackRunnable)
@@ -611,7 +669,7 @@ class MainActivity : AppCompatActivity() {
         recycleSnapshotBitmap()
     }
 
-    private fun navigateToTab(tab: Tab) {
+    private fun navigateToTab(tab: Tab, triggerOnShow: Boolean = true) {
         currentTab = tab
         isWebOverlayOpen = false
         pendingOverlayUrl = null
@@ -620,6 +678,7 @@ class MainActivity : AppCompatActivity() {
         isAutoSubmittingLogin = false
         navigationToken++
         navigateJob?.cancel()
+        sessionRecoveryJob?.cancel()
         updateDemoBanner()
 
         when (tab) {
@@ -633,12 +692,10 @@ class MainActivity : AppCompatActivity() {
         webOverlayHeader.visibility = View.GONE
         webViewHost.visibility = View.GONE
 
+        showNativeTabContainer(tab, animate = true)
+
         when (tab) {
             Tab.STAMP -> {
-                val wasVisible = nativeStampContainer.visibility == View.VISIBLE
-                nativeShiftsContainer.visibility = View.GONE
-                nativeRequestsContainer.visibility = View.GONE
-                if (!wasVisible) animateTabReveal(nativeStampContainer) else nativeStampContainer.visibility = View.VISIBLE
                 val stampView = ensureNativeStampView()
                 if (pendingAction == Action.STAMP_IN || pendingAction == Action.STAMP_OUT) {
                     val wantIn = (pendingAction == Action.STAMP_IN)
@@ -646,23 +703,21 @@ class MainActivity : AppCompatActivity() {
                     stampView.performAutoStamp(wantIn) {
                         if (!isFinishing && !isDestroyed) finishAndRemoveTask()
                     }
-                } else {
+                } else if (triggerOnShow) {
                     stampView.onShow(forceNetwork = false)
                 }
             }
             Tab.SHIFTS -> {
-                val wasVisible = nativeShiftsContainer.visibility == View.VISIBLE
-                nativeStampContainer.visibility = View.GONE
-                nativeRequestsContainer.visibility = View.GONE
-                if (!wasVisible) animateTabReveal(nativeShiftsContainer) else nativeShiftsContainer.visibility = View.VISIBLE
-                ensureNativeShiftsView().onShow(forceNetwork = false)
+                val shiftsView = ensureNativeShiftsView()
+                if (triggerOnShow) {
+                    shiftsView.onShow(forceNetwork = false)
+                }
             }
             Tab.REQUESTS -> {
-                val wasVisible = nativeRequestsContainer.visibility == View.VISIBLE
-                nativeStampContainer.visibility = View.GONE
-                nativeShiftsContainer.visibility = View.GONE
-                if (!wasVisible) animateTabReveal(nativeRequestsContainer) else nativeRequestsContainer.visibility = View.VISIBLE
-                ensureNativeRequestsView().onShow(forceNetwork = false)
+                val reqView = ensureNativeRequestsView()
+                if (triggerOnShow) {
+                    reqView.onShow(forceNetwork = false)
+                }
             }
         }
     }
@@ -673,9 +728,9 @@ class MainActivity : AppCompatActivity() {
             navigateToTab(Tab.STAMP)
         }
         btnNavStamp.setOnLongClickListener {
-            it.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+            it.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
             pendingAction = Action.NONE
-            navigateToTab(Tab.STAMP)
+            navigateToTab(Tab.STAMP, triggerOnShow = false)
             ensureNativeStampView().refreshFromNetwork()
             Toast.makeText(
                 this,
@@ -690,9 +745,9 @@ class MainActivity : AppCompatActivity() {
             navigateToTab(Tab.REQUESTS)
         }
         btnNavRequests.setOnLongClickListener {
-            it.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+            it.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
             pendingAction = Action.NONE
-            navigateToTab(Tab.REQUESTS)
+            navigateToTab(Tab.REQUESTS, triggerOnShow = false)
             ensureNativeRequestsView().refreshAfterWebEdit()
             Toast.makeText(
                 this,
@@ -707,9 +762,9 @@ class MainActivity : AppCompatActivity() {
             navigateToTab(Tab.SHIFTS)
         }
         btnNavShifts.setOnLongClickListener {
-            it.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+            it.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
             pendingAction = Action.NONE
-            navigateToTab(Tab.SHIFTS)
+            navigateToTab(Tab.SHIFTS, triggerOnShow = false)
             ensureNativeShiftsView().jumpToCurrentMonth()
             Toast.makeText(
                 this,
@@ -728,6 +783,7 @@ class MainActivity : AppCompatActivity() {
                 onTestNotification = { triggerTestReminderNotification() },
                 onSaved = {
                     lastThemedUrl = null
+                    lastThemedColorKey = null
                     applyAppThemeColors()
                     CalendarSyncHelper.scheduleShiftReminders(this)
                     ShiftReminderReceiver.ensureBackgroundSyncScheduled(this)
@@ -746,7 +802,7 @@ class MainActivity : AppCompatActivity() {
     private fun setupBackNavigation() {
         onBackPressedDispatcher.addCallback(
             this,
-            object : androidx.activity.OnBackPressedCallback(true) {
+            object : OnBackPressedCallback(true) {
                 override fun handleOnBackPressed() {
                     if (isWebOverlayOpen) {
                         closeWebOverlay(refreshNative = true)
@@ -761,7 +817,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun triggerTestReminderNotification() {
         val en = DemoModeHelper.isEnglish(this)
-        val timeStr = LocalTime.now().plusMinutes(30).format(DateTimeFormatter.ofPattern("HH:mm"))
+        val timeStr = LocalTime.now().plusMinutes(30).format(FMT_TIME)
         ShiftReminderReceiver().showReminderNotification(
             context = this,
             shiftTitle = if (en) "Morning Shift (Test notification)" else "Aamuvuoro (Testi-ilmoitus)",
@@ -771,8 +827,6 @@ class MainActivity : AppCompatActivity() {
         )
     }
 
-    private var lastActiveNavBtn: Button? = null
-
     private fun setActiveTab(activeBtn: Button) {
         lastActiveNavBtn = activeBtn
         val isLight = UiStyleHelper.isLight(this)
@@ -780,30 +834,66 @@ class MainActivity : AppCompatActivity() {
         val activeText = Color.parseColor(UiStyleHelper.textStrongHex(this))
         val activeIcon = Color.parseColor(UiStyleHelper.accentHex(this))
         val inactiveColor = Color.parseColor(UiStyleHelper.textMutedHex(this))
+        val activeIconTint = ColorStateList.valueOf(activeIcon)
+        val inactiveIconTint = ColorStateList.valueOf(inactiveColor)
         val tabs = listOf(btnNavStamp, btnNavRequests, btnNavShifts)
         for (btn in tabs) {
             if (btn == activeBtn) {
                 btn.setBackgroundResource(activeBg)
                 btn.setTextColor(activeText)
-                btn.setTypeface(null, android.graphics.Typeface.BOLD)
-                androidx.core.widget.TextViewCompat.setCompoundDrawableTintList(
-                    btn,
-                    ColorStateList.valueOf(activeIcon)
-                )
+                btn.setTypeface(null, Typeface.BOLD)
+                TextViewCompat.setCompoundDrawableTintList(btn, activeIconTint)
             } else {
                 btn.setBackgroundResource(R.drawable.nav_btn_inactive)
                 btn.setTextColor(inactiveColor)
-                btn.setTypeface(null, android.graphics.Typeface.NORMAL)
-                androidx.core.widget.TextViewCompat.setCompoundDrawableTintList(
-                    btn,
-                    ColorStateList.valueOf(inactiveColor)
-                )
+                btn.setTypeface(null, Typeface.NORMAL)
+                TextViewCompat.setCompoundDrawableTintList(btn, inactiveIconTint)
+            }
+        }
+    }
+
+    private fun showSyncCompletionFeedback(
+        syncCalendar: Boolean,
+        calId: Long?,
+        changes: List<CalendarChangeItem>,
+        shiftCount: Int,
+        isDemo: Boolean
+    ) {
+        if (isFinishing || isDestroyed) return
+        val en = DemoModeHelper.isEnglish(this)
+        when {
+            syncCalendar && calId == null -> {
+                val msg = if (isDemo) {
+                    if (en) "Calendar permission or calendar missing" else "Kalenterioikeus tai kalenteri puuttuu"
+                } else {
+                    if (en) "Shifts fetched ($shiftCount), but no calendar is selected" else "Vuorot haettu ($shiftCount kpl), mutta kalenteria ei ole valittu"
+                }
+                Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
+            }
+            changes.isNotEmpty() -> {
+                val summary = CalendarChangeTracker.formatSummary(changes)
+                val msg = if (isDemo) {
+                    if (en) "Calendar changes: $summary" else "Kalenterimuutokset: $summary"
+                } else {
+                    if (en) "Calendar updated: $summary" else "Kalenteria päivitetty: $summary"
+                }
+                Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
+                CalendarChangeTracker.showManageChangesDialog(this)
+            }
+            else -> {
+                val msg = when {
+                    isDemo && syncCalendar -> if (en) "Demo shifts are already up to date in calendar" else "Demovuorot ovat jo ajan tasalla kalenterissa"
+                    isDemo -> if (en) "Demo shifts and reminders updated ($shiftCount shifts)" else "Demovuorot ja muistutukset päivitetty ($shiftCount vuoroa)"
+                    syncCalendar -> if (en) "Calendar is up to date ($shiftCount shifts)" else "Kalenteri on ajan tasalla ($shiftCount vuoroa)"
+                    else -> if (en) "Shifts and reminders updated ($shiftCount shifts)" else "Työvuorot ja muistutukset päivitetty ($shiftCount vuoroa)"
+                }
+                Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
             }
         }
     }
 
     private fun startCalendarSync() {
-        val prefs = getSharedPreferences("NumeronPrefs", Context.MODE_PRIVATE)
+        val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val syncCalendar = prefs.getBoolean("sync_calendar_enabled", true)
 
         if (DemoModeHelper.isDemoEnabled(this)) {
@@ -820,37 +910,21 @@ class MainActivity : AppCompatActivity() {
                 CalendarSyncHelper.scheduleShiftReminders(this@MainActivity, calId)
 
                 withContext(Dispatchers.Main) {
-                    if (isFinishing || isDestroyed) return@withContext
-                    val en = DemoModeHelper.isEnglish(this@MainActivity)
-                    if (syncCalendar && calId == null) {
-                        Toast.makeText(
-                            this@MainActivity,
-                            if (en) "Calendar permission or calendar missing" else "Kalenterioikeus tai kalenteri puuttuu",
-                            Toast.LENGTH_LONG
-                        ).show()
-                    } else if (changes.isNotEmpty()) {
-                        Toast.makeText(
-                            this@MainActivity,
-                            if (en) "Calendar changes: ${CalendarChangeTracker.formatSummary(changes)}" else "Kalenterimuutokset: ${CalendarChangeTracker.formatSummary(changes)}",
-                            Toast.LENGTH_LONG
-                        ).show()
-                        CalendarChangeTracker.showManageChangesDialog(this@MainActivity)
-                    } else {
-                        val msg = if (syncCalendar) {
-                            if (en) "Demo shifts are already up to date in calendar" else "Demovuorot ovat jo ajan tasalla kalenterissa"
-                        } else {
-                            if (en) "Demo shifts and reminders updated (${demoShifts.size} shifts)" else "Demovuorot ja muistutukset päivitetty (${demoShifts.size} vuoroa)"
-                        }
-                        Toast.makeText(this@MainActivity, msg, Toast.LENGTH_SHORT).show()
-                    }
+                    showSyncCompletionFeedback(
+                        syncCalendar = syncCalendar,
+                        calId = calId,
+                        changes = changes,
+                        shiftCount = demoShifts.size,
+                        isDemo = true
+                    )
                 }
             }
             return
         }
 
         val baseUrl = getBaseUrl()
+        val en = DemoModeHelper.isEnglish(this)
         if (baseUrl.isBlank()) {
-            val en = DemoModeHelper.isEnglish(this)
             Toast.makeText(
                 this,
                 if (en) "Set organization ID in settings first" else "Aseta ensin organisaatiotunnus asetuksista",
@@ -859,7 +933,6 @@ class MainActivity : AppCompatActivity() {
             return
         }
         if (BackgroundAuthHelper.isCredentialBlocked(this)) {
-            val en = DemoModeHelper.isEnglish(this)
             Toast.makeText(
                 this,
                 if (en) "Login failed – please check username and password in Settings" else "Kirjautuminen epäonnistui – tarkista käyttäjätunnus ja salasana asetuksista",
@@ -875,15 +948,15 @@ class MainActivity : AppCompatActivity() {
             "$baseUrl/Calendar/Month?month=${nextMonth.monthValue}&year=${nextMonth.year}"
         )
 
-        val enStart = DemoModeHelper.isEnglish(this)
         Toast.makeText(
             this,
-            if (enStart) "Syncing shifts..." else "Synkronoidaan työvuoroja...",
+            if (en) "Syncing shifts..." else "Synkronoidaan työvuoroja...",
             Toast.LENGTH_SHORT
         ).show()
 
         scope.launch {
             val fetchedPages = BackgroundAuthHelper.fetchAuthenticatedPages(this@MainActivity, urls)
+            if (isFinishing || isDestroyed) return@launch
             if (fetchedPages != null && fetchedPages.size == 2) {
                 processSyncedCalendarPages(fetchedPages)
             } else {
@@ -900,23 +973,14 @@ class MainActivity : AppCompatActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         handleIncomingIntent(intent)
-        if (pendingAction == Action.STAMP_IN || pendingAction == Action.STAMP_OUT) {
-            navigateToTab(Tab.STAMP)
-        } else if (intent?.getBooleanExtra("OPEN_REQUESTS", false) == true) {
-            navigateToTab(Tab.REQUESTS)
-        }
-
-        if (intent?.getBooleanExtra("OPEN_CALENDAR_CHANGES", false) == true) {
-            intent.removeExtra("OPEN_CALENDAR_CHANGES")
-            CalendarChangeTracker.showManageChangesDialog(this)
-        }
+        handleNavigationExtras(intent, isInitialLaunch = false)
     }
 
     private fun handleIncomingIntent(intent: Intent?) {
         val notifId = intent?.getIntExtra("NOTIF_ID", -1) ?: -1
         if (notifId > 0) {
             intent?.removeExtra("NOTIF_ID")
-            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
+            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             nm.cancel(notifId)
         }
 
@@ -988,28 +1052,27 @@ class MainActivity : AppCompatActivity() {
         wv.settings.apply {
             javaScriptEnabled = true
             domStorageEnabled = true
-            databaseEnabled = true
             userAgentString = WebSettings.getDefaultUserAgent(this@MainActivity)
         }
-        wv.webChromeClient = android.webkit.WebChromeClient()
+        wv.webChromeClient = WebChromeClient()
 
         wv.addJavascriptInterface(
             object {
-                @android.webkit.JavascriptInterface
+                @JavascriptInterface
                 fun onSessionExpired() {
                     runOnUiThread {
                         handleWebSessionExpired()
                     }
                 }
 
-                @android.webkit.JavascriptInterface
+                @JavascriptInterface
                 fun onSessionExpiringSoon() {
                     runOnUiThread {
                         handleWebSessionExpiringSoon()
                     }
                 }
 
-                @android.webkit.JavascriptInterface
+                @JavascriptInterface
                 fun onCloseOverlay(refreshNative: Boolean) {
                     runOnUiThread {
                         if (isWebOverlayOpen && !isFinishing && !isDestroyed) {
@@ -1031,7 +1094,7 @@ class MainActivity : AppCompatActivity() {
                 val url = uri.toString()
                 if (url.startsWith("http://") || url.startsWith("https://")) {
                     val allowedHost = try {
-                        android.net.Uri.parse(getBaseUrl()).host
+                        Uri.parse(getBaseUrl()).host
                     } catch (_: Exception) {
                         null
                     }
@@ -1039,7 +1102,7 @@ class MainActivity : AppCompatActivity() {
                     val isInternal = (!reqHost.isNullOrBlank() && (reqHost.endsWith(".numeronwfm.com", ignoreCase = true) || reqHost.endsWith(".numeronwfm.fi", ignoreCase = true))) ||
                         (!allowedHost.isNullOrBlank() && reqHost.equals(allowedHost, ignoreCase = true))
                     if (isInternal) {
-                        if (request?.isForMainFrame == true &&
+                        if (request.isForMainFrame &&
                             isWebOverlayOpen &&
                             pendingAction != Action.SYNC_CALENDAR &&
                             (url.contains("/PersonRequests/List", ignoreCase = true) ||
@@ -1048,7 +1111,7 @@ class MainActivity : AppCompatActivity() {
                             closeWebOverlay(refreshNative = true)
                             return true
                         }
-                        if (request?.isForMainFrame == true &&
+                        if (request.isForMainFrame &&
                             url.contains("/InfraDashboard", ignoreCase = true) &&
                             dashboardRedirectCount < 2
                         ) {
@@ -1060,7 +1123,7 @@ class MainActivity : AppCompatActivity() {
                         startSnapshotTransition()
                         return false
                     }
-                    if (request?.isForMainFrame == true) {
+                    if (request.isForMainFrame) {
                         try {
                             startActivity(Intent(Intent.ACTION_VIEW, uri))
                         } catch (_: Exception) {
@@ -1114,17 +1177,22 @@ class MainActivity : AppCompatActivity() {
             override fun onReceivedError(
                 view: WebView?,
                 request: WebResourceRequest?,
-                error: android.webkit.WebResourceError?
+                error: WebResourceError?
             ) {
                 super.onReceivedError(view, request, error)
                 if (request?.isForMainFrame == true) {
-                    val code = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) error?.errorCode ?: 0 else 0
+                    val code = error?.errorCode ?: 0
                     // -1 = net::ERR_ABORTED (tapahtuu normaalisti kun käyttäjä vaihtaa välilehteä kesken latauksen)
-                    if (code == -1 || code == android.webkit.WebViewClient.ERROR_UNKNOWN) return
+                    if (code == -1 || code == ERROR_UNKNOWN) return
                     isAutoSubmittingLogin = false
                     endSnapshotTransition()
-                    val desc = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) error?.description?.toString().orEmpty() else ""
-                    Toast.makeText(this@MainActivity, "Sivun latausvirhe ($code): $desc", Toast.LENGTH_LONG).show()
+                    val desc = error?.description?.toString().orEmpty()
+                    val en = DemoModeHelper.isEnglish(this@MainActivity)
+                    Toast.makeText(
+                        this@MainActivity,
+                        if (en) "Page load error ($code): $desc" else "Sivun latausvirhe ($code): $desc",
+                        Toast.LENGTH_LONG
+                    ).show()
                 }
             }
 
@@ -1142,14 +1210,20 @@ class MainActivity : AppCompatActivity() {
                     }
                     endSnapshotTransition()
                     if (status >= 400) {
-                        Toast.makeText(this@MainActivity, "Palvelinvirhe HTTP $status", Toast.LENGTH_LONG).show()
+                        val en = DemoModeHelper.isEnglish(this@MainActivity)
+                        Toast.makeText(
+                            this@MainActivity,
+                            if (en) "Server error HTTP $status" else "Palvelinvirhe HTTP $status",
+                            Toast.LENGTH_LONG
+                        ).show()
                     }
                 }
             }
 
             override fun onPageFinished(view: WebView?, url: String?) {
                 super.onPageFinished(view, url)
-                if (url == null) return
+                if (url == null || isFinishing || isDestroyed) return
+                val pageNavToken = navigationToken
 
                 if (isWebOverlayOpen &&
                     pendingAction != Action.SYNC_CALENDAR &&
@@ -1173,7 +1247,7 @@ class MainActivity : AppCompatActivity() {
                 if (!url.contains("/Login/", ignoreCase = true)) {
                     SessionCookieStore.importFromWebViewCookieManager(this@MainActivity, getBaseUrl())
                     webLoginAttemptFingerprint = ""
-                    getSharedPreferences("NumeronPrefs", Context.MODE_PRIVATE)
+                    getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
                         .edit()
                         .putLong("last_valid_session_ms", System.currentTimeMillis())
                         .apply()
@@ -1200,11 +1274,12 @@ class MainActivity : AppCompatActivity() {
                     }
                     url.contains("/WorktimeStamping", ignoreCase = true) -> {
                         isAutoSubmittingLogin = false
-                        if (!isWebOverlayOpen) setActiveTab(btnNavStamp)
+                        if (!isWebOverlayOpen && pendingAction != Action.SYNC_CALENDAR) setActiveTab(btnNavStamp)
                         val action = pendingOverlayAction
                         if (isWebOverlayOpen && action != null) {
                             pendingOverlayAction = null
                             view?.postDelayed({
+                                if (isFinishing || isDestroyed || !isWebOverlayOpen || pageNavToken != navigationToken) return@postDelayed
                                 if (action == "FORGOTTEN") {
                                     view.evaluateJavascript(
                                         "(function(){ try { window._vvOverlayCloseSent = false; window._vvOverlayOpenedAt = Date.now(); if (typeof window.reloadForgottenStampPane === 'function') window.reloadForgottenStampPane(); if (typeof window.openForgottenStampPane === 'function') window.openForgottenStampPane(); if (typeof window._vvOpenForgotPanel === 'function') window._vvOpenForgotPanel(); var b = document.getElementById('forgottenStampButton'); if (b) b.click(); } catch(e){} })();",
@@ -1221,7 +1296,7 @@ class MainActivity : AppCompatActivity() {
                                 }
                             }, 250L)
                             view?.postDelayed({
-                                if (!isAutoSubmittingLogin) {
+                                if (!isFinishing && !isDestroyed && !isAutoSubmittingLogin && pageNavToken == navigationToken) {
                                     endSnapshotTransition()
                                 }
                             }, 460L)
@@ -1230,11 +1305,11 @@ class MainActivity : AppCompatActivity() {
                     }
                     url.contains("/PersonRequests", ignoreCase = true) -> {
                         isAutoSubmittingLogin = false
-                        if (!isWebOverlayOpen) setActiveTab(btnNavRequests)
+                        if (!isWebOverlayOpen && pendingAction != Action.SYNC_CALENDAR) setActiveTab(btnNavRequests)
                     }
                     url.contains("/Calendar", ignoreCase = true) -> {
                         isAutoSubmittingLogin = false
-                        if (!isWebOverlayOpen) setActiveTab(btnNavShifts)
+                        if (!isWebOverlayOpen && pendingAction != Action.SYNC_CALENDAR) setActiveTab(btnNavShifts)
                         handleCalendarPage()
                     }
                     pendingAction == Action.STAMP_IN || pendingAction == Action.STAMP_OUT -> {
@@ -1249,7 +1324,7 @@ class MainActivity : AppCompatActivity() {
 
                 val revealDelay = if (url.contains("/Calendar", ignoreCase = true)) 120L else 60L
                 view?.postDelayed({
-                    if (!isAutoSubmittingLogin) {
+                    if (!isFinishing && !isDestroyed && !isAutoSubmittingLogin && pageNavToken == navigationToken) {
                         endSnapshotTransition()
                     }
                 }, revealDelay)
@@ -1260,17 +1335,12 @@ class MainActivity : AppCompatActivity() {
     private fun injectDarkTheme(view: WebView?, forceDomInit: Boolean = false) {
         val currentUrl = view?.url
         val nowMs = System.currentTimeMillis()
-        if (!forceDomInit && !currentUrl.isNullOrEmpty() && currentUrl == lastThemedUrl && (nowMs - lastThemedAtMs) < 1500L) {
-            return
-        }
-        lastThemedUrl = currentUrl
-        lastThemedAtMs = nowMs
 
-        val themePrefs = getSharedPreferences("NumeronPrefs", Context.MODE_PRIVATE)
+        val themePrefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val morningRgb = themePrefs.getInt("color_morning_rgb", SettingsDialogHelper.DEFAULT_MORNING_RGB)
         val eveningRgb = themePrefs.getInt("color_evening_rgb", SettingsDialogHelper.DEFAULT_EVENING_RGB)
         val nightRgb = themePrefs.getInt("color_night_rgb", SettingsDialogHelper.DEFAULT_NIGHT_RGB)
-        fun rgbToHex(rgb: Int): String = String.format("#%06X", 0xFFFFFF and rgb)
+        fun rgbToHex(rgb: Int): String = String.format(Locale.US, "#%06X", 0xFFFFFF and rgb)
         val morningBg = rgbToHex(morningRgb)
         val eveningBg = rgbToHex(eveningRgb)
         val nightBg = rgbToHex(nightRgb)
@@ -1278,6 +1348,18 @@ class MainActivity : AppCompatActivity() {
         val isAmoledWeb = UiStyleHelper.isAmoled(this)
         val themeKey = UiStyleHelper.themeCacheKey(this)
         val colorCacheKey = "$themeKey|$morningBg|$eveningBg|$nightBg"
+
+        if (!forceDomInit &&
+            !currentUrl.isNullOrEmpty() &&
+            currentUrl == lastThemedUrl &&
+            colorCacheKey == lastThemedColorKey &&
+            (nowMs - lastThemedAtMs) < 1500L
+        ) {
+            return
+        }
+        lastThemedUrl = currentUrl
+        lastThemedColorKey = colorCacheKey
+        lastThemedAtMs = nowMs
 
         val cssVars = when {
             isLightWeb -> ":root{" +
@@ -1689,12 +1771,13 @@ class MainActivity : AppCompatActivity() {
                             var st = window.getComputedStyle(m);
                             var vis = (m.offsetParent !== null) || (st && st.display !== 'none' && st.visibility !== 'hidden' && parseFloat(st.opacity || '1') > 0);
                             if (!vis) continue;
+                            var idLow = (m.id || '').toLowerCase();
                             var txt = (m.innerText || m.textContent || '').toLowerCase();
-                            if (m.id === 'session-expired-modal' || m.id === 'sessionExpiredModal' || txt.indexOf('istunto vanhentunut') !== -1 || txt.indexOf('session expired') !== -1) {
+                            if (idLow === 'session-expired-modal' || idLow === 'sessionexpiredmodal' || txt.indexOf('istunto vanhentunut') !== -1 || txt.indexOf('session expired') !== -1) {
                                 expired = true;
                                 break;
                             }
-                            if (m.id === 'session-expiring-soon-modal' || txt.indexOf('istunto päättyy pian') !== -1) {
+                            if (idLow === 'session-expiring-soon-modal' || txt.indexOf('istunto päättyy pian') !== -1) {
                                 soonModal = m;
                             }
                         }
@@ -2023,6 +2106,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun handleAutoLogin(attempt: Int = 0) {
+        if (isFinishing || isDestroyed || !isAutoSubmittingLogin) return
         val baseUrl = getBaseUrl()
         val rawUser = SecureCredentialManager.getUsername(this) ?: ""
         val rawPass = SecureCredentialManager.getPassword(this) ?: ""
@@ -2038,18 +2122,19 @@ class MainActivity : AppCompatActivity() {
         }
         val fp = BackgroundAuthHelper.computeCredentialFingerprint(baseUrl, rawUser, rawPass)
         if (attempt == 0 && webLoginAttemptFingerprint == fp) {
+            val en = DemoModeHelper.isEnglish(this)
             BackgroundAuthHelper.markCredentialFailed(
                 context = this,
                 baseUrl = baseUrl,
                 username = rawUser,
                 password = rawPass,
-                reason = "Virheellinen käyttäjätunnus tai salasana."
+                reason = if (en) "Invalid username or password." else "Virheellinen käyttäjätunnus tai salasana."
             )
             isAutoSubmittingLogin = false
             endSnapshotTransition()
             Toast.makeText(
                 this,
-                if (DemoModeHelper.isEnglish(this)) {
+                if (en) {
                     "Login failed – please check username and password in Settings"
                 } else {
                     "Kirjautuminen epäonnistui – tarkista käyttäjätunnus ja salasana asetuksista"
@@ -2059,15 +2144,19 @@ class MainActivity : AppCompatActivity() {
             return
         }
 
-        val userJson = org.json.JSONObject.quote(rawUser)
-        val passJson = org.json.JSONObject.quote(rawPass)
+        val userJson = JSONObject.quote(rawUser)
+        val passJson = JSONObject.quote(rawPass)
 
         val js = """
             (function() {
-                var cookieBtn = Array.from(document.querySelectorAll('button, a')).find(function(el) {
-                    return el.innerText.includes('Hyväksy');
-                });
-                if (cookieBtn) { cookieBtn.click(); }
+                var btns = document.querySelectorAll('button, a');
+                for (var i = 0; i < btns.length; i++) {
+                    var txt = btns[i].innerText || '';
+                    if (txt.indexOf('Hyväksy') !== -1 || txt.indexOf('Accept') !== -1) {
+                        btns[i].click();
+                        break;
+                    }
+                }
 
                 var u = document.getElementById('Username');
                 var p = document.getElementById('Password');
@@ -2086,21 +2175,17 @@ class MainActivity : AppCompatActivity() {
 
         val wv = webView ?: return
         wv.evaluateJavascript(js) { res ->
+            if (isFinishing || isDestroyed || !isAutoSubmittingLogin) return@evaluateJavascript
             if (res?.contains("SUBMITTED") == true) {
                 webLoginAttemptFingerprint = fp
-            } else if (res?.contains("WAITING") == true) {
-                if (attempt < 15) {
-                    wv.postDelayed({ handleAutoLogin(attempt + 1) }, 300L)
-                } else {
-                    isAutoSubmittingLogin = false
-                    endSnapshotTransition()
-                }
+            } else if (res?.contains("WAITING") == true && attempt < 15) {
+                wv.postDelayed({ handleAutoLogin(attempt + 1) }, 300L)
+            } else {
+                isAutoSubmittingLogin = false
+                endSnapshotTransition()
             }
         }
     }
-
-
-
 
     private fun handleWebSessionExpiringSoon() {
         val now = System.currentTimeMillis()
@@ -2115,7 +2200,7 @@ class MainActivity : AppCompatActivity() {
                 forceRefresh = true
             )
             if (ok) {
-                getSharedPreferences("NumeronPrefs", Context.MODE_PRIVATE)
+                getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
                     .edit()
                     .putLong("last_valid_session_ms", System.currentTimeMillis())
                     .apply()
@@ -2128,7 +2213,7 @@ class MainActivity : AppCompatActivity() {
         if (now - lastSessionRecoveryMs < 3000L) return
         lastSessionRecoveryMs = now
 
-        getSharedPreferences("NumeronPrefs", Context.MODE_PRIVATE)
+        getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit()
             .putLong("last_valid_session_ms", 0L)
             .apply()
@@ -2140,14 +2225,19 @@ class MainActivity : AppCompatActivity() {
             return
         }
 
+        val token = navigationToken
         startSnapshotTransition {
-            scope.launch {
+            sessionRecoveryJob?.cancel()
+            sessionRecoveryJob = scope.launch {
                 val ok = BackgroundAuthHelper.ensureAuthenticatedSession(
                     this@MainActivity,
                     forceRefresh = true
                 )
+                if (isFinishing || isDestroyed || token != navigationToken || (!isWebOverlayOpen && pendingAction == Action.NONE)) {
+                    return@launch
+                }
                 if (ok) {
-                    getSharedPreferences("NumeronPrefs", Context.MODE_PRIVATE)
+                    getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
                         .edit()
                         .putLong("last_valid_session_ms", System.currentTimeMillis())
                         .apply()
@@ -2177,6 +2267,7 @@ class MainActivity : AppCompatActivity() {
         val wv = webView ?: return
 
         wv.evaluateJavascript("document.documentElement.outerHTML") { rawHtml ->
+            if (isFinishing || isDestroyed || pendingAction != Action.SYNC_CALENDAR) return@evaluateJavascript
             if (rawHtml == null || rawHtml == "null") {
                 pendingAction = Action.NONE
                 collectedCalendarHtml.clear()
@@ -2209,7 +2300,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun processSyncedCalendarPages(pagesToParse: List<String>) {
         scope.launch(Dispatchers.IO) {
-            val parsedDocs = pagesToParse.map { org.jsoup.Jsoup.parse(it) }
+            val parsedDocs = pagesToParse.map { Jsoup.parse(it) }
             val circleDates = mutableSetOf<LocalDate>()
             parsedDocs.forEach { doc ->
                 val displayData = NumeronParser.parseMonthForDisplayDoc(doc)
@@ -2226,6 +2317,7 @@ class MainActivity : AppCompatActivity() {
             val parsedPages = parsedDocs.map { NumeronParser.parseCalendarDoc(it) }
             if (parsedPages.any { it == null }) {
                 withContext(Dispatchers.Main) {
+                    if (isFinishing || isDestroyed) return@withContext
                     Toast.makeText(
                         this@MainActivity,
                         if (DemoModeHelper.isEnglish(this@MainActivity)) "Failed to read shifts – calendar was not modified" else "Työvuorojen luku epäonnistui – kalenteria ei muutettu",
@@ -2242,7 +2334,7 @@ class MainActivity : AppCompatActivity() {
                 circleDates = circleDates,
                 shifts = parsedPages.filterNotNull().flatten()
             )
-            val prefs = getSharedPreferences("NumeronPrefs", Context.MODE_PRIVATE)
+            val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             val syncCalendar = prefs.getBoolean("sync_calendar_enabled", true)
             val calId = if (syncCalendar) CalendarSyncHelper.getTargetCalendarId(this@MainActivity) else null
             val allShifts = NumeronParser.mergeConsecutiveLeaves(rawShifts)
@@ -2266,28 +2358,13 @@ class MainActivity : AppCompatActivity() {
                 } else if (currentTab == Tab.REQUESTS && !isWebOverlayOpen) {
                     nativeRequestsView?.refreshAfterWebEdit()
                 }
-                val en = DemoModeHelper.isEnglish(this@MainActivity)
-                if (syncCalendar && calId == null) {
-                    Toast.makeText(
-                        this@MainActivity,
-                        if (en) "Shifts fetched (${allShifts.size}), but no calendar is selected" else "Vuorot haettu (${allShifts.size} kpl), mutta kalenteria ei ole valittu",
-                        Toast.LENGTH_LONG
-                    ).show()
-                } else if (changes.isNotEmpty()) {
-                    Toast.makeText(
-                        this@MainActivity,
-                        if (en) "Calendar updated: ${CalendarChangeTracker.formatSummary(changes)}" else "Kalenteria päivitetty: ${CalendarChangeTracker.formatSummary(changes)}",
-                        Toast.LENGTH_LONG
-                    ).show()
-                    CalendarChangeTracker.showManageChangesDialog(this@MainActivity)
-                } else {
-                    val msg = if (syncCalendar) {
-                        if (en) "Calendar is up to date (${allShifts.size} shifts)" else "Kalenteri on ajan tasalla (${allShifts.size} vuoroa)"
-                    } else {
-                        if (en) "Shifts and reminders updated (${allShifts.size} shifts)" else "Työvuorot ja muistutukset päivitetty (${allShifts.size} vuoroa)"
-                    }
-                    Toast.makeText(this@MainActivity, msg, Toast.LENGTH_SHORT).show()
-                }
+                showSyncCompletionFeedback(
+                    syncCalendar = syncCalendar,
+                    calId = calId,
+                    changes = changes,
+                    shiftCount = allShifts.size,
+                    isDemo = false
+                )
             }
         }
     }
@@ -2304,6 +2381,7 @@ class MainActivity : AppCompatActivity() {
         val curThemeKey = UiStyleHelper.themeCacheKey(this)
         if (lastAppliedThemeKey.isNotEmpty() && curThemeKey != lastAppliedThemeKey) {
             lastThemedUrl = null
+            lastThemedColorKey = null
             applyAppThemeColors()
         }
         try {
@@ -2313,8 +2391,16 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         navigateJob?.cancel()
+        sessionRecoveryJob?.cancel()
         webViewSlot.removeCallbacks(transitionFallbackRunnable)
         recycleSnapshotBitmap()
+        transitionOverlay?.let { overlay ->
+            (overlay.parent as? ViewGroup)?.removeView(overlay)
+        }
+        transitionOverlay = null
+        transitionScrim = null
+        transitionSpinner = null
+        snapshotView = null
         try {
             if (webView != null) {
                 CookieManager.getInstance().flush()
