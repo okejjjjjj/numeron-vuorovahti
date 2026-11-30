@@ -50,7 +50,6 @@ import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
-import kotlin.random.Random
 
 class QuickStampActivity : AppCompatActivity() {
 
@@ -1036,72 +1035,6 @@ class QuickStampActivity : AppCompatActivity() {
         }
 
         val en = DemoModeHelper.isEnglish(this)
-
-        // Väliaikainen testi: satunnainen leimausruudun esikatselu ilman oikeaa leimausta
-        if (incoming?.getBooleanExtra("IS_PREVIEW", false) == true) {
-            val previewEnding = Random.nextBoolean()
-            val previewCloseMs = incoming.getLongExtra("PREVIEW_DELAY_MS", 10_000L).coerceIn(2_000L, 30_000L)
-            val targetText = if (en) {
-                if (previewEnding) "Out" else "In"
-            } else {
-                if (previewEnding) "Ulos" else "Sisään"
-            }
-            val actionTitle = if (en) {
-                if (previewEnding) "Clocking out" else "Clocking in"
-            } else {
-                if (previewEnding) "Leimataan ulos" else "Leimataan sisään"
-            }
-            val dirColor = Color.parseColor(if (previewEnding) "#EA580C" else "#16A34A")
-            accentBar.setBackgroundColor(dirColor)
-            progressBar.indeterminateTintList = ColorStateList.valueOf(dirColor)
-            titleText.text = actionTitle
-            statusText.text = if (en) "Previewing stamp screen ($targetText)…" else "Esikatsellaan leimausruutua ($targetText)…"
-
-            val randomCtx = if (previewEnding) {
-                listOf(
-                    GreetingContext.VACATION_START,
-                    GreetingContext.LONG_BREAK,
-                    GreetingContext.FREE_WEEKEND,
-                    GreetingContext.HOLIDAY_TOMORROW,
-                    GreetingContext.DAY_OFF_TOMORROW,
-                    GreetingContext.NIGHT_SHIFT_END,
-                    GreetingContext.NORMAL_OUT
-                ).random()
-            } else {
-                listOf(
-                    GreetingContext.LAST_BEFORE_VACATION,
-                    GreetingContext.LAST_BEFORE_WEEKEND,
-                    GreetingContext.NORMAL_IN
-                ).random()
-            }
-            val sampleHoliday = if (randomCtx == GreetingContext.HOLIDAY_TOMORROW) {
-                if (en) {
-                    listOf("Midsummer Eve", "Christmas Eve", "May Day", "Independence Day").random()
-                } else {
-                    listOf("Juhannusaatto", "Jouluaatto", "Vappu", "Itsenäisyyspäivä").random()
-                }
-            } else {
-                null
-            }
-            applyGreetingPayload(buildGreeting(previewEnding, forcedContext = randomCtx, forcedHolidayName = sampleHoliday))
-
-            activeJob = scope.launch {
-                delay(550L)
-                val nowTime = LocalTime.now().format(FMT_TIME)
-                val secs = (previewCloseMs / 1000L).toInt()
-                showFinalState(
-                    title = if (en) "Stamp confirmed (Test)" else "Leimaus vahvistettu (Testi)",
-                    subtitle = if (en) {
-                        "$targetText • at $nowTime • Tap to close (${secs}s)"
-                    } else {
-                        "$targetText • klo $nowTime • Napauta sulkeaksesi ($secs s)"
-                    },
-                    style = ResultStyle.SUCCESS,
-                    closeDelayMs = previewCloseMs
-                )
-            }
-            return
-        }
 
         val isEnding = incoming?.getBooleanExtra("IS_ENDING", false) ?: false
         val isTest = incoming?.getBooleanExtra("IS_TEST", false) ?: false

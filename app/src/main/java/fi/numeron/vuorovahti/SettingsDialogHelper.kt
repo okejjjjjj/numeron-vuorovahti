@@ -1323,12 +1323,6 @@ object SettingsDialogHelper {
         }
         toolsCard.addView(btnTestNotif)
 
-        val btnTestStampScreen = Button(context).apply {
-            text = if (en) "Test stamp screen (10 s)" else "Testaa leimausruutu (10 s)"
-            styleButton(this, themeBtnHex, themeBorderHex, themeAccent)
-        }
-        toolsCard.addView(btnTestStampScreen)
-
         // =====================================================================
         // OSIO 4: TIETOJA & TUKI (secAbout)
         // =====================================================================
@@ -1680,17 +1674,6 @@ object SettingsDialogHelper {
             val testMins = (editReminder.text.toString().toIntOrNull()
                 ?: prefs.getInt("reminder_minutes", 30)).coerceIn(1, 240)
             onTestNotification(testMins)
-        }
-        btnTestStampScreen.setOnClickListener {
-            dialog.dismiss()
-            val previewIntent = Intent(context, QuickStampActivity::class.java).apply {
-                putExtra("IS_PREVIEW", true)
-                putExtra("PREVIEW_DELAY_MS", 10_000L)
-                if (context !is Activity) {
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                }
-            }
-            context.startActivity(previewIntent)
         }
         btnCancel.setOnClickListener { dialog.dismiss() }
 
