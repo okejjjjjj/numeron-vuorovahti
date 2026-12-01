@@ -104,6 +104,16 @@ def patch_numeron_api_client(path: Path) -> bool:
     text, nl = read_text_keep_nl(path)
     orig = text
 
+    if "import java.time.DayOfWeek\n" not in text:
+        text = replace_once(
+            text,
+            "import java.time.LocalDate\n",
+            "import java.time.DayOfWeek\nimport java.time.LocalDate\n",
+            "NumeronApiClient: DayOfWeek-import",
+        )
+    else:
+        print("  [OK - jo sovellettu] NumeronApiClient: DayOfWeek-import")
+
     old_marker = """    suspend fun fetchMonthCalendarHtml(context: Context, year: Int, month: Int): String? ="""
     if "suspend fun fetchDayListEntries(" not in text:
         text = replace_once(text, old_marker, API_DAY_LIST_KT + "\n\n" + old_marker, "NumeronApiClient: fetchDayListEntries()")
