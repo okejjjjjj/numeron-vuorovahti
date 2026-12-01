@@ -14,72 +14,9 @@ import re
 import sys
 from pathlib import Path
 
-SDH_PREFS_KT = """        val initialHighlightOther = prefs.getBoolean("highlight_other_location_shifts", true)
-        val otherDetailsContainer = createCollapsibleContainer(initialHighlightOther)
-        val switchHighlightOther = createToggleRow(
-            parent = displayCard,
-            title = if (en) "Highlight shifts at other locations" else "Korosta vuorot muualla",
-            subtitle = if (en) {
-                "Highlights shifts outside your main unit in the calendar and list"
-            } else {
-                "Korostaa muut kuin kotiosaston työvuorot kalenterissa ja listassa"
-            },
-            initialChecked = initialHighlightOther
-        ) { enabled ->
-            animateCollapsibleSection(otherDetailsContainer, enabled)
-        }
-        otherDetailsContainer.addView(
-            createLabel(if (en) "Home unit / ward (separate multiple with ,)" else "Kotiosasto (useampi pilkulla erotettuna)")
-        )
-        val editHomeUnit = EditText(context).apply {
-            hint = if (en) "e.g. Onni, 2536" else "esim. Onni, 2536"
-            setText(prefs.getString("home_unit_name", ""))
-            inputType = InputType.TYPE_CLASS_TEXT
-            isSingleLine = true
-            styleEditText(this)
-        }
-        otherDetailsContainer.addView(editHomeUnit)
-        displayCard.addView(otherDetailsContainer)"""
+SDH_PREFS_KT = '        val initialHighlightOther = prefs.getBoolean("highlight_other_location_shifts", true)\n        val otherDetailsContainer = createCollapsibleContainer(initialHighlightOther)\n        val switchHighlightOther = createToggleRow(\n            parent = displayCard,\n            title = if (en) "Highlight shifts at other locations" else "Korosta vuorot muualla",\n            subtitle = if (en) {\n                "Highlights shifts outside your main unit in the calendar and list"\n            } else {\n                "Korostaa muut kuin kotiosaston työvuorot kalenterissa ja listassa"\n            },\n            initialChecked = initialHighlightOther\n        ) { enabled ->\n            animateCollapsibleSection(otherDetailsContainer, enabled)\n        }\n        otherDetailsContainer.addView(\n            createLabel(if (en) "Home unit / ward (separate multiple with ,)" else "Kotiosasto (useampi pilkulla erotettuna)")\n        )\n        val editHomeUnit = EditText(context).apply {\n            hint = if (en) "e.g. Onni, 2536" else "esim. Onni, 2536"\n            setText(prefs.getString("home_unit_name", ""))\n            inputType = InputType.TYPE_CLASS_TEXT\n            isSingleLine = true\n            styleEditText(this)\n        }\n        otherDetailsContainer.addView(editHomeUnit)\n        displayCard.addView(otherDetailsContainer)'
 
-NSV_HELPERS_KT = """    private fun normalizeLocationToken(raw: String): String {
-        val noLeadingNums = raw.replace(Regex("^\\\\d+\\\\s*"), " ")
-        return noLeadingNums.lowercase().replace(Regex("[^a-zåäö0-9]+"), " ").trim().replace(Regex("\\\\s+"), " ")
-    }
-
-    private fun isOtherLocationShift(shift: CalendarDisplayShift, homeUnitRaw: String): Boolean {
-        val homeTokens = homeUnitRaw
-            .split(",", ";", "|")
-            .map { normalizeLocationToken(it) }
-            .filter { it.length >= 2 }
-        if (homeTokens.isEmpty()) return false
-
-        val candidates = listOf(shift.location, shift.rawTitle)
-            .map { normalizeLocationToken(it) }
-            .filter { it.isNotEmpty() }
-        if (candidates.isEmpty()) return false
-
-        val matchesHome = candidates.any { cand ->
-            homeTokens.any { h ->
-                cand.contains(h) || (cand.length >= 3 && h.contains(cand))
-            }
-        }
-        return !matchesHome
-    }
-
-    private fun wrapOtherLocationDrawable(
-        context: Context,
-        baseDrawable: android.graphics.drawable.Drawable,
-        radiusDp: Float
-    ): android.graphics.drawable.Drawable {
-        val r = UiStyleHelper.dpF(context, radiusDp)
-        val stroke = android.graphics.drawable.GradientDrawable().apply {
-            shape = android.graphics.drawable.GradientDrawable.RECTANGLE
-            cornerRadius = r
-            setColor(android.graphics.Color.TRANSPARENT)
-            setStroke(UiStyleHelper.dp(context, 2), android.graphics.Color.parseColor("#F59E0B"))
-        }
-        return android.graphics.drawable.LayerDrawable(arrayOf(baseDrawable, stroke))
-    }"""
+NSV_HELPERS_KT = '    private fun normalizeLocationToken(raw: String): String {\n        val noLeadingNums = raw.replace(Regex("^\\\\d+\\\\s*"), " ")\n        return noLeadingNums.lowercase().replace(Regex("[^a-zåäö0-9]+"), " ").trim().replace(Regex("\\\\s+"), " ")\n    }\n\n    private fun isOtherLocationShift(shift: CalendarDisplayShift, homeUnitRaw: String): Boolean {\n        val homeTokens = homeUnitRaw\n            .split(",", ";", "|")\n            .map { normalizeLocationToken(it) }\n            .filter { it.length >= 2 }\n        if (homeTokens.isEmpty()) return false\n\n        val candidates = listOf(shift.location, shift.rawTitle)\n            .map { normalizeLocationToken(it) }\n            .filter { it.isNotEmpty() }\n        if (candidates.isEmpty()) return false\n\n        val matchesHome = candidates.any { cand ->\n            homeTokens.any { h ->\n                cand.contains(h) || (cand.length >= 3 && h.contains(cand))\n            }\n        }\n        return !matchesHome\n    }\n\n    private fun wrapOtherLocationDrawable(\n        context: Context,\n        baseDrawable: android.graphics.drawable.Drawable,\n        radiusDp: Float\n    ): android.graphics.drawable.Drawable {\n        val r = UiStyleHelper.dpF(context, radiusDp)\n        val stroke = android.graphics.drawable.GradientDrawable().apply {\n            shape = android.graphics.drawable.GradientDrawable.RECTANGLE\n            cornerRadius = r\n            setColor(android.graphics.Color.TRANSPARENT)\n            setStroke(UiStyleHelper.dp(context, 2), android.graphics.Color.parseColor("#F59E0B"))\n        }\n        return android.graphics.drawable.LayerDrawable(arrayOf(baseDrawable, stroke))\n    }'
 
 
 def find_file(filename: str) -> Path | None:
@@ -177,6 +114,14 @@ def patch_native_shifts_view(path: Path) -> bool:
         '        val anchorMonday = resolvePeriodAnchorMonday()'
     )
     text = replace_once(text, old_rcg, new_rcg, "NativeShiftsView.renderCalendarGrid: kotiosasto-asetukset")
+
+    old_list_loop = "            for (entry in entries) {"
+    new_list_loop = (
+        '            val highlightOther = prefs.getBoolean("highlight_other_location_shifts", true)\n'
+        '            val homeUnit = prefs.getString("home_unit_name", "").orEmpty()\n'
+        "            for (entry in entries) {"
+    )
+    text = replace_once(text, old_list_loop, new_list_loop, "NativeShiftsView.showSurroundingDaysListSheet: kotiosasto-asetukset")
 
     if "val isOtherLoc = highlightOther && isOtherLocationShift(shift, homeUnit)" in text:
         print("  [OK - jo sovellettu] NativeShiftsView: kuukausiruudukon muu kohde -korostus")
