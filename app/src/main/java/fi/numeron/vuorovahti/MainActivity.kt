@@ -3319,6 +3319,23 @@ class MainActivity : AppCompatActivity() {
             .schedule-week-separator-text { color: var(--vv-accent) !important; font-size: 12.5px !important; font-weight: 700 !important; text-transform: uppercase !important; letter-spacing: 0.05em !important; }
             .schedule-day-container { background-color: var(--vv-card) !important; border: 1px solid var(--vv-border) !important; border-radius: 16px !important; padding: 14px !important; margin-bottom: 10px !important; }
             .schedule-day-container.vv-target-day { border-color: var(--vv-accent) !important; box-shadow: inset 3px 0 0 var(--vv-accent) !important; }
+            .vv-other-req-row {
+                display: flex !important;
+                align-items: center !important;
+                justify-content: space-between !important;
+                gap: 8px !important;
+                padding: 6px 0 !important;
+                border-top: 1px solid var(--vv-border) !important;
+            }
+            .vv-other-req-count {
+                background-color: var(--vv-btn) !important;
+                color: var(--vv-accent) !important;
+                border: 1px solid var(--vv-border-strong) !important;
+                border-radius: 99px !important;
+                padding: 2px 9px !important;
+                font-size: 12px !important;
+                font-weight: 700 !important;
+            }
             .schedule-day-information { display: flex !important; align-items: center !important; margin-bottom: 8px !important; padding-bottom: 6px !important; border-bottom: 1px solid var(--vv-border) !important; }
             .schedule-day { color: var(--vv-muted) !important; font-size: 12px !important; font-weight: 700 !important; letter-spacing: 0.04em !important; }
             .schedule-day-date { color: var(--vv-text) !important; font-size: 14px !important; font-weight: 700 !important; }
@@ -3543,6 +3560,7 @@ class MainActivity : AppCompatActivity() {
                                 workBoxes[j].style.setProperty('border-left-color', col, 'important');
                             }
                         }
+                        cleanOtherRequestsSections();
                         var targetDateAttr = parseTargetDateAttr();
                         if (targetDateAttr && !window._vvListScrolled) {
                             var targetCard = document.querySelector('div.schedule-day-container[date="' + targetDateAttr + '"]');
@@ -3552,6 +3570,108 @@ class MainActivity : AppCompatActivity() {
                                 setTimeout(function() {
                                     try { targetCard.scrollIntoView({ block: 'start', behavior: 'smooth' }); } catch (_se) {}
                                 }, 120);
+                            }
+                        }
+                    }
+                    function cleanOtherRequestsSections() {
+                        var otherHeadRegex = /^(muiden\s+esittämät\s+toiveet|other\s+(employees['’]?\s+)?requests|requests\s+(made\s+)?by\s+others|andras\s+önskemål)/i;
+                        var wishBtnRegex = /^(toivo|request|önska)(\.\.\.|…)?$/i;
+                        var dayCards = document.querySelectorAll('div.schedule-day-container');
+                        for (var d = 0; d < dayCards.length; d++) {
+                            var dayCard = dayCards[d];
+                            var leaves = dayCard.querySelectorAll('h1, h2, h3, h4, h5, p, div, span, strong, b, label, th, td');
+                            for (var i = 0; i < leaves.length; i++) {
+                                var el = leaves[i];
+                                if (el.children && el.children.length > 0) continue;
+                                var rawTxt = (el.innerText || el.textContent || '').replace(/\s+/g, ' ').trim();
+                                if (!otherHeadRegex.test(rawTxt)) continue;
+
+                                var cleanTxt = rawTxt.replace(/(osastolla|in\s+unit|på\s+avdelning)\s+\d+\s+/i, '$1 ');
+                                if (cleanTxt !== rawTxt) {
+                                    el.textContent = cleanTxt;
+                                }
+
+                                var sectionBox = el.parentElement;
+                                while (sectionBox && sectionBox !== dayCard && sectionBox.parentElement && sectionBox.parentElement !== dayCard) {
+                                    if (sectionBox.parentElement.querySelector('.schedule-day-information, .schedule-item-work, .schedule-item-absence')) {
+                                        break;
+                                    }
+                                    sectionBox = sectionBox.parentElement;
+                                }
+                                if (!sectionBox || sectionBox === dayCard) {
+                                    sectionBox = el.parentElement;
+                                }
+                                if (!sectionBox) continue;
+
+                                var actionBtns = sectionBox.querySelectorAll('a, button, input[type="button"]');
+                                var keptRows = 0;
+                                var processedBtns = 0;
+
+                                for (var b = 0; b < actionBtns.length; b++) {
+                                    var btn = actionBtns[b];
+                                    var bTxt = (btn.innerText || btn.value || '').replace(/\s+/g, ' ').trim();
+                                    if (!wishBtnRegex.test(bTxt)) continue;
+                                    processedBtns++;
+
+                                    var rowEl = btn.parentElement;
+                                    var foundCountEl = null;
+                                    while (rowEl && rowEl !== sectionBox) {
+                                        var btnsInRow = 0;
+                                        var subBtns = rowEl.querySelectorAll('a, button, input[type="button"]');
+                                        for (var sb = 0; sb < subBtns.length; sb++) {
+                                            var sbTxt = (subBtns[sb].innerText || subBtns[sb].value || '').replace(/\s+/g, ' ').trim();
+                                            if (wishBtnRegex.test(sbTxt)) btnsInRow++;
+                                        }
+                                        if (btnsInRow > 1) {
+                                            rowEl = null;
+                                            break;
+                                        }
+                                        var candLeaves = rowEl.querySelectorAll('div, span, p, td, label, strong, b');
+                                        for (var cl = 0; cl < candLeaves.length; cl++) {
+                                            var leaf = candLeaves[cl];
+                                            if (leaf.contains(btn) || btn.contains(leaf)) continue;
+                                            if (leaf.children && leaf.children.length > 0) continue;
+                                            var numStr = (leaf.innerText || leaf.textContent || '').replace(/[()\s]/g, '');
+                                            if (/^\d+$/.test(numStr)) {
+                                                foundCountEl = leaf;
+                                                break;
+                                            }
+                                        }
+                                        if (foundCountEl) break;
+                                        rowEl = rowEl.parentElement;
+                                    }
+
+                                    if (rowEl && foundCountEl) {
+                                        var cnt = parseInt((foundCountEl.innerText || foundCountEl.textContent || '').replace(/[()\s]/g, ''), 10);
+                                        if (cnt === 0) {
+                                            rowEl.style.setProperty('display', 'none', 'important');
+                                        } else {
+                                            keptRows++;
+                                            rowEl.classList.add('vv-other-req-row');
+                                            foundCountEl.classList.add('vv-other-req-count');
+                                        }
+                                    } else {
+                                        var prev1 = btn.previousElementSibling;
+                                        var prev2 = prev1 ? prev1.previousElementSibling : null;
+                                        var p1Num = prev1 ? (prev1.innerText || prev1.textContent || '').replace(/[()\s]/g, '') : '';
+                                        if (prev1 && /^\d+$/.test(p1Num)) {
+                                            if (parseInt(p1Num, 10) === 0) {
+                                                btn.style.setProperty('display', 'none', 'important');
+                                                prev1.style.setProperty('display', 'none', 'important');
+                                                if (prev2 && prev2 !== el) {
+                                                    prev2.style.setProperty('display', 'none', 'important');
+                                                }
+                                            } else {
+                                                keptRows++;
+                                                prev1.classList.add('vv-other-req-count');
+                                            }
+                                        }
+                                    }
+                                }
+
+                                if (processedBtns > 0 && keptRows === 0) {
+                                    sectionBox.style.setProperty('display', 'none', 'important');
+                                }
                             }
                         }
                     }
@@ -3568,7 +3688,23 @@ class MainActivity : AppCompatActivity() {
                             }
                         }, true);
                     }
-                    styleListView();
+                    var isStylingList = false;
+                    function runStyleListSafe() {
+                        if (isStylingList) return;
+                        isStylingList = true;
+                        try {
+                            styleListView();
+                        } finally {
+                            isStylingList = false;
+                        }
+                    }
+                    runStyleListSafe();
+                    if (document.body && !document.body._vvListMutObs && typeof MutationObserver !== 'undefined') {
+                        document.body._vvListMutObs = true;
+                        new MutationObserver(function() {
+                            runStyleListSafe();
+                        }).observe(document.body, { childList: true, subtree: true });
+                    }
                 }
             })();
         """.trimIndent()
