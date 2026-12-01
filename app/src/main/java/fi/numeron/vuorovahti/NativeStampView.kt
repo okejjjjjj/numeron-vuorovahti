@@ -1720,6 +1720,60 @@ class NativeStampView(
         return if (diffMins in 0L..4L) dt.format(FMT_TIME) else null
     }
 
+    private fun hasScheduledShiftForClockIn(state: StampingPageState): Boolean {
+        val now = LocalDateTime.now()
+        val today = now.toLocalDate()
+        if (state.shiftTimes.isNotBlank()) {
+            val bounds = parseShiftBounds(state.shiftTimes, null)
+            return if (bounds != null) {
+                !now.isBefore(bounds.first.minusHours(4)) && now.isBefore(bounds.second)
+            } else {
+                true
+            }
+        }
+        val shifts = cachedWorkShifts.orEmpty()
+        for (s in shifts) {
+            if (s.isAllDayLeave) continue
+            if ((s.start.toLocalDate() == today || (!now.isBefore(s.start.minusHours(4)) && now.isBefore(s.end))) &&
+                !now.isBefore(s.start.minusHours(4)) &&
+                now.isBefore(s.end)
+            ) {
+                return true
+            }
+        }
+        return false
+    }
+
+    private fun detectEarlyClockOut(state: StampingPageState): Pair<Long, LocalDateTime>? {
+        if (!state.nextDirection.equals("OUT", ignoreCase = true)) return null
+        val latestIn = state.latestStamps.firstOrNull { it.isIn }
+        val inDt = latestIn?.let { parseStampRowDateTime(it) }
+        val now = LocalDateTime.now()
+
+        var bounds = if (state.shiftTimes.isNotBlank()) parseShiftBounds(state.shiftTimes, inDt) else null
+        if (bounds == null) {
+            val matched = cachedWorkShifts.orEmpty()
+                .filter { !it.isAllDayLeave }
+                .firstOrNull { s ->
+                    if (inDt != null) {
+                        abs(Duration.between(s.start, inDt).toMinutes()) <= 4L * 60L
+                    } else {
+                        !now.isBefore(s.start.minusHours(1)) && now.isBefore(s.end.plusHours(2))
+                    }
+                }
+            if (matched != null) {
+                bounds = matched.start to matched.end
+            }
+        }
+        val (_, shiftEnd) = bounds ?: return null
+        val remainingMins = Duration.between(now, shiftEnd).toMinutes()
+        return if (remainingMins in 30L..(16L * 60L)) {
+            remainingMins to shiftEnd
+        } else {
+            null
+        }
+    }
+
     private fun handlePunchClick() {
         if (isSubmitting) return
         UiStyleHelper.performTickHaptic(btnPunch, strong = true)
@@ -1728,25 +1782,51 @@ class NativeStampView(
         val isDemo = DemoModeHelper.isDemoEnabled(context)
         val completedToday = if (state != null && !isDemo) detectCompletedShiftToday(state) else null
         val recentTime = recentStampTimeLabel()
-        val needConfirm = !isDemo && (recentTime != null || completedToday != null)
+        val earlyClockOut = if (state != null && !isDemo) detectEarlyClockOut(state) else null
+        val noScheduledShiftIn = state != null &&
+            !isDemo &&
+            state.nextDirection.equals("IN", ignoreCase = true) &&
+            !hasScheduledShiftForClockIn(state)
+
+        val needConfirm = !isDemo && (
+            recentTime != null ||
+                completedToday != null ||
+                earlyClockOut != null ||
+                noScheduledShiftIn
+            )
         if (needConfirm) {
             val en = DemoModeHelper.isEnglish(context)
             val root = LinearLayout(context).apply {
                 orientation = VERTICAL
                 setPadding(dp(20), dp(4), dp(20), dp(8))
             }
-            val headerTxt = if (recentTime != null) {
-                if (en) "CONFIRM STAMP" else "VAHVISTA LEIMAUS"
-            } else {
-                if (en) "SHIFT ALREADY COMPLETED" else "VUORO JO PÄÄTTYNYT"
+            val headerTxt = when {
+                recentTime != null -> if (en) "CONFIRM STAMP" else "VAHVISTA LEIMAUS"
+                completedToday != null -> if (en) "SHIFT ALREADY COMPLETED" else "VUORO JO PÄÄTTYNYT"
+                earlyClockOut != null -> if (en) "EARLY CLOCK-OUT" else "AIKAINEN ULOSLEIMAUS"
+                else -> if (en) "NO SCHEDULED SHIFT" else "EI SUUNNITELTUA TYÖVUOROA"
             }
             val outTimeStr = completedToday?.outDt?.format(FMT_TIME).orEmpty()
-            val bodyTxt = if (recentTime != null) {
-                if (en) "You recorded a stamp just a moment ago ($recentTime). Do you want to stamp again?"
-                else "Teit leimauksen juuri äsken (klo $recentTime). Haluatko varmasti leimata uudelleen?"
-            } else {
-                if (en) "You already clocked out today at $outTimeStr. Are you sure you want to clock in again?"
-                else "Olet jo leimannut ulos tänään klo $outTimeStr. Haluatko varmasti leimata sisään uudelleen?"
+            val bodyTxt = when {
+                recentTime != null -> {
+                    if (en) "You recorded a stamp just a moment ago ($recentTime). Do you want to stamp again?"
+                    else "Teit leimauksen juuri äsken (klo $recentTime). Haluatko varmasti leimata uudelleen?"
+                }
+                completedToday != null -> {
+                    if (en) "You already clocked out today at $outTimeStr. Are you sure you want to clock in again?"
+                    else "Olet jo leimannut ulos tänään klo $outTimeStr. Haluatko varmasti leimata sisään uudelleen?"
+                }
+                earlyClockOut != null -> {
+                    val (remMins, endDt) = earlyClockOut
+                    val endStr = endDt.format(FMT_TIME)
+                    val remStr = formatDurationCompact(remMins, en)
+                    if (en) "Your shift does not end until $endStr ($remStr remaining). Are you sure you want to clock out now?"
+                    else "Työvuorosi päättyy vasta klo $endStr (jäljellä $remStr). Haluatko varmasti leimata ulos nyt?"
+                }
+                else -> {
+                    if (en) "You have no scheduled shift today. Are you sure you want to clock in?"
+                    else "Sinulle ei ole merkitty työvuoroa tälle päivälle. Haluatko varmasti leimata sisään?"
+                }
             }
             root.addView(
                 TextView(context).apply {
