@@ -143,6 +143,16 @@ def patch_numeron_api_client(path: Path) -> bool:
     text, nl = read_text_keep_nl(path)
     orig = text
 
+    if "import java.time.LocalTime\n" not in text:
+        text = replace_once(
+            text,
+            "import java.time.LocalDate\n",
+            "import java.time.LocalDate\nimport java.time.LocalTime\n",
+            "NumeronApiClient: LocalTime-import",
+        )
+    else:
+        print("  [OK - jo sovellettu] NumeronApiClient: LocalTime-import")
+
     old_stamp_result = """sealed class StampSubmitResult {
     data class Success(
         val updatedState: StampingPageState?,
@@ -233,6 +243,16 @@ def patch_native_stamp_view(path: Path) -> bool:
 def patch_native_requests_view(path: Path) -> bool:
     text, nl = read_text_keep_nl(path)
     orig = text
+
+    if "import java.time.LocalTime\n" not in text:
+        text = replace_once(
+            text,
+            "import java.time.LocalDate\n",
+            "import java.time.LocalDate\nimport java.time.LocalTime\n",
+            "NativeRequestsView: LocalTime-import",
+        )
+    else:
+        print("  [OK - jo sovellettu] NativeRequestsView: LocalTime-import")
 
     old_ctor = """class NativeRequestsView(
     private val context: Context,
