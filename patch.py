@@ -1,30 +1,18 @@
 #!/usr/bin/env python3
 """
-Numeron Vuorovahti (V2-with-light-theme) – WebViewin täydellinen poisto ja 100 % natiivit lomakkeet & päivänäkymä:
+Numeron Vuorovahti (V2-with-light-theme) – Natiivi päiväluettelo ja "Näytä päivä" -näkymä:
 - NumeronParser.kt:
-  * Lisää DayListDetails- ja OtherEmployeeRequestCount-mallit sekä fetchDayDetails()-haun,
-    joka jäsentää /Calendar/List-sivun vuorokommentit ja osaston muiden esittämät toiveet
-    (suodattaen automaattisesti pois rivit, joissa toiveita on 0)
+  * Lisää DayListEntry-mallin, parseDayListRangeHtml()- ja fetchDayListRange()-metodit,
+    jotka hakevat ja jäsentävät /Calendar/List-näkymän vuorot, poissaolot, kommentit ja
+    muiden esittämät toiveet (> 0) valitun päivän ja sitä ympäröivien päivien osalta
 - NumeronApiClient.kt:
-  * Lisää täysin natiivit HTTP/Jsoup-rajapinnat leimauksen muokkaukseen, puuttuvan leimauksen
-    lisäykseen ja leimauksen poistoon (GetEditStampPanel / GetForgottenStampPanel,
-    GetForgottenStampPanelReasonCodes, ValidateStampSave, SaveStamp, ValidateStampDelete, DeleteStamp)
-  * Lisää täysin natiivit HTTP/Jsoup-rajapinnat toiveen lisäykseen, muokkaukseen ja poistoon
-    (/PersonRequests/Edit GET + POST action:Edit / action:Remove)
-- NativeStampView.kt:
-  * Korvaa WebView-leimauskortit täysin natiivilla BottomSheet-lomakkeella (suunta, syykoodit,
-    natiivit päivämäärä- ja aikavalitsimet, muokkausaikaraja-ilmoitus, selitekenttä + laskuri,
-    Tallenna- ja Poista-painikkeet)
-- NativeRequestsView.kt:
-  * Korvaa WebView-toivelomakkeet täysin natiivilla BottomSheet-lomakkeella (toivetyyppi ja
-    sen automaattiset säännöt, Koko päivän -kytkin, Alkaa/Päättyy-valitsimet, Info-kenttä,
-    Tallenna ja Poista)
+  * Lisää fetchDayListEntries()-metodin, joka yhdistää välimuistin ja tuoreen
+    /Calendar/List-haun istunnon automaattisella uusinnalla
 - NativeShiftsView.kt:
-  * Näyttää avatun päivän kortissa vuorokommentit sekä muiden esittämät toiveet (> 0, piilottaa
-    0-riviset ja tyhjät lohkot) ja avaa suoraan natiivin toivekortin ilman WebView-näkymää
-- MainActivity.kt & activity_main.xml:
-  * Poistaa kaikki android.webkit.*-riippuvuudet, WebView-näkymät, CookieManager-kutsut ja
-    CSS/JS-injektiomoottorin kokonaan
+  * Palauttaa "Näytä päivä" -painikkeen päiväkorttiin "Lisää toive" -napin rinnalle
+  * Lisää "Lista"-painikkeen kalenterin toimintoriville
+  * Toteuttaa natiivin vieritettävän päiväluettelon (showSurroundingDaysListSheet), jolla
+    voi selata valitun ja ympäröivien päivien suunnitelmia sekä avata natiivin toivekortin
 - app/build.gradle.kts:
   * Nostaa versionCode +1 ja versionName +1 vain tiedostojen muuttuessa (idempotentti)
 """
@@ -33,31 +21,637 @@ import re
 import sys
 from pathlib import Path
 
-ACTIVITY_MAIN_XML = '<?xml version="1.0" encoding="utf-8"?>\n<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"\n    android:id="@+id/activityRoot"\n    android:layout_width="match_parent"\n    android:layout_height="match_parent"\n    android:orientation="vertical"\n    android:background="#0B111A">\n\n    <TextView\n        android:id="@+id/bannerDemoMode"\n        android:layout_width="match_parent"\n        android:layout_height="wrap_content"\n        android:background="#D97706"\n        android:text="DEMOTILA AKTIIVINEN – Kokeile leimausta, vuoroja ja ilmoituksia"\n        android:textColor="#FFFFFF"\n        android:textSize="12sp"\n        android:textStyle="bold"\n        android:gravity="center"\n        android:paddingVertical="4dp"\n        android:visibility="gone" />\n\n    <FrameLayout\n        android:id="@+id/contentContainer"\n        android:layout_width="match_parent"\n        android:layout_height="0dp"\n        android:layout_weight="1"\n        android:background="#0B111A">\n\n        <FrameLayout\n            android:id="@+id/nativeStampContainer"\n            android:layout_width="match_parent"\n            android:layout_height="match_parent"\n            android:background="#0B111A"\n            android:visibility="gone" />\n\n        <FrameLayout\n            android:id="@+id/nativeShiftsContainer"\n            android:layout_width="match_parent"\n            android:layout_height="match_parent"\n            android:background="#0B111A"\n            android:visibility="gone" />\n\n        <FrameLayout\n            android:id="@+id/nativeRequestsContainer"\n            android:layout_width="match_parent"\n            android:layout_height="match_parent"\n            android:background="#0B111A"\n            android:visibility="gone" />\n    </FrameLayout>\n\n    <View\n        android:id="@+id/bottomNavDivider"\n        android:layout_width="match_parent"\n        android:layout_height="1px"\n        android:background="#18FFFFFF" />\n\n    <LinearLayout\n        android:id="@+id/bottomNavBar"\n        android:layout_width="match_parent"\n        android:layout_height="64dp"\n        android:orientation="horizontal"\n        android:paddingStart="6dp"\n        android:paddingEnd="6dp"\n        android:paddingTop="4dp"\n        android:paddingBottom="4dp"\n        android:background="#090E16"\n        android:gravity="center_vertical">\n\n        <Button\n            android:id="@+id/btnNavStamp"\n            android:layout_width="0dp"\n            android:layout_height="match_parent"\n            android:layout_weight="1.15"\n            android:background="@drawable/nav_btn_active"\n            android:drawableTop="@drawable/ic_nav_stamp"\n            android:drawableTint="#38BDF8"\n            android:drawablePadding="5dp"\n            android:paddingTop="9dp"\n            android:paddingBottom="4dp"\n            android:paddingStart="1dp"\n            android:paddingEnd="1dp"\n            android:gravity="center"\n            android:text="Leimaus"\n            android:textAllCaps="false"\n            android:textColor="#FFFFFF"\n            android:textStyle="bold"\n            android:textSize="11sp"\n            android:maxLines="1" />\n\n        <Button\n            android:id="@+id/btnNavRequests"\n            android:layout_width="0dp"\n            android:layout_height="match_parent"\n            android:layout_weight="1.15"\n            android:background="@drawable/nav_btn_inactive"\n            android:drawableTop="@drawable/ic_nav_requests"\n            android:drawableTint="#94A3B8"\n            android:drawablePadding="5dp"\n            android:paddingTop="9dp"\n            android:paddingBottom="4dp"\n            android:paddingStart="1dp"\n            android:paddingEnd="1dp"\n            android:gravity="center"\n            android:text="Toiveet"\n            android:textAllCaps="false"\n            android:textColor="#94A3B8"\n            android:textSize="11sp"\n            android:maxLines="1" />\n\n        <Button\n            android:id="@+id/btnNavShifts"\n            android:layout_width="0dp"\n            android:layout_height="match_parent"\n            android:layout_weight="1.1"\n            android:background="@drawable/nav_btn_inactive"\n            android:drawableTop="@drawable/ic_nav_shifts"\n            android:drawableTint="#94A3B8"\n            android:drawablePadding="5dp"\n            android:paddingTop="9dp"\n            android:paddingBottom="4dp"\n            android:paddingStart="1dp"\n            android:paddingEnd="1dp"\n            android:gravity="center"\n            android:text="Vuorot"\n            android:textAllCaps="false"\n            android:textColor="#94A3B8"\n            android:textSize="11sp"\n            android:maxLines="1" />\n\n        <Button\n            android:id="@+id/btnNavSettings"\n            android:layout_width="0dp"\n            android:layout_height="match_parent"\n            android:layout_weight="1.25"\n            android:background="@drawable/nav_btn_inactive"\n            android:drawableTop="@drawable/ic_nav_settings"\n            android:drawableTint="#94A3B8"\n            android:drawablePadding="5dp"\n            android:paddingTop="9dp"\n            android:paddingBottom="4dp"\n            android:paddingStart="1dp"\n            android:paddingEnd="1dp"\n            android:gravity="center"\n            android:text="Asetukset"\n            android:textAllCaps="false"\n            android:textColor="#94A3B8"\n            android:textSize="11sp"\n            android:maxLines="1"\n            android:contentDescription="Asetukset" />\n\n        <Button\n            android:id="@+id/btnNavClose"\n            android:layout_width="0dp"\n            android:layout_height="match_parent"\n            android:layout_weight="0.82"\n            android:background="@drawable/nav_btn_close"\n            android:drawableTop="@drawable/ic_nav_close"\n            android:drawableTint="#F87171"\n            android:paddingTop="18dp"\n            android:paddingBottom="0dp"\n            android:paddingStart="0dp"\n            android:paddingEnd="0dp"\n            android:gravity="center"\n            android:text=""\n            android:contentDescription="Sulje sovellus" />\n    </LinearLayout>\n</LinearLayout>\n'
+PARSER_ADD_KT = """data class DayListEntry(
+    val date: LocalDate,
+    val weekLabel: String,
+    val shifts: List<CalendarDisplayShift>,
+    val absences: List<CalendarDisplayAbsence>,
+    val comments: List<String>,
+    val otherDepartmentTitle: String,
+    val otherRequests: List<OtherEmployeeRequestCount>
+)"""
 
-MAIN_ACTIVITY_KT = 'package fi.numeron.vuorovahti\n\nimport android.Manifest\nimport android.app.NotificationManager\nimport android.content.Context\nimport android.content.Intent\nimport android.content.pm.PackageManager\nimport android.content.res.ColorStateList\nimport android.graphics.Color\nimport android.graphics.Typeface\nimport android.os.Build\nimport android.os.Bundle\nimport android.view.HapticFeedbackConstants\nimport android.view.View\nimport android.view.ViewGroup\nimport android.widget.Button\nimport android.widget.FrameLayout\nimport android.widget.TextView\nimport android.widget.Toast\nimport androidx.activity.OnBackPressedCallback\nimport androidx.appcompat.app.AppCompatActivity\nimport androidx.core.app.ActivityCompat\nimport androidx.core.content.ContextCompat\nimport androidx.core.view.ViewCompat\nimport androidx.core.view.WindowInsetsCompat\nimport androidx.core.view.WindowInsetsControllerCompat\nimport androidx.core.widget.TextViewCompat\nimport kotlinx.coroutines.CoroutineScope\nimport kotlinx.coroutines.Dispatchers\nimport kotlinx.coroutines.SupervisorJob\nimport kotlinx.coroutines.cancel\nimport kotlinx.coroutines.delay\nimport kotlinx.coroutines.launch\nimport kotlinx.coroutines.withContext\nimport org.jsoup.Jsoup\nimport java.time.LocalDate\nimport java.time.LocalTime\nimport java.time.format.DateTimeFormatter\n\nclass MainActivity : AppCompatActivity() {\n\n    companion object {\n        private const val REQ_PERMS_ON_SAVE = 101\n        private const val REQ_PERMS_TEST_NOTIF = 102\n        private const val REQ_PERMS_MANUAL_SYNC = 103\n        private const val PREFS_NAME = "NumeronPrefs"\n        private val FMT_TIME: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")\n    }\n\n    private var rootContentFrame: ViewGroup? = null\n    private var activityRootView: View? = null\n    private var contentContainerView: View? = null\n    private var bottomNavDividerView: View? = null\n    private var bottomNavBarView: View? = null\n\n    private lateinit var nativeStampContainer: FrameLayout\n    private lateinit var nativeShiftsContainer: FrameLayout\n    private lateinit var nativeRequestsContainer: FrameLayout\n    private var nativeStampView: NativeStampView? = null\n    private var nativeShiftsView: NativeShiftsView? = null\n    private var nativeRequestsView: NativeRequestsView? = null\n\n    private lateinit var bannerDemoMode: TextView\n    private lateinit var btnNavStamp: Button\n    private lateinit var btnNavRequests: Button\n    private lateinit var btnNavShifts: Button\n    private lateinit var btnNavSettings: Button\n    private lateinit var btnNavClose: Button\n\n    private val scope = CoroutineScope(Dispatchers.Main + SupervisorJob())\n    private var pendingAction: Action = Action.NONE\n    private var pendingTestNotifMinutes: Int? = null\n    private var currentTab: Tab = Tab.STAMP\n    private var lastActiveNavBtn: Button? = null\n    private var lastAppliedThemeKey: String = ""\n\n    enum class Action {\n        NONE, STAMP_IN, STAMP_OUT\n    }\n\n    enum class Tab {\n        STAMP, REQUESTS, SHIFTS\n    }\n\n    override fun onCreate(savedInstanceState: Bundle?) {\n        setTheme(androidx.appcompat.R.style.Theme_AppCompat_NoActionBar)\n        super.onCreate(savedInstanceState)\n        setContentView(R.layout.activity_main)\n\n        rootContentFrame = findViewById(android.R.id.content)\n        activityRootView = findViewById(R.id.activityRoot)\n        contentContainerView = findViewById(R.id.contentContainer)\n        bottomNavDividerView = findViewById(R.id.bottomNavDivider)\n        bottomNavBarView = findViewById(R.id.bottomNavBar)\n\n        nativeStampContainer = findViewById(R.id.nativeStampContainer)\n        nativeShiftsContainer = findViewById(R.id.nativeShiftsContainer)\n        nativeRequestsContainer = findViewById(R.id.nativeRequestsContainer)\n\n        bannerDemoMode = findViewById(R.id.bannerDemoMode)\n        btnNavStamp = findViewById(R.id.btnNavStamp)\n        btnNavRequests = findViewById(R.id.btnNavRequests)\n        btnNavShifts = findViewById(R.id.btnNavShifts)\n        btnNavSettings = findViewById(R.id.btnNavSettings)\n        btnNavClose = findViewById(R.id.btnNavClose)\n\n        applyAppThemeColors()\n\n        val insetTarget = rootContentFrame?.getChildAt(0)\n        if (insetTarget != null) {\n            ViewCompat.setOnApplyWindowInsetsListener(insetTarget) { v, windowInsets ->\n                val insets = windowInsets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.ime())\n                v.setPadding(insets.left, insets.top, insets.right, insets.bottom)\n                windowInsets\n            }\n        }\n\n        setupBottomBar()\n        setupBackNavigation()\n        handleIncomingIntent(intent)\n        handleNavigationExtras(intent, isInitialLaunch = true)\n\n        scope.launch(Dispatchers.IO) {\n            SecureCredentialManager.getUsername(this@MainActivity)\n            delay(1500L)\n            if (!isFinishing && !isDestroyed) {\n                ShiftReminderReceiver.ensureBackgroundSyncScheduled(this@MainActivity)\n                CalendarSyncHelper.scheduleShiftReminders(this@MainActivity)\n            }\n        }\n    }\n\n    private fun handleNavigationExtras(incoming: Intent?, isInitialLaunch: Boolean) {\n        val openRequests = incoming?.getBooleanExtra("OPEN_REQUESTS", false) == true\n        if (openRequests) {\n            incoming?.removeExtra("OPEN_REQUESTS")\n        }\n        val openChanges = incoming?.getBooleanExtra("OPEN_CALENDAR_CHANGES", false) == true\n        if (openChanges) {\n            incoming?.removeExtra("OPEN_CALENDAR_CHANGES")\n        }\n\n        when {\n            pendingAction == Action.STAMP_IN || pendingAction == Action.STAMP_OUT -> navigateToTab(Tab.STAMP)\n            openRequests -> navigateToTab(Tab.REQUESTS)\n            isInitialLaunch -> navigateToTab(Tab.STAMP)\n        }\n\n        if (openChanges) {\n            CalendarChangeTracker.showManageChangesDialog(this)\n        }\n    }\n\n    private fun ensureNativeStampView(): NativeStampView {\n        nativeStampView?.let { return it }\n        val v = NativeStampView(\n            context = this,\n            scope = scope,\n            onOpenSettings = { btnNavSettings.performClick() }\n        )\n        nativeStampContainer.removeAllViews()\n        nativeStampContainer.addView(\n            v,\n            FrameLayout.LayoutParams(\n                FrameLayout.LayoutParams.MATCH_PARENT,\n                FrameLayout.LayoutParams.MATCH_PARENT\n            )\n        )\n        nativeStampView = v\n        return v\n    }\n\n    private fun ensureNativeShiftsView(): NativeShiftsView {\n        nativeShiftsView?.let { return it }\n        val v = NativeShiftsView(\n            context = this,\n            scope = scope,\n            onOpenRequestSheet = { preselectedDate, preselectedTypeId, _ ->\n                ensureNativeRequestsView().openRequestFormSheet(\n                    requestId = null,\n                    preselectedDate = preselectedDate,\n                    preselectedTypeId = preselectedTypeId\n                )\n            }\n        )\n        nativeShiftsContainer.removeAllViews()\n        nativeShiftsContainer.addView(\n            v,\n            FrameLayout.LayoutParams(\n                FrameLayout.LayoutParams.MATCH_PARENT,\n                FrameLayout.LayoutParams.MATCH_PARENT\n            )\n        )\n        nativeShiftsView = v\n        return v\n    }\n\n    private fun ensureNativeRequestsView(): NativeRequestsView {\n        nativeRequestsView?.let { return it }\n        val v = NativeRequestsView(\n            context = this,\n            scope = scope,\n            onRequestSaved = {\n                nativeShiftsView?.refreshFromCacheAndNetwork()\n            }\n        )\n        nativeRequestsContainer.removeAllViews()\n        nativeRequestsContainer.addView(\n            v,\n            FrameLayout.LayoutParams(\n                FrameLayout.LayoutParams.MATCH_PARENT,\n                FrameLayout.LayoutParams.MATCH_PARENT\n            )\n        )\n        nativeRequestsView = v\n        return v\n    }\n\n    private fun showNativeTabContainer(tab: Tab, animate: Boolean) {\n        val containers = listOf(\n            Tab.STAMP to nativeStampContainer,\n            Tab.SHIFTS to nativeShiftsContainer,\n            Tab.REQUESTS to nativeRequestsContainer\n        )\n        for ((t, container) in containers) {\n            if (t == tab) {\n                val wasVisible = container.visibility == View.VISIBLE\n                if (animate && !wasVisible) {\n                    animateTabReveal(container)\n                } else {\n                    container.animate().cancel()\n                    container.alpha = 1f\n                    container.visibility = View.VISIBLE\n                }\n            } else {\n                container.visibility = View.GONE\n            }\n        }\n    }\n\n    private fun applyAppThemeColors() {\n        val isLight = UiStyleHelper.isLight(this)\n        val bg = Color.parseColor(UiStyleHelper.bgHex(this))\n        val bar = Color.parseColor(UiStyleHelper.barHex(this))\n        val divider = Color.parseColor(UiStyleHelper.hairlineHex(this))\n        val mutedColor = Color.parseColor(UiStyleHelper.textMutedHex(this))\n\n        @Suppress("DEPRECATION")\n        run {\n            window.statusBarColor = bg\n            window.navigationBarColor = bar\n        }\n        WindowInsetsControllerCompat(window, window.decorView).apply {\n            isAppearanceLightStatusBars = isLight\n            isAppearanceLightNavigationBars = isLight\n        }\n        rootContentFrame?.setBackgroundColor(bg)\n        activityRootView?.setBackgroundColor(bg)\n        contentContainerView?.setBackgroundColor(bg)\n        nativeStampContainer.setBackgroundColor(bg)\n        nativeShiftsContainer.setBackgroundColor(bg)\n        nativeRequestsContainer.setBackgroundColor(bg)\n        bottomNavDividerView?.setBackgroundColor(divider)\n        bottomNavBarView?.setBackgroundColor(bar)\n\n        btnNavSettings.setTextColor(mutedColor)\n        TextViewCompat.setCompoundDrawableTintList(btnNavSettings, ColorStateList.valueOf(mutedColor))\n\n        btnNavClose.setBackgroundResource(if (isLight) R.drawable.nav_btn_close_light else R.drawable.nav_btn_close)\n        val closeTint = Color.parseColor(if (isLight) "#DC2626" else "#F87171")\n        TextViewCompat.setCompoundDrawableTintList(btnNavClose, ColorStateList.valueOf(closeTint))\n\n        lastActiveNavBtn?.let { setActiveTab(it) }\n\n        lastAppliedThemeKey = UiStyleHelper.themeCacheKey(this)\n        nativeStampView?.applyThemeColors()\n        nativeShiftsView?.applyThemeColors()\n        nativeRequestsView?.applyThemeColors()\n    }\n\n    private fun animateTabReveal(target: View) {\n        target.animate().cancel()\n        target.alpha = 0.25f\n        target.visibility = View.VISIBLE\n        target.animate()\n            .alpha(1f)\n            .setDuration(120L)\n            .start()\n    }\n\n    private fun getBaseUrl(): String = UrlNormalizer.getSavedBaseUrl(this)\n\n    private fun updateDemoBanner() {\n        val isDemo = DemoModeHelper.isDemoEnabled(this)\n        val en = DemoModeHelper.isEnglish(this)\n        bannerDemoMode.visibility = if (isDemo) View.VISIBLE else View.GONE\n        bannerDemoMode.text = if (en) {\n            "DEMO MODE ACTIVE – Try stamping, shifts & notifications"\n        } else {\n            "DEMOTILA AKTIIVINEN – Kokeile leimausta, vuoroja ja ilmoituksia"\n        }\n        btnNavStamp.text = if (en) "Stamp" else "Leimaus"\n        btnNavRequests.text = if (en) "Requests" else "Toiveet"\n        btnNavShifts.text = if (en) "Shifts" else "Vuorot"\n        btnNavSettings.text = if (en) "Settings" else "Asetukset"\n    }\n\n    private fun navigateToTab(tab: Tab, triggerOnShow: Boolean = true) {\n        currentTab = tab\n        updateDemoBanner()\n\n        when (tab) {\n            Tab.STAMP -> setActiveTab(btnNavStamp)\n            Tab.REQUESTS -> setActiveTab(btnNavRequests)\n            Tab.SHIFTS -> setActiveTab(btnNavShifts)\n        }\n\n        showNativeTabContainer(tab, animate = true)\n\n        when (tab) {\n            Tab.STAMP -> {\n                val stampView = ensureNativeStampView()\n                if (pendingAction == Action.STAMP_IN || pendingAction == Action.STAMP_OUT) {\n                    val wantIn = (pendingAction == Action.STAMP_IN)\n                    pendingAction = Action.NONE\n                    stampView.performAutoStamp(wantIn) {\n                        if (!isFinishing && !isDestroyed) finishAndRemoveTask()\n                    }\n                } else if (triggerOnShow) {\n                    stampView.onShow(forceNetwork = false)\n                }\n            }\n            Tab.SHIFTS -> {\n                val shiftsView = ensureNativeShiftsView()\n                if (triggerOnShow) {\n                    shiftsView.onShow(forceNetwork = false)\n                }\n            }\n            Tab.REQUESTS -> {\n                val reqView = ensureNativeRequestsView()\n                if (triggerOnShow) {\n                    reqView.onShow(forceNetwork = false)\n                }\n            }\n        }\n    }\n\n    private fun setupBottomBar() {\n        btnNavStamp.setOnClickListener {\n            UiStyleHelper.performTickHaptic(it)\n            pendingAction = Action.NONE\n            navigateToTab(Tab.STAMP)\n        }\n        btnNavStamp.setOnLongClickListener {\n            it.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)\n            pendingAction = Action.NONE\n            navigateToTab(Tab.STAMP, triggerOnShow = false)\n            ensureNativeStampView().refreshFromNetwork()\n            Toast.makeText(\n                this,\n                if (DemoModeHelper.isEnglish(this)) "Refreshing stamping state…" else "Päivitetään leimaustilaa…",\n                Toast.LENGTH_SHORT\n            ).show()\n            true\n        }\n\n        btnNavRequests.setOnClickListener {\n            UiStyleHelper.performTickHaptic(it)\n            pendingAction = Action.NONE\n            navigateToTab(Tab.REQUESTS)\n        }\n        btnNavRequests.setOnLongClickListener {\n            it.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)\n            pendingAction = Action.NONE\n            navigateToTab(Tab.REQUESTS, triggerOnShow = false)\n            ensureNativeRequestsView().refreshAfterWebEdit()\n            Toast.makeText(\n                this,\n                if (DemoModeHelper.isEnglish(this)) "Refreshing requests…" else "Päivitetään toiveita…",\n                Toast.LENGTH_SHORT\n            ).show()\n            true\n        }\n\n        btnNavShifts.setOnClickListener {\n            UiStyleHelper.performTickHaptic(it)\n            pendingAction = Action.NONE\n            navigateToTab(Tab.SHIFTS)\n        }\n        btnNavShifts.setOnLongClickListener {\n            it.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)\n            pendingAction = Action.NONE\n            navigateToTab(Tab.SHIFTS, triggerOnShow = false)\n            ensureNativeShiftsView().jumpToCurrentMonth()\n            Toast.makeText(\n                this,\n                if (DemoModeHelper.isEnglish(this)) "Jumped to current month" else "Siirrytty kuluvaan kuukauteen",\n                Toast.LENGTH_SHORT\n            ).show()\n            true\n        }\n\n        btnNavSettings.setOnClickListener {\n            UiStyleHelper.performTickHaptic(it)\n            SettingsDialogHelper.showSettingsDialog(\n                context = this,\n                onManualSync = { startCalendarSync() },\n                onManageChanges = { CalendarChangeTracker.showManageChangesDialog(this) },\n                onTestNotification = { mins -> triggerTestReminderNotification(mins) },\n                onSaved = {\n                    applyAppThemeColors()\n                    CalendarSyncHelper.scheduleShiftReminders(this)\n                    ShiftReminderReceiver.ensureBackgroundSyncScheduled(this)\n                    ShiftWidgetProvider.updateAllWidgets(this)\n                    QuickStampTileService.requestTileUpdate(this)\n                    navigateToTab(currentTab)\n                    requestNeededPermissionsForSettings()\n                }\n            )\n        }\n\n        btnNavClose.setOnClickListener {\n            UiStyleHelper.performTickHaptic(it)\n            finishAndRemoveTask()\n        }\n    }\n\n    private fun setupBackNavigation() {\n        onBackPressedDispatcher.addCallback(\n            this,\n            object : OnBackPressedCallback(true) {\n                override fun handleOnBackPressed() {\n                    when (currentTab) {\n                        Tab.SHIFTS -> {\n                            val shiftsView = nativeShiftsView\n                            if (shiftsView != null && !shiftsView.isOnCurrentMonth()) {\n                                shiftsView.jumpToCurrentMonth()\n                            } else {\n                                navigateToTab(Tab.STAMP)\n                            }\n                        }\n                        Tab.REQUESTS -> {\n                            navigateToTab(Tab.STAMP)\n                        }\n                        Tab.STAMP -> {\n                            moveTaskToBack(true)\n                        }\n                    }\n                }\n            }\n        )\n    }\n\n    private fun triggerTestReminderNotification(overrideMinutes: Int? = null) {\n        val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)\n        val reminderMins = (overrideMinutes ?: prefs.getInt("reminder_minutes", 30)).coerceIn(1, 240)\n        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&\n            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED\n        ) {\n            pendingTestNotifMinutes = reminderMins\n            requestPermissionsIfMissing(\n                needCalendar = false,\n                needNotifications = true,\n                requestCode = REQ_PERMS_TEST_NOTIF\n            )\n            return\n        }\n        pendingTestNotifMinutes = null\n        val en = DemoModeHelper.isEnglish(this)\n        val timeStr = LocalTime.now().plusMinutes(reminderMins.toLong()).format(FMT_TIME)\n        ShiftReminderReceiver().showReminderNotification(\n            context = this,\n            shiftTitle = if (en) "Morning Shift (Test notification)" else "Aamuvuoro (Testi-ilmoitus)",\n            timeStr = timeStr,\n            isEnding = false,\n            isTest = true,\n            targetTimeMs = System.currentTimeMillis() + reminderMins * 60_000L\n        )\n    }\n\n    private fun setActiveTab(activeBtn: Button) {\n        lastActiveNavBtn = activeBtn\n        val isLight = UiStyleHelper.isLight(this)\n        val activeBg = if (isLight) R.drawable.nav_btn_active_light else R.drawable.nav_btn_active\n        val activeText = Color.parseColor(UiStyleHelper.textStrongHex(this))\n        val activeIcon = Color.parseColor(UiStyleHelper.accentHex(this))\n        val inactiveColor = Color.parseColor(UiStyleHelper.textMutedHex(this))\n        val activeIconTint = ColorStateList.valueOf(activeIcon)\n        val inactiveIconTint = ColorStateList.valueOf(inactiveColor)\n        val tabs = listOf(btnNavStamp, btnNavRequests, btnNavShifts)\n        for (btn in tabs) {\n            if (btn == activeBtn) {\n                btn.setBackgroundResource(activeBg)\n                btn.setTextColor(activeText)\n                btn.setTypeface(null, Typeface.BOLD)\n                TextViewCompat.setCompoundDrawableTintList(btn, activeIconTint)\n            } else {\n                btn.setBackgroundResource(R.drawable.nav_btn_inactive)\n                btn.setTextColor(inactiveColor)\n                btn.setTypeface(null, Typeface.NORMAL)\n                TextViewCompat.setCompoundDrawableTintList(btn, inactiveIconTint)\n            }\n        }\n    }\n\n    private fun showSyncCompletionFeedback(\n        syncCalendar: Boolean,\n        calId: Long?,\n        changes: List<CalendarChangeItem>,\n        shiftCount: Int,\n        isDemo: Boolean\n    ) {\n        if (isFinishing || isDestroyed) return\n        val en = DemoModeHelper.isEnglish(this)\n        when {\n            syncCalendar && calId == null -> {\n                val msg = if (isDemo) {\n                    if (en) "Calendar permission or calendar missing" else "Kalenterioikeus tai kalenteri puuttuu"\n                } else {\n                    if (en) "Shifts fetched ($shiftCount), but no calendar is selected" else "Vuorot haettu ($shiftCount kpl), mutta kalenteria ei ole valittu"\n                }\n                Toast.makeText(this, msg, Toast.LENGTH_LONG).show()\n            }\n            changes.isNotEmpty() -> {\n                val summary = CalendarChangeTracker.formatSummary(changes)\n                val msg = if (isDemo) {\n                    if (en) "Calendar changes: $summary" else "Kalenterimuutokset: $summary"\n                } else {\n                    if (en) "Calendar updated: $summary" else "Kalenteria päivitetty: $summary"\n                }\n                Toast.makeText(this, msg, Toast.LENGTH_LONG).show()\n                CalendarChangeTracker.showManageChangesDialog(this)\n            }\n            else -> {\n                val msg = when {\n                    isDemo && syncCalendar -> if (en) "Demo shifts are already up to date in calendar" else "Demovuorot ovat jo ajan tasalla kalenterissa"\n                    isDemo -> if (en) "Demo shifts and reminders updated ($shiftCount shifts)" else "Demovuorot ja muistutukset päivitetty ($shiftCount vuoroa)"\n                    syncCalendar -> if (en) "Calendar is up to date ($shiftCount shifts)" else "Kalenteri on ajan tasalla ($shiftCount vuoroa)"\n                    else -> if (en) "Shifts and reminders updated ($shiftCount shifts)" else "Työvuorot ja muistutukset päivitetty ($shiftCount vuoroa)"\n                }\n                Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()\n            }\n        }\n    }\n\n    private fun startCalendarSync(allowPermissionPrompt: Boolean = true) {\n        val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)\n        val syncCalendar = prefs.getBoolean("sync_calendar_enabled", true)\n        if (allowPermissionPrompt && syncCalendar) {\n            val missingCal = ContextCompat.checkSelfPermission(this, Manifest.permission.READ_CALENDAR) != PackageManager.PERMISSION_GRANTED ||\n                ContextCompat.checkSelfPermission(this, Manifest.permission.WRITE_CALENDAR) != PackageManager.PERMISSION_GRANTED\n            if (missingCal) {\n                requestPermissionsIfMissing(\n                    needCalendar = true,\n                    needNotifications = true,\n                    requestCode = REQ_PERMS_MANUAL_SYNC\n                )\n                return\n            }\n        }\n\n        if (DemoModeHelper.isDemoEnabled(this)) {\n            scope.launch(Dispatchers.IO) {\n                val calId = if (syncCalendar) CalendarSyncHelper.getTargetCalendarId(this@MainActivity) else null\n                val demoShifts = DemoModeHelper.generateDemoWorkShifts(this@MainActivity)\n                CalendarSyncHelper.saveCachedShifts(this@MainActivity, demoShifts)\n                val changes = if (syncCalendar && calId != null) {\n                    CalendarSyncHelper.syncShiftsToCalendar(this@MainActivity, calId, demoShifts)\n                } else {\n                    prefs.edit().putLong("last_calendar_sync_ms", System.currentTimeMillis()).apply()\n                    emptyList()\n                }\n                CalendarSyncHelper.scheduleShiftReminders(this@MainActivity, calId)\n\n                withContext(Dispatchers.Main) {\n                    showSyncCompletionFeedback(\n                        syncCalendar = syncCalendar,\n                        calId = calId,\n                        changes = changes,\n                        shiftCount = demoShifts.size,\n                        isDemo = true\n                    )\n                }\n            }\n            return\n        }\n\n        val baseUrl = getBaseUrl()\n        val en = DemoModeHelper.isEnglish(this)\n        if (baseUrl.isBlank()) {\n            Toast.makeText(\n                this,\n                if (en) "Set organization ID in settings first" else "Aseta ensin organisaatiotunnus asetuksista",\n                Toast.LENGTH_LONG\n            ).show()\n            return\n        }\n        if (BackgroundAuthHelper.isCredentialBlocked(this)) {\n            Toast.makeText(\n                this,\n                if (en) "Login failed – please check username and password in Settings" else "Kirjautuminen epäonnistui – tarkista käyttäjätunnus ja salasana asetuksista",\n                Toast.LENGTH_LONG\n            ).show()\n            return\n        }\n\n        val now = LocalDate.now()\n        val nextMonth = now.plusMonths(1)\n        val urls = listOf(\n            "$baseUrl/Calendar/Month?month=${now.monthValue}&year=${now.year}",\n            "$baseUrl/Calendar/Month?month=${nextMonth.monthValue}&year=${nextMonth.year}"\n        )\n\n        Toast.makeText(\n            this,\n            if (en) "Syncing shifts..." else "Synkronoidaan työvuoroja...",\n            Toast.LENGTH_SHORT\n        ).show()\n\n        scope.launch {\n            val fetchedPages = BackgroundAuthHelper.fetchAuthenticatedPages(this@MainActivity, urls)\n            if (isFinishing || isDestroyed) return@launch\n            if (fetchedPages != null && fetchedPages.size == 2) {\n                processSyncedCalendarPages(fetchedPages)\n            } else {\n                Toast.makeText(\n                    this@MainActivity,\n                    if (en) "Sync failed – check connection or credentials" else "Synkronointi epäonnistui – tarkista verkkoyhteys tai tunnukset",\n                    Toast.LENGTH_LONG\n                ).show()\n            }\n        }\n    }\n\n    override fun onNewIntent(intent: Intent?) {\n        super.onNewIntent(intent)\n        setIntent(intent)\n        handleIncomingIntent(intent)\n        handleNavigationExtras(intent, isInitialLaunch = false)\n    }\n\n    private fun handleIncomingIntent(intent: Intent?) {\n        val notifId = intent?.getIntExtra("NOTIF_ID", -1) ?: -1\n        if (notifId > 0) {\n            intent?.removeExtra("NOTIF_ID")\n            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager\n            nm.cancel(notifId)\n        }\n\n        if (intent?.getBooleanExtra("AUTO_STAMP", false) == true) {\n            val isEnding = intent.getBooleanExtra("IS_ENDING", false)\n            val isTest = intent.getBooleanExtra("IS_TEST", false)\n            intent.removeExtra("AUTO_STAMP")\n            intent.removeExtra("IS_TEST")\n\n            if (isTest) {\n                val en = DemoModeHelper.isEnglish(this)\n                val dir = if (en) (if (isEnding) "Out" else "In") else (if (isEnding) "Ulos" else "Sisään")\n                val msg = if (en) "Test notification ($dir): No real stamp was performed" else "Testi-ilmoitus ($dir): Oikeaa leimausta ei suoritettu"\n                Toast.makeText(this, msg, Toast.LENGTH_LONG).show()\n                return\n            }\n\n            pendingAction = if (isEnding) Action.STAMP_OUT else Action.STAMP_IN\n            val autoMsg = if (DemoModeHelper.isEnglish(this)) "Performing automatic stamp..." else "Suoritetaan automaattinen leimaus..."\n            Toast.makeText(this, autoMsg, Toast.LENGTH_SHORT).show()\n        }\n    }\n\n    private fun requestNeededPermissionsForSettings() {\n        if (DemoModeHelper.isDemoEnabled(this)) return\n        val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)\n        val needCalendar = prefs.getBoolean("sync_calendar_enabled", true)\n        val needNotifications = prefs.getBoolean("shift_reminders_enabled", true) ||\n            prefs.getBoolean("forgotten_stamp_guard_enabled", true) ||\n            prefs.getBoolean("track_requests", true) ||\n            needCalendar\n        requestPermissionsIfMissing(\n            needCalendar = needCalendar,\n            needNotifications = needNotifications,\n            requestCode = REQ_PERMS_ON_SAVE\n        )\n    }\n\n    private fun requestPermissionsIfMissing(\n        needCalendar: Boolean,\n        needNotifications: Boolean,\n        requestCode: Int\n    ) {\n        val perms = mutableListOf<String>()\n        if (needCalendar) {\n            perms.add(Manifest.permission.READ_CALENDAR)\n            perms.add(Manifest.permission.WRITE_CALENDAR)\n        }\n        if (needNotifications && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {\n            perms.add(Manifest.permission.POST_NOTIFICATIONS)\n        }\n        val missing = perms.filter {\n            ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED\n        }\n        if (missing.isNotEmpty()) {\n            ActivityCompat.requestPermissions(this, missing.toTypedArray(), requestCode)\n        }\n    }\n\n    override fun onRequestPermissionsResult(\n        requestCode: Int,\n        permissions: Array<out String>,\n        grantResults: IntArray\n    ) {\n        super.onRequestPermissionsResult(requestCode, permissions, grantResults)\n        when (requestCode) {\n            REQ_PERMS_ON_SAVE -> {\n                if (grantResults.any { it == PackageManager.PERMISSION_GRANTED }) {\n                    CalendarSyncHelper.scheduleShiftReminders(this)\n                    ShiftReminderReceiver.ensureBackgroundSyncScheduled(this)\n                    val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)\n                    val syncEnabled = prefs.getBoolean("sync_calendar_enabled", true)\n                    val calGranted = ContextCompat.checkSelfPermission(\n                        this,\n                        Manifest.permission.READ_CALENDAR\n                    ) == PackageManager.PERMISSION_GRANTED &&\n                        ContextCompat.checkSelfPermission(\n                            this,\n                            Manifest.permission.WRITE_CALENDAR\n                        ) == PackageManager.PERMISSION_GRANTED\n                    val neverSyncedCal = prefs.getLong("last_calendar_sync_ms", 0L) <= 0L\n                    if (calGranted &&\n                        syncEnabled &&\n                        !DemoModeHelper.isDemoEnabled(this) &&\n                        (neverSyncedCal || !CalendarSyncHelper.hasCachedShifts(this)) &&\n                        getBaseUrl().isNotEmpty()\n                    ) {\n                        ShiftReminderReceiver.triggerImmediateSync(this)\n                    }\n                }\n            }\n            REQ_PERMS_TEST_NOTIF -> {\n                val mins = pendingTestNotifMinutes\n                pendingTestNotifMinutes = null\n                if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) {\n                    triggerTestReminderNotification(mins)\n                }\n            }\n            REQ_PERMS_MANUAL_SYNC -> {\n                startCalendarSync(allowPermissionPrompt = false)\n            }\n        }\n    }\n\n    private fun processSyncedCalendarPages(pagesToParse: List<String>) {\n        scope.launch(Dispatchers.IO) {\n            val parsedDocs = pagesToParse.map { Jsoup.parse(it) }\n            val circleDates = mutableSetOf<LocalDate>()\n            parsedDocs.forEach { doc ->\n                val displayData = NumeronParser.parseMonthForDisplayDoc(doc)\n                if (displayData != null) {\n                    NumeronApiClient.saveMonthDisplayCache(this@MainActivity, displayData)\n                    PeriodBalanceManager.recordMonthSnapshot(this@MainActivity, displayData)\n                    displayData.days.values.forEach { day ->\n                        if (day.hasCommentCircle) circleDates.add(day.date)\n                    }\n                } else {\n                    circleDates.addAll(NumeronParser.extractCircleDatesFromDoc(doc))\n                }\n            }\n            val parsedPages = parsedDocs.map { NumeronParser.parseCalendarDoc(it) }\n            if (parsedPages.any { it == null }) {\n                withContext(Dispatchers.Main) {\n                    if (isFinishing || isDestroyed) return@withContext\n                    Toast.makeText(\n                        this@MainActivity,\n                        if (DemoModeHelper.isEnglish(this@MainActivity)) "Failed to read shifts – calendar was not modified" else "Työvuorojen luku epäonnistui – kalenteria ei muutettu",\n                        Toast.LENGTH_LONG\n                    ).show()\n                }\n                return@launch\n            }\n            val baseUrl = getBaseUrl()\n            val cookies = SessionCookieStore.getCookieHeader(this@MainActivity, baseUrl)\n            val rawShifts = NumeronParser.enrichShiftsWithListCommentsFromCircleDates(\n                baseUrl = baseUrl,\n                cookieHeader = cookies,\n                circleDates = circleDates,\n                shifts = parsedPages.filterNotNull().flatten()\n            )\n            val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)\n            val syncCalendar = prefs.getBoolean("sync_calendar_enabled", true)\n            val calId = if (syncCalendar) CalendarSyncHelper.getTargetCalendarId(this@MainActivity) else null\n            val allShifts = NumeronParser.mergeConsecutiveLeaves(rawShifts)\n            CalendarSyncHelper.saveCachedShifts(this@MainActivity, allShifts)\n\n            val changes = if (syncCalendar && calId != null) {\n                CalendarSyncHelper.syncShiftsToCalendar(this@MainActivity, calId, allShifts)\n            } else {\n                prefs.edit().putLong("last_calendar_sync_ms", System.currentTimeMillis()).apply()\n                emptyList()\n            }\n            CalendarSyncHelper.scheduleShiftReminders(this@MainActivity, calId)\n            if (prefs.getBoolean("track_requests", true) && baseUrl.isNotBlank()) {\n                ShiftReminderReceiver.syncRequestsAndNotify(this@MainActivity, baseUrl)\n            }\n\n            withContext(Dispatchers.Main) {\n                if (isFinishing || isDestroyed) return@withContext\n                if (currentTab == Tab.SHIFTS) {\n                    nativeShiftsView?.onShow(forceNetwork = false)\n                } else if (currentTab == Tab.REQUESTS) {\n                    nativeRequestsView?.refreshAfterWebEdit()\n                }\n                showSyncCompletionFeedback(\n                    syncCalendar = syncCalendar,\n                    calId = calId,\n                    changes = changes,\n                    shiftCount = allShifts.size,\n                    isDemo = false\n                )\n            }\n        }\n    }\n\n    override fun onResume() {\n        super.onResume()\n        val curThemeKey = UiStyleHelper.themeCacheKey(this)\n        if (lastAppliedThemeKey.isNotEmpty() && curThemeKey != lastAppliedThemeKey) {\n            applyAppThemeColors()\n        }\n    }\n\n    override fun onDestroy() {\n        scope.cancel()\n        super.onDestroy()\n    }\n}\n'
+PARSER_RANGE_METHODS_KT = """    fun parseDayListRangeHtml(listHtml: String): List<DayListEntry> {
+        val doc = Jsoup.parse(listHtml)
+        val entries = mutableListOf<DayListEntry>()
+        var currentWeekLabel = ""
 
-PARSER_MODELS_KT = 'data class CalendarDisplayDay(\n    val date: LocalDate,\n    val shifts: List<CalendarDisplayShift>,\n    val absences: List<CalendarDisplayAbsence>,\n    val requests: List<CalendarDisplayRequest>,\n    val hasCommentCircle: Boolean = false\n)\n\ndata class OtherEmployeeRequestCount(\n    val typeName: String,\n    val count: Int,\n    val requestTypeId: Int? = null\n)\n\ndata class DayListDetails(\n    val comments: List<String>,\n    val otherDepartmentTitle: String,\n    val otherRequests: List<OtherEmployeeRequestCount>\n)'
+        for (el in doc.select(".schedule-week-separator, div.schedule-day-container[date]")) {
+            if (el.hasClass("schedule-week-separator")) {
+                currentWeekLabel = el.selectFirst(".schedule-week-separator-text")
+                    ?.text()
+                    ?.replace(WHITESPACE_REGEX, " ")
+                    ?.trim()
+                    .orEmpty()
+                continue
+            }
 
-PARSER_METHODS_KT = '    private val REQ_TYPE_ID_PARAM_REGEX = Regex("requestTypeId=(\\\\d+)", RegexOption.IGNORE_CASE)\n    private val DEPT_CODE_CLEAN_REGEX = Regex("(osastolla|in\\\\s+unit|på\\\\s+avdelning)\\\\s+\\\\d+\\\\s+", RegexOption.IGNORE_CASE)\n\n    fun parseDayListDetailsHtml(listHtml: String, targetDate: LocalDate): DayListDetails {\n        val doc = Jsoup.parse(listHtml)\n        val comments = mutableListOf<String>()\n        var otherDeptTitle = ""\n        val otherList = mutableListOf<OtherEmployeeRequestCount>()\n\n        for (dayContainer in doc.select("div.schedule-day-container[date]")) {\n            val dateAttr = dayContainer.attr("date").trim()\n            val dateParts = dateAttr.split("-")\n            if (dateParts.size != 3) continue\n            val month = dateParts[0].toIntOrNull() ?: continue\n            val day = dateParts[1].toIntOrNull() ?: continue\n            val year = dateParts[2].toIntOrNull() ?: continue\n            val date = try {\n                LocalDate.of(year, month, day)\n            } catch (_: Exception) {\n                continue\n            }\n            if (date != targetDate) continue\n\n            dayContainer.select(".schedule-item-container.schedule-item-work .schedule-item-comment").forEach { el ->\n                val txt = el.text().replace(WHITESPACE_REGEX, " ").trim()\n                if (txt.isNotEmpty() && txt !in comments) {\n                    comments.add(txt)\n                }\n            }\n\n            val summaryEl = dayContainer.selectFirst(".schedule-requests-summary")\n            if (summaryEl != null) {\n                val rawTitle = summaryEl.selectFirst(".requests-summary-title-text")\n                    ?.text()\n                    ?.replace(WHITESPACE_REGEX, " ")\n                    ?.trim()\n                    .orEmpty()\n                otherDeptTitle = rawTitle.replace(DEPT_CODE_CLEAN_REGEX, "$1 ").trim()\n\n                summaryEl.select(".request-summary-reqtype-container").forEach { rowEl ->\n                    val typeName = rowEl.selectFirst(".request-summary-reqtype")\n                        ?.text()\n                        ?.replace(WHITESPACE_REGEX, " ")\n                        ?.trim()\n                        .orEmpty()\n                    val countStr = rowEl.selectFirst(".request-summary-reqcount")\n                        ?.text()\n                        ?.replace(WHITESPACE_REGEX, "")\n                        ?.trim()\n                        .orEmpty()\n                    val count = countStr.toIntOrNull() ?: 0\n                    if (typeName.isNotEmpty() && count > 0) {\n                        val btnOnclick = rowEl.selectFirst("button, a")?.attr("onclick").orEmpty()\n                        val typeId = REQ_TYPE_ID_PARAM_REGEX.find(btnOnclick)?.groupValues?.getOrNull(1)?.toIntOrNull()\n                        otherList.add(\n                            OtherEmployeeRequestCount(\n                                typeName = typeName,\n                                count = count,\n                                requestTypeId = typeId\n                            )\n                        )\n                    }\n                }\n            }\n            break\n        }\n\n        return DayListDetails(\n            comments = comments,\n            otherDepartmentTitle = otherDeptTitle,\n            otherRequests = otherList\n        )\n    }\n\n    fun fetchDayDetails(baseUrl: String, cookieHeader: String?, date: LocalDate): DayListDetails? {\n        if (baseUrl.isBlank()) return null\n        val html = fetchHtmlWithCookies(buildListUrl(baseUrl, date), cookieHeader) ?: return null\n        return parseDayListDetailsHtml(html, date)\n    }\n\n    fun fetchDayComments(baseUrl: String, cookieHeader: String?, date: LocalDate): String? {\n        val details = fetchDayDetails(baseUrl, cookieHeader, date) ?: return null\n        return if (details.comments.isEmpty()) null else details.comments.joinToString("\\n")\n    }'
+            val dateAttr = el.attr("date").trim()
+            val dateParts = dateAttr.split("-")
+            if (dateParts.size != 3) continue
+            val month = dateParts[0].toIntOrNull() ?: continue
+            val day = dateParts[1].toIntOrNull() ?: continue
+            val year = dateParts[2].toIntOrNull() ?: continue
+            val date = try {
+                LocalDate.of(year, month, day)
+            } catch (_: Exception) {
+                continue
+            }
 
-API_MODELS_KT = 'sealed class StampSubmitResult {\n    data class Success(\n        val updatedState: StampingPageState?,\n        val directionUsed: String,\n        val serverMessage: String = ""\n    ) : StampSubmitResult()\n\n    data class AlreadyInDirection(val nextDirection: String) : StampSubmitResult()\n    data class ValidationRejected(val message: String) : StampSubmitResult()\n    data class Failed(val message: String, val fallbackToWebView: Boolean = false) : StampSubmitResult()\n}\n\ndata class StampEditPanelState(\n    val stampId: Long,\n    val currentSummary: String,\n    val direction: String,\n    val reasonCodes: List<StampReasonCode>,\n    val selectedReasonCodeId: Int,\n    val dateText: String,\n    val isDateLocked: Boolean,\n    val timeText: String,\n    val commentText: String,\n    val timeWindowHint: String,\n    val canDelete: Boolean,\n    val verificationToken: String\n)\n\ndata class RequestTypeOption(\n    val id: Int,\n    val label: String\n)\n\ndata class RequestFormState(\n    val actionUrl: String,\n    val hiddenFields: Map<String, String>,\n    val rowId: Int,\n    val statusCode: Int,\n    val statusText: String,\n    val requestTypes: List<RequestTypeOption>,\n    val selectedTypeId: Int,\n    val isTypeReadOnly: Boolean,\n    val isFullDay: Boolean,\n    val showFullDaySwitch: Boolean,\n    val isFullDayOnly: Boolean,\n    val isOneDayOnly: Boolean,\n    val isDateToReadOnly: Boolean,\n    val isTimeFromReadOnly: Boolean,\n    val isTimeToReadOnly: Boolean,\n    val dateFromText: String,\n    val timeFromText: String,\n    val dateToText: String,\n    val timeToText: String,\n    val infoText: String,\n    val setupMessage: String,\n    val paymentLockMessage: String,\n    val canSave: Boolean,\n    val canDelete: Boolean\n)\n\nsealed class RequestSubmitResult {\n    data class Success(val message: String = "") : RequestSubmitResult()\n    data class Rejected(val message: String) : RequestSubmitResult()\n    data class Failed(val message: String) : RequestSubmitResult()\n}'
+            val shifts = mutableListOf<CalendarDisplayShift>()
+            el.select(".schedule-item-container.schedule-item-work").forEach { wItem ->
+                val timesText = wItem.selectFirst(".schedule-item-times")?.text()?.trim().orEmpty()
+                val parsedTimes = parseShiftTimeRange(timesText)
+                val rawHeading = wItem.selectFirst(".schedule-item-description-heading")
+                    ?.text()
+                    ?.replace(WHITESPACE_REGEX, " ")
+                    ?.trim()
+                    .orEmpty()
+                val subHeading = wItem.selectFirst(".schedule-item-description-subheading")
+                    ?.text()
+                    ?.replace(WHITESPACE_REGEX, " ")
+                    ?.trim()
+                    .orEmpty()
+                val parsedText = parseShiftText(rawHeading)
+                val combinedRole = listOf(parsedText.role, subHeading)
+                    .filter { it.isNotBlank() }
+                    .distinctBy { it.lowercase() }
+                    .joinToString(" • ")
 
-API_METHODS_KT = '    private fun toUtcIsoTimestamp(date: LocalDate, time: LocalTime): String {\n        return java.time.LocalDateTime.of(date, time)\n            .atZone(ZoneId.systemDefault())\n            .toInstant()\n            .toString()\n    }\n\n    private fun parseEditStampPanelHtml(\n        htmlFragment: String,\n        requestedStampId: Long,\n        token: String\n    ): StampEditPanelState? {\n        val doc = Jsoup.parseBodyFragment(htmlFragment)\n        val panel = doc.selectFirst("#stamp-edit-modal, #forgotStampPanel") ?: doc\n\n        val parsedRowId = panel.selectFirst("#stampRowId")?.attr("value")?.trim()?.toLongOrNull()\n            ?: requestedStampId\n\n        var currentSummary = ""\n        if (parsedRowId > 0L) {\n            val strongCur = panel.select("strong").firstOrNull {\n                val t = normalizeSpaces(it.text()).lowercase()\n                t == "nykyinen leimaus" || t == "current stamp"\n            }\n            val nextLabel = strongCur?.parent()?.selectFirst("label")\n            if (nextLabel != null) {\n                currentSummary = normalizeSpaces(nextLabel.text())\n            }\n        }\n\n        val dirBtnTxt = normalizeSpaces(\n            panel.selectFirst("#dropdownMenuStampDirection .forgotten-stamp-direction-button-text")?.text()\n                ?: panel.selectFirst("#dropdownMenuStampDirection")?.text()\n        ).lowercase()\n        val direction = when {\n            dirBtnTxt.contains("ulos") || WORD_OUT_REGEX.containsMatchIn(dirBtnTxt) -> "OUT"\n            dirBtnTxt.contains("sisään") || WORD_IN_REGEX.containsMatchIn(dirBtnTxt) -> "IN"\n            else -> if (parsedRowId > 0L) "OUT" else "IN"\n        }\n\n        val reasonCodes = mutableListOf<StampReasonCode>()\n        panel.select(".punch-reason-code-selector2 ul.dropdown-menu li a[data-reason-code-id]").forEach { a ->\n            val rcId = a.attr("data-reason-code-id").trim().toIntOrNull() ?: return@forEach\n            val label = normalizeSpaces(a.text())\n            if (label.isNotEmpty() && reasonCodes.none { it.id == rcId }) {\n                reasonCodes.add(StampReasonCode(rcId, label))\n            }\n        }\n        val activeRcLabel = normalizeSpaces(panel.selectFirst(".punch-reason-code-button-text2")?.text())\n        val selectedRcId = reasonCodes.firstOrNull { it.label.equals(activeRcLabel, ignoreCase = true) }?.id\n            ?: reasonCodes.firstOrNull()?.id\n            ?: 0\n\n        val dateInput = panel.selectFirst("#NewStampDate")\n        val dateText = dateInput?.attr("value")?.trim().orEmpty()\n        val isDateLocked = parsedRowId > 0L || (dateInput != null && dateInput.hasAttr("disabled"))\n\n        val timeText = panel.selectFirst("#NewStampTime")?.attr("value")?.trim().orEmpty()\n        val commentText = panel.selectFirst("#newStampComment")?.text().orEmpty()\n\n        val errEl = panel.selectFirst("#forgottenStampTimeError")\n        val timeWindowHint = normalizeSpaces(errEl?.text()).ifEmpty {\n            normalizeSpaces(errEl?.attr("data-initial-text"))\n        }\n        val canDelete = parsedRowId > 0L && panel.selectFirst("#deleteStampButton") != null\n\n        return StampEditPanelState(\n            stampId = parsedRowId,\n            currentSummary = currentSummary,\n            direction = direction,\n            reasonCodes = reasonCodes,\n            selectedReasonCodeId = selectedRcId,\n            dateText = dateText,\n            isDateLocked = isDateLocked,\n            timeText = timeText,\n            commentText = commentText,\n            timeWindowHint = timeWindowHint,\n            canDelete = canDelete,\n            verificationToken = token\n        )\n    }\n\n    suspend fun fetchStampEditPanelState(\n        context: Context,\n        stampId: Long\n    ): StampEditPanelState? = withContext(Dispatchers.IO) {\n        if (DemoModeHelper.isDemoEnabled(context)) return@withContext null\n        val baseUrl = UrlNormalizer.getSavedBaseUrl(context)\n        if (baseUrl.isBlank() || BackgroundAuthHelper.isCredentialBlocked(context)) return@withContext null\n\n        var freshState = fetchStampingState(context, forceRefreshSession = false)\n            ?: fetchStampingState(context, forceRefreshSession = true)\n            ?: return@withContext null\n\n        val endpoint = if (stampId > 0L) {\n            "$baseUrl/WorktimeStamping/GetEditStampPanel?forgottenStampTime=&stampDirection=&stampId=$stampId"\n        } else {\n            "$baseUrl/WorktimeStamping/GetForgottenStampPanel"\n        }\n\n        var resp = executeAjaxGet(context, baseUrl, endpoint)\n        if (isSessionExpiredResponse(resp)) {\n            freshState = fetchStampingState(context, forceRefreshSession = true) ?: return@withContext null\n            resp = executeAjaxGet(context, baseUrl, endpoint)\n        }\n        if (resp == null || resp.statusCode != 200 || resp.body.isBlank()) return@withContext null\n        parseEditStampPanelHtml(resp.body, stampId, freshState.verificationToken)\n    }\n\n    suspend fun fetchForgottenStampReasonCodes(\n        context: Context,\n        date: LocalDate,\n        time: LocalTime,\n        direction: String,\n        stampId: Long\n    ): List<StampReasonCode>? = withContext(Dispatchers.IO) {\n        val baseUrl = UrlNormalizer.getSavedBaseUrl(context)\n        if (baseUrl.isBlank()) return@withContext null\n        val isoTime = URLEncoder.encode(toUtcIsoTimestamp(date, time), "UTF-8")\n        val dirEnc = URLEncoder.encode(direction, "UTF-8")\n        val target = "$baseUrl/WorktimeStamping/GetForgottenStampPanelReasonCodes?forgottenStampTime=$isoTime&forgottenStampDirection=$dirEnc&stampId=$stampId"\n\n        var resp = executeAjaxGet(context, baseUrl, target)\n        if (isSessionExpiredResponse(resp)) {\n            if (BackgroundAuthHelper.ensureAuthenticatedSession(context, forceRefresh = true)) {\n                resp = executeAjaxGet(context, baseUrl, target)\n            }\n        }\n        if (resp == null || resp.statusCode != 200 || resp.body.isBlank()) return@withContext null\n\n        val doc = Jsoup.parseBodyFragment(resp.body)\n        val list = mutableListOf<StampReasonCode>()\n        doc.select("a[data-reason-code-id]").forEach { a ->\n            val id = a.attr("data-reason-code-id").trim().toIntOrNull() ?: return@forEach\n            val label = normalizeSpaces(a.text())\n            if (label.isNotEmpty() && list.none { it.id == id }) {\n                list.add(StampReasonCode(id, label))\n            }\n        }\n        list.takeIf { it.isNotEmpty() }\n    }\n\n    suspend fun saveEditedOrMissingStamp(\n        context: Context,\n        stampId: Long,\n        direction: String,\n        reasonCodeId: Int,\n        date: LocalDate,\n        time: LocalTime,\n        comment: String\n    ): StampSubmitResult = withContext(Dispatchers.IO) {\n        val en = DemoModeHelper.isEnglish(context)\n        val baseUrl = UrlNormalizer.getSavedBaseUrl(context)\n        if (baseUrl.isBlank()) {\n            return@withContext StampSubmitResult.Failed(if (en) "Organization not configured" else "Organisaatiotunnus puuttuu")\n        }\n\n        val freshState = fetchStampingState(context, forceRefreshSession = false)\n            ?: fetchStampingState(context, forceRefreshSession = true)\n            ?: return@withContext StampSubmitResult.Failed(if (en) "Session expired" else "Istunto vanhentunut")\n\n        val token = freshState.verificationToken\n        if (token.isBlank()) {\n            return@withContext StampSubmitResult.Failed(if (en) "Security token missing" else "Turvatunniste puuttuu")\n        }\n\n        val isoTime = toUtcIsoTimestamp(date, time)\n        val validateUrl = resolveAbsoluteUrl(baseUrl, freshState.validateStampSaveUrl)\n        val saveUrl = resolveAbsoluteUrl(baseUrl, freshState.saveStampUrl)\n\n        val validateBody = formEncode(\n            listOf(\n                "__RequestVerificationToken" to token,\n                "eventType" to direction,\n                "reasonCodeId" to reasonCodeId.toString(),\n                "forgottenStampTime" to isoTime,\n                "stampComment" to comment,\n                "stampId" to stampId.toString()\n            )\n        )\n        val valResp = executeAjaxPost(\n            context = context,\n            baseUrl = baseUrl,\n            urlString = validateUrl,\n            body = validateBody,\n            accept = "application/json, text/javascript, */*; q=0.01"\n        ) ?: return@withContext StampSubmitResult.Failed(if (en) "Validation failed" else "Leimauksen tarkistus epäonnistui")\n\n        val trimmedVal = valResp.body.trim()\n        if (trimmedVal.startsWith("{")) {\n            try {\n                val obj = JSONObject(trimmedVal)\n                if (obj.has("success") && !obj.optBoolean("success", true)) {\n                    val msg = optCleanString(obj, "message")\n                        .ifEmpty { if (en) "Stamp is not valid for this time." else "Leimaus ei kelpaa valitulle ajalle." }\n                    return@withContext StampSubmitResult.ValidationRejected(msg)\n                }\n            } catch (_: Exception) {\n            }\n        }\n\n        val saveBody = formEncode(\n            listOf(\n                "__RequestVerificationToken" to token,\n                "eventType" to direction,\n                "reasonCodeId" to reasonCodeId.toString(),\n                "forgottenStampTime" to isoTime,\n                "stampComment" to comment,\n                "stampId" to stampId.toString()\n            )\n        )\n        val saveResp = executeAjaxPost(\n            context = context,\n            baseUrl = baseUrl,\n            urlString = saveUrl,\n            body = saveBody,\n            accept = "text/html, */*; q=0.01"\n        )\n        if (saveResp == null || saveResp.statusCode !in 200..299) {\n            return@withContext StampSubmitResult.Failed(if (en) "Could not save stamp" else "Leimauksen tallennus epäonnistui")\n        }\n\n        val alertMsg = fetchAlertMessageText(context, baseUrl)\n        val updated = fetchStampingState(context, forceRefreshSession = false)\n        if (!alertMsg.isNullOrBlank() &&\n            (alertMsg.contains("virhe", true) || alertMsg.contains("ei voi", true) || alertMsg.contains("error", true) || alertMsg.contains("cannot", true))\n        ) {\n            return@withContext StampSubmitResult.ValidationRejected(alertMsg)\n        }\n\n        StampSubmitResult.Success(updated, direction, alertMsg.orEmpty())\n    }\n\n    suspend fun deleteStamp(\n        context: Context,\n        stampId: Long,\n        comment: String\n    ): StampSubmitResult = withContext(Dispatchers.IO) {\n        val en = DemoModeHelper.isEnglish(context)\n        val baseUrl = UrlNormalizer.getSavedBaseUrl(context)\n        if (baseUrl.isBlank() || stampId <= 0L) {\n            return@withContext StampSubmitResult.Failed(if (en) "Invalid stamp" else "Virheellinen leimaus")\n        }\n\n        val freshState = fetchStampingState(context, forceRefreshSession = false)\n            ?: fetchStampingState(context, forceRefreshSession = true)\n            ?: return@withContext StampSubmitResult.Failed(if (en) "Session expired" else "Istunto vanhentunut")\n\n        val token = freshState.verificationToken\n        val validateDelUrl = resolveAbsoluteUrl(baseUrl, "/WorktimeStamping/ValidateStampDelete")\n        val deleteUrl = resolveAbsoluteUrl(baseUrl, "/WorktimeStamping/DeleteStamp")\n\n        val valResp = executeAjaxPost(\n            context = context,\n            baseUrl = baseUrl,\n            urlString = validateDelUrl,\n            body = formEncode(\n                listOf(\n                    "__RequestVerificationToken" to token,\n                    "stampId" to stampId.toString()\n                )\n            ),\n            accept = "application/json, text/javascript, */*; q=0.01"\n        ) ?: return@withContext StampSubmitResult.Failed(if (en) "Delete validation failed" else "Poiston tarkistus epäonnistui")\n\n        val trimmedVal = valResp.body.trim()\n        if (trimmedVal.startsWith("{")) {\n            try {\n                val obj = JSONObject(trimmedVal)\n                if (obj.has("success") && !obj.optBoolean("success", true)) {\n                    val msg = optCleanString(obj, "message")\n                        .ifEmpty { if (en) "This stamp cannot be deleted." else "Tätä leimausta ei voi poistaa." }\n                    return@withContext StampSubmitResult.ValidationRejected(msg)\n                }\n            } catch (_: Exception) {\n            }\n        }\n\n        val delResp = executeAjaxPost(\n            context = context,\n            baseUrl = baseUrl,\n            urlString = deleteUrl,\n            body = formEncode(\n                listOf(\n                    "__RequestVerificationToken" to token,\n                    "stampId" to stampId.toString(),\n                    "stampComment" to comment\n                )\n            ),\n            accept = "text/html, */*; q=0.01"\n        )\n        if (delResp == null || delResp.statusCode !in 200..299) {\n            return@withContext StampSubmitResult.Failed(if (en) "Could not delete stamp" else "Leimauksen poisto epäonnistui")\n        }\n\n        val alertMsg = fetchAlertMessageText(context, baseUrl)\n        val updated = fetchStampingState(context, forceRefreshSession = false)\n        StampSubmitResult.Success(updated, "", alertMsg.orEmpty())\n    }\n\n    // =========================================================================\n    // TOIVELOMAKKEEN NATIIVI HAKU JA LÄHETYS (/PersonRequests/Edit)\n    // =========================================================================\n\n    private fun parseRequestFormHtml(html: String, fallbackUrl: String): RequestFormState? {\n        val doc = Jsoup.parse(html)\n        if (doc.selectFirst("#LoginForm") != null) return null\n        val form = doc.selectFirst("form[action*=/PersonRequests/Edit], form") ?: return null\n\n        val actionUrl = form.attr("action").trim().ifEmpty { fallbackUrl }\n        val hiddenFields = LinkedHashMap<String, String>()\n        form.select("input[type=hidden]").forEach { inp ->\n            val name = inp.attr("name").trim()\n            if (name.isNotEmpty()) {\n                hiddenFields[name] = inp.attr("value")\n            }\n        }\n\n        val rowId = hiddenFields["RowId"]?.toIntOrNull() ?: 0\n        val statusCode = hiddenFields["Status"]?.toIntOrNull() ?: 10\n\n        val statusPrimary = normalizeSpaces(doc.selectFirst(".status-panel .status-primary-content")?.text())\n        val statusSecondary = normalizeSpaces(doc.selectFirst(".status-panel .status-secondary-content")?.text())\n        val statusText = listOf(statusPrimary, statusSecondary).filter { it.isNotEmpty() }.joinToString(" • ")\n\n        val typeSelect = form.selectFirst("#PersonRequestTypeId")\n        val isTypeReadOnly = typeSelect?.hasAttr("readonly") == true || typeSelect?.hasAttr("disabled") == true\n        val requestTypes = mutableListOf<RequestTypeOption>()\n        var selectedTypeId = 0\n        typeSelect?.select("option")?.forEach { opt ->\n            val id = opt.attr("value").trim().toIntOrNull() ?: 0\n            val label = normalizeSpaces(opt.text())\n            if (id > 0 && label.isNotEmpty()) {\n                requestTypes.add(RequestTypeOption(id, label))\n                if (opt.hasAttr("selected")) {\n                    selectedTypeId = id\n                }\n            }\n        }\n        if (selectedTypeId == 0) {\n            selectedTypeId = doc.selectFirst("script[id=\'PersonRequestData.js\']")?.attr("data-type-rowid")?.toIntOrNull()\n                ?: requestTypes.firstOrNull()?.id\n                ?: 0\n        }\n\n        val dataScript = doc.selectFirst("script[id=\'PersonRequestData.js\']")\n        val isFullDayOnly = dataScript?.attr("data-type-fulldayonly")?.equals("True", ignoreCase = true) == true\n        val isOneDayOnly = dataScript?.attr("data-type-onedayonly")?.equals("True", ignoreCase = true) == true\n        val setupFullDayOn = dataScript?.attr("data-setup-fulldayswitchbuttonon")?.equals("True", ignoreCase = true) == true\n        val setupFullDayCss = dataScript?.attr("data-setup-fulldayswitchbuttoncssclass").orEmpty()\n        val setupTimeFromRo = dataScript?.attr("data-setup-timefromreadonly")?.equals("True", ignoreCase = true) == true\n        val setupDateToRo = dataScript?.attr("data-setup-datetoreadonly")?.equals("True", ignoreCase = true) == true\n        val setupTimeToRo = dataScript?.attr("data-setup-timetoreadonly")?.equals("True", ignoreCase = true) == true\n        val setupMessage = normalizeSpaces(dataScript?.attr("data-setup-message"))\n        val paymentLockMessage = normalizeSpaces(dataScript?.attr("data-payment-lockmessage"))\n\n        val fullDayContainerHidden = form.selectFirst("#FullDaySwitchContainer")?.hasClass("hidden") == true\n        val fullDaySwitchEl = form.selectFirst("#FullDaySwitch")\n        val isFullDay = isFullDayOnly ||\n            setupFullDayOn ||\n            hiddenFields["FullDayStatusInView"]?.equals("True", ignoreCase = true) == true ||\n            fullDaySwitchEl?.hasClass("active") == true\n\n        val showFullDaySwitch = !isFullDayOnly &&\n            !fullDayContainerHidden &&\n            !setupFullDayCss.contains("hidden", ignoreCase = true)\n\n        val dateFromInput = form.selectFirst("#DateFromInput")\n        val timeFromInput = form.selectFirst("#TimeFromInput")\n        val dateToInput = form.selectFirst("#DateToInput")\n        val timeToInput = form.selectFirst("#TimeToInput")\n        val infoArea = form.selectFirst("#InfoTextArea")\n\n        val dateFromText = dateFromInput?.attr("value")?.trim().orEmpty()\n        val rawTimeFrom = timeFromInput?.attr("value")?.trim().orEmpty()\n        val dateToText = dateToInput?.attr("value")?.trim().orEmpty()\n        val rawTimeTo = timeToInput?.attr("value")?.trim().orEmpty()\n\n        fun trimSeconds(t: String): String {\n            val parts = t.split(":")\n            return if (parts.size >= 2) "${parts[0].padStart(2, \'0\')}:${parts[1].padStart(2, \'0\')}" else t\n        }\n\n        val isDateToReadOnly = isOneDayOnly || setupDateToRo || dateToInput?.hasAttr("readonly") == true\n        val isTimeFromReadOnly = setupTimeFromRo || timeFromInput?.hasAttr("readonly") == true\n        val isTimeToReadOnly = setupTimeToRo || timeToInput?.hasAttr("readonly") == true\n\n        val saveBtn = form.selectFirst("#SaveSingleRequestBtn")\n        val removeBtn = form.selectFirst("#RemoveSingleRequestBtn")\n        val canSave = saveBtn != null && !saveBtn.hasClass("disabled") && !isTypeReadOnly\n        val canDelete = rowId > 0 && removeBtn != null && !removeBtn.hasClass("hidden") && !removeBtn.hasClass("disabled")\n\n        return RequestFormState(\n            actionUrl = actionUrl,\n            hiddenFields = hiddenFields,\n            rowId = rowId,\n            statusCode = statusCode,\n            statusText = statusText,\n            requestTypes = requestTypes,\n            selectedTypeId = selectedTypeId,\n            isTypeReadOnly = isTypeReadOnly,\n            isFullDay = isFullDay,\n            showFullDaySwitch = showFullDaySwitch,\n            isFullDayOnly = isFullDayOnly,\n            isOneDayOnly = isOneDayOnly,\n            isDateToReadOnly = isDateToReadOnly,\n            isTimeFromReadOnly = isTimeFromReadOnly,\n            isTimeToReadOnly = isTimeToReadOnly,\n            dateFromText = dateFromText,\n            timeFromText = trimSeconds(rawTimeFrom).ifEmpty { "08:00" },\n            dateToText = dateToText.ifEmpty { dateFromText },\n            timeToText = trimSeconds(rawTimeTo).ifEmpty { "16:00" },\n            infoText = infoArea?.text().orEmpty(),\n            setupMessage = setupMessage,\n            paymentLockMessage = paymentLockMessage,\n            canSave = canSave,\n            canDelete = canDelete\n        )\n    }\n\n    suspend fun fetchRequestFormState(\n        context: Context,\n        requestId: Int? = null,\n        preselectedDate: LocalDate? = null,\n        preselectedTypeId: Int? = null\n    ): RequestFormState? = withContext(Dispatchers.IO) {\n        if (DemoModeHelper.isDemoEnabled(context)) return@withContext null\n        val baseUrl = UrlNormalizer.getSavedBaseUrl(context)\n        if (baseUrl.isBlank() || BackgroundAuthHelper.isCredentialBlocked(context)) return@withContext null\n\n        val targetUrl = if (requestId != null && requestId > 0) {\n            "$baseUrl/PersonRequests/Edit/$requestId"\n        } else {\n            val params = mutableListOf<String>()\n            if (preselectedDate != null) {\n                params.add("calendarView=Month")\n                params.add("returnValue=$preselectedDate")\n            }\n            if (preselectedTypeId != null && preselectedTypeId > 0) {\n                params.add("requestTypeId=$preselectedTypeId")\n            }\n            if (params.isEmpty()) "$baseUrl/PersonRequests/Edit"\n            else "$baseUrl/PersonRequests/Edit?${params.joinToString("&")}"\n        }\n\n        val html = BackgroundAuthHelper.fetchAuthenticatedPages(context, listOf(targetUrl))?.firstOrNull()\n            ?: return@withContext null\n        parseRequestFormHtml(html, targetUrl)\n    }\n\n    suspend fun submitRequestForm(\n        context: Context,\n        formState: RequestFormState,\n        selectedTypeId: Int,\n        isFullDay: Boolean,\n        dateFromText: String,\n        timeFromText: String,\n        dateToText: String,\n        timeToText: String,\n        infoText: String,\n        isDelete: Boolean = false\n    ): RequestSubmitResult = withContext(Dispatchers.IO) {\n        val en = DemoModeHelper.isEnglish(context)\n        val baseUrl = UrlNormalizer.getSavedBaseUrl(context)\n        if (baseUrl.isBlank()) {\n            return@withContext RequestSubmitResult.Failed(if (en) "Organization not configured" else "Organisaatiotunnus puuttuu")\n        }\n\n        fun ensureSeconds(hhmm: String, fallback: String): String {\n            val clean = hhmm.trim().ifEmpty { fallback }\n            val parts = clean.split(":")\n            return when {\n                parts.size >= 3 -> clean\n                parts.size == 2 -> "${parts[0].padStart(2, \'0\')}:${parts[1].padStart(2, \'0\')}:00"\n                else -> "$fallback:00"\n            }\n        }\n\n        val effectiveDateTo = if (formState.isOneDayOnly) dateFromText else dateToText\n        val fullDayBoolStr = if (isFullDay) "true" else "false"\n        val fullDayCapStr = if (isFullDay) "True" else "False"\n\n        val params = mutableListOf<Pair<String, String>>()\n        for ((k, v) in formState.hiddenFields) {\n            if (k == "FullDayStatusInView") {\n                params.add(k to fullDayCapStr)\n            } else {\n                params.add(k to v)\n            }\n        }\n\n        params.add("PersonRequestTypeId" to selectedTypeId.toString())\n        params.add("VacationYearId" to "0")\n        params.add("SeriesRequest" to "false")\n        params.add("SeriesDateFrom" to (formState.hiddenFields["SeriesDateFrom"] ?: "01.01.0001"))\n        params.add("SeriesDateTo" to (formState.hiddenFields["SeriesDateTo"] ?: "02.01.0001"))\n        params.add("Monday" to "false")\n        params.add("Tuesday" to "false")\n        params.add("Wednesday" to "false")\n        params.add("Thursday" to "false")\n        params.add("Friday" to "false")\n        params.add("Saturday" to "false")\n        params.add("Sunday" to "false")\n        params.add("SeriesWeekRecurrence" to "0")\n        params.add("FullDay" to fullDayBoolStr)\n        params.add("DateFrom" to dateFromText)\n        params.add("TimeFrom" to if (isFullDay) "00:00:00" else ensureSeconds(timeFromText, "08:00"))\n        params.add("DateTo" to effectiveDateTo)\n        params.add("TimeTo" to if (isFullDay) "00:00:00" else ensureSeconds(timeToText, "16:00"))\n        params.add("Info" to infoText)\n        if (isDelete) {\n            params.add("action:Remove" to "Poista")\n        } else {\n            params.add("action:Edit" to "Tallenna")\n        }\n\n        val postUrl = resolveAbsoluteUrl(baseUrl, formState.actionUrl)\n        val encoded = formEncode(params)\n\n        var resp = executeAjaxPost(\n            context = context,\n            baseUrl = baseUrl,\n            urlString = postUrl,\n            body = encoded,\n            accept = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",\n            refererPath = formState.actionUrl\n        )\n        if (isSessionExpiredResponse(resp)) {\n            if (BackgroundAuthHelper.ensureAuthenticatedSession(context, forceRefresh = true)) {\n                val refreshedForm = fetchRequestFormState(\n                    context = context,\n                    requestId = formState.rowId.takeIf { it > 0 }\n                )\n                val freshToken = refreshedForm?.hiddenFields?.get("__RequestVerificationToken")\n                if (!freshToken.isNullOrBlank()) {\n                    val retriedParams = params.map { (k, v) ->\n                        if (k == "__RequestVerificationToken") k to freshToken else k to v\n                    }\n                    resp = executeAjaxPost(\n                        context = context,\n                        baseUrl = baseUrl,\n                        urlString = postUrl,\n                        body = formEncode(retriedParams),\n                        accept = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",\n                        refererPath = formState.actionUrl\n                    )\n                }\n            }\n        }\n\n        if (resp == null) {\n            return@withContext RequestSubmitResult.Failed(if (en) "Network error" else "Verkkovirhe")\n        }\n\n        if (resp.statusCode in 300..399) {\n            return@withContext RequestSubmitResult.Success()\n        }\n\n        if (resp.statusCode in 200..299) {\n            val doc = Jsoup.parse(resp.body)\n            if (doc.selectFirst("#PersonRequestTypeId") == null) {\n                return@withContext RequestSubmitResult.Success()\n            }\n            val errSelectors = listOf(\n                ".alert-danger",\n                "#ValidatorForStartEndMessageDiv",\n                "#OrgLockMessageDiv",\n                "#PublishedPeriodsMessageDiv",\n                "#PaymentLockMessageDiv",\n                "#ValidatorForPersonRequestTypeDiv",\n                ".validation-summary-errors",\n                ".field-validation-error"\n            )\n            val errors = mutableListOf<String>()\n            for (sel in errSelectors) {\n                doc.select(sel).forEach { el ->\n                    el.select("button.close").remove()\n                    val t = normalizeSpaces(el.text())\n                    if (t.isNotEmpty() && t != "Pakollinen kenttä)" && t !in errors) {\n                        errors.add(t)\n                    }\n                }\n            }\n            val errMsg = errors.joinToString("\\n")\n                .ifEmpty { if (en) "Could not save request. Check dates and type." else "Toivetta ei voitu tallentaa. Tarkista päivät ja toivetyyppi." }\n            return@withContext RequestSubmitResult.Rejected(errMsg)\n        }\n\n        RequestSubmitResult.Failed(if (en) "Server error (${resp.statusCode})" else "Palvelinvirhe (${resp.statusCode})")\n    }'
+                val (sText, eText, sMin, eMin) = if (parsedTimes != null) {
+                    val (st, et) = parsedTimes
+                    listOf(
+                        String.format(Locale.US, "%d:%02d", st.hour, st.minute),
+                        String.format(Locale.US, "%d:%02d", et.hour, et.minute),
+                        st.hour * 60 + st.minute,
+                        et.hour * 60 + et.minute
+                    )
+                } else {
+                    listOf(timesText, "", 0, 0)
+                }
+                shifts.add(
+                    CalendarDisplayShift(
+                        startText = sText as String,
+                        endText = eText as String,
+                        startMinutes = sMin as Int,
+                        endMinutes = eMin as Int,
+                        location = parsedText.location,
+                        shiftName = parsedText.shiftName,
+                        role = combinedRole,
+                        rawTitle = rawHeading
+                    )
+                )
+            }
 
-STAMP_SHEET_KT = '    private fun showStampFormSheet(stampId: Long?) {\n        val en = DemoModeHelper.isEnglish(context)\n        if (DemoModeHelper.isDemoEnabled(context)) {\n            Toast.makeText(\n                context,\n                if (en) "Demo mode: Stamp editing is disabled" else "Demotila: Leimauksen muokkaus ei ole käytössä demossa",\n                Toast.LENGTH_SHORT\n            ).show()\n            return\n        }\n        val baseUrl = UrlNormalizer.getSavedBaseUrl(context)\n        if (baseUrl.isBlank()) {\n            Toast.makeText(\n                context,\n                if (en) "Set organization ID in settings first" else "Aseta ensin organisaatiotunnus asetuksista",\n                Toast.LENGTH_LONG\n            ).show()\n            return\n        }\n\n        val targetId = stampId ?: 0L\n        val isEdit = targetId > 0L\n        val isLight = UiStyleHelper.isLight(context)\n        val sheetAccentHex = if (isEdit) UiStyleHelper.accentHex(context) else (if (isLight) "#16A34A" else "#22C55E")\n        val altBg = UiStyleHelper.cardAltHex(context)\n        val btnBg = UiStyleHelper.headerCellHex(context)\n        val primaryColor = Color.parseColor(UiStyleHelper.textPrimaryHex(context))\n        val secondaryColor = Color.parseColor(UiStyleHelper.textSecondaryHex(context))\n        val mutedColor = Color.parseColor(UiStyleHelper.textMutedHex(context))\n        val accentColor = Color.parseColor(sheetAccentHex)\n\n        val root = LinearLayout(context).apply {\n            orientation = VERTICAL\n            setPadding(dp(20), dp(4), dp(20), dp(8))\n        }\n\n        root.addView(\n            TextView(context).apply {\n                text = if (en) "TIME STAMPING" else "TYÖAIKALEIMAUS"\n                setTextColor(accentColor)\n                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)\n                setTypeface(null, Typeface.BOLD)\n                letterSpacing = 0.06f\n            }\n        )\n        root.addView(\n            TextView(context).apply {\n                text = if (isEdit) {\n                    if (en) "Edit stamp" else "Muokkaa leimausta"\n                } else {\n                    if (en) "New stamp" else "Uusi leimaus"\n                }\n                setTextColor(primaryColor)\n                setTextSize(TypedValue.COMPLEX_UNIT_SP, 19f)\n                setTypeface(null, Typeface.BOLD)\n                setPadding(0, dp(2), 0, dp(10))\n            }\n        )\n\n        val loadingBox = LinearLayout(context).apply {\n            orientation = VERTICAL\n            gravity = Gravity.CENTER\n            setPadding(0, dp(28), 0, dp(28))\n        }\n        loadingBox.addView(\n            ProgressBar(context).apply {\n                isIndeterminate = true\n                indeterminateTintList = ColorStateList.valueOf(accentColor)\n            },\n            LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT)\n        )\n        loadingBox.addView(\n            TextView(context).apply {\n                text = if (en) "Loading stamp details…" else "Haetaan leimauksen tietoja…"\n                setTextColor(mutedColor)\n                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)\n                setPadding(0, dp(10), 0, 0)\n            }\n        )\n        root.addView(loadingBox)\n\n        val formBox = LinearLayout(context).apply {\n            orientation = VERTICAL\n            visibility = View.GONE\n        }\n        root.addView(formBox)\n\n        val dialog = UiStyleHelper.createBottomSheetDialog(context, root, accentHex = sheetAccentHex)\n        root.addView(\n            createSheetCloseButton(en) { dialog.dismiss() },\n            LayoutParams(LayoutParams.MATCH_PARENT, dp(40)).apply { topMargin = dp(6) }\n        )\n        dialog.show()\n\n        scope.launch {\n            val panelState = NumeronApiClient.fetchStampEditPanelState(context, targetId)\n            if (!dialog.isShowing) return@launch\n            loadingBox.visibility = View.GONE\n\n            if (panelState == null) {\n                formBox.visibility = View.VISIBLE\n                val (errBg, errBd, errFg) = UiStyleHelper.negativeColors(context)\n                formBox.addView(\n                    TextView(context).apply {\n                        text = if (en) "Could not load stamp form. Check connection and try again."\n                        else "Leimauslomakkeen lataus epäonnistui. Tarkista yhteys ja yritä uudelleen."\n                        setTextColor(Color.parseColor(errFg))\n                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)\n                        setTypeface(null, Typeface.BOLD)\n                        background = UiStyleHelper.hairlineBg(context, errBg, 12f, errBd)\n                        setPadding(dp(14), dp(12), dp(14), dp(12))\n                    }\n                )\n                return@launch\n            }\n\n            var selectedDir = panelState.direction\n            var reasonList = panelState.reasonCodes.ifEmpty {\n                currentState?.reasonCodes.orEmpty().ifEmpty {\n                    listOf(StampReasonCode(0, if (en) "Normal working time" else "Normaali työaika"))\n                }\n            }\n            var selectedRcId = panelState.selectedReasonCodeId\n            var selectedDate = try {\n                LocalDate.parse(panelState.dateText, FMT_FULL_DATE)\n            } catch (_: Exception) {\n                LocalDate.now()\n            }\n            var selectedTime = try {\n                val parts = panelState.timeText.split(":")\n                LocalTime.of(parts[0].toInt(), parts[1].toInt())\n            } catch (_: Exception) {\n                LocalTime.now().withSecond(0).withNano(0)\n            }\n\n            if (panelState.currentSummary.isNotEmpty()) {\n                val curCard = LinearLayout(context).apply {\n                    orientation = VERTICAL\n                    background = UiStyleHelper.hairlineBg(context, altBg, 12f)\n                    setPadding(dp(12), dp(10), dp(12), dp(10))\n                }\n                curCard.addView(\n                    TextView(context).apply {\n                        text = if (en) "CURRENT STAMP" else "NYKYINEN LEIMAUS"\n                        setTextColor(mutedColor)\n                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)\n                        setTypeface(null, Typeface.BOLD)\n                        letterSpacing = 0.05f\n                    }\n                )\n                curCard.addView(\n                    TextView(context).apply {\n                        text = panelState.currentSummary\n                        setTextColor(primaryColor)\n                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)\n                        setTypeface(null, Typeface.BOLD)\n                        setPadding(0, dp(2), 0, 0)\n                        UiStyleHelper.applyTabularNums(this)\n                    }\n                )\n                formBox.addView(\n                    curCard,\n                    LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10) }\n                )\n            }\n\n            fun makeFieldLabel(label: String): TextView = TextView(context).apply {\n                text = label\n                setTextColor(mutedColor)\n                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)\n                setTypeface(null, Typeface.BOLD)\n                setPadding(dp(2), dp(6), 0, dp(4))\n            }\n\n            // Suunta (Sisään / Ulos)\n            formBox.addView(makeFieldLabel(if (en) "Direction" else "Suunta"))\n            val dirBar = UiStyleHelper.SlidingSegmentBar(context, paddingDp = 3).apply {\n                applyTheme(altBg)\n            }\n            val btnDirIn = Button(context).apply {\n                text = if (en) "In" else "Sisään"\n                isAllCaps = false\n                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)\n                minWidth = 0\n                minimumWidth = 0\n                minHeight = 0\n                minimumHeight = dp(36)\n            }\n            val btnDirOut = Button(context).apply {\n                text = if (en) "Out" else "Ulos"\n                isAllCaps = false\n                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)\n                minWidth = 0\n                minimumWidth = 0\n                minHeight = 0\n                minimumHeight = dp(36)\n            }\n            dirBar.addSegmentButton(btnDirIn, heightDp = 36)\n            dirBar.addSegmentButton(btnDirOut, heightDp = 36)\n            dirBar.selectIndex(if (selectedDir == "OUT") 1 else 0, animate = false)\n            formBox.addView(\n                dirBar,\n                LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(6) }\n            )\n\n            // Syykoodi\n            formBox.addView(makeFieldLabel(if (en) "Reason code" else "Syykoodi"))\n            val btnRc = Button(context).apply {\n                isAllCaps = false\n                gravity = Gravity.START or Gravity.CENTER_VERTICAL\n                setTextColor(primaryColor)\n                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)\n                background = UiStyleHelper.rippleHairlineBg(context, altBg, 12f)\n                setPadding(dp(12), dp(10), dp(10), dp(10))\n                compoundDrawablePadding = dp(6)\n                setCompoundDrawables(\n                    null,\n                    null,\n                    UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_chevron_down, UiStyleHelper.textMutedHex(context), 18),\n                    null\n                )\n            }\n            fun refreshRcButton() {\n                val cur = reasonList.firstOrNull { it.id == selectedRcId } ?: reasonList.firstOrNull()\n                if (cur != null) {\n                    selectedRcId = cur.id\n                    btnRc.text = cur.label\n                }\n            }\n            refreshRcButton()\n            formBox.addView(\n                btnRc,\n                LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(6) }\n            )\n\n            fun reloadReasonCodesForCurrentSelection() {\n                scope.launch {\n                    val updatedCodes = NumeronApiClient.fetchForgottenStampReasonCodes(\n                        context = context,\n                        date = selectedDate,\n                        time = selectedTime,\n                        direction = selectedDir,\n                        stampId = panelState.stampId\n                    )\n                    if (dialog.isShowing && !updatedCodes.isNullOrEmpty()) {\n                        reasonList = updatedCodes\n                        refreshRcButton()\n                    }\n                }\n            }\n\n            btnDirIn.setOnClickListener {\n                if (selectedDir != "IN") {\n                    UiStyleHelper.performTickHaptic(it)\n                    selectedDir = "IN"\n                    dirBar.selectIndex(0, animate = true)\n                    reloadReasonCodesForCurrentSelection()\n                }\n            }\n            btnDirOut.setOnClickListener {\n                if (selectedDir != "OUT") {\n                    UiStyleHelper.performTickHaptic(it)\n                    selectedDir = "OUT"\n                    dirBar.selectIndex(1, animate = true)\n                    reloadReasonCodesForCurrentSelection()\n                }\n            }\n\n            btnRc.setOnClickListener {\n                if (reasonList.isEmpty()) return@setOnClickListener\n                val rcRoot = LinearLayout(context).apply {\n                    orientation = VERTICAL\n                    setPadding(dp(20), dp(4), dp(20), dp(6))\n                }\n                rcRoot.addView(\n                    TextView(context).apply {\n                        text = if (en) "SELECT REASON CODE" else "VALITSE SYYKOODI"\n                        setTextColor(accentColor)\n                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)\n                        setTypeface(null, Typeface.BOLD)\n                        letterSpacing = 0.06f\n                        setPadding(0, 0, 0, dp(10))\n                    }\n                )\n                val rcDialog = UiStyleHelper.createBottomSheetDialog(context, rcRoot, accentHex = sheetAccentHex)\n                val (infoBg, infoBd, _) = UiStyleHelper.infoColors(context)\n                for (code in reasonList) {\n                    val active = code.id == selectedRcId\n                    val rowBtn = Button(context).apply {\n                        text = code.label\n                        isAllCaps = false\n                        gravity = Gravity.START or Gravity.CENTER_VERTICAL\n                        setTextColor(if (active) primaryColor else secondaryColor)\n                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)\n                        setTypeface(null, if (active) Typeface.BOLD else Typeface.NORMAL)\n                        background = if (active) {\n                            UiStyleHelper.rippleHairlineBg(context, infoBg, 12f, strokeHex = infoBd)\n                        } else {\n                            UiStyleHelper.rippleHairlineBg(context, altBg, 12f, strokeHex = null)\n                        }\n                        setPadding(dp(14), dp(11), dp(14), dp(11))\n                        setOnClickListener {\n                            UiStyleHelper.performTickHaptic(it)\n                            selectedRcId = code.id\n                            refreshRcButton()\n                            rcDialog.dismiss()\n                        }\n                    }\n                    rcRoot.addView(\n                        rowBtn,\n                        LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) }\n                    )\n                }\n                rcDialog.show()\n            }\n\n            // Päivämäärä ja Kellonaika rinnakkain\n            val dateTimeRow = LinearLayout(context).apply { orientation = HORIZONTAL }\n            val dateCol = LinearLayout(context).apply { orientation = VERTICAL }\n            dateCol.addView(makeFieldLabel(if (en) "Date" else "Päivämäärä"))\n            val btnDate = Button(context).apply {\n                text = selectedDate.format(FMT_FULL_DATE)\n                isAllCaps = false\n                gravity = Gravity.START or Gravity.CENTER_VERTICAL\n                setTextColor(if (panelState.isDateLocked) mutedColor else primaryColor)\n                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)\n                background = UiStyleHelper.rippleHairlineBg(context, altBg, 12f)\n                setPadding(dp(12), dp(10), dp(12), dp(10))\n                UiStyleHelper.applyTabularNums(this)\n                isEnabled = !panelState.isDateLocked\n                alpha = if (panelState.isDateLocked) 0.65f else 1f\n                setOnClickListener {\n                    UiStyleHelper.performTickHaptic(it)\n                    android.app.DatePickerDialog(\n                        context,\n                        { _, y, m, d ->\n                            selectedDate = LocalDate.of(y, m + 1, d)\n                            text = selectedDate.format(FMT_FULL_DATE)\n                            reloadReasonCodesForCurrentSelection()\n                        },\n                        selectedDate.year,\n                        selectedDate.monthValue - 1,\n                        selectedDate.dayOfMonth\n                    ).show()\n                }\n            }\n            dateCol.addView(btnDate, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))\n\n            val timeCol = LinearLayout(context).apply { orientation = VERTICAL }\n            timeCol.addView(makeFieldLabel(if (en) "Time" else "Kellonaika"))\n            val btnTime = Button(context).apply {\n                text = selectedTime.format(FMT_TIME)\n                isAllCaps = false\n                gravity = Gravity.START or Gravity.CENTER_VERTICAL\n                setTextColor(primaryColor)\n                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)\n                background = UiStyleHelper.rippleHairlineBg(context, altBg, 12f)\n                setPadding(dp(12), dp(10), dp(12), dp(10))\n                UiStyleHelper.applyTabularNums(this)\n                setOnClickListener {\n                    UiStyleHelper.performTickHaptic(it)\n                    android.app.TimePickerDialog(\n                        context,\n                        { _, h, min ->\n                            selectedTime = LocalTime.of(h, min)\n                            text = selectedTime.format(FMT_TIME)\n                        },\n                        selectedTime.hour,\n                        selectedTime.minute,\n                        true\n                    ).show()\n                }\n            }\n            timeCol.addView(btnTime, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))\n\n            dateTimeRow.addView(dateCol, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1.15f).apply { marginEnd = dp(8) })\n            dateTimeRow.addView(timeCol, LayoutParams(0, LayoutParams.WRAP_CONTENT, 0.85f))\n            formBox.addView(\n                dateTimeRow,\n                LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(6) }\n            )\n\n            if (panelState.timeWindowHint.isNotEmpty()) {\n                val (infBg, infBd, infFg) = UiStyleHelper.infoColors(context)\n                formBox.addView(\n                    TextView(context).apply {\n                        text = panelState.timeWindowHint\n                        setTextColor(Color.parseColor(infFg))\n                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)\n                        background = UiStyleHelper.hairlineBg(context, infBg, 10f, infBd)\n                        setPadding(dp(10), dp(8), dp(10), dp(8))\n                    },\n                    LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {\n                        topMargin = dp(2)\n                        bottomMargin = dp(6)\n                    }\n                )\n            }\n\n            // Lisätiedot / selite\n            val commentLabelText = if (isEdit) {\n                if (en) "Comment (required for edit/delete)" else "Lisätiedot (pakollinen muokattaessa/poistettaessa)"\n            } else {\n                if (en) "Comment" else "Lisätiedot"\n            }\n            formBox.addView(makeFieldLabel(commentLabelText))\n\n            val txtCounter = TextView(context).apply {\n                setTextColor(mutedColor)\n                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)\n                setPadding(dp(2), dp(4), 0, dp(8))\n                UiStyleHelper.applyTabularNums(this)\n            }\n            fun updateCounter(len: Int) {\n                val rem = (255 - len).coerceAtLeast(0)\n                txtCounter.text = if (en) "Characters left: $rem" else "Merkkejä jäljellä: $rem"\n            }\n\n            val editSheetComment = EditText(context).apply {\n                setText(panelState.commentText)\n                hint = if (en) "Write a note" else "Kirjoita selite"\n                setTextColor(primaryColor)\n                setHintTextColor(Color.parseColor(UiStyleHelper.textHintHex(context)))\n                textSize = 14f\n                minLines = 2\n                maxLines = 4\n                gravity = Gravity.TOP or Gravity.START\n                background = UiStyleHelper.hairlineBg(context, altBg, 12f)\n                setPadding(dp(12), dp(10), dp(12), dp(10))\n                filters = arrayOf(InputFilter.LengthFilter(255))\n                addTextChangedListener(object : TextWatcher {\n                    override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}\n                    override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}\n                    override fun afterTextChanged(s: Editable?) {\n                        updateCounter(s?.length ?: 0)\n                    }\n                })\n            }\n            updateCounter(panelState.commentText.length)\n            formBox.addView(editSheetComment, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))\n            formBox.addView(txtCounter, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))\n\n            val txtSheetError = TextView(context).apply {\n                val (errBg, errBd, errFg) = UiStyleHelper.negativeColors(context)\n                setTextColor(Color.parseColor(errFg))\n                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)\n                setTypeface(null, Typeface.BOLD)\n                background = UiStyleHelper.hairlineBg(context, errBg, 10f, errBd)\n                setPadding(dp(12), dp(9), dp(12), dp(9))\n                visibility = View.GONE\n            }\n            formBox.addView(\n                txtSheetError,\n                LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) }\n            )\n\n            val btnSaveSheet = Button(context).apply {\n                text = if (en) "Save" else "Tallenna"\n                isAllCaps = false\n                setTextColor(Color.WHITE)\n                setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)\n                setTypeface(null, Typeface.BOLD)\n                background = UiStyleHelper.rippleGradientRoundedBg(context, "#16A34A", "#15803D", 12f)\n                UiStyleHelper.attachPressScale(this)\n            }\n            val btnDeleteSheet = Button(context).apply {\n                val (negBg, negBd, negFg) = UiStyleHelper.negativeColors(context)\n                text = if (en) "Delete" else "Poista"\n                isAllCaps = false\n                setTextColor(Color.parseColor(negFg))\n                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)\n                setTypeface(null, Typeface.BOLD)\n                background = UiStyleHelper.rippleHairlineBg(context, negBg, 12f, "#33F87171", negBd)\n                visibility = if (panelState.canDelete) View.VISIBLE else View.GONE\n            }\n\n            fun setSheetBusy(busy: Boolean) {\n                btnSaveSheet.isEnabled = !busy\n                btnDeleteSheet.isEnabled = !busy\n                btnSaveSheet.alpha = if (busy) 0.6f else 1f\n                btnDeleteSheet.alpha = if (busy) 0.6f else 1f\n            }\n\n            btnSaveSheet.setOnClickListener {\n                val note = editSheetComment.text?.toString()?.trim().orEmpty()\n                if (isEdit && note.isEmpty()) {\n                    UiStyleHelper.performStampErrorHaptic(context)\n                    txtSheetError.text = if (en) "Please enter a comment when editing a stamp." else "Kirjoita selite leimausta muokattaessa."\n                    txtSheetError.visibility = View.VISIBLE\n                    return@setOnClickListener\n                }\n                txtSheetError.visibility = View.GONE\n                setSheetBusy(true)\n                scope.launch {\n                    val res = NumeronApiClient.saveEditedOrMissingStamp(\n                        context = context,\n                        stampId = panelState.stampId,\n                        direction = selectedDir,\n                        reasonCodeId = selectedRcId,\n                        date = selectedDate,\n                        time = selectedTime,\n                        comment = note\n                    )\n                    if (!dialog.isShowing) return@launch\n                    setSheetBusy(false)\n                    when (res) {\n                        is StampSubmitResult.Success -> {\n                            UiStyleHelper.performStampSuccessHaptic(context)\n                            dialog.dismiss()\n                            res.updatedState?.let {\n                                currentState = it\n                                selectedReasonCodeId = it.defaultReasonCode\n                                lastNetworkFetchMs = System.currentTimeMillis()\n                                renderStateIfChanged(it, forceRender = true)\n                            } ?: loadState(forceNetwork = true, fromSwipe = false)\n                            ShiftWidgetProvider.updateAllWidgets(context)\n                            QuickStampTileService.requestTileUpdate(context)\n                            Toast.makeText(\n                                context,\n                                if (en) "Stamp saved" else "Leimaus tallennettu",\n                                Toast.LENGTH_SHORT\n                            ).show()\n                        }\n                        is StampSubmitResult.ValidationRejected -> {\n                            UiStyleHelper.performStampErrorHaptic(context)\n                            txtSheetError.text = res.message\n                            txtSheetError.visibility = View.VISIBLE\n                        }\n                        is StampSubmitResult.Failed -> {\n                            UiStyleHelper.performStampErrorHaptic(context)\n                            txtSheetError.text = res.message\n                            txtSheetError.visibility = View.VISIBLE\n                        }\n                        else -> {}\n                    }\n                }\n            }\n\n            btnDeleteSheet.setOnClickListener {\n                val note = editSheetComment.text?.toString()?.trim().orEmpty()\n                if (note.isEmpty()) {\n                    UiStyleHelper.performStampErrorHaptic(context)\n                    txtSheetError.text = if (en) "Please enter a comment before deleting." else "Kirjoita selite ennen leimauksen poistoa."\n                    txtSheetError.visibility = View.VISIBLE\n                    return@setOnClickListener\n                }\n                UiStyleHelper.performTickHaptic(it)\n                val confirmRoot = LinearLayout(context).apply {\n                    orientation = VERTICAL\n                    setPadding(dp(20), dp(4), dp(20), dp(8))\n                }\n                confirmRoot.addView(\n                    TextView(context).apply {\n                        text = if (en) "DELETE STAMP" else "POISTA LEIMAUS"\n                        setTextColor(Color.parseColor(UiStyleHelper.negativeTextHex(context)))\n                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)\n                        setTypeface(null, Typeface.BOLD)\n                        letterSpacing = 0.06f\n                    }\n                )\n                confirmRoot.addView(\n                    TextView(context).apply {\n                        text = if (en) "Are you sure you want to delete this stamp?" else "Haluatko varmasti poistaa tämän leimauksen?"\n                        setTextColor(secondaryColor)\n                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)\n                        setPadding(0, dp(8), 0, dp(16))\n                    }\n                )\n                val confirmSheet = UiStyleHelper.createBottomSheetDialog(context, confirmRoot)\n                val cRow = LinearLayout(context).apply { orientation = HORIZONTAL }\n                val bNo = Button(context).apply {\n                    text = if (en) "Cancel" else "Peruuta"\n                    isAllCaps = false\n                    setTextColor(secondaryColor)\n                    background = UiStyleHelper.rippleHairlineBg(context, btnBg, 12f)\n                    setOnClickListener { confirmSheet.dismiss() }\n                }\n                val bYes = Button(context).apply {\n                    text = if (en) "Delete" else "Poista"\n                    isAllCaps = false\n                    setTextColor(Color.WHITE)\n                    setTypeface(null, Typeface.BOLD)\n                    background = UiStyleHelper.rippleGradientRoundedBg(context, "#DC2626", "#B91C1C", 12f)\n                    setOnClickListener {\n                        confirmSheet.dismiss()\n                        txtSheetError.visibility = View.GONE\n                        setSheetBusy(true)\n                        scope.launch {\n                            val delRes = NumeronApiClient.deleteStamp(context, panelState.stampId, note)\n                            if (!dialog.isShowing) return@launch\n                            setSheetBusy(false)\n                            when (delRes) {\n                                is StampSubmitResult.Success -> {\n                                    UiStyleHelper.performStampSuccessHaptic(context)\n                                    dialog.dismiss()\n                                    delRes.updatedState?.let {\n                                        currentState = it\n                                        lastNetworkFetchMs = System.currentTimeMillis()\n                                        renderStateIfChanged(it, forceRender = true)\n                                    } ?: loadState(forceNetwork = true, fromSwipe = false)\n                                    ShiftWidgetProvider.updateAllWidgets(context)\n                                    QuickStampTileService.requestTileUpdate(context)\n                                    Toast.makeText(\n                                        context,\n                                        if (en) "Stamp deleted" else "Leimaus poistettu",\n                                        Toast.LENGTH_SHORT\n                                    ).show()\n                                }\n                                is StampSubmitResult.ValidationRejected -> {\n                                    UiStyleHelper.performStampErrorHaptic(context)\n                                    txtSheetError.text = delRes.message\n                                    txtSheetError.visibility = View.VISIBLE\n                                }\n                                is StampSubmitResult.Failed -> {\n                                    UiStyleHelper.performStampErrorHaptic(context)\n                                    txtSheetError.text = delRes.message\n                                    txtSheetError.visibility = View.VISIBLE\n                                }\n                                else -> {}\n                            }\n                        }\n                    }\n                }\n                cRow.addView(bNo, LayoutParams(0, dp(44), 1f).apply { marginEnd = dp(8) })\n                cRow.addView(bYes, LayoutParams(0, dp(44), 1f))\n                confirmRoot.addView(cRow)\n                confirmSheet.show()\n            }\n\n            formBox.addView(btnSaveSheet, LayoutParams(LayoutParams.MATCH_PARENT, dp(46)))\n            if (panelState.canDelete) {\n                formBox.addView(\n                    btnDeleteSheet,\n                    LayoutParams(LayoutParams.MATCH_PARENT, dp(42)).apply { topMargin = dp(8) }\n                )\n            }\n            formBox.visibility = View.VISIBLE\n        }\n    }\n\n    private fun createSheetCloseButton(en: Boolean, onClick: () -> Unit): Button =\n        Button(context).apply {\n            text = if (en) "Close" else "Sulje"\n            isAllCaps = false\n            setTextColor(Color.parseColor(UiStyleHelper.textMutedHex(context)))\n            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)\n            background = UiStyleHelper.rippleTransparentBg(context, 12f)\n            setOnClickListener { onClick() }\n        }'
+            val absences = mutableListOf<CalendarDisplayAbsence>()
+            el.select(".schedule-item-container.schedule-item-absence").forEach { aItem ->
+                val rawTitle = aItem.selectFirst(".schedule-item-description-heading")
+                    ?.text()
+                    ?.replace(LEADING_DIGITS_REGEX, "")
+                    ?.replace(WHITESPACE_REGEX, " ")
+                    ?.trim()
+                    .orEmpty()
+                if (rawTitle.isNotEmpty() && !isDisplayIgnoredAbsence(rawTitle)) {
+                    val kind = classifyDisplayAbsence(rawTitle)
+                    if (absences.none { it.title.equals(rawTitle, ignoreCase = true) }) {
+                        absences.add(CalendarDisplayAbsence(rawTitle, kind, 1))
+                    }
+                }
+            }
 
-REQUEST_SHEET_KT = '    fun openRequestFormSheet(\n        requestId: Int? = null,\n        preselectedDate: LocalDate? = null,\n        preselectedTypeId: Int? = null\n    ) {\n        val en = DemoModeHelper.isEnglish(context)\n        if (DemoModeHelper.isDemoEnabled(context)) {\n            Toast.makeText(\n                context,\n                if (en) "Demo mode: Request editing is disabled" else "Demotila: Toiveen muokkaus ei ole käytössä demossa",\n                Toast.LENGTH_SHORT\n            ).show()\n            return\n        }\n        val baseUrl = UrlNormalizer.getSavedBaseUrl(context)\n        if (baseUrl.isBlank()) {\n            Toast.makeText(\n                context,\n                if (en) "Set organization ID in settings first" else "Aseta ensin organisaatiotunnus asetuksista",\n                Toast.LENGTH_LONG\n            ).show()\n            return\n        }\n\n        val isEdit = requestId != null && requestId > 0\n        val accentHex = UiStyleHelper.accentHex(context)\n        val altBg = UiStyleHelper.cardAltHex(context)\n        val btnBg = UiStyleHelper.headerCellHex(context)\n        val primaryColor = Color.parseColor(UiStyleHelper.textPrimaryHex(context))\n        val secondaryColor = Color.parseColor(UiStyleHelper.textSecondaryHex(context))\n        val mutedColor = Color.parseColor(UiStyleHelper.textMutedHex(context))\n        val accentColor = Color.parseColor(accentHex)\n\n        val root = LinearLayout(context).apply {\n            orientation = VERTICAL\n            setPadding(dp(20), dp(4), dp(20), dp(8))\n        }\n\n        root.addView(\n            TextView(context).apply {\n                text = if (en) "REQUESTS" else "TOIVEET"\n                setTextColor(accentColor)\n                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)\n                setTypeface(null, Typeface.BOLD)\n                letterSpacing = 0.06f\n            }\n        )\n        val titleTv = TextView(context).apply {\n            text = if (isEdit) {\n                if (en) "Edit request" else "Muokkaa toivetta"\n            } else {\n                if (en) "New request" else "Uusi toive"\n            }\n            setTextColor(primaryColor)\n            setTextSize(TypedValue.COMPLEX_UNIT_SP, 19f)\n            setTypeface(null, Typeface.BOLD)\n            setPadding(0, dp(2), 0, dp(10))\n        }\n        root.addView(titleTv)\n\n        val loadingBox = LinearLayout(context).apply {\n            orientation = VERTICAL\n            gravity = Gravity.CENTER\n            setPadding(0, dp(28), 0, dp(28))\n        }\n        loadingBox.addView(\n            ProgressBar(context).apply {\n                isIndeterminate = true\n                indeterminateTintList = ColorStateList.valueOf(accentColor)\n            },\n            LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT)\n        )\n        loadingBox.addView(\n            TextView(context).apply {\n                text = if (en) "Loading request form…" else "Haetaan toivelomaketta…"\n                setTextColor(mutedColor)\n                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)\n                setPadding(0, dp(10), 0, 0)\n            }\n        )\n        root.addView(loadingBox)\n\n        val formBox = LinearLayout(context).apply {\n            orientation = VERTICAL\n            visibility = View.GONE\n        }\n        root.addView(formBox)\n\n        val dialog = UiStyleHelper.createBottomSheetDialog(context, root, accentHex = accentHex)\n        val btnClose = Button(context).apply {\n            text = if (en) "Close" else "Sulje"\n            isAllCaps = false\n            setTextColor(mutedColor)\n            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)\n            background = UiStyleHelper.rippleTransparentBg(context, 12f)\n            setOnClickListener { dialog.dismiss() }\n        }\n        root.addView(btnClose, LayoutParams(LayoutParams.MATCH_PARENT, dp(40)).apply { topMargin = dp(6) })\n        dialog.show()\n\n        fun populateForm(initialState: RequestFormState) {\n            if (!dialog.isShowing) return\n            loadingBox.visibility = View.GONE\n            formBox.removeAllViews()\n            formBox.visibility = View.VISIBLE\n\n            var activeState = initialState\n            var selectedTypeId = activeState.selectedTypeId\n            var isFullDay = activeState.isFullDay\n            var dateFrom = try {\n                LocalDate.parse(activeState.dateFromText, DateTimeFormatter.ofPattern("dd.MM.yyyy"))\n            } catch (_: Exception) {\n                preselectedDate ?: LocalDate.now()\n            }\n            var dateTo = try {\n                LocalDate.parse(activeState.dateToText, DateTimeFormatter.ofPattern("dd.MM.yyyy"))\n            } catch (_: Exception) {\n                dateFrom\n            }\n            var timeFrom = try {\n                val p = activeState.timeFromText.split(":")\n                LocalTime.of(p[0].toInt(), p[1].toInt())\n            } catch (_: Exception) {\n                LocalTime.of(8, 0)\n            }\n            var timeTo = try {\n                val p = activeState.timeToText.split(":")\n                LocalTime.of(p[0].toInt(), p[1].toInt())\n            } catch (_: Exception) {\n                LocalTime.of(16, 0)\n            }\n\n            fun makeLabel(label: String): TextView = TextView(context).apply {\n                text = label\n                setTextColor(mutedColor)\n                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)\n                setTypeface(null, Typeface.BOLD)\n                setPadding(dp(2), dp(6), 0, dp(4))\n            }\n\n            if (activeState.statusText.isNotEmpty()) {\n                val (sBg, sBd, sFg) = when (activeState.statusCode) {\n                    50 -> UiStyleHelper.positiveColors(context)\n                    40 -> UiStyleHelper.warningColors(context)\n                    80 -> UiStyleHelper.negativeColors(context)\n                    else -> UiStyleHelper.infoColors(context)\n                }\n                formBox.addView(\n                    TextView(context).apply {\n                        text = activeState.statusText\n                        setTextColor(Color.parseColor(sFg))\n                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)\n                        setTypeface(null, Typeface.BOLD)\n                        background = UiStyleHelper.hairlineBg(context, sBg, 10f, sBd)\n                        setPadding(dp(12), dp(8), dp(12), dp(8))\n                    },\n                    LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) }\n                )\n            }\n\n            if (activeState.setupMessage.isNotEmpty()) {\n                val (iBg, iBd, iFg) = UiStyleHelper.infoColors(context)\n                formBox.addView(\n                    TextView(context).apply {\n                        text = activeState.setupMessage\n                        setTextColor(Color.parseColor(iFg))\n                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)\n                        background = UiStyleHelper.hairlineBg(context, iBg, 10f, iBd)\n                        setPadding(dp(10), dp(8), dp(10), dp(8))\n                    },\n                    LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(6) }\n                )\n            }\n\n            // Toivetyyppi\n            formBox.addView(makeLabel(if (en) "Request type" else "Toivetyyppi"))\n            val btnType = Button(context).apply {\n                isAllCaps = false\n                gravity = Gravity.START or Gravity.CENTER_VERTICAL\n                setTextColor(if (activeState.isTypeReadOnly) mutedColor else primaryColor)\n                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)\n                background = UiStyleHelper.rippleHairlineBg(context, altBg, 12f)\n                setPadding(dp(12), dp(10), dp(10), dp(10))\n                compoundDrawablePadding = dp(6)\n                isEnabled = !activeState.isTypeReadOnly\n                alpha = if (activeState.isTypeReadOnly) 0.7f else 1f\n                if (!activeState.isTypeReadOnly) {\n                    setCompoundDrawables(\n                        null,\n                        null,\n                        UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_chevron_down, UiStyleHelper.textMutedHex(context), 18),\n                        null\n                    )\n                }\n            }\n            val currentOpt = activeState.requestTypes.firstOrNull { it.id == selectedTypeId }\n                ?: activeState.requestTypes.firstOrNull()\n            if (currentOpt != null) {\n                selectedTypeId = currentOpt.id\n                btnType.text = currentOpt.label\n            } else {\n                btnType.text = if (en) "Select request type" else "Valitse toivetyyppi"\n            }\n            formBox.addView(\n                btnType,\n                LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(6) }\n            )\n\n            btnType.setOnClickListener {\n                if (activeState.requestTypes.isEmpty() || activeState.isTypeReadOnly) return@setOnClickListener\n                val typeRoot = LinearLayout(context).apply {\n                    orientation = VERTICAL\n                    setPadding(dp(20), dp(4), dp(20), dp(6))\n                }\n                typeRoot.addView(\n                    TextView(context).apply {\n                        text = if (en) "SELECT REQUEST TYPE" else "VALITSE TOIVETYYPPI"\n                        setTextColor(accentColor)\n                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)\n                        setTypeface(null, Typeface.BOLD)\n                        letterSpacing = 0.06f\n                        setPadding(0, 0, 0, dp(10))\n                    }\n                )\n                val typeDialog = UiStyleHelper.createBottomSheetDialog(context, typeRoot, accentHex = accentHex)\n                val (infoBg, infoBd, _) = UiStyleHelper.infoColors(context)\n                for (opt in activeState.requestTypes) {\n                    val active = opt.id == selectedTypeId\n                    val rowBtn = Button(context).apply {\n                        text = opt.label\n                        isAllCaps = false\n                        gravity = Gravity.START or Gravity.CENTER_VERTICAL\n                        setTextColor(if (active) primaryColor else secondaryColor)\n                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)\n                        setTypeface(null, if (active) Typeface.BOLD else Typeface.NORMAL)\n                        background = if (active) {\n                            UiStyleHelper.rippleHairlineBg(context, infoBg, 12f, strokeHex = infoBd)\n                        } else {\n                            UiStyleHelper.rippleHairlineBg(context, altBg, 12f, strokeHex = null)\n                        }\n                        setPadding(dp(14), dp(11), dp(14), dp(11))\n                        setOnClickListener {\n                            UiStyleHelper.performTickHaptic(it)\n                            typeDialog.dismiss()\n                            if (opt.id != selectedTypeId) {\n                                formBox.visibility = View.GONE\n                                loadingBox.visibility = View.VISIBLE\n                                scope.launch {\n                                    val reloaded = NumeronApiClient.fetchRequestFormState(\n                                        context = context,\n                                        requestId = null,\n                                        preselectedDate = dateFrom,\n                                        preselectedTypeId = opt.id\n                                    )\n                                    if (reloaded != null) {\n                                        populateForm(reloaded)\n                                    } else {\n                                        selectedTypeId = opt.id\n                                        btnType.text = opt.label\n                                        loadingBox.visibility = View.GONE\n                                        formBox.visibility = View.VISIBLE\n                                    }\n                                }\n                            }\n                        }\n                    }\n                    typeRoot.addView(\n                        rowBtn,\n                        LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) }\n                    )\n                }\n                typeDialog.show()\n            }\n\n            // Koko päivän -kytkin\n            val timeFromBox = LinearLayout(context).apply { orientation = VERTICAL }\n            val timeToBox = LinearLayout(context).apply { orientation = VERTICAL }\n            val dateToBox = LinearLayout(context).apply { orientation = VERTICAL }\n\n            fun syncTimeAndDateVisibility() {\n                val showTimes = !isFullDay\n                timeFromBox.visibility = if (showTimes) View.VISIBLE else View.GONE\n                timeToBox.visibility = if (showTimes) View.VISIBLE else View.GONE\n                if (activeState.isOneDayOnly) {\n                    dateTo = dateFrom\n                }\n                dateToBox.visibility = if (activeState.isOneDayOnly) View.GONE else View.VISIBLE\n            }\n\n            if (activeState.showFullDaySwitch) {\n                val fdRow = LinearLayout(context).apply {\n                    orientation = HORIZONTAL\n                    gravity = Gravity.CENTER_VERTICAL\n                    background = UiStyleHelper.hairlineBg(context, altBg, 12f)\n                    setPadding(dp(12), dp(9), dp(12), dp(9))\n                }\n                fdRow.addView(\n                    TextView(context).apply {\n                        text = if (en) "All day" else "Koko päivän"\n                        setTextColor(primaryColor)\n                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)\n                        setTypeface(null, Typeface.BOLD)\n                    },\n                    LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)\n                )\n                val swFullDay = android.widget.Switch(context).apply {\n                    isChecked = isFullDay\n                    isEnabled = activeState.canSave\n                    setOnCheckedChangeListener { swView, checked ->\n                        UiStyleHelper.performTickHaptic(swView)\n                        isFullDay = checked\n                        syncTimeAndDateVisibility()\n                    }\n                }\n                fdRow.addView(swFullDay)\n                formBox.addView(\n                    fdRow,\n                    LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {\n                        topMargin = dp(4)\n                        bottomMargin = dp(6)\n                    }\n                )\n            }\n\n            // Alkaa (päivä + kellonaika)\n            val fmtDmy = DateTimeFormatter.ofPattern("dd.MM.yyyy")\n            val fmtHm = DateTimeFormatter.ofPattern("HH:mm")\n\n            val startRow = LinearLayout(context).apply { orientation = HORIZONTAL }\n            val dateFromBox = LinearLayout(context).apply { orientation = VERTICAL }\n            dateFromBox.addView(makeLabel(if (en) "Start date" else "Alkaa"))\n            val btnDateFrom = Button(context).apply {\n                text = dateFrom.format(fmtDmy)\n                isAllCaps = false\n                gravity = Gravity.START or Gravity.CENTER_VERTICAL\n                setTextColor(if (activeState.canSave) primaryColor else mutedColor)\n                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)\n                background = UiStyleHelper.rippleHairlineBg(context, altBg, 12f)\n                setPadding(dp(12), dp(10), dp(12), dp(10))\n                UiStyleHelper.applyTabularNums(this)\n                isEnabled = activeState.canSave\n            }\n            dateFromBox.addView(btnDateFrom, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))\n\n            timeFromBox.addView(makeLabel(if (en) "Start time" else "Alkaa klo"))\n            val btnTimeFrom = Button(context).apply {\n                text = timeFrom.format(fmtHm)\n                isAllCaps = false\n                gravity = Gravity.START or Gravity.CENTER_VERTICAL\n                setTextColor(if (activeState.canSave && !activeState.isTimeFromReadOnly) primaryColor else mutedColor)\n                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)\n                background = UiStyleHelper.rippleHairlineBg(context, altBg, 12f)\n                setPadding(dp(12), dp(10), dp(12), dp(10))\n                UiStyleHelper.applyTabularNums(this)\n                isEnabled = activeState.canSave && !activeState.isTimeFromReadOnly\n                setOnClickListener {\n                    UiStyleHelper.performTickHaptic(it)\n                    android.app.TimePickerDialog(\n                        context,\n                        { _, h, min ->\n                            timeFrom = LocalTime.of(h, min)\n                            text = timeFrom.format(fmtHm)\n                        },\n                        timeFrom.hour,\n                        timeFrom.minute,\n                        true\n                    ).show()\n                }\n            }\n            timeFromBox.addView(btnTimeFrom, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))\n\n            startRow.addView(dateFromBox, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1.15f).apply { marginEnd = dp(8) })\n            startRow.addView(timeFromBox, LayoutParams(0, LayoutParams.WRAP_CONTENT, 0.85f))\n            formBox.addView(\n                startRow,\n                LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(4) }\n            )\n\n            // Päättyy (päivä + kellonaika)\n            val endRow = LinearLayout(context).apply { orientation = HORIZONTAL }\n            dateToBox.addView(makeLabel(if (en) "End date" else "Päättyy"))\n            val btnDateTo = Button(context).apply {\n                text = dateTo.format(fmtDmy)\n                isAllCaps = false\n                gravity = Gravity.START or Gravity.CENTER_VERTICAL\n                setTextColor(if (activeState.canSave && !activeState.isDateToReadOnly) primaryColor else mutedColor)\n                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)\n                background = UiStyleHelper.rippleHairlineBg(context, altBg, 12f)\n                setPadding(dp(12), dp(10), dp(12), dp(10))\n                UiStyleHelper.applyTabularNums(this)\n                isEnabled = activeState.canSave && !activeState.isDateToReadOnly\n                setOnClickListener {\n                    UiStyleHelper.performTickHaptic(it)\n                    android.app.DatePickerDialog(\n                        context,\n                        { _, y, m, d ->\n                            val picked = LocalDate.of(y, m + 1, d)\n                            dateTo = if (picked.isBefore(dateFrom)) dateFrom else picked\n                            text = dateTo.format(fmtDmy)\n                        },\n                        dateTo.year,\n                        dateTo.monthValue - 1,\n                        dateTo.dayOfMonth\n                    ).show()\n                }\n            }\n            dateToBox.addView(btnDateTo, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))\n\n            btnDateFrom.setOnClickListener {\n                UiStyleHelper.performTickHaptic(it)\n                android.app.DatePickerDialog(\n                    context,\n                    { _, y, m, d ->\n                        dateFrom = LocalDate.of(y, m + 1, d)\n                        btnDateFrom.text = dateFrom.format(fmtDmy)\n                        if (activeState.isOneDayOnly || dateTo.isBefore(dateFrom)) {\n                            dateTo = dateFrom\n                            btnDateTo.text = dateTo.format(fmtDmy)\n                        }\n                    },\n                    dateFrom.year,\n                    dateFrom.monthValue - 1,\n                    dateFrom.dayOfMonth\n                ).show()\n            }\n\n            timeToBox.addView(makeLabel(if (en) "End time" else "Päättyy klo"))\n            val btnTimeTo = Button(context).apply {\n                text = timeTo.format(fmtHm)\n                isAllCaps = false\n                gravity = Gravity.START or Gravity.CENTER_VERTICAL\n                setTextColor(if (activeState.canSave && !activeState.isTimeToReadOnly) primaryColor else mutedColor)\n                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)\n                background = UiStyleHelper.rippleHairlineBg(context, altBg, 12f)\n                setPadding(dp(12), dp(10), dp(12), dp(10))\n                UiStyleHelper.applyTabularNums(this)\n                isEnabled = activeState.canSave && !activeState.isTimeToReadOnly\n                setOnClickListener {\n                    UiStyleHelper.performTickHaptic(it)\n                    android.app.TimePickerDialog(\n                        context,\n                        { _, h, min ->\n                            timeTo = LocalTime.of(h, min)\n                            text = timeTo.format(fmtHm)\n                        },\n                        timeTo.hour,\n                        timeTo.minute,\n                        true\n                    ).show()\n                }\n            }\n            timeToBox.addView(btnTimeTo, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))\n\n            endRow.addView(dateToBox, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1.15f).apply { marginEnd = dp(8) })\n            endRow.addView(timeToBox, LayoutParams(0, LayoutParams.WRAP_CONTENT, 0.85f))\n            formBox.addView(\n                endRow,\n                LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(6) }\n            )\n            syncTimeAndDateVisibility()\n\n            // Info-kenttä\n            formBox.addView(makeLabel(if (en) "Info / Note" else "Lisätiedot"))\n            val txtCounter = TextView(context).apply {\n                setTextColor(mutedColor)\n                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)\n                setPadding(dp(2), dp(4), 0, dp(8))\n                UiStyleHelper.applyTabularNums(this)\n            }\n            fun updateCounter(len: Int) {\n                val rem = (255 - len).coerceAtLeast(0)\n                txtCounter.text = if (en) "Characters left: $rem" else "Merkkejä jäljellä: $rem"\n            }\n            val editInfo = android.widget.EditText(context).apply {\n                setText(activeState.infoText)\n                hint = if (en) "Optional note" else "Valinnainen lisätieto"\n                setTextColor(if (activeState.canSave) primaryColor else mutedColor)\n                setHintTextColor(Color.parseColor(UiStyleHelper.textHintHex(context)))\n                textSize = 14f\n                minLines = 2\n                maxLines = 4\n                gravity = Gravity.TOP or Gravity.START\n                background = UiStyleHelper.hairlineBg(context, altBg, 12f)\n                setPadding(dp(12), dp(10), dp(12), dp(10))\n                isEnabled = activeState.canSave\n                filters = arrayOf(android.text.InputFilter.LengthFilter(255))\n                addTextChangedListener(object : android.text.TextWatcher {\n                    override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}\n                    override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}\n                    override fun afterTextChanged(s: android.text.Editable?) {\n                        updateCounter(s?.length ?: 0)\n                    }\n                })\n            }\n            updateCounter(activeState.infoText.length)\n            formBox.addView(editInfo, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))\n            formBox.addView(txtCounter, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))\n\n            val txtErr = TextView(context).apply {\n                val (errBg, errBd, errFg) = UiStyleHelper.negativeColors(context)\n                setTextColor(Color.parseColor(errFg))\n                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)\n                setTypeface(null, Typeface.BOLD)\n                background = UiStyleHelper.hairlineBg(context, errBg, 10f, errBd)\n                setPadding(dp(12), dp(9), dp(12), dp(9))\n                visibility = View.GONE\n            }\n            formBox.addView(\n                txtErr,\n                LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) }\n            )\n\n            val btnSave = Button(context).apply {\n                text = if (en) "Save" else "Tallenna"\n                isAllCaps = false\n                setTextColor(Color.WHITE)\n                setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)\n                setTypeface(null, Typeface.BOLD)\n                background = UiStyleHelper.rippleGradientRoundedBg(context, "#2090D8", "#1675B5", 12f)\n                UiStyleHelper.attachPressScale(this)\n                visibility = if (activeState.canSave) View.VISIBLE else View.GONE\n            }\n            val btnDelete = Button(context).apply {\n                val (negBg, negBd, negFg) = UiStyleHelper.negativeColors(context)\n                text = if (en) "Delete request" else "Poista toive"\n                isAllCaps = false\n                setTextColor(Color.parseColor(negFg))\n                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)\n                setTypeface(null, Typeface.BOLD)\n                background = UiStyleHelper.rippleHairlineBg(context, negBg, 12f, "#33F87171", negBd)\n                visibility = if (activeState.canDelete) View.VISIBLE else View.GONE\n            }\n\n            fun setBusy(busy: Boolean) {\n                btnSave.isEnabled = !busy\n                btnDelete.isEnabled = !busy\n                btnSave.alpha = if (busy) 0.6f else 1f\n                btnDelete.alpha = if (busy) 0.6f else 1f\n            }\n\n            btnSave.setOnClickListener {\n                txtErr.visibility = View.GONE\n                setBusy(true)\n                scope.launch {\n                    val res = NumeronApiClient.submitRequestForm(\n                        context = context,\n                        formState = activeState,\n                        selectedTypeId = selectedTypeId,\n                        isFullDay = isFullDay,\n                        dateFromText = dateFrom.format(fmtDmy),\n                        timeFromText = timeFrom.format(fmtHm),\n                        dateToText = dateTo.format(fmtDmy),\n                        timeToText = timeTo.format(fmtHm),\n                        infoText = editInfo.text?.toString()?.trim().orEmpty(),\n                        isDelete = false\n                    )\n                    if (!dialog.isShowing) return@launch\n                    setBusy(false)\n                    when (res) {\n                        is RequestSubmitResult.Success -> {\n                            UiStyleHelper.performStampSuccessHaptic(context)\n                            dialog.dismiss()\n                            refreshAfterWebEdit()\n                            onRequestSaved?.invoke()\n                            Toast.makeText(\n                                context,\n                                if (en) "Request saved" else "Toive tallennettu",\n                                Toast.LENGTH_SHORT\n                            ).show()\n                        }\n                        is RequestSubmitResult.Rejected -> {\n                            UiStyleHelper.performStampErrorHaptic(context)\n                            txtErr.text = res.message\n                            txtErr.visibility = View.VISIBLE\n                        }\n                        is RequestSubmitResult.Failed -> {\n                            UiStyleHelper.performStampErrorHaptic(context)\n                            txtErr.text = res.message\n                            txtErr.visibility = View.VISIBLE\n                        }\n                    }\n                }\n            }\n\n            btnDelete.setOnClickListener {\n                UiStyleHelper.performTickHaptic(it)\n                val confirmRoot = LinearLayout(context).apply {\n                    orientation = VERTICAL\n                    setPadding(dp(20), dp(4), dp(20), dp(8))\n                }\n                confirmRoot.addView(\n                    TextView(context).apply {\n                        text = if (en) "DELETE REQUEST" else "POISTA TOIVE"\n                        setTextColor(Color.parseColor(UiStyleHelper.negativeTextHex(context)))\n                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)\n                        setTypeface(null, Typeface.BOLD)\n                        letterSpacing = 0.06f\n                    }\n                )\n                confirmRoot.addView(\n                    TextView(context).apply {\n                        text = if (en) "Are you sure you want to delete this request?" else "Haluatko varmasti poistaa tämän toiveen?"\n                        setTextColor(secondaryColor)\n                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)\n                        setPadding(0, dp(8), 0, dp(16))\n                    }\n                )\n                val confirmSheet = UiStyleHelper.createBottomSheetDialog(context, confirmRoot)\n                val cRow = LinearLayout(context).apply { orientation = HORIZONTAL }\n                val bNo = Button(context).apply {\n                    text = if (en) "Cancel" else "Peruuta"\n                    isAllCaps = false\n                    setTextColor(secondaryColor)\n                    background = UiStyleHelper.rippleHairlineBg(context, btnBg, 12f)\n                    setOnClickListener { confirmSheet.dismiss() }\n                }\n                val bYes = Button(context).apply {\n                    text = if (en) "Delete" else "Poista"\n                    isAllCaps = false\n                    setTextColor(Color.WHITE)\n                    setTypeface(null, Typeface.BOLD)\n                    background = UiStyleHelper.rippleGradientRoundedBg(context, "#DC2626", "#B91C1C", 12f)\n                    setOnClickListener {\n                        confirmSheet.dismiss()\n                        txtErr.visibility = View.GONE\n                        setBusy(true)\n                        scope.launch {\n                            val delRes = NumeronApiClient.submitRequestForm(\n                                context = context,\n                                formState = activeState,\n                                selectedTypeId = selectedTypeId,\n                                isFullDay = isFullDay,\n                                dateFromText = dateFrom.format(fmtDmy),\n                                timeFromText = timeFrom.format(fmtHm),\n                                dateToText = dateTo.format(fmtDmy),\n                                timeToText = timeTo.format(fmtHm),\n                                infoText = editInfo.text?.toString()?.trim().orEmpty(),\n                                isDelete = true\n                            )\n                            if (!dialog.isShowing) return@launch\n                            setBusy(false)\n                            when (delRes) {\n                                is RequestSubmitResult.Success -> {\n                                    UiStyleHelper.performStampSuccessHaptic(context)\n                                    dialog.dismiss()\n                                    refreshAfterWebEdit()\n                                    onRequestSaved?.invoke()\n                                    Toast.makeText(\n                                        context,\n                                        if (en) "Request deleted" else "Toive poistettu",\n                                        Toast.LENGTH_SHORT\n                                    ).show()\n                                }\n                                is RequestSubmitResult.Rejected -> {\n                                    UiStyleHelper.performStampErrorHaptic(context)\n                                    txtErr.text = delRes.message\n                                    txtErr.visibility = View.VISIBLE\n                                }\n                                is RequestSubmitResult.Failed -> {\n                                    UiStyleHelper.performStampErrorHaptic(context)\n                                    txtErr.text = delRes.message\n                                    txtErr.visibility = View.VISIBLE\n                                }\n                            }\n                        }\n                    }\n                }\n                cRow.addView(bNo, LayoutParams(0, dp(44), 1f).apply { marginEnd = dp(8) })\n                cRow.addView(bYes, LayoutParams(0, dp(44), 1f))\n                confirmRoot.addView(cRow)\n                confirmSheet.show()\n            }\n\n            if (activeState.canSave) {\n                formBox.addView(btnSave, LayoutParams(LayoutParams.MATCH_PARENT, dp(46)))\n            }\n            if (activeState.canDelete) {\n                formBox.addView(\n                    btnDelete,\n                    LayoutParams(LayoutParams.MATCH_PARENT, dp(42)).apply { topMargin = dp(8) }\n                )\n            }\n        }\n\n        scope.launch {\n            val loaded = NumeronApiClient.fetchRequestFormState(\n                context = context,\n                requestId = requestId,\n                preselectedDate = preselectedDate,\n                preselectedTypeId = preselectedTypeId\n            )\n            if (!dialog.isShowing) return@launch\n            if (loaded != null) {\n                populateForm(loaded)\n            } else {\n                loadingBox.visibility = View.GONE\n                formBox.visibility = View.VISIBLE\n                val (errBg, errBd, errFg) = UiStyleHelper.negativeColors(context)\n                formBox.addView(\n                    TextView(context).apply {\n                        text = if (en) "Could not load request form. Check connection and try again."\n                        else "Toivelomakkeen lataus epäonnistui. Tarkista yhteys ja yritä uudelleen."\n                        setTextColor(Color.parseColor(errFg))\n                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)\n                        setTypeface(null, Typeface.BOLD)\n                        background = UiStyleHelper.hairlineBg(context, errBg, 12f, errBd)\n                        setPadding(dp(14), dp(12), dp(14), dp(12))\n                    }\n                )\n            }\n        }\n    }'
+            val comments = mutableListOf<String>()
+            el.select(".schedule-item-container.schedule-item-work .schedule-item-comment").forEach { cEl ->
+                val cTxt = cEl.text().replace(WHITESPACE_REGEX, " ").trim()
+                if (cTxt.isNotEmpty() && cTxt !in comments) {
+                    comments.add(cTxt)
+                }
+            }
 
-SHIFTS_DAY_DETAILS_TAIL_KT = '        val otherRequestsBox = LinearLayout(context).apply {\n            orientation = VERTICAL\n            background = UiStyleHelper.cardCornerAccentBg(\n                context = context,\n                fillHex = altBg,\n                radiusDp = 14f,\n                accentHex = UiStyleHelper.accentHex(context),\n                strong = false\n            )\n            setPadding(dp(12), dp(10), dp(12), dp(10))\n            visibility = View.GONE\n        }\n        contentBox.addView(\n            otherRequestsBox,\n            LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {\n                bottomMargin = dp(8)\n            }\n        )\n\n        root.addView(contentBox)\n\n        val dialog = UiStyleHelper.createBottomSheetDialog(context, root)\n\n        if (!DemoModeHelper.isDemoEnabled(context)) {\n            val baseUrl = UrlNormalizer.getSavedBaseUrl(context)\n\n            val btnAddReq = Button(context).apply {\n                text = if (en) "Add Request" else "Lisää toive"\n                isAllCaps = false\n                setTextColor(Color.WHITE)\n                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)\n                setTypeface(null, Typeface.BOLD)\n                background = UiStyleHelper.rippleGradientRoundedBg(context, "#2090D8", "#1675B5", 12f)\n                compoundDrawablePadding = dp(5)\n                setCompoundDrawables(\n                    UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_plus, "#FFFFFF", 15),\n                    null,\n                    null,\n                    null\n                )\n                UiStyleHelper.attachPressScale(this)\n                setOnClickListener {\n                    dialog.dismiss()\n                    if (baseUrl.isNotBlank()) {\n                        onOpenRequestSheet(\n                            date,\n                            null,\n                            if (en) "New request ($dateStr)" else "Uusi toive ($dateStr)"\n                        )\n                    }\n                }\n            }\n            root.addView(btnAddReq, LayoutParams(LayoutParams.MATCH_PARENT, dp(44)))\n\n            if (baseUrl.isNotBlank()) {\n                scope.launch {\n                    val details = withContext(Dispatchers.IO) {\n                        val cookies = SessionCookieStore.getCookieHeader(context, baseUrl)\n                        NumeronParser.fetchDayDetails(baseUrl, cookies, date)\n                    }\n                    if (!dialog.isShowing) return@launch\n                    if (details != null) {\n                        if (details.comments.isNotEmpty()) {\n                            commentTv.text = (if (en) "Note: " else "Huomio: ") + details.comments.joinToString("\\n")\n                            commentTv.visibility = View.VISIBLE\n                        } else {\n                            commentTv.visibility = View.GONE\n                        }\n\n                        if (details.otherRequests.isNotEmpty()) {\n                            otherRequestsBox.removeAllViews()\n                            val headerLabel = details.otherDepartmentTitle.ifEmpty {\n                                if (en) "OTHER EMPLOYEES\' REQUESTS" else "MUIDEN ESITTÄMÄT TOIVEET"\n                            }\n                            otherRequestsBox.addView(\n                                TextView(context).apply {\n                                    text = headerLabel\n                                    setTextColor(Color.parseColor(UiStyleHelper.accentHex(context)))\n                                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)\n                                    setTypeface(null, Typeface.BOLD)\n                                    setPadding(0, 0, 0, dp(6))\n                                }\n                            )\n                            val (rBg, rBd, rFg) = UiStyleHelper.requestColors(context)\n                            for (oReq in details.otherRequests) {\n                                val row = LinearLayout(context).apply {\n                                    orientation = HORIZONTAL\n                                    gravity = Gravity.CENTER_VERTICAL\n                                    background = UiStyleHelper.rippleHairlineBg(context, rBg, 10f, strokeHex = rBd)\n                                    setPadding(dp(10), dp(8), dp(10), dp(8))\n                                    setOnClickListener {\n                                        UiStyleHelper.performTickHaptic(it)\n                                        dialog.dismiss()\n                                        onOpenRequestSheet(date, oReq.requestTypeId, oReq.typeName)\n                                    }\n                                }\n                                row.addView(\n                                    TextView(context).apply {\n                                        text = oReq.typeName\n                                        setTextColor(Color.parseColor(rFg))\n                                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)\n                                        setTypeface(null, Typeface.BOLD)\n                                    },\n                                    LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)\n                                )\n                                row.addView(\n                                    TextView(context).apply {\n                                        text = oReq.count.toString()\n                                        setTextColor(Color.parseColor(rFg))\n                                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)\n                                        setTypeface(null, Typeface.BOLD)\n                                        setPadding(dp(8), dp(2), dp(8), dp(2))\n                                        UiStyleHelper.applyTabularNums(this)\n                                    }\n                                )\n                                otherRequestsBox.addView(\n                                    row,\n                                    LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {\n                                        bottomMargin = dp(4)\n                                    }\n                                )\n                            }\n                            otherRequestsBox.visibility = View.VISIBLE\n                        } else {\n                            otherRequestsBox.visibility = View.GONE\n                        }\n                    } else {\n                        commentTv.visibility = View.GONE\n                        otherRequestsBox.visibility = View.GONE\n                    }\n                }\n            }\n        }\n\n        root.addView(\n            createDialogCloseButton(en) { dialog.dismiss() },\n            LayoutParams(LayoutParams.MATCH_PARENT, dp(40)).apply {\n                topMargin = dp(6)\n            }\n        )\n\n        dialog.show()\n    }'
+            var otherDeptTitle = ""
+            val otherList = mutableListOf<OtherEmployeeRequestCount>()
+            val summaryEl = el.selectFirst(".schedule-requests-summary")
+            if (summaryEl != null) {
+                val rawTitle = summaryEl.selectFirst(".requests-summary-title-text")
+                    ?.text()
+                    ?.replace(WHITESPACE_REGEX, " ")
+                    ?.trim()
+                    .orEmpty()
+                otherDeptTitle = rawTitle.replace(DEPT_CODE_CLEAN_REGEX, "$1 ").trim()
+
+                summaryEl.select(".request-summary-reqtype-container").forEach { rowEl ->
+                    val typeName = rowEl.selectFirst(".request-summary-reqtype")
+                        ?.text()
+                        ?.replace(WHITESPACE_REGEX, " ")
+                        ?.trim()
+                        .orEmpty()
+                    val countStr = rowEl.selectFirst(".request-summary-reqcount")
+                        ?.text()
+                        ?.replace(WHITESPACE_REGEX, "")
+                        ?.trim()
+                        .orEmpty()
+                    val count = countStr.toIntOrNull() ?: 0
+                    if (typeName.isNotEmpty() && count > 0) {
+                        val btnOnclick = rowEl.selectFirst("button, a")?.attr("onclick").orEmpty()
+                        val typeId = REQ_TYPE_ID_PARAM_REGEX.find(btnOnclick)?.groupValues?.getOrNull(1)?.toIntOrNull()
+                        otherList.add(
+                            OtherEmployeeRequestCount(
+                                typeName = typeName,
+                                count = count,
+                                requestTypeId = typeId
+                            )
+                        )
+                    }
+                }
+            }
+
+            entries.add(
+                DayListEntry(
+                    date = date,
+                    weekLabel = currentWeekLabel,
+                    shifts = shifts,
+                    absences = absences,
+                    comments = comments,
+                    otherDepartmentTitle = otherDeptTitle,
+                    otherRequests = otherList
+                )
+            )
+        }
+
+        return entries.sortedBy { it.date }
+    }
+
+    fun fetchDayListRange(baseUrl: String, cookieHeader: String?, anchorDate: LocalDate): List<DayListEntry> {
+        if (baseUrl.isBlank()) return emptyList()
+        val sampleDates = listOf(
+            anchorDate.minusWeeks(1),
+            anchorDate,
+            anchorDate.plusWeeks(1)
+        )
+        val tasks = sampleDates.map { d ->
+            Callable {
+                val html = fetchHtmlWithCookies(buildListUrl(baseUrl, d), cookieHeader)
+                if (html != null) parseDayListRangeHtml(html) else emptyList()
+            }
+        }
+        val byDate = LinkedHashMap<LocalDate, DayListEntry>()
+        for (future in commentFetchPool.invokeAll(tasks)) {
+            try {
+                for (item in future.get()) {
+                    byDate[item.date] = item
+                }
+            } catch (_: Exception) {
+            }
+        }
+        return byDate.values.sortedBy { it.date }
+    }"""
+
+API_DAY_LIST_KT = """    suspend fun fetchDayListEntries(
+        context: Context,
+        anchorDate: LocalDate
+    ): List<DayListEntry> = withContext(Dispatchers.IO) {
+        val byDate = LinkedHashMap<LocalDate, DayListEntry>()
+
+        // Täytetään ensin olemassa olevasta kuukausi-/vuorovälimuistista, jotta kaikki päivät näkyvät heti
+        val monthsToCheck = listOf(
+            YearMonth.from(anchorDate.minusWeeks(1)),
+            YearMonth.from(anchorDate),
+            YearMonth.from(anchorDate.plusWeeks(1))
+        ).distinct()
+
+        for (ym in monthsToCheck) {
+            val monthData = loadMonthDisplayCache(context, ym.year, ym.monthValue)
+                ?: CalendarSyncHelper.loadCachedShifts(context)?.let {
+                    buildMonthDisplayFromCachedShifts(it, ym.year, ym.monthValue)
+                }
+            if (monthData != null) {
+                for ((d, day) in monthData.days) {
+                    if (!d.isBefore(anchorDate.minusDays(7)) && !d.isAfter(anchorDate.plusDays(14))) {
+                        byDate[d] = DayListEntry(
+                            date = d,
+                            weekLabel = "",
+                            shifts = day.shifts,
+                            absences = day.absences,
+                            comments = emptyList(),
+                            otherDepartmentTitle = "",
+                            otherRequests = emptyList()
+                        )
+                    }
+                }
+            }
+        }
+
+        if (!DemoModeHelper.isDemoEnabled(context)) {
+            val baseUrl = UrlNormalizer.getSavedBaseUrl(context)
+            if (baseUrl.isNotBlank() && !BackgroundAuthHelper.isCredentialBlocked(context)) {
+                var cookies = SessionCookieStore.getCookieHeader(context, baseUrl)
+                var liveEntries = NumeronParser.fetchDayListRange(baseUrl, cookies, anchorDate)
+                if (liveEntries.isEmpty() && BackgroundAuthHelper.ensureAuthenticatedSession(context, forceRefresh = true)) {
+                    cookies = SessionCookieStore.getCookieHeader(context, baseUrl)
+                    liveEntries = NumeronParser.fetchDayListRange(baseUrl, cookies, anchorDate)
+                }
+                for (entry in liveEntries) {
+                    val prev = byDate[entry.date]
+                    byDate[entry.date] = DayListEntry(
+                        date = entry.date,
+                        weekLabel = entry.weekLabel,
+                        shifts = entry.shifts.ifEmpty { prev?.shifts.orEmpty() },
+                        absences = entry.absences.ifEmpty { prev?.absences.orEmpty() },
+                        comments = entry.comments,
+                        otherDepartmentTitle = entry.otherDepartmentTitle,
+                        otherRequests = entry.otherRequests
+                    )
+                }
+            }
+        }
+
+        val startRange = anchorDate.minusDays(3)
+        val endRange = anchorDate.plusDays(10)
+        val result = ArrayList<DayListEntry>()
+        var cur = startRange
+        while (!cur.isAfter(endRange)) {
+            result.add(
+                byDate[cur] ?: DayListEntry(
+                    date = cur,
+                    weekLabel = "",
+                    shifts = emptyList(),
+                    absences = emptyList(),
+                    comments = emptyList(),
+                    otherDepartmentTitle = "",
+                    otherRequests = emptyList()
+                )
+            )
+            cur = cur.plusDays(1)
+        }
+        result
+    }"""
+
+SHIFTS_LIST_SHEET_KT = """    private fun showSurroundingDaysListSheet(initialDate: LocalDate) {
+        val en = DemoModeHelper.isEnglish(context)
+        val accentHex = UiStyleHelper.accentHex(context)
+        val accentColor = Color.parseColor(accentHex)
+        val cardHex = UiStyleHelper.cardHex(context)
+        val altBg = UiStyleHelper.cardAltHex(context)
+        val btnBg = UiStyleHelper.headerCellHex(context)
+        val primaryColor = Color.parseColor(UiStyleHelper.textPrimaryHex(context))
+        val softColor = Color.parseColor(UiStyleHelper.textSoftHex(context))
+        val mutedColor = Color.parseColor(UiStyleHelper.textMutedHex(context))
+        val holidayColor = Color.parseColor(UiStyleHelper.holidayTextHex(context))
+        val prefs = context.getSharedPreferences("NumeronPrefs", Context.MODE_PRIVATE)
+        val morningRgb = prefs.getInt("color_morning_rgb", SettingsDialogHelper.DEFAULT_MORNING_RGB)
+        val eveningRgb = prefs.getInt("color_evening_rgb", SettingsDialogHelper.DEFAULT_EVENING_RGB)
+        val nightRgb = prefs.getInt("color_night_rgb", SettingsDialogHelper.DEFAULT_NIGHT_RGB)
+        val showHolidays = prefs.getBoolean("show_finnish_holidays", true)
+
+        val screenH = resources.displayMetrics.heightPixels
+        val listMaxH = (screenH * 0.66f).toInt().coerceAtLeast(dp(340))
+
+        val root = LinearLayout(context).apply {
+            orientation = VERTICAL
+            setPadding(dp(18), dp(2), dp(18), dp(6))
+        }
+
+        root.addView(
+            TextView(context).apply {
+                text = if (en) "SCHEDULE LIST" else "PÄIVÄLUETTELO"
+                setTextColor(accentColor)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                setTypeface(null, Typeface.BOLD)
+                letterSpacing = 0.06f
+            }
+        )
+        val headerTitleTv = TextView(context).apply {
+            text = "${initialDate.format(FMT_DATE_PADDED)} • ${if (en) "Surrounding days" else "Ympäröivät päivät"}"
+            setTextColor(primaryColor)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
+            setTypeface(null, Typeface.BOLD)
+            setPadding(0, dp(2), 0, dp(10))
+            UiStyleHelper.applyTabularNums(this)
+        }
+        root.addView(headerTitleTv)
+
+        val rangeNavRow = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val btnEarlier = Button(context).apply {
+            text = if (en) "← Earlier days" else "← Aikaisemmat"
+            isAllCaps = false
+            setTextColor(softColor)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            setTypeface(null, Typeface.BOLD)
+            background = UiStyleHelper.rippleHairlineBg(context, btnBg, 10f)
+            setPadding(dp(8), dp(4), dp(8), dp(4))
+            minHeight = 0
+            minimumHeight = dp(36)
+        }
+        val btnLater = Button(context).apply {
+            text = if (en) "Later days →" else "Seuraavat →"
+            isAllCaps = false
+            setTextColor(softColor)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            setTypeface(null, Typeface.BOLD)
+            background = UiStyleHelper.rippleHairlineBg(context, btnBg, 10f)
+            setPadding(dp(8), dp(4), dp(8), dp(4))
+            minHeight = 0
+            minimumHeight = dp(36)
+        }
+        rangeNavRow.addView(btnEarlier, LayoutParams(0, dp(36), 1f).apply { marginEnd = dp(8) })
+        rangeNavRow.addView(btnLater, LayoutParams(0, dp(36), 1f))
+        root.addView(
+            rangeNavRow,
+            LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10) }
+        )
+
+        val listScroll = ScrollView(context).apply {
+            overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
+        }
+        val itemsHost = LinearLayout(context).apply {
+            orientation = VERTICAL
+        }
+        listScroll.addView(
+            itemsHost,
+            FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
+        )
+        root.addView(listScroll, LayoutParams(LayoutParams.MATCH_PARENT, listMaxH))
+
+        val dialog = UiStyleHelper.createBottomSheetDialog(
+            context = context,
+            contentView = root,
+            accentHex = accentHex,
+            wrapInScrollView = false,
+            dragHeaderExtraPx = dp(64),
+            canChildScrollUp = { listScroll.scrollY > 0 }
+        )
+
+        root.addView(
+            createDialogCloseButton(en) { dialog.dismiss() },
+            LayoutParams(LayoutParams.MATCH_PARENT, dp(40)).apply { topMargin = dp(6) }
+        )
+        dialog.show()
+
+        var activeAnchor = initialDate
+        var activeJob: Job? = null
+
+        fun renderEntries(entries: List<DayListEntry>, scrollToDate: LocalDate?) {
+            itemsHost.removeAllViews()
+            var targetView: View? = null
+            var lastWeek = ""
+            val weekFields = java.time.temporal.WeekFields.ISO
+
+            for (entry in entries) {
+                val wkStr = entry.weekLabel.ifEmpty {
+                    val wn = entry.date.get(weekFields.weekOfWeekBasedYear())
+                    if (en) "Week $wn" else "Viikko $wn"
+                }
+                if (wkStr != lastWeek) {
+                    lastWeek = wkStr
+                    itemsHost.addView(
+                        TextView(context).apply {
+                            text = wkStr.uppercase()
+                            setTextColor(accentColor)
+                            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+                            setTypeface(null, Typeface.BOLD)
+                            letterSpacing = 0.05f
+                            setPadding(dp(2), dp(6), dp(2), dp(4))
+                            UiStyleHelper.applyTabularNums(this)
+                        }
+                    )
+                }
+
+                val isSelectedDay = entry.date == scrollToDate
+                val dayCard = LinearLayout(context).apply {
+                    orientation = VERTICAL
+                    background = if (isSelectedDay) {
+                        UiStyleHelper.cardCornerAccentBg(
+                            context = context,
+                            fillHex = cardHex,
+                            radiusDp = 14f,
+                            accentHex = accentHex,
+                            strong = true
+                        )
+                    } else {
+                        UiStyleHelper.hairlineBg(context, altBg, 14f)
+                    }
+                    setPadding(dp(13), dp(11), dp(13), dp(11))
+                }
+                if (entry.date == scrollToDate) {
+                    targetView = dayCard
+                }
+
+                val dow = (if (en) EN_WEEKDAYS else FI_WEEKDAYS)[entry.date.dayOfWeek.value - 1]
+                val holiday = if (showHolidays) FinnishHolidays.getHolidayName(entry.date, en) else null
+
+                val dayHeaderRow = LinearLayout(context).apply {
+                    orientation = HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                }
+                dayHeaderRow.addView(
+                    TextView(context).apply {
+                        text = "$dow ${entry.date.format(FMT_SHORT_DATE)}"
+                        setTextColor(if (isSelectedDay) accentColor else primaryColor)
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+                        setTypeface(null, Typeface.BOLD)
+                        UiStyleHelper.applyTabularNums(this)
+                    }
+                )
+                if (holiday != null) {
+                    dayHeaderRow.addView(
+                        TextView(context).apply {
+                            text = holiday
+                            setTextColor(holidayColor)
+                            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                            setTypeface(null, Typeface.BOLD)
+                            setPadding(dp(8), 0, 0, 0)
+                        },
+                        LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)
+                    )
+                }
+                dayCard.addView(dayHeaderRow)
+
+                var dayHasContent = false
+                for (sh in entry.shifts) {
+                    dayHasContent = true
+                    val bgRgb = pickShiftRgb(sh, morningRgb, eveningRgb, nightRgb)
+                    val fgCol = UiStyleHelper.shiftBadgeTextColor(context, bgRgb)
+                    val locClean = sh.location.replace(Regex("^\\\\d+\\\\s*"), "").trim()
+                    val detailLine = listOf(
+                        "${sh.startText}–${sh.endText}",
+                        locClean,
+                        listOf(sh.shiftName, sh.role).filter { it.isNotBlank() }.joinToString(" • ")
+                    ).filter { it.isNotBlank() }.joinToString(" • ")
+
+                    dayCard.addView(
+                        TextView(context).apply {
+                            text = detailLine
+                            setTextColor(fgCol)
+                            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                            setTypeface(null, Typeface.BOLD)
+                            background = UiStyleHelper.shiftBadgeDrawable(context, bgRgb, 8f)
+                            setPadding(dp(10), dp(6), dp(10), dp(6))
+                            UiStyleHelper.applyTabularNums(this)
+                        },
+                        LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6) }
+                    )
+                }
+
+                for (absItem in entry.absences) {
+                    dayHasContent = true
+                    val (abBg, abBd, abFg) = when (absItem.kind) {
+                        "sick" -> UiStyleHelper.negativeColors(context)
+                        "vacation" -> UiStyleHelper.positiveColors(context)
+                        else -> UiStyleHelper.infoColors(context)
+                    }
+                    dayCard.addView(
+                        TextView(context).apply {
+                            text = absItem.title
+                            setTextColor(Color.parseColor(abFg))
+                            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                            setTypeface(null, Typeface.BOLD)
+                            background = UiStyleHelper.hairlineBg(context, abBg, 8f, abBd)
+                            setPadding(dp(10), dp(6), dp(10), dp(6))
+                        },
+                        LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6) }
+                    )
+                }
+
+                if (entry.comments.isNotEmpty()) {
+                    dayHasContent = true
+                    val (cBg, cBd, cFg) = UiStyleHelper.commentColors(context)
+                    dayCard.addView(
+                        TextView(context).apply {
+                            text = (if (en) "Note: " else "Huomio: ") + entry.comments.joinToString("; ")
+                            setTextColor(Color.parseColor(cFg))
+                            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                            background = UiStyleHelper.hairlineBg(context, cBg, 8f, cBd)
+                            setPadding(dp(10), dp(6), dp(10), dp(6))
+                        },
+                        LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6) }
+                    )
+                }
+
+                if (entry.otherRequests.isNotEmpty()) {
+                    dayHasContent = true
+                    val (rBg, rBd, rFg) = UiStyleHelper.requestColors(context)
+                    val reqSub = LinearLayout(context).apply {
+                        orientation = VERTICAL
+                        setPadding(0, dp(6), 0, 0)
+                    }
+                    if (entry.otherDepartmentTitle.isNotEmpty()) {
+                        reqSub.addView(
+                            TextView(context).apply {
+                                text = entry.otherDepartmentTitle
+                                setTextColor(mutedColor)
+                                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+                                setTypeface(null, Typeface.BOLD)
+                                setPadding(0, 0, 0, dp(4))
+                            }
+                        )
+                    }
+                    for (oReq in entry.otherRequests) {
+                        val rRow = LinearLayout(context).apply {
+                            orientation = HORIZONTAL
+                            gravity = Gravity.CENTER_VERTICAL
+                            background = UiStyleHelper.rippleHairlineBg(context, rBg, 8f, strokeHex = rBd)
+                            setPadding(dp(10), dp(6), dp(10), dp(6))
+                            setOnClickListener {
+                                UiStyleHelper.performTickHaptic(it)
+                                dialog.dismiss()
+                                onOpenRequestSheet(entry.date, oReq.requestTypeId, oReq.typeName)
+                            }
+                        }
+                        rRow.addView(
+                            TextView(context).apply {
+                                text = oReq.typeName
+                                setTextColor(Color.parseColor(rFg))
+                                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                                setTypeface(null, Typeface.BOLD)
+                            },
+                            LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)
+                        )
+                        rRow.addView(
+                            TextView(context).apply {
+                                text = oReq.count.toString()
+                                setTextColor(Color.parseColor(rFg))
+                                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                                setTypeface(null, Typeface.BOLD)
+                                UiStyleHelper.applyTabularNums(this)
+                            }
+                        )
+                        reqSub.addView(
+                            rRow,
+                            LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(4) }
+                        )
+                    }
+                    dayCard.addView(reqSub)
+                }
+
+                if (!dayHasContent) {
+                    dayCard.addView(
+                        TextView(context).apply {
+                            text = if (en) "No scheduled shifts" else "Ei merkittyjä vuoroja"
+                            setTextColor(mutedColor)
+                            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                            setPadding(0, dp(4), 0, 0)
+                        }
+                    )
+                }
+
+                itemsHost.addView(
+                    dayCard,
+                    LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) }
+                )
+            }
+
+            if (targetView != null) {
+                listScroll.post {
+                    if (dialog.isShowing) {
+                        val yPos = (targetView.top - dp(8)).coerceAtLeast(0)
+                        listScroll.smoothScrollTo(0, yPos)
+                    }
+                }
+            }
+        }
+
+        fun loadRange(targetAnchor: LocalDate) {
+            activeAnchor = targetAnchor
+            headerTitleTv.text = "${targetAnchor.format(FMT_DATE_PADDED)} • ${if (en) "Surrounding days" else "Ympäröivät päivät"}"
+            itemsHost.removeAllViews()
+            itemsHost.addView(
+                ProgressBar(context).apply {
+                    isIndeterminate = true
+                    indeterminateTintList = ColorStateList.valueOf(accentColor)
+                    setPadding(0, dp(24), 0, dp(24))
+                },
+                LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
+                    gravity = Gravity.CENTER_HORIZONTAL
+                }
+            )
+            activeJob?.cancel()
+            activeJob = scope.launch {
+                val list = NumeronApiClient.fetchDayListEntries(context, targetAnchor)
+                if (dialog.isShowing && activeAnchor == targetAnchor) {
+                    renderEntries(list, targetAnchor)
+                }
+            }
+        }
+
+        btnEarlier.setOnClickListener {
+            UiStyleHelper.performTickHaptic(it)
+            loadRange(activeAnchor.minusWeeks(2))
+        }
+        btnLater.setOnClickListener {
+            UiStyleHelper.performTickHaptic(it)
+            loadRange(activeAnchor.plusWeeks(2))
+        }
+
+        loadRange(initialDate)
+    }"""
 
 
 def find_file(filename: str) -> Path | None:
     candidates = [
         Path("app/src/main/java/fi/numeron/vuorovahti") / filename,
         Path("src/main/java/fi/numeron/vuorovahti") / filename,
-        Path("app/src/main/res/layout") / filename,
-        Path("src/main/res/layout") / filename,
         Path("app") / filename,
         Path(filename),
     ]
@@ -90,48 +684,26 @@ def replace_once(content: str, old: str, new: str, label: str) -> str:
     if old in content:
         print(f"  [PÄIVITETTY] {label}")
         return content.replace(old, new, 1)
-    if not new:
-        print(f"  [OK - jo poistettu] {label}")
-        return content
     print(f"  [VAROITUS - kohdetta ei löytynyt] {label}")
     return content
-
-
-def overwrite_if_different(path: Path, target_content: str, label: str) -> bool:
-    text, nl = read_text_keep_nl(path)
-    if text == target_content:
-        print(f"  [OK - jo sovellettu] {label}")
-        return False
-    write_text_keep_nl(path, target_content, nl)
-    print(f"  [PÄIVITETTY] {label}")
-    return True
 
 
 def patch_numeron_parser(path: Path) -> bool:
     text, nl = read_text_keep_nl(path)
     orig = text
 
-    old_day_model = """data class CalendarDisplayDay(
-    val date: LocalDate,
-    val shifts: List<CalendarDisplayShift>,
-    val absences: List<CalendarDisplayAbsence>,
-    val requests: List<CalendarDisplayRequest>,
-    val hasCommentCircle: Boolean = false
+    old_day_details = """data class DayListDetails(
+    val comments: List<String>,
+    val otherDepartmentTitle: String,
+    val otherRequests: List<OtherEmployeeRequestCount>
 )"""
-    text = replace_once(text, old_day_model, PARSER_MODELS_KT, "NumeronParser: DayListDetails & OtherEmployeeRequestCount")
+    text = replace_once(text, old_day_details, old_day_details + "\n\n" + PARSER_ADD_KT, "NumeronParser: DayListEntry-malli")
 
     old_fetch_comments = """    fun fetchDayComments(baseUrl: String, cookieHeader: String?, date: LocalDate): String? {
-        if (baseUrl.isBlank()) return null
-        val html = fetchHtmlWithCookies(buildListUrl(baseUrl, date), cookieHeader) ?: return null
-        val parsed = parseListCommentsHtml(html)
-        val comments = parsed.entries
-            .filter { it.key.first == date }
-            .map { it.value.trim() }
-            .filter { it.isNotEmpty() }
-            .distinct()
-        return if (comments.isEmpty()) null else comments.joinToString("\\n")
+        val details = fetchDayDetails(baseUrl, cookieHeader, date) ?: return null
+        return if (details.comments.isEmpty()) null else details.comments.joinToString("\\n")
     }"""
-    text = replace_once(text, old_fetch_comments, PARSER_METHODS_KT, "NumeronParser: parseDayListDetailsHtml & fetchDayDetails")
+    text = replace_once(text, old_fetch_comments, old_fetch_comments + "\n\n" + PARSER_RANGE_METHODS_KT, "NumeronParser: parseDayListRangeHtml & fetchDayListRange")
 
     if text != orig:
         write_text_keep_nl(path, text, nl)
@@ -143,154 +715,11 @@ def patch_numeron_api_client(path: Path) -> bool:
     text, nl = read_text_keep_nl(path)
     orig = text
 
-    if "import java.time.LocalTime\n" not in text:
-        text = replace_once(
-            text,
-            "import java.time.LocalDate\n",
-            "import java.time.LocalDate\nimport java.time.LocalTime\n",
-            "NumeronApiClient: LocalTime-import",
-        )
+    old_marker = """    suspend fun fetchMonthCalendarHtml(context: Context, year: Int, month: Int): String? ="""
+    if "suspend fun fetchDayListEntries(" not in text:
+        text = replace_once(text, old_marker, API_DAY_LIST_KT + "\n\n" + old_marker, "NumeronApiClient: fetchDayListEntries()")
     else:
-        print("  [OK - jo sovellettu] NumeronApiClient: LocalTime-import")
-
-    old_stamp_result = """sealed class StampSubmitResult {
-    data class Success(
-        val updatedState: StampingPageState?,
-        val directionUsed: String,
-        val serverMessage: String = ""
-    ) : StampSubmitResult()
-
-    data class AlreadyInDirection(val nextDirection: String) : StampSubmitResult()
-    data class ValidationRejected(val message: String) : StampSubmitResult()
-    data class Failed(val message: String, val fallbackToWebView: Boolean = false) : StampSubmitResult()
-}"""
-    text = replace_once(text, old_stamp_result, API_MODELS_KT, "NumeronApiClient: StampEditPanelState & RequestFormState -mallit")
-
-    old_sec_marker = """    // =========================================================================
-    // KALENTERI JA TOIVEET (Vaiheet 1–3)
-    // ========================================================================="""
-
-    new_sec_marker = API_METHODS_KT + """
-
-    // =========================================================================
-    // KALENTERI JA TOIVEET (Vaiheet 1–3)
-    // ========================================================================="""
-
-    if "suspend fun fetchStampEditPanelState(" not in text:
-        text = replace_once(text, old_sec_marker, new_sec_marker, "NumeronApiClient: natiivit leimaus- ja toivelomakkeiden HTTP-metodit")
-    else:
-        print("  [OK - jo sovellettu] NumeronApiClient: natiivit leimaus- ja toivelomakkeiden HTTP-metodit")
-
-    if text != orig:
-        write_text_keep_nl(path, text, nl)
-        return True
-    return False
-
-
-def patch_native_stamp_view(path: Path) -> bool:
-    text, nl = read_text_keep_nl(path)
-    orig = text
-
-    old_ctor = """class NativeStampView(
-    private val context: Context,
-    private val scope: CoroutineScope,
-    private val onOpenForgottenStampWeb: () -> Unit,
-    private val onOpenEditStampWeb: (rowId: String) -> Unit,
-    private val onOpenSettings: () -> Unit
-) : LinearLayout(context) {"""
-
-    new_ctor = """class NativeStampView(
-    private val context: Context,
-    private val scope: CoroutineScope,
-    private val onOpenSettings: () -> Unit
-) : LinearLayout(context) {"""
-    text = replace_once(text, old_ctor, new_ctor, "NativeStampView: poistettu WebView-callbackit")
-
-    text = replace_once(
-        text,
-        "                    onOpenForgottenStampWeb()",
-        "                    showStampFormSheet(stampId = null)",
-        "NativeStampView: btnForgotten -> showStampFormSheet(null)",
-    )
-    text = replace_once(
-        text,
-        "                    setOnClickListener { onOpenEditStampWeb(row.rowId) }",
-        "                    setOnClickListener { showStampFormSheet(stampId = row.rowId.toLongOrNull()) }",
-        "NativeStampView: leimausrivi -> showStampFormSheet(rowId)",
-    )
-
-    old_dialog_end = """        root.addView(btnCancel, LayoutParams(LayoutParams.MATCH_PARENT, dp(40)))
-        dialog.show()
-    }"""
-
-    new_dialog_end = """        root.addView(btnCancel, LayoutParams(LayoutParams.MATCH_PARENT, dp(40)))
-        dialog.show()
-    }
-
-""" + STAMP_SHEET_KT
-
-    if "private fun showStampFormSheet(" not in text:
-        text = replace_once(text, old_dialog_end, new_dialog_end, "NativeStampView: lisätty natiivi showStampFormSheet()")
-    else:
-        print("  [OK - jo sovellettu] NativeStampView: showStampFormSheet()")
-
-    if text != orig:
-        write_text_keep_nl(path, text, nl)
-        return True
-    return False
-
-
-def patch_native_requests_view(path: Path) -> bool:
-    text, nl = read_text_keep_nl(path)
-    orig = text
-
-    if "import java.time.LocalTime\n" not in text:
-        text = replace_once(
-            text,
-            "import java.time.LocalDate\n",
-            "import java.time.LocalDate\nimport java.time.LocalTime\n",
-            "NativeRequestsView: LocalTime-import",
-        )
-    else:
-        print("  [OK - jo sovellettu] NativeRequestsView: LocalTime-import")
-
-    old_ctor = """class NativeRequestsView(
-    private val context: Context,
-    private val scope: CoroutineScope,
-    private val onOpenWebUrl: (url: String, title: String) -> Unit
-) : LinearLayout(context) {"""
-
-    new_ctor = """class NativeRequestsView(
-    private val context: Context,
-    private val scope: CoroutineScope,
-    private val onRequestSaved: (() -> Unit)? = null
-) : LinearLayout(context) {"""
-    text = replace_once(text, old_ctor, new_ctor, "NativeRequestsView: poistettu WebView-callback")
-
-    text = replace_once(
-        text,
-        '        onOpenWebUrl("$baseUrl/PersonRequests/Edit", if (en) "New request" else "Uusi toive")',
-        "        openRequestFormSheet(requestId = null)",
-        "NativeRequestsView: openNewRequest -> openRequestFormSheet(null)",
-    )
-    text = replace_once(
-        text,
-        '                        onOpenWebUrl("$baseUrl/PersonRequests/Edit/${item.id}", item.type)',
-        "                        openRequestFormSheet(requestId = item.id)",
-        "NativeRequestsView: toivekortti -> openRequestFormSheet(item.id)",
-    )
-
-    old_tail = """    private fun dp(value: Int): Int = UiStyleHelper.dp(context, value)
-}"""
-    new_tail = REQUEST_SHEET_KT + """
-
-    private fun dp(value: Int): Int = UiStyleHelper.dp(context, value)
-}"""
-
-    if "fun openRequestFormSheet(" not in text:
-        text = replace_once(text, old_tail, new_tail, "NativeRequestsView: lisätty natiivi openRequestFormSheet()")
-    else:
-        print("  [OK - jo sovellettu] NativeRequestsView: openRequestFormSheet()")
+        print("  [OK - jo sovellettu] NumeronApiClient: fetchDayListEntries()")
 
     if text != orig:
         write_text_keep_nl(path, text, nl)
@@ -302,121 +731,81 @@ def patch_native_shifts_view(path: Path) -> bool:
     text, nl = read_text_keep_nl(path)
     orig = text
 
-    text = replace_once(text, "import java.net.URLEncoder\n", "", "NativeShiftsView: poistettu käyttämätön URLEncoder-import")
+    old_btn_field = """    private val btnShare: Button
+    private val btnSearch: ImageButton"""
+    new_btn_field = """    private val btnShare: Button
+    private val btnList: Button
+    private val btnSearch: ImageButton"""
+    text = replace_once(text, old_btn_field, new_btn_field, "NativeShiftsView: btnList-kenttä")
 
-    old_ctor = """class NativeShiftsView(
-    private val context: Context,
-    private val scope: CoroutineScope,
-    private val onOpenWebUrl: (url: String, title: String) -> Unit
-) : LinearLayout(context) {"""
-
-    new_ctor = """class NativeShiftsView(
-    private val context: Context,
-    private val scope: CoroutineScope,
-    private val onOpenRequestSheet: (preselectedDate: LocalDate, preselectedTypeId: Int?, title: String) -> Unit
-) : LinearLayout(context) {"""
-    text = replace_once(text, old_ctor, new_ctor, "NativeShiftsView: päivitetty konstruktori natiiville toivelomakkeelle")
-
-    old_day_tail = """        root.addView(contentBox)
-
-        val dialog = UiStyleHelper.createBottomSheetDialog(context, root)
-
-        if (!DemoModeHelper.isDemoEnabled(context)) {
-            val baseUrl = UrlNormalizer.getSavedBaseUrl(context)
-            val btnRow = LinearLayout(context).apply {
-                orientation = HORIZONTAL
+    old_share_add = """        actionRow.addView(
+            btnShare,
+            LayoutParams(LayoutParams.WRAP_CONTENT, dp(32)).apply {
+                marginStart = dp(6)
             }
-            val isoDate = date.toString()
-            val listDateParam = URLEncoder.encode("${date.monthValue}/${date.dayOfMonth}/${date.year} 00:00:00", "UTF-8")
+        )"""
+    new_share_add = old_share_add + """
 
-            val btnAddReq = Button(context).apply {
-                text = if (en) "Add Request" else "Lisää toive"
-                isAllCaps = false
-                setTextColor(Color.WHITE)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
-                setTypeface(null, Typeface.BOLD)
-                background = UiStyleHelper.rippleGradientRoundedBg(context, "#2090D8", "#1675B5", 12f)
-                compoundDrawablePadding = dp(4)
-                setCompoundDrawables(
-                    UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_plus, "#FFFFFF", 15),
-                    null,
-                    null,
-                    null
-                )
-                UiStyleHelper.attachPressScale(this)
-                setOnClickListener {
-                    dialog.dismiss()
-                    if (baseUrl.isNotBlank()) {
-                        onOpenWebUrl(
-                            "$baseUrl/PersonRequests/Edit?calendarView=Month&returnValue=$isoDate",
-                            if (en) "New request ($dateStr)" else "Uusi toive ($dateStr)"
-                        )
-                    }
-                }
-            }
-            btnRow.addView(
-                btnAddReq,
-                LayoutParams(0, dp(44), 1f).apply {
-                    marginEnd = dp(8)
-                }
-            )
-
-            val btnOpenDay = Button(context).apply {
-                text = if (en) "Open day" else "Avaa päivä"
-                isAllCaps = false
-                setTextColor(Color.parseColor(UiStyleHelper.textSoftHex(context)))
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
-                setTypeface(null, Typeface.BOLD)
-                background = UiStyleHelper.rippleHairlineBg(context, btnBg, 12f)
-                setOnClickListener {
-                    dialog.dismiss()
-                    if (baseUrl.isNotBlank()) {
-                        onOpenWebUrl(
-                            "$baseUrl/Calendar/List?date=$listDateParam",
-                            dateStr
-                        )
-                    }
-                }
-            }
-            btnRow.addView(btnOpenDay, LayoutParams(0, dp(44), 1f))
-            root.addView(btnRow)
-
-            if (dayData?.hasCommentCircle == true && baseUrl.isNotBlank()) {
-                scope.launch {
-                    val comment = withContext(Dispatchers.IO) {
-                        val cookies = SessionCookieStore.getCookieHeader(context, baseUrl)
-                        NumeronParser.fetchDayComments(baseUrl, cookies, date)
-                    }
-                    if (dialog.isShowing) {
-                        if (!comment.isNullOrBlank()) {
-                            commentTv.text = (if (en) "Note: " else "Huomio: ") + comment
-                            commentTv.visibility = View.VISIBLE
-                        } else {
-                            commentTv.visibility = View.GONE
-                        }
-                    }
-                }
+        btnList = Button(context).apply {
+            isAllCaps = false
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setTypeface(null, Typeface.BOLD)
+            setPadding(dp(10), dp(2), dp(12), dp(2))
+            minWidth = 0
+            minimumWidth = 0
+            minHeight = 0
+            minimumHeight = dp(32)
+            setOnClickListener {
+                UiStyleHelper.performTickHaptic(it)
+                val anchor = if (YearMonth.now() == displayedMonth) LocalDate.now() else displayedMonth.atDay(1)
+                showSurroundingDaysListSheet(anchor)
             }
         }
-
-        root.addView(
-            createDialogCloseButton(en) { dialog.dismiss() },
-            LayoutParams(LayoutParams.MATCH_PARENT, dp(40)).apply {
-                topMargin = dp(6)
+        actionRow.addView(
+            btnList,
+            LayoutParams(LayoutParams.WRAP_CONTENT, dp(32)).apply {
+                marginStart = dp(6)
             }
-        )
+        )"""
+    text = replace_once(text, old_share_add, new_share_add, "NativeShiftsView: btnList toimintoriville")
 
-        dialog.show()
-    }"""
+    old_theme_share = """        btnShare.background = UiStyleHelper.rippleHairlineBg(context, chipBg, 99f, strokeHex = null)"""
+    new_theme_share = old_theme_share + """
+        btnList.setTextColor(softColor)
+        btnList.background = UiStyleHelper.rippleHairlineBg(context, chipBg, 99f, strokeHex = null)"""
+    text = replace_once(text, old_theme_share, new_theme_share, "NativeShiftsView: btnList teemavärit")
 
-    text = replace_once(text, old_day_tail, SHIFTS_DAY_DETAILS_TAIL_KT, "NativeShiftsView.showDayDetailsDialog: natiivit päivän tiedot & ei WebViewiä")
+    old_loc_labels = """        txtSummaryHint.text = if (en) "Allowances" else "Lisät" """.rstrip()
+    new_loc_labels = old_loc_labels + "\n        btnList.text = if (en) \"List\" else \"Lista\""
+    text = replace_once(text, old_loc_labels, new_loc_labels, "NativeShiftsView: btnList kieliteksti")
 
-    text = replace_once(
-        text,
-        "        val altBg = UiStyleHelper.cardAltHex(context)\n        val btnBg = UiStyleHelper.headerCellHex(context)\n",
-        "        val altBg = UiStyleHelper.cardAltHex(context)\n",
-        "NativeShiftsView: siistitty käyttämätön btnBg",
-    )
+    old_add_req_call = """        root.addView(btnAddReq, LayoutParams(LayoutParams.MATCH_PARENT, dp(44)))"""
+    new_add_req_call = """        val btnShowDay = Button(context).apply {
+            text = if (en) "Show day" else "Näytä päivä"
+            isAllCaps = false
+            setTextColor(Color.parseColor(UiStyleHelper.textSoftHex(context)))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+            setTypeface(null, Typeface.BOLD)
+            background = UiStyleHelper.rippleHairlineBg(context, btnBg, 12f)
+            setOnClickListener {
+                UiStyleHelper.performTickHaptic(it)
+                dialog.dismiss()
+                showSurroundingDaysListSheet(date)
+            }
+        }
+        val dayActionRow = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+        }
+        dayActionRow.addView(btnAddReq, LayoutParams(0, dp(44), 1f).apply { marginEnd = dp(8) })
+        dayActionRow.addView(btnShowDay, LayoutParams(0, dp(44), 1f))
+        root.addView(dayActionRow, LayoutParams(LayoutParams.MATCH_PARENT, dp(44)))"""
+    text = replace_once(text, old_add_req_call, new_add_req_call, "NativeShiftsView: Näytä päivä -nappi päiväkorttiin")
+
+    old_pick_fn = """    private fun pickShiftRgb("""
+    if "private fun showSurroundingDaysListSheet(" not in text:
+        text = replace_once(text, old_pick_fn, SHIFTS_LIST_SHEET_KT + "\n\n" + old_pick_fn, "NativeShiftsView: showSurroundingDaysListSheet()")
+    else:
+        print("  [OK - jo sovellettu] NativeShiftsView: showSurroundingDaysListSheet()")
 
     if text != orig:
         write_text_keep_nl(path, text, nl)
@@ -456,29 +845,9 @@ def main() -> int:
     changed = 0
     missing = 0
 
-    xml_path = find_file("activity_main.xml")
-    if xml_path is None:
-        print("[VIRHE] activity_main.xml ei löytynyt!")
-        missing += 1
-    else:
-        print(f"Käsitellään: {xml_path}")
-        if overwrite_if_different(xml_path, ACTIVITY_MAIN_XML, "activity_main.xml: poistettu webViewHost & webViewSlot"):
-            changed += 1
-
-    ma_path = find_file("MainActivity.kt")
-    if ma_path is None:
-        print("[VIRHE] MainActivity.kt ei löytynyt!")
-        missing += 1
-    else:
-        print(f"Käsitellään: {ma_path}")
-        if overwrite_if_different(ma_path, MAIN_ACTIVITY_KT, "MainActivity.kt: 100 % natiivi ilman WebViewiä"):
-            changed += 1
-
     for filename, fn in [
         ("NumeronParser.kt", patch_numeron_parser),
         ("NumeronApiClient.kt", patch_numeron_api_client),
-        ("NativeStampView.kt", patch_native_stamp_view),
-        ("NativeRequestsView.kt", patch_native_requests_view),
         ("NativeShiftsView.kt", patch_native_shifts_view),
     ]:
         fpath = find_file(filename)
