@@ -1327,4 +1327,33 @@ class NativeRequestsView(
     }
 
     private fun dp(value: Int): Int = UiStyleHelper.dp(context, value)
+
+
+    private fun attachHorizontalTabSwipe(
+        targetView: View,
+        onSwipeLeft: () -> Unit,
+        onSwipeRight: () -> Unit
+    ) {
+        var downX = 0f
+        var downY = 0f
+        val thresholdPx = UiStyleHelper.dp(context, 64)
+        targetView.setOnTouchListener { v, ev ->
+            when (ev.actionMasked) {
+                android.view.MotionEvent.ACTION_DOWN -> {
+                    downX = ev.x
+                    downY = ev.y
+                }
+                android.view.MotionEvent.ACTION_UP -> {
+                    val dx = ev.x - downX
+                    val dy = ev.y - downY
+                    if (Math.abs(dx) > thresholdPx && Math.abs(dx) > Math.abs(dy) * 1.4f) {
+                        UiStyleHelper.performTickHaptic(v)
+                        if (dx < 0f) onSwipeLeft() else onSwipeRight()
+                        return@setOnTouchListener true
+                    }
+                }
+            }
+            false
+        }
+    }
 }

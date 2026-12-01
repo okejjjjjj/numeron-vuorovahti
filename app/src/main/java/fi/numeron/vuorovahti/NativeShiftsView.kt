@@ -3313,9 +3313,8 @@ class NativeShiftsView(
         fun renderEntries(entries: List<DayListEntry>, focusDate: LocalDate?) {
             itemsHost.removeAllViews()
             var targetView: View? = null
+            val weekHasWorkOrAbsence = entries.any { it.shifts.isNotEmpty() || it.absences.isNotEmpty() }
 
-            val highlightOther = prefs.getBoolean("highlight_other_location_shifts", true)
-            val homeUnit = prefs.getString("home_unit_name", "").orEmpty()
             for (entry in entries) {
                 val isSelectedDay = entry.date == focusDate
                 val dayCard = LinearLayout(context).apply {
@@ -3372,20 +3371,12 @@ class NativeShiftsView(
                     dayHasContent = true
                     val bgRgb = pickShiftRgb(sh, morningRgb, eveningRgb, nightRgb)
                     val fgCol = UiStyleHelper.shiftBadgeTextColor(context, bgRgb)
-                    val isOtherLocList = highlightOther && isOtherLocationShift(sh, homeUnit)
                     val locClean = sh.location.replace(Regex("^\\d+\\s*"), "").trim()
-                    val locWithTag = if (isOtherLocList) {
-                        val tag = if (en) "Other location" else "Muu kohde"
-                        if (locClean.isNotEmpty()) "$locClean ($tag)" else tag
-                    } else {
-                        locClean
-                    }
                     val detailLine = listOf(
-                        (if (isOtherLocList) "↗ " else "") + "${sh.startText}–${sh.endText}",
-                        locWithTag,
+                        "${sh.startText}–${sh.endText}",
+                        locClean,
                         listOf(sh.shiftName, sh.role).filter { it.isNotBlank() }.joinToString(" • ")
                     ).filter { it.isNotBlank() }.joinToString(" • ")
-                    val baseListBg = UiStyleHelper.shiftBadgeDrawable(context, bgRgb, 8f)
 
                     dayCard.addView(
                         TextView(context).apply {
@@ -3393,7 +3384,7 @@ class NativeShiftsView(
                             setTextColor(fgCol)
                             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
                             setTypeface(null, Typeface.BOLD)
-                            background = if (isOtherLocList) wrapOtherLocationDrawable(context, baseListBg, 8f) else baseListBg
+                            background = UiStyleHelper.shiftBadgeDrawable(context, bgRgb, 8f)
                             setPadding(dp(10), dp(6), dp(10), dp(6))
                             UiStyleHelper.applyTabularNums(this)
                         },
@@ -3436,7 +3427,7 @@ class NativeShiftsView(
                     )
                 }
 
-                if (entry.otherRequests.isNotEmpty()) {
+                if (!weekHasWorkOrAbsence && entry.otherRequests.isNotEmpty()) {
                     dayHasContent = true
                     val (rBg, rBd, rFg) = UiStyleHelper.requestColors(context)
                     val reqSub = LinearLayout(context).apply {
@@ -3492,7 +3483,7 @@ class NativeShiftsView(
                     dayCard.addView(reqSub)
                 }
 
-                if (entry.shifts.isEmpty() && entry.otherRequests.isEmpty()) {
+                if (entry.shifts.isEmpty() && entry.absences.isEmpty() && entry.comments.isEmpty() && (weekHasWorkOrAbsence || entry.otherRequests.isEmpty())) {
                     dayCard.addView(
                         TextView(context).apply {
                             text = if (en) "No shifts or requests" else "Ei vuoroja tai toiveita"
@@ -3556,6 +3547,8 @@ class NativeShiftsView(
             }
         }
 
+        val initMondayRef = initialDate.with(DayOfWeek.MONDAY)
+
         btnEarlier.setOnClickListener {
             UiStyleHelper.performTickHaptic(it)
             loadWeek(activeAnchor.minusWeeks(1), scrollToDate = null)
@@ -3565,47 +3558,44 @@ class NativeShiftsView(
             loadWeek(activeAnchor.plusWeeks(1), scrollToDate = null)
         }
 
-        loadWeek(initialDate, scrollToDate = initialDate)
-    }
-
-    private fun normalizeLocationToken(raw: String): String {
-        val noLeadingNums = raw.replace(Regex("^\\d+\\s*"), " ")
-        return noLeadingNums.lowercase().replace(Regex("[^a-zåäö0-9]+"), " ").trim().replace(Regex("\\s+"), " ")
-    }
-
-    private fun isOtherLocationShift(shift: CalendarDisplayShift, homeUnitRaw: String): Boolean {
-        val homeTokens = homeUnitRaw
-            .split(",", ";", "|")
-            .map { normalizeLocationToken(it) }
-            .filter { it.length >= 2 }
-        if (homeTokens.isEmpty()) return false
-
-        val candidates = listOf(shift.location, shift.rawTitle)
-            .map { normalizeLocationToken(it) }
-            .filter { it.isNotEmpty() }
-        if (candidates.isEmpty()) return false
-
-        val matchesHome = candidates.any { cand ->
-            homeTokens.any { h ->
-                cand.contains(h) || (cand.length >= 3 && h.contains(cand))
+        dialog.setOnKeyListener { _, keyCode, event ->
+            if (keyCode == android.view.KeyEvent.KEYCODE_BACK &&
+                event.action == android.view.MotionEvent.ACTION_UP &&
+                activeAnchor.with(DayOfWeek.MONDAY) != initMondayRef
+            ) {
+                UiStyleHelper.performTickHaptic(listScroll)
+                loadWeek(initialDate, scrollToDate = initialDate)
+                true
+            } else {
+                false
             }
         }
-        return !matchesHome
-    }
 
-    private fun wrapOtherLocationDrawable(
-        context: Context,
-        baseDrawable: android.graphics.drawable.Drawable,
-        radiusDp: Float
-    ): android.graphics.drawable.Drawable {
-        val r = UiStyleHelper.dpF(context, radiusDp)
-        val stroke = android.graphics.drawable.GradientDrawable().apply {
-            shape = android.graphics.drawable.GradientDrawable.RECTANGLE
-            cornerRadius = r
-            setColor(android.graphics.Color.TRANSPARENT)
-            setStroke(UiStyleHelper.dp(context, 2), android.graphics.Color.parseColor("#F59E0B"))
+        var swipeDownX = 0f
+        var swipeDownY = 0f
+        val swipeListener = View.OnTouchListener { _, ev ->
+            when (ev.actionMasked) {
+                android.view.MotionEvent.ACTION_DOWN -> {
+                    swipeDownX = ev.x
+                    swipeDownY = ev.y
+                }
+                android.view.MotionEvent.ACTION_UP -> {
+                    val dx = ev.x - swipeDownX
+                    val dy = ev.y - swipeDownY
+                    if (Math.abs(dx) > dp(64) && Math.abs(dx) > Math.abs(dy) * 1.4f) {
+                        UiStyleHelper.performTickHaptic(listScroll)
+                        val nextAnchor = if (dx < 0f) activeAnchor.plusWeeks(1) else activeAnchor.minusWeeks(1)
+                        loadWeek(nextAnchor, scrollToDate = null)
+                        return@OnTouchListener true
+                    }
+                }
+            }
+            false
         }
-        return android.graphics.drawable.LayerDrawable(arrayOf(baseDrawable, stroke))
+        listScroll.setOnTouchListener(swipeListener)
+        itemsHost.setOnTouchListener(swipeListener)
+
+        loadWeek(initialDate, scrollToDate = initialDate)
     }
 
     private fun pickShiftRgb(
