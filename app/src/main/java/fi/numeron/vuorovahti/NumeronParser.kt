@@ -55,6 +55,18 @@ data class CalendarDisplayDay(
     val hasCommentCircle: Boolean = false
 )
 
+data class OtherEmployeeRequestCount(
+    val typeName: String,
+    val count: Int,
+    val requestTypeId: Int? = null
+)
+
+data class DayListDetails(
+    val comments: List<String>,
+    val otherDepartmentTitle: String,
+    val otherRequests: List<OtherEmployeeRequestCount>
+)
+
 data class MonthDisplayData(
     val year: Int,
     val month: Int,
@@ -623,16 +635,89 @@ object NumeronParser {
         return MonthDisplayData(year = currentYear, month = currentMonth, days = dayMap)
     }
 
-    fun fetchDayComments(baseUrl: String, cookieHeader: String?, date: LocalDate): String? {
+    private val REQ_TYPE_ID_PARAM_REGEX = Regex("requestTypeId=(\\d+)", RegexOption.IGNORE_CASE)
+    private val DEPT_CODE_CLEAN_REGEX = Regex("(osastolla|in\\s+unit|på\\s+avdelning)\\s+\\d+\\s+", RegexOption.IGNORE_CASE)
+
+    fun parseDayListDetailsHtml(listHtml: String, targetDate: LocalDate): DayListDetails {
+        val doc = Jsoup.parse(listHtml)
+        val comments = mutableListOf<String>()
+        var otherDeptTitle = ""
+        val otherList = mutableListOf<OtherEmployeeRequestCount>()
+
+        for (dayContainer in doc.select("div.schedule-day-container[date]")) {
+            val dateAttr = dayContainer.attr("date").trim()
+            val dateParts = dateAttr.split("-")
+            if (dateParts.size != 3) continue
+            val month = dateParts[0].toIntOrNull() ?: continue
+            val day = dateParts[1].toIntOrNull() ?: continue
+            val year = dateParts[2].toIntOrNull() ?: continue
+            val date = try {
+                LocalDate.of(year, month, day)
+            } catch (_: Exception) {
+                continue
+            }
+            if (date != targetDate) continue
+
+            dayContainer.select(".schedule-item-container.schedule-item-work .schedule-item-comment").forEach { el ->
+                val txt = el.text().replace(WHITESPACE_REGEX, " ").trim()
+                if (txt.isNotEmpty() && txt !in comments) {
+                    comments.add(txt)
+                }
+            }
+
+            val summaryEl = dayContainer.selectFirst(".schedule-requests-summary")
+            if (summaryEl != null) {
+                val rawTitle = summaryEl.selectFirst(".requests-summary-title-text")
+                    ?.text()
+                    ?.replace(WHITESPACE_REGEX, " ")
+                    ?.trim()
+                    .orEmpty()
+                otherDeptTitle = rawTitle.replace(DEPT_CODE_CLEAN_REGEX, "$1 ").trim()
+
+                summaryEl.select(".request-summary-reqtype-container").forEach { rowEl ->
+                    val typeName = rowEl.selectFirst(".request-summary-reqtype")
+                        ?.text()
+                        ?.replace(WHITESPACE_REGEX, " ")
+                        ?.trim()
+                        .orEmpty()
+                    val countStr = rowEl.selectFirst(".request-summary-reqcount")
+                        ?.text()
+                        ?.replace(WHITESPACE_REGEX, "")
+                        ?.trim()
+                        .orEmpty()
+                    val count = countStr.toIntOrNull() ?: 0
+                    if (typeName.isNotEmpty() && count > 0) {
+                        val btnOnclick = rowEl.selectFirst("button, a")?.attr("onclick").orEmpty()
+                        val typeId = REQ_TYPE_ID_PARAM_REGEX.find(btnOnclick)?.groupValues?.getOrNull(1)?.toIntOrNull()
+                        otherList.add(
+                            OtherEmployeeRequestCount(
+                                typeName = typeName,
+                                count = count,
+                                requestTypeId = typeId
+                            )
+                        )
+                    }
+                }
+            }
+            break
+        }
+
+        return DayListDetails(
+            comments = comments,
+            otherDepartmentTitle = otherDeptTitle,
+            otherRequests = otherList
+        )
+    }
+
+    fun fetchDayDetails(baseUrl: String, cookieHeader: String?, date: LocalDate): DayListDetails? {
         if (baseUrl.isBlank()) return null
         val html = fetchHtmlWithCookies(buildListUrl(baseUrl, date), cookieHeader) ?: return null
-        val parsed = parseListCommentsHtml(html)
-        val comments = parsed.entries
-            .filter { it.key.first == date }
-            .map { it.value.trim() }
-            .filter { it.isNotEmpty() }
-            .distinct()
-        return if (comments.isEmpty()) null else comments.joinToString("\n")
+        return parseDayListDetailsHtml(html, date)
+    }
+
+    fun fetchDayComments(baseUrl: String, cookieHeader: String?, date: LocalDate): String? {
+        val details = fetchDayDetails(baseUrl, cookieHeader, date) ?: return null
+        return if (details.comments.isEmpty()) null else details.comments.joinToString("\n")
     }
 
     fun formatShiftBannerLines(rawName: String): Pair<String, String> {

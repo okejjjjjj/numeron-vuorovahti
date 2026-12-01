@@ -36,7 +36,6 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.net.URLEncoder
 import java.time.DayOfWeek
 import java.time.Duration
 import java.time.LocalDate
@@ -53,7 +52,7 @@ import kotlin.math.ceil
 class NativeShiftsView(
     private val context: Context,
     private val scope: CoroutineScope,
-    private val onOpenWebUrl: (url: String, title: String) -> Unit
+    private val onOpenRequestSheet: (preselectedDate: LocalDate, preselectedTypeId: Int?, title: String) -> Unit
 ) : LinearLayout(context) {
 
     private enum class ShiftKind { MORNING, EVENING, NIGHT }
@@ -2433,26 +2432,40 @@ class NativeShiftsView(
             }
         )
 
+        val otherRequestsBox = LinearLayout(context).apply {
+            orientation = VERTICAL
+            background = UiStyleHelper.cardCornerAccentBg(
+                context = context,
+                fillHex = altBg,
+                radiusDp = 14f,
+                accentHex = UiStyleHelper.accentHex(context),
+                strong = false
+            )
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            visibility = View.GONE
+        }
+        contentBox.addView(
+            otherRequestsBox,
+            LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = dp(8)
+            }
+        )
+
         root.addView(contentBox)
 
         val dialog = UiStyleHelper.createBottomSheetDialog(context, root)
 
         if (!DemoModeHelper.isDemoEnabled(context)) {
             val baseUrl = UrlNormalizer.getSavedBaseUrl(context)
-            val btnRow = LinearLayout(context).apply {
-                orientation = HORIZONTAL
-            }
-            val isoDate = date.toString()
-            val listDateParam = URLEncoder.encode("${date.monthValue}/${date.dayOfMonth}/${date.year} 00:00:00", "UTF-8")
 
             val btnAddReq = Button(context).apply {
                 text = if (en) "Add Request" else "Lisää toive"
                 isAllCaps = false
                 setTextColor(Color.WHITE)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
                 setTypeface(null, Typeface.BOLD)
                 background = UiStyleHelper.rippleGradientRoundedBg(context, "#2090D8", "#1675B5", 12f)
-                compoundDrawablePadding = dp(4)
+                compoundDrawablePadding = dp(5)
                 setCompoundDrawables(
                     UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_plus, "#FFFFFF", 15),
                     null,
@@ -2463,53 +2476,91 @@ class NativeShiftsView(
                 setOnClickListener {
                     dialog.dismiss()
                     if (baseUrl.isNotBlank()) {
-                        onOpenWebUrl(
-                            "$baseUrl/PersonRequests/Edit?calendarView=Month&returnValue=$isoDate",
+                        onOpenRequestSheet(
+                            date,
+                            null,
                             if (en) "New request ($dateStr)" else "Uusi toive ($dateStr)"
                         )
                     }
                 }
             }
-            btnRow.addView(
-                btnAddReq,
-                LayoutParams(0, dp(44), 1f).apply {
-                    marginEnd = dp(8)
-                }
-            )
+            root.addView(btnAddReq, LayoutParams(LayoutParams.MATCH_PARENT, dp(44)))
 
-            val btnOpenDay = Button(context).apply {
-                text = if (en) "Open day" else "Avaa päivä"
-                isAllCaps = false
-                setTextColor(Color.parseColor(UiStyleHelper.textSoftHex(context)))
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
-                setTypeface(null, Typeface.BOLD)
-                background = UiStyleHelper.rippleHairlineBg(context, btnBg, 12f)
-                setOnClickListener {
-                    dialog.dismiss()
-                    if (baseUrl.isNotBlank()) {
-                        onOpenWebUrl(
-                            "$baseUrl/Calendar/List?date=$listDateParam",
-                            dateStr
-                        )
-                    }
-                }
-            }
-            btnRow.addView(btnOpenDay, LayoutParams(0, dp(44), 1f))
-            root.addView(btnRow)
-
-            if (dayData?.hasCommentCircle == true && baseUrl.isNotBlank()) {
+            if (baseUrl.isNotBlank()) {
                 scope.launch {
-                    val comment = withContext(Dispatchers.IO) {
+                    val details = withContext(Dispatchers.IO) {
                         val cookies = SessionCookieStore.getCookieHeader(context, baseUrl)
-                        NumeronParser.fetchDayComments(baseUrl, cookies, date)
+                        NumeronParser.fetchDayDetails(baseUrl, cookies, date)
                     }
-                    if (dialog.isShowing) {
-                        if (!comment.isNullOrBlank()) {
-                            commentTv.text = (if (en) "Note: " else "Huomio: ") + comment
+                    if (!dialog.isShowing) return@launch
+                    if (details != null) {
+                        if (details.comments.isNotEmpty()) {
+                            commentTv.text = (if (en) "Note: " else "Huomio: ") + details.comments.joinToString("\n")
                             commentTv.visibility = View.VISIBLE
                         } else {
                             commentTv.visibility = View.GONE
                         }
+
+                        if (details.otherRequests.isNotEmpty()) {
+                            otherRequestsBox.removeAllViews()
+                            val headerLabel = details.otherDepartmentTitle.ifEmpty {
+                                if (en) "OTHER EMPLOYEES' REQUESTS" else "MUIDEN ESITTÄMÄT TOIVEET"
+                            }
+                            otherRequestsBox.addView(
+                                TextView(context).apply {
+                                    text = headerLabel
+                                    setTextColor(Color.parseColor(UiStyleHelper.accentHex(context)))
+                                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                                    setTypeface(null, Typeface.BOLD)
+                                    setPadding(0, 0, 0, dp(6))
+                                }
+                            )
+                            val (rBg, rBd, rFg) = UiStyleHelper.requestColors(context)
+                            for (oReq in details.otherRequests) {
+                                val row = LinearLayout(context).apply {
+                                    orientation = HORIZONTAL
+                                    gravity = Gravity.CENTER_VERTICAL
+                                    background = UiStyleHelper.rippleHairlineBg(context, rBg, 10f, strokeHex = rBd)
+                                    setPadding(dp(10), dp(8), dp(10), dp(8))
+                                    setOnClickListener {
+                                        UiStyleHelper.performTickHaptic(it)
+                                        dialog.dismiss()
+                                        onOpenRequestSheet(date, oReq.requestTypeId, oReq.typeName)
+                                    }
+                                }
+                                row.addView(
+                                    TextView(context).apply {
+                                        text = oReq.typeName
+                                        setTextColor(Color.parseColor(rFg))
+                                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                                        setTypeface(null, Typeface.BOLD)
+                                    },
+                                    LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)
+                                )
+                                row.addView(
+                                    TextView(context).apply {
+                                        text = oReq.count.toString()
+                                        setTextColor(Color.parseColor(rFg))
+                                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                                        setTypeface(null, Typeface.BOLD)
+                                        setPadding(dp(8), dp(2), dp(8), dp(2))
+                                        UiStyleHelper.applyTabularNums(this)
+                                    }
+                                )
+                                otherRequestsBox.addView(
+                                    row,
+                                    LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                                        bottomMargin = dp(4)
+                                    }
+                                )
+                            }
+                            otherRequestsBox.visibility = View.VISIBLE
+                        } else {
+                            otherRequestsBox.visibility = View.GONE
+                        }
+                    } else {
+                        commentTv.visibility = View.GONE
+                        otherRequestsBox.visibility = View.GONE
                     }
                 }
             }

@@ -82,6 +82,59 @@ sealed class StampSubmitResult {
     data class Failed(val message: String, val fallbackToWebView: Boolean = false) : StampSubmitResult()
 }
 
+data class StampEditPanelState(
+    val stampId: Long,
+    val currentSummary: String,
+    val direction: String,
+    val reasonCodes: List<StampReasonCode>,
+    val selectedReasonCodeId: Int,
+    val dateText: String,
+    val isDateLocked: Boolean,
+    val timeText: String,
+    val commentText: String,
+    val timeWindowHint: String,
+    val canDelete: Boolean,
+    val verificationToken: String
+)
+
+data class RequestTypeOption(
+    val id: Int,
+    val label: String
+)
+
+data class RequestFormState(
+    val actionUrl: String,
+    val hiddenFields: Map<String, String>,
+    val rowId: Int,
+    val statusCode: Int,
+    val statusText: String,
+    val requestTypes: List<RequestTypeOption>,
+    val selectedTypeId: Int,
+    val isTypeReadOnly: Boolean,
+    val isFullDay: Boolean,
+    val showFullDaySwitch: Boolean,
+    val isFullDayOnly: Boolean,
+    val isOneDayOnly: Boolean,
+    val isDateToReadOnly: Boolean,
+    val isTimeFromReadOnly: Boolean,
+    val isTimeToReadOnly: Boolean,
+    val dateFromText: String,
+    val timeFromText: String,
+    val dateToText: String,
+    val timeToText: String,
+    val infoText: String,
+    val setupMessage: String,
+    val paymentLockMessage: String,
+    val canSave: Boolean,
+    val canDelete: Boolean
+)
+
+sealed class RequestSubmitResult {
+    data class Success(val message: String = "") : RequestSubmitResult()
+    data class Rejected(val message: String) : RequestSubmitResult()
+    data class Failed(val message: String) : RequestSubmitResult()
+}
+
 object NumeronApiClient {
 
     private const val PREFS_NAME = "NumeronPrefs"
@@ -801,6 +854,597 @@ object NumeronApiClient {
         } catch (_: Exception) {
             null
         }
+    }
+
+    private fun toUtcIsoTimestamp(date: LocalDate, time: LocalTime): String {
+        return java.time.LocalDateTime.of(date, time)
+            .atZone(ZoneId.systemDefault())
+            .toInstant()
+            .toString()
+    }
+
+    private fun parseEditStampPanelHtml(
+        htmlFragment: String,
+        requestedStampId: Long,
+        token: String
+    ): StampEditPanelState? {
+        val doc = Jsoup.parseBodyFragment(htmlFragment)
+        val panel = doc.selectFirst("#stamp-edit-modal, #forgotStampPanel") ?: doc
+
+        val parsedRowId = panel.selectFirst("#stampRowId")?.attr("value")?.trim()?.toLongOrNull()
+            ?: requestedStampId
+
+        var currentSummary = ""
+        if (parsedRowId > 0L) {
+            val strongCur = panel.select("strong").firstOrNull {
+                val t = normalizeSpaces(it.text()).lowercase()
+                t == "nykyinen leimaus" || t == "current stamp"
+            }
+            val nextLabel = strongCur?.parent()?.selectFirst("label")
+            if (nextLabel != null) {
+                currentSummary = normalizeSpaces(nextLabel.text())
+            }
+        }
+
+        val dirBtnTxt = normalizeSpaces(
+            panel.selectFirst("#dropdownMenuStampDirection .forgotten-stamp-direction-button-text")?.text()
+                ?: panel.selectFirst("#dropdownMenuStampDirection")?.text()
+        ).lowercase()
+        val direction = when {
+            dirBtnTxt.contains("ulos") || WORD_OUT_REGEX.containsMatchIn(dirBtnTxt) -> "OUT"
+            dirBtnTxt.contains("sisään") || WORD_IN_REGEX.containsMatchIn(dirBtnTxt) -> "IN"
+            else -> if (parsedRowId > 0L) "OUT" else "IN"
+        }
+
+        val reasonCodes = mutableListOf<StampReasonCode>()
+        panel.select(".punch-reason-code-selector2 ul.dropdown-menu li a[data-reason-code-id]").forEach { a ->
+            val rcId = a.attr("data-reason-code-id").trim().toIntOrNull() ?: return@forEach
+            val label = normalizeSpaces(a.text())
+            if (label.isNotEmpty() && reasonCodes.none { it.id == rcId }) {
+                reasonCodes.add(StampReasonCode(rcId, label))
+            }
+        }
+        val activeRcLabel = normalizeSpaces(panel.selectFirst(".punch-reason-code-button-text2")?.text())
+        val selectedRcId = reasonCodes.firstOrNull { it.label.equals(activeRcLabel, ignoreCase = true) }?.id
+            ?: reasonCodes.firstOrNull()?.id
+            ?: 0
+
+        val dateInput = panel.selectFirst("#NewStampDate")
+        val dateText = dateInput?.attr("value")?.trim().orEmpty()
+        val isDateLocked = parsedRowId > 0L || (dateInput != null && dateInput.hasAttr("disabled"))
+
+        val timeText = panel.selectFirst("#NewStampTime")?.attr("value")?.trim().orEmpty()
+        val commentText = panel.selectFirst("#newStampComment")?.text().orEmpty()
+
+        val errEl = panel.selectFirst("#forgottenStampTimeError")
+        val timeWindowHint = normalizeSpaces(errEl?.text()).ifEmpty {
+            normalizeSpaces(errEl?.attr("data-initial-text"))
+        }
+        val canDelete = parsedRowId > 0L && panel.selectFirst("#deleteStampButton") != null
+
+        return StampEditPanelState(
+            stampId = parsedRowId,
+            currentSummary = currentSummary,
+            direction = direction,
+            reasonCodes = reasonCodes,
+            selectedReasonCodeId = selectedRcId,
+            dateText = dateText,
+            isDateLocked = isDateLocked,
+            timeText = timeText,
+            commentText = commentText,
+            timeWindowHint = timeWindowHint,
+            canDelete = canDelete,
+            verificationToken = token
+        )
+    }
+
+    suspend fun fetchStampEditPanelState(
+        context: Context,
+        stampId: Long
+    ): StampEditPanelState? = withContext(Dispatchers.IO) {
+        if (DemoModeHelper.isDemoEnabled(context)) return@withContext null
+        val baseUrl = UrlNormalizer.getSavedBaseUrl(context)
+        if (baseUrl.isBlank() || BackgroundAuthHelper.isCredentialBlocked(context)) return@withContext null
+
+        var freshState = fetchStampingState(context, forceRefreshSession = false)
+            ?: fetchStampingState(context, forceRefreshSession = true)
+            ?: return@withContext null
+
+        val endpoint = if (stampId > 0L) {
+            "$baseUrl/WorktimeStamping/GetEditStampPanel?forgottenStampTime=&stampDirection=&stampId=$stampId"
+        } else {
+            "$baseUrl/WorktimeStamping/GetForgottenStampPanel"
+        }
+
+        var resp = executeAjaxGet(context, baseUrl, endpoint)
+        if (isSessionExpiredResponse(resp)) {
+            freshState = fetchStampingState(context, forceRefreshSession = true) ?: return@withContext null
+            resp = executeAjaxGet(context, baseUrl, endpoint)
+        }
+        if (resp == null || resp.statusCode != 200 || resp.body.isBlank()) return@withContext null
+        parseEditStampPanelHtml(resp.body, stampId, freshState.verificationToken)
+    }
+
+    suspend fun fetchForgottenStampReasonCodes(
+        context: Context,
+        date: LocalDate,
+        time: LocalTime,
+        direction: String,
+        stampId: Long
+    ): List<StampReasonCode>? = withContext(Dispatchers.IO) {
+        val baseUrl = UrlNormalizer.getSavedBaseUrl(context)
+        if (baseUrl.isBlank()) return@withContext null
+        val isoTime = URLEncoder.encode(toUtcIsoTimestamp(date, time), "UTF-8")
+        val dirEnc = URLEncoder.encode(direction, "UTF-8")
+        val target = "$baseUrl/WorktimeStamping/GetForgottenStampPanelReasonCodes?forgottenStampTime=$isoTime&forgottenStampDirection=$dirEnc&stampId=$stampId"
+
+        var resp = executeAjaxGet(context, baseUrl, target)
+        if (isSessionExpiredResponse(resp)) {
+            if (BackgroundAuthHelper.ensureAuthenticatedSession(context, forceRefresh = true)) {
+                resp = executeAjaxGet(context, baseUrl, target)
+            }
+        }
+        if (resp == null || resp.statusCode != 200 || resp.body.isBlank()) return@withContext null
+
+        val doc = Jsoup.parseBodyFragment(resp.body)
+        val list = mutableListOf<StampReasonCode>()
+        doc.select("a[data-reason-code-id]").forEach { a ->
+            val id = a.attr("data-reason-code-id").trim().toIntOrNull() ?: return@forEach
+            val label = normalizeSpaces(a.text())
+            if (label.isNotEmpty() && list.none { it.id == id }) {
+                list.add(StampReasonCode(id, label))
+            }
+        }
+        list.takeIf { it.isNotEmpty() }
+    }
+
+    suspend fun saveEditedOrMissingStamp(
+        context: Context,
+        stampId: Long,
+        direction: String,
+        reasonCodeId: Int,
+        date: LocalDate,
+        time: LocalTime,
+        comment: String
+    ): StampSubmitResult = withContext(Dispatchers.IO) {
+        val en = DemoModeHelper.isEnglish(context)
+        val baseUrl = UrlNormalizer.getSavedBaseUrl(context)
+        if (baseUrl.isBlank()) {
+            return@withContext StampSubmitResult.Failed(if (en) "Organization not configured" else "Organisaatiotunnus puuttuu")
+        }
+
+        val freshState = fetchStampingState(context, forceRefreshSession = false)
+            ?: fetchStampingState(context, forceRefreshSession = true)
+            ?: return@withContext StampSubmitResult.Failed(if (en) "Session expired" else "Istunto vanhentunut")
+
+        val token = freshState.verificationToken
+        if (token.isBlank()) {
+            return@withContext StampSubmitResult.Failed(if (en) "Security token missing" else "Turvatunniste puuttuu")
+        }
+
+        val isoTime = toUtcIsoTimestamp(date, time)
+        val validateUrl = resolveAbsoluteUrl(baseUrl, freshState.validateStampSaveUrl)
+        val saveUrl = resolveAbsoluteUrl(baseUrl, freshState.saveStampUrl)
+
+        val validateBody = formEncode(
+            listOf(
+                "__RequestVerificationToken" to token,
+                "eventType" to direction,
+                "reasonCodeId" to reasonCodeId.toString(),
+                "forgottenStampTime" to isoTime,
+                "stampComment" to comment,
+                "stampId" to stampId.toString()
+            )
+        )
+        val valResp = executeAjaxPost(
+            context = context,
+            baseUrl = baseUrl,
+            urlString = validateUrl,
+            body = validateBody,
+            accept = "application/json, text/javascript, */*; q=0.01"
+        ) ?: return@withContext StampSubmitResult.Failed(if (en) "Validation failed" else "Leimauksen tarkistus epäonnistui")
+
+        val trimmedVal = valResp.body.trim()
+        if (trimmedVal.startsWith("{")) {
+            try {
+                val obj = JSONObject(trimmedVal)
+                if (obj.has("success") && !obj.optBoolean("success", true)) {
+                    val msg = optCleanString(obj, "message")
+                        .ifEmpty { if (en) "Stamp is not valid for this time." else "Leimaus ei kelpaa valitulle ajalle." }
+                    return@withContext StampSubmitResult.ValidationRejected(msg)
+                }
+            } catch (_: Exception) {
+            }
+        }
+
+        val saveBody = formEncode(
+            listOf(
+                "__RequestVerificationToken" to token,
+                "eventType" to direction,
+                "reasonCodeId" to reasonCodeId.toString(),
+                "forgottenStampTime" to isoTime,
+                "stampComment" to comment,
+                "stampId" to stampId.toString()
+            )
+        )
+        val saveResp = executeAjaxPost(
+            context = context,
+            baseUrl = baseUrl,
+            urlString = saveUrl,
+            body = saveBody,
+            accept = "text/html, */*; q=0.01"
+        )
+        if (saveResp == null || saveResp.statusCode !in 200..299) {
+            return@withContext StampSubmitResult.Failed(if (en) "Could not save stamp" else "Leimauksen tallennus epäonnistui")
+        }
+
+        val alertMsg = fetchAlertMessageText(context, baseUrl)
+        val updated = fetchStampingState(context, forceRefreshSession = false)
+        if (!alertMsg.isNullOrBlank() &&
+            (alertMsg.contains("virhe", true) || alertMsg.contains("ei voi", true) || alertMsg.contains("error", true) || alertMsg.contains("cannot", true))
+        ) {
+            return@withContext StampSubmitResult.ValidationRejected(alertMsg)
+        }
+
+        StampSubmitResult.Success(updated, direction, alertMsg.orEmpty())
+    }
+
+    suspend fun deleteStamp(
+        context: Context,
+        stampId: Long,
+        comment: String
+    ): StampSubmitResult = withContext(Dispatchers.IO) {
+        val en = DemoModeHelper.isEnglish(context)
+        val baseUrl = UrlNormalizer.getSavedBaseUrl(context)
+        if (baseUrl.isBlank() || stampId <= 0L) {
+            return@withContext StampSubmitResult.Failed(if (en) "Invalid stamp" else "Virheellinen leimaus")
+        }
+
+        val freshState = fetchStampingState(context, forceRefreshSession = false)
+            ?: fetchStampingState(context, forceRefreshSession = true)
+            ?: return@withContext StampSubmitResult.Failed(if (en) "Session expired" else "Istunto vanhentunut")
+
+        val token = freshState.verificationToken
+        val validateDelUrl = resolveAbsoluteUrl(baseUrl, "/WorktimeStamping/ValidateStampDelete")
+        val deleteUrl = resolveAbsoluteUrl(baseUrl, "/WorktimeStamping/DeleteStamp")
+
+        val valResp = executeAjaxPost(
+            context = context,
+            baseUrl = baseUrl,
+            urlString = validateDelUrl,
+            body = formEncode(
+                listOf(
+                    "__RequestVerificationToken" to token,
+                    "stampId" to stampId.toString()
+                )
+            ),
+            accept = "application/json, text/javascript, */*; q=0.01"
+        ) ?: return@withContext StampSubmitResult.Failed(if (en) "Delete validation failed" else "Poiston tarkistus epäonnistui")
+
+        val trimmedVal = valResp.body.trim()
+        if (trimmedVal.startsWith("{")) {
+            try {
+                val obj = JSONObject(trimmedVal)
+                if (obj.has("success") && !obj.optBoolean("success", true)) {
+                    val msg = optCleanString(obj, "message")
+                        .ifEmpty { if (en) "This stamp cannot be deleted." else "Tätä leimausta ei voi poistaa." }
+                    return@withContext StampSubmitResult.ValidationRejected(msg)
+                }
+            } catch (_: Exception) {
+            }
+        }
+
+        val delResp = executeAjaxPost(
+            context = context,
+            baseUrl = baseUrl,
+            urlString = deleteUrl,
+            body = formEncode(
+                listOf(
+                    "__RequestVerificationToken" to token,
+                    "stampId" to stampId.toString(),
+                    "stampComment" to comment
+                )
+            ),
+            accept = "text/html, */*; q=0.01"
+        )
+        if (delResp == null || delResp.statusCode !in 200..299) {
+            return@withContext StampSubmitResult.Failed(if (en) "Could not delete stamp" else "Leimauksen poisto epäonnistui")
+        }
+
+        val alertMsg = fetchAlertMessageText(context, baseUrl)
+        val updated = fetchStampingState(context, forceRefreshSession = false)
+        StampSubmitResult.Success(updated, "", alertMsg.orEmpty())
+    }
+
+    // =========================================================================
+    // TOIVELOMAKKEEN NATIIVI HAKU JA LÄHETYS (/PersonRequests/Edit)
+    // =========================================================================
+
+    private fun parseRequestFormHtml(html: String, fallbackUrl: String): RequestFormState? {
+        val doc = Jsoup.parse(html)
+        if (doc.selectFirst("#LoginForm") != null) return null
+        val form = doc.selectFirst("form[action*=/PersonRequests/Edit], form") ?: return null
+
+        val actionUrl = form.attr("action").trim().ifEmpty { fallbackUrl }
+        val hiddenFields = LinkedHashMap<String, String>()
+        form.select("input[type=hidden]").forEach { inp ->
+            val name = inp.attr("name").trim()
+            if (name.isNotEmpty()) {
+                hiddenFields[name] = inp.attr("value")
+            }
+        }
+
+        val rowId = hiddenFields["RowId"]?.toIntOrNull() ?: 0
+        val statusCode = hiddenFields["Status"]?.toIntOrNull() ?: 10
+
+        val statusPrimary = normalizeSpaces(doc.selectFirst(".status-panel .status-primary-content")?.text())
+        val statusSecondary = normalizeSpaces(doc.selectFirst(".status-panel .status-secondary-content")?.text())
+        val statusText = listOf(statusPrimary, statusSecondary).filter { it.isNotEmpty() }.joinToString(" • ")
+
+        val typeSelect = form.selectFirst("#PersonRequestTypeId")
+        val isTypeReadOnly = typeSelect?.hasAttr("readonly") == true || typeSelect?.hasAttr("disabled") == true
+        val requestTypes = mutableListOf<RequestTypeOption>()
+        var selectedTypeId = 0
+        typeSelect?.select("option")?.forEach { opt ->
+            val id = opt.attr("value").trim().toIntOrNull() ?: 0
+            val label = normalizeSpaces(opt.text())
+            if (id > 0 && label.isNotEmpty()) {
+                requestTypes.add(RequestTypeOption(id, label))
+                if (opt.hasAttr("selected")) {
+                    selectedTypeId = id
+                }
+            }
+        }
+        if (selectedTypeId == 0) {
+            selectedTypeId = doc.selectFirst("script[id='PersonRequestData.js']")?.attr("data-type-rowid")?.toIntOrNull()
+                ?: requestTypes.firstOrNull()?.id
+                ?: 0
+        }
+
+        val dataScript = doc.selectFirst("script[id='PersonRequestData.js']")
+        val isFullDayOnly = dataScript?.attr("data-type-fulldayonly")?.equals("True", ignoreCase = true) == true
+        val isOneDayOnly = dataScript?.attr("data-type-onedayonly")?.equals("True", ignoreCase = true) == true
+        val setupFullDayOn = dataScript?.attr("data-setup-fulldayswitchbuttonon")?.equals("True", ignoreCase = true) == true
+        val setupFullDayCss = dataScript?.attr("data-setup-fulldayswitchbuttoncssclass").orEmpty()
+        val setupTimeFromRo = dataScript?.attr("data-setup-timefromreadonly")?.equals("True", ignoreCase = true) == true
+        val setupDateToRo = dataScript?.attr("data-setup-datetoreadonly")?.equals("True", ignoreCase = true) == true
+        val setupTimeToRo = dataScript?.attr("data-setup-timetoreadonly")?.equals("True", ignoreCase = true) == true
+        val setupMessage = normalizeSpaces(dataScript?.attr("data-setup-message"))
+        val paymentLockMessage = normalizeSpaces(dataScript?.attr("data-payment-lockmessage"))
+
+        val fullDayContainerHidden = form.selectFirst("#FullDaySwitchContainer")?.hasClass("hidden") == true
+        val fullDaySwitchEl = form.selectFirst("#FullDaySwitch")
+        val isFullDay = isFullDayOnly ||
+            setupFullDayOn ||
+            hiddenFields["FullDayStatusInView"]?.equals("True", ignoreCase = true) == true ||
+            fullDaySwitchEl?.hasClass("active") == true
+
+        val showFullDaySwitch = !isFullDayOnly &&
+            !fullDayContainerHidden &&
+            !setupFullDayCss.contains("hidden", ignoreCase = true)
+
+        val dateFromInput = form.selectFirst("#DateFromInput")
+        val timeFromInput = form.selectFirst("#TimeFromInput")
+        val dateToInput = form.selectFirst("#DateToInput")
+        val timeToInput = form.selectFirst("#TimeToInput")
+        val infoArea = form.selectFirst("#InfoTextArea")
+
+        val dateFromText = dateFromInput?.attr("value")?.trim().orEmpty()
+        val rawTimeFrom = timeFromInput?.attr("value")?.trim().orEmpty()
+        val dateToText = dateToInput?.attr("value")?.trim().orEmpty()
+        val rawTimeTo = timeToInput?.attr("value")?.trim().orEmpty()
+
+        fun trimSeconds(t: String): String {
+            val parts = t.split(":")
+            return if (parts.size >= 2) "${parts[0].padStart(2, '0')}:${parts[1].padStart(2, '0')}" else t
+        }
+
+        val isDateToReadOnly = isOneDayOnly || setupDateToRo || dateToInput?.hasAttr("readonly") == true
+        val isTimeFromReadOnly = setupTimeFromRo || timeFromInput?.hasAttr("readonly") == true
+        val isTimeToReadOnly = setupTimeToRo || timeToInput?.hasAttr("readonly") == true
+
+        val saveBtn = form.selectFirst("#SaveSingleRequestBtn")
+        val removeBtn = form.selectFirst("#RemoveSingleRequestBtn")
+        val canSave = saveBtn != null && !saveBtn.hasClass("disabled") && !isTypeReadOnly
+        val canDelete = rowId > 0 && removeBtn != null && !removeBtn.hasClass("hidden") && !removeBtn.hasClass("disabled")
+
+        return RequestFormState(
+            actionUrl = actionUrl,
+            hiddenFields = hiddenFields,
+            rowId = rowId,
+            statusCode = statusCode,
+            statusText = statusText,
+            requestTypes = requestTypes,
+            selectedTypeId = selectedTypeId,
+            isTypeReadOnly = isTypeReadOnly,
+            isFullDay = isFullDay,
+            showFullDaySwitch = showFullDaySwitch,
+            isFullDayOnly = isFullDayOnly,
+            isOneDayOnly = isOneDayOnly,
+            isDateToReadOnly = isDateToReadOnly,
+            isTimeFromReadOnly = isTimeFromReadOnly,
+            isTimeToReadOnly = isTimeToReadOnly,
+            dateFromText = dateFromText,
+            timeFromText = trimSeconds(rawTimeFrom).ifEmpty { "08:00" },
+            dateToText = dateToText.ifEmpty { dateFromText },
+            timeToText = trimSeconds(rawTimeTo).ifEmpty { "16:00" },
+            infoText = infoArea?.text().orEmpty(),
+            setupMessage = setupMessage,
+            paymentLockMessage = paymentLockMessage,
+            canSave = canSave,
+            canDelete = canDelete
+        )
+    }
+
+    suspend fun fetchRequestFormState(
+        context: Context,
+        requestId: Int? = null,
+        preselectedDate: LocalDate? = null,
+        preselectedTypeId: Int? = null
+    ): RequestFormState? = withContext(Dispatchers.IO) {
+        if (DemoModeHelper.isDemoEnabled(context)) return@withContext null
+        val baseUrl = UrlNormalizer.getSavedBaseUrl(context)
+        if (baseUrl.isBlank() || BackgroundAuthHelper.isCredentialBlocked(context)) return@withContext null
+
+        val targetUrl = if (requestId != null && requestId > 0) {
+            "$baseUrl/PersonRequests/Edit/$requestId"
+        } else {
+            val params = mutableListOf<String>()
+            if (preselectedDate != null) {
+                params.add("calendarView=Month")
+                params.add("returnValue=$preselectedDate")
+            }
+            if (preselectedTypeId != null && preselectedTypeId > 0) {
+                params.add("requestTypeId=$preselectedTypeId")
+            }
+            if (params.isEmpty()) "$baseUrl/PersonRequests/Edit"
+            else "$baseUrl/PersonRequests/Edit?${params.joinToString("&")}"
+        }
+
+        val html = BackgroundAuthHelper.fetchAuthenticatedPages(context, listOf(targetUrl))?.firstOrNull()
+            ?: return@withContext null
+        parseRequestFormHtml(html, targetUrl)
+    }
+
+    suspend fun submitRequestForm(
+        context: Context,
+        formState: RequestFormState,
+        selectedTypeId: Int,
+        isFullDay: Boolean,
+        dateFromText: String,
+        timeFromText: String,
+        dateToText: String,
+        timeToText: String,
+        infoText: String,
+        isDelete: Boolean = false
+    ): RequestSubmitResult = withContext(Dispatchers.IO) {
+        val en = DemoModeHelper.isEnglish(context)
+        val baseUrl = UrlNormalizer.getSavedBaseUrl(context)
+        if (baseUrl.isBlank()) {
+            return@withContext RequestSubmitResult.Failed(if (en) "Organization not configured" else "Organisaatiotunnus puuttuu")
+        }
+
+        fun ensureSeconds(hhmm: String, fallback: String): String {
+            val clean = hhmm.trim().ifEmpty { fallback }
+            val parts = clean.split(":")
+            return when {
+                parts.size >= 3 -> clean
+                parts.size == 2 -> "${parts[0].padStart(2, '0')}:${parts[1].padStart(2, '0')}:00"
+                else -> "$fallback:00"
+            }
+        }
+
+        val effectiveDateTo = if (formState.isOneDayOnly) dateFromText else dateToText
+        val fullDayBoolStr = if (isFullDay) "true" else "false"
+        val fullDayCapStr = if (isFullDay) "True" else "False"
+
+        val params = mutableListOf<Pair<String, String>>()
+        for ((k, v) in formState.hiddenFields) {
+            if (k == "FullDayStatusInView") {
+                params.add(k to fullDayCapStr)
+            } else {
+                params.add(k to v)
+            }
+        }
+
+        params.add("PersonRequestTypeId" to selectedTypeId.toString())
+        params.add("VacationYearId" to "0")
+        params.add("SeriesRequest" to "false")
+        params.add("SeriesDateFrom" to (formState.hiddenFields["SeriesDateFrom"] ?: "01.01.0001"))
+        params.add("SeriesDateTo" to (formState.hiddenFields["SeriesDateTo"] ?: "02.01.0001"))
+        params.add("Monday" to "false")
+        params.add("Tuesday" to "false")
+        params.add("Wednesday" to "false")
+        params.add("Thursday" to "false")
+        params.add("Friday" to "false")
+        params.add("Saturday" to "false")
+        params.add("Sunday" to "false")
+        params.add("SeriesWeekRecurrence" to "0")
+        params.add("FullDay" to fullDayBoolStr)
+        params.add("DateFrom" to dateFromText)
+        params.add("TimeFrom" to if (isFullDay) "00:00:00" else ensureSeconds(timeFromText, "08:00"))
+        params.add("DateTo" to effectiveDateTo)
+        params.add("TimeTo" to if (isFullDay) "00:00:00" else ensureSeconds(timeToText, "16:00"))
+        params.add("Info" to infoText)
+        if (isDelete) {
+            params.add("action:Remove" to "Poista")
+        } else {
+            params.add("action:Edit" to "Tallenna")
+        }
+
+        val postUrl = resolveAbsoluteUrl(baseUrl, formState.actionUrl)
+        val encoded = formEncode(params)
+
+        var resp = executeAjaxPost(
+            context = context,
+            baseUrl = baseUrl,
+            urlString = postUrl,
+            body = encoded,
+            accept = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+            refererPath = formState.actionUrl
+        )
+        if (isSessionExpiredResponse(resp)) {
+            if (BackgroundAuthHelper.ensureAuthenticatedSession(context, forceRefresh = true)) {
+                val refreshedForm = fetchRequestFormState(
+                    context = context,
+                    requestId = formState.rowId.takeIf { it > 0 }
+                )
+                val freshToken = refreshedForm?.hiddenFields?.get("__RequestVerificationToken")
+                if (!freshToken.isNullOrBlank()) {
+                    val retriedParams = params.map { (k, v) ->
+                        if (k == "__RequestVerificationToken") k to freshToken else k to v
+                    }
+                    resp = executeAjaxPost(
+                        context = context,
+                        baseUrl = baseUrl,
+                        urlString = postUrl,
+                        body = formEncode(retriedParams),
+                        accept = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+                        refererPath = formState.actionUrl
+                    )
+                }
+            }
+        }
+
+        if (resp == null) {
+            return@withContext RequestSubmitResult.Failed(if (en) "Network error" else "Verkkovirhe")
+        }
+
+        if (resp.statusCode in 300..399) {
+            return@withContext RequestSubmitResult.Success()
+        }
+
+        if (resp.statusCode in 200..299) {
+            val doc = Jsoup.parse(resp.body)
+            if (doc.selectFirst("#PersonRequestTypeId") == null) {
+                return@withContext RequestSubmitResult.Success()
+            }
+            val errSelectors = listOf(
+                ".alert-danger",
+                "#ValidatorForStartEndMessageDiv",
+                "#OrgLockMessageDiv",
+                "#PublishedPeriodsMessageDiv",
+                "#PaymentLockMessageDiv",
+                "#ValidatorForPersonRequestTypeDiv",
+                ".validation-summary-errors",
+                ".field-validation-error"
+            )
+            val errors = mutableListOf<String>()
+            for (sel in errSelectors) {
+                doc.select(sel).forEach { el ->
+                    el.select("button.close").remove()
+                    val t = normalizeSpaces(el.text())
+                    if (t.isNotEmpty() && t != "Pakollinen kenttä)" && t !in errors) {
+                        errors.add(t)
+                    }
+                }
+            }
+            val errMsg = errors.joinToString("\n")
+                .ifEmpty { if (en) "Could not save request. Check dates and type." else "Toivetta ei voitu tallentaa. Tarkista päivät ja toivetyyppi." }
+            return@withContext RequestSubmitResult.Rejected(errMsg)
+        }
+
+        RequestSubmitResult.Failed(if (en) "Server error (${resp.statusCode})" else "Palvelinvirhe (${resp.statusCode})")
     }
 
     // =========================================================================
