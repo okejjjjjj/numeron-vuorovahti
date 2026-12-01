@@ -19,6 +19,8 @@ SDH_PREFS_KT = '        val initialHighlightOther = prefs.getBoolean("highlight_
 NSV_HELPERS_KT = '    private fun normalizeLocationToken(raw: String): String {\n        val noLeadingNums = raw.replace(Regex("^\\\\d+\\\\s*"), " ")\n        return noLeadingNums.lowercase().replace(Regex("[^a-zåäö0-9]+"), " ").trim().replace(Regex("\\\\s+"), " ")\n    }\n\n    private fun isOtherLocationShift(shift: CalendarDisplayShift, homeUnitRaw: String): Boolean {\n        val homeTokens = homeUnitRaw\n            .split(",", ";", "|")\n            .map { normalizeLocationToken(it) }\n            .filter { it.length >= 2 }\n        if (homeTokens.isEmpty()) return false\n\n        val candidates = listOf(shift.location, shift.rawTitle)\n            .map { normalizeLocationToken(it) }\n            .filter { it.isNotEmpty() }\n        if (candidates.isEmpty()) return false\n\n        val matchesHome = candidates.any { cand ->\n            homeTokens.any { h ->\n                cand.contains(h) || (cand.length >= 3 && h.contains(cand))\n            }\n        }\n        return !matchesHome\n    }\n\n    private fun wrapOtherLocationDrawable(\n        context: Context,\n        baseDrawable: android.graphics.drawable.Drawable,\n        radiusDp: Float\n    ): android.graphics.drawable.Drawable {\n        val r = UiStyleHelper.dpF(context, radiusDp)\n        val stroke = android.graphics.drawable.GradientDrawable().apply {\n            shape = android.graphics.drawable.GradientDrawable.RECTANGLE\n            cornerRadius = r\n            setColor(android.graphics.Color.TRANSPARENT)\n            setStroke(UiStyleHelper.dp(context, 2), android.graphics.Color.parseColor("#F59E0B"))\n        }\n        return android.graphics.drawable.LayerDrawable(arrayOf(baseDrawable, stroke))\n    }'
 
 
+CAL_SYNC_ADD_KT = '    private fun normalizeCalendarUnitToken(raw: String): String {\n        val noLeadingNums = raw.replace(Regex("^\\\\d+\\\\s*"), " ")\n        return noLeadingNums.lowercase().replace(Regex("[^a-zåäö0-9]+"), " ").trim().replace(Regex("\\\\s+"), " ")\n    }\n\n    private fun isOtherLocationWorkShift(\n        context: Context,\n        title: String,\n        description: String\n    ): Boolean {\n        val prefs = context.getSharedPreferences("NumeronPrefs", Context.MODE_PRIVATE)\n        if (!prefs.getBoolean("highlight_other_location_shifts", true)) return false\n        val homeUnitRaw = prefs.getString("home_unit_name", "").orEmpty()\n        val homeTokens = homeUnitRaw\n            .split(",", ";", "|")\n            .map { normalizeCalendarUnitToken(it) }\n            .filter { it.length >= 2 }\n        if (homeTokens.isEmpty()) return false\n\n        val candidates = listOf(title, description)\n            .map { normalizeCalendarUnitToken(it) }\n            .filter { it.isNotEmpty() }\n        if (candidates.isEmpty()) return false\n\n        val matchesHome = candidates.any { cand ->\n            homeTokens.any { h ->\n                cand.contains(h) || (cand.length >= 3 && h.contains(cand))\n            }\n        }\n        return !matchesHome\n    }'
+
 def find_file(filename: str) -> Path | None:
     candidates = [
         Path("app/src/main/java/fi/numeron/vuorovahti") / filename,
@@ -115,11 +117,11 @@ def patch_native_shifts_view(path: Path) -> bool:
     )
     text = replace_once(text, old_rcg, new_rcg, "NativeShiftsView.renderCalendarGrid: kotiosasto-asetukset")
 
-    old_list_loop = "            for (entry in entries) {"
+    old_list_loop = '            for (entry in entries) {'
     new_list_loop = (
         '            val highlightOther = prefs.getBoolean("highlight_other_location_shifts", true)\n'
         '            val homeUnit = prefs.getString("home_unit_name", "").orEmpty()\n'
-        "            for (entry in entries) {"
+        '            for (entry in entries) {'
     )
     text = replace_once(text, old_list_loop, new_list_loop, "NativeShiftsView.showSurroundingDaysListSheet: kotiosasto-asetukset")
 
@@ -201,6 +203,48 @@ def patch_native_shifts_view(path: Path) -> bool:
     return False
 
 
+def patch_calendar_sync_helper(path: Path) -> bool:
+    text, nl = read_text_keep_nl(path)
+    orig = text
+
+    if "private fun isOtherLocationWorkShift(" not in text:
+        last_brace = text.rfind("}")
+        if last_brace != -1:
+            text = text[:last_brace] + "\n\n" + CAL_SYNC_ADD_KT + "\n}\n"
+            print("  [PÄIVITETTY] CalendarSyncHelper: kotiosastovertailun apufunktiot")
+        else:
+            print("  [VAROITUS - luokan loppua ei löytynyt] CalendarSyncHelper: apufunktiot")
+    else:
+        print("  [OK - jo sovellettu] CalendarSyncHelper: kotiosastovertailun apufunktiot")
+
+    if "isOtherLocationWorkShift(context," not in text:
+        m_title = re.search(
+            r'(val\s+(?:eventTitle|title)\s*=\s*)([^\n]+)',
+            text
+        )
+        if m_title:
+            expr = m_title.group(2).strip()
+            repl_line = (
+                f'{m_title.group(1)}{expr}.let {{ baseTitle ->\n'
+                f'                if (!baseTitle.endsWith("↗") && isOtherLocationWorkShift(context, baseTitle, description ?: ""))\n'
+                f'                    "$baseTitle ↗"\n'
+                f'                else\n'
+                f'                    baseTitle\n'
+                f'            }}'
+            )
+            text = text[:m_title.start()] + repl_line + text[m_title.end():]
+            print("  [PÄIVITETTY] CalendarSyncHelper: lisätty ↗-merkki muualla olevan vuoron otsikkoon")
+        else:
+            print("  [VAROITUS - otsikkoriviä ei löytynyt] CalendarSyncHelper: ↗-merkki")
+    else:
+        print("  [OK - jo sovellettu] CalendarSyncHelper: ↗-merkki")
+
+    if text != orig:
+        write_text_keep_nl(path, text, nl)
+        return True
+    return False
+
+
 def patch_build_gradle(path: Path, should_bump: bool) -> bool:
     text, nl = read_text_keep_nl(path)
     orig = text
@@ -236,6 +280,7 @@ def main() -> int:
     for filename, fn in [
         ("SettingsDialogHelper.kt", patch_settings_dialog_helper),
         ("NativeShiftsView.kt", patch_native_shifts_view),
+        ("CalendarSyncHelper.kt", patch_calendar_sync_helper),
     ]:
         fpath = find_file(filename)
         if fpath is None:
