@@ -701,6 +701,8 @@ class NativeShiftsView(
         val showPeriods = prefs.getBoolean("show_shift_periods", true)
         val showHolidays = prefs.getBoolean("show_finnish_holidays", true)
         val showShortRest = prefs.getBoolean("show_short_rest_warning", true)
+        val highlightOther = prefs.getBoolean("highlight_other_location_shifts", true)
+        val homeUnit = prefs.getString("home_unit_name", "").orEmpty()
         val balanceEnabled = PeriodBalanceManager.isEnabled(context)
         val balVer = PeriodBalanceManager.version
         val anchor = prefs.getString("shift_period_anchor_iso", "2026-12-28").orEmpty()
@@ -1360,6 +1362,8 @@ class NativeShiftsView(
         val showShiftPeriods = prefs.getBoolean("show_shift_periods", true)
         val showHolidays = prefs.getBoolean("show_finnish_holidays", true)
         val showShortRest = prefs.getBoolean("show_short_rest_warning", true)
+        val highlightOther = prefs.getBoolean("highlight_other_location_shifts", true)
+        val homeUnit = prefs.getString("home_unit_name", "").orEmpty()
         val anchorMonday = resolvePeriodAnchorMonday()
 
         // Ratkaistaan teemavärit kerran ennen viikko- ja päiväsilmukoita
@@ -1876,7 +1880,9 @@ class NativeShiftsView(
                 dayData?.shifts?.forEach { shift ->
                     val bgRgb = pickShiftRgb(shift, morningRgb, eveningRgb, nightRgb)
                     val fgColor = UiStyleHelper.shiftBadgeTextColor(context, bgRgb)
-                    val label = "${shift.startText}\n${shift.endText}"
+                    val isOtherLoc = highlightOther && isOtherLocationShift(shift, homeUnit)
+                    val label = if (isOtherLoc) "↗ ${shift.startText}\n${shift.endText}" else "${shift.startText}\n${shift.endText}"
+                    val baseBadgeBg = UiStyleHelper.shiftBadgeDrawable(context, bgRgb, 6f)
                     val badge = TextView(context).apply {
                         text = label
                         setTextColor(fgColor)
@@ -1887,7 +1893,7 @@ class NativeShiftsView(
                         includeFontPadding = false
                         setLineSpacing(dp(1).toFloat(), 1f)
                         UiStyleHelper.applyTabularNums(this)
-                        background = UiStyleHelper.shiftBadgeDrawable(context, bgRgb, 6f)
+                        background = if (isOtherLoc) wrapOtherLocationDrawable(context, baseBadgeBg, 6f) else baseBadgeBg
                         setPadding(dp(2), dp(3), dp(2), dp(3))
                         alpha = contentAlpha
                     }
@@ -3364,12 +3370,20 @@ class NativeShiftsView(
                     dayHasContent = true
                     val bgRgb = pickShiftRgb(sh, morningRgb, eveningRgb, nightRgb)
                     val fgCol = UiStyleHelper.shiftBadgeTextColor(context, bgRgb)
+                    val isOtherLocList = highlightOther && isOtherLocationShift(sh, homeUnit)
                     val locClean = sh.location.replace(Regex("^\\d+\\s*"), "").trim()
+                    val locWithTag = if (isOtherLocList) {
+                        val tag = if (en) "Other location" else "Muu kohde"
+                        if (locClean.isNotEmpty()) "$locClean ($tag)" else tag
+                    } else {
+                        locClean
+                    }
                     val detailLine = listOf(
-                        "${sh.startText}–${sh.endText}",
-                        locClean,
+                        (if (isOtherLocList) "↗ " else "") + "${sh.startText}–${sh.endText}",
+                        locWithTag,
                         listOf(sh.shiftName, sh.role).filter { it.isNotBlank() }.joinToString(" • ")
                     ).filter { it.isNotBlank() }.joinToString(" • ")
+                    val baseListBg = UiStyleHelper.shiftBadgeDrawable(context, bgRgb, 8f)
 
                     dayCard.addView(
                         TextView(context).apply {
@@ -3377,7 +3391,7 @@ class NativeShiftsView(
                             setTextColor(fgCol)
                             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
                             setTypeface(null, Typeface.BOLD)
-                            background = UiStyleHelper.shiftBadgeDrawable(context, bgRgb, 8f)
+                            background = if (isOtherLocList) wrapOtherLocationDrawable(context, baseListBg, 8f) else baseListBg
                             setPadding(dp(10), dp(6), dp(10), dp(6))
                             UiStyleHelper.applyTabularNums(this)
                         },
@@ -3550,6 +3564,46 @@ class NativeShiftsView(
         }
 
         loadWeek(initialDate, scrollToDate = initialDate)
+    }
+
+    private fun normalizeLocationToken(raw: String): String {
+        val noLeadingNums = raw.replace(Regex("^\\d+\\s*"), " ")
+        return noLeadingNums.lowercase().replace(Regex("[^a-zåäö0-9]+"), " ").trim().replace(Regex("\\s+"), " ")
+    }
+
+    private fun isOtherLocationShift(shift: CalendarDisplayShift, homeUnitRaw: String): Boolean {
+        val homeTokens = homeUnitRaw
+            .split(",", ";", "|")
+            .map { normalizeLocationToken(it) }
+            .filter { it.length >= 2 }
+        if (homeTokens.isEmpty()) return false
+
+        val candidates = listOf(shift.location, shift.rawTitle)
+            .map { normalizeLocationToken(it) }
+            .filter { it.isNotEmpty() }
+        if (candidates.isEmpty()) return false
+
+        val matchesHome = candidates.any { cand ->
+            homeTokens.any { h ->
+                cand.contains(h) || (cand.length >= 3 && h.contains(cand))
+            }
+        }
+        return !matchesHome
+    }
+
+    private fun wrapOtherLocationDrawable(
+        context: Context,
+        baseDrawable: android.graphics.drawable.Drawable,
+        radiusDp: Float
+    ): android.graphics.drawable.Drawable {
+        val r = UiStyleHelper.dpF(context, radiusDp)
+        val stroke = android.graphics.drawable.GradientDrawable().apply {
+            shape = android.graphics.drawable.GradientDrawable.RECTANGLE
+            cornerRadius = r
+            setColor(android.graphics.Color.TRANSPARENT)
+            setStroke(UiStyleHelper.dp(context, 2), android.graphics.Color.parseColor("#F59E0B"))
+        }
+        return android.graphics.drawable.LayerDrawable(arrayOf(baseDrawable, stroke))
     }
 
     private fun pickShiftRgb(

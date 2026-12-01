@@ -1357,6 +1357,33 @@ object SettingsDialogHelper {
             initialChecked = initialShortRest
         )
 
+        val initialHighlightOther = prefs.getBoolean("highlight_other_location_shifts", true)
+        val otherDetailsContainer = createCollapsibleContainer(initialHighlightOther)
+        val switchHighlightOther = createToggleRow(
+            parent = displayCard,
+            title = if (en) "Highlight shifts at other locations" else "Korosta vuorot muualla",
+            subtitle = if (en) {
+                "Highlights shifts outside your main unit in the calendar and list"
+            } else {
+                "Korostaa muut kuin kotiosaston työvuorot kalenterissa ja listassa"
+            },
+            initialChecked = initialHighlightOther
+        ) { enabled ->
+            animateCollapsibleSection(otherDetailsContainer, enabled)
+        }
+        otherDetailsContainer.addView(
+            createLabel(if (en) "Home unit / ward (separate multiple with ,)" else "Kotiosasto (useampi pilkulla erotettuna)")
+        )
+        val editHomeUnit = EditText(context).apply {
+            hint = if (en) "e.g. Onni, 2536" else "esim. Onni, 2536"
+            setText(prefs.getString("home_unit_name", ""))
+            inputType = InputType.TYPE_CLASS_TEXT
+            isSingleLine = true
+            styleEditText(this)
+        }
+        otherDetailsContainer.addView(editHomeUnit)
+        displayCard.addView(otherDetailsContainer)
+
         // =====================================================================
         // OSIO 3: ILMOITUKSET & TOIMINNOT (secNotif)
         // =====================================================================
@@ -1876,6 +1903,8 @@ object SettingsDialogHelper {
                 .putBoolean(PeriodBalanceManager.PREF_ENABLED, newPeriodBalance)
                 .putBoolean("show_finnish_holidays", newShowHolidays)
                 .putBoolean("show_short_rest_warning", newShortRest)
+                .putBoolean("highlight_other_location_shifts", switchHighlightOther.isChecked)
+                .putString("home_unit_name", editHomeUnit.text.toString().trim())
                 .putBoolean(UiStyleHelper.PREF_TINTED_SHIFTS, newTintedShifts)
                 .putString(UiStyleHelper.PREF_THEME_MODE, selectedThemeMode)
                 .putBoolean("amoled_black_theme", newAmoledTheme)
