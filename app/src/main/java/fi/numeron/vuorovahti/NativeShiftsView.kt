@@ -241,6 +241,7 @@ class NativeShiftsView(
     private val btnToday: Button
     private val btnRefresh: ImageButton
     private val btnShare: Button
+    private val btnList: Button
     private val btnSearch: ImageButton
     private val txtStatus: TextView
     private val gridContainer: LinearLayout
@@ -367,6 +368,28 @@ class NativeShiftsView(
         }
         actionRow.addView(
             btnShare,
+            LayoutParams(LayoutParams.WRAP_CONTENT, dp(32)).apply {
+                marginStart = dp(6)
+            }
+        )
+
+        btnList = Button(context).apply {
+            isAllCaps = false
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setTypeface(null, Typeface.BOLD)
+            setPadding(dp(10), dp(2), dp(12), dp(2))
+            minWidth = 0
+            minimumWidth = 0
+            minHeight = 0
+            minimumHeight = dp(32)
+            setOnClickListener {
+                UiStyleHelper.performTickHaptic(it)
+                val anchor = if (YearMonth.now() == displayedMonth) LocalDate.now() else displayedMonth.atDay(1)
+                showSurroundingDaysListSheet(anchor)
+            }
+        }
+        actionRow.addView(
+            btnList,
             LayoutParams(LayoutParams.WRAP_CONTENT, dp(32)).apply {
                 marginStart = dp(6)
             }
@@ -525,6 +548,8 @@ class NativeShiftsView(
             null
         )
         btnShare.background = UiStyleHelper.rippleHairlineBg(context, chipBg, 99f, strokeHex = null)
+        btnList.setTextColor(softColor)
+        btnList.background = UiStyleHelper.rippleHairlineBg(context, chipBg, 99f, strokeHex = null)
         btnSearch.setImageDrawable(UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_search, secondary))
         btnSearch.background = UiStyleHelper.rippleHairlineBg(context, chipBg, 99f, strokeHex = null)
         txtStatus.setTextColor(mutedColor)
@@ -609,6 +634,7 @@ class NativeShiftsView(
         btnToday.text = if (en) "Today" else "Tänään"
         btnShare.text = if (en) "Share" else "Jaa"
         txtSummaryHint.text = if (en) "Allowances" else "Lisät"
+        btnList.text = if (en) "List" else "Lista"
     }
 
     private fun buildCombinedDayMap(): Map<LocalDate, CalendarDisplayDay> {
@@ -2484,7 +2510,25 @@ class NativeShiftsView(
                     }
                 }
             }
-            root.addView(btnAddReq, LayoutParams(LayoutParams.MATCH_PARENT, dp(44)))
+            val btnShowDay = Button(context).apply {
+            text = if (en) "Show day" else "Näytä päivä"
+            isAllCaps = false
+            setTextColor(Color.parseColor(UiStyleHelper.textSoftHex(context)))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+            setTypeface(null, Typeface.BOLD)
+            background = UiStyleHelper.rippleHairlineBg(context, btnBg, 12f)
+            setOnClickListener {
+                UiStyleHelper.performTickHaptic(it)
+                dialog.dismiss()
+                showSurroundingDaysListSheet(date)
+            }
+        }
+        val dayActionRow = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+        }
+        dayActionRow.addView(btnAddReq, LayoutParams(0, dp(44), 1f).apply { marginEnd = dp(8) })
+        dayActionRow.addView(btnShowDay, LayoutParams(0, dp(44), 1f))
+        root.addView(dayActionRow, LayoutParams(LayoutParams.MATCH_PARENT, dp(44)))
 
             if (baseUrl.isNotBlank()) {
                 scope.launch {
@@ -3148,6 +3192,368 @@ class NativeShiftsView(
                 renderFilterResults()
             }
         }
+    }
+
+    private fun showSurroundingDaysListSheet(initialDate: LocalDate) {
+        val en = DemoModeHelper.isEnglish(context)
+        val accentHex = UiStyleHelper.accentHex(context)
+        val accentColor = Color.parseColor(accentHex)
+        val cardHex = UiStyleHelper.cardHex(context)
+        val altBg = UiStyleHelper.cardAltHex(context)
+        val btnBg = UiStyleHelper.headerCellHex(context)
+        val primaryColor = Color.parseColor(UiStyleHelper.textPrimaryHex(context))
+        val softColor = Color.parseColor(UiStyleHelper.textSoftHex(context))
+        val mutedColor = Color.parseColor(UiStyleHelper.textMutedHex(context))
+        val holidayColor = Color.parseColor(UiStyleHelper.holidayTextHex(context))
+        val prefs = context.getSharedPreferences("NumeronPrefs", Context.MODE_PRIVATE)
+        val morningRgb = prefs.getInt("color_morning_rgb", SettingsDialogHelper.DEFAULT_MORNING_RGB)
+        val eveningRgb = prefs.getInt("color_evening_rgb", SettingsDialogHelper.DEFAULT_EVENING_RGB)
+        val nightRgb = prefs.getInt("color_night_rgb", SettingsDialogHelper.DEFAULT_NIGHT_RGB)
+        val showHolidays = prefs.getBoolean("show_finnish_holidays", true)
+
+        val screenH = resources.displayMetrics.heightPixels
+        val listMaxH = (screenH * 0.66f).toInt().coerceAtLeast(dp(340))
+
+        val root = LinearLayout(context).apply {
+            orientation = VERTICAL
+            setPadding(dp(18), dp(2), dp(18), dp(6))
+        }
+
+        root.addView(
+            TextView(context).apply {
+                text = if (en) "SCHEDULE LIST" else "PÄIVÄLUETTELO"
+                setTextColor(accentColor)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                setTypeface(null, Typeface.BOLD)
+                letterSpacing = 0.06f
+            }
+        )
+        val headerTitleTv = TextView(context).apply {
+            text = "${initialDate.format(FMT_DATE_PADDED)} • ${if (en) "Surrounding days" else "Ympäröivät päivät"}"
+            setTextColor(primaryColor)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
+            setTypeface(null, Typeface.BOLD)
+            setPadding(0, dp(2), 0, dp(10))
+            UiStyleHelper.applyTabularNums(this)
+        }
+        root.addView(headerTitleTv)
+
+        val rangeNavRow = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val btnEarlier = Button(context).apply {
+            text = if (en) "← Earlier days" else "← Aikaisemmat"
+            isAllCaps = false
+            setTextColor(softColor)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            setTypeface(null, Typeface.BOLD)
+            background = UiStyleHelper.rippleHairlineBg(context, btnBg, 10f)
+            setPadding(dp(8), dp(4), dp(8), dp(4))
+            minHeight = 0
+            minimumHeight = dp(36)
+        }
+        val btnLater = Button(context).apply {
+            text = if (en) "Later days →" else "Seuraavat →"
+            isAllCaps = false
+            setTextColor(softColor)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            setTypeface(null, Typeface.BOLD)
+            background = UiStyleHelper.rippleHairlineBg(context, btnBg, 10f)
+            setPadding(dp(8), dp(4), dp(8), dp(4))
+            minHeight = 0
+            minimumHeight = dp(36)
+        }
+        rangeNavRow.addView(btnEarlier, LayoutParams(0, dp(36), 1f).apply { marginEnd = dp(8) })
+        rangeNavRow.addView(btnLater, LayoutParams(0, dp(36), 1f))
+        root.addView(
+            rangeNavRow,
+            LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10) }
+        )
+
+        val listScroll = ScrollView(context).apply {
+            overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
+        }
+        val itemsHost = LinearLayout(context).apply {
+            orientation = VERTICAL
+        }
+        listScroll.addView(
+            itemsHost,
+            FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
+        )
+        root.addView(listScroll, LayoutParams(LayoutParams.MATCH_PARENT, listMaxH))
+
+        val dialog = UiStyleHelper.createBottomSheetDialog(
+            context = context,
+            contentView = root,
+            accentHex = accentHex,
+            wrapInScrollView = false,
+            dragHeaderExtraPx = dp(64),
+            canChildScrollUp = { listScroll.scrollY > 0 }
+        )
+
+        root.addView(
+            createDialogCloseButton(en) { dialog.dismiss() },
+            LayoutParams(LayoutParams.MATCH_PARENT, dp(40)).apply { topMargin = dp(6) }
+        )
+        dialog.show()
+
+        var activeAnchor = initialDate
+        var activeJob: Job? = null
+
+        fun renderEntries(entries: List<DayListEntry>, scrollToDate: LocalDate?) {
+            itemsHost.removeAllViews()
+            var targetView: View? = null
+            var lastWeek = ""
+            val weekFields = java.time.temporal.WeekFields.ISO
+
+            for (entry in entries) {
+                val wkStr = entry.weekLabel.ifEmpty {
+                    val wn = entry.date.get(weekFields.weekOfWeekBasedYear())
+                    if (en) "Week $wn" else "Viikko $wn"
+                }
+                if (wkStr != lastWeek) {
+                    lastWeek = wkStr
+                    itemsHost.addView(
+                        TextView(context).apply {
+                            text = wkStr.uppercase()
+                            setTextColor(accentColor)
+                            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+                            setTypeface(null, Typeface.BOLD)
+                            letterSpacing = 0.05f
+                            setPadding(dp(2), dp(6), dp(2), dp(4))
+                            UiStyleHelper.applyTabularNums(this)
+                        }
+                    )
+                }
+
+                val isSelectedDay = entry.date == scrollToDate
+                val dayCard = LinearLayout(context).apply {
+                    orientation = VERTICAL
+                    background = if (isSelectedDay) {
+                        UiStyleHelper.cardCornerAccentBg(
+                            context = context,
+                            fillHex = cardHex,
+                            radiusDp = 14f,
+                            accentHex = accentHex,
+                            strong = true
+                        )
+                    } else {
+                        UiStyleHelper.hairlineBg(context, altBg, 14f)
+                    }
+                    setPadding(dp(13), dp(11), dp(13), dp(11))
+                }
+                if (entry.date == scrollToDate) {
+                    targetView = dayCard
+                }
+
+                val dow = (if (en) EN_WEEKDAYS else FI_WEEKDAYS)[entry.date.dayOfWeek.value - 1]
+                val holiday = if (showHolidays) FinnishHolidays.getHolidayName(entry.date, en) else null
+
+                val dayHeaderRow = LinearLayout(context).apply {
+                    orientation = HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                }
+                dayHeaderRow.addView(
+                    TextView(context).apply {
+                        text = "$dow ${entry.date.format(FMT_SHORT_DATE)}"
+                        setTextColor(if (isSelectedDay) accentColor else primaryColor)
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+                        setTypeface(null, Typeface.BOLD)
+                        UiStyleHelper.applyTabularNums(this)
+                    }
+                )
+                if (holiday != null) {
+                    dayHeaderRow.addView(
+                        TextView(context).apply {
+                            text = holiday
+                            setTextColor(holidayColor)
+                            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                            setTypeface(null, Typeface.BOLD)
+                            setPadding(dp(8), 0, 0, 0)
+                        },
+                        LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)
+                    )
+                }
+                dayCard.addView(dayHeaderRow)
+
+                var dayHasContent = false
+                for (sh in entry.shifts) {
+                    dayHasContent = true
+                    val bgRgb = pickShiftRgb(sh, morningRgb, eveningRgb, nightRgb)
+                    val fgCol = UiStyleHelper.shiftBadgeTextColor(context, bgRgb)
+                    val locClean = sh.location.replace(Regex("^\\d+\\s*"), "").trim()
+                    val detailLine = listOf(
+                        "${sh.startText}–${sh.endText}",
+                        locClean,
+                        listOf(sh.shiftName, sh.role).filter { it.isNotBlank() }.joinToString(" • ")
+                    ).filter { it.isNotBlank() }.joinToString(" • ")
+
+                    dayCard.addView(
+                        TextView(context).apply {
+                            text = detailLine
+                            setTextColor(fgCol)
+                            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                            setTypeface(null, Typeface.BOLD)
+                            background = UiStyleHelper.shiftBadgeDrawable(context, bgRgb, 8f)
+                            setPadding(dp(10), dp(6), dp(10), dp(6))
+                            UiStyleHelper.applyTabularNums(this)
+                        },
+                        LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6) }
+                    )
+                }
+
+                for (absItem in entry.absences) {
+                    dayHasContent = true
+                    val (abBg, abBd, abFg) = when (absItem.kind) {
+                        "sick" -> UiStyleHelper.negativeColors(context)
+                        "vacation" -> UiStyleHelper.positiveColors(context)
+                        else -> UiStyleHelper.infoColors(context)
+                    }
+                    dayCard.addView(
+                        TextView(context).apply {
+                            text = absItem.title
+                            setTextColor(Color.parseColor(abFg))
+                            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                            setTypeface(null, Typeface.BOLD)
+                            background = UiStyleHelper.hairlineBg(context, abBg, 8f, abBd)
+                            setPadding(dp(10), dp(6), dp(10), dp(6))
+                        },
+                        LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6) }
+                    )
+                }
+
+                if (entry.comments.isNotEmpty()) {
+                    dayHasContent = true
+                    val (cBg, cBd, cFg) = UiStyleHelper.commentColors(context)
+                    dayCard.addView(
+                        TextView(context).apply {
+                            text = (if (en) "Note: " else "Huomio: ") + entry.comments.joinToString("; ")
+                            setTextColor(Color.parseColor(cFg))
+                            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                            background = UiStyleHelper.hairlineBg(context, cBg, 8f, cBd)
+                            setPadding(dp(10), dp(6), dp(10), dp(6))
+                        },
+                        LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6) }
+                    )
+                }
+
+                if (entry.otherRequests.isNotEmpty()) {
+                    dayHasContent = true
+                    val (rBg, rBd, rFg) = UiStyleHelper.requestColors(context)
+                    val reqSub = LinearLayout(context).apply {
+                        orientation = VERTICAL
+                        setPadding(0, dp(6), 0, 0)
+                    }
+                    if (entry.otherDepartmentTitle.isNotEmpty()) {
+                        reqSub.addView(
+                            TextView(context).apply {
+                                text = entry.otherDepartmentTitle
+                                setTextColor(mutedColor)
+                                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+                                setTypeface(null, Typeface.BOLD)
+                                setPadding(0, 0, 0, dp(4))
+                            }
+                        )
+                    }
+                    for (oReq in entry.otherRequests) {
+                        val rRow = LinearLayout(context).apply {
+                            orientation = HORIZONTAL
+                            gravity = Gravity.CENTER_VERTICAL
+                            background = UiStyleHelper.rippleHairlineBg(context, rBg, 8f, strokeHex = rBd)
+                            setPadding(dp(10), dp(6), dp(10), dp(6))
+                            setOnClickListener {
+                                UiStyleHelper.performTickHaptic(it)
+                                dialog.dismiss()
+                                onOpenRequestSheet(entry.date, oReq.requestTypeId, oReq.typeName)
+                            }
+                        }
+                        rRow.addView(
+                            TextView(context).apply {
+                                text = oReq.typeName
+                                setTextColor(Color.parseColor(rFg))
+                                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                                setTypeface(null, Typeface.BOLD)
+                            },
+                            LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)
+                        )
+                        rRow.addView(
+                            TextView(context).apply {
+                                text = oReq.count.toString()
+                                setTextColor(Color.parseColor(rFg))
+                                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                                setTypeface(null, Typeface.BOLD)
+                                UiStyleHelper.applyTabularNums(this)
+                            }
+                        )
+                        reqSub.addView(
+                            rRow,
+                            LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(4) }
+                        )
+                    }
+                    dayCard.addView(reqSub)
+                }
+
+                if (!dayHasContent) {
+                    dayCard.addView(
+                        TextView(context).apply {
+                            text = if (en) "No scheduled shifts" else "Ei merkittyjä vuoroja"
+                            setTextColor(mutedColor)
+                            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                            setPadding(0, dp(4), 0, 0)
+                        }
+                    )
+                }
+
+                itemsHost.addView(
+                    dayCard,
+                    LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) }
+                )
+            }
+
+            if (targetView != null) {
+                listScroll.post {
+                    if (dialog.isShowing) {
+                        val yPos = (targetView.top - dp(8)).coerceAtLeast(0)
+                        listScroll.smoothScrollTo(0, yPos)
+                    }
+                }
+            }
+        }
+
+        fun loadRange(targetAnchor: LocalDate) {
+            activeAnchor = targetAnchor
+            headerTitleTv.text = "${targetAnchor.format(FMT_DATE_PADDED)} • ${if (en) "Surrounding days" else "Ympäröivät päivät"}"
+            itemsHost.removeAllViews()
+            itemsHost.addView(
+                ProgressBar(context).apply {
+                    isIndeterminate = true
+                    indeterminateTintList = ColorStateList.valueOf(accentColor)
+                    setPadding(0, dp(24), 0, dp(24))
+                },
+                LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
+                    gravity = Gravity.CENTER_HORIZONTAL
+                }
+            )
+            activeJob?.cancel()
+            activeJob = scope.launch {
+                val list = NumeronApiClient.fetchDayListEntries(context, targetAnchor)
+                if (dialog.isShowing && activeAnchor == targetAnchor) {
+                    renderEntries(list, targetAnchor)
+                }
+            }
+        }
+
+        btnEarlier.setOnClickListener {
+            UiStyleHelper.performTickHaptic(it)
+            loadRange(activeAnchor.minusWeeks(2))
+        }
+        btnLater.setOnClickListener {
+            UiStyleHelper.performTickHaptic(it)
+            loadRange(activeAnchor.plusWeeks(2))
+        }
+
+        loadRange(initialDate)
     }
 
     private fun pickShiftRgb(

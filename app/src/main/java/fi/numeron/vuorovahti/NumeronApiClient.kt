@@ -1452,6 +1452,86 @@ object NumeronApiClient {
     // KALENTERI JA TOIVEET (Vaiheet 1–3)
     // =========================================================================
 
+    suspend fun fetchDayListEntries(
+        context: Context,
+        anchorDate: LocalDate
+    ): List<DayListEntry> = withContext(Dispatchers.IO) {
+        val byDate = LinkedHashMap<LocalDate, DayListEntry>()
+
+        // Täytetään ensin olemassa olevasta kuukausi-/vuorovälimuistista, jotta kaikki päivät näkyvät heti
+        val monthsToCheck = listOf(
+            YearMonth.from(anchorDate.minusWeeks(1)),
+            YearMonth.from(anchorDate),
+            YearMonth.from(anchorDate.plusWeeks(1))
+        ).distinct()
+
+        for (ym in monthsToCheck) {
+            val monthData = loadMonthDisplayCache(context, ym.year, ym.monthValue)
+                ?: CalendarSyncHelper.loadCachedShifts(context)?.let {
+                    buildMonthDisplayFromCachedShifts(it, ym.year, ym.monthValue)
+                }
+            if (monthData != null) {
+                for ((d, day) in monthData.days) {
+                    if (!d.isBefore(anchorDate.minusDays(7)) && !d.isAfter(anchorDate.plusDays(14))) {
+                        byDate[d] = DayListEntry(
+                            date = d,
+                            weekLabel = "",
+                            shifts = day.shifts,
+                            absences = day.absences,
+                            comments = emptyList(),
+                            otherDepartmentTitle = "",
+                            otherRequests = emptyList()
+                        )
+                    }
+                }
+            }
+        }
+
+        if (!DemoModeHelper.isDemoEnabled(context)) {
+            val baseUrl = UrlNormalizer.getSavedBaseUrl(context)
+            if (baseUrl.isNotBlank() && !BackgroundAuthHelper.isCredentialBlocked(context)) {
+                var cookies = SessionCookieStore.getCookieHeader(context, baseUrl)
+                var liveEntries = NumeronParser.fetchDayListRange(baseUrl, cookies, anchorDate)
+                if (liveEntries.isEmpty() && BackgroundAuthHelper.ensureAuthenticatedSession(context, forceRefresh = true)) {
+                    cookies = SessionCookieStore.getCookieHeader(context, baseUrl)
+                    liveEntries = NumeronParser.fetchDayListRange(baseUrl, cookies, anchorDate)
+                }
+                for (entry in liveEntries) {
+                    val prev = byDate[entry.date]
+                    byDate[entry.date] = DayListEntry(
+                        date = entry.date,
+                        weekLabel = entry.weekLabel,
+                        shifts = entry.shifts.ifEmpty { prev?.shifts.orEmpty() },
+                        absences = entry.absences.ifEmpty { prev?.absences.orEmpty() },
+                        comments = entry.comments,
+                        otherDepartmentTitle = entry.otherDepartmentTitle,
+                        otherRequests = entry.otherRequests
+                    )
+                }
+            }
+        }
+
+        val startRange = anchorDate.minusDays(3)
+        val endRange = anchorDate.plusDays(10)
+        val result = ArrayList<DayListEntry>()
+        var cur = startRange
+        while (!cur.isAfter(endRange)) {
+            result.add(
+                byDate[cur] ?: DayListEntry(
+                    date = cur,
+                    weekLabel = "",
+                    shifts = emptyList(),
+                    absences = emptyList(),
+                    comments = emptyList(),
+                    otherDepartmentTitle = "",
+                    otherRequests = emptyList()
+                )
+            )
+            cur = cur.plusDays(1)
+        }
+        result
+    }
+
     suspend fun fetchMonthCalendarHtml(context: Context, year: Int, month: Int): String? =
         withContext(Dispatchers.IO) {
             if (DemoModeHelper.isDemoEnabled(context)) return@withContext null

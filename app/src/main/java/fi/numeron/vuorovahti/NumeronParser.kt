@@ -67,6 +67,16 @@ data class DayListDetails(
     val otherRequests: List<OtherEmployeeRequestCount>
 )
 
+data class DayListEntry(
+    val date: LocalDate,
+    val weekLabel: String,
+    val shifts: List<CalendarDisplayShift>,
+    val absences: List<CalendarDisplayAbsence>,
+    val comments: List<String>,
+    val otherDepartmentTitle: String,
+    val otherRequests: List<OtherEmployeeRequestCount>
+)
+
 data class MonthDisplayData(
     val year: Int,
     val month: Int,
@@ -718,6 +728,180 @@ object NumeronParser {
     fun fetchDayComments(baseUrl: String, cookieHeader: String?, date: LocalDate): String? {
         val details = fetchDayDetails(baseUrl, cookieHeader, date) ?: return null
         return if (details.comments.isEmpty()) null else details.comments.joinToString("\n")
+    }
+
+    fun parseDayListRangeHtml(listHtml: String): List<DayListEntry> {
+        val doc = Jsoup.parse(listHtml)
+        val entries = mutableListOf<DayListEntry>()
+        var currentWeekLabel = ""
+
+        for (el in doc.select(".schedule-week-separator, div.schedule-day-container[date]")) {
+            if (el.hasClass("schedule-week-separator")) {
+                currentWeekLabel = el.selectFirst(".schedule-week-separator-text")
+                    ?.text()
+                    ?.replace(WHITESPACE_REGEX, " ")
+                    ?.trim()
+                    .orEmpty()
+                continue
+            }
+
+            val dateAttr = el.attr("date").trim()
+            val dateParts = dateAttr.split("-")
+            if (dateParts.size != 3) continue
+            val month = dateParts[0].toIntOrNull() ?: continue
+            val day = dateParts[1].toIntOrNull() ?: continue
+            val year = dateParts[2].toIntOrNull() ?: continue
+            val date = try {
+                LocalDate.of(year, month, day)
+            } catch (_: Exception) {
+                continue
+            }
+
+            val shifts = mutableListOf<CalendarDisplayShift>()
+            el.select(".schedule-item-container.schedule-item-work").forEach { wItem ->
+                val timesText = wItem.selectFirst(".schedule-item-times")?.text()?.trim().orEmpty()
+                val parsedTimes = parseShiftTimeRange(timesText)
+                val rawHeading = wItem.selectFirst(".schedule-item-description-heading")
+                    ?.text()
+                    ?.replace(WHITESPACE_REGEX, " ")
+                    ?.trim()
+                    .orEmpty()
+                val subHeading = wItem.selectFirst(".schedule-item-description-subheading")
+                    ?.text()
+                    ?.replace(WHITESPACE_REGEX, " ")
+                    ?.trim()
+                    .orEmpty()
+                val parsedText = parseShiftText(rawHeading)
+                val combinedRole = listOf(parsedText.role, subHeading)
+                    .filter { it.isNotBlank() }
+                    .distinctBy { it.lowercase() }
+                    .joinToString(" • ")
+
+                val (sText, eText, sMin, eMin) = if (parsedTimes != null) {
+                    val (st, et) = parsedTimes
+                    listOf(
+                        String.format(Locale.US, "%d:%02d", st.hour, st.minute),
+                        String.format(Locale.US, "%d:%02d", et.hour, et.minute),
+                        st.hour * 60 + st.minute,
+                        et.hour * 60 + et.minute
+                    )
+                } else {
+                    listOf(timesText, "", 0, 0)
+                }
+                shifts.add(
+                    CalendarDisplayShift(
+                        startText = sText as String,
+                        endText = eText as String,
+                        startMinutes = sMin as Int,
+                        endMinutes = eMin as Int,
+                        location = parsedText.location,
+                        shiftName = parsedText.shiftName,
+                        role = combinedRole,
+                        rawTitle = rawHeading
+                    )
+                )
+            }
+
+            val absences = mutableListOf<CalendarDisplayAbsence>()
+            el.select(".schedule-item-container.schedule-item-absence").forEach { aItem ->
+                val rawTitle = aItem.selectFirst(".schedule-item-description-heading")
+                    ?.text()
+                    ?.replace(LEADING_DIGITS_REGEX, "")
+                    ?.replace(WHITESPACE_REGEX, " ")
+                    ?.trim()
+                    .orEmpty()
+                if (rawTitle.isNotEmpty() && !isDisplayIgnoredAbsence(rawTitle)) {
+                    val kind = classifyDisplayAbsence(rawTitle)
+                    if (absences.none { it.title.equals(rawTitle, ignoreCase = true) }) {
+                        absences.add(CalendarDisplayAbsence(rawTitle, kind, 1))
+                    }
+                }
+            }
+
+            val comments = mutableListOf<String>()
+            el.select(".schedule-item-container.schedule-item-work .schedule-item-comment").forEach { cEl ->
+                val cTxt = cEl.text().replace(WHITESPACE_REGEX, " ").trim()
+                if (cTxt.isNotEmpty() && cTxt !in comments) {
+                    comments.add(cTxt)
+                }
+            }
+
+            var otherDeptTitle = ""
+            val otherList = mutableListOf<OtherEmployeeRequestCount>()
+            val summaryEl = el.selectFirst(".schedule-requests-summary")
+            if (summaryEl != null) {
+                val rawTitle = summaryEl.selectFirst(".requests-summary-title-text")
+                    ?.text()
+                    ?.replace(WHITESPACE_REGEX, " ")
+                    ?.trim()
+                    .orEmpty()
+                otherDeptTitle = rawTitle.replace(DEPT_CODE_CLEAN_REGEX, "$1 ").trim()
+
+                summaryEl.select(".request-summary-reqtype-container").forEach { rowEl ->
+                    val typeName = rowEl.selectFirst(".request-summary-reqtype")
+                        ?.text()
+                        ?.replace(WHITESPACE_REGEX, " ")
+                        ?.trim()
+                        .orEmpty()
+                    val countStr = rowEl.selectFirst(".request-summary-reqcount")
+                        ?.text()
+                        ?.replace(WHITESPACE_REGEX, "")
+                        ?.trim()
+                        .orEmpty()
+                    val count = countStr.toIntOrNull() ?: 0
+                    if (typeName.isNotEmpty() && count > 0) {
+                        val btnOnclick = rowEl.selectFirst("button, a")?.attr("onclick").orEmpty()
+                        val typeId = REQ_TYPE_ID_PARAM_REGEX.find(btnOnclick)?.groupValues?.getOrNull(1)?.toIntOrNull()
+                        otherList.add(
+                            OtherEmployeeRequestCount(
+                                typeName = typeName,
+                                count = count,
+                                requestTypeId = typeId
+                            )
+                        )
+                    }
+                }
+            }
+
+            entries.add(
+                DayListEntry(
+                    date = date,
+                    weekLabel = currentWeekLabel,
+                    shifts = shifts,
+                    absences = absences,
+                    comments = comments,
+                    otherDepartmentTitle = otherDeptTitle,
+                    otherRequests = otherList
+                )
+            )
+        }
+
+        return entries.sortedBy { it.date }
+    }
+
+    fun fetchDayListRange(baseUrl: String, cookieHeader: String?, anchorDate: LocalDate): List<DayListEntry> {
+        if (baseUrl.isBlank()) return emptyList()
+        val sampleDates = listOf(
+            anchorDate.minusWeeks(1),
+            anchorDate,
+            anchorDate.plusWeeks(1)
+        )
+        val tasks = sampleDates.map { d ->
+            Callable {
+                val html = fetchHtmlWithCookies(buildListUrl(baseUrl, d), cookieHeader)
+                if (html != null) parseDayListRangeHtml(html) else emptyList()
+            }
+        }
+        val byDate = LinkedHashMap<LocalDate, DayListEntry>()
+        for (future in commentFetchPool.invokeAll(tasks)) {
+            try {
+                for (item in future.get()) {
+                    byDate[item.date] = item
+                }
+            } catch (_: Exception) {
+            }
+        }
+        return byDate.values.sortedBy { it.date }
     }
 
     fun formatShiftBannerLines(rawName: String): Pair<String, String> {
