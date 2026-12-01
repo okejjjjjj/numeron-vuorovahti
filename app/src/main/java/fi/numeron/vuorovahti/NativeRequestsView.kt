@@ -166,6 +166,9 @@ class NativeRequestsView(
         scroll.addView(listContainer, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         swipeRefresh.addView(scroll)
         addView(swipeRefresh, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
+        attachHorizontalTabSwipe(swipeRefresh)
+        attachHorizontalTabSwipe(scroll)
+        attachHorizontalTabSwipe(listContainer)
         applyThemeColors(reRenderList = false)
     }
 

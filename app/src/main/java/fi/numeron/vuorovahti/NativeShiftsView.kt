@@ -3598,6 +3598,46 @@ class NativeShiftsView(
         loadWeek(initialDate, scrollToDate = initialDate)
     }
 
+    private fun normalizeLocationToken(raw: String): String {
+        val noLeadingNums = raw.replace(Regex("^\\d+\\s*"), " ")
+        return noLeadingNums.lowercase().replace(Regex("[^a-zåäö0-9]+"), " ").trim().replace(Regex("\\s+"), " ")
+    }
+
+    private fun isOtherLocationShift(shift: CalendarDisplayShift, homeUnitRaw: String): Boolean {
+        val homeTokens = homeUnitRaw
+            .split(",", ";", "|")
+            .map { normalizeLocationToken(it) }
+            .filter { it.length >= 2 }
+        if (homeTokens.isEmpty()) return false
+
+        val candidates = listOf(shift.location, shift.rawTitle)
+            .map { normalizeLocationToken(it) }
+            .filter { it.isNotEmpty() }
+        if (candidates.isEmpty()) return false
+
+        val matchesHome = candidates.any { cand ->
+            homeTokens.any { h ->
+                cand.contains(h) || (cand.length >= 3 && h.contains(cand))
+            }
+        }
+        return !matchesHome
+    }
+
+    private fun wrapOtherLocationDrawable(
+        context: Context,
+        baseDrawable: android.graphics.drawable.Drawable,
+        radiusDp: Float
+    ): android.graphics.drawable.Drawable {
+        val r = UiStyleHelper.dpF(context, radiusDp)
+        val stroke = android.graphics.drawable.GradientDrawable().apply {
+            shape = android.graphics.drawable.GradientDrawable.RECTANGLE
+            cornerRadius = r
+            setColor(android.graphics.Color.TRANSPARENT)
+            setStroke(UiStyleHelper.dp(context, 2), android.graphics.Color.parseColor("#F59E0B"))
+        }
+        return android.graphics.drawable.LayerDrawable(arrayOf(baseDrawable, stroke))
+    }
+
     private fun pickShiftRgb(
         shift: CalendarDisplayShift,
         morningRgb: Int,
