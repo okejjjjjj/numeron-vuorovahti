@@ -3314,6 +3314,8 @@ class NativeShiftsView(
             itemsHost.removeAllViews()
             var targetView: View? = null
 
+            val highlightOther = prefs.getBoolean("highlight_other_location_shifts", true)
+            val homeUnit = prefs.getString("home_unit_name", "").orEmpty()
             for (entry in entries) {
                 val isSelectedDay = entry.date == focusDate
                 val dayCard = LinearLayout(context).apply {
