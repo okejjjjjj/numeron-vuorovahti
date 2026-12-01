@@ -520,6 +520,7 @@ class MainActivity : AppCompatActivity() {
         }
         val sheetWebView = WebView(this).apply {
             setBackgroundColor(cardColor)
+            minimumHeight = formHeightPx
             alpha = 0f
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
@@ -530,7 +531,7 @@ class MainActivity : AppCompatActivity() {
             sheetWebView,
             FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
-                FrameLayout.LayoutParams.MATCH_PARENT
+                formHeightPx
             )
         )
 
@@ -1123,6 +1124,31 @@ class MainActivity : AppCompatActivity() {
                             imgs[j].style.setProperty('display', 'none', 'important');
                         }
 
+                        function cleanReqDom() {
+                            var hrs = document.querySelectorAll('hr');
+                            for (var h = 0; h < hrs.length; h++) {
+                                hrs[h].style.setProperty('display', 'none', 'important');
+                            }
+                            var btns = document.querySelectorAll('.FooterPanel button, .FooterPanel input[type="button"], .FooterPanel input[type="submit"], .FooterPanel a.btn, button, a.btn');
+                            for (var i = 0; i < btns.length; i++) {
+                                var b = btns[i];
+                                var lbl = (b.innerText || b.value || '').replace(/\s+/g, ' ').trim().toLowerCase();
+                                if (lbl === 'peruuta' || lbl === 'cancel' || lbl === 'sulje' || lbl === 'close' || lbl === 'avbryt') {
+                                    b.style.setProperty('display', 'none', 'important');
+                                } else if (lbl === 'poista' || lbl === 'delete' || lbl === 'ta bort') {
+                                    b.classList.add('btn-danger');
+                                }
+                            }
+                            var imgs = document.querySelectorAll('.input-group-addon img');
+                            for (var j = 0; j < imgs.length; j++) {
+                                imgs[j].style.setProperty('display', 'none', 'important');
+                            }
+                        }
+                        cleanReqDom();
+                        if (document.body && !document.body._vvReqObs && typeof MutationObserver !== 'undefined') {
+                            document.body._vvReqObs = true;
+                            new MutationObserver(cleanReqDom).observe(document.body, { childList: true, subtree: true });
+                        }
                         if (window.SheetBridge && typeof window.SheetBridge.onFormReady === 'function') {
                             window.SheetBridge.onFormReady();
                         }
@@ -1236,6 +1262,7 @@ class MainActivity : AppCompatActivity() {
         }
         val sheetWebView = WebView(this).apply {
             setBackgroundColor(cardColor)
+            minimumHeight = formHeightPx
             alpha = 0f
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
@@ -1246,7 +1273,7 @@ class MainActivity : AppCompatActivity() {
             sheetWebView,
             FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
-                FrameLayout.LayoutParams.MATCH_PARENT
+                formHeightPx
             )
         )
 
@@ -1498,10 +1525,18 @@ class MainActivity : AppCompatActivity() {
                 color: var(--vv-text) !important;
             }
             #forgotStampPanel .panel, #forgotStampPanel .panel-default, #forgotStampPanel .panel-body,
-            #forgotStampPanel .whitebox, #forgotStampPanel .box {
-                background: transparent !important;
+            #forgotStampPanel .panel-heading, #forgotStampPanel .panel-footer,
+            #forgotStampPanel .whitebox, #forgotStampPanel .box,
+            #forgotStampPanel fieldset, #forgotStampPanel legend,
+            #forgotStampPanel div, .modal div, .modal fieldset, .modal legend {
+                background-color: transparent !important;
+                background-image: none !important;
                 border: none !important;
                 box-shadow: none !important;
+            }
+            #forgotStampPanel .panel, #forgotStampPanel .panel-default, #forgotStampPanel .panel-body,
+            #forgotStampPanel .panel-heading, #forgotStampPanel .panel-footer,
+            #forgotStampPanel .whitebox, #forgotStampPanel .box {
                 padding: 0 !important;
                 margin: 0 !important;
             }
@@ -1512,7 +1547,7 @@ class MainActivity : AppCompatActivity() {
             .modal .modal-header, .modal button.close {
                 display: none !important;
             }
-            .vv-current-stamp-box {
+            #forgotStampPanel .vv-current-stamp-box, .modal .vv-current-stamp-box, .vv-current-stamp-box {
                 background-color: var(--vv-card-alt) !important;
                 border: 1px solid var(--vv-border) !important;
                 border-radius: 12px !important;
@@ -1797,26 +1832,53 @@ class MainActivity : AppCompatActivity() {
                 SessionCookieStore.importFromWebViewCookieManager(this@MainActivity, baseUrl)
                 val openActionJs = if (isEdit && rowIdDigits.isNotEmpty()) {
                     """
-                    var triggered = false;
-                    if (typeof window.getStampEditModal === 'function') {
-                        try { window.getStampEditModal($rowIdDigits); triggered = true; } catch(e) {}
-                    }
-                    if (!triggered) {
-                        var rows = document.querySelectorAll('#table-latest-stamps tbody tr');
+                    window._vvIsEditMode = true;
+                    window._vvEditTriggered = false;
+                    function triggerEditRow() {
+                        if (window._vvEditTriggered) return true;
+                        var rows = document.querySelectorAll('#table-latest-stamps tbody tr, #table-latest-stamps tr');
                         for (var ri = 0; ri < rows.length; ri++) {
                             var tr = rows[ri];
+                            var inp = tr.querySelector('input[name^="RowID_"]');
+                            var cell = tr.querySelector('td.punching-rowid-col');
+                            var rowVal = inp ? (inp.value || '').trim() : (cell ? (cell.textContent || '').trim() : '');
                             var meta = (tr.getAttribute('onclick') || '') + ' ' + (tr.getAttribute('data-id') || '') + ' ' + (tr.id || '');
-                            if (meta.indexOf('$rowIdDigits') !== -1) { tr.click(); break; }
+                            if (rowVal === '$rowIdDigits' || meta.indexOf('$rowIdDigits') !== -1) {
+                                window._vvEditTriggered = true;
+                                tr.click();
+                                return true;
+                            }
                         }
+                        if (typeof window.getStampEditModal === 'function') {
+                            try {
+                                window._vvEditTriggered = true;
+                                window.getStampEditModal($rowIdDigits);
+                                return true;
+                            } catch(e) {
+                                window._vvEditTriggered = false;
+                            }
+                        }
+                        return false;
                     }
+                    triggerEditRow();
+                    setTimeout(triggerEditRow, 150);
+                    setTimeout(triggerEditRow, 400);
                     """.trimIndent()
                 } else {
                     """
+                    window._vvIsEditMode = false;
                     try {
-                        if (typeof window.reloadForgottenStampPane === 'function') window.reloadForgottenStampPane();
-                        if (typeof window.openForgottenStampPane === 'function') window.openForgottenStampPane();
-                        var fb = document.getElementById('forgottenStampButton');
-                        if (fb) fb.click();
+                        var pInit = getPanel();
+                        var hasFields = pInit && pInit.querySelectorAll('input, select, textarea, button').length > 0;
+                        if (hasFields) {
+                            forceShowPanel();
+                        } else {
+                            if (typeof window.openForgottenStampPane === 'function') window.openForgottenStampPane();
+                            var fb = document.getElementById('forgottenStampButton');
+                            if (fb) fb.click();
+                            setTimeout(forceShowPanel, 150);
+                            setTimeout(forceShowPanel, 450);
+                        }
                     } catch(e) {}
                     """.trimIndent()
                 }
@@ -1984,16 +2046,22 @@ class MainActivity : AppCompatActivity() {
                                 hideCancelButtons(document.querySelector('.modal.in, .modal.show'));
                                 window._vvSheetSeenOpen = true;
                                 notifyReady();
-                            } else {
+                            } else if (!window._vvIsEditMode) {
                                 forceShowPanel();
                             }
-                        }, 180);
+                        }, 220);
                         setTimeout(function() {
                             if (!window._vvSheetReadySent) {
-                                forceShowPanel();
-                                notifyReady();
+                                if (hasOpenModal()) {
+                                    hideCancelButtons(document.querySelector('.modal.in, .modal.show'));
+                                    window._vvSheetSeenOpen = true;
+                                    notifyReady();
+                                } else if (!window._vvIsEditMode) {
+                                    forceShowPanel();
+                                    notifyReady();
+                                }
                             }
-                        }, 550);
+                        }, 700);
                     })();
                 """.trimIndent()
                 view?.evaluateJavascript(initJs, null)
@@ -3511,21 +3579,11 @@ class MainActivity : AppCompatActivity() {
                         return '';
                     }
                     function styleListView() {
-                        var schedRoot = document.querySelector('.schedule-content');
-                        if (schedRoot) {
-                            var children = schedRoot.children;
-                            for (var c = 0; c < children.length; c++) {
-                                var ch = children[c];
-                                if (ch.id === 'calendar-content') continue;
-                                var txt = (ch.innerText || ch.textContent || '').replace(/\s+/g, ' ').trim();
-                                if (!txt && ch.querySelectorAll('button, a, input, select').length === 0) {
-                                    ch.style.setProperty('display', 'none', 'important');
-                                } else {
-                                    ch.style.setProperty('background', 'var(--vv-card)', 'important');
-                                    ch.style.setProperty('background-image', 'none', 'important');
-                                    ch.style.setProperty('box-shadow', 'none', 'important');
-                                }
-                            }
+                        var listHeaders = document.querySelectorAll('.schedule-header, .mobile-calendar-header, .calendar-week-header, .week-navigation-bar');
+                        for (var c = 0; c < listHeaders.length; c++) {
+                            listHeaders[c].style.setProperty('background', 'var(--vv-card)', 'important');
+                            listHeaders[c].style.setProperty('background-image', 'none', 'important');
+                            listHeaders[c].style.setProperty('box-shadow', 'none', 'important');
                         }
                         var absBoxes = document.querySelectorAll('.schedule-item-container.schedule-item-absence:not([data-vv-done])');
                         for (var i = 0; i < absBoxes.length; i++) {
