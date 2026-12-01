@@ -1,47 +1,22 @@
 #!/usr/bin/env python3
 """
-Numeron Vuorovahti:
-- CalendarSyncHelper.kt: Lisää " ↗"-merkin kotiosaston ulkopuolisten työvuorojen otsikkoon
-- NativeShiftsView.kt: Sisällyttää highlightOther ja homeUnit buildRenderKey-avaimeen
-  (poistaa käyttämättömien muuttujien varoitukset ja päivittää kalenterin asetusten muuttuessa)
-- app/build.gradle.kts: Nostaa versionCode +1 ja versionName +1 vain tiedostojen muuttuessa
+Numeron Vuorovahti – NativeStampView.kt:
+- Neutraalimpi sisäänleimausnappi, kun tänään ei ole suunniteltua työvuoroa
+- Varmistaa seuraavan työvuoron haun myös kuukausivälimuistista tarvittaessa
+- Nostaa versionCode +1 ja versionName +1 build.gradle.kts-tiedostossa vain muuttuessa
 """
 
 import re
 import sys
 from pathlib import Path
 
-HELPER_FN = """    private fun normalizeCalendarUnitToken(raw: String): String {
-        val noLeadingNums = raw.replace(Regex("^\\d+\\s*"), " ")
-        return noLeadingNums.lowercase().replace(Regex("[^a-zåäö0-9]+"), " ").trim().replace(Regex("\\s+"), " ")
-    }
+OLD_ELSE_IN = '        } else {\n            applyPunchButtonStyle(\n                mode = "IN",\n                startColor = Color.parseColor("#16A34A"),\n                endColor = Color.parseColor("#15803D"),\n                textColor = Color.WHITE,\n                rippleHex = "#44FFFFFF",\n                strokeHex = "#26FFFFFF",\n                finalDrawable = UiStyleHelper.rippleGradientRoundedBg(context, "#16A34A", "#15803D", 12f)\n            )\n            stampCard.background = UiStyleHelper.cardCornerAccentBg(\n                context = context,\n                fillHex = stampCardHex,\n                radiusDp = 16f,\n                accentHex = if (isLightTheme) "#16A34A" else "#22C55E",\n                strong = true\n            )\n        }'
 
-    private fun isOtherLocationWorkShift(
-        context: Context,
-        title: String,
-        location: String
-    ): Boolean {
-        val prefs = context.getSharedPreferences("NumeronPrefs", Context.MODE_PRIVATE)
-        if (!prefs.getBoolean("highlight_other_location_shifts", true)) return false
-        val homeUnitRaw = prefs.getString("home_unit_name", "").orEmpty()
-        val homeTokens = homeUnitRaw
-            .split(",", ";", "|")
-            .map { normalizeCalendarUnitToken(it) }
-            .filter { it.length >= 2 }
-        if (homeTokens.isEmpty()) return false
+NEW_ELSE_IN = '        } else if (!isDemo && state.nextDirection.equals("IN", ignoreCase = true) && !hasScheduledShiftForClockIn(state)) {\n            val neutralColor = Color.parseColor(UiStyleHelper.headerCellHex(context))\n            val borderHex = UiStyleHelper.borderHex(context)\n            applyPunchButtonStyle(\n                mode = "UNSCHEDULED_IN",\n                startColor = neutralColor,\n                endColor = neutralColor,\n                textColor = Color.parseColor(UiStyleHelper.textSecondaryHex(context)),\n                rippleHex = "#2294A3B8",\n                strokeHex = borderHex,\n                finalDrawable = UiStyleHelper.rippleHairlineBg(\n                    context,\n                    UiStyleHelper.headerCellHex(context),\n                    12f,\n                    "#2294A3B8",\n                    borderHex\n                )\n            )\n            stampCard.background = UiStyleHelper.cardCornerAccentBg(\n                context = context,\n                fillHex = stampCardHex,\n                radiusDp = 16f,\n                accentHex = UiStyleHelper.accentHex(context),\n                strong = false\n            )\n        } else {\n            applyPunchButtonStyle(\n                mode = "IN",\n                startColor = Color.parseColor("#16A34A"),\n                endColor = Color.parseColor("#15803D"),\n                textColor = Color.WHITE,\n                rippleHex = "#44FFFFFF",\n                strokeHex = "#26FFFFFF",\n                finalDrawable = UiStyleHelper.rippleGradientRoundedBg(context, "#16A34A", "#15803D", 12f)\n            )\n            stampCard.background = UiStyleHelper.cardCornerAccentBg(\n                context = context,\n                fillHex = stampCardHex,\n                radiusDp = 16f,\n                accentHex = if (isLightTheme) "#16A34A" else "#22C55E",\n                strong = true\n            )\n        }'
 
-        val candidates = listOf(title, location)
-            .map { normalizeCalendarUnitToken(it) }
-            .filter { it.isNotEmpty() }
-        if (candidates.isEmpty()) return false
+OLD_FIND_NEXT = '    private fun findNextUpcomingShiftText(preloadedShifts: List<WorkShift>? = null): String? {\n        val en = DemoModeHelper.isEnglish(context)\n        val shifts = preloadedShifts ?: if (DemoModeHelper.isDemoEnabled(context)) {\n            DemoModeHelper.generateDemoWorkShifts(context)\n        } else {\n            CalendarSyncHelper.loadCachedShifts(context)\n        } ?: return null\n\n        val now = LocalDateTime.now()\n        val next = shifts\n            .filter { !it.isAllDayLeave && it.start.isAfter(now) }\n            .minByOrNull { it.start }\n            ?: return null\n\n        val dow = (if (en) EN_DOW else FI_DOW)[next.start.dayOfWeek.value - 1]\n        val datePart = next.start.format(FMT_SHORT_DATE)\n        val timePart = "${next.start.format(FMT_TIME)}–${next.end.format(FMT_TIME)}"\n        val locPart = next.location.takeIf { it.isNotBlank() }?.let { " • $it" }.orEmpty()\n        return if (en) {\n            "Next shift: $dow $datePart $timePart$locPart"\n        } else {\n            "Seuraava vuoro: $dow $datePart klo $timePart$locPart"\n        }\n    }'
 
-        val matchesHome = candidates.any { cand ->
-            homeTokens.any { h ->
-                cand.contains(h) || (cand.length >= 3 && h.contains(cand))
-            }
-        }
-        return !matchesHome
-    }"""
+NEW_FIND_NEXT = '    private fun findNextUpcomingShiftText(preloadedShifts: List<WorkShift>? = null): String? {\n        val en = DemoModeHelper.isEnglish(context)\n        val now = LocalDateTime.now()\n        val shifts = preloadedShifts ?: if (DemoModeHelper.isDemoEnabled(context)) {\n            DemoModeHelper.generateDemoWorkShifts(context)\n        } else {\n            CalendarSyncHelper.loadCachedShifts(context)\n        }\n\n        val nextFromShifts = shifts\n            ?.filter { !it.isAllDayLeave && it.start.isAfter(now) }\n            ?.minByOrNull { it.start }\n\n        if (nextFromShifts != null) {\n            val dow = (if (en) EN_DOW else FI_DOW)[nextFromShifts.start.dayOfWeek.value - 1]\n            val datePart = nextFromShifts.start.format(FMT_SHORT_DATE)\n            val timePart = "${nextFromShifts.start.format(FMT_TIME)}–${nextFromShifts.end.format(FMT_TIME)}"\n            val locPart = nextFromShifts.location.takeIf { it.isNotBlank() }?.let { " • $it" }.orEmpty()\n            return if (en) {\n                "Next shift: $dow $datePart $timePart$locPart"\n            } else {\n                "Seuraava vuoro: $dow $datePart klo $timePart$locPart"\n            }\n        }\n\n        if (!DemoModeHelper.isDemoEnabled(context)) {\n            val today = now.toLocalDate()\n            val months = listOf(java.time.YearMonth.from(today), java.time.YearMonth.from(today).plusMonths(1))\n            var bestDt: LocalDateTime? = null\n            var bestLabel = ""\n            for (ym in months) {\n                val monthCache = NumeronApiClient.loadMonthDisplayCache(context, ym.year, ym.monthValue) ?: continue\n                for ((d, day) in monthCache.days) {\n                    if (d.isBefore(today)) continue\n                    for (sh in day.shifts) {\n                        val sTime = try {\n                            val parts = sh.startText.split(":")\n                            LocalTime.of(parts[0].toInt(), parts[1].toInt())\n                        } catch (_: Exception) {\n                            null\n                        } ?: continue\n                        val eTime = try {\n                            val parts = sh.endText.split(":")\n                            LocalTime.of(parts[0].toInt(), parts[1].toInt())\n                        } catch (_: Exception) {\n                            null\n                        }\n                        val dt = LocalDateTime.of(d, sTime)\n                        if (dt.isAfter(now) && (bestDt == null || dt.isBefore(bestDt))) {\n                            bestDt = dt\n                            val dow = (if (en) EN_DOW else FI_DOW)[d.dayOfWeek.value - 1]\n                            val datePart = d.format(FMT_SHORT_DATE)\n                            val endStr = eTime?.format(FMT_TIME) ?: sh.endText\n                            val timePart = "${sTime.format(FMT_TIME)}–$endStr"\n                            val locPart = sh.location.takeIf { it.isNotBlank() }?.let { " • $it" }.orEmpty()\n                            bestLabel = if (en) {\n                                "Next shift: $dow $datePart $timePart$locPart"\n                            } else {\n                                "Seuraava vuoro: $dow $datePart klo $timePart$locPart"\n                            }\n                        }\n                    }\n                }\n            }\n            if (bestDt != null && bestLabel.isNotEmpty()) {\n                return bestLabel\n            }\n        }\n        return null\n    }'
 
 
 def find_file(filename: str) -> Path | None:
@@ -73,75 +48,25 @@ def write_text_keep_nl(path: Path, content: str, nl: str) -> None:
     path.write_bytes(out.encode("utf-8"))
 
 
-def patch_calendar_sync_helper(path: Path) -> bool:
+def patch_native_stamp_view(path: Path) -> bool:
     text, nl = read_text_keep_nl(path)
     orig = text
 
-    broken_block = (
-        '                val title = c.getString(1) ?: "".let { baseTitle ->\n'
-        '                if (!baseTitle.endsWith("↗") && isOtherLocationWorkShift(context, baseTitle, description ?: ""))\n'
-        '                    "$baseTitle ↗"\n'
-        '                else\n'
-        '                    baseTitle\n'
-        '            }'
-    )
-    if broken_block in text:
-        text = text.replace(broken_block, '                val title = c.getString(1) ?: ""', 1)
-        print("  [KORJATTU] Poistettu virheellinen injektio cursor-silmukasta")
-
-    old_desired = "                desiredTitle = formatShiftTitle(shift.title, userTag),"
-    new_desired = (
-        "                desiredTitle = formatShiftTitle(shift.title, userTag).let { baseTitle ->\n"
-        "                    if (!baseTitle.endsWith(\"↗\") && isOtherLocationWorkShift(context, baseTitle, shift.location)) {\n"
-        "                        \"$baseTitle ↗\"\n"
-        "                    } else {\n"
-        "                        baseTitle\n"
-        "                    }\n"
-        "                },"
-    )
-    if new_desired in text:
-        print("  [OK - jo sovellettu] desiredTitle ↗-merkki")
-    elif old_desired in text:
-        text = text.replace(old_desired, new_desired, 1)
-        print("  [PÄIVITETTY] desiredTitle saa ↗-merkin kotiosaston ulkopuolisissa vuoroissa")
+    if 'mode = "UNSCHEDULED_IN"' in text:
+        print("  [OK - jo sovellettu] neutraali leimausnappi ilman suunniteltua vuoroa")
+    elif OLD_ELSE_IN in text:
+        text = text.replace(OLD_ELSE_IN, NEW_ELSE_IN, 1)
+        print("  [PÄIVITETTY] neutraali leimausnappi ilman suunniteltua vuoroa")
     else:
-        print("  [VAROITUS] desiredTitle-riviä ei löytynyt")
+        print("  [VAROITUS] leimausnapin kohdetta ei löytynyt")
 
-    if "private fun isOtherLocationWorkShift(" not in text:
-        last_brace = text.rfind("}")
-        if last_brace != -1:
-            text = text[:last_brace] + "\n\n" + HELPER_FN + "\n}\n"
-            print("  [PÄIVITETTY] Lisätty kotiosastovertailun apufunktiot")
+    if "val monthCache = NumeronApiClient.loadMonthDisplayCache(" in text:
+        print("  [OK - jo sovellettu] kuukausivälimuistin haku seuraavalle vuorolle")
+    elif OLD_FIND_NEXT in text:
+        text = text.replace(OLD_FIND_NEXT, NEW_FIND_NEXT, 1)
+        print("  [PÄIVITETTY] kuukausivälimuistin haku seuraavalle vuorolle")
     else:
-        print("  [OK - jo sovellettu] kotiosastovertailun apufunktiot")
-
-    if text != orig:
-        write_text_keep_nl(path, text, nl)
-        return True
-    return False
-
-
-def patch_native_shifts_view(path: Path) -> bool:
-    text, nl = read_text_keep_nl(path)
-    orig = text
-
-    old_vars = (
-        '        val highlightOther = prefs.getBoolean("highlight_other_location_shifts", true)\n'
-        '        val homeUnit = prefs.getString("home_unit_name", "").orEmpty()'
-    )
-    old_ret = '        return "$displayedMonth|$en|$isDemo|$themeKey|$tinted|$morningRgb'
-    new_ret = '        return "$displayedMonth|$en|$isDemo|$themeKey|$tinted|$morningRgb|$highlightOther|$homeUnit'
-
-    if new_ret in text:
-        print("  [OK - jo sovellettu] buildRenderKey sisältää highlightOther ja homeUnit")
-    elif old_vars in text and old_ret in text:
-        v_idx = text.find(old_vars)
-        r_idx = text.find(old_ret, v_idx)
-        if r_idx != -1:
-            text = text[:r_idx] + new_ret + text[r_idx + len(old_ret):]
-            print("  [PÄIVITETTY] buildRenderKey: liitetty highlightOther ja homeUnit avaimeen")
-    else:
-        print("  [OK] ei käyttämättömiä highlightOther/homeUnit-muuttujia buildRenderKeyssä")
+        print("  [VAROITUS] findNextUpcomingShiftText-kohdetta ei löytynyt")
 
     if text != orig:
         write_text_keep_nl(path, text, nl)
@@ -176,17 +101,13 @@ def patch_build_gradle(path: Path, should_bump: bool) -> bool:
 
 def main() -> int:
     changed = 0
-    for filename, fn in [
-        ("CalendarSyncHelper.kt", patch_calendar_sync_helper),
-        ("NativeShiftsView.kt", patch_native_shifts_view),
-    ]:
-        fpath = find_file(filename)
-        if fpath is None:
-            print(f"[VIRHE] {filename} ei löytynyt")
-            return 1
-        print(f"Käsitellään: {fpath}")
-        if fn(fpath):
-            changed += 1
+    nsv_path = find_file("NativeStampView.kt")
+    if nsv_path is None:
+        print("[VIRHE] NativeStampView.kt ei löytynyt")
+        return 1
+    print(f"Käsitellään: {nsv_path}")
+    if patch_native_stamp_view(nsv_path):
+        changed += 1
 
     gr_path = find_file("build.gradle.kts")
     if gr_path is not None:
