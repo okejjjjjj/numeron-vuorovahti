@@ -1222,6 +1222,31 @@ class NativeStampView(
                 accentHex = UiStyleHelper.accentHex(context),
                 strong = false
             )
+        } else if (!isDemo && state.nextDirection.equals("IN", ignoreCase = true) && !hasScheduledShiftForClockIn(state)) {
+            val neutralColor = Color.parseColor(UiStyleHelper.headerCellHex(context))
+            val borderHex = UiStyleHelper.borderHex(context)
+            applyPunchButtonStyle(
+                mode = "UNSCHEDULED_IN",
+                startColor = neutralColor,
+                endColor = neutralColor,
+                textColor = Color.parseColor(UiStyleHelper.textSecondaryHex(context)),
+                rippleHex = "#2294A3B8",
+                strokeHex = borderHex,
+                finalDrawable = UiStyleHelper.rippleHairlineBg(
+                    context,
+                    UiStyleHelper.headerCellHex(context),
+                    12f,
+                    "#2294A3B8",
+                    borderHex
+                )
+            )
+            stampCard.background = UiStyleHelper.cardCornerAccentBg(
+                context = context,
+                fillHex = stampCardHex,
+                radiusDp = 16f,
+                accentHex = UiStyleHelper.accentHex(context),
+                strong = false
+            )
         } else {
             applyPunchButtonStyle(
                 mode = "IN",
@@ -1506,27 +1531,73 @@ class NativeStampView(
 
     private fun findNextUpcomingShiftText(preloadedShifts: List<WorkShift>? = null): String? {
         val en = DemoModeHelper.isEnglish(context)
+        val now = LocalDateTime.now()
         val shifts = preloadedShifts ?: if (DemoModeHelper.isDemoEnabled(context)) {
             DemoModeHelper.generateDemoWorkShifts(context)
         } else {
             CalendarSyncHelper.loadCachedShifts(context)
-        } ?: return null
-
-        val now = LocalDateTime.now()
-        val next = shifts
-            .filter { !it.isAllDayLeave && it.start.isAfter(now) }
-            .minByOrNull { it.start }
-            ?: return null
-
-        val dow = (if (en) EN_DOW else FI_DOW)[next.start.dayOfWeek.value - 1]
-        val datePart = next.start.format(FMT_SHORT_DATE)
-        val timePart = "${next.start.format(FMT_TIME)}–${next.end.format(FMT_TIME)}"
-        val locPart = next.location.takeIf { it.isNotBlank() }?.let { " • $it" }.orEmpty()
-        return if (en) {
-            "Next shift: $dow $datePart $timePart$locPart"
-        } else {
-            "Seuraava vuoro: $dow $datePart klo $timePart$locPart"
         }
+
+        val nextFromShifts = shifts
+            ?.filter { !it.isAllDayLeave && it.start.isAfter(now) }
+            ?.minByOrNull { it.start }
+
+        if (nextFromShifts != null) {
+            val dow = (if (en) EN_DOW else FI_DOW)[nextFromShifts.start.dayOfWeek.value - 1]
+            val datePart = nextFromShifts.start.format(FMT_SHORT_DATE)
+            val timePart = "${nextFromShifts.start.format(FMT_TIME)}–${nextFromShifts.end.format(FMT_TIME)}"
+            val locPart = nextFromShifts.location.takeIf { it.isNotBlank() }?.let { " • $it" }.orEmpty()
+            return if (en) {
+                "Next shift: $dow $datePart $timePart$locPart"
+            } else {
+                "Seuraava vuoro: $dow $datePart klo $timePart$locPart"
+            }
+        }
+
+        if (!DemoModeHelper.isDemoEnabled(context)) {
+            val today = now.toLocalDate()
+            val months = listOf(java.time.YearMonth.from(today), java.time.YearMonth.from(today).plusMonths(1))
+            var bestDt: LocalDateTime? = null
+            var bestLabel = ""
+            for (ym in months) {
+                val monthCache = NumeronApiClient.loadMonthDisplayCache(context, ym.year, ym.monthValue) ?: continue
+                for ((d, day) in monthCache.days) {
+                    if (d.isBefore(today)) continue
+                    for (sh in day.shifts) {
+                        val sTime = try {
+                            val parts = sh.startText.split(":")
+                            LocalTime.of(parts[0].toInt(), parts[1].toInt())
+                        } catch (_: Exception) {
+                            null
+                        } ?: continue
+                        val eTime = try {
+                            val parts = sh.endText.split(":")
+                            LocalTime.of(parts[0].toInt(), parts[1].toInt())
+                        } catch (_: Exception) {
+                            null
+                        }
+                        val dt = LocalDateTime.of(d, sTime)
+                        if (dt.isAfter(now) && (bestDt == null || dt.isBefore(bestDt))) {
+                            bestDt = dt
+                            val dow = (if (en) EN_DOW else FI_DOW)[d.dayOfWeek.value - 1]
+                            val datePart = d.format(FMT_SHORT_DATE)
+                            val endStr = eTime?.format(FMT_TIME) ?: sh.endText
+                            val timePart = "${sTime.format(FMT_TIME)}–$endStr"
+                            val locPart = sh.location.takeIf { it.isNotBlank() }?.let { " • $it" }.orEmpty()
+                            bestLabel = if (en) {
+                                "Next shift: $dow $datePart $timePart$locPart"
+                            } else {
+                                "Seuraava vuoro: $dow $datePart klo $timePart$locPart"
+                            }
+                        }
+                    }
+                }
+            }
+            if (bestDt != null && bestLabel.isNotEmpty()) {
+                return bestLabel
+            }
+        }
+        return null
     }
 
     private fun renderStampsTable(rows: List<StampHistoryRow>) {
