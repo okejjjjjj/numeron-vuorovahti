@@ -3,9 +3,10 @@
 Numeron Vuorovahti – Idempotentti patch.py:
 - NativeShiftsView.kt:
   * Varmistaa normalizeLocationToken-, isOtherLocationShift- ja wrapOtherLocationDrawable-funktiot
-  * Säilyttää päiväluettelon viikkosuodatuksen, swaippauksen, back-paluun alkuviikkoon ja värinät
 - NativeRequestsView.kt:
-  * Lisää vaakaswaippauksen välilehtien ("active", "old", "removed") välillä värinäpalautteella
+  * Lisää oman attachRequestFilterSwipe-apufunktion törmäämättä olemassa olevaan
+    attachHorizontalTabSwipe-metodiin ja kytkee vaakaswaippauksen välilehtien
+    ("active", "old", "removed") välille värinäpalautteella
 - app/build.gradle.kts:
   * Nostaa versionCode +1 ja versionName +1 vain tiedostojen muuttuessa
 """
@@ -14,86 +15,9 @@ import re
 import sys
 from pathlib import Path
 
-NSV_HELPERS_KT = """    private fun normalizeLocationToken(raw: String): String {
-        val noLeadingNums = raw.replace(Regex("^\\\\d+\\\\s*"), " ")
-        return noLeadingNums.lowercase().replace(Regex("[^a-zåäö0-9]+"), " ").trim().replace(Regex("\\\\s+"), " ")
-    }
+NSV_HELPERS_KT = '    private fun normalizeLocationToken(raw: String): String {\n        val noLeadingNums = raw.replace(Regex("^\\\\d+\\\\s*"), " ")\n        return noLeadingNums.lowercase().replace(Regex("[^a-zåäö0-9]+"), " ").trim().replace(Regex("\\\\s+"), " ")\n    }\n\n    private fun isOtherLocationShift(shift: CalendarDisplayShift, homeUnitRaw: String): Boolean {\n        val homeTokens = homeUnitRaw\n            .split(",", ";", "|")\n            .map { normalizeLocationToken(it) }\n            .filter { it.length >= 2 }\n        if (homeTokens.isEmpty()) return false\n\n        val candidates = listOf(shift.location, shift.rawTitle)\n            .map { normalizeLocationToken(it) }\n            .filter { it.isNotEmpty() }\n        if (candidates.isEmpty()) return false\n\n        val matchesHome = candidates.any { cand ->\n            homeTokens.any { h ->\n                cand.contains(h) || (cand.length >= 3 && h.contains(cand))\n            }\n        }\n        return !matchesHome\n    }\n\n    private fun wrapOtherLocationDrawable(\n        context: Context,\n        baseDrawable: android.graphics.drawable.Drawable,\n        radiusDp: Float\n    ): android.graphics.drawable.Drawable {\n        val r = UiStyleHelper.dpF(context, radiusDp)\n        val stroke = android.graphics.drawable.GradientDrawable().apply {\n            shape = android.graphics.drawable.GradientDrawable.RECTANGLE\n            cornerRadius = r\n            setColor(android.graphics.Color.TRANSPARENT)\n            setStroke(UiStyleHelper.dp(context, 2), android.graphics.Color.parseColor("#F59E0B"))\n        }\n        return android.graphics.drawable.LayerDrawable(arrayOf(baseDrawable, stroke))\n    }'
 
-    private fun isOtherLocationShift(shift: CalendarDisplayShift, homeUnitRaw: String): Boolean {
-        val homeTokens = homeUnitRaw
-            .split(",", ";", "|")
-            .map { normalizeLocationToken(it) }
-            .filter { it.length >= 2 }
-        if (homeTokens.isEmpty()) return false
-
-        val candidates = listOf(shift.location, shift.rawTitle)
-            .map { normalizeLocationToken(it) }
-            .filter { it.isNotEmpty() }
-        if (candidates.isEmpty()) return false
-
-        val matchesHome = candidates.any { cand ->
-            homeTokens.any { h ->
-                cand.contains(h) || (cand.length >= 3 && h.contains(cand))
-            }
-        }
-        return !matchesHome
-    }
-
-    private fun wrapOtherLocationDrawable(
-        context: Context,
-        baseDrawable: android.graphics.drawable.Drawable,
-        radiusDp: Float
-    ): android.graphics.drawable.Drawable {
-        val r = UiStyleHelper.dpF(context, radiusDp)
-        val stroke = android.graphics.drawable.GradientDrawable().apply {
-            shape = android.graphics.drawable.GradientDrawable.RECTANGLE
-            cornerRadius = r
-            setColor(android.graphics.Color.TRANSPARENT)
-            setStroke(UiStyleHelper.dp(context, 2), android.graphics.Color.parseColor("#F59E0B"))
-        }
-        return android.graphics.drawable.LayerDrawable(arrayOf(baseDrawable, stroke))
-    }"""
-
-NRV_SWIPE_HELPER_KT = """    private fun selectFilterBySwipe(targetFilter: String, sourceView: View) {
-        if (targetFilter != currentFilter) {
-            UiStyleHelper.performTickHaptic(sourceView)
-            currentFilter = targetFilter
-            updateFilterStyles(animate = true)
-            loadRequests(forceNetwork = false, fromSwipe = false)
-        }
-    }
-
-    private fun attachHorizontalTabSwipe(targetView: View) {
-        val order = listOf("active", "old", "removed")
-        val thresholdPx = UiStyleHelper.dp(context, 64)
-        var downX = 0f
-        var downY = 0f
-        targetView.setOnTouchListener { v, ev ->
-            when (ev.actionMasked) {
-                android.view.MotionEvent.ACTION_DOWN -> {
-                    downX = ev.x
-                    downY = ev.y
-                }
-                android.view.MotionEvent.ACTION_UP -> {
-                    val dx = ev.x - downX
-                    val dy = ev.y - downY
-                    if (Math.abs(dx) > thresholdPx && Math.abs(dx) > Math.abs(dy) * 1.4f) {
-                        val idx = order.indexOf(currentFilter).coerceAtLeast(0)
-                        val nextFilter = if (dx < 0f) {
-                            order[(idx + 1).coerceAtMost(order.lastIndex)]
-                        } else {
-                            order[(idx - 1).coerceAtLeast(0)]
-                        }
-                        if (nextFilter != currentFilter) {
-                            selectFilterBySwipe(nextFilter, v)
-                            return@setOnTouchListener true
-                        }
-                    }
-                }
-            }
-            false
-        }
-    }"""
+NRV_SWIPE_HELPER_KT = '    private fun selectFilterBySwipe(targetFilter: String, sourceView: View) {\n        if (targetFilter != currentFilter) {\n            UiStyleHelper.performTickHaptic(sourceView)\n            currentFilter = targetFilter\n            updateFilterStyles(animate = true)\n            loadRequests(forceNetwork = false, fromSwipe = false)\n        }\n    }\n\n    private fun attachRequestFilterSwipe(targetView: View) {\n        val order = listOf("active", "old", "removed")\n        val thresholdPx = UiStyleHelper.dp(context, 64)\n        var downX = 0f\n        var downY = 0f\n        targetView.setOnTouchListener { v, ev ->\n            when (ev.actionMasked) {\n                android.view.MotionEvent.ACTION_DOWN -> {\n                    downX = ev.x\n                    downY = ev.y\n                }\n                android.view.MotionEvent.ACTION_UP -> {\n                    val dx = ev.x - downX\n                    val dy = ev.y - downY\n                    if (Math.abs(dx) > thresholdPx && Math.abs(dx) > Math.abs(dy) * 1.4f) {\n                        val idx = order.indexOf(currentFilter).coerceAtLeast(0)\n                        val nextFilter = if (dx < 0f) {\n                            order[(idx + 1).coerceAtMost(order.lastIndex)]\n                        } else {\n                            order[(idx - 1).coerceAtLeast(0)]\n                        }\n                        if (nextFilter != currentFilter) {\n                            selectFilterBySwipe(nextFilter, v)\n                            return@setOnTouchListener true\n                        }\n                    }\n                }\n            }\n            false\n        }\n    }'
 
 
 def find_file(filename: str) -> Path | None:
@@ -149,22 +73,31 @@ def patch_native_requests_view(path: Path) -> bool:
     text, nl = read_text_keep_nl(path)
     orig = text
 
+    for bad_call in [
+        "\n        attachHorizontalTabSwipe(swipeRefresh)",
+        "\n        attachHorizontalTabSwipe(scroll)",
+        "\n        attachHorizontalTabSwipe(listContainer)",
+    ]:
+        if bad_call in text:
+            text = text.replace(bad_call, "")
+            print(f"  [KORJATTU] Poistettu virheellinen kutsu{bad_call.strip()}")
+
     helper_anchor = "    private fun updateFilterStyles(animate: Boolean = false) {"
-    if "private fun attachHorizontalTabSwipe(" not in text and helper_anchor in text:
+    if "private fun attachRequestFilterSwipe(" not in text and helper_anchor in text:
         text = text.replace(helper_anchor, NRV_SWIPE_HELPER_KT + "\n\n" + helper_anchor, 1)
-        print("  [PÄIVITETTY] NativeRequestsView: lisätty vaakaswaippauksen apufunktiot")
+        print("  [PÄIVITETTY] NativeRequestsView: lisätty attachRequestFilterSwipe-apufunktio")
     else:
-        print("  [OK - jo sovellettu] NativeRequestsView: swaippausapufunktiot")
+        print("  [OK - jo sovellettu] NativeRequestsView: attachRequestFilterSwipe")
 
     wire_anchor = "        swipeRefresh.addView(scroll)\n        addView(swipeRefresh, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))"
     wire_repl = (
         "        swipeRefresh.addView(scroll)\n"
         "        addView(swipeRefresh, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))\n"
-        "        attachHorizontalTabSwipe(swipeRefresh)\n"
-        "        attachHorizontalTabSwipe(scroll)\n"
-        "        attachHorizontalTabSwipe(listContainer)"
+        "        attachRequestFilterSwipe(swipeRefresh)\n"
+        "        attachRequestFilterSwipe(scroll)\n"
+        "        attachRequestFilterSwipe(listContainer)"
     )
-    if "attachHorizontalTabSwipe(swipeRefresh)" not in text and wire_anchor in text:
+    if "attachRequestFilterSwipe(swipeRefresh)" not in text and wire_anchor in text:
         text = text.replace(wire_anchor, wire_repl, 1)
         print("  [PÄIVITETTY] NativeRequestsView: kytketty vaakaswaippaus välilehtien välille")
     else:
