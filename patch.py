@@ -1,18 +1,11 @@
 #!/usr/bin/env python3
 """
-Numeron Vuorovahti (V2-with-light-theme) – Korjaus BottomSheet-lomakkeisiin ja kalenterin päivänäkymään:
-- MainActivity.kt:
-  * Korjaa "Avaa päivä" (/Calendar/List) -näkymän tyhjän ruudun: poistaa virheellisen
-    .schedule-content-lapsielementtien piilotussilmukan, joka piilotti #calendar-content-kääreen
-    ennen kuin Numeronin AJAX ehti ladata päivät
-  * Korjaa "Uusi toive"- ja "Muokkaa toivetta" -BottomSheetien tyhjän näkymän: asettaa
-    sheetWebView:lle eksplisiittisen pikselikorkeuden (formHeightPx) WRAP_CONTENT-dialogin sisällä,
-    jotta Chromium WebView ei kutistu 0 px korkuiseksi
-  * Korjaa "Uusi leimaus" -BottomSheetin tyhjän näkymän: avaa valmiiksi ladatun #forgotStampPanel-lomakkeen
-    suoraan ilman reloadForgottenStampPane()-tyhjennystä tai #forgottenStampButton-togglea
-  * Korjaa "Muokkaa leimausta" -BottomSheetin: etsii muokattavan rivin #table-latest-stamps-taulukosta
-    RowID_-kentän ja td.punching-rowid-col-solun perusteella (eikä avaa Uusi leimaus -lomaketta
-    varalla), ja poistaa ylimääräiset valkoiset reunaviivat lomakkeen kehyksistä
+Numeron Vuorovahti (V2-with-light-theme) – Leimauksen varmistukset (patch_stamp_confirmation_guards.py):
+- NativeStampView.kt:
+  * Varmistaa sisäänleimauksen, jos käyttäjälle ei ole merkitty suunniteltua työvuoroa
+    ("EI SUUNNITELTUA TYÖVUOROA")
+  * Varmistaa ulosleimauksen, jos työvuoron päättymiseen on vielä vähintään 30 minuuttia
+    ("AIKAINEN ULOSLEIMAUS" – näyttää vuoron päättymisajan ja jäljellä olevan ajan)
 - app/build.gradle.kts:
   * Nostaa versionCode +1 ja versionName +1 vain tiedostojen muuttuessa (idempotentti)
 """
@@ -58,299 +51,153 @@ def replace_once(content: str, old: str, new: str, label: str) -> str:
     if old in content:
         print(f"  [PÄIVITETTY] {label}")
         return content.replace(old, new, 1)
-    if not new:
-        print(f"  [OK - jo poistettu] {label}")
-        return content
     print(f"  [VAROITUS - kohdetta ei löytynyt] {label}")
     return content
 
 
-def patch_main_activity(path: Path) -> bool:
+def patch_native_stamp_view(path: Path) -> bool:
     text, nl = read_text_keep_nl(path)
     orig = text
 
-    # 1. Eksplisiittinen pikselikorkeus molempien BottomSheet-korttien WebView-komponenteille
-    old_req_wv_layout = """        val sheetWebView = WebView(this).apply {
-            setBackgroundColor(cardColor)
-            alpha = 0f
-            settings.javaScriptEnabled = true
-            settings.domStorageEnabled = true
-            settings.userAgentString = WebSettings.getDefaultUserAgent(this@MainActivity)
-            webChromeClient = WebChromeClient()
-        }
-        formHost.addView(
-            sheetWebView,
-            FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT,
-                FrameLayout.LayoutParams.MATCH_PARENT
-            )
-        )"""
+    old_handle_punch = """    private fun handlePunchClick() {
+        if (isSubmitting) return
+        UiStyleHelper.performTickHaptic(btnPunch, strong = true)
 
-    new_req_wv_layout = """        val sheetWebView = WebView(this).apply {
-            setBackgroundColor(cardColor)
-            minimumHeight = formHeightPx
-            alpha = 0f
-            settings.javaScriptEnabled = true
-            settings.domStorageEnabled = true
-            settings.userAgentString = WebSettings.getDefaultUserAgent(this@MainActivity)
-            webChromeClient = WebChromeClient()
-        }
-        formHost.addView(
-            sheetWebView,
-            FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT,
-                formHeightPx
-            )
-        )"""
-
-    # Ensimmäinen osuma = openRequestFormBottomSheet, toinen osuma = openStampFormBottomSheet
-    if text.count(old_req_wv_layout) >= 1:
-        text = text.replace(old_req_wv_layout, new_req_wv_layout, 1)
-        print("  [PÄIVITETTY] MainActivity: openRequestFormBottomSheet WebView eksplisiittinen korkeus")
-    else:
-        print("  [OK - jo sovellettu] MainActivity: openRequestFormBottomSheet WebView eksplisiittinen korkeus")
-
-    if text.count(old_req_wv_layout) >= 1:
-        text = text.replace(old_req_wv_layout, new_req_wv_layout, 1)
-        print("  [PÄIVITETTY] MainActivity: openStampFormBottomSheet WebView eksplisiittinen korkeus")
-    else:
-        print("  [OK - jo sovellettu] MainActivity: openStampFormBottomSheet WebView eksplisiittinen korkeus")
-
-    # 2. Varmista toivelomakkeen CSS- ja nappisiivous myös dynaamisille muutoksille
-    old_req_on_ready = """                        if (window.SheetBridge && typeof window.SheetBridge.onFormReady === 'function') {
-                            window.SheetBridge.onFormReady();
-                        }
-                    })();"""
-
-    new_req_on_ready = """                        function cleanReqDom() {
-                            var hrs = document.querySelectorAll('hr');
-                            for (var h = 0; h < hrs.length; h++) {
-                                hrs[h].style.setProperty('display', 'none', 'important');
-                            }
-                            var btns = document.querySelectorAll('.FooterPanel button, .FooterPanel input[type="button"], .FooterPanel input[type="submit"], .FooterPanel a.btn, button, a.btn');
-                            for (var i = 0; i < btns.length; i++) {
-                                var b = btns[i];
-                                var lbl = (b.innerText || b.value || '').replace(/\\s+/g, ' ').trim().toLowerCase();
-                                if (lbl === 'peruuta' || lbl === 'cancel' || lbl === 'sulje' || lbl === 'close' || lbl === 'avbryt') {
-                                    b.style.setProperty('display', 'none', 'important');
-                                } else if (lbl === 'poista' || lbl === 'delete' || lbl === 'ta bort') {
-                                    b.classList.add('btn-danger');
-                                }
-                            }
-                            var imgs = document.querySelectorAll('.input-group-addon img');
-                            for (var j = 0; j < imgs.length; j++) {
-                                imgs[j].style.setProperty('display', 'none', 'important');
-                            }
-                        }
-                        cleanReqDom();
-                        if (document.body && !document.body._vvReqObs && typeof MutationObserver !== 'undefined') {
-                            document.body._vvReqObs = true;
-                            new MutationObserver(cleanReqDom).observe(document.body, { childList: true, subtree: true });
-                        }
-                        if (window.SheetBridge && typeof window.SheetBridge.onFormReady === 'function') {
-                            window.SheetBridge.onFormReady();
-                        }
-                    })();"""
-
-    text = replace_once(text, old_req_on_ready, new_req_on_ready, "MainActivity: toivelomakkeen MutationObserver-siivous")
-
-    # 3. Poista leimauslomakkeen kaikki irtonaiset valkoiset reunaviivat (panel-heading, panel-footer, fieldset, legend, div-kehykset)
-    old_stamp_panel_css = """            #forgotStampPanel .panel, #forgotStampPanel .panel-default, #forgotStampPanel .panel-body,
-            #forgotStampPanel .whitebox, #forgotStampPanel .box {
-                background: transparent !important;
-                border: none !important;
-                box-shadow: none !important;
-                padding: 0 !important;
-                margin: 0 !important;
-            }"""
-
-    new_stamp_panel_css = """            #forgotStampPanel .panel, #forgotStampPanel .panel-default, #forgotStampPanel .panel-body,
-            #forgotStampPanel .panel-heading, #forgotStampPanel .panel-footer,
-            #forgotStampPanel .whitebox, #forgotStampPanel .box,
-            #forgotStampPanel fieldset, #forgotStampPanel legend,
-            #forgotStampPanel div, .modal div, .modal fieldset, .modal legend {
-                background-color: transparent !important;
-                background-image: none !important;
-                border: none !important;
-                box-shadow: none !important;
+        val state = currentState
+        val isDemo = DemoModeHelper.isDemoEnabled(context)
+        val completedToday = if (state != null && !isDemo) detectCompletedShiftToday(state) else null
+        val recentTime = recentStampTimeLabel()
+        val needConfirm = !isDemo && (recentTime != null || completedToday != null)
+        if (needConfirm) {
+            val en = DemoModeHelper.isEnglish(context)
+            val root = LinearLayout(context).apply {
+                orientation = VERTICAL
+                setPadding(dp(20), dp(4), dp(20), dp(8))
             }
-            #forgotStampPanel .panel, #forgotStampPanel .panel-default, #forgotStampPanel .panel-body,
-            #forgotStampPanel .panel-heading, #forgotStampPanel .panel-footer,
-            #forgotStampPanel .whitebox, #forgotStampPanel .box {
-                padding: 0 !important;
-                margin: 0 !important;
+            val headerTxt = if (recentTime != null) {
+                if (en) "CONFIRM STAMP" else "VAHVISTA LEIMAUS"
+            } else {
+                if (en) "SHIFT ALREADY COMPLETED" else "VUORO JO PÄÄTTYNYT"
+            }
+            val outTimeStr = completedToday?.outDt?.format(FMT_TIME).orEmpty()
+            val bodyTxt = if (recentTime != null) {
+                if (en) "You recorded a stamp just a moment ago ($recentTime). Do you want to stamp again?"
+                else "Teit leimauksen juuri äsken (klo $recentTime). Haluatko varmasti leimata uudelleen?"
+            } else {
+                if (en) "You already clocked out today at $outTimeStr. Are you sure you want to clock in again?"
+                else "Olet jo leimannut ulos tänään klo $outTimeStr. Haluatko varmasti leimata sisään uudelleen?"
             }"""
 
-    text = replace_once(text, old_stamp_panel_css, new_stamp_panel_css, "MainActivity: poistettu valkoiset kehysviivat leimauslomakkeesta")
+    new_handle_punch = """    private fun hasScheduledShiftForClockIn(state: StampingPageState): Boolean {
+        val now = LocalDateTime.now()
+        val today = now.toLocalDate()
+        if (state.shiftTimes.isNotBlank()) {
+            val bounds = parseShiftBounds(state.shiftTimes, null)
+            return if (bounds != null) {
+                !now.isBefore(bounds.first.minusHours(4)) && now.isBefore(bounds.second)
+            } else {
+                true
+            }
+        }
+        val shifts = cachedWorkShifts.orEmpty()
+        for (s in shifts) {
+            if (s.isAllDayLeave) continue
+            if ((s.start.toLocalDate() == today || (!now.isBefore(s.start.minusHours(4)) && now.isBefore(s.end))) &&
+                !now.isBefore(s.start.minusHours(4)) &&
+                now.isBefore(s.end)
+            ) {
+                return true
+            }
+        }
+        return false
+    }
 
-    old_cur_box_css = """            .vv-current-stamp-box {
-                background-color: var(--vv-card-alt) !important;
-                border: 1px solid var(--vv-border) !important;
-                border-radius: 12px !important;
-                padding: 10px 12px !important;
-                margin-bottom: 10px !important;
+    private fun detectEarlyClockOut(state: StampingPageState): Pair<Long, LocalDateTime>? {
+        if (!state.nextDirection.equals("OUT", ignoreCase = true)) return null
+        val latestIn = state.latestStamps.firstOrNull { it.isIn }
+        val inDt = latestIn?.let { parseStampRowDateTime(it) }
+        val now = LocalDateTime.now()
+
+        var bounds = if (state.shiftTimes.isNotBlank()) parseShiftBounds(state.shiftTimes, inDt) else null
+        if (bounds == null) {
+            val matched = cachedWorkShifts.orEmpty()
+                .filter { !it.isAllDayLeave }
+                .firstOrNull { s ->
+                    if (inDt != null) {
+                        abs(Duration.between(s.start, inDt).toMinutes()) <= 4L * 60L
+                    } else {
+                        !now.isBefore(s.start.minusHours(1)) && now.isBefore(s.end.plusHours(2))
+                    }
+                }
+            if (matched != null) {
+                bounds = matched.start to matched.end
+            }
+        }
+        val (_, shiftEnd) = bounds ?: return null
+        val remainingMins = Duration.between(now, shiftEnd).toMinutes()
+        return if (remainingMins in 30L..(16L * 60L)) {
+            remainingMins to shiftEnd
+        } else {
+            null
+        }
+    }
+
+    private fun handlePunchClick() {
+        if (isSubmitting) return
+        UiStyleHelper.performTickHaptic(btnPunch, strong = true)
+
+        val state = currentState
+        val isDemo = DemoModeHelper.isDemoEnabled(context)
+        val completedToday = if (state != null && !isDemo) detectCompletedShiftToday(state) else null
+        val recentTime = recentStampTimeLabel()
+        val earlyClockOut = if (state != null && !isDemo) detectEarlyClockOut(state) else null
+        val noScheduledShiftIn = state != null &&
+            !isDemo &&
+            state.nextDirection.equals("IN", ignoreCase = true) &&
+            !hasScheduledShiftForClockIn(state)
+
+        val needConfirm = !isDemo && (
+            recentTime != null ||
+                completedToday != null ||
+                earlyClockOut != null ||
+                noScheduledShiftIn
+            )
+        if (needConfirm) {
+            val en = DemoModeHelper.isEnglish(context)
+            val root = LinearLayout(context).apply {
+                orientation = VERTICAL
+                setPadding(dp(20), dp(4), dp(20), dp(8))
+            }
+            val headerTxt = when {
+                recentTime != null -> if (en) "CONFIRM STAMP" else "VAHVISTA LEIMAUS"
+                completedToday != null -> if (en) "SHIFT ALREADY COMPLETED" else "VUORO JO PÄÄTTYNYT"
+                earlyClockOut != null -> if (en) "EARLY CLOCK-OUT" else "AIKAINEN ULOSLEIMAUS"
+                else -> if (en) "NO SCHEDULED SHIFT" else "EI SUUNNITELTUA TYÖVUOROA"
+            }
+            val outTimeStr = completedToday?.outDt?.format(FMT_TIME).orEmpty()
+            val bodyTxt = when {
+                recentTime != null -> {
+                    if (en) "You recorded a stamp just a moment ago ($recentTime). Do you want to stamp again?"
+                    else "Teit leimauksen juuri äsken (klo $recentTime). Haluatko varmasti leimata uudelleen?"
+                }
+                completedToday != null -> {
+                    if (en) "You already clocked out today at $outTimeStr. Are you sure you want to clock in again?"
+                    else "Olet jo leimannut ulos tänään klo $outTimeStr. Haluatko varmasti leimata sisään uudelleen?"
+                }
+                earlyClockOut != null -> {
+                    val (remMins, endDt) = earlyClockOut
+                    val endStr = endDt.format(FMT_TIME)
+                    val remStr = formatDurationCompact(remMins, en)
+                    if (en) "Your shift does not end until $endStr ($remStr remaining). Are you sure you want to clock out now?"
+                    else "Työvuorosi päättyy vasta klo $endStr (jäljellä $remStr). Haluatko varmasti leimata ulos nyt?"
+                }
+                else -> {
+                    if (en) "You have no scheduled shift today. Are you sure you want to clock in?"
+                    else "Sinulle ei ole merkitty työvuoroa tälle päivälle. Haluatko varmasti leimata sisään?"
+                }
             }"""
 
-    new_cur_box_css = """            #forgotStampPanel .vv-current-stamp-box, .modal .vv-current-stamp-box, .vv-current-stamp-box {
-                background-color: var(--vv-card-alt) !important;
-                border: 1px solid var(--vv-border) !important;
-                border-radius: 12px !important;
-                padding: 10px 12px !important;
-                margin-bottom: 10px !important;
-            }"""
-
-    text = replace_once(text, old_cur_box_css, new_cur_box_css, "MainActivity: säilytetty Nykyinen leimaus -laatikon reunus")
-
-    # 4. Korjaa Uusi leimaus (ei tyhjennä/togglaa valmista paneelia) & Muokkaa leimausta (etsi rivi RowID_-kentällä)
-    old_stamp_open_action = """                val openActionJs = if (isEdit && rowIdDigits.isNotEmpty()) {
-                    \"\"\"
-                    var triggered = false;
-                    if (typeof window.getStampEditModal === 'function') {
-                        try { window.getStampEditModal($rowIdDigits); triggered = true; } catch(e) {}
-                    }
-                    if (!triggered) {
-                        var rows = document.querySelectorAll('#table-latest-stamps tbody tr');
-                        for (var ri = 0; ri < rows.length; ri++) {
-                            var tr = rows[ri];
-                            var meta = (tr.getAttribute('onclick') || '') + ' ' + (tr.getAttribute('data-id') || '') + ' ' + (tr.id || '');
-                            if (meta.indexOf('$rowIdDigits') !== -1) { tr.click(); break; }
-                        }
-                    }
-                    \"\"\".trimIndent()
-                } else {
-                    \"\"\"
-                    try {
-                        if (typeof window.reloadForgottenStampPane === 'function') window.reloadForgottenStampPane();
-                        if (typeof window.openForgottenStampPane === 'function') window.openForgottenStampPane();
-                        var fb = document.getElementById('forgottenStampButton');
-                        if (fb) fb.click();
-                    } catch(e) {}
-                    \"\"\".trimIndent()
-                }"""
-
-    new_stamp_open_action = """                val openActionJs = if (isEdit && rowIdDigits.isNotEmpty()) {
-                    \"\"\"
-                    window._vvIsEditMode = true;
-                    window._vvEditTriggered = false;
-                    function triggerEditRow() {
-                        if (window._vvEditTriggered) return true;
-                        var rows = document.querySelectorAll('#table-latest-stamps tbody tr, #table-latest-stamps tr');
-                        for (var ri = 0; ri < rows.length; ri++) {
-                            var tr = rows[ri];
-                            var inp = tr.querySelector('input[name^="RowID_"]');
-                            var cell = tr.querySelector('td.punching-rowid-col');
-                            var rowVal = inp ? (inp.value || '').trim() : (cell ? (cell.textContent || '').trim() : '');
-                            var meta = (tr.getAttribute('onclick') || '') + ' ' + (tr.getAttribute('data-id') || '') + ' ' + (tr.id || '');
-                            if (rowVal === '$rowIdDigits' || meta.indexOf('$rowIdDigits') !== -1) {
-                                window._vvEditTriggered = true;
-                                tr.click();
-                                return true;
-                            }
-                        }
-                        if (typeof window.getStampEditModal === 'function') {
-                            try {
-                                window._vvEditTriggered = true;
-                                window.getStampEditModal($rowIdDigits);
-                                return true;
-                            } catch(e) {
-                                window._vvEditTriggered = false;
-                            }
-                        }
-                        return false;
-                    }
-                    triggerEditRow();
-                    setTimeout(triggerEditRow, 150);
-                    setTimeout(triggerEditRow, 400);
-                    \"\"\".trimIndent()
-                } else {
-                    \"\"\"
-                    window._vvIsEditMode = false;
-                    try {
-                        var pInit = getPanel();
-                        var hasFields = pInit && pInit.querySelectorAll('input, select, textarea, button').length > 0;
-                        if (hasFields) {
-                            forceShowPanel();
-                        } else {
-                            if (typeof window.openForgottenStampPane === 'function') window.openForgottenStampPane();
-                            var fb = document.getElementById('forgottenStampButton');
-                            if (fb) fb.click();
-                            setTimeout(forceShowPanel, 150);
-                            setTimeout(forceShowPanel, 450);
-                        }
-                    } catch(e) {}
-                    \"\"\".trimIndent()
-                }"""
-
-    text = replace_once(text, old_stamp_open_action, new_stamp_open_action, "MainActivity: korjattu Uusi leimaus ja Muokkaa leimausta avauslogiikka")
-
-    old_stamp_fallback_js = """                        $openActionJs
-                        setTimeout(function() {
-                            if (hasOpenModal()) {
-                                hideCancelButtons(document.querySelector('.modal.in, .modal.show'));
-                                window._vvSheetSeenOpen = true;
-                                notifyReady();
-                            } else {
-                                forceShowPanel();
-                            }
-                        }, 180);
-                        setTimeout(function() {
-                            if (!window._vvSheetReadySent) {
-                                forceShowPanel();
-                                notifyReady();
-                            }
-                        }, 550);"""
-
-    new_stamp_fallback_js = """                        $openActionJs
-                        setTimeout(function() {
-                            if (hasOpenModal()) {
-                                hideCancelButtons(document.querySelector('.modal.in, .modal.show'));
-                                window._vvSheetSeenOpen = true;
-                                notifyReady();
-                            } else if (!window._vvIsEditMode) {
-                                forceShowPanel();
-                            }
-                        }, 220);
-                        setTimeout(function() {
-                            if (!window._vvSheetReadySent) {
-                                if (hasOpenModal()) {
-                                    hideCancelButtons(document.querySelector('.modal.in, .modal.show'));
-                                    window._vvSheetSeenOpen = true;
-                                    notifyReady();
-                                } else if (!window._vvIsEditMode) {
-                                    forceShowPanel();
-                                    notifyReady();
-                                }
-                            }
-                        }, 700);"""
-
-    text = replace_once(text, old_stamp_fallback_js, new_stamp_fallback_js, "MainActivity: estetty Uusi leimaus -paneelin avautuminen Muokkaa leimausta -tilassa")
-
-    # 5. Korjaa /Calendar/List tyhjä ruutu: poista virheellinen .schedule-content lapsielementtien piilotussilmukka
-    old_broken_list_loop = """                        var schedRoot = document.querySelector('.schedule-content');
-                        if (schedRoot) {
-                            var children = schedRoot.children;
-                            for (var c = 0; c < children.length; c++) {
-                                var ch = children[c];
-                                if (ch.id === 'calendar-content') continue;
-                                var txt = (ch.innerText || ch.textContent || '').replace(/\\s+/g, ' ').trim();
-                                if (!txt && ch.querySelectorAll('button, a, input, select').length === 0) {
-                                    ch.style.setProperty('display', 'none', 'important');
-                                } else {
-                                    ch.style.setProperty('background', 'var(--vv-card)', 'important');
-                                    ch.style.setProperty('background-image', 'none', 'important');
-                                    ch.style.setProperty('box-shadow', 'none', 'important');
-                                }
-                            }
-                        }"""
-
-    new_safe_list_header_style = """                        var listHeaders = document.querySelectorAll('.schedule-header, .mobile-calendar-header, .calendar-week-header, .week-navigation-bar');
-                        for (var c = 0; c < listHeaders.length; c++) {
-                            listHeaders[c].style.setProperty('background', 'var(--vv-card)', 'important');
-                            listHeaders[c].style.setProperty('background-image', 'none', 'important');
-                            listHeaders[c].style.setProperty('box-shadow', 'none', 'important');
-                        }"""
-
-    text = replace_once(text, old_broken_list_loop, new_safe_list_header_style, "MainActivity: korjattu /Calendar/List tyhjä ruutu (poistettu kääreen piilotus)")
+    text = replace_once(text, old_handle_punch, new_handle_punch, "NativeStampView: sisäänleimaus ilman vuoroa & aikainen ulosleimaus (>= 30 min)")
 
     if text != orig:
         write_text_keep_nl(path, text, nl)
@@ -389,20 +236,20 @@ def patch_build_gradle(path: Path, should_bump: bool) -> bool:
 def main() -> int:
     changed = 0
 
-    ma_path = find_file("MainActivity.kt")
-    if ma_path is None:
-        print("[VIRHE] MainActivity.kt ei löytynyt!")
+    nsv_path = find_file("NativeStampView.kt")
+    if nsv_path is None:
+        print("[VIRHE] NativeStampView.kt ei löytynyt!")
         return 1
 
-    print(f"Käsitellään: {ma_path}")
-    ma_changed = patch_main_activity(ma_path)
-    if ma_changed:
+    print(f"Käsitellään: {nsv_path}")
+    nsv_changed = patch_native_stamp_view(nsv_path)
+    if nsv_changed:
         changed += 1
 
     gr_path = find_file("build.gradle.kts")
     if gr_path is not None:
         print(f"Käsitellään: {gr_path}")
-        if patch_build_gradle(gr_path, should_bump=ma_changed):
+        if patch_build_gradle(gr_path, should_bump=nsv_changed):
             changed += 1
     else:
         print("[EI LÖYTYNYT] build.gradle.kts")
