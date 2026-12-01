@@ -166,9 +166,9 @@ class NativeRequestsView(
         scroll.addView(listContainer, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         swipeRefresh.addView(scroll)
         addView(swipeRefresh, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
-        attachHorizontalTabSwipe(swipeRefresh)
-        attachHorizontalTabSwipe(scroll)
-        attachHorizontalTabSwipe(listContainer)
+        attachRequestFilterSwipe(swipeRefresh)
+        attachRequestFilterSwipe(scroll)
+        attachRequestFilterSwipe(listContainer)
         applyThemeColors(reRenderList = false)
     }
 
@@ -231,6 +231,47 @@ class NativeRequestsView(
         btnFilterActive.text = if (en) "Active" else "Aktiiviset"
         btnFilterOld.text = if (en) "All / Old" else "Myös vanhat"
         btnFilterRemoved.text = if (en) "Removed" else "Poistetut"
+    }
+
+    private fun selectFilterBySwipe(targetFilter: String, sourceView: View) {
+        if (targetFilter != currentFilter) {
+            UiStyleHelper.performTickHaptic(sourceView)
+            currentFilter = targetFilter
+            updateFilterStyles(animate = true)
+            loadRequests(forceNetwork = false, fromSwipe = false)
+        }
+    }
+
+    private fun attachRequestFilterSwipe(targetView: View) {
+        val order = listOf("active", "old", "removed")
+        val thresholdPx = UiStyleHelper.dp(context, 64)
+        var downX = 0f
+        var downY = 0f
+        targetView.setOnTouchListener { v, ev ->
+            when (ev.actionMasked) {
+                android.view.MotionEvent.ACTION_DOWN -> {
+                    downX = ev.x
+                    downY = ev.y
+                }
+                android.view.MotionEvent.ACTION_UP -> {
+                    val dx = ev.x - downX
+                    val dy = ev.y - downY
+                    if (Math.abs(dx) > thresholdPx && Math.abs(dx) > Math.abs(dy) * 1.4f) {
+                        val idx = order.indexOf(currentFilter).coerceAtLeast(0)
+                        val nextFilter = if (dx < 0f) {
+                            order[(idx + 1).coerceAtMost(order.lastIndex)]
+                        } else {
+                            order[(idx - 1).coerceAtLeast(0)]
+                        }
+                        if (nextFilter != currentFilter) {
+                            selectFilterBySwipe(nextFilter, v)
+                            return@setOnTouchListener true
+                        }
+                    }
+                }
+            }
+            false
+        }
     }
 
     private fun updateFilterStyles(animate: Boolean = false) {
