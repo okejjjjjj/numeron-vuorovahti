@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
 """
-Numeron Vuorovahti – Kalenterisynkronoinnin (CalendarSyncHelper.kt) ↗-merkki
-kotiosaston ulkopuolisille työvuoroille sekä build.gradle.kts-versionkorotus.
+Numeron Vuorovahti:
+- CalendarSyncHelper.kt: Lisää " ↗"-merkin kotiosaston ulkopuolisten työvuorojen otsikkoon
+- NativeShiftsView.kt: Sisällyttää highlightOther ja homeUnit buildRenderKey-avaimeen
+  (poistaa käyttämättömien muuttujien varoitukset ja päivittää kalenterin asetusten muuttuessa)
+- app/build.gradle.kts: Nostaa versionCode +1 ja versionName +1 vain tiedostojen muuttuessa
 """
 
 import re
@@ -74,7 +77,6 @@ def patch_calendar_sync_helper(path: Path) -> bool:
     text, nl = read_text_keep_nl(path)
     orig = text
 
-    # Remove any broken inline injection inside cursor loop if present
     broken_block = (
         '                val title = c.getString(1) ?: "".let { baseTitle ->\n'
         '                if (!baseTitle.endsWith("↗") && isOtherLocationWorkShift(context, baseTitle, description ?: ""))\n'
@@ -119,6 +121,34 @@ def patch_calendar_sync_helper(path: Path) -> bool:
     return False
 
 
+def patch_native_shifts_view(path: Path) -> bool:
+    text, nl = read_text_keep_nl(path)
+    orig = text
+
+    old_vars = (
+        '        val highlightOther = prefs.getBoolean("highlight_other_location_shifts", true)\n'
+        '        val homeUnit = prefs.getString("home_unit_name", "").orEmpty()'
+    )
+    old_ret = '        return "$displayedMonth|$en|$isDemo|$themeKey|$tinted|$morningRgb'
+    new_ret = '        return "$displayedMonth|$en|$isDemo|$themeKey|$tinted|$morningRgb|$highlightOther|$homeUnit'
+
+    if new_ret in text:
+        print("  [OK - jo sovellettu] buildRenderKey sisältää highlightOther ja homeUnit")
+    elif old_vars in text and old_ret in text:
+        v_idx = text.find(old_vars)
+        r_idx = text.find(old_ret, v_idx)
+        if r_idx != -1:
+            text = text[:r_idx] + new_ret + text[r_idx + len(old_ret):]
+            print("  [PÄIVITETTY] buildRenderKey: liitetty highlightOther ja homeUnit avaimeen")
+    else:
+        print("  [OK] ei käyttämättömiä highlightOther/homeUnit-muuttujia buildRenderKeyssä")
+
+    if text != orig:
+        write_text_keep_nl(path, text, nl)
+        return True
+    return False
+
+
 def patch_build_gradle(path: Path, should_bump: bool) -> bool:
     if not should_bump:
         print("  [OK] Ei muutoksia, versiota ei koroteta")
@@ -146,13 +176,17 @@ def patch_build_gradle(path: Path, should_bump: bool) -> bool:
 
 def main() -> int:
     changed = 0
-    cal_path = find_file("CalendarSyncHelper.kt")
-    if cal_path is None:
-        print("[VIRHE] CalendarSyncHelper.kt ei löytynyt")
-        return 1
-    print(f"Käsitellään: {cal_path}")
-    if patch_calendar_sync_helper(cal_path):
-        changed += 1
+    for filename, fn in [
+        ("CalendarSyncHelper.kt", patch_calendar_sync_helper),
+        ("NativeShiftsView.kt", patch_native_shifts_view),
+    ]:
+        fpath = find_file(filename)
+        if fpath is None:
+            print(f"[VIRHE] {filename} ei löytynyt")
+            return 1
+        print(f"Käsitellään: {fpath}")
+        if fn(fpath):
+            changed += 1
 
     gr_path = find_file("build.gradle.kts")
     if gr_path is not None:
