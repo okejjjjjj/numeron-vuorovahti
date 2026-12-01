@@ -258,7 +258,12 @@ object CalendarSyncHelper {
         resolver.query(CalendarContract.Events.CONTENT_URI, projection, selection, selectionArgs, null)?.use { c ->
             while (c.moveToNext()) {
                 val id = c.getLong(0)
-                val title = c.getString(1) ?: ""
+                val title = c.getString(1) ?: "".let { baseTitle ->
+                if (!baseTitle.endsWith("↗") && isOtherLocationWorkShift(context, baseTitle, description ?: ""))
+                    "$baseTitle ↗"
+                else
+                    baseTitle
+            }
                 val loc = c.getString(2) ?: ""
                 val desc = c.getString(3) ?: ""
                 val cKey = c.getString(4)
@@ -997,5 +1002,38 @@ object CalendarSyncHelper {
         }
         scheduleAlarmBroadcast(context, alarmManager, reqCode, intent, triggerMs)
         return reqCode
+    }
+
+
+    private fun normalizeCalendarUnitToken(raw: String): String {
+        val noLeadingNums = raw.replace(Regex("^\\d+\\s*"), " ")
+        return noLeadingNums.lowercase().replace(Regex("[^a-zåäö0-9]+"), " ").trim().replace(Regex("\\s+"), " ")
+    }
+
+    private fun isOtherLocationWorkShift(
+        context: Context,
+        title: String,
+        description: String
+    ): Boolean {
+        val prefs = context.getSharedPreferences("NumeronPrefs", Context.MODE_PRIVATE)
+        if (!prefs.getBoolean("highlight_other_location_shifts", true)) return false
+        val homeUnitRaw = prefs.getString("home_unit_name", "").orEmpty()
+        val homeTokens = homeUnitRaw
+            .split(",", ";", "|")
+            .map { normalizeCalendarUnitToken(it) }
+            .filter { it.length >= 2 }
+        if (homeTokens.isEmpty()) return false
+
+        val candidates = listOf(title, description)
+            .map { normalizeCalendarUnitToken(it) }
+            .filter { it.isNotEmpty() }
+        if (candidates.isEmpty()) return false
+
+        val matchesHome = candidates.any { cand ->
+            homeTokens.any { h ->
+                cand.contains(h) || (cand.length >= 3 && h.contains(cand))
+            }
+        }
+        return !matchesHome
     }
 }
