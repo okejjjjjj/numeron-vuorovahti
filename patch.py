@@ -181,74 +181,71 @@ def patch_native_shifts_view(path: Path) -> bool:
     if "val isOtherLoc = highlightOther && isOtherLocationShift(shift, homeUnit)" in text:
         print("  [OK - jo sovellettu] NativeShiftsView: kuukausiruudukon muu kohde -korostus")
     else:
-        m_badge = re.search(
-            r'(                    val bgRgb = pickShiftRgb\(shift, morningRgb, eveningRgb, nightRgb\)\n'
-            r'                    val fgColor = UiStyleHelper\.shiftBadgeTextColor\(context, bgRgb\)\n'
-            r'                    val label = ")\$\{shift\.startText\}\\n\$\{shift\.endText\}("\n'
-            r'(                    val badge = TextView\(context\)\.apply \{\n'
-            r'                        text = label.*?'
-            r')                        background = UiStyleHelper\.shiftBadgeDrawable\(context, bgRgb, 6f\)',
-            text,
-            flags=re.S,
-        )
-        if m_badge:
+        start_anchor = "                    val bgRgb = pickShiftRgb(shift, morningRgb, eveningRgb, nightRgb)"
+        end_anchor = "                        background = UiStyleHelper.shiftBadgeDrawable(context, bgRgb, 6f)"
+        s_i = text.find(start_anchor)
+        e_i = text.find(end_anchor, s_i) if s_i != -1 else -1
+        if s_i != -1 and e_i != -1:
             repl = (
                 "                    val bgRgb = pickShiftRgb(shift, morningRgb, eveningRgb, nightRgb)\n"
                 "                    val fgColor = UiStyleHelper.shiftBadgeTextColor(context, bgRgb)\n"
                 "                    val isOtherLoc = highlightOther && isOtherLocationShift(shift, homeUnit)\n"
                 '                    val label = if (isOtherLoc) "↗ ${shift.startText}\\n${shift.endText}" else "${shift.startText}\\n${shift.endText}"\n'
                 "                    val baseBadgeBg = UiStyleHelper.shiftBadgeDrawable(context, bgRgb, 6f)\n"
-                + m_badge.group(2)
-                + "                        background = if (isOtherLoc) wrapOtherLocationDrawable(context, baseBadgeBg, 6f) else baseBadgeBg"
+                "                    val badge = TextView(context).apply {\n"
+                "                        text = label\n"
+                "                        setTextColor(fgColor)\n"
+                "                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)\n"
+                "                        setTypeface(null, Typeface.BOLD)\n"
+                "                        gravity = Gravity.CENTER\n"
+                "                        maxLines = 2\n"
+                "                        includeFontPadding = false\n"
+                "                        setLineSpacing(dp(1).toFloat(), 1f)\n"
+                "                        UiStyleHelper.applyTabularNums(this)\n"
+                "                        background = if (isOtherLoc) wrapOtherLocationDrawable(context, baseBadgeBg, 6f) else baseBadgeBg"
             )
-            text = text[:m_badge.start()] + repl + text[m_badge.end():]
+            text = text[:s_i] + repl + text[e_i + len(end_anchor):]
             print("  [PÄIVITETTY] NativeShiftsView: kuukausiruudukon muu kohde -korostus")
         else:
             print("  [VAROITUS - kohdetta ei löytynyt] NativeShiftsView: kuukausiruudukon muu kohde -korostus")
 
-    old_list_sh = """                    val bgRgb = pickShiftRgb(sh, morningRgb, eveningRgb, nightRgb)
-                    val fgCol = UiStyleHelper.shiftBadgeTextColor(context, bgRgb)
-                    val locClean = sh.location.replace(Regex("^\\d+\\s*"), "").trim()
-                    val detailLine = listOf(
-                        "${sh.startText}–${sh.endText}",
-                        locClean,
-                        listOf(sh.shiftName, sh.role).filter { it.isNotBlank() }.joinToString(" • ")
-                    ).filter { it.isNotBlank() }.joinToString(" • ")
-
-                    dayCard.addView(
-                        TextView(context).apply {
-                            text = detailLine
-                            setTextColor(fgCol)
-                            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
-                            setTypeface(null, Typeface.BOLD)
-                            background = UiStyleHelper.shiftBadgeDrawable(context, bgRgb, 8f)"""
-
-    new_list_sh = """                    val bgRgb = pickShiftRgb(sh, morningRgb, eveningRgb, nightRgb)
-                    val fgCol = UiStyleHelper.shiftBadgeTextColor(context, bgRgb)
-                    val isOtherLocList = highlightOther && isOtherLocationShift(sh, homeUnit)
-                    val locClean = sh.location.replace(Regex("^\\d+\\s*"), "").trim()
-                    val locWithTag = if (isOtherLocList) {
-                        val tag = if (en) "Other location" else "Muu kohde"
-                        if (locClean.isNotEmpty()) "$locClean ($tag)" else tag
-                    } else {
-                        locClean
-                    }
-                    val detailLine = listOf(
-                        (if (isOtherLocList) "↗ " else "") + "${sh.startText}–${sh.endText}",
-                        locWithTag,
-                        listOf(sh.shiftName, sh.role).filter { it.isNotBlank() }.joinToString(" • ")
-                    ).filter { it.isNotBlank() }.joinToString(" • ")
-                    val baseListBg = UiStyleHelper.shiftBadgeDrawable(context, bgRgb, 8f)
-
-                    dayCard.addView(
-                        TextView(context).apply {
-                            text = detailLine
-                            setTextColor(fgCol)
-                            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
-                            setTypeface(null, Typeface.BOLD)
-                            background = if (isOtherLocList) wrapOtherLocationDrawable(context, baseListBg, 8f) else baseListBg"""
-
-    text = replace_once(text, old_list_sh, new_list_sh, "NativeShiftsView: viikkoluettelon muu kohde -korostus")
+    if "val isOtherLocList = highlightOther && isOtherLocationShift(sh, homeUnit)" in text:
+        print("  [OK - jo sovellettu] NativeShiftsView: viikkoluettelon muu kohde -korostus")
+    else:
+        l_start = "                    val bgRgb = pickShiftRgb(sh, morningRgb, eveningRgb, nightRgb)"
+        l_end = "                            background = UiStyleHelper.shiftBadgeDrawable(context, bgRgb, 8f)"
+        ls_i = text.find(l_start)
+        le_i = text.find(l_end, ls_i) if ls_i != -1 else -1
+        if ls_i != -1 and le_i != -1:
+            l_repl = (
+                "                    val bgRgb = pickShiftRgb(sh, morningRgb, eveningRgb, nightRgb)\n"
+                "                    val fgCol = UiStyleHelper.shiftBadgeTextColor(context, bgRgb)\n"
+                "                    val isOtherLocList = highlightOther && isOtherLocationShift(sh, homeUnit)\n"
+                '                    val locClean = sh.location.replace(Regex("^\\\\d+\\\\s*"), "").trim()\n'
+                "                    val locWithTag = if (isOtherLocList) {\n"
+                '                        val tag = if (en) "Other location" else "Muu kohde"\n'
+                '                        if (locClean.isNotEmpty()) "$locClean ($tag)" else tag\n'
+                "                    } else {\n"
+                "                        locClean\n"
+                "                    }\n"
+                "                    val detailLine = listOf(\n"
+                '                        (if (isOtherLocList) "↗ " else "") + "${sh.startText}–${sh.endText}",\n'
+                "                        locWithTag,\n"
+                '                        listOf(sh.shiftName, sh.role).filter { it.isNotBlank() }.joinToString(" • ")\n'
+                '                    ).filter { it.isNotBlank() }.joinToString(" • ")\n'
+                "                    val baseListBg = UiStyleHelper.shiftBadgeDrawable(context, bgRgb, 8f)\n\n"
+                "                    dayCard.addView(\n"
+                "                        TextView(context).apply {\n"
+                "                            text = detailLine\n"
+                "                            setTextColor(fgCol)\n"
+                "                            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)\n"
+                "                            setTypeface(null, Typeface.BOLD)\n"
+                "                            background = if (isOtherLocList) wrapOtherLocationDrawable(context, baseListBg, 8f) else baseListBg"
+            )
+            text = text[:ls_i] + l_repl + text[le_i + len(l_end):]
+            print("  [PÄIVITETTY] NativeShiftsView: viikkoluettelon muu kohde -korostus")
+        else:
+            print("  [VAROITUS - kohdetta ei löytynyt] NativeShiftsView: viikkoluettelon muu kohde -korostus")
 
     old_pick = """    private fun pickShiftRgb("""
     text = replace_once(text, old_pick, NSV_HELPERS_KT + "\n\n" + old_pick, "NativeShiftsView: apufunktiot kotiosaston vertailuun")
