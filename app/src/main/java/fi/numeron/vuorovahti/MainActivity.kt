@@ -352,6 +352,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun openWebOverlayUrl(url: String, title: String) {
+        if (url.contains("/PersonRequests/Edit", ignoreCase = true)) {
+            openRequestFormBottomSheet(url = url, title = title)
+            return
+        }
         val baseUrl = getBaseUrl()
         val en = DemoModeHelper.isEnglish(this)
         if (baseUrl.isBlank()) {
@@ -426,6 +430,735 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun stripLeadingCode(raw: String): String =
+        raw.trim().replace(Regex("^\\d+\\s*"), "").trim()
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun openRequestFormBottomSheet(url: String, title: String) {
+        val baseUrl = getBaseUrl()
+        val en = DemoModeHelper.isEnglish(this)
+        if (baseUrl.isBlank()) {
+            Toast.makeText(
+                this,
+                if (en) "Set organization ID in settings first" else "Aseta ensin organisaatiotunnus asetuksista",
+                Toast.LENGTH_LONG
+            ).show()
+            return
+        }
+
+        try {
+            activeStampSheetDialog?.dismiss()
+        } catch (_: Exception) {
+        }
+        activeStampSheetDialog = null
+
+        val isEdit = Regex("/PersonRequests/Edit/\\d+", RegexOption.IGNORE_CASE).containsMatchIn(url)
+        val isLightSheet = UiStyleHelper.isLight(this)
+        val isAmoledSheet = UiStyleHelper.isAmoled(this)
+        val cardHex = UiStyleHelper.cardHex(this)
+        val cardColor = Color.parseColor(cardHex)
+        val accentHex = UiStyleHelper.accentHex(this)
+        val primaryColor = Color.parseColor(UiStyleHelper.textPrimaryHex(this))
+        val mutedColor = Color.parseColor(UiStyleHelper.textMutedHex(this))
+
+        val dp20 = UiStyleHelper.dp(this, 20)
+
+        val sheetContent = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp20, 0, dp20, UiStyleHelper.dp(this@MainActivity, 4))
+        }
+
+        val headerArea = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, UiStyleHelper.dp(this@MainActivity, 2), 0, UiStyleHelper.dp(this@MainActivity, 10))
+        }
+        headerArea.addView(
+            TextView(this).apply {
+                text = if (en) "REQUESTS" else "TOIVEET"
+                setTextColor(Color.parseColor(accentHex))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                setTypeface(null, Typeface.BOLD)
+                letterSpacing = 0.06f
+            }
+        )
+        val cleanTitle = title.trim()
+        val resolvedTitle = when {
+            isEdit -> if (en) "Edit request" else "Muokkaa toivetta"
+            cleanTitle.isNotEmpty() -> cleanTitle
+            else -> if (en) "New request" else "Uusi toive"
+        }
+        headerArea.addView(
+            TextView(this).apply {
+                text = resolvedTitle
+                setTextColor(primaryColor)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 19f)
+                setTypeface(null, Typeface.BOLD)
+                setPadding(0, UiStyleHelper.dp(this@MainActivity, 2), 0, 0)
+            }
+        )
+        if (isEdit && cleanTitle.isNotEmpty() && !cleanTitle.equals(resolvedTitle, ignoreCase = true)) {
+            headerArea.addView(
+                TextView(this).apply {
+                    text = cleanTitle
+                    setTextColor(mutedColor)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                    setPadding(0, UiStyleHelper.dp(this@MainActivity, 2), 0, 0)
+                }
+            )
+        }
+        sheetContent.addView(
+            headerArea,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+        )
+
+        val screenH = resources.displayMetrics.heightPixels
+        val formHeightPx = minOf(UiStyleHelper.dp(this, 455), (screenH * 0.62f).toInt())
+            .coerceAtLeast(UiStyleHelper.dp(this, 340))
+
+        val formHost = FrameLayout(this).apply {
+            setBackgroundColor(cardColor)
+        }
+        val sheetWebView = WebView(this).apply {
+            setBackgroundColor(cardColor)
+            alpha = 0f
+            settings.javaScriptEnabled = true
+            settings.domStorageEnabled = true
+            settings.userAgentString = WebSettings.getDefaultUserAgent(this@MainActivity)
+            webChromeClient = WebChromeClient()
+        }
+        formHost.addView(
+            sheetWebView,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
+        )
+
+        val loadingSpinner = ProgressBar(this).apply {
+            isIndeterminate = true
+            indeterminateTintList = ColorStateList.valueOf(Color.parseColor(accentHex))
+        }
+        formHost.addView(
+            loadingSpinner,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.CENTER
+            )
+        )
+
+        val (errBgHex, errBdHex, errFgHex) = UiStyleHelper.negativeColors(this)
+        val errorBox = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(UiStyleHelper.dp(this@MainActivity, 18), UiStyleHelper.dp(this@MainActivity, 18), UiStyleHelper.dp(this@MainActivity, 18), UiStyleHelper.dp(this@MainActivity, 18))
+            visibility = View.GONE
+        }
+        val errorMessageTv = TextView(this).apply {
+            gravity = Gravity.CENTER
+            setTextColor(Color.parseColor(errFgHex))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+            setTypeface(null, Typeface.BOLD)
+            background = UiStyleHelper.hairlineBg(this@MainActivity, errBgHex, 12f, errBdHex)
+            setPadding(UiStyleHelper.dp(this@MainActivity, 14), UiStyleHelper.dp(this@MainActivity, 12), UiStyleHelper.dp(this@MainActivity, 14), UiStyleHelper.dp(this@MainActivity, 12))
+        }
+        errorBox.addView(
+            errorMessageTv,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                bottomMargin = UiStyleHelper.dp(this@MainActivity, 14)
+            }
+        )
+        val btnRetrySheet = Button(this).apply {
+            text = if (en) "Try again" else "Yritä uudelleen"
+            isAllCaps = false
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            setTypeface(null, Typeface.BOLD)
+            background = UiStyleHelper.rippleGradientRoundedBg(this@MainActivity, "#2090D8", "#1675B5", 12f)
+            setPadding(UiStyleHelper.dp(this@MainActivity, 20), UiStyleHelper.dp(this@MainActivity, 10), UiStyleHelper.dp(this@MainActivity, 20), UiStyleHelper.dp(this@MainActivity, 10))
+            UiStyleHelper.attachPressScale(this)
+        }
+        errorBox.addView(
+            btnRetrySheet,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                UiStyleHelper.dp(this, 44)
+            )
+        )
+        formHost.addView(
+            errorBox,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.CENTER
+            )
+        )
+
+        sheetContent.addView(
+            formHost,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, formHeightPx)
+        )
+
+        var sheetClosed = false
+        var formRevealed = false
+        var hasLoadError = false
+        var reauthAttempted = false
+        var sheetLoadJob: Job? = null
+
+        val sheetDialog = UiStyleHelper.createBottomSheetDialog(
+            context = this,
+            contentView = sheetContent,
+            accentHex = accentHex,
+            wrapInScrollView = false,
+            dragHeaderExtraPx = UiStyleHelper.dp(this, 58),
+            canChildScrollUp = { true }
+        )
+        activeStampSheetDialog = sheetDialog
+
+        val btnCloseSheet = Button(this).apply {
+            text = if (en) "Close" else "Sulje"
+            isAllCaps = false
+            setTextColor(mutedColor)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+            background = UiStyleHelper.rippleTransparentBg(this@MainActivity, 12f)
+            setOnClickListener { sheetDialog.dismiss() }
+        }
+        sheetContent.addView(
+            btnCloseSheet,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                UiStyleHelper.dp(this, 40)
+            ).apply {
+                topMargin = UiStyleHelper.dp(this@MainActivity, 6)
+            }
+        )
+
+        fun revealForm() {
+            if (sheetClosed || formRevealed || hasLoadError) return
+            formRevealed = true
+            loadingSpinner.visibility = View.GONE
+            errorBox.visibility = View.GONE
+            sheetWebView.visibility = View.VISIBLE
+            sheetWebView.animate()
+                .alpha(1f)
+                .setDuration(160L)
+                .start()
+        }
+
+        val fallbackRevealRunnable = Runnable {
+            if (!sheetClosed && !formRevealed && !hasLoadError && !isFinishing && !isDestroyed) {
+                revealForm()
+            }
+        }
+
+        fun showSheetError(message: String) {
+            if (sheetClosed || isFinishing || isDestroyed) return
+            hasLoadError = true
+            sheetWebView.removeCallbacks(fallbackRevealRunnable)
+            sheetWebView.animate().cancel()
+            sheetWebView.alpha = 0f
+            sheetWebView.visibility = View.INVISIBLE
+            loadingSpinner.visibility = View.GONE
+            errorMessageTv.text = message
+            errorBox.visibility = View.VISIBLE
+        }
+
+        fun closeSheet(refreshNative: Boolean) {
+            if (sheetClosed) return
+            sheetClosed = true
+            sheetWebView.removeCallbacks(fallbackRevealRunnable)
+            if (sheetDialog.isShowing) {
+                sheetDialog.dismiss()
+            }
+            if (refreshNative && !isFinishing && !isDestroyed) {
+                SessionCookieStore.importFromWebViewCookieManager(this@MainActivity, baseUrl)
+                nativeRequestsView?.refreshAfterWebEdit()
+                nativeShiftsView?.refreshFromCacheAndNetwork()
+            }
+        }
+
+        fun startSheetLoad(forceReauth: Boolean = false) {
+            if (sheetClosed || isFinishing || isDestroyed) return
+            hasLoadError = false
+            formRevealed = false
+            errorBox.visibility = View.GONE
+            loadingSpinner.visibility = View.VISIBLE
+            sheetWebView.animate().cancel()
+            sheetWebView.alpha = 0f
+            sheetWebView.visibility = View.VISIBLE
+            sheetWebView.removeCallbacks(fallbackRevealRunnable)
+            sheetWebView.postDelayed(fallbackRevealRunnable, 3500L)
+
+            sheetLoadJob?.cancel()
+            sheetLoadJob = scope.launch {
+                val needAuth = forceReauth || !NumeronApiClient.isSessionLikelyValid(this@MainActivity, baseUrl, isAutoStamping = false)
+                var authOk = true
+                if (needAuth) {
+                    authOk = try {
+                        BackgroundAuthHelper.ensureAuthenticatedSession(this@MainActivity, forceRefresh = forceReauth)
+                    } catch (_: Exception) {
+                        false
+                    }
+                }
+                if (sheetClosed || isFinishing || isDestroyed) return@launch
+                if (forceReauth && !authOk) {
+                    showSheetError(
+                        if (en) "Session expired – check login in Settings."
+                        else "Istunto vanhentunut – tarkista kirjautuminen asetuksista."
+                    )
+                    return@launch
+                }
+                SessionCookieStore.syncToWebViewCookieManager(this@MainActivity, baseUrl)
+                sheetWebView.stopLoading()
+                sheetWebView.loadUrl(url)
+            }
+        }
+
+        btnRetrySheet.setOnClickListener {
+            UiStyleHelper.performTickHaptic(it)
+            reauthAttempted = false
+            startSheetLoad(forceReauth = false)
+        }
+
+        val sheetCssVars = when {
+            isLightSheet -> ":root{" +
+                "--vv-bg:#FFFFFF;--vv-card:#FFFFFF;--vv-card-alt:#F1F5F9;--vv-input:#F1F5F9;" +
+                "--vv-btn:#E2E8F0;--vv-border:#E2E8F0;--vv-border-strong:#CBD5E1;--vv-hover:#E2E8F0;" +
+                "--vv-text:#0F172A;--vv-text-sec:#334155;--vv-muted:#64748B;--vv-hint:#94A3B8;" +
+                "--vv-accent:#0284C7;--vv-primary:#2090D8;--vv-primary-fg:#FFFFFF;--vv-knob:#FFFFFF;" +
+                "--vv-danger-bg:#FEE2E2;--vv-danger-bd:#FCA5A5;--vv-danger-fg:#B91C1C;" +
+                "--vv-warn-bg:#FEF3C7;--vv-warn-bd:#D97706;--vv-warn-fg:#92400E;" +
+                "--vv-ok-bg:#DCFCE7;--vv-ok-bd:#16A34A;--vv-ok-fg:#166534;" +
+                "}"
+            isAmoledSheet -> ":root{" +
+                "--vv-bg:#0C1017;--vv-card:#0C1017;--vv-card-alt:#06080C;--vv-input:#06080C;" +
+                "--vv-btn:#141B26;--vv-border:#1E293B;--vv-border-strong:#263447;--vv-hover:#1E293B;" +
+                "--vv-text:#F1F5F9;--vv-text-sec:#CBD5E1;--vv-muted:#94A3B8;--vv-hint:#64748B;" +
+                "--vv-accent:#38BDF8;--vv-primary:#2090D8;--vv-primary-fg:#FFFFFF;--vv-knob:#F1F5F9;" +
+                "--vv-danger-bg:#321820;--vv-danger-bd:#44F87171;--vv-danger-fg:#F87171;" +
+                "--vv-warn-bg:#3B2810;--vv-warn-bd:#F59E0B;--vv-warn-fg:#FEF3C7;" +
+                "--vv-ok-bg:#0F2E26;--vv-ok-bd:#10B981;--vv-ok-fg:#D1FAE5;" +
+                "}"
+            else -> ":root{" +
+                "--vv-bg:#141E2C;--vv-card:#141E2C;--vv-card-alt:#0F1722;--vv-input:#0F1722;" +
+                "--vv-btn:#1C2838;--vv-border:#253447;--vv-border-strong:#314359;--vv-hover:#253447;" +
+                "--vv-text:#F1F5F9;--vv-text-sec:#CBD5E1;--vv-muted:#94A3B8;--vv-hint:#64748B;" +
+                "--vv-accent:#38BDF8;--vv-primary:#2090D8;--vv-primary-fg:#FFFFFF;--vv-knob:#F1F5F9;" +
+                "--vv-danger-bg:#321820;--vv-danger-bd:#44F87171;--vv-danger-fg:#F87171;" +
+                "--vv-warn-bg:#3B2810;--vv-warn-bd:#F59E0B;--vv-warn-fg:#FEF3C7;" +
+                "--vv-ok-bg:#0F2E26;--vv-ok-bd:#10B981;--vv-ok-fg:#D1FAE5;" +
+                "}"
+        }
+
+        val iconStrokeHex = if (isLightSheet) "%230284C7" else "%2338BDF8"
+        val calSvgUri = "url(\"data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='18' height='18' viewBox='0 0 24 24' fill='none' stroke='$iconStrokeHex' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><rect x='3' y='4' width='18' height='18' rx='2'/><line x1='16' y1='2' x2='16' y2='6'/><line x1='8' y1='2' x2='8' y2='6'/><line x1='3' y1='10' x2='21' y2='10'/></svg>\")"
+        val clockSvgUri = "url(\"data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='18' height='18' viewBox='0 0 24 24' fill='none' stroke='$iconStrokeHex' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><circle cx='12' cy='12' r='10'/><polyline points='12 6 12 12 16 14'/></svg>\")"
+
+        val requestFormCss = (sheetCssVars + """
+            html, body {
+                background-color: var(--vv-card) !important;
+                background-image: none !important;
+                color: var(--vv-text) !important;
+                font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif !important;
+                margin: 0 !important;
+                padding: 0 !important;
+                overflow-x: hidden !important;
+                overflow-y: auto !important;
+                -webkit-overflow-scrolling: touch !important;
+            }
+            header, nav, footer, .footer, .copyright, .loginnav, .bottom-nav,
+            .container h1, .container-fluid h1, .container .h1, .container-fluid .h1,
+            hr, .drw-fog-of-war, .modal-backdrop, #wait, .fog-of-war {
+                display: none !important;
+            }
+            .container, .container-fluid, .editPageContainer,
+            .panel, .panel-default, .panel-body, .panel-heading, .panel-footer,
+            .whitebox, .card, .box, .form-actions {
+                background: transparent !important;
+                border: none !important;
+                box-shadow: none !important;
+                padding: 0 !important;
+                margin: 0 !important;
+                width: 100% !important;
+                max-width: 100% !important;
+            }
+            label, .control-label {
+                color: var(--vv-muted) !important;
+                font-size: 12.5px !important;
+                font-weight: 600 !important;
+                margin-top: 8px !important;
+                margin-bottom: 4px !important;
+                display: block !important;
+            }
+            .form-group { margin-bottom: 8px !important; }
+            input, select, textarea, .form-control {
+                background-color: var(--vv-input) !important;
+                color: var(--vv-text) !important;
+                border: 1px solid var(--vv-border-strong) !important;
+                border-radius: 12px !important;
+                box-shadow: none !important;
+                font-size: 14px !important;
+            }
+            input::placeholder, textarea::placeholder { color: var(--vv-hint) !important; }
+            .select2-container { width: 100% !important; }
+            .select2-container--default .select2-selection--single {
+                background-color: var(--vv-input) !important;
+                border: 1px solid var(--vv-border-strong) !important;
+                border-radius: 12px !important;
+                height: 42px !important;
+                display: flex !important;
+                align-items: center !important;
+            }
+            .select2-container--default .select2-selection--single .select2-selection__rendered {
+                color: var(--vv-text) !important;
+                line-height: 40px !important;
+                padding-left: 12px !important;
+                padding-right: 30px !important;
+                font-size: 14px !important;
+            }
+            .select2-container--default .select2-selection--single .select2-selection__placeholder { color: var(--vv-hint) !important; }
+            .select2-container--default .select2-selection--single .select2-selection__arrow { height: 40px !important; right: 8px !important; }
+            .select2-container--default .select2-selection--single .select2-selection__arrow b { border-color: var(--vv-muted) transparent transparent transparent !important; }
+            .select2-dropdown {
+                z-index: 10002 !important;
+                background-color: var(--vv-card) !important;
+                border: 1px solid var(--vv-border-strong) !important;
+                border-radius: 12px !important;
+                color: var(--vv-text) !important;
+            }
+            .select2-search--dropdown .select2-search__field {
+                background-color: var(--vv-input) !important;
+                color: var(--vv-text) !important;
+                border: 1px solid var(--vv-border-strong) !important;
+                border-radius: 8px !important;
+            }
+            .select2-results__option { background-color: var(--vv-card) !important; color: var(--vv-text) !important; padding: 10px 12px !important; }
+            .select2-container--default .select2-results__option--highlighted[aria-selected],
+            .select2-container--default .select2-results__option--highlighted { background-color: var(--vv-primary) !important; color: var(--vv-primary-fg) !important; }
+            .select2-container--default .select2-results__option[aria-selected="true"] { background-color: var(--vv-btn) !important; color: var(--vv-accent) !important; }
+            #FullDaySwitch, #SeriesRequestSwitch {
+                min-width: 52px !important;
+                height: 28px !important;
+                border-radius: 14px !important;
+                position: relative !important;
+            }
+            #FullDaySwitch:not(.active), #SeriesRequestSwitch:not(.active) { background-color: var(--vv-btn) !important; border: 1px solid var(--vv-border-strong) !important; }
+            #FullDaySwitch.active, #SeriesRequestSwitch.active { background-color: var(--vv-primary) !important; border: 1px solid var(--vv-accent) !important; }
+            #FullDaySwitch::after, #SeriesRequestSwitch::after {
+                content: "" !important;
+                position: absolute !important;
+                top: 3px !important;
+                left: 4px !important;
+                width: 20px !important;
+                height: 20px !important;
+                border-radius: 50% !important;
+                background-color: var(--vv-knob) !important;
+                transition: left 0.15s ease !important;
+            }
+            #FullDaySwitch.active::after, #SeriesRequestSwitch.active::after { left: 26px !important; }
+            .input-group {
+                display: flex !important;
+                align-items: stretch !important;
+                width: 100% !important;
+            }
+            .input-group .form-control {
+                flex: 1 1 auto !important;
+                min-height: 42px !important;
+                border-radius: 12px 0 0 12px !important;
+                border-right: none !important;
+            }
+            .input-group-addon {
+                width: 44px !important;
+                min-width: 44px !important;
+                display: flex !important;
+                align-items: center !important;
+                justify-content: center !important;
+                background-color: var(--vv-btn) !important;
+                border: 1px solid var(--vv-border-strong) !important;
+                border-left: none !important;
+                border-radius: 0 12px 12px 0 !important;
+                color: var(--vv-accent) !important;
+                padding: 0 !important;
+            }
+            .input-group-addon img { display: none !important; }
+            .vismaicon-datepicker, .vismaicon-time {
+                display: inline-block !important;
+                width: 18px !important;
+                height: 18px !important;
+                background-repeat: no-repeat !important;
+                background-position: center !important;
+                background-size: 18px 18px !important;
+            }
+            .vismaicon-datepicker { background-image: $calSvgUri !important; }
+            .vismaicon-time { background-image: $clockSvgUri !important; }
+            .vismaicon-datepicker::before, .vismaicon-time::before { content: "" !important; }
+            .bootstrap-datetimepicker-widget, .bootstrap-datetimepicker-widget.dropdown-menu {
+                z-index: 10002 !important;
+                background-color: var(--vv-card) !important;
+                color: var(--vv-text) !important;
+                border: 1px solid var(--vv-border-strong) !important;
+                border-radius: 12px !important;
+            }
+            .bootstrap-datetimepicker-widget table td, .bootstrap-datetimepicker-widget table th {
+                color: var(--vv-text) !important;
+                background-color: transparent !important;
+            }
+            .bootstrap-datetimepicker-widget table td.day:hover,
+            .bootstrap-datetimepicker-widget table td.hour:hover,
+            .bootstrap-datetimepicker-widget table td.minute:hover,
+            .bootstrap-datetimepicker-widget table th:hover { background-color: var(--vv-hover) !important; color: var(--vv-text) !important; }
+            .bootstrap-datetimepicker-widget table td.active,
+            .bootstrap-datetimepicker-widget table td.active:hover { background-color: var(--vv-primary) !important; color: var(--vv-primary-fg) !important; }
+            .bootstrap-datetimepicker-widget table td.old,
+            .bootstrap-datetimepicker-widget table td.new { color: var(--vv-hint) !important; }
+            .editPageContainer table { width: 100% !important; table-layout: fixed !important; }
+            .editPageContainer td { padding-right: 6px !important; vertical-align: top !important; }
+            .editPageContainer td:last-child { padding-right: 0 !important; }
+            #InfoTextArea, textarea {
+                width: 100% !important;
+                min-height: 66px !important;
+                padding: 10px 12px !important;
+            }
+            .FooterPanel {
+                display: flex !important;
+                flex-direction: column !important;
+                gap: 8px !important;
+                margin-top: 10px !important;
+                padding-bottom: 4px !important;
+            }
+            .FooterPanel .SubmitButton:not(.hidden),
+            .FooterPanel .btn-primary,
+            .FooterPanel input[type="submit"],
+            button.btn-primary,
+            input[type="submit"].btn-primary {
+                width: 100% !important;
+                display: block !important;
+                float: none !important;
+                margin: 0 !important;
+                padding: 12px 16px !important;
+                min-height: 46px !important;
+                border-radius: 12px !important;
+                border: none !important;
+                background: linear-gradient(180deg, #2090D8, #1675B5) !important;
+                color: #FFFFFF !important;
+                font-size: 15px !important;
+                font-weight: 700 !important;
+                text-align: center !important;
+            }
+            .FooterPanel .btn-danger,
+            .btn-danger,
+            button[id*="delete" i],
+            a[id*="delete" i] {
+                width: 100% !important;
+                display: block !important;
+                float: none !important;
+                margin: 0 !important;
+                padding: 11px 16px !important;
+                min-height: 42px !important;
+                border-radius: 12px !important;
+                background: var(--vv-danger-bg) !important;
+                border: 1px solid var(--vv-danger-bd) !important;
+                color: var(--vv-danger-fg) !important;
+                font-size: 14px !important;
+                font-weight: 700 !important;
+                text-align: center !important;
+            }
+            .alert-danger { background-color: var(--vv-danger-bg) !important; border-color: var(--vv-danger-bd) !important; color: var(--vv-danger-fg) !important; border-radius: 10px !important; padding: 10px 12px !important; }
+            .alert-warning { background-color: var(--vv-warn-bg) !important; border-color: var(--vv-warn-bd) !important; color: var(--vv-warn-fg) !important; border-radius: 10px !important; padding: 10px 12px !important; }
+            .alert-success { background-color: var(--vv-ok-bg) !important; border-color: var(--vv-ok-bd) !important; color: var(--vv-ok-fg) !important; border-radius: 10px !important; padding: 10px 12px !important; }
+        """).trimIndent()
+            .replace("\r", " ")
+            .replace("\n", " ")
+            .replace("\\", "\\\\")
+            .replace("'", "\\'")
+
+        sheetWebView.addJavascriptInterface(
+            object {
+                @JavascriptInterface
+                fun onFormReady() {
+                    runOnUiThread { revealForm() }
+                }
+
+                @JavascriptInterface
+                fun onSheetClose(refreshNative: Boolean) {
+                    runOnUiThread { closeSheet(refreshNative) }
+                }
+            },
+            "SheetBridge"
+        )
+
+        CookieManager.getInstance().setAcceptCookie(true)
+        CookieManager.getInstance().setAcceptThirdPartyCookies(sheetWebView, true)
+
+        sheetWebView.webViewClient = object : WebViewClient() {
+            override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
+                val targetUrl = request?.url?.toString() ?: return false
+                if (request.isForMainFrame &&
+                    (targetUrl.contains("/PersonRequests/List", ignoreCase = true) ||
+                        targetUrl.contains("/Calendar/Month", ignoreCase = true) ||
+                        targetUrl.contains("/InfraDashboard", ignoreCase = true))
+                ) {
+                    closeSheet(refreshNative = true)
+                    return true
+                }
+                return super.shouldOverrideUrlLoading(view, request)
+            }
+
+            override fun shouldInterceptRequest(
+                view: WebView?,
+                request: WebResourceRequest?
+            ): WebResourceResponse? {
+                val reqUrl = request?.url?.toString()?.lowercase()
+                    ?: return super.shouldInterceptRequest(view, request)
+                if (reqUrl.contains("amplitude") || reqUrl.contains("eligibility.")) {
+                    return WebResourceResponse("application/javascript", "UTF-8", ByteArrayInputStream(ByteArray(0)))
+                }
+                if (BLOCKED_CSS_PATTERNS.any { reqUrl.contains(it) }) {
+                    return WebResourceResponse("text/css", "UTF-8", ByteArrayInputStream(ByteArray(0)))
+                }
+                return super.shouldInterceptRequest(view, request)
+            }
+
+            override fun onReceivedError(
+                view: WebView?,
+                request: WebResourceRequest?,
+                error: WebResourceError?
+            ) {
+                super.onReceivedError(view, request, error)
+                if (request?.isForMainFrame != true || sheetClosed || isFinishing || isDestroyed) return
+                val code = error?.errorCode ?: 0
+                if (code == -1 || code == ERROR_UNKNOWN) return
+                showSheetError(
+                    if (en) "Could not load request form – check your internet connection."
+                    else "Lomakkeen lataus epäonnistui – tarkista verkkoyhteys."
+                )
+            }
+
+            override fun onReceivedHttpError(
+                view: WebView?,
+                request: WebResourceRequest?,
+                errorResponse: WebResourceResponse?
+            ) {
+                super.onReceivedHttpError(view, request, errorResponse)
+                if (request?.isForMainFrame != true || sheetClosed || isFinishing || isDestroyed) return
+                val status = errorResponse?.statusCode ?: 0
+                if (status == 401 || status == 403) {
+                    if (!reauthAttempted) {
+                        reauthAttempted = true
+                        startSheetLoad(forceReauth = true)
+                    } else {
+                        showSheetError(
+                            if (en) "Session expired – check login in Settings."
+                            else "Istunto vanhentunut – tarkista kirjautuminen asetuksista."
+                        )
+                    }
+                    return
+                }
+                if (status >= 400) {
+                    showSheetError(
+                        if (en) "Server error (HTTP $status). Please try again."
+                        else "Palvelinvirhe (HTTP $status). Yritä hetken kuluttua uudelleen."
+                    )
+                }
+            }
+
+            override fun onPageFinished(view: WebView?, loadedUrl: String?) {
+                super.onPageFinished(view, loadedUrl)
+                if (loadedUrl == null || sheetClosed || hasLoadError || isFinishing || isDestroyed) return
+
+                if (loadedUrl.contains("/Login/", ignoreCase = true)) {
+                    if (!reauthAttempted) {
+                        reauthAttempted = true
+                        startSheetLoad(forceReauth = true)
+                    } else {
+                        showSheetError(
+                            if (en) "Session expired – check login in Settings."
+                            else "Istunto vanhentunut – tarkista kirjautuminen asetuksista."
+                        )
+                    }
+                    return
+                }
+
+                if (loadedUrl.contains("/PersonRequests/List", ignoreCase = true) ||
+                    loadedUrl.contains("/Calendar/Month", ignoreCase = true) ||
+                    loadedUrl.contains("/InfraDashboard", ignoreCase = true)
+                ) {
+                    closeSheet(refreshNative = true)
+                    return
+                }
+
+                SessionCookieStore.importFromWebViewCookieManager(this@MainActivity, baseUrl)
+
+                val initJs = """
+                    (function() {
+                        var st = document.getElementById('vv-req-sheet-theme');
+                        if (!st) {
+                            st = document.createElement('style');
+                            st.id = 'vv-req-sheet-theme';
+                            (document.head || document.documentElement).appendChild(st);
+                        }
+                        st.textContent = '$requestFormCss';
+
+                        var hrs = document.querySelectorAll('hr');
+                        for (var h = 0; h < hrs.length; h++) {
+                            hrs[h].style.setProperty('display', 'none', 'important');
+                        }
+
+                        var btns = document.querySelectorAll('.FooterPanel button, .FooterPanel input[type="button"], .FooterPanel input[type="submit"], .FooterPanel a.btn, button, a.btn');
+                        for (var i = 0; i < btns.length; i++) {
+                            var b = btns[i];
+                            var lbl = (b.innerText || b.value || '').replace(/\s+/g, ' ').trim().toLowerCase();
+                            if (lbl === 'peruuta' || lbl === 'cancel' || lbl === 'sulje' || lbl === 'close' || lbl === 'avbryt') {
+                                b.style.setProperty('display', 'none', 'important');
+                            } else if (lbl === 'poista' || lbl === 'delete' || lbl === 'ta bort') {
+                                b.classList.add('btn-danger');
+                            }
+                        }
+
+                        var imgs = document.querySelectorAll('.input-group-addon img');
+                        for (var j = 0; j < imgs.length; j++) {
+                            imgs[j].style.setProperty('display', 'none', 'important');
+                        }
+
+                        if (window.SheetBridge && typeof window.SheetBridge.onFormReady === 'function') {
+                            window.SheetBridge.onFormReady();
+                        }
+                    })();
+                """.trimIndent()
+                view?.evaluateJavascript(initJs, null)
+            }
+        }
+
+        sheetDialog.setOnDismissListener {
+            sheetClosed = true
+            sheetLoadJob?.cancel()
+            sheetWebView.removeCallbacks(fallbackRevealRunnable)
+            if (activeStampSheetDialog === sheetDialog) {
+                activeStampSheetDialog = null
+            }
+            try {
+                CookieManager.getInstance().flush()
+                SessionCookieStore.importFromWebViewCookieManager(this@MainActivity, baseUrl)
+            } catch (_: Exception) {
+            }
+            try {
+                (sheetWebView.parent as? ViewGroup)?.removeView(sheetWebView)
+                sheetWebView.stopLoading()
+                sheetWebView.destroy()
+            } catch (_: Exception) {
+            }
+        }
+
+        sheetDialog.show()
+        startSheetLoad(forceReauth = false)
+    }
+
     @SuppressLint("SetJavaScriptEnabled")
     private fun openStampFormBottomSheet(action: String) {
         val baseUrl = getBaseUrl()
@@ -498,8 +1231,8 @@ class MainActivity : AppCompatActivity() {
         )
 
         val screenH = resources.displayMetrics.heightPixels
-        val formHeightPx = minOf(UiStyleHelper.dp(this, 490), (screenH * 0.66f).toInt())
-            .coerceAtLeast(UiStyleHelper.dp(this, 360))
+        val formHeightPx = minOf(UiStyleHelper.dp(this, 440), (screenH * 0.59f).toInt())
+            .coerceAtLeast(UiStyleHelper.dp(this, 330))
 
         val formHost = FrameLayout(this).apply {
             setBackgroundColor(cardColor)
@@ -776,10 +1509,31 @@ class MainActivity : AppCompatActivity() {
                 margin: 0 !important;
             }
             #forgotStampPanel h1, #forgotStampPanel h2, #forgotStampPanel h3, #forgotStampPanel h4,
+            #forgotStampPanel hr, .modal hr,
             #cancelPunchForgottenButtonHeader, #forgotStampPanel button.close, #forgotStampPanel .close,
             #cancelPunchForgottenButton,
             .modal .modal-header, .modal button.close {
                 display: none !important;
+            }
+            .vv-current-stamp-box {
+                background-color: var(--vv-card-alt) !important;
+                border: 1px solid var(--vv-border) !important;
+                border-radius: 12px !important;
+                padding: 10px 12px !important;
+                margin-bottom: 10px !important;
+            }
+            .vv-current-stamp-title {
+                color: var(--vv-muted) !important;
+                font-size: 11px !important;
+                font-weight: 700 !important;
+                letter-spacing: 0.05em !important;
+                text-transform: uppercase !important;
+                margin-bottom: 3px !important;
+            }
+            .vv-current-stamp-val {
+                color: var(--vv-text) !important;
+                font-size: 13.5px !important;
+                font-weight: 700 !important;
             }
             .modal.in, .modal.show {
                 display: block !important;
@@ -894,9 +1648,15 @@ class MainActivity : AppCompatActivity() {
                 background-color: var(--vv-hover) !important;
                 color: var(--vv-text) !important;
             }
+            #forgotStampPanel .pull-left, #forgotStampPanel .pull-right,
+            .modal .pull-left, .modal .pull-right {
+                float: none !important;
+                width: 100% !important;
+            }
             #forgotStampPanel .btn-primary, .modal .btn-primary, #savePunchForgottenButton {
                 width: 100% !important;
                 display: block !important;
+                float: none !important;
                 margin-top: 12px !important;
                 padding: 12px 16px !important;
                 min-height: 46px !important;
@@ -905,6 +1665,27 @@ class MainActivity : AppCompatActivity() {
                 background: linear-gradient(180deg, #16A34A, #15803D) !important;
                 color: #FFFFFF !important;
                 font-size: 15px !important;
+                font-weight: 700 !important;
+                text-align: center !important;
+            }
+            #deletePunchForgottenButton,
+            #forgotStampPanel .btn-danger,
+            .modal .btn-danger,
+            #forgotStampPanel button[id*="delete" i],
+            .modal button[id*="delete" i],
+            #forgotStampPanel a[id*="delete" i],
+            .modal a[id*="delete" i] {
+                width: 100% !important;
+                display: block !important;
+                float: none !important;
+                margin-top: 8px !important;
+                padding: 11px 16px !important;
+                min-height: 42px !important;
+                border-radius: 12px !important;
+                background: var(--vv-danger-bg) !important;
+                border: 1px solid var(--vv-danger-bd) !important;
+                color: var(--vv-danger-fg) !important;
+                font-size: 14px !important;
                 font-weight: 700 !important;
                 text-align: center !important;
             }
@@ -1078,11 +1859,39 @@ class MainActivity : AppCompatActivity() {
                         }
                         function hideCancelButtons(rootEl) {
                             if (!rootEl) return;
+                            var hrs = rootEl.querySelectorAll('hr');
+                            for (var h = 0; h < hrs.length; h++) {
+                                hrs[h].style.setProperty('display', 'none', 'important');
+                            }
+                            var headings = rootEl.querySelectorAll('h1, h2, h3, h4, h5, p, div, span, strong, b');
+                            for (var k = 0; k < headings.length; k++) {
+                                var el = headings[k];
+                                if (el.children && el.children.length > 0) continue;
+                                var t = (el.innerText || el.textContent || '').replace(/\s+/g, ' ').trim();
+                                var low = t.toLowerCase();
+                                if (low === 'lisää leimaus' || low === 'add stamp' || low === 'uusi leimaus' || low === 'new stamp' || low === 'muokkaa leimausta' || low === 'edit stamp') {
+                                    el.style.setProperty('display', 'none', 'important');
+                                } else if ((low === 'nykyinen leimaus' || low === 'current stamp') && !el.getAttribute('data-vv-cur-styled')) {
+                                    el.setAttribute('data-vv-cur-styled', '1');
+                                    var next = el.nextElementSibling;
+                                    if (next && next.parentNode) {
+                                        var box = document.createElement('div');
+                                        box.className = 'vv-current-stamp-box';
+                                        el.className = 'vv-current-stamp-title';
+                                        next.className = 'vv-current-stamp-val';
+                                        el.parentNode.insertBefore(box, el);
+                                        box.appendChild(el);
+                                        box.appendChild(next);
+                                    }
+                                }
+                            }
                             var btns = rootEl.querySelectorAll('button, input[type="button"], a.btn');
                             for (var i = 0; i < btns.length; i++) {
                                 var lbl = (btns[i].innerText || btns[i].value || '').replace(/\s+/g, ' ').trim().toLowerCase();
                                 if (lbl === 'peruuta' || lbl === 'cancel' || lbl === 'sulje' || lbl === 'close' || lbl === 'avbryt') {
                                     btns[i].style.setProperty('display', 'none', 'important');
+                                } else if (lbl === 'poista' || lbl === 'delete' || lbl === 'ta bort') {
+                                    btns[i].classList.add('btn-danger');
                                 }
                             }
                         }
@@ -1939,6 +2748,15 @@ class MainActivity : AppCompatActivity() {
                         handleWebSessionExpiringSoon()
                     }
                 }
+
+                @JavascriptInterface
+                fun onOpenUrl(targetUrl: String, title: String) {
+                    runOnUiThread {
+                        if (!isFinishing && !isDestroyed && targetUrl.isNotBlank()) {
+                            openWebOverlayUrl(targetUrl, title)
+                        }
+                    }
+                }
             },
             "SessionBridge"
         )
@@ -2481,14 +3299,29 @@ class MainActivity : AppCompatActivity() {
             .FooterPanel .SubmitButton:not(.hidden) { width: 100% !important; margin: 0 !important; padding: 12px !important; }
 
             /* === 6. KALENTERIN PÄIVÄLUETTELO (/Calendar/List) === */
+            .schedule-content, .schedule-header, .mobile-calendar-header, .calendar-week-header, .week-navigation-bar {
+                background-color: var(--vv-bg) !important;
+                background-image: none !important;
+                box-shadow: none !important;
+            }
+            .schedule-content > div:first-child {
+                background-color: var(--vv-card) !important;
+                background-image: none !important;
+                box-shadow: none !important;
+                border: 1px solid var(--vv-border) !important;
+                border-radius: 14px !important;
+                padding: 10px 14px !important;
+                margin-bottom: 10px !important;
+            }
             .schedule-content #calendar-content {
-                height: calc(100vh - 115px) !important;
+                height: calc(100vh - 135px) !important;
                 overflow-y: auto !important;
                 -webkit-overflow-scrolling: touch !important;
             }
-            .schedule-week-separator { margin: 14px 0 8px 0 !important; padding: 4px 2px !important; border-bottom: 1px solid var(--vv-border) !important; }
-            .schedule-week-separator-text { color: var(--vv-accent) !important; font-size: 13px !important; font-weight: 700 !important; text-transform: uppercase !important; letter-spacing: 0.05em !important; }
-            .schedule-day-container { background-color: var(--vv-card) !important; border: 1px solid var(--vv-border) !important; border-radius: 12px !important; padding: 12px !important; margin-bottom: 10px !important; }
+            .schedule-week-separator { margin: 10px 0 8px 0 !important; padding: 4px 2px !important; border-bottom: 1px solid var(--vv-border) !important; }
+            .schedule-week-separator-text { color: var(--vv-accent) !important; font-size: 12.5px !important; font-weight: 700 !important; text-transform: uppercase !important; letter-spacing: 0.05em !important; }
+            .schedule-day-container { background-color: var(--vv-card) !important; border: 1px solid var(--vv-border) !important; border-radius: 16px !important; padding: 14px !important; margin-bottom: 10px !important; }
+            .schedule-day-container.vv-target-day { border-color: var(--vv-accent) !important; box-shadow: inset 3px 0 0 var(--vv-accent) !important; }
             .schedule-day-information { display: flex !important; align-items: center !important; margin-bottom: 8px !important; padding-bottom: 6px !important; border-bottom: 1px solid var(--vv-border) !important; }
             .schedule-day { color: var(--vv-muted) !important; font-size: 12px !important; font-weight: 700 !important; letter-spacing: 0.04em !important; }
             .schedule-day-date { color: var(--vv-text) !important; font-size: 14px !important; font-weight: 700 !important; }
@@ -2651,13 +3484,42 @@ class MainActivity : AppCompatActivity() {
                 // === PÄIVÄLUETTELON (/Calendar/List) SIISTINTÄ JA VÄRIKOODAUS ===
                 if (window.location.pathname.toLowerCase().indexOf('/calendar/list') !== -1) {
                     var ignoreRegex = /^(vapaa|vapaapäivä|arkipyhä|arkipyhävapaa|viikkolepo|viikkovapaa|tasausvapaa|saldovapaa|pekkanen|pekkaspäivä|ei\s+(suunniteltuja\s+töitä|(työ)?vuoroa))(?=$|[\s,.:;!?()\-–—])/i;
+                    function parseTargetDateAttr() {
+                        try {
+                            var m = (window.location.search || '').match(/[?&]date=([^&]+)/i);
+                            if (!m) return '';
+                            var decoded = decodeURIComponent(m[1]).split(' ')[0];
+                            var parts = decoded.split('/');
+                            if (parts.length === 3) {
+                                return parseInt(parts[0], 10) + '-' + parseInt(parts[1], 10) + '-' + parseInt(parts[2], 10);
+                            }
+                        } catch (_e) {}
+                        return '';
+                    }
                     function styleListView() {
+                        var schedRoot = document.querySelector('.schedule-content');
+                        if (schedRoot) {
+                            var children = schedRoot.children;
+                            for (var c = 0; c < children.length; c++) {
+                                var ch = children[c];
+                                if (ch.id === 'calendar-content') continue;
+                                var txt = (ch.innerText || ch.textContent || '').replace(/\s+/g, ' ').trim();
+                                if (!txt && ch.querySelectorAll('button, a, input, select').length === 0) {
+                                    ch.style.setProperty('display', 'none', 'important');
+                                } else {
+                                    ch.style.setProperty('background', 'var(--vv-card)', 'important');
+                                    ch.style.setProperty('background-image', 'none', 'important');
+                                    ch.style.setProperty('box-shadow', 'none', 'important');
+                                }
+                            }
+                        }
                         var absBoxes = document.querySelectorAll('.schedule-item-container.schedule-item-absence:not([data-vv-done])');
                         for (var i = 0; i < absBoxes.length; i++) {
                             var box = absBoxes[i];
                             box.setAttribute('data-vv-done', '1');
                             var heading = box.querySelector('.schedule-item-description-heading');
-                            var title = heading ? (heading.textContent || '').replace(/\s+/g, ' ').trim() : '';
+                            var title = heading ? (heading.textContent || '').replace(/^\d+\s*/, '').replace(/\s+/g, ' ').trim() : '';
+                            if (heading && title) heading.textContent = title;
                             if (!title || ignoreRegex.test(title)) {
                                 box.style.display = 'none';
                             } else if (/sairaus|hoitovapaa/i.test(title)) {
@@ -2670,6 +3532,11 @@ class MainActivity : AppCompatActivity() {
                         }
                         var workBoxes = document.querySelectorAll('.schedule-item-container.schedule-item-work');
                         for (var j = 0; j < workBoxes.length; j++) {
+                            var wHead = workBoxes[j].querySelector('.schedule-item-description-heading');
+                            if (wHead && !wHead.getAttribute('data-vv-cleaned')) {
+                                wHead.setAttribute('data-vv-cleaned', '1');
+                                wHead.textContent = (wHead.textContent || '').replace(/^\d+\s*/, '').replace(/\s+/g, ' ').trim();
+                            }
                             var ltEl = workBoxes[j].querySelector('.schedule-item-times');
                             var m = (ltEl ? (ltEl.textContent || '') : '').match(/(\d{1,2}):(\d{2})\s*[-–—]\s*(\d{1,2}):(\d{2})/);
                             if (m) {
@@ -2679,6 +3546,30 @@ class MainActivity : AppCompatActivity() {
                                 workBoxes[j].style.setProperty('border-left-color', col, 'important');
                             }
                         }
+                        var targetDateAttr = parseTargetDateAttr();
+                        if (targetDateAttr && !window._vvListScrolled) {
+                            var targetCard = document.querySelector('div.schedule-day-container[date="' + targetDateAttr + '"]');
+                            if (targetCard) {
+                                window._vvListScrolled = true;
+                                targetCard.classList.add('vv-target-day');
+                                setTimeout(function() {
+                                    try { targetCard.scrollIntoView({ block: 'start', behavior: 'smooth' }); } catch (_se) {}
+                                }, 120);
+                            }
+                        }
+                    }
+                    if (!window._vvListReqIntercept) {
+                        window._vvListReqIntercept = true;
+                        document.addEventListener('click', function(ev) {
+                            var a = ev.target && ev.target.closest ? ev.target.closest('a[href]') : null;
+                            if (!a) return;
+                            var href = a.href || '';
+                            if (href.toLowerCase().indexOf('/personrequests/edit') !== -1 && window.SessionBridge && typeof window.SessionBridge.onOpenUrl === 'function') {
+                                ev.preventDefault();
+                                ev.stopPropagation();
+                                window.SessionBridge.onOpenUrl(href, '');
+                            }
+                        }, true);
                     }
                     styleListView();
                 }

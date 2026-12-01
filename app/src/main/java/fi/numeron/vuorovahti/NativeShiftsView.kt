@@ -2299,7 +2299,13 @@ class NativeShiftsView(
             hasAny = true
             val card = LinearLayout(context).apply {
                 orientation = VERTICAL
-                background = UiStyleHelper.hairlineBg(context, altBg, 14f)
+                background = UiStyleHelper.cardCornerAccentBg(
+                    context = context,
+                    fillHex = altBg,
+                    radiusDp = 14f,
+                    accentHex = UiStyleHelper.accentHex(context),
+                    strong = true
+                )
                 setPadding(dp(14), dp(12), dp(14), dp(12))
             }
             card.addView(
@@ -2311,10 +2317,11 @@ class NativeShiftsView(
                     UiStyleHelper.applyTabularNums(this)
                 }
             )
-            if (shift.location.isNotEmpty()) {
+            val cleanLoc = shift.location.replace(Regex("^\d+\s*"), "").trim()
+            if (cleanLoc.isNotEmpty()) {
                 card.addView(
                     TextView(context).apply {
-                        text = shift.location
+                        text = cleanLoc
                         setTextColor(Color.parseColor(UiStyleHelper.textPrimaryHex(context)))
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
                         setTypeface(null, Typeface.BOLD)
