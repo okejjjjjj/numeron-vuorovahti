@@ -3221,15 +3221,17 @@ class NativeShiftsView(
 
         root.addView(
             TextView(context).apply {
-                text = if (en) "SCHEDULE LIST" else "PÄIVÄLUETTELO"
+                text = if (en) "WEEKLY LIST (MON–SUN)" else "VIIKKOLUETTELO (MA–SU)"
                 setTextColor(accentColor)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
                 setTypeface(null, Typeface.BOLD)
                 letterSpacing = 0.06f
             }
         )
+        val initMonday = initialDate.with(DayOfWeek.MONDAY)
+        val initSunday = initMonday.plusDays(6)
         val headerTitleTv = TextView(context).apply {
-            text = "${initialDate.format(FMT_DATE_PADDED)} • ${if (en) "Surrounding days" else "Ympäröivät päivät"}"
+            text = "${initMonday.format(FMT_SHORT_DATE)}–${initSunday.format(FMT_DATE_SINGLE)}"
             setTextColor(primaryColor)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
             setTypeface(null, Typeface.BOLD)
@@ -3243,7 +3245,7 @@ class NativeShiftsView(
             gravity = Gravity.CENTER_VERTICAL
         }
         val btnEarlier = Button(context).apply {
-            text = if (en) "← Earlier days" else "← Aikaisemmat"
+            text = if (en) "← Prev week" else "← Edellinen viikko"
             isAllCaps = false
             setTextColor(softColor)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
@@ -3254,7 +3256,7 @@ class NativeShiftsView(
             minimumHeight = dp(36)
         }
         val btnLater = Button(context).apply {
-            text = if (en) "Later days →" else "Seuraavat →"
+            text = if (en) "Next week →" else "Seuraava viikko →"
             isAllCaps = false
             setTextColor(softColor)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
@@ -3300,34 +3302,14 @@ class NativeShiftsView(
 
         var activeAnchor = initialDate
         var activeJob: Job? = null
+        val weekFields = java.time.temporal.WeekFields.ISO
 
-        fun renderEntries(entries: List<DayListEntry>, scrollToDate: LocalDate?) {
+        fun renderEntries(entries: List<DayListEntry>, focusDate: LocalDate?) {
             itemsHost.removeAllViews()
             var targetView: View? = null
-            var lastWeek = ""
-            val weekFields = java.time.temporal.WeekFields.ISO
 
             for (entry in entries) {
-                val wkStr = entry.weekLabel.ifEmpty {
-                    val wn = entry.date.get(weekFields.weekOfWeekBasedYear())
-                    if (en) "Week $wn" else "Viikko $wn"
-                }
-                if (wkStr != lastWeek) {
-                    lastWeek = wkStr
-                    itemsHost.addView(
-                        TextView(context).apply {
-                            text = wkStr.uppercase()
-                            setTextColor(accentColor)
-                            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
-                            setTypeface(null, Typeface.BOLD)
-                            letterSpacing = 0.05f
-                            setPadding(dp(2), dp(6), dp(2), dp(4))
-                            UiStyleHelper.applyTabularNums(this)
-                        }
-                    )
-                }
-
-                val isSelectedDay = entry.date == scrollToDate
+                val isSelectedDay = entry.date == focusDate
                 val dayCard = LinearLayout(context).apply {
                     orientation = VERTICAL
                     background = if (isSelectedDay) {
@@ -3343,7 +3325,7 @@ class NativeShiftsView(
                     }
                     setPadding(dp(13), dp(11), dp(13), dp(11))
                 }
-                if (entry.date == scrollToDate) {
+                if (entry.date == focusDate) {
                     targetView = dayCard
                 }
 
@@ -3494,7 +3476,16 @@ class NativeShiftsView(
                     dayCard.addView(reqSub)
                 }
 
-                if (!dayHasContent) {
+                if (entry.shifts.isEmpty() && entry.otherRequests.isEmpty()) {
+                    dayCard.addView(
+                        TextView(context).apply {
+                            text = if (en) "No shifts or requests" else "Ei vuoroja tai toiveita"
+                            setTextColor(mutedColor)
+                            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                            setPadding(0, dp(4), 0, 0)
+                        }
+                    )
+                } else if (!dayHasContent) {
                     dayCard.addView(
                         TextView(context).apply {
                             text = if (en) "No scheduled shifts" else "Ei merkittyjä vuoroja"
@@ -3515,15 +3506,20 @@ class NativeShiftsView(
                 listScroll.post {
                     if (dialog.isShowing) {
                         val yPos = (targetView.top - dp(8)).coerceAtLeast(0)
-                        listScroll.smoothScrollTo(0, yPos)
+                        listScroll.scrollTo(0, yPos)
                     }
                 }
             }
         }
 
-        fun loadRange(targetAnchor: LocalDate) {
+        fun loadWeek(targetAnchor: LocalDate, scrollToDate: LocalDate?) {
             activeAnchor = targetAnchor
-            headerTitleTv.text = "${targetAnchor.format(FMT_DATE_PADDED)} • ${if (en) "Surrounding days" else "Ympäröivät päivät"}"
+            val wkMon = targetAnchor.with(DayOfWeek.MONDAY)
+            val wkSun = wkMon.plusDays(6)
+            val wkNum = wkMon.get(weekFields.weekOfWeekBasedYear())
+            val wkPrefix = if (en) "Wk $wkNum" else "Vk $wkNum"
+            headerTitleTv.text = "$wkPrefix • ${wkMon.format(FMT_SHORT_DATE)}–${wkSun.format(FMT_DATE_SINGLE)}"
+
             itemsHost.removeAllViews()
             itemsHost.addView(
                 ProgressBar(context).apply {
@@ -3539,21 +3535,21 @@ class NativeShiftsView(
             activeJob = scope.launch {
                 val list = NumeronApiClient.fetchDayListEntries(context, targetAnchor)
                 if (dialog.isShowing && activeAnchor == targetAnchor) {
-                    renderEntries(list, targetAnchor)
+                    renderEntries(list, scrollToDate)
                 }
             }
         }
 
         btnEarlier.setOnClickListener {
             UiStyleHelper.performTickHaptic(it)
-            loadRange(activeAnchor.minusWeeks(2))
+            loadWeek(activeAnchor.minusWeeks(1), scrollToDate = null)
         }
         btnLater.setOnClickListener {
             UiStyleHelper.performTickHaptic(it)
-            loadRange(activeAnchor.plusWeeks(2))
+            loadWeek(activeAnchor.plusWeeks(1), scrollToDate = null)
         }
 
-        loadRange(initialDate)
+        loadWeek(initialDate, scrollToDate = initialDate)
     }
 
     private fun pickShiftRgb(

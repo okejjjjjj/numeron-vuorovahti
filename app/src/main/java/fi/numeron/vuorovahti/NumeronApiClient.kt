@@ -1456,15 +1456,10 @@ object NumeronApiClient {
         context: Context,
         anchorDate: LocalDate
     ): List<DayListEntry> = withContext(Dispatchers.IO) {
+        val weekMonday = anchorDate.with(DayOfWeek.MONDAY)
+        val weekSunday = weekMonday.plusDays(6)
         val byDate = LinkedHashMap<LocalDate, DayListEntry>()
-
-        // Täytetään ensin olemassa olevasta kuukausi-/vuorovälimuistista, jotta kaikki päivät näkyvät heti
-        val monthsToCheck = listOf(
-            YearMonth.from(anchorDate.minusWeeks(1)),
-            YearMonth.from(anchorDate),
-            YearMonth.from(anchorDate.plusWeeks(1))
-        ).distinct()
-
+        val monthsToCheck = listOf(YearMonth.from(weekMonday), YearMonth.from(weekSunday)).distinct()
         for (ym in monthsToCheck) {
             val monthData = loadMonthDisplayCache(context, ym.year, ym.monthValue)
                 ?: CalendarSyncHelper.loadCachedShifts(context)?.let {
@@ -1472,7 +1467,7 @@ object NumeronApiClient {
                 }
             if (monthData != null) {
                 for ((d, day) in monthData.days) {
-                    if (!d.isBefore(anchorDate.minusDays(7)) && !d.isAfter(anchorDate.plusDays(14))) {
+                    if (!d.isBefore(weekMonday) && !d.isAfter(weekSunday)) {
                         byDate[d] = DayListEntry(
                             date = d,
                             weekLabel = "",
@@ -1486,7 +1481,6 @@ object NumeronApiClient {
                 }
             }
         }
-
         if (!DemoModeHelper.isDemoEnabled(context)) {
             val baseUrl = UrlNormalizer.getSavedBaseUrl(context)
             if (baseUrl.isNotBlank() && !BackgroundAuthHelper.isCredentialBlocked(context)) {
@@ -1510,12 +1504,9 @@ object NumeronApiClient {
                 }
             }
         }
-
-        val startRange = anchorDate.minusDays(3)
-        val endRange = anchorDate.plusDays(10)
-        val result = ArrayList<DayListEntry>()
-        var cur = startRange
-        while (!cur.isAfter(endRange)) {
+        val result = ArrayList<DayListEntry>(7)
+        var cur = weekMonday
+        while (!cur.isAfter(weekSunday)) {
             result.add(
                 byDate[cur] ?: DayListEntry(
                     date = cur,

@@ -881,27 +881,12 @@ object NumeronParser {
 
     fun fetchDayListRange(baseUrl: String, cookieHeader: String?, anchorDate: LocalDate): List<DayListEntry> {
         if (baseUrl.isBlank()) return emptyList()
-        val sampleDates = listOf(
-            anchorDate.minusWeeks(1),
-            anchorDate,
-            anchorDate.plusWeeks(1)
-        )
-        val tasks = sampleDates.map { d ->
-            Callable {
-                val html = fetchHtmlWithCookies(buildListUrl(baseUrl, d), cookieHeader)
-                if (html != null) parseDayListRangeHtml(html) else emptyList()
-            }
-        }
-        val byDate = LinkedHashMap<LocalDate, DayListEntry>()
-        for (future in commentFetchPool.invokeAll(tasks)) {
-            try {
-                for (item in future.get()) {
-                    byDate[item.date] = item
-                }
-            } catch (_: Exception) {
-            }
-        }
-        return byDate.values.sortedBy { it.date }
+        val weekMonday = anchorDate.with(DayOfWeek.MONDAY)
+        val weekSunday = weekMonday.plusDays(6)
+        val listHtml = fetchHtmlWithCookies(buildListUrl(baseUrl, weekMonday), cookieHeader) ?: return emptyList()
+        return parseDayListRangeHtml(listHtml)
+            .filter { !it.date.isBefore(weekMonday) && !it.date.isAfter(weekSunday) }
+            .sortedBy { it.date }
     }
 
     fun formatShiftBannerLines(rawName: String): Pair<String, String> {
