@@ -1222,7 +1222,7 @@ class NativeStampView(
                 accentHex = UiStyleHelper.accentHex(context),
                 strong = false
             )
-        } else if (!isDemo && state.nextDirection.equals("IN", ignoreCase = true) && !hasScheduledShiftForClockIn(state)) {
+        } else if (!DemoModeHelper.isDemoEnabled(context) && state.nextDirection.equals("IN", ignoreCase = true) && !hasScheduledShiftForClockIn(state)) {
             val neutralColor = Color.parseColor(UiStyleHelper.headerCellHex(context))
             val borderHex = UiStyleHelper.borderHex(context)
             applyPunchButtonStyle(
