@@ -2317,7 +2317,7 @@ class NativeShiftsView(
                     UiStyleHelper.applyTabularNums(this)
                 }
             )
-            val cleanLoc = shift.location.replace(Regex("^\d+\s*"), "").trim()
+            val cleanLoc = shift.location.replace(Regex("^\\d+\\s*"), "").trim()
             if (cleanLoc.isNotEmpty()) {
                 card.addView(
                     TextView(context).apply {

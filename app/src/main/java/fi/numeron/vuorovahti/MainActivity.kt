@@ -430,9 +430,6 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun stripLeadingCode(raw: String): String =
-        raw.trim().replace(Regex("^\\d+\\s*"), "").trim()
-
     @SuppressLint("SetJavaScriptEnabled")
     private fun openRequestFormBottomSheet(url: String, title: String) {
         val baseUrl = getBaseUrl()
