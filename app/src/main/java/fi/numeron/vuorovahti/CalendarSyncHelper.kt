@@ -258,12 +258,7 @@ object CalendarSyncHelper {
         resolver.query(CalendarContract.Events.CONTENT_URI, projection, selection, selectionArgs, null)?.use { c ->
             while (c.moveToNext()) {
                 val id = c.getLong(0)
-                val title = c.getString(1) ?: "".let { baseTitle ->
-                if (!baseTitle.endsWith("↗") && isOtherLocationWorkShift(context, baseTitle, description ?: ""))
-                    "$baseTitle ↗"
-                else
-                    baseTitle
-            }
+                val title = c.getString(1) ?: ""
                 val loc = c.getString(2) ?: ""
                 val desc = c.getString(3) ?: ""
                 val cKey = c.getString(4)
@@ -307,7 +302,13 @@ object CalendarSyncHelper {
                 shift = shift,
                 newStartMs = newStartMs,
                 newEndMs = newEndMs,
-                desiredTitle = formatShiftTitle(shift.title, userTag),
+                desiredTitle = formatShiftTitle(shift.title, userTag).let { baseTitle ->
+                    if (!baseTitle.endsWith("↗") && isOtherLocationWorkShift(context, baseTitle, shift.location)) {
+                        "$baseTitle ↗"
+                    } else {
+                        baseTitle
+                    }
+                },
                 fullDescription = buildFullDescription(shift.description, userTag),
                 desiredColorKey = pickColorKeyForShift(shift, colorKeys)
             )
