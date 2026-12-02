@@ -228,8 +228,6 @@ object NumeronParser {
         return nameText.contains("koulutus", ignoreCase = true)
     }
 
-    fun parseCalendarHtml(html: String): List<WorkShift>? = parseCalendarDoc(Jsoup.parse(html))
-
     fun parseCalendarDoc(doc: Document): List<WorkShift>? {
         val (currentYear, currentMonth) = parseMonthHeader(doc) ?: return null
         val dayCells = doc.select("table.month-table td.month-day")
@@ -446,17 +444,6 @@ object NumeronParser {
         } finally {
             conn?.disconnect()
         }
-    }
-
-    fun enrichShiftsWithListComments(
-        baseUrl: String,
-        cookieHeader: String?,
-        htmlPages: List<String>,
-        shifts: List<WorkShift>
-    ): List<WorkShift> {
-        if (baseUrl.isBlank() || shifts.isEmpty()) return shifts
-        val circleDates = htmlPages.flatMapTo(mutableSetOf()) { extractCircleDates(it) }
-        return enrichShiftsWithListCommentsFromCircleDates(baseUrl, cookieHeader, circleDates, shifts)
     }
 
     fun enrichShiftsWithListCommentsFromCircleDates(
@@ -734,11 +721,6 @@ object NumeronParser {
         if (baseUrl.isBlank()) return null
         val html = fetchHtmlWithCookies(buildListUrl(baseUrl, date), cookieHeader) ?: return null
         return parseDayListDetailsHtml(html, date)
-    }
-
-    fun fetchDayComments(baseUrl: String, cookieHeader: String?, date: LocalDate): String? {
-        val details = fetchDayDetails(baseUrl, cookieHeader, date) ?: return null
-        return if (details.comments.isEmpty()) null else details.comments.joinToString("\n")
     }
 
     fun parseDayListRangeHtml(listHtml: String): List<DayListEntry> {

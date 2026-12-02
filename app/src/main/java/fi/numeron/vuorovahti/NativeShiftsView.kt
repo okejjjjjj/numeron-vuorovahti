@@ -729,12 +729,7 @@ class NativeShiftsView(
         val anchor = prefs.getString("shift_period_anchor_iso", "2026-12-28").orEmpty()
         val openChangesKey = CalendarChangeTracker.getLastChanges(context)
             .joinToString(";") { "${it.id}:${it.type.name}" }
-        val reqCacheTs = if (!isDemo) {
-            NumeronApiClient.getRequestsCacheSavedAtMs(context, "active") +
-                NumeronApiClient.getRequestsCacheSavedAtMs(context, "old")
-        } else {
-            0L
-        }
+        val reqCacheTs = ShiftRequestsHelper.getRequestsCacheTimestamp(context)
         return "$displayedMonth|$en|$isDemo|$themeKey|$tinted|$morningRgb|$highlightOther|$homeUnit|$eveningRgb|$nightRgb|$showPeriods|$showHolidays|$showShortRest|$balanceEnabled|$balVer|$currentMonthLoaded|${adjacentLoadedMonths.size}|$anchor|$openChangesKey|$reqCacheTs|${LocalDate.now()}"
     }
 
@@ -1504,7 +1499,6 @@ class NativeShiftsView(
         val accentColor = Color.parseColor(accentHex)
         val positiveTextColor = Color.parseColor(UiStyleHelper.positiveTextHex(context))
         val negativeTextColor = Color.parseColor(UiStyleHelper.negativeTextHex(context))
-        val reqFgColor = Color.parseColor(reqFgHex)
         val commentDotColor = Color.parseColor("#F59E0B")
         val sickSubTextColor = Color.parseColor("#FECACA")
         val vacBgColor = Color.parseColor("#15803D")
@@ -1801,19 +1795,6 @@ class NativeShiftsView(
                 }
                 map
             }
-            val weekHeaderWeight = IntArray(7) { off ->
-                val dd = weekDayData[off]
-                val db = weekDayBalances[off]
-                val shiftCnt = dd?.shifts?.size ?: 0
-                val credCnt = dd?.absences?.count { absItem ->
-                    absItem.kind == "sick" &&
-                        db?.isCreditedSick == true &&
-                        db.plannedStartText.isNotEmpty() &&
-                        dd.shifts.isEmpty()
-                } ?: 0
-                shiftCnt * 100 + credCnt
-            }
-
             val weekSpans = mutableListOf<WeekAbsenceSpan>()
             val spannedKeysByDay = Array(7) { HashSet<String>() }
             val seenRunKeys = HashSet<String>()
@@ -2203,29 +2184,11 @@ class NativeShiftsView(
                 }
 
                 // 4. TOIVEET: pelkkä statusvärillinen ✦-merkki ilman tekstiä tai laatikkoa ruudukossa
-                val dateCachedReqs = cachedUserRequests.filter { item ->
-                    val fromD = item.dateFrom
-                    val toD = item.dateTo ?: fromD
-                    fromD != null && toD != null && !date.isBefore(fromD) && !date.isAfter(toD)
-                }
-                val mergedReqBadges = mutableListOf<Pair<String, PersonRequestItem?>>()
-                dayData?.requests?.forEach { req ->
-                    val matched = dateCachedReqs.firstOrNull { item ->
-                        req.title.contains(item.type, ignoreCase = true) ||
-                            item.type.contains(req.title, ignoreCase = true)
-                    }
-                    mergedReqBadges.add(req.title to matched)
-                }
-                for (item in dateCachedReqs) {
-                    val alreadyListed = mergedReqBadges.any { (existingTitle, existingItem) ->
-                        existingItem?.id == item.id ||
-                            existingTitle.contains(item.type, ignoreCase = true) ||
-                            item.type.contains(existingTitle, ignoreCase = true)
-                    }
-                    if (!alreadyListed) {
-                        mergedReqBadges.add(item.type to item)
-                    }
-                }
+                val mergedReqBadges = ShiftRequestsHelper.mergeRequestsForDate(
+                    date = date,
+                    displayRequests = dayData?.requests.orEmpty(),
+                    cachedRequests = cachedUserRequests
+                )
                 if (mergedReqBadges.isNotEmpty()) {
                     val markerRow = LinearLayout(context).apply {
                         orientation = HORIZONTAL

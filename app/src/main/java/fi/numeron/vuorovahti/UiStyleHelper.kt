@@ -118,14 +118,12 @@ object UiStyleHelper {
     fun headerCellHex(context: Context): String = pickSurface(context, "#E2E8F0", "#141B26", "#1C2838")
     fun weekendHeaderHex(context: Context): String = pickSurface(context, "#E0ECFF", "#0D141F", "#162232")
     fun borderHex(context: Context): String = pickSurface(context, "#CBD5E1", "#182230", "#1E2C3E")
-    fun borderStrongHex(context: Context): String = pickSurface(context, "#94A3B8", "#243142", "#2B3C52")
     fun hairlineHex(context: Context): String = pickSurface(context, "#1A0F172A", "#16FFFFFF", "#18FFFFFF")
     fun gridDividerHex(context: Context): String = pickSurface(context, "#140F172A", "#12FFFFFF", "#14FFFFFF")
     fun weekendCellHex(context: Context): String = pickSurface(context, "#EDF4FF", "#070B11", "#111A27")
     fun pastCellHex(context: Context): String = pickSurface(context, "#F1F5F9", "#030508", "#0C131D")
     fun pastWeekendCellHex(context: Context): String = pickSurface(context, "#E8F0FC", "#05080D", "#0E1621")
     fun otherMonthCellHex(context: Context): String = pickSurface(context, "#E9EEF5", "#020305", "#090F17")
-    fun weekColHex(context: Context): String = pickSurface(context, "#F1F5F9", "#05070A", "#0D141F")
     fun periodBarStartHex(context: Context): String = pickSurface(context, "#E0F2FE", "#0E1724", "#152336")
     fun periodBarMidHex(context: Context): String = pickSurface(context, "#E8EEF5", "#080D14", "#101A28")
     fun holidayCellHex(context: Context): String = pickSurface(context, "#FEF2F2", "#160A0E", "#1D1520")
@@ -163,9 +161,6 @@ object UiStyleHelper {
     fun negativeColors(context: Context): Triple<String, String, String> =
         if (isLight(context)) Triple("#FEE2E2", "#FCA5A5", "#B91C1C")
         else Triple("#321820", "#44F87171", "#F87171")
-
-    fun negativeSoftTextHex(context: Context): String =
-        if (isLight(context)) "#B91C1C" else "#FCA5A5"
 
     fun warningColors(context: Context): Triple<String, String, String> =
         if (isLight(context)) Triple("#FEF3C7", "#FCD34D", "#B45309")
@@ -468,15 +463,6 @@ object UiStyleHelper {
         rippleHex
     )
 
-    fun rippleRoundedBg(
-        context: Context,
-        fillHex: String,
-        strokeHex: String,
-        radiusDp: Float,
-        rippleHex: String = rippleAccentHex(context),
-        strokeWidthDp: Int = 1
-    ): Drawable = wrapRipple(context, roundedBg(context, fillHex, strokeHex, radiusDp, strokeWidthDp), radiusDp, rippleHex)
-
     fun rippleTransparentBg(
         context: Context,
         radiusDp: Float = 10f,
@@ -506,13 +492,6 @@ object UiStyleHelper {
             setLayerGravity(1, Gravity.START or Gravity.FILL_VERTICAL)
         }
     }
-
-    fun rippleCellBg(
-        context: Context,
-        fillHex: String,
-        strokeHex: String,
-        rippleHex: String = rippleAccentHex(context)
-    ): Drawable = wrapRipple(context, cellBg(context, fillHex, strokeHex), 0f, rippleHex)
 
     fun softCalendarCellBg(
         context: Context,

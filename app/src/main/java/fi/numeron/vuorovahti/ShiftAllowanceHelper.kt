@@ -151,13 +151,4 @@ object ShiftAllowanceHelper {
         return if (en) "${h}h ${m}m ($dec h)" else "$h h $m min ($dec h)"
     }
 
-    fun formatCompactHours(minutes: Int, en: Boolean): String {
-        val safeMin = minutes.coerceAtLeast(0)
-        val sep = if (en) "." else ","
-        return if (safeMin % 60 == 0) {
-            "${safeMin / 60} h"
-        } else {
-            String.format(Locale.US, "%.1f", safeMin / 60.0).replace(".", sep) + " h"
-        }
-    }
 }

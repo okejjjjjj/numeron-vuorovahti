@@ -44,20 +44,6 @@ object ShiftRequestsHelper {
         }
     }
 
-    fun resolveShortStatusLabel(item: PersonRequestItem?, en: Boolean): String {
-        if (item == null) return ""
-        return when (item.statusCode) {
-            50 -> if (en) "OK" else "Hyv."
-            40 -> if (en) "Part." else "Ositt."
-            80 -> if (en) "Rej." else "Hyl."
-            10 -> if (en) "Pend." else "Od."
-            else -> {
-                val raw = item.statusDescription.toString().trim()
-                if (raw.isNotEmpty() && raw != "null") raw.take(6).trim() else ""
-            }
-        }
-    }
-
     fun formatTimeRange(item: PersonRequestItem?): String {
         if (item == null) return ""
         val fromStr = item.timeFromText.toString().trim()
