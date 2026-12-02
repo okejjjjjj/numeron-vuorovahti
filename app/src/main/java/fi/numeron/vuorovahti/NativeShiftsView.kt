@@ -2244,7 +2244,10 @@ class NativeShiftsView(
             if (weekSpans.isEmpty()) {
                 weekTarget.addView(row, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
             } else {
-                val weekFrame = FrameLayout(context)
+                val weekFrame = FrameLayout(context).apply {
+                    clipChildren = false
+                    clipToPadding = false
+                }
                 weekFrame.addView(row, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
 
                 val spanBindings = mutableListOf<Triple<WeekAbsenceSpan, TextView, View>>()
@@ -2316,12 +2319,12 @@ class NativeShiftsView(
                                 lp.leftMargin = leftPx
                                 lp.topMargin = topPx
                                 spanTv.layoutParams = lp
-                                spanTv.measure(
-                                    MeasureSpec.makeMeasureSpec(targetW, MeasureSpec.EXACTLY),
-                                    MeasureSpec.makeMeasureSpec(targetH, MeasureSpec.EXACTLY)
-                                )
-                                spanTv.layout(leftPx, topPx, leftPx + targetW, topPx + targetH)
                             }
+                            spanTv.measure(
+                                MeasureSpec.makeMeasureSpec(targetW, MeasureSpec.EXACTLY),
+                                MeasureSpec.makeMeasureSpec(targetH, MeasureSpec.EXACTLY)
+                            )
+                            spanTv.layout(leftPx, topPx, leftPx + targetW, topPx + targetH)
                             if (spanTv.visibility != View.VISIBLE) {
                                 spanTv.visibility = View.VISIBLE
                             }
