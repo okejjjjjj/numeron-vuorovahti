@@ -1,211 +1,30 @@
 #!/usr/bin/env python3
-# Numeron Vuorovahti – Idempotentti patch.py (NativeShiftsView.kt)
+# Numeron Vuorovahti – Idempotentti patch.py: kalenterivälimuistin debug-tyhjennysnappi
 
 import re
 import sys
 from pathlib import Path
 
-OLD_SPAN_GROUP = '''            val weekRegularKeysByDay = Array(7) { off ->
-                val dd = weekDayData[off]
-                val db = weekDayBalances[off]
-                val map = LinkedHashMap<String, Pair<String, String>>()
-                dd?.absences?.forEach { absItem ->
-                    val isCredited = absItem.kind == "sick" &&
-                        db?.isCreditedSick == true &&
-                        db.plannedStartText.isNotEmpty() &&
-                        dd.shifts.isEmpty()
-                    if (!isCredited) {
-                        val normTitle = absItem.title
-                            .replace(Regex("^\\d{1,2}:\\d{2}\\s*[–-]\\s*\\d{1,2}:\\d{2}\\s+"), "")
-                            .replace(Regex("\\s+"), " ")
-                            .trim()
-                            .lowercase()
-                        val k = "${absItem.kind}|$normTitle"
-                        if (!map.containsKey(k)) map[k] = absItem.title to absItem.kind
-                    }
-                }
-                map
-            }
-            val weekHeaderWeight = IntArray(7) { off ->
-                val dd = weekDayData[off]
-                val db = weekDayBalances[off]
-                val shiftCnt = dd?.shifts?.size ?: 0
-                val credCnt = dd?.absences?.count { absItem ->
-                    absItem.kind == "sick" &&
-                        db?.isCreditedSick == true &&
-                        db.plannedStartText.isNotEmpty() &&
-                        dd.shifts.isEmpty()
-                } ?: 0
-                shiftCnt * 100 + credCnt
-            }
+OLD_NAC_END = '    fun getMonthCacheSavedAtMs(context: Context, year: Int, month: Int): Long {\n        val file = monthCacheFile(context, year, month)\n        return if (file.exists()) file.lastModified() else 0L\n    }\n}'
+NEW_NAC_END = '    fun getMonthCacheSavedAtMs(context: Context, year: Int, month: Int): Long {\n        val file = monthCacheFile(context, year, month)\n        return if (file.exists()) file.lastModified() else 0L\n    }\n\n    fun clearCalendarDisplayCache(context: Context): Int {\n        synchronized(cacheIoLock) {\n            var deletedCount = 0\n            val dir = context.cacheDir ?: return 0\n            val files = dir.listFiles() ?: return 0\n            for (f in files) {\n                if (f.isFile && f.name.startsWith("vv_month_") && f.name.endsWith(".json")) {\n                    if (f.delete()) deletedCount++\n                }\n            }\n            return deletedCount\n        }\n    }\n}'
 
-            val weekSpans = mutableListOf<WeekAbsenceSpan>()
-            val spannedKeysByDay = Array(7) { HashSet<String>() }
-            val seenRunKeys = HashSet<String>()
-            val laneOccupancy = mutableListOf<BooleanArray>()
+OLD_NSV_REFRESH = '    fun refreshFromCacheAndNetwork() {\n        applyThemeColors(reRenderGrid = false)\n        loadMonth(forceNetwork = true, fromSwipe = false)\n    }'
+NEW_NSV_REFRESH = '    fun refreshFromCacheAndNetwork() {\n        applyThemeColors(reRenderGrid = false)\n        loadMonth(forceNetwork = true, fromSwipe = false)\n    }\n\n    fun clearCalendarCacheAndReload(): Int {\n        val deleted = NumeronApiClient.clearCalendarDisplayCache(context)\n        clearMemoryMonths()\n        adjacentDayMap = emptyMap()\n        adjacentLoadedMonths = emptySet()\n        currentMonthLoaded = false\n        lastRenderedRenderKey = null\n        lastRenderedData = null\n        lastRenderedAdjacentMap = null\n        applyThemeColors(reRenderGrid = false)\n        loadMonth(forceNetwork = true, fromSwipe = false)\n        return deleted\n    }'
 
-            fun normAbsenceTitle(raw: String): String = raw
-                .replace(Regex("^\\d{1,2}:\\d{2}\\s*[–-]\\s*\\d{1,2}:\\d{2}\\s+"), "")
-                .replace(Regex("\\s+"), " ")
-                .trim()
+OLD_SDH_SIG = '    fun showSettingsDialog(\n        context: Context,\n        onManualSync: () -> Unit,\n        onManageChanges: () -> Unit,\n        onTestNotification: (Int) -> Unit,\n        onSaved: () -> Unit\n    ) {'
+NEW_SDH_SIG = '    fun showSettingsDialog(\n        context: Context,\n        onManualSync: () -> Unit,\n        onManageChanges: () -> Unit,\n        onTestNotification: (Int) -> Unit,\n        onSaved: () -> Unit,\n        onClearCalendarCache: (() -> Int)? = null\n    ) {'
 
-            for (startOff in 0..6) {
-                for ((key, pair) in weekRegularKeysByDay[startOff]) {
-                    val runTag = "$startOff|$key"
-                    if (runTag in seenRunKeys) continue
-                    var endOff = startOff
-                    while (endOff + 1 <= 6 &&
-                        weekRegularKeysByDay[endOff + 1].containsKey(key)
-                    ) {
-                        endOff++
-                        seenRunKeys.add("$endOff|$key")
-                    }
-                    if (endOff > startOff) {
-                        val (spanTitle, spanKind) = pair
-                        val targetNorm = normAbsenceTitle(spanTitle)
-                        val prevWeekAbs = if (startOff == 0) combinedMap[weekDates[0].minusDays(1)]?.absences.orEmpty() else emptyList()
-                        val nextWeekAbs = if (endOff == 6) combinedMap[weekDates[6].plusDays(1)]?.absences.orEmpty() else emptyList()
-                        val contLeft = startOff == 0 && prevWeekAbs.any {
-                            it.kind == spanKind && normAbsenceTitle(it.title).equals(targetNorm, ignoreCase = true)
-                        }
-                        val contRight = endOff == 6 && nextWeekAbs.any {
-                            it.kind == spanKind && normAbsenceTitle(it.title).equals(targetNorm, ignoreCase = true)
-                        }
-                        var chosenLane = -1
-                        for (l in laneOccupancy.indices) {
-                            if ((startOff..endOff).none { laneOccupancy[l][it] }) {
-                                chosenLane = l
-                                break
-                            }
-                        }
-                        if (chosenLane == -1) {
-                            chosenLane = laneOccupancy.size
-                            laneOccupancy.add(BooleanArray(7))
-                        }
-                        var anyInMonth = false
-                        for (dOff in startOff..endOff) {
-                            laneOccupancy[chosenLane][dOff] = true
-                            spannedKeysByDay[dOff].add(key)
-                            val d = weekDates[dOff]
-                            if (d.monthValue == ym.monthValue && d.year == ym.year) anyInMonth = true
-                        }
-                        weekSpans.add(
-                            WeekAbsenceSpan(
-                                key = key,
-                                title = spanTitle,
-                                kind = spanKind,
-                                startOffset = startOff,
-                                endOffset = endOff,
-                                continuesLeft = contLeft,
-                                continuesRight = contRight,
-                                lane = chosenLane,
-                                hasCurrentMonthDay = anyInMonth
-                            )
-                        )
-                    }
-                }
-            }'''
+OLD_SDH_VAR = '        var dialogRef: Dialog? = null'
+NEW_SDH_VAR = '        var dialogRef: Dialog? = null\n        var btnClearCacheRef: Button? = null\n        var debugCacheTapCount = 0\n        var lastDebugCacheTapMs = 0L'
 
-NEW_SPAN_GROUP = '''            val weekRegularKeysByDay = Array(7) { off ->
-                val dd = weekDayData[off]
-                val db = weekDayBalances[off]
-                val map = LinkedHashMap<String, Pair<String, String>>()
-                dd?.absences?.forEach { absItem ->
-                    val isCredited = absItem.kind == "sick" &&
-                        db?.isCreditedSick == true &&
-                        db.plannedStartText.isNotEmpty() &&
-                        dd.shifts.isEmpty()
-                    if (!isCredited) {
-                        val normTitle = absItem.title
-                            .replace(Regex("""^\\d{1,2}:\\d{2}\\s*[–-]\\s*\\d{1,2}:\\d{2}\\s+"""), "")
-                            .replace(Regex("""\\s+"""), " ")
-                            .trim()
-                            .lowercase()
-                        val k = "${absItem.kind}|$normTitle"
-                        if (!map.containsKey(k)) map[k] = absItem.title to absItem.kind
-                    }
-                }
-                map
-            }
-            val weekHeaderWeight = IntArray(7) { off ->
-                val dd = weekDayData[off]
-                val db = weekDayBalances[off]
-                val shiftCnt = dd?.shifts?.size ?: 0
-                val credCnt = dd?.absences?.count { absItem ->
-                    absItem.kind == "sick" &&
-                        db?.isCreditedSick == true &&
-                        db.plannedStartText.isNotEmpty() &&
-                        dd.shifts.isEmpty()
-                } ?: 0
-                shiftCnt * 100 + credCnt
-            }
+OLD_SDH_PRIV = '        authCard.addView(TextView(context).apply {\n            text = if (en) "Read privacy policy →" else "Lue tietoturvaseloste →"\n            textSize = 12.5f\n            setTypeface(null, Typeface.BOLD)\n            setTextColor(accentColor)\n            paintFlags = paintFlags or Paint.UNDERLINE_TEXT_FLAG\n            setPadding(0, dp(4), 0, dp(2))\n            setOnClickListener { openPrivacyPolicy() }\n        })'
+NEW_SDH_PRIV = '        authCard.addView(TextView(context).apply {\n            text = if (en) "Read privacy policy →" else "Lue tietoturvaseloste →"\n            textSize = 12.5f\n            setTypeface(null, Typeface.BOLD)\n            setTextColor(accentColor)\n            paintFlags = paintFlags or Paint.UNDERLINE_TEXT_FLAG\n            setPadding(0, dp(4), 0, dp(2))\n            setOnClickListener { openPrivacyPolicy() }\n        })\n        authCard.addView(TextView(context).apply {\n            text = if (en) {\n                "Local cache & diagnostic options are hidden by default."\n            } else {\n                "Paikalliset välimuisti- ja vianmääritysasetukset ovat oletuksena piilossa."\n            }\n            textSize = 11f\n            setTextColor(mutedTextColor)\n            setPadding(0, dp(2), 0, dp(2))\n            setOnClickListener {\n                val now = System.currentTimeMillis()\n                if (now - lastDebugCacheTapMs > 2000L) {\n                    debugCacheTapCount = 0\n                }\n                lastDebugCacheTapMs = now\n                debugCacheTapCount += 1\n                if (debugCacheTapCount >= 5) {\n                    debugCacheTapCount = 0\n                    btnClearCacheRef?.visibility = View.VISIBLE\n                    Toast.makeText(\n                        context,\n                        if (en) {\n                            "Cache clear button revealed at bottom of About tab"\n                        } else {\n                            "Välimuistin tyhjennysnappi avattu Tietoja-välilehden alaosaan"\n                        },\n                        Toast.LENGTH_SHORT\n                    ).show()\n                }\n            }\n        })'
 
-            val weekSpans = mutableListOf<WeekAbsenceSpan>()
-            val spannedKeysByDay = Array(7) { HashSet<String>() }
-            val seenRunKeys = HashSet<String>()
-            val laneOccupancy = mutableListOf<BooleanArray>()
+OLD_SDH_ABOUT_END = '        aboutCard.addView(TextView(context).apply {\n            text = if (en) {\n                "This is an independent, unofficial third-party client application. Numeron vuorovahti is not affiliated with Visma, Numeron, or any other entity."\n            } else {\n                "Tämä on itsenäinen, epävirallinen kolmannen osapuolen asiakassovellus. Numeron vuorovahti ei ole millään tavalla sidoksissa Vismaan, Numeroniin tai muihin mahdollisiin tahoihin."\n            }\n            textSize = 11f\n            setTextColor(mutedTextColor)\n            setPadding(0, dp(10), 0, dp(2))\n        })'
+NEW_SDH_ABOUT_END = '        aboutCard.addView(TextView(context).apply {\n            text = if (en) {\n                "This is an independent, unofficial third-party client application. Numeron vuorovahti is not affiliated with Visma, Numeron, or any other entity."\n            } else {\n                "Tämä on itsenäinen, epävirallinen kolmannen osapuolen asiakassovellus. Numeron vuorovahti ei ole millään tavalla sidoksissa Vismaan, Numeroniin tai muihin mahdollisiin tahoihin."\n            }\n            textSize = 11f\n            setTextColor(mutedTextColor)\n            setPadding(0, dp(10), 0, dp(2))\n        })\n\n        val btnClearCache = Button(context).apply {\n            text = if (en) "Clear calendar cache (debug)" else "Tyhjennä kalenterivälimuisti (debug)"\n            styleButton(this, themeBtnHex, themeBorderHex, themeWarnIcon)\n            visibility = View.GONE\n            setOnClickListener {\n                UiStyleHelper.performTickHaptic(it)\n                val deletedCount = if (onClearCalendarCache != null) {\n                    onClearCalendarCache.invoke()\n                } else {\n                    NumeronApiClient.clearCalendarDisplayCache(context)\n                }\n                Toast.makeText(\n                    context,\n                    if (en) {\n                        "Cleared calendar cache ($deletedCount files)"\n                    } else {\n                        "Kalenterivälimuisti tyhjennetty ($deletedCount tiedostoa)"\n                    },\n                    Toast.LENGTH_SHORT\n                ).show()\n            }\n        }\n        btnClearCacheRef = btnClearCache\n        aboutCard.addView(btnClearCache)'
 
-            fun normAbsenceTitle(raw: String): String = raw
-                .replace(Regex("""^\\d{1,2}:\\d{2}\\s*[–-]\\s*\\d{1,2}:\\d{2}\\s+"""), "")
-                .replace(Regex("""\\s+"""), " ")
-                .trim()
-
-            for (startOff in 0..6) {
-                for ((key, pair) in weekRegularKeysByDay[startOff]) {
-                    val runTag = "$startOff|$key"
-                    if (runTag in seenRunKeys) continue
-                    var endOff = startOff
-                    while (endOff + 1 <= 6 &&
-                        weekRegularKeysByDay[endOff + 1].containsKey(key)
-                    ) {
-                        endOff++
-                        seenRunKeys.add("$endOff|$key")
-                    }
-                    if (endOff > startOff) {
-                        val (spanTitle, spanKind) = pair
-                        val targetNorm = normAbsenceTitle(spanTitle)
-                        val prevWeekAbs = if (startOff == 0) combinedMap[weekDates[0].minusDays(1)]?.absences.orEmpty() else emptyList()
-                        val nextWeekAbs = if (endOff == 6) combinedMap[weekDates[6].plusDays(1)]?.absences.orEmpty() else emptyList()
-                        val contLeft = startOff == 0 && prevWeekAbs.any {
-                            it.kind == spanKind && normAbsenceTitle(it.title).equals(targetNorm, ignoreCase = true)
-                        }
-                        val contRight = endOff == 6 && nextWeekAbs.any {
-                            it.kind == spanKind && normAbsenceTitle(it.title).equals(targetNorm, ignoreCase = true)
-                        }
-                        var chosenLane = -1
-                        for (l in laneOccupancy.indices) {
-                            if ((startOff..endOff).none { laneOccupancy[l][it] }) {
-                                chosenLane = l
-                                break
-                            }
-                        }
-                        if (chosenLane == -1) {
-                            chosenLane = laneOccupancy.size
-                            laneOccupancy.add(BooleanArray(7))
-                        }
-                        var anyInMonth = false
-                        for (dOff in startOff..endOff) {
-                            laneOccupancy[chosenLane][dOff] = true
-                            spannedKeysByDay[dOff].add(key)
-                            val d = weekDates[dOff]
-                            if (d.monthValue == ym.monthValue && d.year == ym.year) anyInMonth = true
-                        }
-                        weekSpans.add(
-                            WeekAbsenceSpan(
-                                key = key,
-                                title = spanTitle,
-                                kind = spanKind,
-                                startOffset = startOff,
-                                endOffset = endOff,
-                                continuesLeft = contLeft,
-                                continuesRight = contRight,
-                                lane = chosenLane,
-                                hasCurrentMonthDay = anyInMonth
-                            )
-                        )
-                    }
-                }
-            }'''
+OLD_MA_ON_SAVED_END = '                    navigateToTab(currentTab)\n                    requestNeededPermissionsForSettings()\n                }\n            )'
+NEW_MA_ON_SAVED_END = '                    navigateToTab(currentTab)\n                    requestNeededPermissionsForSettings()\n                },\n                onClearCalendarCache = {\n                    ensureNativeShiftsView().clearCalendarCacheAndReload()\n                }\n            )'
 
 
 def find_file(filename: str) -> Path | None:
@@ -237,18 +56,65 @@ def write_text_keep_nl(path: Path, content: str, nl: str) -> None:
     path.write_bytes(out.encode("utf-8"))
 
 
+def replace_once(text: str, old: str, new: str, label: str) -> str:
+    if old and new and old in new:
+        if new in text:
+            print(f"  [OK - jo sovellettu] {label}")
+            return text
+        if old in text:
+            print(f"  [PÄIVITETTY] {label}")
+            return text.replace(old, new, 1)
+    else:
+        if old in text:
+            print(f"  [PÄIVITETTY] {label}")
+            return text.replace(old, new, 1)
+        if new and new in text:
+            print(f"  [OK - jo sovellettu] {label}")
+            return text
+    print(f"  [VAROITUS - kohdetta ei löytynyt] {label}")
+    return text
+
+
+def patch_api_client(path: Path) -> bool:
+    text, nl = read_text_keep_nl(path)
+    updated = replace_once(text, OLD_NAC_END, NEW_NAC_END, "NumeronApiClient: clearCalendarDisplayCache")
+    if updated != text:
+        write_text_keep_nl(path, updated, nl)
+        return True
+    return False
+
+
 def patch_native_shifts_view(path: Path) -> bool:
     text, nl = read_text_keep_nl(path)
-    if NEW_SPAN_GROUP in text:
-        print("  [OK - jo sovellettu] NativeShiftsView: poissaolojen avain ja regex-raakamerkkijonot")
-        return False
-    if OLD_SPAN_GROUP not in text:
-        print("  [VAROITUS - kohdetta ei löytynyt] NativeShiftsView: poissaolojen avain ja regex-raakamerkkijonot")
-        return False
-    updated = text.replace(OLD_SPAN_GROUP, NEW_SPAN_GROUP, 1)
-    write_text_keep_nl(path, updated, nl)
-    print("  [PÄIVITETTY] NativeShiftsView: poissaolojen avain ja regex-raakamerkkijonot")
-    return True
+    updated = replace_once(text, OLD_NSV_REFRESH, NEW_NSV_REFRESH, "NativeShiftsView: clearCalendarCacheAndReload")
+    if updated != text:
+        write_text_keep_nl(path, updated, nl)
+        return True
+    return False
+
+
+def patch_settings_dialog(path: Path) -> bool:
+    text, nl = read_text_keep_nl(path)
+    orig = text
+
+    text = replace_once(text, OLD_SDH_SIG, NEW_SDH_SIG, "SettingsDialogHelper: onClearCalendarCache-parametri")
+    text = replace_once(text, OLD_SDH_VAR, NEW_SDH_VAR, "SettingsDialogHelper: 5 painalluksen laskuri ja nappiviittaus")
+    text = replace_once(text, OLD_SDH_PRIV, NEW_SDH_PRIV, "SettingsDialogHelper: 5 painalluksen piiloavaus tietoturvaselosteen alle")
+    text = replace_once(text, OLD_SDH_ABOUT_END, NEW_SDH_ABOUT_END, "SettingsDialogHelper: tyhjennysnappi Tietoja-välilehden alimmaksi")
+
+    if text != orig:
+        write_text_keep_nl(path, text, nl)
+        return True
+    return False
+
+
+def patch_main_activity(path: Path) -> bool:
+    text, nl = read_text_keep_nl(path)
+    updated = replace_once(text, OLD_MA_ON_SAVED_END, NEW_MA_ON_SAVED_END, "MainActivity: kytketty clearCalendarCacheAndReload")
+    if updated != text:
+        write_text_keep_nl(path, updated, nl)
+        return True
+    return False
 
 
 def patch_build_gradle(path: Path, should_bump: bool) -> bool:
@@ -278,18 +144,22 @@ def patch_build_gradle(path: Path, should_bump: bool) -> bool:
 
 def main() -> int:
     changed = 0
-    nsv_path = find_file("NativeShiftsView.kt")
-    if nsv_path is None:
-        print("[VIRHE] NativeShiftsView.kt ei löytynyt")
-        return 1
-    print(f"Käsitellään: {nsv_path}")
-    if patch_native_shifts_view(nsv_path):
-        changed += 1
+    for fn, handler in [
+        ("NumeronApiClient.kt", patch_api_client),
+        ("NativeShiftsView.kt", patch_native_shifts_view),
+        ("SettingsDialogHelper.kt", patch_settings_dialog),
+        ("MainActivity.kt", patch_main_activity),
+    ]:
+        p = find_file(fn)
+        if p is not None:
+            print(f"Käsitellään: {p}")
+            if handler(p):
+                changed += 1
 
-    gr_path = find_file("build.gradle.kts")
-    if gr_path is not None:
-        print(f"Käsitellään: {gr_path}")
-        if patch_build_gradle(gr_path, should_bump=(changed > 0)):
+    gr_p = find_file("build.gradle.kts")
+    if gr_p is not None:
+        print(f"Käsitellään: {gr_p}")
+        if patch_build_gradle(gr_p, should_bump=(changed > 0)):
             changed += 1
 
     print(f"\nValmis! Muokattuja tiedostoja: {changed}.")
