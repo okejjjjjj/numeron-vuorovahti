@@ -2820,7 +2820,7 @@ class NativeShiftsView(
                             commentTv.visibility = View.GONE
                         }
 
-                        val showOtherRequests = !date.isBefore(LocalDate.now()) && (dayData?.shifts.isNullOrEmpty() && dayData?.absences.isNullOrEmpty())
+                        val showOtherRequests = !date.isBefore(LocalDate.now()) && !hasAnyEntryInWeek(date)
                         if (showOtherRequests && details.otherRequests.isNotEmpty()) {
                             otherRequestsBox.removeAllViews()
                             val headerLabel = details.otherDepartmentTitle.ifEmpty {
