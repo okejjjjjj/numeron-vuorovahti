@@ -1028,6 +1028,7 @@ object UiStyleHelper {
             setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
             setGravity(Gravity.BOTTOM)
             setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.WRAP_CONTENT)
+            @Suppress("DEPRECATION")
             setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
             setDimAmount(dimAmount)
             addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)

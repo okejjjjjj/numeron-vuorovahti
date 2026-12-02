@@ -235,11 +235,11 @@ class ShiftReminderReceiver : BroadcastReceiver() {
             }
         }
 
-        private fun ensureNotificationChannel(nm: NotificationManager) {
+        private fun ensureNotificationChannel(nm: NotificationManager, en: Boolean = false) {
             nm.createNotificationChannel(
                 NotificationChannel(
                     CHANNEL_ID,
-                    "Työvuoro- ja kalenteri-ilmoitukset",
+                    if (en) "Shift and calendar notifications" else "Työvuoro- ja kalenteri-ilmoitukset",
                     NotificationManager.IMPORTANCE_HIGH
                 )
             )
@@ -421,7 +421,7 @@ class ShiftReminderReceiver : BroadcastReceiver() {
             isTest: Boolean
         ) {
             val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            ensureNotificationChannel(nm)
+            ensureNotificationChannel(nm, DemoModeHelper.isEnglish(context))
 
             val btnBgRes = if (isEnding) R.drawable.bg_notif_btn_out else R.drawable.bg_notif_btn_in
             val stampPi = createStampPendingIntent(context, notifId, isEnding, isTest)
@@ -639,12 +639,12 @@ class ShiftReminderReceiver : BroadcastReceiver() {
 
         fun showCalendarChangesNotification(context: Context, changes: List<CalendarChangeItem>) {
             if (changes.isEmpty() || !canPostNotifications(context)) return
-            val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            ensureNotificationChannel(nm)
-
             val en = DemoModeHelper.isEnglish(context)
-            val summary = CalendarChangeTracker.formatSummary(changes)
-            val shownItems = changes.take(6).map { CalendarChangeTracker.formatNotificationLine(it) }.toMutableList()
+            val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            ensureNotificationChannel(nm, en)
+
+            val summary = CalendarChangeTracker.formatSummary(changes, en)
+            val shownItems = changes.take(6).map { CalendarChangeTracker.formatNotificationLine(it, en) }.toMutableList()
             if (changes.size > 6) {
                 shownItems.add(
                     if (en) "...and ${changes.size - 6} more changes" else "...ja ${changes.size - 6} muuta muutosta"
@@ -786,7 +786,7 @@ class ShiftReminderReceiver : BroadcastReceiver() {
         fun showRequestDecisionNotification(context: Context, title: String, body: String, id: Int) {
             if (!canPostNotifications(context)) return
             val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            ensureNotificationChannel(nm)
+            ensureNotificationChannel(nm, DemoModeHelper.isEnglish(context))
 
             val openIntent = Intent(context, MainActivity::class.java).apply {
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP

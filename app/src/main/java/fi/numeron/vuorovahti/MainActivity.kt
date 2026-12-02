@@ -522,7 +522,7 @@ class MainActivity : AppCompatActivity() {
                 Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
             }
             changes.isNotEmpty() -> {
-                val summary = CalendarChangeTracker.formatSummary(changes)
+                val summary = CalendarChangeTracker.formatSummary(changes, en)
                 val msg = if (isDemo) {
                     if (en) "Calendar changes: $summary" else "Kalenterimuutokset: $summary"
                 } else {

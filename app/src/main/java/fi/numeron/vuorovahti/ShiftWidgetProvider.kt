@@ -78,6 +78,35 @@ class ShiftWidgetProvider : AppWidgetProvider() {
             }
         }
 
+        private fun normalizeWidgetUnitToken(raw: String): String {
+            val noLeadingNums = raw.replace(Regex("^\\d+\\s*"), " ")
+            return noLeadingNums.lowercase().replace(Regex("[^a-zåäö0-9]+"), " ").trim().replace(Regex("\\s+"), " ")
+        }
+
+        private fun isOtherLocationWidgetShift(context: Context, shift: WorkShift): Boolean {
+            if (shift.isAllDayLeave || shift.location.isBlank()) return false
+            val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            if (!prefs.getBoolean("highlight_other_location_shifts", true)) return false
+            val homeUnitRaw = prefs.getString("home_unit_name", "").orEmpty()
+            val homeTokens = homeUnitRaw
+                .split(",", ";", "|")
+                .map { normalizeWidgetUnitToken(it) }
+                .filter { it.length >= 2 }
+            if (homeTokens.isEmpty()) return false
+
+            val candidates = listOf(shift.location, shift.title)
+                .map { normalizeWidgetUnitToken(it) }
+                .filter { it.isNotEmpty() }
+            if (candidates.isEmpty()) return false
+
+            val matchesHome = candidates.any { cand ->
+                homeTokens.any { h ->
+                    cand.contains(h) || (cand.length >= 3 && h.contains(cand))
+                }
+            }
+            return !matchesHome
+        }
+
         private fun formatDurationShort(mins: Long, en: Boolean): String {
             val h = mins / 60L
             val m = mins % 60L
@@ -156,7 +185,8 @@ class ShiftWidgetProvider : AppWidgetProvider() {
                     }
                 }
                 val timePart = "${displayShift.start.format(FMT_TIME)}–${displayShift.end.format(FMT_TIME)}"
-                mainLine = "$dayPrefix $timePart"
+                val isOtherLoc = isOtherLocationWidgetShift(context, displayShift)
+                mainLine = if (isOtherLoc) "↗ $dayPrefix $timePart" else "$dayPrefix $timePart"
                 val detailParts = listOf(
                     displayShift.location.trim(),
                     displayShift.description.lineSequence().firstOrNull()?.trim().orEmpty()
