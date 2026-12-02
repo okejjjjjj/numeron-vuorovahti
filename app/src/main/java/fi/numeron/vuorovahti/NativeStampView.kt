@@ -2268,7 +2268,7 @@ class NativeStampView(
                 }
                 txtSheetError.visibility = View.GONE
                 setSheetBusy(true)
-                scope.launch {
+                scope.launch saveStampJob@{
                     val res = NumeronApiClient.saveEditedOrMissingStamp(
                         context = context,
                         stampId = panelState.stampId,
@@ -2278,7 +2278,7 @@ class NativeStampView(
                         time = selectedTime,
                         comment = note
                     )
-                    if (!dialog.isShowing) return@launch
+                    if (!dialog.isShowing) return@saveStampJob
                     setSheetBusy(false)
                     when (res) {
                         is StampSubmitResult.Success -> {
@@ -2362,9 +2362,9 @@ class NativeStampView(
                         confirmSheet.dismiss()
                         txtSheetError.visibility = View.GONE
                         setSheetBusy(true)
-                        scope.launch {
+                        scope.launch deleteStampJob@{
                             val delRes = NumeronApiClient.deleteStamp(context, panelState.stampId, note)
-                            if (!dialog.isShowing) return@launch
+                            if (!dialog.isShowing) return@deleteStampJob
                             setSheetBusy(false)
                             when (delRes) {
                                 is StampSubmitResult.Success -> {
