@@ -1,18 +1,28 @@
 #!/usr/bin/env python3
 """
-Numeron Vuorovahti – Korjaus-patch.py (NativeShiftsView.kt):
-- Yhdistää kuukausihaun työvuorot olemassa oleviin välimuistivuoroihin kuukausikohtaisesti
-  sen sijaan että ylikirjoittaisi koko välimuistin vain yhden selatun kuukauden vuoroilla
-  (estää muiden kuukausien vuorojen virheellisen merkitsemisen "poistetuksi")
-- Nostaa versionCode +1 ja versionName +1 vain tiedostojen muuttuessa (idempotentti)
+Numeron Vuorovahti – Idempotentti patch.py (NativeShiftsView.kt):
+1) Näyttää muiden esittämät toiveet päivänäkymässä vain tuleville päiville,
+   joilla ei ole vielä merkittyä työvuoroa tai poissaoloa
+2) Pitää viikon/kuukauden rajan ylittävät poissaolopalkit yhtenäisinä
+3) Lisää omiin toiveisiin pienen merkinnän (✦) ja tilan sekä kalenteriruudukossa että päivänäkymässä
+4) Nostaa versionCode +1 ja versionName +1 vain tiedostojen muuttuessa
 """
 
 import re
 import sys
 from pathlib import Path
 
-OLD_BLOCK = '                                val parsedWorkShifts = NumeronParser.parseCalendarDoc(doc)\n                                if (parsedWorkShifts != null) {\n                                    val cookies = SessionCookieStore.getCookieHeader(context, baseUrlForSync)\n                                    val circleDates = mutableSetOf<LocalDate>().apply {\n                                        parsed.days.values.forEach { day ->\n                                            if (day.hasCommentCircle) add(day.date)\n                                        }\n                                    }\n                                    val enriched = NumeronParser.enrichShiftsWithListCommentsFromCircleDates(\n                                        baseUrl = baseUrlForSync,\n                                        cookieHeader = cookies,\n                                        circleDates = circleDates,\n                                        shifts = parsedWorkShifts\n                                    )\n                                    val allShifts = NumeronParser.mergeConsecutiveLeaves(enriched)\n                                    CalendarSyncHelper.saveCachedShifts(context, allShifts)\n                                    val calId = CalendarSyncHelper.getTargetCalendarId(context)\n                                    val detected = if (calId != null) {\n                                        CalendarSyncHelper.syncShiftsToCalendar(context, calId, allShifts)\n                                    } else {\n                                        emptyList()\n                                    }'
-NEW_BLOCK = '                                val parsedWorkShifts = NumeronParser.parseCalendarDoc(doc)\n                                if (parsedWorkShifts != null) {\n                                    val cookies = SessionCookieStore.getCookieHeader(context, baseUrlForSync)\n                                    val circleDates = mutableSetOf<LocalDate>().apply {\n                                        parsed.days.values.forEach { day ->\n                                            if (day.hasCommentCircle) add(day.date)\n                                        }\n                                    }\n                                    val enriched = NumeronParser.enrichShiftsWithListCommentsFromCircleDates(\n                                        baseUrl = baseUrlForSync,\n                                        cookieHeader = cookies,\n                                        circleDates = circleDates,\n                                        shifts = parsedWorkShifts\n                                    )\n                                    val monthYearMonth = YearMonth.of(ym.year, ym.monthValue)\n                                    val existingCached = CalendarSyncHelper.loadCachedShifts(context).orEmpty()\n                                    val mergedMonths = existingCached.filterNot { sh ->\n                                        YearMonth.from(sh.start) == monthYearMonth ||\n                                            (!sh.isAllDayLeave && YearMonth.from(sh.end) == monthYearMonth)\n                                    } + enriched\n                                    val allShifts = NumeronParser.mergeConsecutiveLeaves(mergedMonths)\n                                    CalendarSyncHelper.saveCachedShifts(context, allShifts)\n                                    val calId = CalendarSyncHelper.getTargetCalendarId(context)\n                                    val detected = if (calId != null) {\n                                        CalendarSyncHelper.syncShiftsToCalendar(context, calId, allShifts)\n                                    } else {\n                                        emptyList()\n                                    }'
+OLD_OTHER_REQ_CHECK = '                        if (details.otherRequests.isNotEmpty()) {'
+NEW_OTHER_REQ_CHECK = '                        val showOtherRequests = !date.isBefore(LocalDate.now()) && (dayData?.shifts.isNullOrEmpty() && dayData?.absences.isNullOrEmpty())\n                        if (showOtherRequests && details.otherRequests.isNotEmpty()) {'
+
+OLD_SPAN_WHILE = '                    while (endOff + 1 <= 6 &&\n                        weekRegularKeysByDay[endOff + 1].containsKey(key) &&\n                        weekHeaderWeight[endOff + 1] == weekHeaderWeight[startOff]\n                    ) {'
+NEW_SPAN_WHILE = '                    while (endOff + 1 <= 6 &&\n                        weekRegularKeysByDay[endOff + 1].containsKey(key)\n                    ) {'
+
+OLD_REQ_BADGE = '                // 4. TOIVEET\n                dayData?.requests?.forEach { req ->\n                    val badge = TextView(context).apply {\n                        text = req.title\n                        setTextColor(reqFgColor)\n                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f)\n                        setTypeface(null, Typeface.BOLD)\n                        maxLines = 1\n                        ellipsize = TextUtils.TruncateAt.END\n                        includeFontPadding = false\n                        background = UiStyleHelper.hairlineBg(context, reqBg, 5f, reqBd)\n                        setPadding(dp(3), dp(2), dp(3), dp(2))\n                        alpha = contentAlpha\n                    }\n                    cell.addView(\n                        badge,\n                        LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {\n                            bottomMargin = dp(2)\n                        }\n                    )\n                }'
+NEW_REQ_BADGE = '                // 4. TOIVEET + TILA (kalenterissa pieni merkki + lyhyt tila)\n                dayData?.requests?.forEach { req ->\n                    val matchedReq = try {\n                        val cachedReqs = NumeronApiClient.loadCachedRequests(context, "active").orEmpty() +\n                            NumeronApiClient.loadCachedRequests(context, "old").orEmpty()\n                        cachedReqs.firstOrNull { item ->\n                            val fromD = item.dateFrom\n                            val toD = item.dateTo ?: fromD\n                            val onDate = fromD != null && toD != null && !date.isBefore(fromD) && !date.isAfter(toD)\n                            val titleMatch = req.title.contains(item.type, ignoreCase = true) ||\n                                item.type.contains(req.title, ignoreCase = true)\n                            onDate && titleMatch\n                        }\n                    } catch (_: Exception) {\n                        null\n                    }\n                    val statusShort = matchedReq?.let { item ->\n                        when (item.statusCode) {\n                            50 -> if (en) "OK" else "Hyv."\n                            40 -> if (en) "Part." else "Ositt."\n                            80 -> if (en) "Rej." else "Hyl."\n                            10 -> if (en) "Pend." else "Od."\n                            else -> item.statusDescription.take(6).trim()\n                        }\n                    }.orEmpty()\n                    val badgeText = if (statusShort.isNotEmpty()) "✦ ${req.title} ($statusShort)" else "✦ ${req.title}"\n                    val badge = TextView(context).apply {\n                        text = badgeText\n                        setTextColor(reqFgColor)\n                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f)\n                        setTypeface(null, Typeface.BOLD)\n                        maxLines = 1\n                        ellipsize = TextUtils.TruncateAt.END\n                        includeFontPadding = false\n                        background = UiStyleHelper.hairlineBg(context, reqBg, 5f, reqBd)\n                        setPadding(dp(3), dp(2), dp(3), dp(2))\n                        alpha = contentAlpha\n                    }\n                    cell.addView(\n                        badge,\n                        LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {\n                            bottomMargin = dp(2)\n                        }\n                    )\n                }'
+
+OLD_DAY_REQ_CARD = '        dayData?.requests?.forEach { req ->\n            hasAny = true\n            val tv = TextView(context).apply {\n                val (rBg, rBd, rFg) = UiStyleHelper.requestColors(context)\n                text = (if (en) "Request: " else "Toive: ") + req.title\n                setTextColor(Color.parseColor(rFg))\n                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)\n                background = UiStyleHelper.hairlineBg(context, rBg, 12f, rBd)\n                setPadding(dp(12), dp(10), dp(12), dp(10))\n            }\n            contentBox.addView(\n                tv,\n                LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {\n                    bottomMargin = dp(8)\n                }\n            )\n        }'
+NEW_DAY_REQ_CARD = '        dayData?.requests?.forEach { req ->\n            hasAny = true\n            val matchedReq = try {\n                val cachedReqs = NumeronApiClient.loadCachedRequests(context, "active").orEmpty() +\n                    NumeronApiClient.loadCachedRequests(context, "old").orEmpty()\n                cachedReqs.firstOrNull { item ->\n                    val fromD = item.dateFrom\n                    val toD = item.dateTo ?: fromD\n                    val onDate = fromD != null && toD != null && !date.isBefore(fromD) && !date.isAfter(toD)\n                    val titleMatch = req.title.contains(item.type, ignoreCase = true) ||\n                        item.type.contains(req.title, ignoreCase = true)\n                    onDate && titleMatch\n                }\n            } catch (_: Exception) {\n                null\n            }\n            val statusText = matchedReq?.statusDescription.orEmpty().ifEmpty {\n                when (matchedReq?.statusCode) {\n                    50 -> if (en) "Approved" else "Hyväksytty"\n                    40 -> if (en) "Partially approved" else "Osittain hyväksytty"\n                    80 -> if (en) "Rejected" else "Hylätty"\n                    10 -> if (en) "Pending" else "Odottaa käsittelyä"\n                    else -> ""\n                }\n            }\n            val timeRangeText = if (matchedReq != null && matchedReq.timeFromText.isNotEmpty() && matchedReq.timeToText.isNotEmpty()) {\n                " (${matchedReq.timeFromText}–${matchedReq.timeToText})"\n            } else {\n                ""\n            }\n            val prefix = if (en) "My request: " else "Oma toive: "\n            val displayText = if (statusText.isNotEmpty()) {\n                "$prefix${req.title}$timeRangeText • $statusText"\n            } else {\n                "$prefix${req.title}$timeRangeText"\n            }\n            val tv = TextView(context).apply {\n                val (rBg, rBd, rFg) = UiStyleHelper.requestColors(context)\n                text = displayText\n                setTextColor(Color.parseColor(rFg))\n                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)\n                setTypeface(null, Typeface.BOLD)\n                background = UiStyleHelper.hairlineBg(context, rBg, 12f, rBd)\n                setPadding(dp(12), dp(10), dp(12), dp(10))\n                UiStyleHelper.applyTabularNums(this)\n            }\n            contentBox.addView(\n                tv,\n                LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {\n                    bottomMargin = dp(8)\n                }\n            )\n        }'
 
 
 def find_file(filename: str) -> Path | None:
@@ -44,18 +54,38 @@ def write_text_keep_nl(path: Path, content: str, nl: str) -> None:
     path.write_bytes(out.encode("utf-8"))
 
 
+def replace_once(text: str, old: str, new: str, label: str) -> str:
+    if old and new and old in new:
+        if new in text:
+            print(f"  [OK - jo sovellettu] {label}")
+            return text
+        if old in text:
+            print(f"  [PÄIVITETTY] {label}")
+            return text.replace(old, new, 1)
+    else:
+        if old in text:
+            print(f"  [PÄIVITETTY] {label}")
+            return text.replace(old, new, 1)
+        if new and new in text:
+            print(f"  [OK - jo sovellettu] {label}")
+            return text
+    print(f"  [VAROITUS - kohdetta ei löytynyt] {label}")
+    return text
+
+
 def patch_native_shifts_view(path: Path) -> bool:
     text, nl = read_text_keep_nl(path)
-    if NEW_BLOCK in text:
-        print("  [OK - jo sovellettu] NativeShiftsView: kuukausikohtainen välimuistin yhdistäminen")
-        return False
-    if OLD_BLOCK not in text:
-        print("  [VAROITUS - kohdetta ei löytynyt] NativeShiftsView: kuukausikohtainen välimuistin yhdistäminen")
-        return False
-    updated = text.replace(OLD_BLOCK, NEW_BLOCK, 1)
-    write_text_keep_nl(path, updated, nl)
-    print("  [PÄIVITETTY] NativeShiftsView: kuukausikohtainen välimuistin yhdistäminen")
-    return True
+    orig = text
+
+    text = replace_once(text, OLD_OTHER_REQ_CHECK, NEW_OTHER_REQ_CHECK, "NativeShiftsView: rajaa muiden toiveet tuleviin vuorottamattomiin päiviin")
+    text = replace_once(text, OLD_SPAN_WHILE, NEW_SPAN_WHILE, "NativeShiftsView: yhtenäinen poissaolopalkki viikon/kuukauden rajalla")
+    text = replace_once(text, OLD_REQ_BADGE, NEW_REQ_BADGE, "NativeShiftsView: merkki ja lyhyt tila omiin toiveisiin kalenterissa")
+    text = replace_once(text, OLD_DAY_REQ_CARD, NEW_DAY_REQ_CARD, "NativeShiftsView: oma toive ja tila päivänäkymässä")
+
+    if text != orig:
+        write_text_keep_nl(path, text, nl)
+        return True
+    return False
 
 
 def patch_build_gradle(path: Path, should_bump: bool) -> bool:
