@@ -4107,7 +4107,8 @@ class NativeShiftsView(
                     detail = detailParts.joinToString(" • ")
                 )
             )
-            if (item.id.isNotEmpty()) seenCachedIds.add(item.id)
+            val reqIdStr = item.id.toString().trim()
+            if (reqIdStr.isNotEmpty() && reqIdStr != "null") seenCachedIds.add(reqIdStr)
         }
 
         var d = rangeStart
