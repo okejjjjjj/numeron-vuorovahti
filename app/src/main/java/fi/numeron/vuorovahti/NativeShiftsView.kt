@@ -3565,6 +3565,8 @@ class NativeShiftsView(
             itemsHost.removeAllViews()
             var targetView: View? = null
             val weekHasWorkOrAbsence = entries.any { it.shifts.isNotEmpty() || it.absences.isNotEmpty() }
+            val combinedMap = buildCombinedDayMap()
+            val cachedUserRequests = ShiftRequestsHelper.loadDistinctUserRequests(context)
 
             for (entry in entries) {
                 val isSelectedDay = entry.date == focusDate
@@ -3686,6 +3688,46 @@ class NativeShiftsView(
                     )
                 }
 
+                val dayDisplayRequests = (
+                    combinedMap[entry.date]
+                        ?: getMemoryMonth(YearMonth.from(entry.date))?.first?.days?.get(entry.date)
+                    )?.requests.orEmpty()
+                val mergedDayRequests = ShiftRequestsHelper.mergeRequestsForDate(
+                    date = entry.date,
+                    displayRequests = dayDisplayRequests,
+                    cachedRequests = cachedUserRequests
+                )
+                mergedDayRequests.forEach { (reqTitle, matchedReq) ->
+                    dayHasContent = true
+                    val statusText = ShiftRequestsHelper.resolveStatusLabel(matchedReq, en)
+                    val timeRangeText = ShiftRequestsHelper.formatTimeRange(matchedReq)
+                    val prefix = if (en) "My request: " else "Oma toive: "
+                    val displayText = if (statusText.isNotEmpty()) {
+                        "$prefix$reqTitle$timeRangeText • $statusText"
+                    } else {
+                        "$prefix$reqTitle$timeRangeText"
+                    }
+                    val (rBg, rBd, rFg) = when {
+                        matchedReq == null -> UiStyleHelper.requestColors(context)
+                        matchedReq.statusCode == 50 -> UiStyleHelper.positiveColors(context)
+                        matchedReq.statusCode == 40 -> UiStyleHelper.warningColors(context)
+                        matchedReq.statusCode == 80 -> UiStyleHelper.negativeColors(context)
+                        else -> UiStyleHelper.infoColors(context)
+                    }
+                    dayCard.addView(
+                        TextView(context).apply {
+                            text = displayText
+                            setTextColor(Color.parseColor(rFg))
+                            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                            setTypeface(null, Typeface.BOLD)
+                            background = UiStyleHelper.hairlineBg(context, rBg, 8f, rBd)
+                            setPadding(dp(10), dp(6), dp(10), dp(6))
+                            UiStyleHelper.applyTabularNums(this)
+                        },
+                        LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6) }
+                    )
+                }
+
                 if (!weekHasWorkOrAbsence && entry.otherRequests.isNotEmpty()) {
                     dayHasContent = true
                     val (rBg, rBd, rFg) = UiStyleHelper.requestColors(context)
@@ -3742,7 +3784,7 @@ class NativeShiftsView(
                     dayCard.addView(reqSub)
                 }
 
-                if (entry.shifts.isEmpty() && entry.absences.isEmpty() && entry.comments.isEmpty() && (weekHasWorkOrAbsence || entry.otherRequests.isEmpty())) {
+                if (entry.shifts.isEmpty() && entry.absences.isEmpty() && entry.comments.isEmpty() && mergedDayRequests.isEmpty() && (weekHasWorkOrAbsence || entry.otherRequests.isEmpty())) {
                     dayCard.addView(
                         TextView(context).apply {
                             text = if (en) "No shifts or requests" else "Ei vuoroja tai toiveita"
