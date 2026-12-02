@@ -1,15 +1,136 @@
 #!/usr/bin/env python3
 # Numeron Vuorovahti – Idempotentti patch.py:
-# Lisää Asetusten "Kirjautuminen ja yhteys" -osioon napin kaikkien sovellustietojen
-# poistamiseen sekä erillisen vahvistuskysymyksen kalenterimerkintöjen poistamisesta.
+# Korjaa "Poista kaikki tietoni sovelluksesta" -toiminnon viittaukset ja kalenterimerkintöjen kyselyn.
 
 import re
 import sys
 from pathlib import Path
 
-OLD_ANCHOR = '        authCard.addView(TextView(context).apply {\n            text = if (en) "Read privacy policy →" else "Lue tietoturvaseloste →"\n            textSize = 12.5f\n            setTypeface(null, Typeface.BOLD)\n            setTextColor(accentColor)\n            paintFlags = paintFlags or Paint.UNDERLINE_TEXT_FLAG\n            setPadding(0, dp(4), 0, dp(2))\n            setOnClickListener { openPrivacyPolicy() }\n        })'
-WIPE_BLOCK = '\n\n        fun wipeLocalAppData(appCtx: Context) {\n            SecureCredentialManager.clearCredentials(appCtx)\n            SessionCookieStore.clear(appCtx)\n            PeriodBalanceManager.clearAllBaselines(appCtx)\n            CalendarChangeTracker.clearChanges(appCtx)\n            ShiftReminderReceiver.cancelActiveStampNotifications(appCtx)\n            appCtx.cacheDir?.listFiles()?.forEach { f ->\n                if (f.isFile && (f.name.endsWith(".json") || f.name.endsWith(".tmp"))) {\n                    try { f.delete() } catch (_: Exception) {}\n                }\n            }\n            java.io.File(appCtx.cacheDir, "shared_schedules").listFiles()?.forEach { f ->\n                try { f.delete() } catch (_: Exception) {}\n            }\n            appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)\n                .edit()\n                .clear()\n                .apply()\n            ShiftWidgetProvider.updateAllWidgets(appCtx)\n            QuickStampTileService.requestTileUpdate(appCtx)\n        }\n\n        val btnDeleteAllData = Button(context).apply {\n            text = if (en) "Delete all my data from the app" else "Poista kaikki tietoni sovelluksesta"\n            styleButton(this, themeNegBg, themeNegBd, themeNegFg)\n            setOnClickListener {\n                UiStyleHelper.performTickHaptic(it)\n                showConfirmSheet(\n                    header = if (en) "Delete all app data?" else "Poistetaanko kaikki tiedot?",\n                    message = if (en) {\n                        "This deletes saved credentials, session cookies, organization settings, period balance history, and local caches from the app."\n                    } else {\n                        "Tämä poistaa sovelluksesta tallennetut tunnukset, istuntotiedot, organisaatioasetukset, jaksojen saldohistorian ja paikalliset välimuistit."\n                    },\n                    positiveLabel = if (en) "Delete all data" else "Poista kaikki",\n                    negativeLabel = if (en) "Cancel" else "Peruuta",\n                    positiveDanger = true,\n                    onPositive = {\n                        val appCtx = context.applicationContext\n                        val targetCalId = CalendarSyncHelper.getTargetCalendarId(appCtx)\n                        CoroutineScope(Dispatchers.IO).launch {\n                            wipeLocalAppData(appCtx)\n                            val futureCount = if (targetCalId != null) {\n                                CalendarSyncHelper.countFutureSyncedEvents(appCtx, targetCalId)\n                            } else {\n                                0\n                            }\n                            withContext(Dispatchers.Main) {\n                                val act = context as? Activity\n                                if (act != null && (act.isFinishing || act.isDestroyed)) return@withContext\n                                fun finishWipe(deletedCalEvents: Boolean = false) {\n                                    isDialogDismissed = true\n                                    try { dialog.dismiss() } catch (_: Exception) {}\n                                    onSaved()\n                                    val msg = if (en) {\n                                        if (deletedCalEvents) "All app data and synced calendar events deleted"\n                                        else "All local app data deleted"\n                                    } else {\n                                        if (deletedCalEvents) "Kaikki sovellustiedot ja kalenterimerkinnät poistettu"\n                                        else "Kaikki sovelluksen paikalliset tiedot poistettu"\n                                    }\n                                    Toast.makeText(appCtx, msg, Toast.LENGTH_SHORT).show()\n                                }\n                                if (targetCalId != null && futureCount > 0) {\n                                    showConfirmSheet(\n                                        header = if (en) "Delete calendar events?" else "Poistetaanko kalenterimerkinnät?",\n                                        message = if (en) {\n                                            "Do you also want to delete the upcoming shifts added to Google Calendar by this app ($futureCount events)?"\n                                        } else {\n                                            "Poistetaanko myös tämän sovelluksen Google-kalenteriin lisäämät tulevat työvuorot ($futureCount kpl)?"\n                                        },\n                                        positiveLabel = if (en) "Delete events" else "Poista merkinnät",\n                                        negativeLabel = if (en) "Keep events" else "Säilytä merkinnät",\n                                        positiveDanger = true,\n                                        onPositive = {\n                                            CoroutineScope(Dispatchers.IO).launch {\n                                                CalendarSyncHelper.deleteFutureSyncedEvents(appCtx, targetCalId)\n                                                withContext(Dispatchers.Main) {\n                                                    finishWipe(deletedCalEvents = true)\n                                                }\n                                            }\n                                        },\n                                        onNegative = { finishWipe(deletedCalEvents = false) }\n                                    )\n                                } else {\n                                    finishWipe(deletedCalEvents = false)\n                                }\n                            }\n                        }\n                    }\n                )\n            }\n        }\n        authCard.addView(\n            btnDeleteAllData,\n            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {\n                topMargin = dp(10)\n            }\n        )'
-MARKER = "fun wipeLocalAppData(appCtx: Context)"
+OLD_COLORS = '        val (themeWarnBg, _, themeWarnFg) = UiStyleHelper.warningColors(context)'
+NEW_COLORS = (
+    '        val (themeWarnBg, _, themeWarnFg) = UiStyleHelper.warningColors(context)\n'
+    '        val (themeNegBg, themeNegBd, themeNegFg) = UiStyleHelper.negativeColors(context)'
+)
+
+OLD_CONFIRM_REF = '        var isDialogDismissed = false'
+NEW_CONFIRM_REF = (
+    '        var isDialogDismissed = false\n'
+    '        var openConfirmSheetFn: ((String, String, String, String, Boolean, () -> Unit, () -> Unit) -> Unit)? = null'
+)
+
+OLD_CONFIRM_BIND = '            sheet.show()\n        }\n\n        btnSync.setOnClickListener'
+NEW_CONFIRM_BIND = (
+    '            sheet.show()\n        }\n'
+    '        openConfirmSheetFn = { h, m, posL, negL, danger, onPos, onNeg ->\n'
+    '            showConfirmSheet(h, m, posL, negL, danger, onPos, onNeg)\n'
+    '        }\n\n'
+    '        btnSync.setOnClickListener'
+)
+
+PRIVACY_MARKER = '            setOnClickListener { openPrivacyPolicy() }\n        })'
+
+WIPE_BLOCK = """
+
+        fun wipeLocalAppData(appCtx: Context) {
+            SecureCredentialManager.clearCredentials(appCtx)
+            SessionCookieStore.clear(appCtx)
+            PeriodBalanceManager.clearAllBaselines(appCtx)
+            CalendarChangeTracker.clearChanges(appCtx)
+            ShiftReminderReceiver.cancelActiveStampNotifications(appCtx)
+            appCtx.cacheDir?.listFiles()?.forEach { f ->
+                if (f.isFile && (f.name.endsWith(".json") || f.name.endsWith(".tmp"))) {
+                    try { f.delete() } catch (_: Exception) {}
+                }
+            }
+            java.io.File(appCtx.cacheDir, "shared_schedules").listFiles()?.forEach { f ->
+                try { f.delete() } catch (_: Exception) {}
+            }
+            appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .edit()
+                .clear()
+                .apply()
+            ShiftWidgetProvider.updateAllWidgets(appCtx)
+            QuickStampTileService.requestTileUpdate(appCtx)
+        }
+
+        val btnDeleteAllData = Button(context).apply {
+            text = if (en) "Delete all my data from the app" else "Poista kaikki tietoni sovelluksesta"
+            styleButton(this, themeNegBg, themeNegBd, themeNegFg)
+            setOnClickListener {
+                UiStyleHelper.performTickHaptic(it)
+                openConfirmSheetFn?.invoke(
+                    if (en) "Delete all app data?" else "Poistetaanko kaikki tiedot?",
+                    if (en) {
+                        "This deletes saved credentials, session cookies, organization settings, period balance history, and local caches from the app."
+                    } else {
+                        "Tämä poistaa sovelluksesta tallennetut tunnukset, istuntotiedot, organisaatioasetukset, jaksojen saldohistorian ja paikalliset välimuistit."
+                    },
+                    if (en) "Delete all data" else "Poista kaikki",
+                    if (en) "Cancel" else "Peruuta",
+                    true,
+                    {
+                        val appCtx = context.applicationContext
+                        val targetCalId = CalendarSyncHelper.getTargetCalendarId(appCtx)
+                        CoroutineScope(Dispatchers.IO).launch {
+                            wipeLocalAppData(appCtx)
+                            val futureCount = if (targetCalId != null) {
+                                CalendarSyncHelper.countFutureSyncedEvents(appCtx, targetCalId)
+                            } else {
+                                0
+                            }
+                            withContext(Dispatchers.Main) {
+                                val act = context as? Activity
+                                if (act != null && (act.isFinishing || act.isDestroyed)) return@withContext
+                                fun finishWipe(deletedCalEvents: Boolean = false) {
+                                    isDialogDismissed = true
+                                    try { dialogRef?.dismiss() } catch (_: Exception) {}
+                                    onSaved()
+                                    val msg = if (en) {
+                                        if (deletedCalEvents) "All app data and synced calendar events deleted"
+                                        else "All local app data deleted"
+                                    } else {
+                                        if (deletedCalEvents) "Kaikki sovellustiedot ja kalenterimerkinnät poistettu"
+                                        else "Kaikki sovelluksen paikalliset tiedot poistettu"
+                                    }
+                                    Toast.makeText(appCtx, msg, Toast.LENGTH_SHORT).show()
+                                }
+                                if (targetCalId != null && futureCount > 0) {
+                                    openConfirmSheetFn?.invoke(
+                                        if (en) "Delete calendar events?" else "Poistetaanko kalenterimerkinnät?",
+                                        if (en) {
+                                            "Do you also want to delete the upcoming shifts added to Google Calendar by this app ($futureCount events)?"
+                                        } else {
+                                            "Poistetaanko myös tämän sovelluksen Google-kalenteriin lisäämät tulevat työvuorot ($futureCount kpl)?"
+                                        },
+                                        if (en) "Delete events" else "Poista merkinnät",
+                                        if (en) "Keep events" else "Säilytä merkinnät",
+                                        true,
+                                        {
+                                            CoroutineScope(Dispatchers.IO).launch {
+                                                CalendarSyncHelper.deleteFutureSyncedEvents(appCtx, targetCalId)
+                                                withContext(Dispatchers.Main) {
+                                                    finishWipe(deletedCalEvents = true)
+                                                }
+                                            }
+                                        },
+                                        { finishWipe(deletedCalEvents = false) }
+                                    )
+                                } else {
+                                    finishWipe(deletedCalEvents = false)
+                                }
+                            }
+                        }
+                    },
+                    {}
+                )
+            }
+        }
+        authCard.addView(
+            btnDeleteAllData,
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = dp(10)
+            }
+        )"""
 
 
 def find_file(filename: str) -> Path | None:
@@ -43,15 +164,38 @@ def write_text_keep_nl(path: Path, content: str, nl: str) -> None:
 
 def patch_settings_dialog_helper(path: Path) -> bool:
     text, nl = read_text_keep_nl(path)
-    if MARKER in text:
-        print("  [OK - jo sovellettu] SettingsDialogHelper: tietojen poistopainike ja kalenterimerkintöjen kysely")
-        return False
-    if OLD_ANCHOR in text:
-        updated = text.replace(OLD_ANCHOR, OLD_ANCHOR + WIPE_BLOCK, 1)
-        write_text_keep_nl(path, updated, nl)
-        print("  [PÄIVITETTY] SettingsDialogHelper: lisätty tietojen poistopainike ja kalenterimerkintöjen kysely")
+    orig = text
+
+    if OLD_COLORS in text:
+        text = text.replace(OLD_COLORS, NEW_COLORS, 1)
+        print("  [PÄIVITETTY] themeNegBg, themeNegBd, themeNegFg")
+
+    if OLD_CONFIRM_REF in text:
+        text = text.replace(OLD_CONFIRM_REF, NEW_CONFIRM_REF, 1)
+        print("  [PÄIVITETTY] openConfirmSheetFn-viite")
+
+    if OLD_CONFIRM_BIND in text:
+        text = text.replace(OLD_CONFIRM_BIND, NEW_CONFIRM_BIND, 1)
+        print("  [PÄIVITETTY] openConfirmSheetFn-kytkentä")
+
+    wipe_start = text.find("\n\n        fun wipeLocalAppData(appCtx: Context)")
+    add_view_marker = "        authCard.addView(\n            btnDeleteAllData,"
+    if wipe_start != -1:
+        add_view_pos = text.find(add_view_marker, wipe_start)
+        if add_view_pos != -1:
+            lp_end = text.find("\n        )", add_view_pos)
+            if lp_end != -1:
+                block_end = lp_end + len("\n        )")
+                text = text[:wipe_start] + WIPE_BLOCK + text[block_end:]
+                print("  [PÄIVITETTY] korvattu btnDeleteAllData-lohko")
+    elif PRIVACY_MARKER in text and "fun wipeLocalAppData(appCtx: Context)" not in text:
+        text = text.replace(PRIVACY_MARKER, PRIVACY_MARKER + WIPE_BLOCK, 1)
+        print("  [PÄIVITETTY] lisätty btnDeleteAllData-lohko")
+
+    if text != orig:
+        write_text_keep_nl(path, text, nl)
         return True
-    print("  [VAROITUS - kohdetta ei löytynyt] SettingsDialogHelper")
+    print("  [OK - ei muutoksia]")
     return False
 
 
