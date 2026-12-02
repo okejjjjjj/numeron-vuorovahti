@@ -2302,8 +2302,8 @@ class NativeShiftsView(
                     for ((span, spanTv, placeholder) in spanBindings) {
                         val startCell = dayCells[span.startOffset] ?: continue
                         val endCell = dayCells[span.endOffset] ?: continue
-                        val leftPx = if (span.continuesLeft) startCell.left else startCell.left + insetPx
-                        val rightPx = if (span.continuesRight) endCell.right else endCell.right - insetPx
+                        val leftPx = if (span.continuesLeft) 0 else startCell.left + insetPx
+                        val rightPx = if (span.continuesRight) row.width else endCell.right - insetPx
                         val targetW = (rightPx - leftPx).coerceAtLeast(0)
                         val targetH = placeholder.height
                         val topPx = row.top + startCell.top + placeholder.top
@@ -2315,6 +2315,7 @@ class NativeShiftsView(
                                 lp.height = targetH
                                 lp.leftMargin = leftPx
                                 lp.topMargin = topPx
+                                spanTv.layoutParams = lp
                                 spanTv.measure(
                                     MeasureSpec.makeMeasureSpec(targetW, MeasureSpec.EXACTLY),
                                     MeasureSpec.makeMeasureSpec(targetH, MeasureSpec.EXACTLY)
