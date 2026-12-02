@@ -258,6 +258,14 @@ object CalendarChangeTracker {
                 val newStartDt = Instant.ofEpochMilli(item.startMs).atZone(zone).toLocalDateTime()
                 val newEndDt = Instant.ofEpochMilli(item.endMs).atZone(zone).toLocalDateTime()
 
+                val startDeltaMins = kotlin.math.abs(java.time.Duration.between(oldStartDt, newStartDt).toMinutes())
+                val endDeltaMins = kotlin.math.abs(java.time.Duration.between(oldEndDt, newEndDt).toMinutes())
+                val titleChanged = !oldTitle.isNullOrEmpty() && oldTitle != item.title.trim()
+                val locChanged = item.prevLocation != null && item.prevLocation.trim() != item.location.trim()
+                if (startDeltaMins <= 2L && endDeltaMins <= 2L && !titleChanged && !locChanged) {
+                    return emptyList()
+                }
+
                 if (oldStartDt.toLocalDate() == newStartDt.toLocalDate() &&
                     oldEndDt.toLocalDate() == newEndDt.toLocalDate()
                 ) {

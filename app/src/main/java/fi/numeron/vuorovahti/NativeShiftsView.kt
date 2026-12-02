@@ -1529,6 +1529,33 @@ class NativeShiftsView(
         } else {
             emptyList()
         }
+        val movedOrModifiedDates = HashSet<LocalDate>()
+        for (ch in openCalendarChanges) {
+            val zone = if (ch.isAllDay) ZoneOffset.UTC else systemZone
+            if (ch.type == ChangeType.MODIFIED) {
+                val sDate = Instant.ofEpochMilli(ch.startMs).atZone(zone).toLocalDate()
+                val eDateRaw = Instant.ofEpochMilli(ch.endMs).atZone(zone).toLocalDate()
+                val eDate = if (ch.isAllDay && eDateRaw.isAfter(sDate)) eDateRaw.minusDays(1) else eDateRaw
+                var cur = sDate
+                while (!cur.isAfter(eDate)) {
+                    movedOrModifiedDates.add(cur)
+                    cur = cur.plusDays(1)
+                }
+            } else if (!ch.isAllDay) {
+                val sDate = Instant.ofEpochMilli(ch.startMs).atZone(zone).toLocalDate()
+                movedOrModifiedDates.add(sDate)
+                ch.prevStartMs?.let { pStart ->
+                    movedOrModifiedDates.add(Instant.ofEpochMilli(pStart).atZone(zone).toLocalDate())
+                }
+            }
+        }
+
+        val systemZone = ZoneId.systemDefault()
+        val openCalendarChanges = if (!DemoModeHelper.isDemoEnabled(context)) {
+            CalendarChangeTracker.getLastChanges(context)
+        } else {
+            emptyList()
+        }
         val modifiedDates = HashSet<LocalDate>()
         for (ch in openCalendarChanges) {
             if (ch.type == ChangeType.MODIFIED) {
@@ -2631,9 +2658,108 @@ class NativeShiftsView(
             )
         }
 
+        val dayChanges = if (!DemoModeHelper.isDemoEnabled(context)) {
+            val sysZone = ZoneId.systemDefault()
+            CalendarChangeTracker.getLastChanges(context).filter { ch ->
+                val zone = if (ch.isAllDay) ZoneOffset.UTC else sysZone
+                val sDate = Instant.ofEpochMilli(ch.startMs).atZone(zone).toLocalDate()
+                val eDateRaw = Instant.ofEpochMilli(ch.endMs).atZone(zone).toLocalDate()
+                val eDate = if (ch.isAllDay && eDateRaw.isAfter(sDate)) eDateRaw.minusDays(1) else eDateRaw
+                val onNewSpan = !date.isBefore(sDate) && !date.isAfter(eDate)
+                val onOldDate = ch.prevStartMs?.let { pStart ->
+                    date == Instant.ofEpochMilli(pStart).atZone(zone).toLocalDate()
+                } == true
+                onNewSpan || onOldDate
+            }
+        } else {
+            emptyList()
+        }
+
+        if (dayChanges.isNotEmpty()) {
+            val (iBg, iBd, iFgHex) = UiStyleHelper.infoColors(context)
+            val chCard = LinearLayout(context).apply {
+                orientation = VERTICAL
+                background = UiStyleHelper.hairlineBg(context, iBg, 12f, iBd)
+                setPadding(dp(12), dp(10), dp(12), dp(10))
+            }
+            chCard.addView(
+                TextView(context).apply {
+                    text = if (en) "CALENDAR SYNC CHANGES" else "KALENTERISYNKRONOINNIN MUUTOKSET"
+                    setTextColor(Color.parseColor(iFgHex))
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+                    setTypeface(null, Typeface.BOLD)
+                    letterSpacing = 0.05f
+                }
+            )
+            for (ch in dayChanges) {
+                val baseDisplay = CalendarChangeTracker.formatChangeDisplay(ch, en)
+                val extraMoveInfo = if (!ch.isAllDay && ch.prevStartMs != null && ch.prevEndMs != null) {
+                    val zone = ZoneId.systemDefault()
+                    val oldStart = Instant.ofEpochMilli(ch.prevStartMs).atZone(zone).toLocalDateTime()
+                    val oldEnd = Instant.ofEpochMilli(ch.prevEndMs).atZone(zone).toLocalDateTime()
+                    val newStart = Instant.ofEpochMilli(ch.startMs).atZone(zone).toLocalDateTime()
+                    val newEnd = Instant.ofEpochMilli(ch.endMs).atZone(zone).toLocalDateTime()
+                    if (oldStart.toLocalDate() != newStart.toLocalDate() || oldEnd.toLocalDate() != newEnd.toLocalDate()) {
+                        val oldStr = "${oldStart.format(FMT_DATE_PADDED)} ${oldStart.format(FMT_TIME)}–${oldEnd.format(FMT_TIME)}"
+                        val newStr = "${newStart.format(FMT_DATE_PADDED)} ${newStart.format(FMT_TIME)}–${newEnd.format(FMT_TIME)}"
+                        if (en) "Moved: $oldStr → $newStr" else "Siirtynyt: $oldStr → $newStr"
+                    } else {
+                        null
+                    }
+                } else {
+                    null
+                }
+                val fullDisplay = if (extraMoveInfo != null && extraMoveInfo !in baseDisplay) {
+                    "$baseDisplay
+$extraMoveInfo"
+                } else {
+                    baseDisplay
+                }
+                chCard.addView(
+                    TextView(context).apply {
+                        text = fullDisplay
+                        setTextColor(Color.parseColor(UiStyleHelper.textPrimaryHex(context)))
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                        setPadding(0, dp(4), 0, 0)
+                        UiStyleHelper.applyTabularNums(this)
+                    }
+                )
+            }
+            contentBox.addView(
+                chCard,
+                LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                    bottomMargin = dp(8)
+                }
+            )
+        }
+
         root.addView(contentBox)
 
         val dialog = UiStyleHelper.createBottomSheetDialog(context, root)
+
+        if (dayChanges.isNotEmpty()) {
+            val btnManageChanges = Button(context).apply {
+                text = if (en) "Manage changes" else "Hallitse muutoksia"
+                isAllCaps = false
+                setTextColor(Color.parseColor(UiStyleHelper.accentHex(context)))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+                setTypeface(null, Typeface.BOLD)
+                background = UiStyleHelper.rippleHairlineBg(context, btnBg, 12f)
+                setOnClickListener {
+                    UiStyleHelper.performTickHaptic(it)
+                    dialog.dismiss()
+                    CalendarChangeTracker.showManageChangesDialog(context) {
+                        renderCalendarGridIfChanged(forceRender = true)
+                    }
+                }
+            }
+            root.addView(
+                btnManageChanges,
+                LayoutParams(LayoutParams.MATCH_PARENT, dp(42)).apply {
+                    bottomMargin = dp(6)
+                }
+            )
+        }
 
         if (dayChanges.isNotEmpty()) {
             val btnManageChanges = Button(context).apply {
