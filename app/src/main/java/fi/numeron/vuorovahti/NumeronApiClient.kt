@@ -1956,4 +1956,18 @@ object NumeronApiClient {
         val file = monthCacheFile(context, year, month)
         return if (file.exists()) file.lastModified() else 0L
     }
+
+    fun clearCalendarDisplayCache(context: Context): Int {
+        synchronized(cacheIoLock) {
+            var deletedCount = 0
+            val dir = context.cacheDir ?: return 0
+            val files = dir.listFiles() ?: return 0
+            for (f in files) {
+                if (f.isFile && f.name.startsWith("vv_month_") && f.name.endsWith(".json")) {
+                    if (f.delete()) deletedCount++
+                }
+            }
+            return deletedCount
+        }
+    }
 }

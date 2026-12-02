@@ -164,7 +164,8 @@ object SettingsDialogHelper {
         onManualSync: () -> Unit,
         onManageChanges: () -> Unit,
         onTestNotification: (Int) -> Unit,
-        onSaved: () -> Unit
+        onSaved: () -> Unit,
+        onClearCalendarCache: (() -> Int)? = null
     ) {
         val en = DemoModeHelper.isEnglish(context)
         val isDemoActive = DemoModeHelper.isDemoEnabled(context)
@@ -241,6 +242,9 @@ object SettingsDialogHelper {
         headerBar.addView(headerTitleCol)
 
         var dialogRef: Dialog? = null
+        var btnClearCacheRef: Button? = null
+        var debugCacheTapCount = 0
+        var lastDebugCacheTapMs = 0L
         var testCredentialsJob: Job? = null
         var isDialogDismissed = false
 
@@ -1052,6 +1056,37 @@ object SettingsDialogHelper {
             setPadding(0, dp(4), 0, dp(2))
             setOnClickListener { openPrivacyPolicy() }
         })
+        authCard.addView(TextView(context).apply {
+            text = if (en) {
+                "Local cache & diagnostic options are hidden by default."
+            } else {
+                "Paikalliset välimuisti- ja vianmääritysasetukset ovat oletuksena piilossa."
+            }
+            textSize = 11f
+            setTextColor(mutedTextColor)
+            setPadding(0, dp(2), 0, dp(2))
+            setOnClickListener {
+                val now = System.currentTimeMillis()
+                if (now - lastDebugCacheTapMs > 2000L) {
+                    debugCacheTapCount = 0
+                }
+                lastDebugCacheTapMs = now
+                debugCacheTapCount += 1
+                if (debugCacheTapCount >= 5) {
+                    debugCacheTapCount = 0
+                    btnClearCacheRef?.visibility = View.VISIBLE
+                    Toast.makeText(
+                        context,
+                        if (en) {
+                            "Cache clear button revealed at bottom of About tab"
+                        } else {
+                            "Välimuistin tyhjennysnappi avattu Tietoja-välilehden alaosaan"
+                        },
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+            }
+        })
 
         val statusCard = createSectionCard(secConn, if (en) "Status and schedules" else "Tila ja aikataulut")
         val lastSyncMs = prefs.getLong("last_calendar_sync_ms", 0L)
@@ -1586,6 +1621,31 @@ object SettingsDialogHelper {
             setTextColor(mutedTextColor)
             setPadding(0, dp(10), 0, dp(2))
         })
+
+        val btnClearCache = Button(context).apply {
+            text = if (en) "Clear calendar cache (debug)" else "Tyhjennä kalenterivälimuisti (debug)"
+            styleButton(this, themeBtnHex, themeBorderHex, themeWarnIcon)
+            visibility = View.GONE
+            setOnClickListener {
+                UiStyleHelper.performTickHaptic(it)
+                val deletedCount = if (onClearCalendarCache != null) {
+                    onClearCalendarCache.invoke()
+                } else {
+                    NumeronApiClient.clearCalendarDisplayCache(context)
+                }
+                Toast.makeText(
+                    context,
+                    if (en) {
+                        "Cleared calendar cache ($deletedCount files)"
+                    } else {
+                        "Kalenterivälimuisti tyhjennetty ($deletedCount tiedostoa)"
+                    },
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+        }
+        btnClearCacheRef = btnClearCache
+        aboutCard.addView(btnClearCache)
 
         // === ALAPALKKI ===
         val bottomDivider = View(context).apply {
