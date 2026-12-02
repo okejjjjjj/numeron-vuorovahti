@@ -2202,7 +2202,7 @@ class NativeShiftsView(
                     )
                 }
 
-                // 4. TOIVEET + TILA (kuukausisivulta sekä Toiveet-välimuistista)
+                // 4. TOIVEET: pelkkä statusvärillinen ✦-merkki ilman tekstiä tai laatikkoa ruudukossa
                 val dateCachedReqs = cachedUserRequests.filter { item ->
                     val fromD = item.dateFrom
                     val toD = item.dateTo ?: fromD
@@ -2226,45 +2226,42 @@ class NativeShiftsView(
                         mergedReqBadges.add(item.type to item)
                     }
                 }
-                val posColors = UiStyleHelper.positiveColors(context)
-                val warnColors = UiStyleHelper.warningColors(context)
-                val negColors = UiStyleHelper.negativeColors(context)
-                val infoColors = UiStyleHelper.infoColors(context)
-                mergedReqBadges.forEach { (reqTitle, matchedReq) ->
-                    val statusShort = matchedReq?.let { item ->
-                        when (item.statusCode) {
-                            50 -> if (en) "OK" else "Hyv."
-                            40 -> if (en) "Part." else "Ositt."
-                            80 -> if (en) "Rej." else "Hyl."
-                            10 -> if (en) "Pend." else "Od."
-                            else -> item.statusDescription.take(6).trim()
-                        }
-                    }.orEmpty()
-                    val (bBgHex, bBdHex, bFgHex) = when {
-                        matchedReq == null -> Triple(reqBg, reqBd, reqFgHex)
-                        matchedReq.statusCode == 50 -> posColors
-                        matchedReq.statusCode == 40 -> warnColors
-                        matchedReq.statusCode == 80 -> negColors
-                        else -> infoColors
+                if (mergedReqBadges.isNotEmpty()) {
+                    val markerRow = LinearLayout(context).apply {
+                        orientation = HORIZONTAL
+                        gravity = Gravity.START or Gravity.CENTER_VERTICAL
+                        setPadding(dp(2), 0, dp(2), dp(2))
                     }
-                    val badgeText = if (statusShort.isNotEmpty()) "✦ $reqTitle ($statusShort)" else "✦ $reqTitle"
-                    val badge = TextView(context).apply {
-                        text = badgeText
-                        setTextColor(Color.parseColor(bFgHex))
-                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f)
-                        setTypeface(null, Typeface.BOLD)
-                        maxLines = 1
-                        ellipsize = TextUtils.TruncateAt.END
-                        includeFontPadding = false
-                        background = UiStyleHelper.hairlineBg(context, bBgHex, 5f, bBdHex)
-                        setPadding(dp(3), dp(2), dp(3), dp(2))
-                        alpha = contentAlpha
+                    val posColors = UiStyleHelper.positiveColors(context)
+                    val warnColors = UiStyleHelper.warningColors(context)
+                    val negColors = UiStyleHelper.negativeColors(context)
+                    val infoColors = UiStyleHelper.infoColors(context)
+                    mergedReqBadges.forEach { (_, matchedReq) ->
+                        val (_, _, markerFgHex) = when {
+                            matchedReq == null -> Triple(reqBg, reqBd, reqFgHex)
+                            matchedReq.statusCode == 50 -> posColors
+                            matchedReq.statusCode == 40 -> warnColors
+                            matchedReq.statusCode == 80 -> negColors
+                            else -> infoColors
+                        }
+                        val starTv = TextView(context).apply {
+                            text = "✦"
+                            setTextColor(Color.parseColor(markerFgHex))
+                            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+                            setTypeface(null, Typeface.BOLD)
+                            maxLines = 1
+                            includeFontPadding = false
+                            setPadding(0, 0, dp(2), 0)
+                            alpha = contentAlpha
+                        }
+                        markerRow.addView(
+                            starTv,
+                            LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT)
+                        )
                     }
                     cell.addView(
-                        badge,
-                        LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
-                            bottomMargin = dp(2)
-                        }
+                        markerRow,
+                        LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
                     )
                 }
                 row.addView(

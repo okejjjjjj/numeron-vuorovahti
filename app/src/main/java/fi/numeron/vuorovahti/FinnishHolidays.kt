@@ -55,21 +55,21 @@ object FinnishHolidays {
                 map[date] = if (existing == null) name else "$existing / $name"
             }
 
-            addHoliday(LocalDate.of(year, 1, 1), if (en) "New Year's Day" else "Uudenvuodenpäivä")
+            addHoliday(LocalDate.of(year, 1, 1), if (en) "New Year" else "Uusivuosi")
             addHoliday(LocalDate.of(year, 1, 6), if (en) "Epiphany" else "Loppiainen")
-            addHoliday(easter.minusDays(2), if (en) "Good Friday" else "Pitkäperjantai")
-            addHoliday(easter, if (en) "Easter Sunday" else "Pääsiäispäivä")
-            addHoliday(easter.plusDays(1), if (en) "Easter Monday" else "2. pääsiäispäivä")
+            addHoliday(easter.minusDays(2), if (en) "Good Fri" else "Pitkäpe")
+            addHoliday(easter, if (en) "Easter Sun" else "Pääsiäisp.")
+            addHoliday(easter.plusDays(1), if (en) "Easter Mon" else "2. pääsiäisp.")
             addHoliday(LocalDate.of(year, 5, 1), if (en) "May Day" else "Vappu")
-            addHoliday(easter.plusDays(39), if (en) "Ascension Day" else "Helatorstai")
-            addHoliday(easter.plusDays(49), if (en) "Pentecost" else "Helluntaipäivä")
-            addHoliday(midsummerEve, if (en) "Midsummer Eve" else "Juhannusaatto")
-            addHoliday(midsummerDay, if (en) "Midsummer Day" else "Juhannuspäivä")
-            addHoliday(allSaintsDay, if (en) "All Saints' Day" else "Pyhäinpäivä")
-            addHoliday(LocalDate.of(year, 12, 6), if (en) "Independence Day" else "Itsenäisyyspäivä")
-            addHoliday(LocalDate.of(year, 12, 24), if (en) "Christmas Eve" else "Jouluaatto")
-            addHoliday(LocalDate.of(year, 12, 25), if (en) "Christmas Day" else "Joulupäivä")
-            addHoliday(LocalDate.of(year, 12, 26), if (en) "Boxing Day" else "Tapaninpäivä")
+            addHoliday(easter.plusDays(39), if (en) "Ascension" else "Helato")
+            addHoliday(easter.plusDays(49), if (en) "Pentecost" else "Helluntai")
+            addHoliday(midsummerEve, if (en) "Midsum. Eve" else "Juhannusaatto")
+            addHoliday(midsummerDay, if (en) "Midsummer" else "Juhannusp.")
+            addHoliday(allSaintsDay, if (en) "All Saints" else "Pyhäinpäivä")
+            addHoliday(LocalDate.of(year, 12, 6), if (en) "Indep. Day" else "Itsenäisyysp.")
+            addHoliday(LocalDate.of(year, 12, 24), if (en) "Xmas Eve" else "Jouluaatto")
+            addHoliday(LocalDate.of(year, 12, 25), if (en) "Xmas Day" else "Joulupäivä")
+            addHoliday(LocalDate.of(year, 12, 26), if (en) "Boxing Day" else "Tapaninp.")
             map
         }
     }
