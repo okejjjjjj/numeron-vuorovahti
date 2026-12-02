@@ -4089,8 +4089,10 @@ class NativeShiftsView(
             } else {
                 "${clampedStart.format(FMT_SHORT_DATE)}–${clampedEnd.format(FMT_SHORT_DATE)}"
             }
-            val timeStr = if (item.timeFromText.isNotEmpty() && item.timeToText.isNotEmpty()) {
-                " (${item.timeFromText}–${item.timeToText})"
+            val fromTimeStr = item.timeFromText.toString().trim()
+            val toTimeStr = item.timeToText.toString().trim()
+            val timeStr = if (fromTimeStr.isNotEmpty() && toTimeStr.isNotEmpty() && fromTimeStr != "null" && toTimeStr != "null") {
+                " ($fromTimeStr–$toTimeStr)"
             } else {
                 ""
             }
