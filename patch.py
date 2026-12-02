@@ -1,18 +1,56 @@
 #!/usr/bin/env python3
 # Numeron Vuorovahti – Idempotentti patch.py:
-# - Toiveet kuukausiruudukossa pelkkänä statusvärillisenä ✦-merkkinä ilman tekstiä tai laatikkoa
-# - Lyhennetyt pyhäpäivänimet FinnishHolidays.kt-tiedostossa mahtumaan paremmin soluun
-# - Nostaa versionCode +1 ja versionName +1 app/build.gradle.kts-tiedostossa vain muutosten yhteydessä
+# - Yhdistää kalenterin toiveiden haun ja aikaleimat ShiftRequestsHelperiin
+# - Karsii käyttämättömät muuttujat ja kääre-/apufunktiot tiedostoista
+#   NativeShiftsView.kt, NumeronParser.kt, ShiftRequestsHelper.kt,
+#   ShiftAllowanceHelper.kt ja UiStyleHelper.kt
+# - Korottaa versionCode +1 ja versionName +1 app/build.gradle.kts-tiedostossa vain muutosten yhteydessä
 
 import re
 import sys
 from pathlib import Path
 
-OLD_REQ_BLOCK = '                // 4. TOIVEET + TILA (kuukausisivulta sekä Toiveet-välimuistista)\n                val dateCachedReqs = cachedUserRequests.filter { item ->\n                    val fromD = item.dateFrom\n                    val toD = item.dateTo ?: fromD\n                    fromD != null && toD != null && !date.isBefore(fromD) && !date.isAfter(toD)\n                }\n                val mergedReqBadges = mutableListOf<Pair<String, PersonRequestItem?>>()\n                dayData?.requests?.forEach { req ->\n                    val matched = dateCachedReqs.firstOrNull { item ->\n                        req.title.contains(item.type, ignoreCase = true) ||\n                            item.type.contains(req.title, ignoreCase = true)\n                    }\n                    mergedReqBadges.add(req.title to matched)\n                }\n                for (item in dateCachedReqs) {\n                    val alreadyListed = mergedReqBadges.any { (existingTitle, existingItem) ->\n                        existingItem?.id == item.id ||\n                            existingTitle.contains(item.type, ignoreCase = true) ||\n                            item.type.contains(existingTitle, ignoreCase = true)\n                    }\n                    if (!alreadyListed) {\n                        mergedReqBadges.add(item.type to item)\n                    }\n                }\n                val posColors = UiStyleHelper.positiveColors(context)\n                val warnColors = UiStyleHelper.warningColors(context)\n                val negColors = UiStyleHelper.negativeColors(context)\n                val infoColors = UiStyleHelper.infoColors(context)\n                mergedReqBadges.forEach { (reqTitle, matchedReq) ->\n                    val statusShort = matchedReq?.let { item ->\n                        when (item.statusCode) {\n                            50 -> if (en) "OK" else "Hyv."\n                            40 -> if (en) "Part." else "Ositt."\n                            80 -> if (en) "Rej." else "Hyl."\n                            10 -> if (en) "Pend." else "Od."\n                            else -> item.statusDescription.take(6).trim()\n                        }\n                    }.orEmpty()\n                    val (bBgHex, bBdHex, bFgHex) = when {\n                        matchedReq == null -> Triple(reqBg, reqBd, reqFgHex)\n                        matchedReq.statusCode == 50 -> posColors\n                        matchedReq.statusCode == 40 -> warnColors\n                        matchedReq.statusCode == 80 -> negColors\n                        else -> infoColors\n                    }\n                    val badgeText = if (statusShort.isNotEmpty()) "✦ $reqTitle ($statusShort)" else "✦ $reqTitle"\n                    val badge = TextView(context).apply {\n                        text = badgeText\n                        setTextColor(Color.parseColor(bFgHex))\n                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f)\n                        setTypeface(null, Typeface.BOLD)\n                        maxLines = 1\n                        ellipsize = TextUtils.TruncateAt.END\n                        includeFontPadding = false\n                        background = UiStyleHelper.hairlineBg(context, bBgHex, 5f, bBdHex)\n                        setPadding(dp(3), dp(2), dp(3), dp(2))\n                        alpha = contentAlpha\n                    }\n                    cell.addView(\n                        badge,\n                        LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {\n                            bottomMargin = dp(2)\n                        }\n                    )\n                }'
-NEW_REQ_BLOCK = '                // 4. TOIVEET: pelkkä statusvärillinen ✦-merkki ilman tekstiä tai laatikkoa ruudukossa\n                val dateCachedReqs = cachedUserRequests.filter { item ->\n                    val fromD = item.dateFrom\n                    val toD = item.dateTo ?: fromD\n                    fromD != null && toD != null && !date.isBefore(fromD) && !date.isAfter(toD)\n                }\n                val mergedReqBadges = mutableListOf<Pair<String, PersonRequestItem?>>()\n                dayData?.requests?.forEach { req ->\n                    val matched = dateCachedReqs.firstOrNull { item ->\n                        req.title.contains(item.type, ignoreCase = true) ||\n                            item.type.contains(req.title, ignoreCase = true)\n                    }\n                    mergedReqBadges.add(req.title to matched)\n                }\n                for (item in dateCachedReqs) {\n                    val alreadyListed = mergedReqBadges.any { (existingTitle, existingItem) ->\n                        existingItem?.id == item.id ||\n                            existingTitle.contains(item.type, ignoreCase = true) ||\n                            item.type.contains(existingTitle, ignoreCase = true)\n                    }\n                    if (!alreadyListed) {\n                        mergedReqBadges.add(item.type to item)\n                    }\n                }\n                if (mergedReqBadges.isNotEmpty()) {\n                    val markerRow = LinearLayout(context).apply {\n                        orientation = HORIZONTAL\n                        gravity = Gravity.START or Gravity.CENTER_VERTICAL\n                        setPadding(dp(2), 0, dp(2), dp(2))\n                    }\n                    val posColors = UiStyleHelper.positiveColors(context)\n                    val warnColors = UiStyleHelper.warningColors(context)\n                    val negColors = UiStyleHelper.negativeColors(context)\n                    val infoColors = UiStyleHelper.infoColors(context)\n                    mergedReqBadges.forEach { (_, matchedReq) ->\n                        val (_, _, markerFgHex) = when {\n                            matchedReq == null -> Triple(reqBg, reqBd, reqFgHex)\n                            matchedReq.statusCode == 50 -> posColors\n                            matchedReq.statusCode == 40 -> warnColors\n                            matchedReq.statusCode == 80 -> negColors\n                            else -> infoColors\n                        }\n                        val starTv = TextView(context).apply {\n                            text = "✦"\n                            setTextColor(Color.parseColor(markerFgHex))\n                            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)\n                            setTypeface(null, Typeface.BOLD)\n                            maxLines = 1\n                            includeFontPadding = false\n                            setPadding(0, 0, dp(2), 0)\n                            alpha = contentAlpha\n                        }\n                        markerRow.addView(\n                            starTv,\n                            LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT)\n                        )\n                    }\n                    cell.addView(\n                        markerRow,\n                        LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)\n                    )\n                }'
+OLD_NSV_REQ_TS = '        val reqCacheTs = if (!isDemo) {\n            NumeronApiClient.getRequestsCacheSavedAtMs(context, "active") +\n                NumeronApiClient.getRequestsCacheSavedAtMs(context, "old")\n        } else {\n            0L\n        }'
+NEW_NSV_REQ_TS = '        val reqCacheTs = ShiftRequestsHelper.getRequestsCacheTimestamp(context)'
 
-OLD_HOLIDAYS = '            addHoliday(LocalDate.of(year, 1, 1), if (en) "New Year\'s Day" else "Uudenvuodenpäivä")\n            addHoliday(LocalDate.of(year, 1, 6), if (en) "Epiphany" else "Loppiainen")\n            addHoliday(easter.minusDays(2), if (en) "Good Friday" else "Pitkäperjantai")\n            addHoliday(easter, if (en) "Easter Sunday" else "Pääsiäispäivä")\n            addHoliday(easter.plusDays(1), if (en) "Easter Monday" else "2. pääsiäispäivä")\n            addHoliday(LocalDate.of(year, 5, 1), if (en) "May Day" else "Vappu")\n            addHoliday(easter.plusDays(39), if (en) "Ascension Day" else "Helatorstai")\n            addHoliday(easter.plusDays(49), if (en) "Pentecost" else "Helluntaipäivä")\n            addHoliday(midsummerEve, if (en) "Midsummer Eve" else "Juhannusaatto")\n            addHoliday(midsummerDay, if (en) "Midsummer Day" else "Juhannuspäivä")\n            addHoliday(allSaintsDay, if (en) "All Saints\' Day" else "Pyhäinpäivä")\n            addHoliday(LocalDate.of(year, 12, 6), if (en) "Independence Day" else "Itsenäisyyspäivä")\n            addHoliday(LocalDate.of(year, 12, 24), if (en) "Christmas Eve" else "Jouluaatto")\n            addHoliday(LocalDate.of(year, 12, 25), if (en) "Christmas Day" else "Joulupäivä")\n            addHoliday(LocalDate.of(year, 12, 26), if (en) "Boxing Day" else "Tapaninpäivä")'
-NEW_HOLIDAYS = '            addHoliday(LocalDate.of(year, 1, 1), if (en) "New Year" else "Uusivuosi")\n            addHoliday(LocalDate.of(year, 1, 6), if (en) "Epiphany" else "Loppiainen")\n            addHoliday(easter.minusDays(2), if (en) "Good Fri" else "Pitkäpe")\n            addHoliday(easter, if (en) "Easter Sun" else "Pääsiäisp.")\n            addHoliday(easter.plusDays(1), if (en) "Easter Mon" else "2. pääsiäisp.")\n            addHoliday(LocalDate.of(year, 5, 1), if (en) "May Day" else "Vappu")\n            addHoliday(easter.plusDays(39), if (en) "Ascension" else "Helato")\n            addHoliday(easter.plusDays(49), if (en) "Pentecost" else "Helluntai")\n            addHoliday(midsummerEve, if (en) "Midsum. Eve" else "Juhannusaatto")\n            addHoliday(midsummerDay, if (en) "Midsummer" else "Juhannusp.")\n            addHoliday(allSaintsDay, if (en) "All Saints" else "Pyhäinpäivä")\n            addHoliday(LocalDate.of(year, 12, 6), if (en) "Indep. Day" else "Itsenäisyysp.")\n            addHoliday(LocalDate.of(year, 12, 24), if (en) "Xmas Eve" else "Jouluaatto")\n            addHoliday(LocalDate.of(year, 12, 25), if (en) "Xmas Day" else "Joulupäivä")\n            addHoliday(LocalDate.of(year, 12, 26), if (en) "Boxing Day" else "Tapaninp.")'
+OLD_NSV_REQ_FG = '        val negativeTextColor = Color.parseColor(UiStyleHelper.negativeTextHex(context))\n        val reqFgColor = Color.parseColor(reqFgHex)\n        val commentDotColor = Color.parseColor("#F59E0B")'
+NEW_NSV_REQ_FG = '        val negativeTextColor = Color.parseColor(UiStyleHelper.negativeTextHex(context))\n        val commentDotColor = Color.parseColor("#F59E0B")'
+
+OLD_NSV_WHW = '            val weekHeaderWeight = IntArray(7) { off ->\n                val dd = weekDayData[off]\n                val db = weekDayBalances[off]\n                val shiftCnt = dd?.shifts?.size ?: 0\n                val credCnt = dd?.absences?.count { absItem ->\n                    absItem.kind == "sick" &&\n                        db?.isCreditedSick == true &&\n                        db.plannedStartText.isNotEmpty() &&\n                        dd.shifts.isEmpty()\n                } ?: 0\n                shiftCnt * 100 + credCnt\n            }\n\n'
+NEW_NSV_WHW = ''
+
+OLD_NSV_MERGE = '                // 4. TOIVEET: pelkkä statusvärillinen ✦-merkki ilman tekstiä tai laatikkoa ruudukossa\n                val dateCachedReqs = cachedUserRequests.filter { item ->\n                    val fromD = item.dateFrom\n                    val toD = item.dateTo ?: fromD\n                    fromD != null && toD != null && !date.isBefore(fromD) && !date.isAfter(toD)\n                }\n                val mergedReqBadges = mutableListOf<Pair<String, PersonRequestItem?>>()\n                dayData?.requests?.forEach { req ->\n                    val matched = dateCachedReqs.firstOrNull { item ->\n                        req.title.contains(item.type, ignoreCase = true) ||\n                            item.type.contains(req.title, ignoreCase = true)\n                    }\n                    mergedReqBadges.add(req.title to matched)\n                }\n                for (item in dateCachedReqs) {\n                    val alreadyListed = mergedReqBadges.any { (existingTitle, existingItem) ->\n                        existingItem?.id == item.id ||\n                            existingTitle.contains(item.type, ignoreCase = true) ||\n                            item.type.contains(existingTitle, ignoreCase = true)\n                    }\n                    if (!alreadyListed) {\n                        mergedReqBadges.add(item.type to item)\n                    }\n                }'
+NEW_NSV_MERGE = '                // 4. TOIVEET: pelkkä statusvärillinen ✦-merkki ilman tekstiä tai laatikkoa ruudukossa\n                val mergedReqBadges = ShiftRequestsHelper.mergeRequestsForDate(\n                    date = date,\n                    displayRequests = dayData?.requests.orEmpty(),\n                    cachedRequests = cachedUserRequests\n                )'
+
+OLD_NP_CAL_HTML = '    fun parseCalendarHtml(html: String): List<WorkShift>? = parseCalendarDoc(Jsoup.parse(html))\n\n    fun parseCalendarDoc(doc: Document): List<WorkShift>? {'
+NEW_NP_CAL_HTML = '    fun parseCalendarDoc(doc: Document): List<WorkShift>? {'
+
+OLD_NP_ENRICH = '    fun enrichShiftsWithListComments(\n        baseUrl: String,\n        cookieHeader: String?,\n        htmlPages: List<String>,\n        shifts: List<WorkShift>\n    ): List<WorkShift> {\n        if (baseUrl.isBlank() || shifts.isEmpty()) return shifts\n        val circleDates = htmlPages.flatMapTo(mutableSetOf()) { extractCircleDates(it) }\n        return enrichShiftsWithListCommentsFromCircleDates(baseUrl, cookieHeader, circleDates, shifts)\n    }\n\n    fun enrichShiftsWithListCommentsFromCircleDates('
+NEW_NP_ENRICH = '    fun enrichShiftsWithListCommentsFromCircleDates('
+
+OLD_NP_COMMENTS = '    fun fetchDayComments(baseUrl: String, cookieHeader: String?, date: LocalDate): String? {\n        val details = fetchDayDetails(baseUrl, cookieHeader, date) ?: return null\n        return if (details.comments.isEmpty()) null else details.comments.joinToString("\\n")\n    }\n\n    fun parseDayListRangeHtml(listHtml: String): List<DayListEntry> {'
+NEW_NP_COMMENTS = '    fun parseDayListRangeHtml(listHtml: String): List<DayListEntry> {'
+
+OLD_SRH_SHORT = '    fun resolveShortStatusLabel(item: PersonRequestItem?, en: Boolean): String {\n        if (item == null) return ""\n        return when (item.statusCode) {\n            50 -> if (en) "OK" else "Hyv."\n            40 -> if (en) "Part." else "Ositt."\n            80 -> if (en) "Rej." else "Hyl."\n            10 -> if (en) "Pend." else "Od."\n            else -> {\n                val raw = item.statusDescription.toString().trim()\n                if (raw.isNotEmpty() && raw != "null") raw.take(6).trim() else ""\n            }\n        }\n    }\n\n'
+NEW_SRH_SHORT = ''
+
+OLD_SAH_COMPACT = '\n    fun formatCompactHours(minutes: Int, en: Boolean): String {\n        val safeMin = minutes.coerceAtLeast(0)\n        val sep = if (en) "." else ","\n        return if (safeMin % 60 == 0) {\n            "${safeMin / 60} h"\n        } else {\n            String.format(Locale.US, "%.1f", safeMin / 60.0).replace(".", sep) + " h"\n        }\n    }'
+NEW_SAH_COMPACT = ''
+
+OLD_USH_BORDER = '    fun borderHex(context: Context): String = pickSurface(context, "#CBD5E1", "#182230", "#1E2C3E")\n    fun borderStrongHex(context: Context): String = pickSurface(context, "#94A3B8", "#243142", "#2B3C52")'
+NEW_USH_BORDER = '    fun borderHex(context: Context): String = pickSurface(context, "#CBD5E1", "#182230", "#1E2C3E")'
+
+OLD_USH_WEEKCOL = '    fun otherMonthCellHex(context: Context): String = pickSurface(context, "#E9EEF5", "#020305", "#090F17")\n    fun weekColHex(context: Context): String = pickSurface(context, "#F1F5F9", "#05070A", "#0D141F")'
+NEW_USH_WEEKCOL = '    fun otherMonthCellHex(context: Context): String = pickSurface(context, "#E9EEF5", "#020305", "#090F17")'
+
+OLD_USH_NEGSOFT = '    fun negativeColors(context: Context): Triple<String, String, String> =\n        if (isLight(context)) Triple("#FEE2E2", "#FCA5A5", "#B91C1C")\n        else Triple("#321820", "#44F87171", "#F87171")\n\n    fun negativeSoftTextHex(context: Context): String =\n        if (isLight(context)) "#B91C1C" else "#FCA5A5"'
+NEW_USH_NEGSOFT = '    fun negativeColors(context: Context): Triple<String, String, String> =\n        if (isLight(context)) Triple("#FEE2E2", "#FCA5A5", "#B91C1C")\n        else Triple("#321820", "#44F87171", "#F87171")'
+
+OLD_USH_RIPPLE_ROUND = '    fun rippleRoundedBg(\n        context: Context,\n        fillHex: String,\n        strokeHex: String,\n        radiusDp: Float,\n        rippleHex: String = rippleAccentHex(context),\n        strokeWidthDp: Int = 1\n    ): Drawable = wrapRipple(context, roundedBg(context, fillHex, strokeHex, radiusDp, strokeWidthDp), radiusDp, rippleHex)\n\n'
+NEW_USH_RIPPLE_ROUND = ''
+
+OLD_USH_RIPPLE_CELL = '    fun rippleCellBg(\n        context: Context,\n        fillHex: String,\n        strokeHex: String,\n        rippleHex: String = rippleAccentHex(context)\n    ): Drawable = wrapRipple(context, cellBg(context, fillHex, strokeHex), 0f, rippleHex)\n\n'
+NEW_USH_RIPPLE_CELL = ''
 
 
 def find_file(filename: str) -> Path | None:
@@ -44,11 +82,11 @@ def write_text_keep_nl(path: Path, content: str, nl: str) -> None:
     path.write_bytes(out.encode("utf-8"))
 
 
-def replace_once(text: str, old: str, new: str, label: str) -> str:
+def apply_step(text: str, old: str, new: str, label: str) -> str:
     if old in text:
         print(f"  [PÄIVITETTY] {label}")
         return text.replace(old, new, 1)
-    if new in text:
+    if new == "" or new in text:
         print(f"  [OK - jo sovellettu] {label}")
         return text
     print(f"  [VAROITUS - kohdetta ei löytynyt] {label}")
@@ -57,18 +95,59 @@ def replace_once(text: str, old: str, new: str, label: str) -> str:
 
 def patch_native_shifts_view(path: Path) -> bool:
     text, nl = read_text_keep_nl(path)
-    updated = replace_once(text, OLD_REQ_BLOCK, NEW_REQ_BLOCK, "NativeShiftsView: toiveet statusvärillisenä ✦-merkkinä ilman tekstiä/laatikkoa")
-    if updated != text:
-        write_text_keep_nl(path, updated, nl)
+    orig = text
+    text = apply_step(text, OLD_NSV_REQ_TS, NEW_NSV_REQ_TS, "NativeShiftsView: ShiftRequestsHelper.getRequestsCacheTimestamp")
+    text = apply_step(text, OLD_NSV_REQ_FG, NEW_NSV_REQ_FG, "NativeShiftsView: poistettu käyttämätön reqFgColor")
+    text = apply_step(text, OLD_NSV_WHW, NEW_NSV_WHW, "NativeShiftsView: poistettu käyttämätön weekHeaderWeight")
+    text = apply_step(text, OLD_NSV_MERGE, NEW_NSV_MERGE, "NativeShiftsView: keskitetty mergeRequestsForDate")
+    if text != orig:
+        write_text_keep_nl(path, text, nl)
         return True
     return False
 
 
-def patch_finnish_holidays(path: Path) -> bool:
+def patch_numeron_parser(path: Path) -> bool:
     text, nl = read_text_keep_nl(path)
-    updated = replace_once(text, OLD_HOLIDAYS, NEW_HOLIDAYS, "FinnishHolidays: lyhennetyt pyhäpäivänimet kalenterisoluun")
-    if updated != text:
-        write_text_keep_nl(path, updated, nl)
+    orig = text
+    text = apply_step(text, OLD_NP_CAL_HTML, NEW_NP_CAL_HTML, "NumeronParser: poistettu käyttämätön parseCalendarHtml")
+    text = apply_step(text, OLD_NP_ENRICH, NEW_NP_ENRICH, "NumeronParser: poistettu käyttämätön enrichShiftsWithListComments")
+    text = apply_step(text, OLD_NP_COMMENTS, NEW_NP_COMMENTS, "NumeronParser: poistettu käyttämätön fetchDayComments")
+    if text != orig:
+        write_text_keep_nl(path, text, nl)
+        return True
+    return False
+
+
+def patch_shift_requests_helper(path: Path) -> bool:
+    text, nl = read_text_keep_nl(path)
+    orig = text
+    text = apply_step(text, OLD_SRH_SHORT, NEW_SRH_SHORT, "ShiftRequestsHelper: poistettu käyttämätön resolveShortStatusLabel")
+    if text != orig:
+        write_text_keep_nl(path, text, nl)
+        return True
+    return False
+
+
+def patch_shift_allowance_helper(path: Path) -> bool:
+    text, nl = read_text_keep_nl(path)
+    orig = text
+    text = apply_step(text, OLD_SAH_COMPACT, NEW_SAH_COMPACT, "ShiftAllowanceHelper: poistettu käyttämätön formatCompactHours")
+    if text != orig:
+        write_text_keep_nl(path, text, nl)
+        return True
+    return False
+
+
+def patch_ui_style_helper(path: Path) -> bool:
+    text, nl = read_text_keep_nl(path)
+    orig = text
+    text = apply_step(text, OLD_USH_BORDER, NEW_USH_BORDER, "UiStyleHelper: poistettu borderStrongHex")
+    text = apply_step(text, OLD_USH_WEEKCOL, NEW_USH_WEEKCOL, "UiStyleHelper: poistettu weekColHex")
+    text = apply_step(text, OLD_USH_NEGSOFT, NEW_USH_NEGSOFT, "UiStyleHelper: poistettu negativeSoftTextHex")
+    text = apply_step(text, OLD_USH_RIPPLE_ROUND, NEW_USH_RIPPLE_ROUND, "UiStyleHelper: poistettu rippleRoundedBg")
+    text = apply_step(text, OLD_USH_RIPPLE_CELL, NEW_USH_RIPPLE_CELL, "UiStyleHelper: poistettu rippleCellBg")
+    if text != orig:
+        write_text_keep_nl(path, text, nl)
         return True
     return False
 
@@ -99,7 +178,10 @@ def main() -> int:
     changed = 0
     for fn, handler in [
         ("NativeShiftsView.kt", patch_native_shifts_view),
-        ("FinnishHolidays.kt", patch_finnish_holidays),
+        ("NumeronParser.kt", patch_numeron_parser),
+        ("ShiftRequestsHelper.kt", patch_shift_requests_helper),
+        ("ShiftAllowanceHelper.kt", patch_shift_allowance_helper),
+        ("UiStyleHelper.kt", patch_ui_style_helper),
     ]:
         p = find_file(fn)
         if p is not None:
