@@ -7,6 +7,15 @@ on:
   push:
     branches: [ "main", "master", "V2", "V2-with-light-theme" ]
   workflow_dispatch:
+    inputs:
+      build_type:
+        description: "Mitä rakennetaan"
+        required: true
+        default: "debug"
+        type: choice
+        options:
+          - debug
+          - release
 
 jobs:
   build:
@@ -61,15 +70,20 @@ jobs:
           printf '%s' "$DEBUG_KEYSTORE_BASE64" | tr -d '\r\n ' | base64 --decode > app/debug.keystore
           keytool -list -keystore app/debug.keystore -storepass android
 
-      - name: Build Debug APK & Signed Release AAB
+      - name: Build Selected Variant
         env:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
-          gradle assembleDebug bundleRelease
+          if [ "${{ inputs.build_type }}" = "release" ]; then
+            gradle bundleRelease
+          else
+            gradle assembleDebug
+          fi
 
       - name: Verify APK signing certificate
+        if: inputs.build_type != 'release'
         run: |
           APK_PATH=$(find app/build/outputs/apk/debug -name "*.apk" | head -n 1)
           APKSIGNER=$(find "${ANDROID_HOME:-$ANDROID_SDK_ROOT}/build-tools" -name "apksigner" | sort -V | tail -n 1)
@@ -79,12 +93,14 @@ jobs:
           echo "$OUT" | grep -iq "e624d00a572ee939" || { echo "VIRHE: APK allekirjoitettiin väärällä avaimella!"; exit 1; }
 
       - name: Upload Debug APK (Puhelimeen)
+        if: inputs.build_type != 'release'
         uses: actions/upload-artifact@v4
         with:
           name: numeron-vuorovahti-debug-apk
           path: app/build/outputs/apk/debug/*.apk
 
       - name: Upload Google Play Release AAB (Play Consoleen)
+        if: inputs.build_type == 'release'
         uses: actions/upload-artifact@v4
         with:
           name: google-play-release-aab
