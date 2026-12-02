@@ -3,7 +3,6 @@
 Numeron Vuorovahti – Idempotentti patch.py (NativeShiftsView.kt):
 - Varmistaa poissaolopalkkien (spanTv) leveyden, korkeuden ja sijainnin säilymisen
   FrameLayout-asettelukierrosten yli (requestLayout + row.post-varmistus)
-  myös viikonloppujen ja kuunvaihteiden kohdalla
 - Nostaa versionCode +1 ja versionName +1 app/build.gradle.kts-tiedostossa vain muutosten yhteydessä
 """
 
