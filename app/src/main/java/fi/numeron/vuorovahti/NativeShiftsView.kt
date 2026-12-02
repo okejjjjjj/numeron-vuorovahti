@@ -46,6 +46,9 @@ import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 import java.time.temporal.TemporalAdjusters
 import java.time.temporal.WeekFields
+import java.time.ZoneOffset
+import java.time.Instant
+import org.jsoup.Jsoup
 import kotlin.math.abs
 import kotlin.math.ceil
 
@@ -232,6 +235,8 @@ class NativeShiftsView(
     private var swipeDownX: Float = 0f
     private var swipeDownY: Float = 0f
     private var lastMonthAllowance: ShiftAllowanceSummary? = null
+    private var isSyncingCalendarFromShifts: Boolean = false
+    private var lastShownChangesFingerprint: String = ""
 
     private val topLoadingBar: ProgressBar
     private val swipeRefresh: SwipeRefreshLayout
@@ -706,7 +711,9 @@ class NativeShiftsView(
         val balanceEnabled = PeriodBalanceManager.isEnabled(context)
         val balVer = PeriodBalanceManager.version
         val anchor = prefs.getString("shift_period_anchor_iso", "2026-12-28").orEmpty()
-        return "$displayedMonth|$en|$isDemo|$themeKey|$tinted|$morningRgb|$highlightOther|$homeUnit|$eveningRgb|$nightRgb|$showPeriods|$showHolidays|$showShortRest|$balanceEnabled|$balVer|$currentMonthLoaded|${adjacentLoadedMonths.size}|$anchor|${LocalDate.now()}"
+        val openChangesKey = CalendarChangeTracker.getLastChanges(context)
+            .joinToString(";") { "${it.id}:${it.type.name}" }
+        return "$displayedMonth|$en|$isDemo|$themeKey|$tinted|$morningRgb|$highlightOther|$homeUnit|$eveningRgb|$nightRgb|$showPeriods|$showHolidays|$showShortRest|$balanceEnabled|$balVer|$currentMonthLoaded|${adjacentLoadedMonths.size}|$anchor|$openChangesKey|${LocalDate.now()}"
     }
 
     private fun renderCalendarGridIfChanged(forceRender: Boolean = false) {
@@ -892,8 +899,9 @@ class NativeShiftsView(
             swipeRefresh.isRefreshing = false
             topLoadingBar.visibility = View.INVISIBLE
             if (html != null) {
+                val doc = withContext(Dispatchers.Default) { Jsoup.parse(html) }
                 val parsed = withContext(Dispatchers.Default) {
-                    NumeronParser.parseMonthForDisplay(html)
+                    NumeronParser.parseMonthForDisplayDoc(doc)
                 }
                 if (parsed != null) {
                     val fetchedAt = System.currentTimeMillis()
@@ -907,6 +915,68 @@ class NativeShiftsView(
                     txtStatus.text = UiStyleHelper.formatUpdatedLabel(context, fetchedAt, isCache = false)
                     renderCalendarGridIfChanged()
                     scheduleNextMonthPrefetch(ym)
+
+                    val syncEnabled = context.getSharedPreferences("NumeronPrefs", Context.MODE_PRIVATE)
+                        .getBoolean("sync_calendar_enabled", true)
+                    val baseUrlForSync = UrlNormalizer.getSavedBaseUrl(context)
+                    if (!DemoModeHelper.isDemoEnabled(context) &&
+                        syncEnabled &&
+                        baseUrlForSync.isNotBlank() &&
+                        !isSyncingCalendarFromShifts
+                    ) {
+                        isSyncingCalendarFromShifts = true
+                        scope.launch(Dispatchers.IO) {
+                            try {
+                                val parsedWorkShifts = NumeronParser.parseCalendarDoc(doc)
+                                if (parsedWorkShifts != null) {
+                                    val cookies = SessionCookieStore.getCookieHeader(context, baseUrlForSync)
+                                    val circleDates = mutableSetOf<LocalDate>().apply {
+                                        parsed.days.values.forEach { day ->
+                                            if (day.hasCommentCircle) add(day.date)
+                                        }
+                                    }
+                                    val enriched = NumeronParser.enrichShiftsWithListCommentsFromCircleDates(
+                                        baseUrl = baseUrlForSync,
+                                        cookieHeader = cookies,
+                                        circleDates = circleDates,
+                                        shifts = parsedWorkShifts
+                                    )
+                                    val allShifts = NumeronParser.mergeConsecutiveLeaves(enriched)
+                                    CalendarSyncHelper.saveCachedShifts(context, allShifts)
+                                    val calId = CalendarSyncHelper.getTargetCalendarId(context)
+                                    val detected = if (calId != null) {
+                                        CalendarSyncHelper.syncShiftsToCalendar(context, calId, allShifts)
+                                    } else {
+                                        emptyList()
+                                    }
+                                    CalendarSyncHelper.scheduleShiftReminders(context, calId)
+                                    if (detected.isNotEmpty()) {
+                                        withContext(Dispatchers.Main) {
+                                            renderCalendarGridIfChanged(forceRender = true)
+                                            val fp = detected.joinToString("|") {
+                                                "${it.type.name}:${it.title}:${it.startMs}:${it.endMs}"
+                                            }
+                                            if (fp != lastShownChangesFingerprint) {
+                                                lastShownChangesFingerprint = fp
+                                                val sum = CalendarChangeTracker.formatSummary(detected, en)
+                                                Toast.makeText(
+                                                    context,
+                                                    if (en) "Calendar updated: $sum" else "Kalenteria päivitetty: $sum",
+                                                    Toast.LENGTH_SHORT
+                                                ).show()
+                                                CalendarChangeTracker.showManageChangesDialog(context) {
+                                                    renderCalendarGridIfChanged(forceRender = true)
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            } catch (_: Exception) {
+                            } finally {
+                                isSyncingCalendarFromShifts = false
+                            }
+                        }
+                    }
                     return@launch
                 }
             }
@@ -1452,6 +1522,27 @@ class NativeShiftsView(
         val balanceEnabled = PeriodBalanceManager.isEnabled(context) && !DemoModeHelper.isDemoEnabled(context)
         val periodBalanceCache = HashMap<LocalDate, PeriodBalanceResult?>()
 
+        val systemZone = ZoneId.systemDefault()
+        val openCalendarChanges = if (!DemoModeHelper.isDemoEnabled(context)) {
+            CalendarChangeTracker.getLastChanges(context)
+        } else {
+            emptyList()
+        }
+        val modifiedDates = HashSet<LocalDate>()
+        for (ch in openCalendarChanges) {
+            if (ch.type == ChangeType.MODIFIED) {
+                val zone = if (ch.isAllDay) ZoneOffset.UTC else systemZone
+                val sDate = Instant.ofEpochMilli(ch.startMs).atZone(zone).toLocalDate()
+                val eDateRaw = Instant.ofEpochMilli(ch.endMs).atZone(zone).toLocalDate()
+                val eDate = if (ch.isAllDay && eDateRaw.isAfter(sDate)) eDateRaw.minusDays(1) else eDateRaw
+                var cur = sDate
+                while (!cur.isAfter(eDate)) {
+                    modifiedDates.add(cur)
+                    cur = cur.plusDays(1)
+                }
+            }
+        }
+
         // Kuukausikoosteen laskurit
         var shiftCount = 0
         var totalMinutes = 0
@@ -1881,7 +1972,14 @@ class NativeShiftsView(
                     val bgRgb = pickShiftRgb(shift, morningRgb, eveningRgb, nightRgb)
                     val fgColor = UiStyleHelper.shiftBadgeTextColor(context, bgRgb)
                     val isOtherLoc = highlightOther && isOtherLocationShift(shift, homeUnit)
-                    val label = if (isOtherLoc) "↗ ${shift.startText}\n${shift.endText}" else "${shift.startText}\n${shift.endText}"
+                    val isModifiedShift = date in modifiedDates
+                    val timeLines = "${shift.startText}\n${shift.endText}"
+                    val label = when {
+                        isOtherLoc && isModifiedShift -> "↗ ~ $timeLines"
+                        isOtherLoc -> "↗ $timeLines"
+                        isModifiedShift -> "~ $timeLines"
+                        else -> timeLines
+                    }
                     val baseBadgeBg = UiStyleHelper.shiftBadgeDrawable(context, bgRgb, 6f)
                     val badge = TextView(context).apply {
                         text = label
@@ -2483,9 +2581,82 @@ class NativeShiftsView(
             }
         )
 
+        val dayChanges = if (!DemoModeHelper.isDemoEnabled(context)) {
+            val sysZone = ZoneId.systemDefault()
+            CalendarChangeTracker.getLastChanges(context).filter { ch ->
+                val zone = if (ch.isAllDay) ZoneOffset.UTC else sysZone
+                val sDate = Instant.ofEpochMilli(ch.startMs).atZone(zone).toLocalDate()
+                val eDateRaw = Instant.ofEpochMilli(ch.endMs).atZone(zone).toLocalDate()
+                val eDate = if (ch.isAllDay && eDateRaw.isAfter(sDate)) eDateRaw.minusDays(1) else eDateRaw
+                !date.isBefore(sDate) && !date.isAfter(eDate)
+            }
+        } else {
+            emptyList()
+        }
+
+        if (dayChanges.isNotEmpty()) {
+            val (iBg, iBd, iFgHex) = UiStyleHelper.infoColors(context)
+            val chCard = LinearLayout(context).apply {
+                orientation = VERTICAL
+                background = UiStyleHelper.hairlineBg(context, iBg, 12f, iBd)
+                setPadding(dp(12), dp(10), dp(12), dp(10))
+            }
+            chCard.addView(
+                TextView(context).apply {
+                    text = if (en) "CALENDAR SYNC CHANGES" else "KALENTERISYNKRONOINNIN MUUTOKSET"
+                    setTextColor(Color.parseColor(iFgHex))
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+                    setTypeface(null, Typeface.BOLD)
+                    letterSpacing = 0.05f
+                }
+            )
+            for (ch in dayChanges) {
+                val line = CalendarChangeTracker.formatChangeDisplay(ch, en)
+                chCard.addView(
+                    TextView(context).apply {
+                        text = line
+                        setTextColor(Color.parseColor(UiStyleHelper.textPrimaryHex(context)))
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                        setPadding(0, dp(4), 0, 0)
+                        UiStyleHelper.applyTabularNums(this)
+                    }
+                )
+            }
+            contentBox.addView(
+                chCard,
+                LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                    bottomMargin = dp(8)
+                }
+            )
+        }
+
         root.addView(contentBox)
 
         val dialog = UiStyleHelper.createBottomSheetDialog(context, root)
+
+        if (dayChanges.isNotEmpty()) {
+            val btnManageChanges = Button(context).apply {
+                text = if (en) "Manage changes" else "Hallitse muutoksia"
+                isAllCaps = false
+                setTextColor(Color.parseColor(UiStyleHelper.accentHex(context)))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+                setTypeface(null, Typeface.BOLD)
+                background = UiStyleHelper.rippleHairlineBg(context, btnBg, 12f)
+                setOnClickListener {
+                    UiStyleHelper.performTickHaptic(it)
+                    dialog.dismiss()
+                    CalendarChangeTracker.showManageChangesDialog(context) {
+                        renderCalendarGridIfChanged(forceRender = true)
+                    }
+                }
+            }
+            root.addView(
+                btnManageChanges,
+                LayoutParams(LayoutParams.MATCH_PARENT, dp(42)).apply {
+                    bottomMargin = dp(6)
+                }
+            )
+        }
 
         if (!DemoModeHelper.isDemoEnabled(context)) {
             val baseUrl = UrlNormalizer.getSavedBaseUrl(context)
