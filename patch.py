@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """
 Numeron Vuorovahti – Korjaus-patch.py (NativeShiftsView.kt):
-- Korjaa tyyppiyhteensopivuuden buildRequestsSummaryCardView-metodissa
-  (timeFromText / timeToText käsitellään turvallisesti .toString().trim()-muodossa)
+- Korjaa item.id.isNotEmpty()-tyyppivirheen buildRequestsSummaryCardView-metodissa
+  (item.id muunnetaan turvallisesti .toString().trim()-muotoon)
 - Nostaa versionCode +1 ja versionName +1 vain tiedostojen muuttuessa (idempotentti)
 """
 
@@ -10,8 +10,8 @@ import re
 import sys
 from pathlib import Path
 
-OLD_TIME_SNIPPET = '            val timeStr = if (item.timeFromText.isNotEmpty() && item.timeToText.isNotEmpty()) {\n                " (${item.timeFromText}–${item.timeToText})"\n            } else {\n                ""\n            }'
-NEW_TIME_SNIPPET = '            val fromTimeStr = item.timeFromText.toString().trim()\n            val toTimeStr = item.timeToText.toString().trim()\n            val timeStr = if (fromTimeStr.isNotEmpty() && toTimeStr.isNotEmpty() && fromTimeStr != "null" && toTimeStr != "null") {\n                " ($fromTimeStr–$toTimeStr)"\n            } else {\n                ""\n            }'
+OLD_SNIPPET = '            if (item.id.isNotEmpty()) seenCachedIds.add(item.id)'
+NEW_SNIPPET = '            val reqIdStr = item.id.toString().trim()\n            if (reqIdStr.isNotEmpty() && reqIdStr != "null") seenCachedIds.add(reqIdStr)'
 
 
 def find_file(filename: str) -> Path | None:
@@ -45,15 +45,15 @@ def write_text_keep_nl(path: Path, content: str, nl: str) -> None:
 
 def patch_native_shifts_view(path: Path) -> bool:
     text, nl = read_text_keep_nl(path)
-    if NEW_TIME_SNIPPET in text:
-        print("  [OK - jo sovellettu] NativeShiftsView: turvallinen kellonaikamuotoilu toivekoosteessa")
+    if NEW_SNIPPET in text:
+        print("  [OK - jo sovellettu] NativeShiftsView: korjattu item.id-tarkistus toivekoosteessa")
         return False
-    if OLD_TIME_SNIPPET not in text:
-        print("  [VAROITUS - kohdetta ei löytynyt] NativeShiftsView: turvallinen kellonaikamuotoilu toivekoosteessa")
+    if OLD_SNIPPET not in text:
+        print("  [VAROITUS - kohdetta ei löytynyt] NativeShiftsView: korjattu item.id-tarkistus toivekoosteessa")
         return False
-    updated = text.replace(OLD_TIME_SNIPPET, NEW_TIME_SNIPPET, 1)
+    updated = text.replace(OLD_SNIPPET, NEW_SNIPPET, 1)
     write_text_keep_nl(path, updated, nl)
-    print("  [PÄIVITETTY] NativeShiftsView: turvallinen kellonaikamuotoilu toivekoosteessa")
+    print("  [PÄIVITETTY] NativeShiftsView: korjattu item.id-tarkistus toivekoosteessa")
     return True
 
 
