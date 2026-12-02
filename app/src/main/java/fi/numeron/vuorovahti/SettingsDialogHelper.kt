@@ -1438,10 +1438,10 @@ object SettingsDialogHelper {
             animateCollapsibleSection(otherDetailsContainer, enabled)
         }
         otherDetailsContainer.addView(
-            createLabel(if (en) "Home unit / ward (separate multiple with ,)" else "Kotiosasto (useampi pilkulla erotettuna)")
+            createLabel(if (en) "Home unit / ward (separate multiple with ,)" else "Kotiosasto tai kustannuspaikka (useampi pilkulla erotettuna)")
         )
         val editHomeUnit = EditText(context).apply {
-            hint = if (en) "e.g. Onni, 2536" else "esim. Onni, 2536"
+            hint = if (en) "e.g. E-ward, 2576" else "esim. K-talo, 2576"
             setText(prefs.getString("home_unit_name", ""))
             inputType = InputType.TYPE_CLASS_TEXT
             isSingleLine = true
