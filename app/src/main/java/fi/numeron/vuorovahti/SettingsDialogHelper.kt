@@ -188,6 +188,7 @@ object SettingsDialogHelper {
         val themeWarnIcon = UiStyleHelper.warningIconHex(context)
         val (themeInfoBg, themeInfoBd, themeInfoFg) = UiStyleHelper.infoColors(context)
         val (themeWarnBg, _, themeWarnFg) = UiStyleHelper.warningColors(context)
+        val (themeNegBg, themeNegBd, themeNegFg) = UiStyleHelper.negativeColors(context)
 
         val bgColor = Color.parseColor(themeBgHex)
         val cardColor = Color.parseColor(themeCardHex)
@@ -243,6 +244,7 @@ object SettingsDialogHelper {
         var dialogRef: Dialog? = null
         var testCredentialsJob: Job? = null
         var isDialogDismissed = false
+        var openConfirmSheetFn: ((String, String, String, String, Boolean, () -> Unit, () -> Unit) -> Unit)? = null
 
         if (isDemoActive) {
             val langPill = LinearLayout(context).apply {
@@ -1080,17 +1082,17 @@ object SettingsDialogHelper {
             styleButton(this, themeNegBg, themeNegBd, themeNegFg)
             setOnClickListener {
                 UiStyleHelper.performTickHaptic(it)
-                showConfirmSheet(
-                    header = if (en) "Delete all app data?" else "Poistetaanko kaikki tiedot?",
-                    message = if (en) {
+                openConfirmSheetFn?.invoke(
+                    if (en) "Delete all app data?" else "Poistetaanko kaikki tiedot?",
+                    if (en) {
                         "This deletes saved credentials, session cookies, organization settings, period balance history, and local caches from the app."
                     } else {
                         "Tämä poistaa sovelluksesta tallennetut tunnukset, istuntotiedot, organisaatioasetukset, jaksojen saldohistorian ja paikalliset välimuistit."
                     },
-                    positiveLabel = if (en) "Delete all data" else "Poista kaikki",
-                    negativeLabel = if (en) "Cancel" else "Peruuta",
-                    positiveDanger = true,
-                    onPositive = {
+                    if (en) "Delete all data" else "Poista kaikki",
+                    if (en) "Cancel" else "Peruuta",
+                    true,
+                    {
                         val appCtx = context.applicationContext
                         val targetCalId = CalendarSyncHelper.getTargetCalendarId(appCtx)
                         CoroutineScope(Dispatchers.IO).launch {
@@ -1105,7 +1107,7 @@ object SettingsDialogHelper {
                                 if (act != null && (act.isFinishing || act.isDestroyed)) return@withContext
                                 fun finishWipe(deletedCalEvents: Boolean = false) {
                                     isDialogDismissed = true
-                                    try { dialog.dismiss() } catch (_: Exception) {}
+                                    try { dialogRef?.dismiss() } catch (_: Exception) {}
                                     onSaved()
                                     val msg = if (en) {
                                         if (deletedCalEvents) "All app data and synced calendar events deleted"
@@ -1117,17 +1119,17 @@ object SettingsDialogHelper {
                                     Toast.makeText(appCtx, msg, Toast.LENGTH_SHORT).show()
                                 }
                                 if (targetCalId != null && futureCount > 0) {
-                                    showConfirmSheet(
-                                        header = if (en) "Delete calendar events?" else "Poistetaanko kalenterimerkinnät?",
-                                        message = if (en) {
+                                    openConfirmSheetFn?.invoke(
+                                        if (en) "Delete calendar events?" else "Poistetaanko kalenterimerkinnät?",
+                                        if (en) {
                                             "Do you also want to delete the upcoming shifts added to Google Calendar by this app ($futureCount events)?"
                                         } else {
                                             "Poistetaanko myös tämän sovelluksen Google-kalenteriin lisäämät tulevat työvuorot ($futureCount kpl)?"
                                         },
-                                        positiveLabel = if (en) "Delete events" else "Poista merkinnät",
-                                        negativeLabel = if (en) "Keep events" else "Säilytä merkinnät",
-                                        positiveDanger = true,
-                                        onPositive = {
+                                        if (en) "Delete events" else "Poista merkinnät",
+                                        if (en) "Keep events" else "Säilytä merkinnät",
+                                        true,
+                                        {
                                             CoroutineScope(Dispatchers.IO).launch {
                                                 CalendarSyncHelper.deleteFutureSyncedEvents(appCtx, targetCalId)
                                                 withContext(Dispatchers.Main) {
@@ -1135,14 +1137,15 @@ object SettingsDialogHelper {
                                                 }
                                             }
                                         },
-                                        onNegative = { finishWipe(deletedCalEvents = false) }
+                                        { finishWipe(deletedCalEvents = false) }
                                     )
                                 } else {
                                     finishWipe(deletedCalEvents = false)
                                 }
                             }
                         }
-                    }
+                    },
+                    {}
                 )
             }
         }
@@ -1941,6 +1944,9 @@ object SettingsDialogHelper {
             row.addView(bPos, LinearLayout.LayoutParams(0, dp(44), 1f))
             sheetContent.addView(row)
             sheet.show()
+        }
+        openConfirmSheetFn = { h, m, posL, negL, danger, onPos, onNeg ->
+            showConfirmSheet(h, m, posL, negL, danger, onPos, onNeg)
         }
 
         btnSync.setOnClickListener {
