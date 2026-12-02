@@ -1385,6 +1385,20 @@ class NativeShiftsView(
             )
         }
 
+        var navigatingToChild = false
+        var returnedToParent = false
+        fun returnOnce() {
+            if (!returnedToParent && onDismissReturn != null) {
+                returnedToParent = true
+                onDismissReturn.invoke()
+            }
+        }
+        dialog.setOnDismissListener {
+            if (!navigatingToChild) {
+                returnOnce()
+            }
+        }
+
         val periodReqBox = buildRequestsSummaryCardView(
             rangeStart = periodStart,
             rangeEnd = periodEnd,
@@ -1438,20 +1452,6 @@ class NativeShiftsView(
         shareRow.addView(btnShareImg, LayoutParams(0, dp(44), 1f).apply { marginEnd = dp(8) })
         shareRow.addView(btnShareTxt, LayoutParams(0, dp(44), 1f))
         root.addView(shareRow)
-
-        var navigatingToChild = false
-        var returnedToParent = false
-        fun returnOnce() {
-            if (!returnedToParent && onDismissReturn != null) {
-                returnedToParent = true
-                onDismissReturn.invoke()
-            }
-        }
-        dialog.setOnDismissListener {
-            if (!navigatingToChild) {
-                returnOnce()
-            }
-        }
 
         root.addView(
             createDialogCloseButton(en) {
@@ -3925,7 +3925,7 @@ class NativeShiftsView(
             ?: (getMemoryMonth(targetYm)?.first?.days?.get(reqStart)
                 ?: NumeronApiClient.loadMonthDisplayCache(context, targetYm.year, targetYm.monthValue)?.days?.get(reqStart))
         val holidayName = if (context.getSharedPreferences("NumeronPrefs", Context.MODE_PRIVATE).getBoolean("show_finnish_holidays", true)) {
-            FinnishHolidays.holidayName(reqStart, DemoModeHelper.isEnglish(context))
+            FinnishHolidays.getHolidayName(reqStart, DemoModeHelper.isEnglish(context))
         } else {
             null
         }
