@@ -1058,9 +1058,9 @@ object SettingsDialogHelper {
         })
         authCard.addView(TextView(context).apply {
             text = if (en) {
-                "Local cache & diagnostic options are hidden by default."
+                " "
             } else {
-                "Paikalliset välimuisti- ja vianmääritysasetukset ovat oletuksena piilossa."
+                " "
             }
             textSize = 11f
             setTextColor(mutedTextColor)
