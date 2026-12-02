@@ -2220,6 +2220,10 @@ class NativeShiftsView(
                         mergedReqBadges.add(item.type to item)
                     }
                 }
+                val posColors = UiStyleHelper.positiveColors(context)
+                val warnColors = UiStyleHelper.warningColors(context)
+                val negColors = UiStyleHelper.negativeColors(context)
+                val infoColors = UiStyleHelper.infoColors(context)
                 mergedReqBadges.forEach { (reqTitle, matchedReq) ->
                     val statusShort = matchedReq?.let { item ->
                         when (item.statusCode) {
@@ -2230,16 +2234,23 @@ class NativeShiftsView(
                             else -> item.statusDescription.take(6).trim()
                         }
                     }.orEmpty()
+                    val (bBgHex, bBdHex, bFgHex) = when {
+                        matchedReq == null -> Triple(reqBg, reqBd, reqFgHex)
+                        matchedReq.statusCode == 50 -> posColors
+                        matchedReq.statusCode == 40 -> warnColors
+                        matchedReq.statusCode == 80 -> negColors
+                        else -> infoColors
+                    }
                     val badgeText = if (statusShort.isNotEmpty()) "✦ $reqTitle ($statusShort)" else "✦ $reqTitle"
                     val badge = TextView(context).apply {
                         text = badgeText
-                        setTextColor(reqFgColor)
+                        setTextColor(Color.parseColor(bFgHex))
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f)
                         setTypeface(null, Typeface.BOLD)
                         maxLines = 1
                         ellipsize = TextUtils.TruncateAt.END
                         includeFontPadding = false
-                        background = UiStyleHelper.hairlineBg(context, reqBg, 5f, reqBd)
+                        background = UiStyleHelper.hairlineBg(context, bBgHex, 5f, bBdHex)
                         setPadding(dp(3), dp(2), dp(3), dp(2))
                         alpha = contentAlpha
                     }
@@ -2250,7 +2261,6 @@ class NativeShiftsView(
                         }
                     )
                 }
-
                 row.addView(
                     cell,
                     LayoutParams(0, LayoutParams.MATCH_PARENT, 1f).apply {
@@ -2624,8 +2634,14 @@ class NativeShiftsView(
             } else {
                 "$prefix$reqTitle$timeRangeText"
             }
+            val (rBg, rBd, rFg) = when {
+                matchedReq == null -> UiStyleHelper.requestColors(context)
+                matchedReq.statusCode == 50 -> UiStyleHelper.positiveColors(context)
+                matchedReq.statusCode == 40 -> UiStyleHelper.warningColors(context)
+                matchedReq.statusCode == 80 -> UiStyleHelper.negativeColors(context)
+                else -> UiStyleHelper.infoColors(context)
+            }
             val tv = TextView(context).apply {
-                val (rBg, rBd, rFg) = UiStyleHelper.requestColors(context)
                 text = displayText
                 setTextColor(Color.parseColor(rFg))
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
@@ -2641,7 +2657,6 @@ class NativeShiftsView(
                 }
             )
         }
-
         if (!hasAny) {
             contentBox.addView(
                 TextView(context).apply {
@@ -2820,7 +2835,7 @@ class NativeShiftsView(
                 }
             }
             val btnShowDay = Button(context).apply {
-            text = if (en) "Show day" else "Näytä päivä"
+            text = if (en) "Show week" else "Näytä viikko"
             isAllCaps = false
             setTextColor(Color.parseColor(UiStyleHelper.textSoftHex(context)))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
