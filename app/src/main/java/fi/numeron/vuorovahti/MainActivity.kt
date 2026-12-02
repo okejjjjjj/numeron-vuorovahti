@@ -415,9 +415,6 @@ class MainActivity : AppCompatActivity() {
                     QuickStampTileService.requestTileUpdate(this)
                     navigateToTab(currentTab)
                     requestNeededPermissionsForSettings()
-                },
-                onClearCalendarCache = {
-                    ensureNativeShiftsView().clearCalendarCacheAndReload()
                 }
             )
         }

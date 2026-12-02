@@ -164,8 +164,7 @@ object SettingsDialogHelper {
         onManualSync: () -> Unit,
         onManageChanges: () -> Unit,
         onTestNotification: (Int) -> Unit,
-        onSaved: () -> Unit,
-        onClearCalendarCache: (() -> Int)? = null
+        onSaved: () -> Unit
     ) {
         val en = DemoModeHelper.isEnglish(context)
         val isDemoActive = DemoModeHelper.isDemoEnabled(context)
@@ -242,9 +241,6 @@ object SettingsDialogHelper {
         headerBar.addView(headerTitleCol)
 
         var dialogRef: Dialog? = null
-        var btnClearCacheRef: Button? = null
-        var debugCacheTapCount = 0
-        var lastDebugCacheTapMs = 0L
         var testCredentialsJob: Job? = null
         var isDialogDismissed = false
 
@@ -1621,31 +1617,6 @@ object SettingsDialogHelper {
             setTextColor(mutedTextColor)
             setPadding(0, dp(10), 0, dp(2))
         })
-
-        val btnClearCache = Button(context).apply {
-            text = if (en) "Clear calendar cache (debug)" else "Tyhjennä kalenterivälimuisti (debug)"
-            styleButton(this, themeBtnHex, themeBorderHex, themeWarnIcon)
-            visibility = View.GONE
-            setOnClickListener {
-                UiStyleHelper.performTickHaptic(it)
-                val deletedCount = if (onClearCalendarCache != null) {
-                    onClearCalendarCache.invoke()
-                } else {
-                    NumeronApiClient.clearCalendarDisplayCache(context)
-                }
-                Toast.makeText(
-                    context,
-                    if (en) {
-                        "Cleared calendar cache ($deletedCount files)"
-                    } else {
-                        "Kalenterivälimuisti tyhjennetty ($deletedCount tiedostoa)"
-                    },
-                    Toast.LENGTH_SHORT
-                ).show()
-            }
-        }
-        btnClearCacheRef = btnClearCache
-        aboutCard.addView(btnClearCache)
 
         // === ALAPALKKI ===
         val bottomDivider = View(context).apply {

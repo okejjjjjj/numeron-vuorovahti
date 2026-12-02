@@ -621,20 +621,6 @@ class NativeShiftsView(
         loadMonth(forceNetwork = true, fromSwipe = false)
     }
 
-    fun clearCalendarCacheAndReload(): Int {
-        val deleted = NumeronApiClient.clearCalendarDisplayCache(context)
-        clearMemoryMonths()
-        adjacentDayMap = emptyMap()
-        adjacentLoadedMonths = emptySet()
-        currentMonthLoaded = false
-        lastRenderedRenderKey = null
-        lastRenderedData = null
-        lastRenderedAdjacentMap = null
-        applyThemeColors(reRenderGrid = false)
-        loadMonth(forceNetwork = true, fromSwipe = false)
-        return deleted
-    }
-
     fun isOnCurrentMonth(): Boolean = displayedMonth == YearMonth.now()
 
     fun jumpToCurrentMonth() {
