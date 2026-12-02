@@ -943,7 +943,13 @@ class NativeShiftsView(
                                         circleDates = circleDates,
                                         shifts = parsedWorkShifts
                                     )
-                                    val allShifts = NumeronParser.mergeConsecutiveLeaves(enriched)
+                                    val monthYearMonth = YearMonth.of(ym.year, ym.monthValue)
+                                    val existingCached = CalendarSyncHelper.loadCachedShifts(context).orEmpty()
+                                    val mergedMonths = existingCached.filterNot { sh ->
+                                        YearMonth.from(sh.start) == monthYearMonth ||
+                                            (!sh.isAllDayLeave && YearMonth.from(sh.end) == monthYearMonth)
+                                    } + enriched
+                                    val allShifts = NumeronParser.mergeConsecutiveLeaves(mergedMonths)
                                     CalendarSyncHelper.saveCachedShifts(context, allShifts)
                                     val calId = CalendarSyncHelper.getTargetCalendarId(context)
                                     val detected = if (calId != null) {
