@@ -26,16 +26,16 @@ def find_file(filename: str) -> Path | None:
 
 
 def read_text_keep_nl(path: Path) -> tuple[str, str]:
-    raw = path.read_bytes().decode('utf-8')
-    nl = '\r\n' if '\r\n' in raw else '\n'
-    return raw.replace('\r\n', '\n'), nl
+    raw = path.read_bytes().decode("utf-8")
+    nl = "\r\n" if "\r\n" in raw else "\n"
+    return raw.replace("\r\n", "\n"), nl
 
 
 def write_text_keep_nl(path: Path, content: str, nl: str) -> None:
-    out = content.replace('\r\n', '\n')
-    if nl == '\r\n':
-        out = out.replace('\n', '\r\n')
-    path.write_bytes(out.encode('utf-8'))
+    out = content.replace("\r\n", "\n")
+    if nl == "\r\n":
+        out = out.replace("\n", "\r\n")
+    path.write_bytes(out.encode("utf-8"))
 
 
 def patch_native_shifts_view(path: Path) -> bool:
@@ -43,13 +43,24 @@ def patch_native_shifts_view(path: Path) -> bool:
     if NEW_BLOCK in text:
         print("  [OK - jo sovellettu] NativeShiftsView: poissaolopalkkien regex ja reunajatkuvuus")
         return False
-    if OLD_BLOCK not in text:
-        print("  [VAROITUS - kohdetta ei löytynyt] NativeShiftsView: poissaolopalkkien regex ja reunajatkuvuus")
-        return False
-    updated = text.replace(OLD_BLOCK, NEW_BLOCK, 1)
-    write_text_keep_nl(path, updated, nl)
-    print("  [PÄIVITETTY] NativeShiftsView: poissaolopalkkien regex ja reunajatkuvuus")
-    return True
+    if OLD_BLOCK in text:
+        updated = text.replace(OLD_BLOCK, NEW_BLOCK, 1)
+        write_text_keep_nl(path, updated, nl)
+        print("  [PÄIVITETTY] NativeShiftsView: poissaolopalkkien regex ja reunajatkuvuus")
+        return True
+
+    m = re.search(
+        r"(?ms)^([ \t]*val weekRegularKeysByDay = Array\(7\).*?\n)([ \t]*val row = LinearLayout\(context\))",
+        text,
+    )
+    if m:
+        updated = text[: m.start(1)] + NEW_BLOCK + "\n" + m.group(2) + text[m.end(2) :]
+        write_text_keep_nl(path, updated, nl)
+        print("  [PÄIVITETTY - rajavastaavuus] NativeShiftsView: poissaolopalkkien regex ja reunajatkuvuus")
+        return True
+
+    print("  [VAROITUS - kohdetta ei löytynyt] NativeShiftsView: poissaolopalkkien regex ja reunajatkuvuus")
+    return False
 
 
 def patch_build_gradle(path: Path, should_bump: bool) -> bool:
@@ -58,16 +69,19 @@ def patch_build_gradle(path: Path, should_bump: bool) -> bool:
         return False
     text, nl = read_text_keep_nl(path)
     orig = text
+
     m_code = re.search(r"versionCode\s*=\s*(\d+)", text)
     if m_code:
         old_v = int(m_code.group(1))
         text = text[:m_code.start()] + f"versionCode = {old_v + 1}" + text[m_code.end():]
         print(f"  [PÄIVITETTY] versionCode {old_v} -> {old_v + 1}")
+
     m_name = re.search(r'versionName\s*=\s*"(\d+)\.(\d+)\.(\d+)"', text)
     if m_name:
         maj, minor, patch_n = int(m_name.group(1)), int(m_name.group(2)), int(m_name.group(3))
         text = text[:m_name.start()] + f'versionName = "{maj}.{minor}.{patch_n + 1}"' + text[m_name.end():]
         print(f'  [PÄIVITETTY] versionName "{maj}.{minor}.{patch_n}" -> "{maj}.{minor}.{patch_n + 1}"')
+
     if text != orig:
         write_text_keep_nl(path, text, nl)
         return True
@@ -83,11 +97,13 @@ def main() -> int:
     print(f"Käsitellään: {nsv_path}")
     if patch_native_shifts_view(nsv_path):
         changed += 1
+
     gr_path = find_file("build.gradle.kts")
     if gr_path is not None:
         print(f"Käsitellään: {gr_path}")
         if patch_build_gradle(gr_path, should_bump=(changed > 0)):
             changed += 1
+
     print(f"\nValmis! Muokattuja tiedostoja: {changed}.")
     return 0
 
