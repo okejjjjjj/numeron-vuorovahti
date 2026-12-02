@@ -1,0 +1,126 @@
+package fi.numeron.vuorovahti
+
+import android.content.Context
+import java.time.DayOfWeek
+import java.time.LocalDate
+
+/**
+ * Keskitetty apuluokka käyttäjän toiveiden (active + old) lataamiseen välimuistista,
+ * yhdistämiseen kalenteripäivien merkintöihin sekä viikkotason suodatukseen.
+ */
+object ShiftRequestsHelper {
+
+    fun loadDistinctUserRequests(context: Context): List<PersonRequestItem> {
+        if (DemoModeHelper.isDemoEnabled(context)) return emptyList()
+        return try {
+            (NumeronApiClient.loadCachedRequests(context, "active").orEmpty() +
+                NumeronApiClient.loadCachedRequests(context, "old").orEmpty())
+                .distinctBy { it.id.toString().trim() }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    fun getRequestsCacheTimestamp(context: Context): Long {
+        if (DemoModeHelper.isDemoEnabled(context)) return 0L
+        return try {
+            NumeronApiClient.getRequestsCacheSavedAtMs(context, "active") +
+                NumeronApiClient.getRequestsCacheSavedAtMs(context, "old")
+        } catch (_: Exception) {
+            0L
+        }
+    }
+
+    fun resolveStatusLabel(item: PersonRequestItem?, en: Boolean): String {
+        if (item == null) return ""
+        val raw = item.statusDescription.toString().trim()
+        if (raw.isNotEmpty() && raw != "null") return raw
+        return when (item.statusCode) {
+            50 -> if (en) "Approved" else "Hyväksytty"
+            40 -> if (en) "Partially approved" else "Osittain hyväksytty"
+            80 -> if (en) "Rejected" else "Hylätty"
+            10 -> if (en) "Pending" else "Odottaa käsittelyä"
+            else -> ""
+        }
+    }
+
+    fun resolveShortStatusLabel(item: PersonRequestItem?, en: Boolean): String {
+        if (item == null) return ""
+        return when (item.statusCode) {
+            50 -> if (en) "OK" else "Hyv."
+            40 -> if (en) "Part." else "Ositt."
+            80 -> if (en) "Rej." else "Hyl."
+            10 -> if (en) "Pend." else "Od."
+            else -> {
+                val raw = item.statusDescription.toString().trim()
+                if (raw.isNotEmpty() && raw != "null") raw.take(6).trim() else ""
+            }
+        }
+    }
+
+    fun formatTimeRange(item: PersonRequestItem?): String {
+        if (item == null) return ""
+        val fromStr = item.timeFromText.toString().trim()
+        val toStr = item.timeToText.toString().trim()
+        return if (fromStr.isNotEmpty() && toStr.isNotEmpty() && fromStr != "null" && toStr != "null") {
+            " ($fromStr–$toStr)"
+        } else {
+            ""
+        }
+    }
+
+    fun mergeRequestsForDate(
+        date: LocalDate,
+        displayRequests: List<CalendarDisplayRequest>,
+        cachedRequests: List<PersonRequestItem>
+    ): List<Pair<String, PersonRequestItem?>> {
+        val dateCached = cachedRequests.filter { item ->
+            val fromD = item.dateFrom ?: return@filter false
+            val toD = item.dateTo ?: fromD
+            !date.isBefore(fromD) && !date.isAfter(toD)
+        }
+        val merged = mutableListOf<Pair<String, PersonRequestItem?>>()
+        displayRequests.forEach { req ->
+            val matched = dateCached.firstOrNull { item ->
+                req.title.contains(item.type, ignoreCase = true) ||
+                    item.type.contains(req.title, ignoreCase = true)
+            }
+            merged.add(req.title to matched)
+        }
+        for (item in dateCached) {
+            val itemIdStr = item.id.toString().trim()
+            val alreadyListed = merged.any { (existingTitle, existingItem) ->
+                val exIdStr = existingItem?.id?.toString()?.trim().orEmpty()
+                (itemIdStr.isNotEmpty() && itemIdStr != "null" && exIdStr == itemIdStr) ||
+                    existingTitle.contains(item.type, ignoreCase = true) ||
+                    item.type.contains(existingTitle, ignoreCase = true)
+            }
+            if (!alreadyListed) {
+                merged.add(item.type to item)
+            }
+        }
+        return merged
+    }
+
+    fun hasAnyEntryInWeek(
+        context: Context,
+        date: LocalDate,
+        combinedMap: Map<LocalDate, CalendarDisplayDay>
+    ): Boolean {
+        val monday = date.with(DayOfWeek.MONDAY)
+        val sunday = monday.plusDays(6)
+        for (off in 0..6) {
+            val d = monday.plusDays(off.toLong())
+            val day = combinedMap[d]
+            if (day != null && (day.shifts.isNotEmpty() || day.absences.isNotEmpty() || day.requests.isNotEmpty())) {
+                return true
+            }
+        }
+        val cachedReqs = loadDistinctUserRequests(context)
+        return cachedReqs.any { item ->
+            val fromD = item.dateFrom ?: return@any false
+            val toD = item.dateTo ?: fromD
+            !toD.isBefore(monday) && !fromD.isAfter(sunday)
+        }
+    }
+}

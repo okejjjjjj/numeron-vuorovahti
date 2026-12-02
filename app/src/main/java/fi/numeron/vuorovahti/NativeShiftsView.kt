@@ -1545,17 +1545,7 @@ class NativeShiftsView(
         }
         val balanceEnabled = PeriodBalanceManager.isEnabled(context) && !DemoModeHelper.isDemoEnabled(context)
         val periodBalanceCache = HashMap<LocalDate, PeriodBalanceResult?>()
-        val cachedUserRequests = if (!DemoModeHelper.isDemoEnabled(context)) {
-            try {
-                (NumeronApiClient.loadCachedRequests(context, "active").orEmpty() +
-                    NumeronApiClient.loadCachedRequests(context, "old").orEmpty())
-                    .distinctBy { it.id }
-            } catch (_: Exception) {
-                emptyList()
-            }
-        } else {
-            emptyList()
-        }
+        val cachedUserRequests = ShiftRequestsHelper.loadDistinctUserRequests(context)
 
         val systemZone = ZoneId.systemDefault()
         val openCalendarChanges = if (!DemoModeHelper.isDemoEnabled(context)) {
@@ -2591,57 +2581,15 @@ class NativeShiftsView(
             )
         }
 
-        val cachedReqsForDay = if (!DemoModeHelper.isDemoEnabled(context)) {
-            try {
-                (NumeronApiClient.loadCachedRequests(context, "active").orEmpty() +
-                    NumeronApiClient.loadCachedRequests(context, "old").orEmpty())
-                    .distinctBy { it.id }
-                    .filter { item ->
-                        val fromD = item.dateFrom
-                        val toD = item.dateTo ?: fromD
-                        fromD != null && toD != null && !date.isBefore(fromD) && !date.isAfter(toD)
-                    }
-            } catch (_: Exception) {
-                emptyList()
-            }
-        } else {
-            emptyList()
-        }
-        val mergedDayRequests = mutableListOf<Pair<String, PersonRequestItem?>>()
-        dayData?.requests?.forEach { req ->
-            val matched = cachedReqsForDay.firstOrNull { item ->
-                req.title.contains(item.type, ignoreCase = true) ||
-                    item.type.contains(req.title, ignoreCase = true)
-            }
-            mergedDayRequests.add(req.title to matched)
-        }
-        for (item in cachedReqsForDay) {
-            val alreadyListed = mergedDayRequests.any { (existingTitle, existingItem) ->
-                existingItem?.id == item.id ||
-                    existingTitle.contains(item.type, ignoreCase = true) ||
-                    item.type.contains(existingTitle, ignoreCase = true)
-            }
-            if (!alreadyListed) {
-                mergedDayRequests.add(item.type to item)
-            }
-        }
-
+        val mergedDayRequests = ShiftRequestsHelper.mergeRequestsForDate(
+            date = date,
+            displayRequests = dayData?.requests.orEmpty(),
+            cachedRequests = ShiftRequestsHelper.loadDistinctUserRequests(context)
+        )
         mergedDayRequests.forEach { (reqTitle, matchedReq) ->
             hasAny = true
-            val statusText = matchedReq?.statusDescription.orEmpty().ifEmpty {
-                when (matchedReq?.statusCode) {
-                    50 -> if (en) "Approved" else "Hyväksytty"
-                    40 -> if (en) "Partially approved" else "Osittain hyväksytty"
-                    80 -> if (en) "Rejected" else "Hylätty"
-                    10 -> if (en) "Pending" else "Odottaa käsittelyä"
-                    else -> ""
-                }
-            }
-            val timeRangeText = if (matchedReq != null && matchedReq.timeFromText.isNotEmpty() && matchedReq.timeToText.isNotEmpty()) {
-                " (${matchedReq.timeFromText}–${matchedReq.timeToText})"
-            } else {
-                ""
-            }
+            val statusText = ShiftRequestsHelper.resolveStatusLabel(matchedReq, en)
+            val timeRangeText = ShiftRequestsHelper.formatTimeRange(matchedReq)
             val prefix = if (en) "My request: " else "Oma toive: "
             val displayText = if (statusText.isNotEmpty()) {
                 "$prefix$reqTitle$timeRangeText • $statusText"
@@ -3100,142 +3048,20 @@ class NativeShiftsView(
         dialog.show()
     }
 
-    private fun buildAllowanceCardView(summary: ShiftAllowanceSummary, en: Boolean): LinearLayout {
-        val altBg = UiStyleHelper.cardAltHex(context)
-        val box = LinearLayout(context).apply {
-            orientation = VERTICAL
-            background = UiStyleHelper.hairlineBg(context, altBg, 14f)
-            setPadding(dp(14), dp(11), dp(14), dp(11))
-        }
-        box.addView(
-            TextView(context).apply {
-                text = if (en) "SOTE-TES ALLOWANCE ESTIMATE" else "HAITTATYÖLISÄT (SOTE-TES ARVIO)"
-                setTextColor(Color.parseColor(UiStyleHelper.accentHex(context)))
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
-                setTypeface(null, Typeface.BOLD)
-                letterSpacing = 0.06f
-                setPadding(0, 0, 0, dp(8))
-            }
-        )
-
-        var shownRows = 0
-        fun addRow(label: String, mins: Int, accentHex: String) {
-            if (mins <= 0) return
-            shownRows++
-            val r = LinearLayout(context).apply {
-                orientation = HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                setPadding(0, dp(3), 0, dp(3))
-            }
-            val dot = View(context).apply {
-                background = GradientDrawable().apply {
-                    shape = GradientDrawable.OVAL
-                    setColor(Color.parseColor(accentHex))
-                }
-            }
-            r.addView(dot, LayoutParams(dp(7), dp(7)).apply { marginEnd = dp(8) })
-            r.addView(
-                TextView(context).apply {
-                    text = label
-                    setTextColor(Color.parseColor(UiStyleHelper.textSecondaryHex(context)))
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-                },
-                LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)
-            )
-            r.addView(
-                TextView(context).apply {
-                    text = ShiftAllowanceHelper.formatMinutesAsHoursAndMins(mins, en)
-                    setTextColor(Color.parseColor(UiStyleHelper.textPrimaryHex(context)))
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-                    setTypeface(null, Typeface.BOLD)
-                    UiStyleHelper.applyTabularNums(this)
-                }
-            )
-            box.addView(r, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-        }
-
-        addRow(if (en) "Evening 18–22 (15%)" else "Iltatyö 18–22 (15 %)", summary.eveningMinutes, "#F59E0B")
-        addRow(if (en) "Night 22–07 (40%)" else "Yötyö 22–07 (40 %)", summary.nightMinutes, "#A855F7")
-        addRow(if (en) "Saturday 06–18 (20%)" else "Lauantaityö 06–18 (20 %)", summary.saturdayMinutes, "#38BDF8")
-        addRow(if (en) "Sunday / Holiday (100%)" else "Su / pyhä & aatto 18–24 (100 %)", summary.sundayMinutes, "#F87171")
-
-        if (shownRows == 0) {
-            box.addView(
-                TextView(context).apply {
-                    text = if (en) "No evening, night or weekend allowances" else "Ei ilta-, yö- tai viikonloppulisiä"
-                    setTextColor(Color.parseColor(UiStyleHelper.textMutedHex(context)))
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-                    setPadding(0, dp(2), 0, dp(2))
-                }
-            )
-        }
-
-        box.addView(
-            TextView(context).apply {
-                text = if (en) {
-                    "Calculated from scheduled/worked times without unpaid break deductions."
-                } else {
-                    "Laskettu kalenterin kellonajoista (ei sisällä mahdollisia palkattomia ruokataukoja)."
-                }
-                setTextColor(Color.parseColor(UiStyleHelper.textMutedHex(context)))
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
-                setPadding(0, dp(7), 0, 0)
-            }
-        )
-        return box
-    }
+    private fun buildAllowanceCardView(summary: ShiftAllowanceSummary, en: Boolean): LinearLayout =
+        ShiftSummaryCardsHelper.buildAllowanceCardView(context, summary, en)
 
     private fun showAllowanceBottomSheet(periodTitle: String, summary: ShiftAllowanceSummary) {
-        val en = DemoModeHelper.isEnglish(context)
-        val root = LinearLayout(context).apply {
-            orientation = VERTICAL
-            setPadding(dp(20), dp(4), dp(20), dp(6))
-        }
-
-        root.addView(
-            TextView(context).apply {
-                text = if (en) "MONTHLY HOURS & ALLOWANCES" else "KUUKAUDEN TUNNIT JA LISÄT"
-                setTextColor(Color.parseColor(UiStyleHelper.accentHex(context)))
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-                setTypeface(null, Typeface.BOLD)
-                letterSpacing = 0.06f
-            }
-        )
-        val hoursStr = ScheduleShareHelper.formatHours(summary.totalMinutes, en)
-        val word = if (en) (if (summary.shiftCount == 1) "shift" else "shifts") else (if (summary.shiftCount == 1) "vuoro" else "vuoroa")
-        root.addView(
-            TextView(context).apply {
-                text = "$periodTitle  •  ${summary.shiftCount} $word ($hoursStr h)"
-                setTextColor(Color.parseColor(UiStyleHelper.textPrimaryHex(context)))
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 16.5f)
-                setTypeface(null, Typeface.BOLD)
-                setPadding(0, dp(4), 0, dp(12))
-                UiStyleHelper.applyTabularNums(this)
-            }
-        )
-
-        root.addView(
-            buildAllowanceCardView(summary, en),
-            LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
-                bottomMargin = dp(10)
-            }
-        )
-
         val monthStart = displayedMonth.atDay(1)
         val monthEnd = displayedMonth.atEndOfMonth()
-        val monthReqBox = buildRequestsSummaryCardView(monthStart, monthEnd, buildCombinedDayMap(), en)
-        if (monthReqBox != null) {
-            root.addView(
-                monthReqBox,
-                LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
-                    bottomMargin = dp(10)
-                }
-            )
-        }
-
-        val dialog = UiStyleHelper.createBottomSheetDialog(context, root)
-        root.addView(createDialogCloseButton(en) { dialog.dismiss() }, LayoutParams(LayoutParams.MATCH_PARENT, dp(40)))
-        dialog.show()
+        ShiftSummaryCardsHelper.showAllowanceBottomSheet(
+            context = context,
+            periodTitle = periodTitle,
+            summary = summary,
+            rangeStart = monthStart,
+            rangeEnd = monthEnd,
+            combinedMap = buildCombinedDayMap()
+        )
     }
 
     private fun showShiftSearchSheet() {
@@ -4007,209 +3833,15 @@ class NativeShiftsView(
         ShiftKind.MORNING -> morningRgb
     }
 
-    private fun hasAnyEntryInWeek(date: LocalDate): Boolean {
-        val monday = date.with(DayOfWeek.MONDAY)
-        val sunday = monday.plusDays(6)
-        val combined = buildCombinedDayMap()
-        for (off in 0..6) {
-            val d = monday.plusDays(off.toLong())
-            val day = combined[d]
-            if (day != null && (day.shifts.isNotEmpty() || day.absences.isNotEmpty() || day.requests.isNotEmpty())) {
-                return true
-            }
-        }
-        if (!DemoModeHelper.isDemoEnabled(context)) {
-            val cachedReqs = try {
-                NumeronApiClient.loadCachedRequests(context, "active").orEmpty() +
-                    NumeronApiClient.loadCachedRequests(context, "old").orEmpty()
-            } catch (_: Exception) {
-                emptyList()
-            }
-            if (cachedReqs.any { item ->
-                    val fromD = item.dateFrom ?: return@any false
-                    val toD = item.dateTo ?: fromD
-                    !toD.isBefore(monday) && !fromD.isAfter(sunday)
-                }
-            ) {
-                return true
-            }
-        }
-        return false
-    }
-
-    private fun resolveRequestStatusLabel(item: PersonRequestItem?, en: Boolean): String {
-        if (item == null) return ""
-        val raw = item.statusDescription.trim()
-        if (raw.isNotEmpty()) return raw
-        return when (item.statusCode) {
-            50 -> if (en) "Approved" else "Hyväksytty"
-            40 -> if (en) "Partially approved" else "Osittain hyväksytty"
-            80 -> if (en) "Rejected" else "Hylätty"
-            10 -> if (en) "Pending" else "Odottaa käsittelyä"
-            else -> ""
-        }
-    }
+    private fun hasAnyEntryInWeek(date: LocalDate): Boolean =
+        ShiftRequestsHelper.hasAnyEntryInWeek(context, date, buildCombinedDayMap())
 
     private fun buildRequestsSummaryCardView(
         rangeStart: LocalDate,
         rangeEnd: LocalDate,
         combinedMap: Map<LocalDate, CalendarDisplayDay>,
         en: Boolean
-    ): LinearLayout? {
-        if (DemoModeHelper.isDemoEnabled(context)) return null
-        val cachedReqs = try {
-            (NumeronApiClient.loadCachedRequests(context, "active").orEmpty() +
-                NumeronApiClient.loadCachedRequests(context, "old").orEmpty())
-                .distinctBy { it.id }
-        } catch (_: Exception) {
-            emptyList()
-        }
-
-        val overlappingCached = cachedReqs.filter { item ->
-            val fromD = item.dateFrom ?: return@filter false
-            val toD = item.dateTo ?: fromD
-            !toD.isBefore(rangeStart) && !fromD.isAfter(rangeEnd)
-        }.sortedBy { it.dateFrom ?: LocalDate.MAX }
-
-        data class RangeReqEntry(
-            val label: String,
-            val detail: String
-        )
-
-        val entries = mutableListOf<RangeReqEntry>()
-        val seenCachedIds = HashSet<String>()
-
-        for (item in overlappingCached) {
-            val fromD = item.dateFrom ?: continue
-            val toD = item.dateTo ?: fromD
-            val clampedStart = if (fromD.isBefore(rangeStart)) rangeStart else fromD
-            val clampedEnd = if (toD.isAfter(rangeEnd)) rangeEnd else toD
-            val dateRangeStr = if (clampedStart == clampedEnd) {
-                clampedStart.format(FMT_SHORT_DATE)
-            } else {
-                "${clampedStart.format(FMT_SHORT_DATE)}–${clampedEnd.format(FMT_SHORT_DATE)}"
-            }
-            val fromTimeStr = item.timeFromText.toString().trim()
-            val toTimeStr = item.timeToText.toString().trim()
-            val timeStr = if (fromTimeStr.isNotEmpty() && toTimeStr.isNotEmpty() && fromTimeStr != "null" && toTimeStr != "null") {
-                " ($fromTimeStr–$toTimeStr)"
-            } else {
-                ""
-            }
-            val statusStr = resolveRequestStatusLabel(item, en)
-            val detailParts = mutableListOf<String>()
-            if (timeStr.isNotEmpty()) detailParts.add(timeStr.trim())
-            if (statusStr.isNotEmpty()) detailParts.add(statusStr)
-
-            entries.add(
-                RangeReqEntry(
-                    label = "$dateRangeStr • ${item.type.ifBlank { if (en) "Request" else "Toive" }}",
-                    detail = detailParts.joinToString(" • ")
-                )
-            )
-            val reqIdStr = item.id.toString().trim()
-            if (reqIdStr.isNotEmpty() && reqIdStr != "null") seenCachedIds.add(reqIdStr)
-        }
-
-        var d = rangeStart
-        while (!d.isAfter(rangeEnd)) {
-            val day = combinedMap[d]
-            day?.requests?.forEach { req ->
-                val alreadyInCached = overlappingCached.any { item ->
-                    val f = item.dateFrom ?: return@any false
-                    val t = item.dateTo ?: f
-                    !d.isBefore(f) && !d.isAfter(t) &&
-                        (req.title.contains(item.type, ignoreCase = true) || item.type.contains(req.title, ignoreCase = true))
-                }
-                if (!alreadyInCached) {
-                    entries.add(
-                        RangeReqEntry(
-                            label = "${d.format(FMT_SHORT_DATE)} • ${req.title}",
-                            detail = ""
-                        )
-                    )
-                }
-            }
-            d = d.plusDays(1)
-        }
-
-        if (entries.isEmpty()) return null
-
-        val altBg = UiStyleHelper.cardAltHex(context)
-        val (rBg, rBd, rFg) = UiStyleHelper.requestColors(context)
-        val rFgColor = Color.parseColor(rFg)
-        val mutedColor = Color.parseColor(UiStyleHelper.textMutedHex(context))
-
-        val box = LinearLayout(context).apply {
-            orientation = VERTICAL
-            background = UiStyleHelper.hairlineBg(context, altBg, 14f)
-            setPadding(dp(14), dp(11), dp(14), dp(11))
-        }
-        box.addView(
-            TextView(context).apply {
-                text = if (en) "MY REQUESTS & STATUS" else "ESITETYT TOIVEET JA TILA"
-                setTextColor(Color.parseColor(UiStyleHelper.accentHex(context)))
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
-                setTypeface(null, Typeface.BOLD)
-                letterSpacing = 0.06f
-                setPadding(0, 0, 0, dp(8))
-            }
-        )
-
-        for (entry in entries) {
-            val row = LinearLayout(context).apply {
-                orientation = HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                background = UiStyleHelper.hairlineBg(context, rBg, 10f, rBd)
-                setPadding(dp(10), dp(7), dp(10), dp(7))
-            }
-            row.addView(
-                TextView(context).apply {
-                    text = entry.label
-                    setTextColor(rFgColor)
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
-                    setTypeface(null, Typeface.BOLD)
-                    UiStyleHelper.applyTabularNums(this)
-                },
-                LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)
-            )
-            if (entry.detail.isNotEmpty()) {
-                row.addView(
-                    TextView(context).apply {
-                        text = entry.detail
-                        setTextColor(rFgColor)
-                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-                        setTypeface(null, Typeface.BOLD)
-                        setPadding(dp(8), 0, 0, 0)
-                        UiStyleHelper.applyTabularNums(this)
-                    }
-                )
-            }
-            box.addView(
-                row,
-                LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
-                    bottomMargin = dp(5)
-                }
-            )
-        }
-
-        if (entries.isNotEmpty()) {
-            box.addView(
-                TextView(context).apply {
-                    text = if (en) {
-                        "Based on cached requests; open Requests tab to refresh statuses."
-                    } else {
-                        "Perustuu välimuistin toiveisiin; päivitä tilat Toiveet-välilehdeltä."
-                    }
-                    setTextColor(mutedColor)
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
-                    setPadding(0, dp(2), 0, 0)
-                }
-            )
-        }
-
-        return box
-    }
-
+    ): LinearLayout? =
+        ShiftSummaryCardsHelper.buildRequestsSummaryCardView(context, rangeStart, rangeEnd, combinedMap, en)
     private fun dp(value: Int): Int = UiStyleHelper.dp(context, value)
 }
