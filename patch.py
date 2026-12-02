@@ -1,22 +1,17 @@
 #!/usr/bin/env python3
 """
-Numeron Vuorovahti – Idempotentti patch.py (NativeShiftsView.kt):
-- Näyttää muiden esittämät toiveet päivänäkymässä vain tuleville päiville (!date.isBefore(LocalDate.now()))
-  sellaisilla viikoilla (ma–su), joilla käyttäjällä ei ole omia merkintöjä (työvuoroja,
-  poissaoloja tai omia toiveita). Vapaapäivillä/-viikoilla ilman omia merkintöjä muiden toiveet
-  näkyvät normaalisti.
-- Nostaa versionCode +1 ja versionName +1 vain tiedostojen muuttuessa
+Numeron Vuorovahti – Korjaus-patch.py (NativeShiftsView.kt):
+- Päivittää muiden toiveiden näkyvyyden päivänäkymässä käyttämään hasAnyEntryInWeek(date)-metodia
+  (näkyy vain tuleville päiville viikoilla, joilla ei ole omia merkintöjä)
+- Nostaa versionCode +1 ja versionName +1 vain tiedostojen muuttuessa (idempotentti)
 """
 
 import re
 import sys
 from pathlib import Path
 
-OLD_OTHER_REQ_CHECK = '                        if (details.otherRequests.isNotEmpty()) {'
-NEW_OTHER_REQ_CHECK = '                        val showOtherRequests = !date.isBefore(LocalDate.now()) && !hasAnyEntryInWeek(date)\n                        if (showOtherRequests && details.otherRequests.isNotEmpty()) {'
-
-HELPER_ANCHOR = '    private fun dp(value: Int): Int = UiStyleHelper.dp(context, value)'
-HELPER_NEW = '    private fun hasAnyEntryInWeek(date: LocalDate): Boolean {\n        val monday = date.with(DayOfWeek.MONDAY)\n        val combined = buildCombinedDayMap()\n        for (off in 0..6) {\n            val d = monday.plusDays(off.toLong())\n            val day = combined[d]\n            if (day != null && (day.shifts.isNotEmpty() || day.absences.isNotEmpty() || day.requests.isNotEmpty())) {\n                return true\n            }\n        }\n        return false\n    }\n\n    private fun dp(value: Int): Int = UiStyleHelper.dp(context, value)'
+OLD_LINE = '                        val showOtherRequests = !date.isBefore(LocalDate.now()) && (dayData?.shifts.isNullOrEmpty() && dayData?.absences.isNullOrEmpty())'
+NEW_LINE = '                        val showOtherRequests = !date.isBefore(LocalDate.now()) && !hasAnyEntryInWeek(date)'
 
 
 def find_file(filename: str) -> Path | None:
@@ -48,36 +43,18 @@ def write_text_keep_nl(path: Path, content: str, nl: str) -> None:
     path.write_bytes(out.encode("utf-8"))
 
 
-def replace_once(text: str, old: str, new: str, label: str) -> str:
-    if old and new and old in new:
-        if new in text:
-            print(f"  [OK - jo sovellettu] {label}")
-            return text
-        if old in text:
-            print(f"  [PÄIVITETTY] {label}")
-            return text.replace(old, new, 1)
-    else:
-        if old in text:
-            print(f"  [PÄIVITETTY] {label}")
-            return text.replace(old, new, 1)
-        if new and new in text:
-            print(f"  [OK - jo sovellettu] {label}")
-            return text
-    print(f"  [VAROITUS - kohdetta ei löytynyt] {label}")
-    return text
-
-
 def patch_native_shifts_view(path: Path) -> bool:
     text, nl = read_text_keep_nl(path)
-    orig = text
-
-    text = replace_once(text, HELPER_ANCHOR, HELPER_NEW, "NativeShiftsView: lisätty hasAnyEntryInWeek-apumetodi")
-    text = replace_once(text, OLD_OTHER_REQ_CHECK, NEW_OTHER_REQ_CHECK, "NativeShiftsView: muiden toiveet näytetään vain jos viikolla ei ole omia merkintöjä")
-
-    if text != orig:
-        write_text_keep_nl(path, text, nl)
-        return True
-    return False
+    if NEW_LINE in text:
+        print("  [OK - jo sovellettu] NativeShiftsView: hasAnyEntryInWeek-ehto muiden toiveille")
+        return False
+    if OLD_LINE not in text:
+        print("  [VAROITUS - kohdetta ei löytynyt] NativeShiftsView: hasAnyEntryInWeek-ehto muiden toiveille")
+        return False
+    updated = text.replace(OLD_LINE, NEW_LINE, 1)
+    write_text_keep_nl(path, updated, nl)
+    print("  [PÄIVITETTY] NativeShiftsView: hasAnyEntryInWeek-ehto muiden toiveille")
+    return True
 
 
 def patch_build_gradle(path: Path, should_bump: bool) -> bool:
