@@ -309,7 +309,8 @@ object ShiftSummaryCardsHelper {
         rangeStart: LocalDate,
         rangeEnd: LocalDate,
         combinedMap: Map<LocalDate, CalendarDisplayDay>,
-        onRequestClick: ((LocalDate, LocalDate?) -> Unit)? = null
+        onRequestClick: ((LocalDate, LocalDate?) -> Unit)? = null,
+        onDismissReturn: (() -> Unit)? = null
     ) {
         val en = DemoModeHelper.isEnglish(context)
         val root = LinearLayout(context).apply {
@@ -346,7 +347,32 @@ object ShiftSummaryCardsHelper {
             }
         )
 
-        val monthReqBox = buildRequestsSummaryCardView(context, rangeStart, rangeEnd, combinedMap, en, onRequestClick)
+        val dialog = UiStyleHelper.createBottomSheetDialog(context, root)
+        var navigatingToChild = false
+        var returnedToParent = false
+        fun returnOnce() {
+            if (!returnedToParent && onDismissReturn != null) {
+                returnedToParent = true
+                onDismissReturn.invoke()
+            }
+        }
+        dialog.setOnDismissListener {
+            if (!navigatingToChild) {
+                returnOnce()
+            }
+        }
+
+        val boundClick: ((LocalDate, LocalDate?) -> Unit)? = if (onRequestClick != null) {
+            { reqStart, reqEnd ->
+                navigatingToChild = true
+                dialog.dismiss()
+                onRequestClick(reqStart, reqEnd)
+            }
+        } else {
+            null
+        }
+
+        val monthReqBox = buildRequestsSummaryCardView(context, rangeStart, rangeEnd, combinedMap, en, boundClick)
         if (monthReqBox != null) {
             root.addView(
                 monthReqBox,
@@ -356,14 +382,16 @@ object ShiftSummaryCardsHelper {
             )
         }
 
-        val dialog = UiStyleHelper.createBottomSheetDialog(context, root)
         val closeBtn = Button(context).apply {
             text = if (en) "Close" else "Sulje"
             isAllCaps = false
             setTextColor(Color.parseColor(UiStyleHelper.textMutedHex(context)))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
             background = UiStyleHelper.rippleTransparentBg(context, 12f)
-            setOnClickListener { dialog.dismiss() }
+            setOnClickListener {
+                navigatingToChild = false
+                dialog.dismiss()
+            }
         }
         root.addView(
             closeBtn,
@@ -371,4 +399,3 @@ object ShiftSummaryCardsHelper {
         )
         dialog.show()
     }
-}

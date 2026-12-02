@@ -3087,16 +3087,27 @@ class NativeShiftsView(
     private fun buildAllowanceCardView(summary: ShiftAllowanceSummary, en: Boolean): LinearLayout =
         ShiftSummaryCardsHelper.buildAllowanceCardView(context, summary, en)
 
-    private fun showAllowanceBottomSheet(periodTitle: String, summary: ShiftAllowanceSummary) {
+    private fun showAllowanceBottomSheet(
+        periodTitle: String,
+        summary: ShiftAllowanceSummary,
+        onDismissReturn: (() -> Unit)? = null
+    ) {
         val monthStart = displayedMonth.atDay(1)
         val monthEnd = displayedMonth.atEndOfMonth()
+        val combinedMap = buildCombinedDayMap()
         ShiftSummaryCardsHelper.showAllowanceBottomSheet(
             context = context,
             periodTitle = periodTitle,
             summary = summary,
             rangeStart = monthStart,
             rangeEnd = monthEnd,
-            combinedMap = buildCombinedDayMap()
+            combinedMap = combinedMap,
+            onRequestClick = { reqStart, reqEnd ->
+                openTargetFromRequest(reqStart, reqEnd, combinedMap) {
+                    showAllowanceBottomSheet(periodTitle, summary, onDismissReturn)
+                }
+            },
+            onDismissReturn = onDismissReturn
         )
     }
 
