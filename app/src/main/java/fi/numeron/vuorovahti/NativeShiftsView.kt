@@ -1135,7 +1135,8 @@ class NativeShiftsView(
         periodEnd: LocalDate,
         stats: PeriodStats,
         periodBalance: PeriodBalanceResult?,
-        combinedMap: Map<LocalDate, CalendarDisplayDay>
+        combinedMap: Map<LocalDate, CalendarDisplayDay>,
+        onDismissReturn: (() -> Unit)? = null
     ) {
         val en = DemoModeHelper.isEnglish(context)
         val altBg = UiStyleHelper.cardAltHex(context)
@@ -1384,7 +1385,19 @@ class NativeShiftsView(
             )
         }
 
-        val periodReqBox = buildRequestsSummaryCardView(periodStart, periodEnd, combinedMap, en)
+        val periodReqBox = buildRequestsSummaryCardView(
+            rangeStart = periodStart,
+            rangeEnd = periodEnd,
+            combinedMap = combinedMap,
+            en = en,
+            onRequestClick = { reqStart, reqEnd ->
+                navigatingToChild = true
+                dialog.dismiss()
+                openTargetFromRequest(reqStart, reqEnd, combinedMap) {
+                    showPeriodSummaryDialog(periodStart, periodEnd, stats, periodBalance, combinedMap, onDismissReturn)
+                }
+            }
+        )
         if (periodReqBox != null) {
             root.addView(
                 periodReqBox,
@@ -1426,8 +1439,25 @@ class NativeShiftsView(
         shareRow.addView(btnShareTxt, LayoutParams(0, dp(44), 1f))
         root.addView(shareRow)
 
+        var navigatingToChild = false
+        var returnedToParent = false
+        fun returnOnce() {
+            if (!returnedToParent && onDismissReturn != null) {
+                returnedToParent = true
+                onDismissReturn.invoke()
+            }
+        }
+        dialog.setOnDismissListener {
+            if (!navigatingToChild) {
+                returnOnce()
+            }
+        }
+
         root.addView(
-            createDialogCloseButton(en) { dialog.dismiss() },
+            createDialogCloseButton(en) {
+                navigatingToChild = false
+                dialog.dismiss()
+            },
             LayoutParams(LayoutParams.MATCH_PARENT, dp(40)).apply {
                 topMargin = dp(6)
             }
@@ -2356,7 +2386,8 @@ class NativeShiftsView(
         dayData: CalendarDisplayDay?,
         holidayName: String?,
         shortRestMins: Long?,
-        dayBalance: DayBalanceInfo?
+        dayBalance: DayBalanceInfo?,
+        onDismissReturn: (() -> Unit)? = null
     ) {
         val en = DemoModeHelper.isEnglish(context)
         val dowStr = (if (en) EN_WEEKDAYS else FI_WEEKDAYS)[date.dayOfWeek.value - 1]
@@ -2887,8 +2918,18 @@ class NativeShiftsView(
             }
         }
 
+        var returnedToParent = false
+        dialog.setOnDismissListener {
+            if (!returnedToParent && onDismissReturn != null) {
+                returnedToParent = true
+                onDismissReturn.invoke()
+            }
+        }
+
         root.addView(
-            createDialogCloseButton(en) { dialog.dismiss() },
+            createDialogCloseButton(en) {
+                dialog.dismiss()
+            },
             LayoutParams(LayoutParams.MATCH_PARENT, dp(40)).apply {
                 topMargin = dp(6)
             }
@@ -3361,7 +3402,7 @@ class NativeShiftsView(
         }
     }
 
-    private fun showSurroundingDaysListSheet(initialDate: LocalDate) {
+    private fun showSurroundingDaysListSheet(initialDate: LocalDate, onDismissReturn: (() -> Unit)? = null) {
         val en = DemoModeHelper.isEnglish(context)
         val accentHex = UiStyleHelper.accentHex(context)
         val accentColor = Color.parseColor(accentHex)
@@ -3489,8 +3530,18 @@ class NativeShiftsView(
             canChildScrollUp = { listScroll.scrollY > 0 }
         )
 
+        var returnedToParent = false
+        dialog.setOnDismissListener {
+            if (!returnedToParent && onDismissReturn != null) {
+                returnedToParent = true
+                onDismissReturn.invoke()
+            }
+        }
+
         root.addView(
-            createDialogCloseButton(en) { dialog.dismiss() },
+            createDialogCloseButton(en) {
+                dialog.dismiss()
+            },
             LayoutParams(LayoutParams.MATCH_PARENT, dp(40)).apply { topMargin = dp(6) }
         )
         dialog.show()
@@ -3835,8 +3886,57 @@ class NativeShiftsView(
         rangeStart: LocalDate,
         rangeEnd: LocalDate,
         combinedMap: Map<LocalDate, CalendarDisplayDay>,
-        en: Boolean
+        en: Boolean,
+        onRequestClick: ((LocalDate, LocalDate?) -> Unit)? = null
     ): LinearLayout? =
-        ShiftSummaryCardsHelper.buildRequestsSummaryCardView(context, rangeStart, rangeEnd, combinedMap, en)
+        ShiftSummaryCardsHelper.buildRequestsSummaryCardView(context, rangeStart, rangeEnd, combinedMap, en, onRequestClick)
+
+    private fun openTargetFromRequest(
+        reqStart: LocalDate,
+        reqEnd: LocalDate?,
+        combinedMap: Map<LocalDate, CalendarDisplayDay>,
+        onReturnToParent: () -> Unit
+    ) {
+        val isMultiDay = reqEnd != null && reqEnd.isAfter(reqStart)
+        val hasWeekendSpan = if (reqEnd != null) {
+            var cursor = reqStart
+            var foundWeekend = false
+            while (!cursor.isAfter(reqEnd)) {
+                if (cursor.dayOfWeek.value >= 6) {
+                    foundWeekend = true
+                    break
+                }
+                cursor = cursor.plusDays(1)
+            }
+            foundWeekend
+        } else {
+            reqStart.dayOfWeek.value >= 6
+        }
+        if (isMultiDay || hasWeekendSpan) {
+            showSurroundingDaysListSheet(reqStart, onDismissReturn = onReturnToParent)
+            return
+        }
+        val targetYm = java.time.YearMonth.from(reqStart)
+        if (targetYm != displayedMonth) {
+            displayedMonth = targetYm
+            renderCalendarGridIfChanged(forceRender = true)
+        }
+        val dayData = combinedMap[reqStart]
+            ?: (getMemoryMonth(targetYm)?.first?.days?.get(reqStart)
+                ?: NumeronApiClient.loadMonthDisplayCache(context, targetYm.year, targetYm.monthValue)?.days?.get(reqStart))
+        val holidayName = if (context.getSharedPreferences("NumeronPrefs", Context.MODE_PRIVATE).getBoolean("show_finnish_holidays", true)) {
+            FinnishHolidays.holidayName(reqStart, DemoModeHelper.isEnglish(context))
+        } else {
+            null
+        }
+        showDayDetailsDialog(
+            date = reqStart,
+            dayData = dayData,
+            holidayName = holidayName,
+            shortRestMins = null,
+            dayBalance = null,
+            onDismissReturn = onReturnToParent
+        )
+    }
     private fun dp(value: Int): Int = UiStyleHelper.dp(context, value)
 }

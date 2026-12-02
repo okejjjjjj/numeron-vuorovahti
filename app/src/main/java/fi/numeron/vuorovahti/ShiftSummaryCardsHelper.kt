@@ -120,7 +120,8 @@ object ShiftSummaryCardsHelper {
         rangeStart: LocalDate,
         rangeEnd: LocalDate,
         combinedMap: Map<LocalDate, CalendarDisplayDay>,
-        en: Boolean
+        en: Boolean,
+        onRequestClick: ((LocalDate, LocalDate?) -> Unit)? = null
     ): LinearLayout? {
         if (DemoModeHelper.isDemoEnabled(context)) return null
         val cachedReqs = ShiftRequestsHelper.loadDistinctUserRequests(context)
@@ -133,7 +134,10 @@ object ShiftSummaryCardsHelper {
 
         data class RangeReqEntry(
             val label: String,
-            val detail: String
+            val detail: String,
+            val statusCode: Int? = null,
+            val targetDate: LocalDate,
+            val endDate: LocalDate? = null
         )
 
         val entries = mutableListOf<RangeReqEntry>()
@@ -157,7 +161,10 @@ object ShiftSummaryCardsHelper {
             entries.add(
                 RangeReqEntry(
                     label = "$dateRangeStr • ${item.type.ifBlank { if (en) "Request" else "Toive" }}",
-                    detail = detailParts.joinToString(" • ")
+                    detail = detailParts.joinToString(" • "),
+                    statusCode = item.statusCode,
+                    targetDate = clampedStart,
+                    endDate = if (clampedEnd.isAfter(clampedStart)) clampedEnd else null
                 )
             )
         }
@@ -176,7 +183,10 @@ object ShiftSummaryCardsHelper {
                     entries.add(
                         RangeReqEntry(
                             label = "${d.format(FMT_SHORT_DATE)} • ${req.title}",
-                            detail = ""
+                            detail = "",
+                            statusCode = null,
+                            targetDate = d,
+                            endDate = null
                         )
                     )
                 }
@@ -187,8 +197,11 @@ object ShiftSummaryCardsHelper {
         if (entries.isEmpty()) return null
 
         val altBg = UiStyleHelper.cardAltHex(context)
-        val (rBg, rBd, rFg) = UiStyleHelper.requestColors(context)
-        val rFgColor = Color.parseColor(rFg)
+        val defaultReqColors = UiStyleHelper.requestColors(context)
+        val posColors = UiStyleHelper.positiveColors(context)
+        val warnColors = UiStyleHelper.warningColors(context)
+        val negColors = UiStyleHelper.negativeColors(context)
+        val infoColors = UiStyleHelper.infoColors(context)
         val mutedColor = Color.parseColor(UiStyleHelper.textMutedHex(context))
 
         val box = LinearLayout(context).apply {
@@ -208,16 +221,34 @@ object ShiftSummaryCardsHelper {
         )
 
         for (entry in entries) {
+            val (itemBg, itemBd, itemFg) = when (entry.statusCode) {
+                null -> defaultReqColors
+                50 -> posColors
+                40 -> warnColors
+                80 -> negColors
+                else -> infoColors
+            }
+            val itemFgColor = Color.parseColor(itemFg)
             val row = LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                background = UiStyleHelper.hairlineBg(context, rBg, 10f, rBd)
+                background = if (onRequestClick != null) {
+                    UiStyleHelper.rippleHairlineBg(context, itemBg, 10f, strokeHex = itemBd)
+                } else {
+                    UiStyleHelper.hairlineBg(context, itemBg, 10f, itemBd)
+                }
                 setPadding(UiStyleHelper.dp(context, 10), UiStyleHelper.dp(context, 7), UiStyleHelper.dp(context, 10), UiStyleHelper.dp(context, 7))
+                if (onRequestClick != null) {
+                    setOnClickListener {
+                        UiStyleHelper.performTickHaptic(it)
+                        onRequestClick(entry.targetDate, entry.endDate)
+                    }
+                }
             }
             row.addView(
                 TextView(context).apply {
                     text = entry.label
-                    setTextColor(rFgColor)
+                    setTextColor(itemFgColor)
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
                     setTypeface(null, Typeface.BOLD)
                     UiStyleHelper.applyTabularNums(this)
@@ -228,11 +259,22 @@ object ShiftSummaryCardsHelper {
                 row.addView(
                     TextView(context).apply {
                         text = entry.detail
-                        setTextColor(rFgColor)
+                        setTextColor(itemFgColor)
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
                         setTypeface(null, Typeface.BOLD)
                         setPadding(UiStyleHelper.dp(context, 8), 0, 0, 0)
                         UiStyleHelper.applyTabularNums(this)
+                    }
+                )
+            }
+            if (onRequestClick != null) {
+                row.addView(
+                    TextView(context).apply {
+                        text = ">"
+                        setTextColor(itemFgColor)
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+                        setTypeface(null, Typeface.BOLD)
+                        setPadding(UiStyleHelper.dp(context, 8), 0, 0, 0)
                     }
                 )
             }
@@ -266,7 +308,8 @@ object ShiftSummaryCardsHelper {
         summary: ShiftAllowanceSummary,
         rangeStart: LocalDate,
         rangeEnd: LocalDate,
-        combinedMap: Map<LocalDate, CalendarDisplayDay>
+        combinedMap: Map<LocalDate, CalendarDisplayDay>,
+        onRequestClick: ((LocalDate, LocalDate?) -> Unit)? = null
     ) {
         val en = DemoModeHelper.isEnglish(context)
         val root = LinearLayout(context).apply {
@@ -303,7 +346,7 @@ object ShiftSummaryCardsHelper {
             }
         )
 
-        val monthReqBox = buildRequestsSummaryCardView(context, rangeStart, rangeEnd, combinedMap, en)
+        val monthReqBox = buildRequestsSummaryCardView(context, rangeStart, rangeEnd, combinedMap, en, onRequestClick)
         if (monthReqBox != null) {
             root.addView(
                 monthReqBox,
