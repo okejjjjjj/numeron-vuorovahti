@@ -5,11 +5,207 @@ import re
 import sys
 from pathlib import Path
 
-OLD_SPAN_GROUP = '            val weekRegularKeysByDay = Array(7) { off ->\n                val dd = weekDayData[off]\n                val db = weekDayBalances[off]\n                val map = LinkedHashMap<String, Pair<String, String>>()\n                dd?.absences?.forEach { absItem ->\n                    val isCredited = absItem.kind == "sick" &&\n                        db?.isCreditedSick == true &&\n                        db.plannedStartText.isNotEmpty() &&\n                        dd.shifts.isEmpty()\n                    if (!isCredited) {\n                        val k = "${absItem.kind}|${absItem.title.trim().lowercase()}"\n                        if (!map.containsKey(k)) map[k] = absItem.title to absItem.kind\n                    }\n                }\n                map\n            }\n            val weekHeaderWeight = IntArray(7) { off ->\n                val dd = weekDayData[off]\n                val db = weekDayBalances[off]\n                val shiftCnt = dd?.shifts?.size ?: 0\n                val credCnt = dd?.absences?.count { absItem ->\n                    absItem.kind == "sick" &&\n                        db?.isCreditedSick == true &&\n                        db.plannedStartText.isNotEmpty() &&\n                        dd.shifts.isEmpty()\n                } ?: 0\n                shiftCnt * 100 + credCnt\n            }\n\n            val weekSpans = mutableListOf<WeekAbsenceSpan>()\n            val spannedKeysByDay = Array(7) { HashSet<String>() }\n            val seenRunKeys = HashSet<String>()\n            val laneOccupancy = mutableListOf<BooleanArray>()\n\n            for (startOff in 0..6) {\n                for ((key, pair) in weekRegularKeysByDay[startOff]) {\n                    val runTag = "$startOff|$key"\n                    if (runTag in seenRunKeys) continue\n                    var endOff = startOff\n                    while (endOff + 1 <= 6 &&\n                        weekRegularKeysByDay[endOff + 1].containsKey(key)\n                    ) {\n                        endOff++\n                        seenRunKeys.add("$endOff|$key")\n                    }\n                    if (endOff > startOff) {\n                        val (spanTitle, spanKind) = pair\n                        val prevWeekAbs = if (startOff == 0) combinedMap[weekDates[0].minusDays(1)]?.absences.orEmpty() else emptyList()\n                        val nextWeekAbs = if (endOff == 6) combinedMap[weekDates[6].plusDays(1)]?.absences.orEmpty() else emptyList()\n                        val contLeft = startOff == 0 && prevWeekAbs.any {\n                            it.kind == spanKind && it.title.trim().equals(spanTitle.trim(), ignoreCase = true)\n                        }\n                        val contRight = endOff == 6 && nextWeekAbs.any {\n                            it.kind == spanKind && it.title.trim().equals(spanTitle.trim(), ignoreCase = true)\n                        }\n                        var chosenLane = -1\n                        for (l in laneOccupancy.indices) {\n                            if ((startOff..endOff).none { laneOccupancy[l][it] }) {\n                                chosenLane = l\n                                break\n                            }\n                        }\n                        if (chosenLane == -1) {\n                            chosenLane = laneOccupancy.size\n                            laneOccupancy.add(BooleanArray(7))\n                        }\n                        var anyInMonth = false\n                        for (dOff in startOff..endOff) {\n                            laneOccupancy[chosenLane][dOff] = true\n                            spannedKeysByDay[dOff].add(key)\n                            val d = weekDates[dOff]\n                            if (d.monthValue == ym.monthValue && d.year == ym.year) anyInMonth = true\n                        }\n                        weekSpans.add(\n                            WeekAbsenceSpan(\n                                key = key,\n                                title = spanTitle,\n                                kind = spanKind,\n                                startOffset = startOff,\n                                endOffset = endOff,\n                                continuesLeft = contLeft,\n                                continuesRight = contRight,\n                                lane = chosenLane,\n                                hasCurrentMonthDay = anyInMonth\n                            )\n                        )\n                    }\n                }\n            }\n'
-NEW_SPAN_GROUP = '            val weekRegularKeysByDay = Array(7) { off ->\n                val dd = weekDayData[off]\n                val db = weekDayBalances[off]\n                val map = LinkedHashMap<String, Pair<String, String>>()\n                dd?.absences?.forEach { absItem ->\n                    val isCredited = absItem.kind == "sick" &&\n                        db?.isCreditedSick == true &&\n                        db.plannedStartText.isNotEmpty() &&\n                        dd.shifts.isEmpty()\n                    if (!isCredited) {\n                        val normTitle = absItem.title\n                            .replace(Regex("""^\\d{1,2}:\\d{2}\\s*[–-]\\s*\\d{1,2}:\\d{2}\\s+"""), "")\n                            .replace(Regex("""\\s+"""), " ")\n                            .trim()\n                            .lowercase()\n                        val k = "${absItem.kind}|$normTitle"\n                        if (!map.containsKey(k)) map[k] = absItem.title to absItem.kind\n                    }\n                }\n                map\n            }\n            val weekHeaderWeight = IntArray(7) { off ->\n                val dd = weekDayData[off]\n                val db = weekDayBalances[off]\n                val shiftCnt = dd?.shifts?.size ?: 0\n                val credCnt = dd?.absences?.count { absItem ->\n                    absItem.kind == "sick" &&\n                        db?.isCreditedSick == true &&\n                        db.plannedStartText.isNotEmpty() &&\n                        dd.shifts.isEmpty()\n                } ?: 0\n                shiftCnt * 100 + credCnt\n            }\n\n            val weekSpans = mutableListOf<WeekAbsenceSpan>()\n            val spannedKeysByDay = Array(7) { HashSet<String>() }\n            val seenRunKeys = HashSet<String>()\n            val laneOccupancy = mutableListOf<BooleanArray>()\n\n            fun normAbsenceTitle(raw: String): String = raw\n                .replace(Regex("""^\\d{1,2}:\\d{2}\\s*[–-]\\s*\\d{1,2}:\\d{2}\\s+"""), "")\n                .replace(Regex("""\\s+"""), " ")\n                .trim()\n\n            for (startOff in 0..6) {\n                for ((key, pair) in weekRegularKeysByDay[startOff]) {\n                    val runTag = "$startOff|$key"\n                    if (runTag in seenRunKeys) continue\n                    var endOff = startOff\n                    while (endOff + 1 <= 6 &&\n                        weekRegularKeysByDay[endOff + 1].containsKey(key)\n                    ) {\n                        endOff++\n                        seenRunKeys.add("$endOff|$key")\n                    }\n                    if (endOff > startOff) {\n                        val (spanTitle, spanKind) = pair\n                        val targetNorm = normAbsenceTitle(spanTitle)\n                        val prevWeekAbs = if (startOff == 0) combinedMap[weekDates[0].minusDays(1)]?.absences.orEmpty() else emptyList()\n                        val nextWeekAbs = if (endOff == 6) combinedMap[weekDates[6].plusDays(1)]?.absences.orEmpty() else emptyList()\n                        val contLeft = startOff == 0 && prevWeekAbs.any {\n                            it.kind == spanKind && normAbsenceTitle(it.title).equals(targetNorm, ignoreCase = true)\n                        }\n                        val contRight = endOff == 6 && nextWeekAbs.any {\n                            it.kind == spanKind && normAbsenceTitle(it.title).equals(targetNorm, ignoreCase = true)\n                        }\n                        var chosenLane = -1\n                        for (l in laneOccupancy.indices) {\n                            if ((startOff..endOff).none { laneOccupancy[l][it] }) {\n                                chosenLane = l\n                                break\n                            }\n                        }\n                        if (chosenLane == -1) {\n                            chosenLane = laneOccupancy.size\n                            laneOccupancy.add(BooleanArray(7))\n                        }\n                        var anyInMonth = false\n                        for (dOff in startOff..endOff) {\n                            laneOccupancy[chosenLane][dOff] = true\n                            spannedKeysByDay[dOff].add(key)\n                            val d = weekDates[dOff]\n                            if (d.monthValue == ym.monthValue && d.year == ym.year) anyInMonth = true\n                        }\n                        weekSpans.add(\n                            WeekAbsenceSpan(\n                                key = key,\n                                title = spanTitle,\n                                kind = spanKind,\n                                startOffset = startOff,\n                                endOffset = endOff,\n                                continuesLeft = contLeft,\n                                continuesRight = contRight,\n                                lane = chosenLane,\n                                hasCurrentMonthDay = anyInMonth\n                            )\n                        )\n                    }\n                }\n            }'
+OLD_SPAN_GROUP = '''            val weekRegularKeysByDay = Array(7) { off ->
+                val dd = weekDayData[off]
+                val db = weekDayBalances[off]
+                val map = LinkedHashMap<String, Pair<String, String>>()
+                dd?.absences?.forEach { absItem ->
+                    val isCredited = absItem.kind == "sick" &&
+                        db?.isCreditedSick == true &&
+                        db.plannedStartText.isNotEmpty() &&
+                        dd.shifts.isEmpty()
+                    if (!isCredited) {
+                        val normTitle = absItem.title
+                            .replace(Regex("^\\d{1,2}:\\d{2}\\s*[–-]\\s*\\d{1,2}:\\d{2}\\s+"), "")
+                            .replace(Regex("\\s+"), " ")
+                            .trim()
+                            .lowercase()
+                        val k = "${absItem.kind}|$normTitle"
+                        if (!map.containsKey(k)) map[k] = absItem.title to absItem.kind
+                    }
+                }
+                map
+            }
+            val weekHeaderWeight = IntArray(7) { off ->
+                val dd = weekDayData[off]
+                val db = weekDayBalances[off]
+                val shiftCnt = dd?.shifts?.size ?: 0
+                val credCnt = dd?.absences?.count { absItem ->
+                    absItem.kind == "sick" &&
+                        db?.isCreditedSick == true &&
+                        db.plannedStartText.isNotEmpty() &&
+                        dd.shifts.isEmpty()
+                } ?: 0
+                shiftCnt * 100 + credCnt
+            }
 
-OLD_LISTENER = '                row.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->\n                    val insetPx = dp(2)\n                    for ((span, spanTv, placeholder) in spanBindings) {\n                        val startCell = dayCells[span.startOffset] ?: continue\n                        val endCell = dayCells[span.endOffset] ?: continue\n                        val leftPx = if (span.continuesLeft) 0 else startCell.left + insetPx\n                        val rightPx = if (span.continuesRight) row.width else endCell.right - insetPx\n                        val targetW = (rightPx - leftPx).coerceAtLeast(0)\n                        val targetH = placeholder.height\n                        val topPx = row.top + startCell.top + placeholder.top\n                        if (targetW > 0 && targetH > 0) {\n                            val lp = spanTv.layoutParams as FrameLayout.LayoutParams\n                            val changed = lp.width != targetW || lp.height != targetH || lp.leftMargin != leftPx || lp.topMargin != topPx\n                            if (changed) {\n                                lp.width = targetW\n                                lp.height = targetH\n                                lp.leftMargin = leftPx\n                                lp.topMargin = topPx\n                                spanTv.layoutParams = lp\n                            }\n                            spanTv.measure(\n                                MeasureSpec.makeMeasureSpec(targetW, MeasureSpec.EXACTLY),\n                                MeasureSpec.makeMeasureSpec(targetH, MeasureSpec.EXACTLY)\n                            )\n                            spanTv.layout(leftPx, topPx, leftPx + targetW, topPx + targetH)\n                            if (spanTv.visibility != View.VISIBLE) {\n                                spanTv.visibility = View.VISIBLE\n                            }\n                        }\n                    }\n                }\n'
-NEW_LISTENER = '                val applySpanBounds: () -> Unit = {\n                    val insetPx = dp(2)\n                    for ((span, spanTv, placeholder) in spanBindings) {\n                        val startCell = dayCells[span.startOffset] ?: continue\n                        val endCell = dayCells[span.endOffset] ?: continue\n                        val leftPx = if (span.continuesLeft) 0 else startCell.left + insetPx\n                        val rightPx = if (span.continuesRight) row.width else endCell.right - insetPx\n                        val targetW = (rightPx - leftPx).coerceAtLeast(0)\n                        val targetH = placeholder.height\n                        val topPx = row.top + startCell.top + placeholder.top\n                        if (targetW > 0 && targetH > 0) {\n                            val lp = spanTv.layoutParams as FrameLayout.LayoutParams\n                            val changed = lp.width != targetW || lp.height != targetH || lp.leftMargin != leftPx || lp.topMargin != topPx\n                            if (changed) {\n                                lp.width = targetW\n                                lp.height = targetH\n                                lp.leftMargin = leftPx\n                                lp.topMargin = topPx\n                                spanTv.layoutParams = lp\n                                spanTv.requestLayout()\n                            }\n                            spanTv.measure(\n                                MeasureSpec.makeMeasureSpec(targetW, MeasureSpec.EXACTLY),\n                                MeasureSpec.makeMeasureSpec(targetH, MeasureSpec.EXACTLY)\n                            )\n                            spanTv.layout(leftPx, topPx, leftPx + targetW, topPx + targetH)\n                            if (spanTv.visibility != View.VISIBLE) {\n                                spanTv.visibility = View.VISIBLE\n                            }\n                        }\n                    }\n                }\n                row.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->\n                    applySpanBounds()\n                    row.post { applySpanBounds() }\n                }\n                weekFrame.post { applySpanBounds() }'
+            val weekSpans = mutableListOf<WeekAbsenceSpan>()
+            val spannedKeysByDay = Array(7) { HashSet<String>() }
+            val seenRunKeys = HashSet<String>()
+            val laneOccupancy = mutableListOf<BooleanArray>()
+
+            fun normAbsenceTitle(raw: String): String = raw
+                .replace(Regex("^\\d{1,2}:\\d{2}\\s*[–-]\\s*\\d{1,2}:\\d{2}\\s+"), "")
+                .replace(Regex("\\s+"), " ")
+                .trim()
+
+            for (startOff in 0..6) {
+                for ((key, pair) in weekRegularKeysByDay[startOff]) {
+                    val runTag = "$startOff|$key"
+                    if (runTag in seenRunKeys) continue
+                    var endOff = startOff
+                    while (endOff + 1 <= 6 &&
+                        weekRegularKeysByDay[endOff + 1].containsKey(key)
+                    ) {
+                        endOff++
+                        seenRunKeys.add("$endOff|$key")
+                    }
+                    if (endOff > startOff) {
+                        val (spanTitle, spanKind) = pair
+                        val targetNorm = normAbsenceTitle(spanTitle)
+                        val prevWeekAbs = if (startOff == 0) combinedMap[weekDates[0].minusDays(1)]?.absences.orEmpty() else emptyList()
+                        val nextWeekAbs = if (endOff == 6) combinedMap[weekDates[6].plusDays(1)]?.absences.orEmpty() else emptyList()
+                        val contLeft = startOff == 0 && prevWeekAbs.any {
+                            it.kind == spanKind && normAbsenceTitle(it.title).equals(targetNorm, ignoreCase = true)
+                        }
+                        val contRight = endOff == 6 && nextWeekAbs.any {
+                            it.kind == spanKind && normAbsenceTitle(it.title).equals(targetNorm, ignoreCase = true)
+                        }
+                        var chosenLane = -1
+                        for (l in laneOccupancy.indices) {
+                            if ((startOff..endOff).none { laneOccupancy[l][it] }) {
+                                chosenLane = l
+                                break
+                            }
+                        }
+                        if (chosenLane == -1) {
+                            chosenLane = laneOccupancy.size
+                            laneOccupancy.add(BooleanArray(7))
+                        }
+                        var anyInMonth = false
+                        for (dOff in startOff..endOff) {
+                            laneOccupancy[chosenLane][dOff] = true
+                            spannedKeysByDay[dOff].add(key)
+                            val d = weekDates[dOff]
+                            if (d.monthValue == ym.monthValue && d.year == ym.year) anyInMonth = true
+                        }
+                        weekSpans.add(
+                            WeekAbsenceSpan(
+                                key = key,
+                                title = spanTitle,
+                                kind = spanKind,
+                                startOffset = startOff,
+                                endOffset = endOff,
+                                continuesLeft = contLeft,
+                                continuesRight = contRight,
+                                lane = chosenLane,
+                                hasCurrentMonthDay = anyInMonth
+                            )
+                        )
+                    }
+                }
+            }'''
+
+NEW_SPAN_GROUP = '''            val weekRegularKeysByDay = Array(7) { off ->
+                val dd = weekDayData[off]
+                val db = weekDayBalances[off]
+                val map = LinkedHashMap<String, Pair<String, String>>()
+                dd?.absences?.forEach { absItem ->
+                    val isCredited = absItem.kind == "sick" &&
+                        db?.isCreditedSick == true &&
+                        db.plannedStartText.isNotEmpty() &&
+                        dd.shifts.isEmpty()
+                    if (!isCredited) {
+                        val normTitle = absItem.title
+                            .replace(Regex("""^\\d{1,2}:\\d{2}\\s*[–-]\\s*\\d{1,2}:\\d{2}\\s+"""), "")
+                            .replace(Regex("""\\s+"""), " ")
+                            .trim()
+                            .lowercase()
+                        val k = "${absItem.kind}|$normTitle"
+                        if (!map.containsKey(k)) map[k] = absItem.title to absItem.kind
+                    }
+                }
+                map
+            }
+            val weekHeaderWeight = IntArray(7) { off ->
+                val dd = weekDayData[off]
+                val db = weekDayBalances[off]
+                val shiftCnt = dd?.shifts?.size ?: 0
+                val credCnt = dd?.absences?.count { absItem ->
+                    absItem.kind == "sick" &&
+                        db?.isCreditedSick == true &&
+                        db.plannedStartText.isNotEmpty() &&
+                        dd.shifts.isEmpty()
+                } ?: 0
+                shiftCnt * 100 + credCnt
+            }
+
+            val weekSpans = mutableListOf<WeekAbsenceSpan>()
+            val spannedKeysByDay = Array(7) { HashSet<String>() }
+            val seenRunKeys = HashSet<String>()
+            val laneOccupancy = mutableListOf<BooleanArray>()
+
+            fun normAbsenceTitle(raw: String): String = raw
+                .replace(Regex("""^\\d{1,2}:\\d{2}\\s*[–-]\\s*\\d{1,2}:\\d{2}\\s+"""), "")
+                .replace(Regex("""\\s+"""), " ")
+                .trim()
+
+            for (startOff in 0..6) {
+                for ((key, pair) in weekRegularKeysByDay[startOff]) {
+                    val runTag = "$startOff|$key"
+                    if (runTag in seenRunKeys) continue
+                    var endOff = startOff
+                    while (endOff + 1 <= 6 &&
+                        weekRegularKeysByDay[endOff + 1].containsKey(key)
+                    ) {
+                        endOff++
+                        seenRunKeys.add("$endOff|$key")
+                    }
+                    if (endOff > startOff) {
+                        val (spanTitle, spanKind) = pair
+                        val targetNorm = normAbsenceTitle(spanTitle)
+                        val prevWeekAbs = if (startOff == 0) combinedMap[weekDates[0].minusDays(1)]?.absences.orEmpty() else emptyList()
+                        val nextWeekAbs = if (endOff == 6) combinedMap[weekDates[6].plusDays(1)]?.absences.orEmpty() else emptyList()
+                        val contLeft = startOff == 0 && prevWeekAbs.any {
+                            it.kind == spanKind && normAbsenceTitle(it.title).equals(targetNorm, ignoreCase = true)
+                        }
+                        val contRight = endOff == 6 && nextWeekAbs.any {
+                            it.kind == spanKind && normAbsenceTitle(it.title).equals(targetNorm, ignoreCase = true)
+                        }
+                        var chosenLane = -1
+                        for (l in laneOccupancy.indices) {
+                            if ((startOff..endOff).none { laneOccupancy[l][it] }) {
+                                chosenLane = l
+                                break
+                            }
+                        }
+                        if (chosenLane == -1) {
+                            chosenLane = laneOccupancy.size
+                            laneOccupancy.add(BooleanArray(7))
+                        }
+                        var anyInMonth = false
+                        for (dOff in startOff..endOff) {
+                            laneOccupancy[chosenLane][dOff] = true
+                            spannedKeysByDay[dOff].add(key)
+                            val d = weekDates[dOff]
+                            if (d.monthValue == ym.monthValue && d.year == ym.year) anyInMonth = true
+                        }
+                        weekSpans.add(
+                            WeekAbsenceSpan(
+                                key = key,
+                                title = spanTitle,
+                                kind = spanKind,
+                                startOffset = startOff,
+                                endOffset = endOff,
+                                continuesLeft = contLeft,
+                                continuesRight = contRight,
+                                lane = chosenLane,
+                                hasCurrentMonthDay = anyInMonth
+                            )
+                        )
+                    }
+                }
+            }'''
 
 
 def find_file(filename: str) -> Path | None:
@@ -41,36 +237,18 @@ def write_text_keep_nl(path: Path, content: str, nl: str) -> None:
     path.write_bytes(out.encode("utf-8"))
 
 
-def replace_once(text: str, old: str, new: str, label: str) -> str:
-    if old and new and old in new:
-        if new in text:
-            print(f"  [OK - jo sovellettu] {label}")
-            return text
-        if old in text:
-            print(f"  [PÄIVITETTY] {label}")
-            return text.replace(old, new, 1)
-    else:
-        if old in text:
-            print(f"  [PÄIVITETTY] {label}")
-            return text.replace(old, new, 1)
-        if new and new in text:
-            print(f"  [OK - jo sovellettu] {label}")
-            return text
-    print(f"  [VAROITUS - kohdetta ei löytynyt] {label}")
-    return text
-
-
 def patch_native_shifts_view(path: Path) -> bool:
     text, nl = read_text_keep_nl(path)
-    orig = text
-
-    text = replace_once(text, OLD_SPAN_GROUP, NEW_SPAN_GROUP, "NativeShiftsView: kuunrajan yli jatkuvien poissaolojen avain ja reunajatkuvuus")
-    text = replace_once(text, OLD_LISTENER, NEW_LISTENER, "NativeShiftsView: poissaolopalkin requestLayout ja post-asettelu")
-
-    if text != orig:
-        write_text_keep_nl(path, text, nl)
-        return True
-    return False
+    if NEW_SPAN_GROUP in text:
+        print("  [OK - jo sovellettu] NativeShiftsView: poissaolojen avain ja regex-raakamerkkijonot")
+        return False
+    if OLD_SPAN_GROUP not in text:
+        print("  [VAROITUS - kohdetta ei löytynyt] NativeShiftsView: poissaolojen avain ja regex-raakamerkkijonot")
+        return False
+    updated = text.replace(OLD_SPAN_GROUP, NEW_SPAN_GROUP, 1)
+    write_text_keep_nl(path, updated, nl)
+    print("  [PÄIVITETTY] NativeShiftsView: poissaolojen avain ja regex-raakamerkkijonot")
+    return True
 
 
 def patch_build_gradle(path: Path, should_bump: bool) -> bool:
