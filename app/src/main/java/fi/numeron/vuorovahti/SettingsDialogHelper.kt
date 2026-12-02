@@ -1055,10 +1055,6 @@ object SettingsDialogHelper {
 
         val statusCard = createSectionCard(secConn, if (en) "Status and schedules" else "Tila ja aikataulut")
         val lastSyncMs = prefs.getLong("last_calendar_sync_ms", 0L)
-        val lastNotifMs = prefs.getLong("last_reminder_sent_ms", 0L)
-        val lastNotifLabel = prefs.getString("last_reminder_sent_label", "") ?: ""
-        val nextNotifMs = prefs.getLong("next_reminder_ms", 0L)
-        val nextNotifLabel = prefs.getString("next_reminder_label", "") ?: ""
 
         addStatusRow(
             statusCard,
@@ -1099,23 +1095,6 @@ object SettingsDialogHelper {
             } catch (_: Exception) {
             }
         }
-        addStatusRow(
-            statusCard,
-            if (en) "Last stamp notification sent" else "Edellinen leimausnotifikaatio lähetetty",
-            formatTimestamp(lastNotifMs, if (en) "Not sent yet" else "Ei vielä lähetetty", en),
-            if (lastNotifMs > 0L) lastNotifLabel else null
-        )
-        addStatusRow(
-            statusCard,
-            if (en) "Next stamp notification scheduled" else "Seuraava leimausnotifikaatio lähetetään",
-            when {
-                !initialShiftReminders -> if (en) "Stamp reminders disabled" else "Leimausmuistutukset pois käytöstä"
-                nextNotifMs > System.currentTimeMillis() -> formatTimestamp(nextNotifMs, "", en)
-                else -> if (en) "No upcoming scheduled alarms" else "Ei tulevia ajoitettuja hälytyksiä"
-            },
-            if (initialShiftReminders && nextNotifMs > System.currentTimeMillis()) nextNotifLabel else null
-        )
-
         val powerManager = context.getSystemService(Context.POWER_SERVICE) as PowerManager
         val (batteryOptValueTv, batteryOptSubTv) = addStatusRow(
             statusCard,
@@ -1124,35 +1103,6 @@ object SettingsDialogHelper {
             ""
         )
         statusCard.getChildAt(statusCard.childCount - 1).setOnClickListener { openBatteryOptimizationSettings() }
-
-        val (exactAlarmValueTv, exactAlarmSubTv) = addStatusRow(
-            statusCard,
-            if (en) "Exact alarms" else "Tarkat leimaushälytykset",
-            "",
-            ""
-        )
-        statusCard.getChildAt(statusCard.childCount - 1).setOnClickListener { openExactAlarmSettings() }
-
-        val (notifPermValueTv, notifPermSubTv) = addStatusRow(
-            statusCard,
-            if (en) "Notification permission" else "Ilmoitusten tila",
-            "",
-            ""
-        )
-        statusCard.getChildAt(statusCard.childCount - 1).setOnClickListener { openNotificationSettings() }
-
-        val livePillStatusPair = if (Build.VERSION.SDK_INT >= 36) {
-            addStatusRow(
-                statusCard,
-                if (en) "Live Updates pill (status bar)" else "Yläpalkin Live-ilmoitukset",
-                "",
-                ""
-            ).also {
-                statusCard.getChildAt(statusCard.childCount - 1).setOnClickListener { openLiveUpdatesSettings() }
-            }
-        } else {
-            null
-        }
 
         // =====================================================================
         // OSIO 2: KALENTERI & ULKOASU (secCal)
@@ -1185,6 +1135,19 @@ object SettingsDialogHelper {
         }
         calDetailsContainer.addView(editUserTag)
         calCard.addView(calDetailsContainer)
+
+        val calActionsCard = createSectionCard(secCal, if (en) "Calendar actions" else "Kalenteritoiminnot")
+        val btnSync = Button(context).apply {
+            text = if (en) "Fetch and update shifts now" else "Hae ja päivitä työvuorot nyt"
+            styleButton(this, "#1982C4", "#38BDF8", "#FFFFFF")
+        }
+        calActionsCard.addView(btnSync)
+
+        val btnChanges = Button(context).apply {
+            text = if (en) "Manage calendar changes" else "Hallitse kalenterimuutoksia"
+            styleButton(this, themeBtnHex, themeBorderHex, themeTextPrimary)
+        }
+        calActionsCard.addView(btnChanges)
 
         // Väripallovalitsimet (näkyvät aina, koska värit vaikuttavat myös natiivikalenteriin ja widgettiin!)
         val colorsCard = createSectionCard(secCal, if (en) "Shift colors & style" else "Vuorovärit ja tyyli")
@@ -1292,7 +1255,7 @@ object SettingsDialogHelper {
             initialChecked = initialTintedShifts
         )
 
-        val displayCard = createSectionCard(secCal, if (en) "Periods, balance & calendar" else "Jaksot, saldo ja kalenteri")
+        val displayCard = createSectionCard(secCal, if (en) "Periods, balance & highlights" else "Jaksot, saldo ja korostukset")
 
         val initialShowShiftPeriods = prefs.getBoolean("show_shift_periods", true)
         val periodDetailsContainer = createCollapsibleContainer(initialShowShiftPeriods)
@@ -1452,24 +1415,63 @@ object SettingsDialogHelper {
             initialChecked = initialTrackRequests
         )
 
-        val toolsCard = createSectionCard(secNotif, if (en) "Actions" else "Pikatoiminnot")
-        val btnSync = Button(context).apply {
-            text = if (en) "Fetch and update shifts now" else "Hae ja päivitä työvuorot nyt"
-            styleButton(this, "#1982C4", "#38BDF8", "#FFFFFF")
-        }
-        toolsCard.addView(btnSync)
-
-        val btnChanges = Button(context).apply {
-            text = if (en) "Manage calendar changes" else "Hallitse kalenterimuutoksia"
-            styleButton(this, themeBtnHex, themeBorderHex, themeTextPrimary)
-        }
-        toolsCard.addView(btnChanges)
-
         val btnTestNotif = Button(context).apply {
             text = if (en) "Send test notification" else "Lähetä testi-ilmoitus"
             styleButton(this, themeBtnHex, themeBorderHex, themeTextPrimary)
         }
-        toolsCard.addView(btnTestNotif)
+        actionCard.addView(btnTestNotif)
+
+        val notifStatusCard = createSectionCard(secNotif, if (en) "Notification status & permissions" else "Ilmoitusten tila ja luvat")
+        val lastNotifMs = prefs.getLong("last_reminder_sent_ms", 0L)
+        val lastNotifLabel = prefs.getString("last_reminder_sent_label", "") ?: ""
+        val nextNotifMs = prefs.getLong("next_reminder_ms", 0L)
+        val nextNotifLabel = prefs.getString("next_reminder_label", "") ?: ""
+
+        addStatusRow(
+            notifStatusCard,
+            if (en) "Last stamp reminder sent" else "Edellinen leimausmuistutus lähetetty",
+            formatTimestamp(lastNotifMs, if (en) "Not sent yet" else "Ei vielä lähetetty", en),
+            if (lastNotifMs > 0L) lastNotifLabel else null
+        )
+        addStatusRow(
+            notifStatusCard,
+            if (en) "Next stamp reminder scheduled" else "Seuraava leimausmuistutus lähetetään",
+            when {
+                !initialShiftReminders -> if (en) "Stamp reminders disabled" else "Leimausmuistutukset pois käytöstä"
+                nextNotifMs > System.currentTimeMillis() -> formatTimestamp(nextNotifMs, "", en)
+                else -> if (en) "No upcoming scheduled alarms" else "Ei tulevia ajoitettuja hälytyksiä"
+            },
+            if (initialShiftReminders && nextNotifMs > System.currentTimeMillis()) nextNotifLabel else null
+        )
+
+        val (exactAlarmValueTv, exactAlarmSubTv) = addStatusRow(
+            notifStatusCard,
+            if (en) "Exact alarms" else "Tarkat leimaushälytykset",
+            "",
+            ""
+        )
+        notifStatusCard.getChildAt(notifStatusCard.childCount - 1).setOnClickListener { openExactAlarmSettings() }
+
+        val (notifPermValueTv, notifPermSubTv) = addStatusRow(
+            notifStatusCard,
+            if (en) "Notification permission" else "Ilmoitusten tila",
+            "",
+            ""
+        )
+        notifStatusCard.getChildAt(notifStatusCard.childCount - 1).setOnClickListener { openNotificationSettings() }
+
+        val livePillStatusPair = if (Build.VERSION.SDK_INT >= 36) {
+            addStatusRow(
+                notifStatusCard,
+                if (en) "Live Updates pill (status bar)" else "Yläpalkin Live-ilmoitukset",
+                "",
+                ""
+            ).also {
+                notifStatusCard.getChildAt(notifStatusCard.childCount - 1).setOnClickListener { openLiveUpdatesSettings() }
+            }
+        } else {
+            null
+        }
 
         // =====================================================================
         // OSIO 4: TIETOJA & TUKI (secAbout)
