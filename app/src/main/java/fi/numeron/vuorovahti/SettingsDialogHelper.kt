@@ -1052,6 +1052,106 @@ object SettingsDialogHelper {
             setPadding(0, dp(4), 0, dp(2))
             setOnClickListener { openPrivacyPolicy() }
         })
+
+        fun wipeLocalAppData(appCtx: Context) {
+            SecureCredentialManager.clearCredentials(appCtx)
+            SessionCookieStore.clear(appCtx)
+            PeriodBalanceManager.clearAllBaselines(appCtx)
+            CalendarChangeTracker.clearChanges(appCtx)
+            ShiftReminderReceiver.cancelActiveStampNotifications(appCtx)
+            appCtx.cacheDir?.listFiles()?.forEach { f ->
+                if (f.isFile && (f.name.endsWith(".json") || f.name.endsWith(".tmp"))) {
+                    try { f.delete() } catch (_: Exception) {}
+                }
+            }
+            java.io.File(appCtx.cacheDir, "shared_schedules").listFiles()?.forEach { f ->
+                try { f.delete() } catch (_: Exception) {}
+            }
+            appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .edit()
+                .clear()
+                .apply()
+            ShiftWidgetProvider.updateAllWidgets(appCtx)
+            QuickStampTileService.requestTileUpdate(appCtx)
+        }
+
+        val btnDeleteAllData = Button(context).apply {
+            text = if (en) "Delete all my data from the app" else "Poista kaikki tietoni sovelluksesta"
+            styleButton(this, themeNegBg, themeNegBd, themeNegFg)
+            setOnClickListener {
+                UiStyleHelper.performTickHaptic(it)
+                showConfirmSheet(
+                    header = if (en) "Delete all app data?" else "Poistetaanko kaikki tiedot?",
+                    message = if (en) {
+                        "This deletes saved credentials, session cookies, organization settings, period balance history, and local caches from the app."
+                    } else {
+                        "Tämä poistaa sovelluksesta tallennetut tunnukset, istuntotiedot, organisaatioasetukset, jaksojen saldohistorian ja paikalliset välimuistit."
+                    },
+                    positiveLabel = if (en) "Delete all data" else "Poista kaikki",
+                    negativeLabel = if (en) "Cancel" else "Peruuta",
+                    positiveDanger = true,
+                    onPositive = {
+                        val appCtx = context.applicationContext
+                        val targetCalId = CalendarSyncHelper.getTargetCalendarId(appCtx)
+                        CoroutineScope(Dispatchers.IO).launch {
+                            wipeLocalAppData(appCtx)
+                            val futureCount = if (targetCalId != null) {
+                                CalendarSyncHelper.countFutureSyncedEvents(appCtx, targetCalId)
+                            } else {
+                                0
+                            }
+                            withContext(Dispatchers.Main) {
+                                val act = context as? Activity
+                                if (act != null && (act.isFinishing || act.isDestroyed)) return@withContext
+                                fun finishWipe(deletedCalEvents: Boolean = false) {
+                                    isDialogDismissed = true
+                                    try { dialog.dismiss() } catch (_: Exception) {}
+                                    onSaved()
+                                    val msg = if (en) {
+                                        if (deletedCalEvents) "All app data and synced calendar events deleted"
+                                        else "All local app data deleted"
+                                    } else {
+                                        if (deletedCalEvents) "Kaikki sovellustiedot ja kalenterimerkinnät poistettu"
+                                        else "Kaikki sovelluksen paikalliset tiedot poistettu"
+                                    }
+                                    Toast.makeText(appCtx, msg, Toast.LENGTH_SHORT).show()
+                                }
+                                if (targetCalId != null && futureCount > 0) {
+                                    showConfirmSheet(
+                                        header = if (en) "Delete calendar events?" else "Poistetaanko kalenterimerkinnät?",
+                                        message = if (en) {
+                                            "Do you also want to delete the upcoming shifts added to Google Calendar by this app ($futureCount events)?"
+                                        } else {
+                                            "Poistetaanko myös tämän sovelluksen Google-kalenteriin lisäämät tulevat työvuorot ($futureCount kpl)?"
+                                        },
+                                        positiveLabel = if (en) "Delete events" else "Poista merkinnät",
+                                        negativeLabel = if (en) "Keep events" else "Säilytä merkinnät",
+                                        positiveDanger = true,
+                                        onPositive = {
+                                            CoroutineScope(Dispatchers.IO).launch {
+                                                CalendarSyncHelper.deleteFutureSyncedEvents(appCtx, targetCalId)
+                                                withContext(Dispatchers.Main) {
+                                                    finishWipe(deletedCalEvents = true)
+                                                }
+                                            }
+                                        },
+                                        onNegative = { finishWipe(deletedCalEvents = false) }
+                                    )
+                                } else {
+                                    finishWipe(deletedCalEvents = false)
+                                }
+                            }
+                        }
+                    }
+                )
+            }
+        }
+        authCard.addView(
+            btnDeleteAllData,
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = dp(10)
+            }
+        )
         authCard.addView(TextView(context).apply {
             text = if (en) {
                 " "
