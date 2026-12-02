@@ -399,3 +399,4 @@ object ShiftSummaryCardsHelper {
         )
         dialog.show()
     }
+}
