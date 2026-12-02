@@ -1776,8 +1776,8 @@ class NativeShiftsView(
                         dd.shifts.isEmpty()
                     if (!isCredited) {
                         val normTitle = absItem.title
-                            .replace(Regex("^\d{1,2}:\d{2}\s*[–-]\s*\d{1,2}:\d{2}\s+"), "")
-                            .replace(Regex("\s+"), " ")
+                            .replace(Regex("""^\d{1,2}:\d{2}\s*[–-]\s*\d{1,2}:\d{2}\s+"""), "")
+                            .replace(Regex("""\s+"""), " ")
                             .trim()
                             .lowercase()
                         val k = "${absItem.kind}|$normTitle"
@@ -1805,8 +1805,8 @@ class NativeShiftsView(
             val laneOccupancy = mutableListOf<BooleanArray>()
 
             fun normAbsenceTitle(raw: String): String = raw
-                .replace(Regex("^\d{1,2}:\d{2}\s*[–-]\s*\d{1,2}:\d{2}\s+"), "")
-                .replace(Regex("\s+"), " ")
+                .replace(Regex("""^\d{1,2}:\d{2}\s*[–-]\s*\d{1,2}:\d{2}\s+"""), "")
+                .replace(Regex("""\s+"""), " ")
                 .trim()
 
             for (startOff in 0..6) {
