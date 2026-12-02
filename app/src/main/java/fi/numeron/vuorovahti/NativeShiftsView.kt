@@ -1779,6 +1779,12 @@ class NativeShiftsView(
             val weekDates = Array(7) { off -> weekStart.plusDays(off.toLong()) }
             val weekDayData = Array(7) { off -> combinedMap[weekDates[off]] }
             val weekDayBalances = Array(7) { off -> periodBalance?.dayDetails?.get(weekDates[off]) }
+            fun normAbsenceKeyTitle(raw: String): String = raw
+                .replace(Regex("""^\d{1,2}:\d{2}\s*[–-]\s*\d{1,2}:\d{2}\s+"""), "")
+                .replace(Regex("""\s+"""), " ")
+                .trim()
+                .lowercase()
+
             val weekRegularKeysByDay = Array(7) { off ->
                 val dd = weekDayData[off]
                 val db = weekDayBalances[off]
@@ -1789,12 +1795,7 @@ class NativeShiftsView(
                         db.plannedStartText.isNotEmpty() &&
                         dd.shifts.isEmpty()
                     if (!isCredited) {
-                        val normTitle = absItem.title
-                            .replace(Regex("""^\d{1,2}:\d{2}\s*[–-]\s*\d{1,2}:\d{2}\s+"""), "")
-                            .replace(Regex("""\s+"""), " ")
-                            .trim()
-                            .lowercase()
-                        val k = "${absItem.kind}|$normTitle"
+                        val k = "${absItem.kind}|${normAbsenceKeyTitle(absItem.title)}"
                         if (!map.containsKey(k)) map[k] = absItem.title to absItem.kind
                     }
                 }
@@ -1818,11 +1819,6 @@ class NativeShiftsView(
             val seenRunKeys = HashSet<String>()
             val laneOccupancy = mutableListOf<BooleanArray>()
 
-            fun normAbsenceTitle(raw: String): String = raw
-                .replace(Regex("""^\d{1,2}:\d{2}\s*[–-]\s*\d{1,2}:\d{2}\s+"""), "")
-                .replace(Regex("""\s+"""), " ")
-                .trim()
-
             for (startOff in 0..6) {
                 for ((key, pair) in weekRegularKeysByDay[startOff]) {
                     val runTag = "$startOff|$key"
@@ -1834,17 +1830,17 @@ class NativeShiftsView(
                         endOff++
                         seenRunKeys.add("$endOff|$key")
                     }
-                    if (endOff > startOff) {
-                        val (spanTitle, spanKind) = pair
-                        val targetNorm = normAbsenceTitle(spanTitle)
-                        val prevWeekAbs = if (startOff == 0) combinedMap[weekDates[0].minusDays(1)]?.absences.orEmpty() else emptyList()
-                        val nextWeekAbs = if (endOff == 6) combinedMap[weekDates[6].plusDays(1)]?.absences.orEmpty() else emptyList()
-                        val contLeft = startOff == 0 && prevWeekAbs.any {
-                            it.kind == spanKind && normAbsenceTitle(it.title).equals(targetNorm, ignoreCase = true)
-                        }
-                        val contRight = endOff == 6 && nextWeekAbs.any {
-                            it.kind == spanKind && normAbsenceTitle(it.title).equals(targetNorm, ignoreCase = true)
-                        }
+                    val (spanTitle, spanKind) = pair
+                    val targetNorm = normAbsenceKeyTitle(spanTitle)
+                    val prevWeekAbs = if (startOff == 0) combinedMap[weekDates[0].minusDays(1)]?.absences.orEmpty() else emptyList()
+                    val nextWeekAbs = if (endOff == 6) combinedMap[weekDates[6].plusDays(1)]?.absences.orEmpty() else emptyList()
+                    val contLeft = startOff == 0 && prevWeekAbs.any {
+                        it.kind == spanKind && normAbsenceKeyTitle(it.title) == targetNorm
+                    }
+                    val contRight = endOff == 6 && nextWeekAbs.any {
+                        it.kind == spanKind && normAbsenceKeyTitle(it.title) == targetNorm
+                    }
+                    if (endOff > startOff || contLeft || contRight) {
                         var chosenLane = -1
                         for (l in laneOccupancy.indices) {
                             if ((startOff..endOff).none { laneOccupancy[l][it] }) {
