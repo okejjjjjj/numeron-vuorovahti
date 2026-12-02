@@ -2138,10 +2138,15 @@ class NativeShiftsView(
                         dayBalance?.isCreditedSick == true &&
                         dayBalance.plannedStartText.isNotEmpty() &&
                         dayData.shifts.isEmpty()
-                    val itemKey = "${absItem.kind}|${absItem.title.trim().lowercase()}"
+                    val itemNormTitle = normAbsenceKeyTitle(absItem.title)
+                    val itemKey = "${absItem.kind}|$itemNormTitle"
                     if (!isCredited && itemKey !in spannedKeysByDay[offset]) {
-                        val connectedLeft = prevAbsences.any { it.title.equals(absItem.title, ignoreCase = true) }
-                        val connectedRight = nextAbsences.any { it.title.equals(absItem.title, ignoreCase = true) }
+                        val connectedLeft = prevAbsences.any {
+                            normAbsenceKeyTitle(it.title) == itemNormTitle
+                        }
+                        val connectedRight = nextAbsences.any {
+                            normAbsenceKeyTitle(it.title) == itemNormTitle
+                        }
                         val (bgColor, fgColor) = when (absItem.kind) {
                             "vacation" -> vacBgColor to Color.WHITE
                             "sick" -> sickBgColor to Color.WHITE
@@ -2174,6 +2179,7 @@ class NativeShiftsView(
                         )
                     }
                 }
+
 
                 // 3. ARKIPYHÄ MAHDOLLISEN TYÖVUORON ALLA
                 if (holidayName != null) {

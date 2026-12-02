@@ -597,7 +597,9 @@ object NumeronParser {
                 val spanDays = parseAbsenceSpanDays(item.attr("style"))
                 for (offset in 0 until spanDays) {
                     val targetDate = date.plusDays(offset.toLong())
-                    if (targetDate.monthValue == currentMonth && targetDate.year == currentYear) {
+                    val targetYm = YearMonth.from(targetDate)
+                    val curYm = YearMonth.of(currentYear, currentMonth)
+                    if (targetYm == curYm || targetYm == curYm.minusMonths(1) || targetYm == curYm.plusMonths(1)) {
                         val list = absencesByDate.getOrPut(targetDate) { mutableListOf() }
                         if (list.none { it.title.equals(displayTitle, ignoreCase = true) }) {
                             list.add(CalendarDisplayAbsence(displayTitle, kind, if (offset == 0) spanDays else 1))
