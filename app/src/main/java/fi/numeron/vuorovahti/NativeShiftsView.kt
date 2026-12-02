@@ -3937,5 +3937,18 @@ class NativeShiftsView(
         ShiftKind.MORNING -> morningRgb
     }
 
+    private fun hasAnyEntryInWeek(date: LocalDate): Boolean {
+        val monday = date.with(DayOfWeek.MONDAY)
+        val combined = buildCombinedDayMap()
+        for (off in 0..6) {
+            val d = monday.plusDays(off.toLong())
+            val day = combined[d]
+            if (day != null && (day.shifts.isNotEmpty() || day.absences.isNotEmpty() || day.requests.isNotEmpty())) {
+                return true
+            }
+        }
+        return false
+    }
+
     private fun dp(value: Int): Int = UiStyleHelper.dp(context, value)
 }
