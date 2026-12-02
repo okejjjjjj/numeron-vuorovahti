@@ -1,17 +1,15 @@
 #!/usr/bin/env python3
-# Numeron Vuorovahti – Poistaa kalenterivälimuistin debug-tyhjennysnapin ja siihen liittyvät toiminnot
+# Numeron Vuorovahti – Idempotentti patch.py:
+# Lisää Asetusten "Kirjautuminen ja yhteys" -osioon napin kaikkien sovellustietojen
+# poistamiseen sekä erillisen vahvistuskysymyksen kalenterimerkintöjen poistamisesta.
 
 import re
 import sys
 from pathlib import Path
 
-REM_NAC = ('    fun getMonthCacheSavedAtMs(context: Context, year: Int, month: Int): Long {\n        val file = monthCacheFile(context, year, month)\n        return if (file.exists()) file.lastModified() else 0L\n    }\n\n    fun clearCalendarDisplayCache(context: Context): Int {\n        synchronized(cacheIoLock) {\n            var deletedCount = 0\n            val dir = context.cacheDir ?: return 0\n            val files = dir.listFiles() ?: return 0\n            for (f in files) {\n                if (f.isFile && f.name.startsWith("vv_month_") && f.name.endsWith(".json")) {\n                    if (f.delete()) deletedCount++\n                }\n            }\n            return deletedCount\n        }\n    }\n}', '    fun getMonthCacheSavedAtMs(context: Context, year: Int, month: Int): Long {\n        val file = monthCacheFile(context, year, month)\n        return if (file.exists()) file.lastModified() else 0L\n    }\n}')
-REM_NSV = ('    fun refreshFromCacheAndNetwork() {\n        applyThemeColors(reRenderGrid = false)\n        loadMonth(forceNetwork = true, fromSwipe = false)\n    }\n\n    fun clearCalendarCacheAndReload(): Int {\n        val deleted = NumeronApiClient.clearCalendarDisplayCache(context)\n        clearMemoryMonths()\n        adjacentDayMap = emptyMap()\n        adjacentLoadedMonths = emptySet()\n        currentMonthLoaded = false\n        lastRenderedRenderKey = null\n        lastRenderedData = null\n        lastRenderedAdjacentMap = null\n        applyThemeColors(reRenderGrid = false)\n        loadMonth(forceNetwork = true, fromSwipe = false)\n        return deleted\n    }', '    fun refreshFromCacheAndNetwork() {\n        applyThemeColors(reRenderGrid = false)\n        loadMonth(forceNetwork = true, fromSwipe = false)\n    }')
-REM_SDH_SIG = ('    fun showSettingsDialog(\n        context: Context,\n        onManualSync: () -> Unit,\n        onManageChanges: () -> Unit,\n        onTestNotification: (Int) -> Unit,\n        onSaved: () -> Unit,\n        onClearCalendarCache: (() -> Int)? = null\n    ) {', '    fun showSettingsDialog(\n        context: Context,\n        onManualSync: () -> Unit,\n        onManageChanges: () -> Unit,\n        onTestNotification: (Int) -> Unit,\n        onSaved: () -> Unit\n    ) {')
-REM_SDH_VAR = ('        var dialogRef: Dialog? = null\n        var btnClearCacheRef: Button? = null\n        var debugCacheTapCount = 0\n        var lastDebugCacheTapMs = 0L', '        var dialogRef: Dialog? = null')
-REM_SDH_PRIV = ('        authCard.addView(TextView(context).apply {\n            text = if (en) "Read privacy policy →" else "Lue tietoturvaseloste →"\n            textSize = 12.5f\n            setTypeface(null, Typeface.BOLD)\n            setTextColor(accentColor)\n            paintFlags = paintFlags or Paint.UNDERLINE_TEXT_FLAG\n            setPadding(0, dp(4), 0, dp(2))\n            setOnClickListener { openPrivacyPolicy() }\n        })\n        authCard.addView(TextView(context).apply {\n            text = if (en) {\n                "Local cache & diagnostic options are hidden by default."\n            } else {\n                "Paikalliset välimuisti- ja vianmääritysasetukset ovat oletuksena piilossa."\n            }\n            textSize = 11f\n            setTextColor(mutedTextColor)\n            setPadding(0, dp(2), 0, dp(2))\n            setOnClickListener {\n                val now = System.currentTimeMillis()\n                if (now - lastDebugCacheTapMs > 2000L) {\n                    debugCacheTapCount = 0\n                }\n                lastDebugCacheTapMs = now\n                debugCacheTapCount += 1\n                if (debugCacheTapCount >= 5) {\n                    debugCacheTapCount = 0\n                    btnClearCacheRef?.visibility = View.VISIBLE\n                    Toast.makeText(\n                        context,\n                        if (en) {\n                            "Cache clear button revealed at bottom of About tab"\n                        } else {\n                            "Välimuistin tyhjennysnappi avattu Tietoja-välilehden alaosaan"\n                        },\n                        Toast.LENGTH_SHORT\n                    ).show()\n                }\n            }\n        })', '        authCard.addView(TextView(context).apply {\n            text = if (en) "Read privacy policy →" else "Lue tietoturvaseloste →"\n            textSize = 12.5f\n            setTypeface(null, Typeface.BOLD)\n            setTextColor(accentColor)\n            paintFlags = paintFlags or Paint.UNDERLINE_TEXT_FLAG\n            setPadding(0, dp(4), 0, dp(2))\n            setOnClickListener { openPrivacyPolicy() }\n        })')
-REM_SDH_ABOUT_END = ('        aboutCard.addView(TextView(context).apply {\n            text = if (en) {\n                "This is an independent, unofficial third-party client application. Numeron vuorovahti is not affiliated with Visma, Numeron, or any other entity."\n            } else {\n                "Tämä on itsenäinen, epävirallinen kolmannen osapuolen asiakassovellus. Numeron vuorovahti ei ole millään tavalla sidoksissa Vismaan, Numeroniin tai muihin mahdollisiin tahoihin."\n            }\n            textSize = 11f\n            setTextColor(mutedTextColor)\n            setPadding(0, dp(10), 0, dp(2))\n        })\n\n        val btnClearCache = Button(context).apply {\n            text = if (en) "Clear calendar cache (debug)" else "Tyhjennä kalenterivälimuisti (debug)"\n            styleButton(this, themeBtnHex, themeBorderHex, themeWarnIcon)\n            visibility = View.GONE\n            setOnClickListener {\n                UiStyleHelper.performTickHaptic(it)\n                val deletedCount = if (onClearCalendarCache != null) {\n                    onClearCalendarCache.invoke()\n                } else {\n                    NumeronApiClient.clearCalendarDisplayCache(context)\n                }\n                Toast.makeText(\n                    context,\n                    if (en) {\n                        "Cleared calendar cache ($deletedCount files)"\n                    } else {\n                        "Kalenterivälimuisti tyhjennetty ($deletedCount tiedostoa)"\n                    },\n                    Toast.LENGTH_SHORT\n                ).show()\n            }\n        }\n        btnClearCacheRef = btnClearCache\n        aboutCard.addView(btnClearCache)', '        aboutCard.addView(TextView(context).apply {\n            text = if (en) {\n                "This is an independent, unofficial third-party client application. Numeron vuorovahti is not affiliated with Visma, Numeron, or any other entity."\n            } else {\n                "Tämä on itsenäinen, epävirallinen kolmannen osapuolen asiakassovellus. Numeron vuorovahti ei ole millään tavalla sidoksissa Vismaan, Numeroniin tai muihin mahdollisiin tahoihin."\n            }\n            textSize = 11f\n            setTextColor(mutedTextColor)\n            setPadding(0, dp(10), 0, dp(2))\n        })')
-REM_MA = ('                    navigateToTab(currentTab)\n                    requestNeededPermissionsForSettings()\n                },\n                onClearCalendarCache = {\n                    ensureNativeShiftsView().clearCalendarCacheAndReload()\n                }\n            )', '                    navigateToTab(currentTab)\n                    requestNeededPermissionsForSettings()\n                }\n            )')
+OLD_ANCHOR = '        authCard.addView(TextView(context).apply {\n            text = if (en) "Read privacy policy →" else "Lue tietoturvaseloste →"\n            textSize = 12.5f\n            setTypeface(null, Typeface.BOLD)\n            setTextColor(accentColor)\n            paintFlags = paintFlags or Paint.UNDERLINE_TEXT_FLAG\n            setPadding(0, dp(4), 0, dp(2))\n            setOnClickListener { openPrivacyPolicy() }\n        })'
+WIPE_BLOCK = '\n\n        fun wipeLocalAppData(appCtx: Context) {\n            SecureCredentialManager.clearCredentials(appCtx)\n            SessionCookieStore.clear(appCtx)\n            PeriodBalanceManager.clearAllBaselines(appCtx)\n            CalendarChangeTracker.clearChanges(appCtx)\n            ShiftReminderReceiver.cancelActiveStampNotifications(appCtx)\n            appCtx.cacheDir?.listFiles()?.forEach { f ->\n                if (f.isFile && (f.name.endsWith(".json") || f.name.endsWith(".tmp"))) {\n                    try { f.delete() } catch (_: Exception) {}\n                }\n            }\n            java.io.File(appCtx.cacheDir, "shared_schedules").listFiles()?.forEach { f ->\n                try { f.delete() } catch (_: Exception) {}\n            }\n            appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)\n                .edit()\n                .clear()\n                .apply()\n            ShiftWidgetProvider.updateAllWidgets(appCtx)\n            QuickStampTileService.requestTileUpdate(appCtx)\n        }\n\n        val btnDeleteAllData = Button(context).apply {\n            text = if (en) "Delete all my data from the app" else "Poista kaikki tietoni sovelluksesta"\n            styleButton(this, themeNegBg, themeNegBd, themeNegFg)\n            setOnClickListener {\n                UiStyleHelper.performTickHaptic(it)\n                showConfirmSheet(\n                    header = if (en) "Delete all app data?" else "Poistetaanko kaikki tiedot?",\n                    message = if (en) {\n                        "This deletes saved credentials, session cookies, organization settings, period balance history, and local caches from the app."\n                    } else {\n                        "Tämä poistaa sovelluksesta tallennetut tunnukset, istuntotiedot, organisaatioasetukset, jaksojen saldohistorian ja paikalliset välimuistit."\n                    },\n                    positiveLabel = if (en) "Delete all data" else "Poista kaikki",\n                    negativeLabel = if (en) "Cancel" else "Peruuta",\n                    positiveDanger = true,\n                    onPositive = {\n                        val appCtx = context.applicationContext\n                        val targetCalId = CalendarSyncHelper.getTargetCalendarId(appCtx)\n                        CoroutineScope(Dispatchers.IO).launch {\n                            wipeLocalAppData(appCtx)\n                            val futureCount = if (targetCalId != null) {\n                                CalendarSyncHelper.countFutureSyncedEvents(appCtx, targetCalId)\n                            } else {\n                                0\n                            }\n                            withContext(Dispatchers.Main) {\n                                val act = context as? Activity\n                                if (act != null && (act.isFinishing || act.isDestroyed)) return@withContext\n                                fun finishWipe(deletedCalEvents: Boolean = false) {\n                                    isDialogDismissed = true\n                                    try { dialog.dismiss() } catch (_: Exception) {}\n                                    onSaved()\n                                    val msg = if (en) {\n                                        if (deletedCalEvents) "All app data and synced calendar events deleted"\n                                        else "All local app data deleted"\n                                    } else {\n                                        if (deletedCalEvents) "Kaikki sovellustiedot ja kalenterimerkinnät poistettu"\n                                        else "Kaikki sovelluksen paikalliset tiedot poistettu"\n                                    }\n                                    Toast.makeText(appCtx, msg, Toast.LENGTH_SHORT).show()\n                                }\n                                if (targetCalId != null && futureCount > 0) {\n                                    showConfirmSheet(\n                                        header = if (en) "Delete calendar events?" else "Poistetaanko kalenterimerkinnät?",\n                                        message = if (en) {\n                                            "Do you also want to delete the upcoming shifts added to Google Calendar by this app ($futureCount events)?"\n                                        } else {\n                                            "Poistetaanko myös tämän sovelluksen Google-kalenteriin lisäämät tulevat työvuorot ($futureCount kpl)?"\n                                        },\n                                        positiveLabel = if (en) "Delete events" else "Poista merkinnät",\n                                        negativeLabel = if (en) "Keep events" else "Säilytä merkinnät",\n                                        positiveDanger = true,\n                                        onPositive = {\n                                            CoroutineScope(Dispatchers.IO).launch {\n                                                CalendarSyncHelper.deleteFutureSyncedEvents(appCtx, targetCalId)\n                                                withContext(Dispatchers.Main) {\n                                                    finishWipe(deletedCalEvents = true)\n                                                }\n                                            }\n                                        },\n                                        onNegative = { finishWipe(deletedCalEvents = false) }\n                                    )\n                                } else {\n                                    finishWipe(deletedCalEvents = false)\n                                }\n                            }\n                        }\n                    }\n                )\n            }\n        }\n        authCard.addView(\n            btnDeleteAllData,\n            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {\n                topMargin = dp(10)\n            }\n        )'
+MARKER = "fun wipeLocalAppData(appCtx: Context)"
 
 
 def find_file(filename: str) -> Path | None:
@@ -43,59 +41,21 @@ def write_text_keep_nl(path: Path, content: str, nl: str) -> None:
     path.write_bytes(out.encode("utf-8"))
 
 
-def remove_block(text: str, pair: tuple[str, str], label: str) -> str:
-    old_present, clean_target = pair
-    if old_present in text:
-        print(f"  [POISTETTU] {label}")
-        return text.replace(old_present, clean_target, 1)
-    if old_present not in text and clean_target in text:
-        print(f"  [OK - jo poistettu] {label}")
-        return text
-    print(f"  [VAROITUS - kohdetta ei löytynyt] {label}")
-    return text
-
-
-def revert_api_client(path: Path) -> bool:
+def patch_settings_dialog_helper(path: Path) -> bool:
     text, nl = read_text_keep_nl(path)
-    updated = remove_block(text, REM_NAC, "NumeronApiClient: clearCalendarDisplayCache")
-    if updated != text:
+    if MARKER in text:
+        print("  [OK - jo sovellettu] SettingsDialogHelper: tietojen poistopainike ja kalenterimerkintöjen kysely")
+        return False
+    if OLD_ANCHOR in text:
+        updated = text.replace(OLD_ANCHOR, OLD_ANCHOR + WIPE_BLOCK, 1)
         write_text_keep_nl(path, updated, nl)
+        print("  [PÄIVITETTY] SettingsDialogHelper: lisätty tietojen poistopainike ja kalenterimerkintöjen kysely")
         return True
+    print("  [VAROITUS - kohdetta ei löytynyt] SettingsDialogHelper")
     return False
 
 
-def revert_native_shifts_view(path: Path) -> bool:
-    text, nl = read_text_keep_nl(path)
-    updated = remove_block(text, REM_NSV, "NativeShiftsView: clearCalendarCacheAndReload")
-    if updated != text:
-        write_text_keep_nl(path, updated, nl)
-        return True
-    return False
-
-
-def revert_settings_dialog(path: Path) -> bool:
-    text, nl = read_text_keep_nl(path)
-    orig = text
-    text = remove_block(text, REM_SDH_ABOUT_END, "SettingsDialogHelper: tyhjennysnappi Tietoja-välilehdeltä")
-    text = remove_block(text, REM_SDH_PRIV, "SettingsDialogHelper: 5 painalluksen piiloavausteksti")
-    text = remove_block(text, REM_SDH_VAR, "SettingsDialogHelper: 5 painalluksen laskuri ja nappiviittaus")
-    text = remove_block(text, REM_SDH_SIG, "SettingsDialogHelper: onClearCalendarCache-parametri")
-    if text != orig:
-        write_text_keep_nl(path, text, nl)
-        return True
-    return False
-
-
-def revert_main_activity(path: Path) -> bool:
-    text, nl = read_text_keep_nl(path)
-    updated = remove_block(text, REM_MA, "MainActivity: onClearCalendarCache-kutsu")
-    if updated != text:
-        write_text_keep_nl(path, updated, nl)
-        return True
-    return False
-
-
-def bump_build_gradle(path: Path, should_bump: bool) -> bool:
+def patch_build_gradle(path: Path, should_bump: bool) -> bool:
     if not should_bump:
         print("  [OK] Ei muutoksia, versiota ei koroteta")
         return False
@@ -119,22 +79,18 @@ def bump_build_gradle(path: Path, should_bump: bool) -> bool:
 
 def main() -> int:
     changed = 0
-    for fn, handler in [
-        ("NumeronApiClient.kt", revert_api_client),
-        ("NativeShiftsView.kt", revert_native_shifts_view),
-        ("SettingsDialogHelper.kt", revert_settings_dialog),
-        ("MainActivity.kt", revert_main_activity),
-    ]:
-        p = find_file(fn)
-        if p is not None:
-            print(f"Käsitellään: {p}")
-            if handler(p):
-                changed += 1
+    sdh_p = find_file("SettingsDialogHelper.kt")
+    if sdh_p is None:
+        print("[VIRHE] SettingsDialogHelper.kt ei löytynyt")
+        return 1
+    print(f"Käsitellään: {sdh_p}")
+    if patch_settings_dialog_helper(sdh_p):
+        changed += 1
 
     gr_p = find_file("build.gradle.kts")
     if gr_p is not None:
         print(f"Käsitellään: {gr_p}")
-        if bump_build_gradle(gr_p, should_bump=(changed > 0)):
+        if patch_build_gradle(gr_p, should_bump=(changed > 0)):
             changed += 1
 
     print(f"\nValmis! Muokattuja tiedostoja: {changed}.")
