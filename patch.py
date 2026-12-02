@@ -1,12 +1,5 @@
 #!/usr/bin/env python3
-"""
-Numeron Vuorovahti – Idempotentti patch.py (NativeShiftsView.kt):
-- Korjaa Kotlin-regexien escape-merkkivirheen (Illegal escape: '\d' / '\s') käyttämällä
-  Kotlin-raakamerkkijonoja
-- Normalisoi poissaolojen yhdistämisavaimen ja reunajatkuvuuden kuun- ja viikkovaihteissa
-- Varmistaa poissaolopalkkien (spanTv) requestLayout- ja post-päivityksen
-- Nostaa versionCode +1 ja versionName +1 app/build.gradle.kts-tiedostossa vain muutosten yhteydessä
-"""
+# Numeron Vuorovahti – Idempotentti patch.py (NativeShiftsView.kt)
 
 import re
 import sys
