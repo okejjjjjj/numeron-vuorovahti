@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """
 Numeron Vuorovahti – Idempotentti patch.py (NativeShiftsView.kt):
-- Varmistaa jatkuvien poissaolopalkkien (lomat ja muut poissaolot) luotettavan mittauksen,
-  asettelun ja näkyvyyden kuun- ja viikkovaihteissa (clipChildren/clipToPadding pois
-  ja varmistettu measure+layout+VISIBLE myös uusiutuvissa layout-kierroksissa)
+- Varmistaa poissaolopalkkien (spanTv) leveyden, korkeuden ja sijainnin säilymisen
+  FrameLayout-asettelukierrosten yli (requestLayout + row.post-varmistus)
+  myös viikonloppujen ja kuunvaihteiden kohdalla
 - Nostaa versionCode +1 ja versionName +1 app/build.gradle.kts-tiedostossa vain muutosten yhteydessä
 """
 
@@ -11,11 +11,8 @@ import re
 import sys
 from pathlib import Path
 
-OLD_WEEK_FRAME = '                val weekFrame = FrameLayout(context)'
-NEW_WEEK_FRAME = '                val weekFrame = FrameLayout(context).apply {\n                    clipChildren = false\n                    clipToPadding = false\n                }'
-
-OLD_SPAN_LAYOUT = '                        if (targetW > 0 && targetH > 0) {\n                            val lp = spanTv.layoutParams as FrameLayout.LayoutParams\n                            val changed = lp.width != targetW || lp.height != targetH || lp.leftMargin != leftPx || lp.topMargin != topPx\n                            if (changed) {\n                                lp.width = targetW\n                                lp.height = targetH\n                                lp.leftMargin = leftPx\n                                lp.topMargin = topPx\n                                spanTv.layoutParams = lp\n                                spanTv.measure(\n                                    MeasureSpec.makeMeasureSpec(targetW, MeasureSpec.EXACTLY),\n                                    MeasureSpec.makeMeasureSpec(targetH, MeasureSpec.EXACTLY)\n                                )\n                                spanTv.layout(leftPx, topPx, leftPx + targetW, topPx + targetH)\n                            }\n                            if (spanTv.visibility != View.VISIBLE) {\n                                spanTv.visibility = View.VISIBLE\n                            }\n                        }'
-NEW_SPAN_LAYOUT = '                        if (targetW > 0 && targetH > 0) {\n                            val lp = spanTv.layoutParams as FrameLayout.LayoutParams\n                            val changed = lp.width != targetW || lp.height != targetH || lp.leftMargin != leftPx || lp.topMargin != topPx\n                            if (changed) {\n                                lp.width = targetW\n                                lp.height = targetH\n                                lp.leftMargin = leftPx\n                                lp.topMargin = topPx\n                                spanTv.layoutParams = lp\n                            }\n                            spanTv.measure(\n                                MeasureSpec.makeMeasureSpec(targetW, MeasureSpec.EXACTLY),\n                                MeasureSpec.makeMeasureSpec(targetH, MeasureSpec.EXACTLY)\n                            )\n                            spanTv.layout(leftPx, topPx, leftPx + targetW, topPx + targetH)\n                            if (spanTv.visibility != View.VISIBLE) {\n                                spanTv.visibility = View.VISIBLE\n                            }\n                        }'
+OLD_LISTENER = '                row.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->\n                    val insetPx = dp(2)\n                    for ((span, spanTv, placeholder) in spanBindings) {\n                        val startCell = dayCells[span.startOffset] ?: continue\n                        val endCell = dayCells[span.endOffset] ?: continue\n                        val leftPx = if (span.continuesLeft) 0 else startCell.left + insetPx\n                        val rightPx = if (span.continuesRight) row.width else endCell.right - insetPx\n                        val targetW = (rightPx - leftPx).coerceAtLeast(0)\n                        val targetH = placeholder.height\n                        val topPx = row.top + startCell.top + placeholder.top\n                        if (targetW > 0 && targetH > 0) {\n                            val lp = spanTv.layoutParams as FrameLayout.LayoutParams\n                            val changed = lp.width != targetW || lp.height != targetH || lp.leftMargin != leftPx || lp.topMargin != topPx\n                            if (changed) {\n                                lp.width = targetW\n                                lp.height = targetH\n                                lp.leftMargin = leftPx\n                                lp.topMargin = topPx\n                                spanTv.layoutParams = lp\n                                spanTv.measure(\n                                    MeasureSpec.makeMeasureSpec(targetW, MeasureSpec.EXACTLY),\n                                    MeasureSpec.makeMeasureSpec(targetH, MeasureSpec.EXACTLY)\n                                )\n                                spanTv.layout(leftPx, topPx, leftPx + targetW, topPx + targetH)\n                            }\n                            if (spanTv.visibility != View.VISIBLE) {\n                                spanTv.visibility = View.VISIBLE\n                            }\n                        }\n                    }\n                }\n'
+NEW_LISTENER = '                val applySpanBounds: () -> Unit = {\n                    val insetPx = dp(2)\n                    for ((span, spanTv, placeholder) in spanBindings) {\n                        val startCell = dayCells[span.startOffset] ?: continue\n                        val endCell = dayCells[span.endOffset] ?: continue\n                        val leftPx = if (span.continuesLeft) 0 else startCell.left + insetPx\n                        val rightPx = if (span.continuesRight) row.width else endCell.right - insetPx\n                        val targetW = (rightPx - leftPx).coerceAtLeast(0)\n                        val targetH = placeholder.height\n                        val topPx = row.top + startCell.top + placeholder.top\n                        if (targetW > 0 && targetH > 0) {\n                            val lp = spanTv.layoutParams as FrameLayout.LayoutParams\n                            val changed = lp.width != targetW || lp.height != targetH || lp.leftMargin != leftPx || lp.topMargin != topPx\n                            if (changed) {\n                                lp.width = targetW\n                                lp.height = targetH\n                                lp.leftMargin = leftPx\n                                lp.topMargin = topPx\n                                spanTv.layoutParams = lp\n                                spanTv.requestLayout()\n                            }\n                            spanTv.measure(\n                                MeasureSpec.makeMeasureSpec(targetW, MeasureSpec.EXACTLY),\n                                MeasureSpec.makeMeasureSpec(targetH, MeasureSpec.EXACTLY)\n                            )\n                            spanTv.layout(leftPx, topPx, leftPx + targetW, topPx + targetH)\n                            if (spanTv.visibility != View.VISIBLE) {\n                                spanTv.visibility = View.VISIBLE\n                            }\n                        }\n                    }\n                }\n                row.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->\n                    applySpanBounds()\n                    row.post { applySpanBounds() }\n                }'
 
 
 def find_file(filename: str) -> Path | None:
@@ -47,36 +44,18 @@ def write_text_keep_nl(path: Path, content: str, nl: str) -> None:
     path.write_bytes(out.encode("utf-8"))
 
 
-def replace_once(text: str, old: str, new: str, label: str) -> str:
-    if old and new and old in new:
-        if new in text:
-            print(f"  [OK - jo sovellettu] {label}")
-            return text
-        if old in text:
-            print(f"  [PÄIVITETTY] {label}")
-            return text.replace(old, new, 1)
-    else:
-        if old in text:
-            print(f"  [PÄIVITETTY] {label}")
-            return text.replace(old, new, 1)
-        if new and new in text:
-            print(f"  [OK - jo sovellettu] {label}")
-            return text
-    print(f"  [VAROITUS - kohdetta ei löytynyt] {label}")
-    return text
-
-
 def patch_native_shifts_view(path: Path) -> bool:
     text, nl = read_text_keep_nl(path)
-    orig = text
-
-    text = replace_once(text, OLD_WEEK_FRAME, NEW_WEEK_FRAME, "NativeShiftsView: weekFrame clipChildren/clipToPadding pois")
-    text = replace_once(text, OLD_SPAN_LAYOUT, NEW_SPAN_LAYOUT, "NativeShiftsView: varmistettu poissaolopalkin measure/layout/visibility")
-
-    if text != orig:
-        write_text_keep_nl(path, text, nl)
-        return True
-    return False
+    if NEW_LISTENER in text:
+        print("  [OK - jo sovellettu] NativeShiftsView: poissaolopalkin layout-varmistus")
+        return False
+    if OLD_LISTENER not in text:
+        print("  [VAROITUS - kohdetta ei löytynyt] NativeShiftsView: poissaolopalkin layout-varmistus")
+        return False
+    updated = text.replace(OLD_LISTENER, NEW_LISTENER, 1)
+    write_text_keep_nl(path, updated, nl)
+    print("  [PÄIVITETTY] NativeShiftsView: poissaolopalkin layout-varmistus")
+    return True
 
 
 def patch_build_gradle(path: Path, should_bump: bool) -> bool:
