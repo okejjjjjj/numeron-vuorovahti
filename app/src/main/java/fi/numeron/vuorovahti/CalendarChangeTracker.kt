@@ -189,35 +189,44 @@ object CalendarChangeTracker {
             .apply()
     }
 
-    fun formatSummary(changes: List<CalendarChangeItem>): String {
-        if (changes.isEmpty()) return "Ei muutoksia"
+    fun formatSummary(changes: List<CalendarChangeItem>, en: Boolean = false): String {
+        if (changes.isEmpty()) return if (en) "No changes" else "Ei muutoksia"
         val added = changes.count { it.type == ChangeType.ADDED }
         val modified = changes.count { it.type == ChangeType.MODIFIED }
         val removed = changes.count { it.type == ChangeType.REMOVED }
         val parts = mutableListOf<String>()
-        if (added > 0) parts.add("$added lisätty")
-        if (modified > 0) parts.add("$modified muokattu")
-        if (removed > 0) parts.add("$removed poistettu")
+        if (added > 0) parts.add(if (en) "$added added" else "$added lisätty")
+        if (modified > 0) parts.add(if (en) "$modified modified" else "$modified muokattu")
+        if (removed > 0) parts.add(if (en) "$removed removed" else "$removed poistettu")
         return parts.joinToString(", ")
     }
 
-    private fun formatRange(startMs: Long, endMs: Long, isAllDay: Boolean): String {
+    private fun formatRange(startMs: Long, endMs: Long, isAllDay: Boolean, en: Boolean = false): String {
         return if (isAllDay) {
             val sDate = Instant.ofEpochMilli(startMs).atZone(ZoneOffset.UTC).toLocalDate()
             val eDate = Instant.ofEpochMilli(endMs).atZone(ZoneOffset.UTC).toLocalDate().minusDays(1)
+            val allDaySuffix = if (en) "(all day)" else "(koko päivä)"
             if (eDate.isAfter(sDate)) {
-                "${sDate.format(FMT_DATE)} – ${eDate.format(FMT_DATE)} (koko päivä)"
+                "${sDate.format(FMT_DATE)} – ${eDate.format(FMT_DATE)} $allDaySuffix"
             } else {
-                "${sDate.format(FMT_DATE)} (koko päivä)"
+                "${sDate.format(FMT_DATE)} $allDaySuffix"
             }
         } else {
             val zone = ZoneId.systemDefault()
             val sDt = Instant.ofEpochMilli(startMs).atZone(zone).toLocalDateTime()
             val eDt = Instant.ofEpochMilli(endMs).atZone(zone).toLocalDateTime()
             if (sDt.toLocalDate() == eDt.toLocalDate()) {
-                "${sDt.format(FMT_DATE)} klo ${sDt.format(FMT_TIME)}–${eDt.format(FMT_TIME)}"
+                if (en) {
+                    "${sDt.format(FMT_DATE)} ${sDt.format(FMT_TIME)}–${eDt.format(FMT_TIME)}"
+                } else {
+                    "${sDt.format(FMT_DATE)} klo ${sDt.format(FMT_TIME)}–${eDt.format(FMT_TIME)}"
+                }
             } else {
-                "${sDt.format(FMT_DATE)} klo ${sDt.format(FMT_TIME)} – ${eDt.format(FMT_DATE)} klo ${eDt.format(FMT_TIME)}"
+                if (en) {
+                    "${sDt.format(FMT_DATE)} ${sDt.format(FMT_TIME)} – ${eDt.format(FMT_DATE)} ${eDt.format(FMT_TIME)}"
+                } else {
+                    "${sDt.format(FMT_DATE)} klo ${sDt.format(FMT_TIME)} – ${eDt.format(FMT_DATE)} klo ${eDt.format(FMT_TIME)}"
+                }
             }
         }
     }
@@ -226,13 +235,15 @@ object CalendarChangeTracker {
         return desc.substringBefore(CalendarSyncHelper.EVENT_DESCRIPTION_TAG).trim()
     }
 
-    fun buildModificationDiffLines(item: CalendarChangeItem): List<String> {
+    fun buildModificationDiffLines(item: CalendarChangeItem, en: Boolean = false): List<String> {
         if (item.type != ChangeType.MODIFIED) return emptyList()
         val diffs = mutableListOf<String>()
+        val emptyLabel = if (en) "(empty)" else "(tyhjä)"
 
         val oldTitle = item.prevTitle?.trim()
         if (!oldTitle.isNullOrEmpty() && oldTitle != item.title.trim()) {
-            diffs.add("Otsikko: $oldTitle → ${item.title}")
+            val lbl = if (en) "Title" else "Otsikko"
+            diffs.add("$lbl: $oldTitle → ${item.title}")
         }
 
         val prevStart = item.prevStartMs
@@ -250,27 +261,36 @@ object CalendarChangeTracker {
                 if (oldStartDt.toLocalDate() == newStartDt.toLocalDate() &&
                     oldEndDt.toLocalDate() == newEndDt.toLocalDate()
                 ) {
-                    val oldTime = "klo ${oldStartDt.format(FMT_TIME)}–${oldEndDt.format(FMT_TIME)}"
-                    val newTime = "klo ${newStartDt.format(FMT_TIME)}–${newEndDt.format(FMT_TIME)}"
-                    diffs.add("Kellonaika (${newStartDt.format(FMT_DATE)}): $oldTime → $newTime")
+                    if (en) {
+                        val oldTime = "${oldStartDt.format(FMT_TIME)}–${oldEndDt.format(FMT_TIME)}"
+                        val newTime = "${newStartDt.format(FMT_TIME)}–${newEndDt.format(FMT_TIME)}"
+                        diffs.add("Time (${newStartDt.format(FMT_DATE)}): $oldTime → $newTime")
+                    } else {
+                        val oldTime = "klo ${oldStartDt.format(FMT_TIME)}–${oldEndDt.format(FMT_TIME)}"
+                        val newTime = "klo ${newStartDt.format(FMT_TIME)}–${newEndDt.format(FMT_TIME)}"
+                        diffs.add("Kellonaika (${newStartDt.format(FMT_DATE)}): $oldTime → $newTime")
+                    }
                 } else {
-                    val oldFull = formatRange(prevStart, prevEnd, false)
-                    val newFull = formatRange(item.startMs, item.endMs, false)
-                    diffs.add("Ajankohta: $oldFull → $newFull")
+                    val oldFull = formatRange(prevStart, prevEnd, false, en)
+                    val newFull = formatRange(item.startMs, item.endMs, false, en)
+                    val lbl = if (en) "Schedule" else "Ajankohta"
+                    diffs.add("$lbl: $oldFull → $newFull")
                 }
             } else {
-                val oldFull = formatRange(prevStart, prevEnd, item.prevIsAllDay)
-                val newFull = formatRange(item.startMs, item.endMs, item.isAllDay)
-                diffs.add("Ajankohta: $oldFull → $newFull")
+                val oldFull = formatRange(prevStart, prevEnd, item.prevIsAllDay, en)
+                val newFull = formatRange(item.startMs, item.endMs, item.isAllDay, en)
+                val lbl = if (en) "Schedule" else "Ajankohta"
+                diffs.add("$lbl: $oldFull → $newFull")
             }
         }
 
         val oldLoc = item.prevLocation?.trim()
         val newLoc = item.location.trim()
         if (oldLoc != null && oldLoc != newLoc) {
-            val fromStr = oldLoc.ifEmpty { "(tyhjä)" }
-            val toStr = newLoc.ifEmpty { "(tyhjä)" }
-            diffs.add("Sijainti: $fromStr → $toStr")
+            val fromStr = oldLoc.ifEmpty { emptyLabel }
+            val toStr = newLoc.ifEmpty { emptyLabel }
+            val lbl = if (en) "Location" else "Sijainti"
+            diffs.add("$lbl: $fromStr → $toStr")
         }
 
         val prevDescRaw = item.prevDescription
@@ -278,22 +298,23 @@ object CalendarChangeTracker {
             val oldNote = extractUserNote(prevDescRaw)
             val newNote = extractUserNote(item.description)
             if (oldNote != newNote) {
-                val fromStr = oldNote.ifEmpty { "(tyhjä)" }
-                val toStr = newNote.ifEmpty { "(tyhjä)" }
-                diffs.add("Lisätiedot: $fromStr → $toStr")
+                val fromStr = oldNote.ifEmpty { emptyLabel }
+                val toStr = newNote.ifEmpty { emptyLabel }
+                val lbl = if (en) "Details" else "Lisätiedot"
+                diffs.add("$lbl: $fromStr → $toStr")
             }
         }
 
         return diffs
     }
 
-    fun formatNotificationLine(item: CalendarChangeItem): String {
-        val whenStr = formatRange(item.startMs, item.endMs, item.isAllDay)
+    fun formatNotificationLine(item: CalendarChangeItem, en: Boolean = false): String {
+        val whenStr = formatRange(item.startMs, item.endMs, item.isAllDay, en)
         return when (item.type) {
             ChangeType.ADDED -> "+ ${item.title} ($whenStr)"
             ChangeType.REMOVED -> "- ${item.title} ($whenStr)"
             ChangeType.MODIFIED -> {
-                val diffs = buildModificationDiffLines(item)
+                val diffs = buildModificationDiffLines(item, en)
                 if (diffs.isNotEmpty()) {
                     "~ ${item.title}: ${diffs.joinToString("; ")}"
                 } else {
@@ -303,15 +324,15 @@ object CalendarChangeTracker {
         }
     }
 
-    fun formatChangeDisplay(item: CalendarChangeItem): String {
+    fun formatChangeDisplay(item: CalendarChangeItem, en: Boolean = false): String {
         val tag = when (item.type) {
-            ChangeType.ADDED -> "[LISÄTTY]"
-            ChangeType.MODIFIED -> "[MUOKATTU]"
-            ChangeType.REMOVED -> "[POISTETTU]"
+            ChangeType.ADDED -> if (en) "[ADDED]" else "[LISÄTTY]"
+            ChangeType.MODIFIED -> if (en) "[MODIFIED]" else "[MUOKATTU]"
+            ChangeType.REMOVED -> if (en) "[REMOVED]" else "[POISTETTU]"
         }
-        val whenStr = formatRange(item.startMs, item.endMs, item.isAllDay)
+        val whenStr = formatRange(item.startMs, item.endMs, item.isAllDay, en)
         if (item.type == ChangeType.MODIFIED) {
-            val diffs = buildModificationDiffLines(item)
+            val diffs = buildModificationDiffLines(item, en)
             if (diffs.isNotEmpty()) {
                 return "$tag ${item.title}\n$whenStr\n${diffs.joinToString("\n")}"
             }
@@ -512,6 +533,7 @@ object CalendarChangeTracker {
     }
 
     fun showManageChangesDialog(context: Context, onChanged: (() -> Unit)? = null) {
+        val en = DemoModeHelper.isEnglish(context)
         val changes = getLastChanges(context)
         fun dp(v: Int): Int = UiStyleHelper.dp(context, v)
 
@@ -532,14 +554,18 @@ object CalendarChangeTracker {
         }
 
         rootLayout.addView(TextView(context).apply {
-            text = "KALENTERIMUUTOSTEN HALLINTA"
+            text = if (en) "CALENDAR CHANGES" else "KALENTERIMUUTOSTEN HALLINTA"
             textSize = 11.5f
             letterSpacing = 0.06f
             setTypeface(null, Typeface.BOLD)
             setTextColor(accentColor)
         })
         rootLayout.addView(TextView(context).apply {
-            text = if (changes.isEmpty()) "Ei avoimia muutoksia" else "Yhteenveto: ${formatSummary(changes)}"
+            text = if (changes.isEmpty()) {
+                if (en) "No pending changes" else "Ei avoimia muutoksia"
+            } else {
+                if (en) "Summary: ${formatSummary(changes, true)}" else "Yhteenveto: ${formatSummary(changes, false)}"
+            }
             textSize = 16.5f
             setTypeface(null, Typeface.BOLD)
             setTextColor(textPrimaryColor)
@@ -555,7 +581,11 @@ object CalendarChangeTracker {
                 setPadding(dp(16), dp(18), dp(16), dp(18))
             }
             emptyBox.addView(TextView(context).apply {
-                text = "Ei viimeisimpiä synkronoinnin tekemiä kalenterimuutoksia."
+                text = if (en) {
+                    "No recent calendar changes made by sync."
+                } else {
+                    "Ei viimeisimpiä synkronoinnin tekemiä kalenterimuutoksia."
+                }
                 setTextColor(textMutedColor)
                 textSize = 14f
             })
@@ -568,7 +598,11 @@ object CalendarChangeTracker {
             )
         } else {
             rootLayout.addView(TextView(context).apply {
-                text = "Voit perua yksittäisiä muutoksia, muokata niiden tietoja tai kumota kaikki kerralla:"
+                text = if (en) {
+                    "Revert individual changes, edit event details, or undo all at once:"
+                } else {
+                    "Voit perua yksittäisiä muutoksia, muokata niiden tietoja tai kumota kaikki kerralla:"
+                }
                 setTextColor(textMutedColor)
                 textSize = 12.5f
                 setPadding(0, 0, 0, dp(10))
@@ -595,9 +629,9 @@ object CalendarChangeTracker {
 
                 card.addView(TextView(context).apply {
                     text = when (item.type) {
-                        ChangeType.ADDED -> "LISÄTTY"
-                        ChangeType.MODIFIED -> "MUOKATTU"
-                        ChangeType.REMOVED -> "POISTETTU"
+                        ChangeType.ADDED -> if (en) "ADDED" else "LISÄTTY"
+                        ChangeType.MODIFIED -> if (en) "MODIFIED" else "MUOKATTU"
+                        ChangeType.REMOVED -> if (en) "REMOVED" else "POISTETTU"
                     }
                     textSize = 10.5f
                     letterSpacing = 0.06f
@@ -606,7 +640,7 @@ object CalendarChangeTracker {
                     setPadding(0, 0, 0, dp(4))
                 })
 
-                val bodyLines = formatChangeDisplay(item).substringAfter("] ").trim()
+                val bodyLines = formatChangeDisplay(item, en).substringAfter("] ").trim()
                 card.addView(TextView(context).apply {
                     text = bodyLines
                     setTextColor(textPrimaryColor)
@@ -620,7 +654,7 @@ object CalendarChangeTracker {
                 }
 
                 val btnEdit = Button(context).apply {
-                    text = "Muokkaa"
+                    text = if (en) "Edit" else "Muokkaa"
                     isAllCaps = false
                     textSize = 13f
                     setTypeface(null, Typeface.BOLD)
@@ -635,7 +669,7 @@ object CalendarChangeTracker {
                 }
 
                 val btnRevert = Button(context).apply {
-                    text = "Peru muutos"
+                    text = if (en) "Revert" else "Peru muutos"
                     isAllCaps = false
                     textSize = 13f
                     setTypeface(null, Typeface.BOLD)
@@ -669,7 +703,11 @@ object CalendarChangeTracker {
                         onResult = { ok ->
                             val appCtx = context.applicationContext
                             if (ok) {
-                                Toast.makeText(appCtx, "Muutos peruttu: ${item.title}", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(
+                                    appCtx,
+                                    if (en) "Change reverted: ${item.title}" else "Muutos peruttu: ${item.title}",
+                                    Toast.LENGTH_SHORT
+                                ).show()
                                 if (dialogRef?.isShowing == true) {
                                     dialogRef?.dismiss()
                                 }
@@ -677,7 +715,11 @@ object CalendarChangeTracker {
                                 showManageChangesDialog(context, onChanged)
                             } else {
                                 btnRevert.isEnabled = true
-                                Toast.makeText(appCtx, "Muutoksen peruminen epäonnistui", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(
+                                    appCtx,
+                                    if (en) "Failed to revert change" else "Muutoksen peruminen epäonnistui",
+                                    Toast.LENGTH_SHORT
+                                ).show()
                             }
                         }
                     )
@@ -692,7 +734,7 @@ object CalendarChangeTracker {
 
         if (changes.isNotEmpty()) {
             val btnRevertAll = Button(context).apply {
-                text = "Peru kaikki (${changes.size})"
+                text = if (en) "Revert all (${changes.size})" else "Peru kaikki (${changes.size})"
                 isAllCaps = false
                 textSize = 13f
                 setTypeface(null, Typeface.BOLD)
@@ -705,7 +747,11 @@ object CalendarChangeTracker {
                         context = context,
                         work = { appCtx -> revertAllChanges(appCtx) },
                         onResult = { reverted ->
-                            Toast.makeText(context.applicationContext, "Peruttu $reverted kalenterimuutosta", Toast.LENGTH_LONG).show()
+                            Toast.makeText(
+                                context.applicationContext,
+                                if (en) "Reverted $reverted calendar changes" else "Peruttu $reverted kalenterimuutosta",
+                                Toast.LENGTH_LONG
+                            ).show()
                             if (dialogRef?.isShowing == true) {
                                 dialogRef?.dismiss()
                             }
@@ -718,7 +764,7 @@ object CalendarChangeTracker {
         }
 
         val btnAccept = Button(context).apply {
-            text = "Hyväksy"
+            text = if (en) "Accept" else "Hyväksy"
             isAllCaps = false
             textSize = 13.5f
             setTypeface(null, Typeface.BOLD)
@@ -735,7 +781,7 @@ object CalendarChangeTracker {
         rootLayout.addView(actionRow, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
 
         val btnClose = Button(context).apply {
-            text = "Sulje"
+            text = if (en) "Close" else "Sulje"
             isAllCaps = false
             textSize = 13.5f
             background = UiStyleHelper.rippleTransparentBg(context, 12f)
@@ -759,6 +805,7 @@ object CalendarChangeTracker {
         item: CalendarChangeItem,
         onSaved: () -> Unit
     ) {
+        val en = DemoModeHelper.isEnglish(context)
         fun dp(v: Int): Int = UiStyleHelper.dp(context, v)
         val themeCardAltHex = UiStyleHelper.cardAltHex(context)
         val themeBtnHex = UiStyleHelper.headerCellHex(context)
@@ -770,7 +817,7 @@ object CalendarChangeTracker {
         }
 
         layout.addView(TextView(context).apply {
-            text = "MUOKKAA KALENTERITAPAHTUMAA"
+            text = if (en) "EDIT CALENDAR EVENT" else "MUOKKAA KALENTERITAPAHTUMAA"
             textSize = 11.5f
             letterSpacing = 0.06f
             setTypeface(null, Typeface.BOLD)
@@ -779,7 +826,7 @@ object CalendarChangeTracker {
         })
 
         val lblTitle = TextView(context).apply {
-            text = "Tapahtuman otsikko"
+            text = if (en) "Event title" else "Tapahtuman otsikko"
             textSize = 12.5f
             setTextColor(Color.parseColor(UiStyleHelper.textMutedHex(context)))
             setPadding(dp(2), 0, 0, dp(5))
@@ -794,7 +841,7 @@ object CalendarChangeTracker {
         }
 
         val chkAllDay = CheckBox(context).apply {
-            text = "Koko päivän tapahtuma (loma/vapaa)"
+            text = if (en) "All-day event (leave/day off)" else "Koko päivän tapahtuma (loma/vapaa)"
             isChecked = item.isAllDay
             setTextColor(Color.parseColor(UiStyleHelper.textSoftHex(context)))
             buttonTintList = ColorStateList.valueOf(accentColor)
@@ -830,20 +877,25 @@ object CalendarChangeTracker {
             }
         }
 
+        val lblStartDate = if (en) "Start date" else "Alkupäivä"
+        val lblStartTime = if (en) "Start time" else "Alkuaika"
+        val lblEndDate = if (en) "End date" else "Loppupäivä"
+        val lblEndTime = if (en) "End time" else "Loppuaika"
+
         val btnStartDate = Button(context).apply {
-            text = "Alkupäivä: ${selectedStart.format(FMT_DATE)}"
+            text = "$lblStartDate: ${selectedStart.format(FMT_DATE)}"
             stylePickerBtn(this)
         }
         val btnStartTime = Button(context).apply {
-            text = "Alkuaika: ${selectedStart.format(FMT_TIME)}"
+            text = "$lblStartTime: ${selectedStart.format(FMT_TIME)}"
             stylePickerBtn(this)
         }
         val btnEndDate = Button(context).apply {
-            text = "Loppupäivä: ${selectedEnd.format(FMT_DATE)}"
+            text = "$lblEndDate: ${selectedEnd.format(FMT_DATE)}"
             stylePickerBtn(this)
         }
         val btnEndTime = Button(context).apply {
-            text = "Loppuaika: ${selectedEnd.format(FMT_TIME)}"
+            text = "$lblEndTime: ${selectedEnd.format(FMT_TIME)}"
             stylePickerBtn(this)
         }
 
@@ -860,28 +912,28 @@ object CalendarChangeTracker {
         btnStartDate.setOnClickListener {
             DatePickerDialog(context, { _, y, m, d ->
                 selectedStart = selectedStart.withYear(y).withMonth(m + 1).withDayOfMonth(d)
-                btnStartDate.text = "Alkupäivä: ${selectedStart.format(FMT_DATE)}"
+                btnStartDate.text = "$lblStartDate: ${selectedStart.format(FMT_DATE)}"
             }, selectedStart.year, selectedStart.monthValue - 1, selectedStart.dayOfMonth).show()
         }
 
         btnStartTime.setOnClickListener {
             TimePickerDialog(context, { _, h, min ->
                 selectedStart = selectedStart.withHour(h).withMinute(min)
-                btnStartTime.text = "Alkuaika: ${selectedStart.format(FMT_TIME)}"
+                btnStartTime.text = "$lblStartTime: ${selectedStart.format(FMT_TIME)}"
             }, selectedStart.hour, selectedStart.minute, true).show()
         }
 
         btnEndDate.setOnClickListener {
             DatePickerDialog(context, { _, y, m, d ->
                 selectedEnd = selectedEnd.withYear(y).withMonth(m + 1).withDayOfMonth(d)
-                btnEndDate.text = "Loppupäivä: ${selectedEnd.format(FMT_DATE)}"
+                btnEndDate.text = "$lblEndDate: ${selectedEnd.format(FMT_DATE)}"
             }, selectedEnd.year, selectedEnd.monthValue - 1, selectedEnd.dayOfMonth).show()
         }
 
         btnEndTime.setOnClickListener {
             TimePickerDialog(context, { _, h, min ->
                 selectedEnd = selectedEnd.withHour(h).withMinute(min)
-                btnEndTime.text = "Loppuaika: ${selectedEnd.format(FMT_TIME)}"
+                btnEndTime.text = "$lblEndTime: ${selectedEnd.format(FMT_TIME)}"
             }, selectedEnd.hour, selectedEnd.minute, true).show()
         }
 
@@ -899,7 +951,7 @@ object CalendarChangeTracker {
         }
 
         val btnCancel = Button(context).apply {
-            text = "Peruuta"
+            text = if (en) "Cancel" else "Peruuta"
             isAllCaps = false
             background = UiStyleHelper.rippleHairlineBg(context, themeBtnHex, 12f)
             setTextColor(Color.parseColor(UiStyleHelper.textSecondaryHex(context)))
@@ -907,7 +959,7 @@ object CalendarChangeTracker {
         }
 
         val btnSave = Button(context).apply {
-            text = "Tallenna"
+            text = if (en) "Save" else "Tallenna"
             isAllCaps = false
             setTypeface(null, Typeface.BOLD)
             background = UiStyleHelper.rippleGradientRoundedBg(context, "#2090D8", "#1675B5", 12f)
@@ -949,14 +1001,22 @@ object CalendarChangeTracker {
                 onResult = { ok ->
                     val appCtx = context.applicationContext
                     if (ok) {
-                        Toast.makeText(appCtx, "Tapahtuma päivitetty kalenteriin", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(
+                            appCtx,
+                            if (en) "Event updated in calendar" else "Tapahtuma päivitetty kalenteriin",
+                            Toast.LENGTH_SHORT
+                        ).show()
                         if (dialog.isShowing) {
                             dialog.dismiss()
                         }
                         onSaved()
                     } else {
                         btnSave.isEnabled = true
-                        Toast.makeText(appCtx, "Tapahtuman päivitys epäonnistui", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(
+                            appCtx,
+                            if (en) "Failed to update event" else "Tapahtuman päivitys epäonnistui",
+                            Toast.LENGTH_SHORT
+                        ).show()
                     }
                 }
             )

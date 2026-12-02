@@ -52,6 +52,8 @@ class NativeRequestsView(
     private var lastRenderedDemo: Boolean? = null
     private var lastRenderedThemeKey: String? = null
     private val memoryByFilter = mutableMapOf<String, Pair<List<PersonRequestItem>, Long>>()
+    private var swipeDownX: Float = 0f
+    private var swipeDownY: Float = 0f
 
     private val topLoadingBar: ProgressBar
     private val filterSegmentBar: UiStyleHelper.SlidingSegmentBar
@@ -166,9 +168,6 @@ class NativeRequestsView(
         scroll.addView(listContainer, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         swipeRefresh.addView(scroll)
         addView(swipeRefresh, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
-        attachRequestFilterSwipe(swipeRefresh)
-        attachRequestFilterSwipe(scroll)
-        attachRequestFilterSwipe(listContainer)
         applyThemeColors(reRenderList = false)
     }
 
@@ -242,36 +241,35 @@ class NativeRequestsView(
         }
     }
 
-    private fun attachRequestFilterSwipe(targetView: View) {
-        val order = listOf("active", "old", "removed")
-        val thresholdPx = UiStyleHelper.dp(context, 64)
-        var downX = 0f
-        var downY = 0f
-        targetView.setOnTouchListener { v, ev ->
-            when (ev.actionMasked) {
-                android.view.MotionEvent.ACTION_DOWN -> {
-                    downX = ev.x
-                    downY = ev.y
-                }
-                android.view.MotionEvent.ACTION_UP -> {
-                    val dx = ev.x - downX
-                    val dy = ev.y - downY
-                    if (Math.abs(dx) > thresholdPx && Math.abs(dx) > Math.abs(dy) * 1.4f) {
-                        val idx = order.indexOf(currentFilter).coerceAtLeast(0)
-                        val nextFilter = if (dx < 0f) {
-                            order[(idx + 1).coerceAtMost(order.lastIndex)]
-                        } else {
-                            order[(idx - 1).coerceAtLeast(0)]
-                        }
-                        if (nextFilter != currentFilter) {
-                            selectFilterBySwipe(nextFilter, v)
-                            return@setOnTouchListener true
-                        }
+    override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
+        when (ev.actionMasked) {
+            android.view.MotionEvent.ACTION_DOWN -> {
+                swipeDownX = ev.x
+                swipeDownY = ev.y
+            }
+            android.view.MotionEvent.ACTION_UP -> {
+                val dx = ev.x - swipeDownX
+                val dy = ev.y - swipeDownY
+                if (kotlin.math.abs(dx) > dp(64) && kotlin.math.abs(dx) > kotlin.math.abs(dy) * 1.8f) {
+                    val order = listOf("active", "old", "removed")
+                    val idx = order.indexOf(currentFilter).coerceAtLeast(0)
+                    val nextFilter = if (dx < 0f) {
+                        order[(idx + 1).coerceAtMost(order.lastIndex)]
+                    } else {
+                        order[(idx - 1).coerceAtLeast(0)]
+                    }
+                    if (nextFilter != currentFilter) {
+                        val cancelEv = android.view.MotionEvent.obtain(ev)
+                        cancelEv.action = android.view.MotionEvent.ACTION_CANCEL
+                        super.dispatchTouchEvent(cancelEv)
+                        cancelEv.recycle()
+                        selectFilterBySwipe(nextFilter, this)
+                        return true
                     }
                 }
             }
-            false
         }
+        return super.dispatchTouchEvent(ev)
     }
 
     private fun updateFilterStyles(animate: Boolean = false) {
@@ -1372,32 +1370,4 @@ class NativeRequestsView(
 
     private fun dp(value: Int): Int = UiStyleHelper.dp(context, value)
 
-
-    private fun attachHorizontalTabSwipe(
-        targetView: View,
-        onSwipeLeft: () -> Unit,
-        onSwipeRight: () -> Unit
-    ) {
-        var downX = 0f
-        var downY = 0f
-        val thresholdPx = UiStyleHelper.dp(context, 64)
-        targetView.setOnTouchListener { v, ev ->
-            when (ev.actionMasked) {
-                android.view.MotionEvent.ACTION_DOWN -> {
-                    downX = ev.x
-                    downY = ev.y
-                }
-                android.view.MotionEvent.ACTION_UP -> {
-                    val dx = ev.x - downX
-                    val dy = ev.y - downY
-                    if (Math.abs(dx) > thresholdPx && Math.abs(dx) > Math.abs(dy) * 1.4f) {
-                        UiStyleHelper.performTickHaptic(v)
-                        if (dx < 0f) onSwipeLeft() else onSwipeRight()
-                        return@setOnTouchListener true
-                    }
-                }
-            }
-            false
-        }
-    }
 }

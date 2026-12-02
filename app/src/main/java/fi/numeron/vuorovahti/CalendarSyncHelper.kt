@@ -302,13 +302,18 @@ object CalendarSyncHelper {
                 shift = shift,
                 newStartMs = newStartMs,
                 newEndMs = newEndMs,
-                desiredTitle = formatShiftTitle(shift.title, userTag).let { baseTitle ->
-                    if (!baseTitle.endsWith("↗") && isOtherLocationWorkShift(context, baseTitle, shift.location)) {
-                        "$baseTitle ↗"
+                desiredTitle = formatShiftTitle(
+                    if (!shift.isAllDayLeave &&
+                        shift.location.isNotBlank() &&
+                        !shift.title.endsWith("↗") &&
+                        isOtherLocationWorkShift(context, shift.title, shift.location)
+                    ) {
+                        "${shift.title} ↗"
                     } else {
-                        baseTitle
-                    }
-                },
+                        shift.title
+                    },
+                    userTag
+                ),
                 fullDescription = buildFullDescription(shift.description, userTag),
                 desiredColorKey = pickColorKeyForShift(shift, colorKeys)
             )

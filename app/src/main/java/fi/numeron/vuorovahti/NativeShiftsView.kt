@@ -3216,6 +3216,8 @@ class NativeShiftsView(
         val eveningRgb = prefs.getInt("color_evening_rgb", SettingsDialogHelper.DEFAULT_EVENING_RGB)
         val nightRgb = prefs.getInt("color_night_rgb", SettingsDialogHelper.DEFAULT_NIGHT_RGB)
         val showHolidays = prefs.getBoolean("show_finnish_holidays", true)
+        val highlightOther = prefs.getBoolean("highlight_other_location_shifts", true)
+        val homeUnit = prefs.getString("home_unit_name", "").orEmpty()
 
         val screenH = resources.displayMetrics.heightPixels
         val listMaxH = (screenH * 0.66f).toInt().coerceAtLeast(dp(340))
@@ -3279,7 +3281,33 @@ class NativeShiftsView(
             LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10) }
         )
 
-        val listScroll = ScrollView(context).apply {
+        var onWeekSwipe: ((Int) -> Unit)? = null
+        val listScroll = object : ScrollView(context) {
+            private var downX = 0f
+            private var downY = 0f
+            override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+                when (ev.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        downX = ev.x
+                        downY = ev.y
+                    }
+                    MotionEvent.ACTION_UP -> {
+                        val dx = ev.x - downX
+                        val dy = ev.y - downY
+                        if (abs(dx) > dp(64) && abs(dx) > abs(dy) * 1.4f) {
+                            val cancelEv = MotionEvent.obtain(ev)
+                            cancelEv.action = MotionEvent.ACTION_CANCEL
+                            super.dispatchTouchEvent(cancelEv)
+                            cancelEv.recycle()
+                            UiStyleHelper.performTickHaptic(this)
+                            onWeekSwipe?.invoke(if (dx < 0f) 1 else -1)
+                            return true
+                        }
+                    }
+                }
+                return super.dispatchTouchEvent(ev)
+            }
+        }.apply {
             overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
         }
         val itemsHost = LinearLayout(context).apply {
@@ -3371,12 +3399,20 @@ class NativeShiftsView(
                     dayHasContent = true
                     val bgRgb = pickShiftRgb(sh, morningRgb, eveningRgb, nightRgb)
                     val fgCol = UiStyleHelper.shiftBadgeTextColor(context, bgRgb)
+                    val isOtherLocList = highlightOther && isOtherLocationShift(sh, homeUnit)
                     val locClean = sh.location.replace(Regex("^\\d+\\s*"), "").trim()
+                    val locWithTag = if (isOtherLocList) {
+                        val tag = if (en) "Other location" else "Muu kohde"
+                        if (locClean.isNotEmpty()) "$locClean ($tag)" else tag
+                    } else {
+                        locClean
+                    }
                     val detailLine = listOf(
-                        "${sh.startText}–${sh.endText}",
-                        locClean,
+                        (if (isOtherLocList) "↗ " else "") + "${sh.startText}–${sh.endText}",
+                        locWithTag,
                         listOf(sh.shiftName, sh.role).filter { it.isNotBlank() }.joinToString(" • ")
                     ).filter { it.isNotBlank() }.joinToString(" • ")
+                    val baseListBg = UiStyleHelper.shiftBadgeDrawable(context, bgRgb, 8f)
 
                     dayCard.addView(
                         TextView(context).apply {
@@ -3384,7 +3420,7 @@ class NativeShiftsView(
                             setTextColor(fgCol)
                             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
                             setTypeface(null, Typeface.BOLD)
-                            background = UiStyleHelper.shiftBadgeDrawable(context, bgRgb, 8f)
+                            background = if (isOtherLocList) wrapOtherLocationDrawable(context, baseListBg, 8f) else baseListBg
                             setPadding(dp(10), dp(6), dp(10), dp(6))
                             UiStyleHelper.applyTabularNums(this)
                         },
@@ -3560,7 +3596,7 @@ class NativeShiftsView(
 
         dialog.setOnKeyListener { _, keyCode, event ->
             if (keyCode == android.view.KeyEvent.KEYCODE_BACK &&
-                event.action == android.view.MotionEvent.ACTION_UP &&
+                event.action == android.view.KeyEvent.ACTION_UP &&
                 activeAnchor.with(DayOfWeek.MONDAY) != initMondayRef
             ) {
                 UiStyleHelper.performTickHaptic(listScroll)
@@ -3571,29 +3607,10 @@ class NativeShiftsView(
             }
         }
 
-        var swipeDownX = 0f
-        var swipeDownY = 0f
-        val swipeListener = View.OnTouchListener { _, ev ->
-            when (ev.actionMasked) {
-                android.view.MotionEvent.ACTION_DOWN -> {
-                    swipeDownX = ev.x
-                    swipeDownY = ev.y
-                }
-                android.view.MotionEvent.ACTION_UP -> {
-                    val dx = ev.x - swipeDownX
-                    val dy = ev.y - swipeDownY
-                    if (Math.abs(dx) > dp(64) && Math.abs(dx) > Math.abs(dy) * 1.4f) {
-                        UiStyleHelper.performTickHaptic(listScroll)
-                        val nextAnchor = if (dx < 0f) activeAnchor.plusWeeks(1) else activeAnchor.minusWeeks(1)
-                        loadWeek(nextAnchor, scrollToDate = null)
-                        return@OnTouchListener true
-                    }
-                }
-            }
-            false
+        onWeekSwipe = { dir ->
+            val nextAnchor = if (dir > 0) activeAnchor.plusWeeks(1) else activeAnchor.minusWeeks(1)
+            loadWeek(nextAnchor, scrollToDate = null)
         }
-        listScroll.setOnTouchListener(swipeListener)
-        itemsHost.setOnTouchListener(swipeListener)
 
         loadWeek(initialDate, scrollToDate = initialDate)
     }
@@ -3604,6 +3621,7 @@ class NativeShiftsView(
     }
 
     private fun isOtherLocationShift(shift: CalendarDisplayShift, homeUnitRaw: String): Boolean {
+        if (shift.location.isBlank()) return false
         val homeTokens = homeUnitRaw
             .split(",", ";", "|")
             .map { normalizeLocationToken(it) }

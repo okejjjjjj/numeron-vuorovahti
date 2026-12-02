@@ -584,14 +584,23 @@ object NumeronParser {
             cell.select(".month-item.absence").forEach { item ->
                 val nameText = item.selectFirst(".itemName")?.text()?.trim() ?: return@forEach
                 if (nameText.isEmpty() || isDisplayIgnoredAbsence(nameText)) return@forEach
+                val timesRaw = item.selectFirst(".itemTimes")?.text()?.replace(WHITESPACE_REGEX, " ")?.trim().orEmpty()
+                val parsedTimes = if (timesRaw.isNotEmpty()) parseShiftTimeRange(timesRaw) else null
+                val timePrefix = if (parsedTimes != null) {
+                    val (st, et) = parsedTimes
+                    String.format(Locale.US, "%d:%02d–%d:%02d ", st.hour, st.minute, et.hour, et.minute)
+                } else {
+                    ""
+                }
+                val displayTitle = "$timePrefix$nameText"
                 val kind = classifyDisplayAbsence(nameText)
                 val spanDays = parseAbsenceSpanDays(item.attr("style"))
                 for (offset in 0 until spanDays) {
                     val targetDate = date.plusDays(offset.toLong())
                     if (targetDate.monthValue == currentMonth && targetDate.year == currentYear) {
                         val list = absencesByDate.getOrPut(targetDate) { mutableListOf() }
-                        if (list.none { it.title.equals(nameText, ignoreCase = true) }) {
-                            list.add(CalendarDisplayAbsence(nameText, kind, if (offset == 0) spanDays else 1))
+                        if (list.none { it.title.equals(displayTitle, ignoreCase = true) }) {
+                            list.add(CalendarDisplayAbsence(displayTitle, kind, if (offset == 0) spanDays else 1))
                         }
                     }
                 }
@@ -811,9 +820,18 @@ object NumeronParser {
                     ?.trim()
                     .orEmpty()
                 if (rawTitle.isNotEmpty() && !isDisplayIgnoredAbsence(rawTitle)) {
+                    val timesRaw = aItem.selectFirst(".schedule-item-times")?.text()?.replace(WHITESPACE_REGEX, " ")?.trim().orEmpty()
+                    val parsedTimes = if (timesRaw.isNotEmpty()) parseShiftTimeRange(timesRaw) else null
+                    val timePrefix = if (parsedTimes != null) {
+                        val (st, et) = parsedTimes
+                        String.format(Locale.US, "%d:%02d–%d:%02d ", st.hour, st.minute, et.hour, et.minute)
+                    } else {
+                        ""
+                    }
+                    val displayTitle = "$timePrefix$rawTitle"
                     val kind = classifyDisplayAbsence(rawTitle)
-                    if (absences.none { it.title.equals(rawTitle, ignoreCase = true) }) {
-                        absences.add(CalendarDisplayAbsence(rawTitle, kind, 1))
+                    if (absences.none { it.title.equals(displayTitle, ignoreCase = true) }) {
+                        absences.add(CalendarDisplayAbsence(displayTitle, kind, 1))
                     }
                 }
             }
