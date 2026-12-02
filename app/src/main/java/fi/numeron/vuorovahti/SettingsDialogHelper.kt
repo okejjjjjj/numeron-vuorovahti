@@ -1155,37 +1155,6 @@ object SettingsDialogHelper {
                 topMargin = dp(10)
             }
         )
-        authCard.addView(TextView(context).apply {
-            text = if (en) {
-                " "
-            } else {
-                " "
-            }
-            textSize = 11f
-            setTextColor(mutedTextColor)
-            setPadding(0, dp(2), 0, dp(2))
-            setOnClickListener {
-                val now = System.currentTimeMillis()
-                if (now - lastDebugCacheTapMs > 2000L) {
-                    debugCacheTapCount = 0
-                }
-                lastDebugCacheTapMs = now
-                debugCacheTapCount += 1
-                if (debugCacheTapCount >= 5) {
-                    debugCacheTapCount = 0
-                    btnClearCacheRef?.visibility = View.VISIBLE
-                    Toast.makeText(
-                        context,
-                        if (en) {
-                            "Cache clear button revealed at bottom of About tab"
-                        } else {
-                            "Välimuistin tyhjennysnappi avattu Tietoja-välilehden alaosaan"
-                        },
-                        Toast.LENGTH_SHORT
-                    ).show()
-                }
-            }
-        })
 
         val statusCard = createSectionCard(secConn, if (en) "Status and schedules" else "Tila ja aikataulut")
         val lastSyncMs = prefs.getLong("last_calendar_sync_ms", 0L)
