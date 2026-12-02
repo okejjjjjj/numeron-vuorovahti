@@ -1788,8 +1788,7 @@ class NativeShiftsView(
                     if (runTag in seenRunKeys) continue
                     var endOff = startOff
                     while (endOff + 1 <= 6 &&
-                        weekRegularKeysByDay[endOff + 1].containsKey(key) &&
-                        weekHeaderWeight[endOff + 1] == weekHeaderWeight[startOff]
+                        weekRegularKeysByDay[endOff + 1].containsKey(key)
                     ) {
                         endOff++
                         seenRunKeys.add("$endOff|$key")
@@ -2160,10 +2159,34 @@ class NativeShiftsView(
                     )
                 }
 
-                // 4. TOIVEET
+                // 4. TOIVEET + TILA (kalenterissa pieni merkki + lyhyt tila)
                 dayData?.requests?.forEach { req ->
+                    val matchedReq = try {
+                        val cachedReqs = NumeronApiClient.loadCachedRequests(context, "active").orEmpty() +
+                            NumeronApiClient.loadCachedRequests(context, "old").orEmpty()
+                        cachedReqs.firstOrNull { item ->
+                            val fromD = item.dateFrom
+                            val toD = item.dateTo ?: fromD
+                            val onDate = fromD != null && toD != null && !date.isBefore(fromD) && !date.isAfter(toD)
+                            val titleMatch = req.title.contains(item.type, ignoreCase = true) ||
+                                item.type.contains(req.title, ignoreCase = true)
+                            onDate && titleMatch
+                        }
+                    } catch (_: Exception) {
+                        null
+                    }
+                    val statusShort = matchedReq?.let { item ->
+                        when (item.statusCode) {
+                            50 -> if (en) "OK" else "Hyv."
+                            40 -> if (en) "Part." else "Ositt."
+                            80 -> if (en) "Rej." else "Hyl."
+                            10 -> if (en) "Pend." else "Od."
+                            else -> item.statusDescription.take(6).trim()
+                        }
+                    }.orEmpty()
+                    val badgeText = if (statusShort.isNotEmpty()) "✦ ${req.title} ($statusShort)" else "✦ ${req.title}"
                     val badge = TextView(context).apply {
-                        text = req.title
+                        text = badgeText
                         setTextColor(reqFgColor)
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f)
                         setTypeface(null, Typeface.BOLD)
@@ -2533,13 +2556,49 @@ class NativeShiftsView(
 
         dayData?.requests?.forEach { req ->
             hasAny = true
+            val matchedReq = try {
+                val cachedReqs = NumeronApiClient.loadCachedRequests(context, "active").orEmpty() +
+                    NumeronApiClient.loadCachedRequests(context, "old").orEmpty()
+                cachedReqs.firstOrNull { item ->
+                    val fromD = item.dateFrom
+                    val toD = item.dateTo ?: fromD
+                    val onDate = fromD != null && toD != null && !date.isBefore(fromD) && !date.isAfter(toD)
+                    val titleMatch = req.title.contains(item.type, ignoreCase = true) ||
+                        item.type.contains(req.title, ignoreCase = true)
+                    onDate && titleMatch
+                }
+            } catch (_: Exception) {
+                null
+            }
+            val statusText = matchedReq?.statusDescription.orEmpty().ifEmpty {
+                when (matchedReq?.statusCode) {
+                    50 -> if (en) "Approved" else "Hyväksytty"
+                    40 -> if (en) "Partially approved" else "Osittain hyväksytty"
+                    80 -> if (en) "Rejected" else "Hylätty"
+                    10 -> if (en) "Pending" else "Odottaa käsittelyä"
+                    else -> ""
+                }
+            }
+            val timeRangeText = if (matchedReq != null && matchedReq.timeFromText.isNotEmpty() && matchedReq.timeToText.isNotEmpty()) {
+                " (${matchedReq.timeFromText}–${matchedReq.timeToText})"
+            } else {
+                ""
+            }
+            val prefix = if (en) "My request: " else "Oma toive: "
+            val displayText = if (statusText.isNotEmpty()) {
+                "$prefix${req.title}$timeRangeText • $statusText"
+            } else {
+                "$prefix${req.title}$timeRangeText"
+            }
             val tv = TextView(context).apply {
                 val (rBg, rBd, rFg) = UiStyleHelper.requestColors(context)
-                text = (if (en) "Request: " else "Toive: ") + req.title
+                text = displayText
                 setTextColor(Color.parseColor(rFg))
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+                setTypeface(null, Typeface.BOLD)
                 background = UiStyleHelper.hairlineBg(context, rBg, 12f, rBd)
                 setPadding(dp(12), dp(10), dp(12), dp(10))
+                UiStyleHelper.applyTabularNums(this)
             }
             contentBox.addView(
                 tv,
@@ -2761,7 +2820,8 @@ class NativeShiftsView(
                             commentTv.visibility = View.GONE
                         }
 
-                        if (details.otherRequests.isNotEmpty()) {
+                        val showOtherRequests = !date.isBefore(LocalDate.now()) && (dayData?.shifts.isNullOrEmpty() && dayData?.absences.isNullOrEmpty())
+                        if (showOtherRequests && details.otherRequests.isNotEmpty()) {
                             otherRequestsBox.removeAllViews()
                             val headerLabel = details.otherDepartmentTitle.ifEmpty {
                                 if (en) "OTHER EMPLOYEES' REQUESTS" else "MUIDEN ESITTÄMÄT TOIVEET"
