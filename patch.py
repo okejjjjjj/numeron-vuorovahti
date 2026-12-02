@@ -1,13 +1,17 @@
 #!/usr/bin/env python3
 # Numeron Vuorovahti – Idempotentti patch.py:
-# Poistaa välimuistin tyhjennysnapin piilotetun 5x-napautuslohkon SettingsDialogHelper.kt:stä
+# Nimeää sisäkkäiset @launch-etiketit yksilöllisiksi NativeStampView.kt-tiedostossa
 # ja korottaa versionCode +1 sekä versionName +1 app/build.gradle.kts-tiedostossa vain muutosten yhteydessä.
 
 import re
 import sys
 from pathlib import Path
 
-OLD_BLOCK = '        authCard.addView(TextView(context).apply {\n            text = if (en) {\n                " "\n            } else {\n                " "\n            }\n            textSize = 11f\n            setTextColor(mutedTextColor)\n            setPadding(0, dp(2), 0, dp(2))\n            setOnClickListener {\n                val now = System.currentTimeMillis()\n                if (now - lastDebugCacheTapMs > 2000L) {\n                    debugCacheTapCount = 0\n                }\n                lastDebugCacheTapMs = now\n                debugCacheTapCount += 1\n                if (debugCacheTapCount >= 5) {\n                    debugCacheTapCount = 0\n                    btnClearCacheRef?.visibility = View.VISIBLE\n                    Toast.makeText(\n                        context,\n                        if (en) {\n                            "Cache clear button revealed at bottom of About tab"\n                        } else {\n                            "Välimuistin tyhjennysnappi avattu Tietoja-välilehden alaosaan"\n                        },\n                        Toast.LENGTH_SHORT\n                    ).show()\n                }\n            }\n        })\n'
+OLD_SAVE_LAUNCH = '                scope.launch {\n                    val res = NumeronApiClient.saveEditedOrMissingStamp(\n                        context = context,\n                        stampId = panelState.stampId,\n                        direction = selectedDir,\n                        reasonCodeId = selectedRcId,\n                        date = selectedDate,\n                        time = selectedTime,\n                        comment = note\n                    )\n                    if (!dialog.isShowing) return@launch'
+NEW_SAVE_LAUNCH = '                scope.launch saveStampJob@{\n                    val res = NumeronApiClient.saveEditedOrMissingStamp(\n                        context = context,\n                        stampId = panelState.stampId,\n                        direction = selectedDir,\n                        reasonCodeId = selectedRcId,\n                        date = selectedDate,\n                        time = selectedTime,\n                        comment = note\n                    )\n                    if (!dialog.isShowing) return@saveStampJob'
+
+OLD_DEL_LAUNCH = '                        scope.launch {\n                            val delRes = NumeronApiClient.deleteStamp(context, panelState.stampId, note)\n                            if (!dialog.isShowing) return@launch'
+NEW_DEL_LAUNCH = '                        scope.launch deleteStampJob@{\n                            val delRes = NumeronApiClient.deleteStamp(context, panelState.stampId, note)\n                            if (!dialog.isShowing) return@deleteStampJob'
 
 
 def find_file(filename: str) -> Path | None:
@@ -39,14 +43,24 @@ def write_text_keep_nl(path: Path, content: str, nl: str) -> None:
     path.write_bytes(out.encode("utf-8"))
 
 
-def patch_settings_dialog_helper(path: Path) -> bool:
+def replace_once(text: str, old: str, new: str, label: str) -> tuple[str, bool]:
+    if old in text:
+        print(f"  [PÄIVITETTY] {label}")
+        return text.replace(old, new, 1), True
+    if new in text:
+        print(f"  [OK - jo sovellettu] {label}")
+        return text, False
+    print(f"  [VAROITUS - kohdetta ei löytynyt] {label}")
+    return text, False
+
+
+def patch_native_stamp_view(path: Path) -> bool:
     text, nl = read_text_keep_nl(path)
-    if OLD_BLOCK in text:
-        updated = text.replace(OLD_BLOCK, "", 1)
-        write_text_keep_nl(path, updated, nl)
-        print("  [PÄIVITETTY] SettingsDialogHelper: poistettu piilotetun välimuistinapin jäänne")
+    text, c1 = replace_once(text, OLD_SAVE_LAUNCH, NEW_SAVE_LAUNCH, "NativeStampView: yksilöity @saveStampJob-etiketti")
+    text, c2 = replace_once(text, OLD_DEL_LAUNCH, NEW_DEL_LAUNCH, "NativeStampView: yksilöity @deleteStampJob-etiketti")
+    if c1 or c2:
+        write_text_keep_nl(path, text, nl)
         return True
-    print("  [OK - jo poistettu] SettingsDialogHelper: piilotetun välimuistinapin jäänne")
     return False
 
 
@@ -74,12 +88,12 @@ def patch_build_gradle(path: Path, should_bump: bool) -> bool:
 
 def main() -> int:
     changed = 0
-    sdh_p = find_file("SettingsDialogHelper.kt")
-    if sdh_p is None:
-        print("[VIRHE] SettingsDialogHelper.kt ei löytynyt")
+    nsv_p = find_file("NativeStampView.kt")
+    if nsv_p is None:
+        print("[VIRHE] NativeStampView.kt ei löytynyt")
         return 1
-    print(f"Käsitellään: {sdh_p}")
-    if patch_settings_dialog_helper(sdh_p):
+    print(f"Käsitellään: {nsv_p}")
+    if patch_native_stamp_view(nsv_p):
         changed += 1
 
     gr_p = find_file("build.gradle.kts")
