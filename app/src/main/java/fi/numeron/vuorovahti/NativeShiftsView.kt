@@ -1775,7 +1775,12 @@ class NativeShiftsView(
                         db.plannedStartText.isNotEmpty() &&
                         dd.shifts.isEmpty()
                     if (!isCredited) {
-                        val k = "${absItem.kind}|${absItem.title.trim().lowercase()}"
+                        val normTitle = absItem.title
+                            .replace(Regex("^\d{1,2}:\d{2}\s*[–-]\s*\d{1,2}:\d{2}\s+"), "")
+                            .replace(Regex("\s+"), " ")
+                            .trim()
+                            .lowercase()
+                        val k = "${absItem.kind}|$normTitle"
                         if (!map.containsKey(k)) map[k] = absItem.title to absItem.kind
                     }
                 }
@@ -1799,6 +1804,11 @@ class NativeShiftsView(
             val seenRunKeys = HashSet<String>()
             val laneOccupancy = mutableListOf<BooleanArray>()
 
+            fun normAbsenceTitle(raw: String): String = raw
+                .replace(Regex("^\d{1,2}:\d{2}\s*[–-]\s*\d{1,2}:\d{2}\s+"), "")
+                .replace(Regex("\s+"), " ")
+                .trim()
+
             for (startOff in 0..6) {
                 for ((key, pair) in weekRegularKeysByDay[startOff]) {
                     val runTag = "$startOff|$key"
@@ -1812,13 +1822,14 @@ class NativeShiftsView(
                     }
                     if (endOff > startOff) {
                         val (spanTitle, spanKind) = pair
+                        val targetNorm = normAbsenceTitle(spanTitle)
                         val prevWeekAbs = if (startOff == 0) combinedMap[weekDates[0].minusDays(1)]?.absences.orEmpty() else emptyList()
                         val nextWeekAbs = if (endOff == 6) combinedMap[weekDates[6].plusDays(1)]?.absences.orEmpty() else emptyList()
                         val contLeft = startOff == 0 && prevWeekAbs.any {
-                            it.kind == spanKind && it.title.trim().equals(spanTitle.trim(), ignoreCase = true)
+                            it.kind == spanKind && normAbsenceTitle(it.title).equals(targetNorm, ignoreCase = true)
                         }
                         val contRight = endOff == 6 && nextWeekAbs.any {
-                            it.kind == spanKind && it.title.trim().equals(spanTitle.trim(), ignoreCase = true)
+                            it.kind == spanKind && normAbsenceTitle(it.title).equals(targetNorm, ignoreCase = true)
                         }
                         var chosenLane = -1
                         for (l in laneOccupancy.indices) {
@@ -1854,7 +1865,6 @@ class NativeShiftsView(
                     }
                 }
             }
-
             val row = LinearLayout(context).apply {
                 orientation = HORIZONTAL
                 minimumHeight = dp(74)
@@ -2300,7 +2310,7 @@ class NativeShiftsView(
                     spanBindings.add(Triple(span, spanTv, placeholder))
                 }
 
-                row.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+                val applySpanBounds: () -> Unit = {
                     val insetPx = dp(2)
                     for ((span, spanTv, placeholder) in spanBindings) {
                         val startCell = dayCells[span.startOffset] ?: continue
@@ -2319,6 +2329,7 @@ class NativeShiftsView(
                                 lp.leftMargin = leftPx
                                 lp.topMargin = topPx
                                 spanTv.layoutParams = lp
+                                spanTv.requestLayout()
                             }
                             spanTv.measure(
                                 MeasureSpec.makeMeasureSpec(targetW, MeasureSpec.EXACTLY),
@@ -2331,7 +2342,11 @@ class NativeShiftsView(
                         }
                     }
                 }
-
+                row.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+                    applySpanBounds()
+                    row.post { applySpanBounds() }
+                }
+                weekFrame.post { applySpanBounds() }
                 weekTarget.addView(weekFrame, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
             }
             weekStart = weekStart.plusWeeks(1)
