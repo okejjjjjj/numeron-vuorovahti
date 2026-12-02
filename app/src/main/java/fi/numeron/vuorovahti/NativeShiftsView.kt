@@ -715,7 +715,13 @@ class NativeShiftsView(
         val anchor = prefs.getString("shift_period_anchor_iso", "2026-12-28").orEmpty()
         val openChangesKey = CalendarChangeTracker.getLastChanges(context)
             .joinToString(";") { "${it.id}:${it.type.name}" }
-        return "$displayedMonth|$en|$isDemo|$themeKey|$tinted|$morningRgb|$highlightOther|$homeUnit|$eveningRgb|$nightRgb|$showPeriods|$showHolidays|$showShortRest|$balanceEnabled|$balVer|$currentMonthLoaded|${adjacentLoadedMonths.size}|$anchor|$openChangesKey|${LocalDate.now()}"
+        val reqCacheTs = if (!isDemo) {
+            NumeronApiClient.getRequestsCacheSavedAtMs(context, "active") +
+                NumeronApiClient.getRequestsCacheSavedAtMs(context, "old")
+        } else {
+            0L
+        }
+        return "$displayedMonth|$en|$isDemo|$themeKey|$tinted|$morningRgb|$highlightOther|$homeUnit|$eveningRgb|$nightRgb|$showPeriods|$showHolidays|$showShortRest|$balanceEnabled|$balVer|$currentMonthLoaded|${adjacentLoadedMonths.size}|$anchor|$openChangesKey|$reqCacheTs|${LocalDate.now()}"
     }
 
     private fun renderCalendarGridIfChanged(forceRender: Boolean = false) {
@@ -1529,6 +1535,17 @@ class NativeShiftsView(
         }
         val balanceEnabled = PeriodBalanceManager.isEnabled(context) && !DemoModeHelper.isDemoEnabled(context)
         val periodBalanceCache = HashMap<LocalDate, PeriodBalanceResult?>()
+        val cachedUserRequests = if (!DemoModeHelper.isDemoEnabled(context)) {
+            try {
+                (NumeronApiClient.loadCachedRequests(context, "active").orEmpty() +
+                    NumeronApiClient.loadCachedRequests(context, "old").orEmpty())
+                    .distinctBy { it.id }
+            } catch (_: Exception) {
+                emptyList()
+            }
+        } else {
+            emptyList()
+        }
 
         val systemZone = ZoneId.systemDefault()
         val openCalendarChanges = if (!DemoModeHelper.isDemoEnabled(context)) {
@@ -2159,22 +2176,31 @@ class NativeShiftsView(
                     )
                 }
 
-                // 4. TOIVEET + TILA (kalenterissa pieni merkki + lyhyt tila)
+                // 4. TOIVEET + TILA (kuukausisivulta sekä Toiveet-välimuistista)
+                val dateCachedReqs = cachedUserRequests.filter { item ->
+                    val fromD = item.dateFrom
+                    val toD = item.dateTo ?: fromD
+                    fromD != null && toD != null && !date.isBefore(fromD) && !date.isAfter(toD)
+                }
+                val mergedReqBadges = mutableListOf<Pair<String, PersonRequestItem?>>()
                 dayData?.requests?.forEach { req ->
-                    val matchedReq = try {
-                        val cachedReqs = NumeronApiClient.loadCachedRequests(context, "active").orEmpty() +
-                            NumeronApiClient.loadCachedRequests(context, "old").orEmpty()
-                        cachedReqs.firstOrNull { item ->
-                            val fromD = item.dateFrom
-                            val toD = item.dateTo ?: fromD
-                            val onDate = fromD != null && toD != null && !date.isBefore(fromD) && !date.isAfter(toD)
-                            val titleMatch = req.title.contains(item.type, ignoreCase = true) ||
-                                item.type.contains(req.title, ignoreCase = true)
-                            onDate && titleMatch
-                        }
-                    } catch (_: Exception) {
-                        null
+                    val matched = dateCachedReqs.firstOrNull { item ->
+                        req.title.contains(item.type, ignoreCase = true) ||
+                            item.type.contains(req.title, ignoreCase = true)
                     }
+                    mergedReqBadges.add(req.title to matched)
+                }
+                for (item in dateCachedReqs) {
+                    val alreadyListed = mergedReqBadges.any { (existingTitle, existingItem) ->
+                        existingItem?.id == item.id ||
+                            existingTitle.contains(item.type, ignoreCase = true) ||
+                            item.type.contains(existingTitle, ignoreCase = true)
+                    }
+                    if (!alreadyListed) {
+                        mergedReqBadges.add(item.type to item)
+                    }
+                }
+                mergedReqBadges.forEach { (reqTitle, matchedReq) ->
                     val statusShort = matchedReq?.let { item ->
                         when (item.statusCode) {
                             50 -> if (en) "OK" else "Hyv."
@@ -2184,7 +2210,7 @@ class NativeShiftsView(
                             else -> item.statusDescription.take(6).trim()
                         }
                     }.orEmpty()
-                    val badgeText = if (statusShort.isNotEmpty()) "✦ ${req.title} ($statusShort)" else "✦ ${req.title}"
+                    val badgeText = if (statusShort.isNotEmpty()) "✦ $reqTitle ($statusShort)" else "✦ $reqTitle"
                     val badge = TextView(context).apply {
                         text = badgeText
                         setTextColor(reqFgColor)
@@ -2554,22 +2580,43 @@ class NativeShiftsView(
             )
         }
 
-        dayData?.requests?.forEach { req ->
-            hasAny = true
-            val matchedReq = try {
-                val cachedReqs = NumeronApiClient.loadCachedRequests(context, "active").orEmpty() +
-                    NumeronApiClient.loadCachedRequests(context, "old").orEmpty()
-                cachedReqs.firstOrNull { item ->
-                    val fromD = item.dateFrom
-                    val toD = item.dateTo ?: fromD
-                    val onDate = fromD != null && toD != null && !date.isBefore(fromD) && !date.isAfter(toD)
-                    val titleMatch = req.title.contains(item.type, ignoreCase = true) ||
-                        item.type.contains(req.title, ignoreCase = true)
-                    onDate && titleMatch
-                }
+        val cachedReqsForDay = if (!DemoModeHelper.isDemoEnabled(context)) {
+            try {
+                (NumeronApiClient.loadCachedRequests(context, "active").orEmpty() +
+                    NumeronApiClient.loadCachedRequests(context, "old").orEmpty())
+                    .distinctBy { it.id }
+                    .filter { item ->
+                        val fromD = item.dateFrom
+                        val toD = item.dateTo ?: fromD
+                        fromD != null && toD != null && !date.isBefore(fromD) && !date.isAfter(toD)
+                    }
             } catch (_: Exception) {
-                null
+                emptyList()
             }
+        } else {
+            emptyList()
+        }
+        val mergedDayRequests = mutableListOf<Pair<String, PersonRequestItem?>>()
+        dayData?.requests?.forEach { req ->
+            val matched = cachedReqsForDay.firstOrNull { item ->
+                req.title.contains(item.type, ignoreCase = true) ||
+                    item.type.contains(req.title, ignoreCase = true)
+            }
+            mergedDayRequests.add(req.title to matched)
+        }
+        for (item in cachedReqsForDay) {
+            val alreadyListed = mergedDayRequests.any { (existingTitle, existingItem) ->
+                existingItem?.id == item.id ||
+                    existingTitle.contains(item.type, ignoreCase = true) ||
+                    item.type.contains(existingTitle, ignoreCase = true)
+            }
+            if (!alreadyListed) {
+                mergedDayRequests.add(item.type to item)
+            }
+        }
+
+        mergedDayRequests.forEach { (reqTitle, matchedReq) ->
+            hasAny = true
             val statusText = matchedReq?.statusDescription.orEmpty().ifEmpty {
                 when (matchedReq?.statusCode) {
                     50 -> if (en) "Approved" else "Hyväksytty"
@@ -2586,9 +2633,9 @@ class NativeShiftsView(
             }
             val prefix = if (en) "My request: " else "Oma toive: "
             val displayText = if (statusText.isNotEmpty()) {
-                "$prefix${req.title}$timeRangeText • $statusText"
+                "$prefix$reqTitle$timeRangeText • $statusText"
             } else {
-                "$prefix${req.title}$timeRangeText"
+                "$prefix$reqTitle$timeRangeText"
             }
             val tv = TextView(context).apply {
                 val (rBg, rBd, rFg) = UiStyleHelper.requestColors(context)
@@ -3939,11 +3986,28 @@ class NativeShiftsView(
 
     private fun hasAnyEntryInWeek(date: LocalDate): Boolean {
         val monday = date.with(DayOfWeek.MONDAY)
+        val sunday = monday.plusDays(6)
         val combined = buildCombinedDayMap()
         for (off in 0..6) {
             val d = monday.plusDays(off.toLong())
             val day = combined[d]
             if (day != null && (day.shifts.isNotEmpty() || day.absences.isNotEmpty() || day.requests.isNotEmpty())) {
+                return true
+            }
+        }
+        if (!DemoModeHelper.isDemoEnabled(context)) {
+            val cachedReqs = try {
+                NumeronApiClient.loadCachedRequests(context, "active").orEmpty() +
+                    NumeronApiClient.loadCachedRequests(context, "old").orEmpty()
+            } catch (_: Exception) {
+                emptyList()
+            }
+            if (cachedReqs.any { item ->
+                    val fromD = item.dateFrom ?: return@any false
+                    val toD = item.dateTo ?: fromD
+                    !toD.isBefore(monday) && !fromD.isAfter(sunday)
+                }
+            ) {
                 return true
             }
         }
