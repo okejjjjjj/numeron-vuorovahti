@@ -1,42 +1,32 @@
 #!/usr/bin/env python3
 """
-Numeron Vuorovahti – Idempotentti patch.py:
-1) MainActivity.kt:
-   - Välittää en-kieliparametrin CalendarChangeTracker.formatSummary-kutsulle
-2) ShiftReminderReceiver.kt:
-   - Välittää en-kieliparametrin CalendarChangeTracker.formatSummary- ja formatNotificationLine-kutsuille
-   - Lokalisoi ilmoituskanavan nimen (ensureNotificationChannel)
-3) UiStyleHelper.kt:
-   - Poistaa SOFT_INPUT_ADJUST_RESIZE deprecation -varoituksen @Suppress("DEPRECATION")-merkinnällä
-4) ShiftWidgetProvider.kt:
-   - Lisää ↗-merkin kotiosaston ulkopuolisten työvuorojen widget-otsikkoon
-5) app/build.gradle.kts:
-   - Nostaa versionCode +1 ja versionName +1 vain tiedostojen muuttuessa (idempotentti)
+Numeron Vuorovahti – Idempotentti patch.py (SettingsDialogHelper.kt):
+1) Yleiset-välilehti: jättää Tila ja aikataulut -korttiin vain synkronoinnin ja akun virransäästön
+2) Kalenteri-välilehti: siirtää Hae ja päivitä työvuorot nyt & Hallitse kalenterimuutoksia -painikkeet
+   omaan Kalenteritoiminnot-korttiin ja päivittää alimman kortin otsikoksi "Jaksot, saldo ja korostukset"
+3) Ilmoitukset-välilehti: siirtää testi-ilmoituspainikkeen muistutuskorttiin ja kokoaa ilmoitusten
+   tilat, aikataulut ("leimausmuistutus") ja järjestelmäluvat Ilmoitusten tila ja luvat -korttiin
+4) app/build.gradle.kts: nostaa versionCode +1 ja versionName +1 vain tiedostojen muuttuessa
 """
 
 import re
 import sys
 from pathlib import Path
 
-MA_OLD = '            changes.isNotEmpty() -> {\n                val summary = CalendarChangeTracker.formatSummary(changes)'
-MA_NEW = '            changes.isNotEmpty() -> {\n                val summary = CalendarChangeTracker.formatSummary(changes, en)'
+OLD_STATUS_VARS = '        val lastSyncMs = prefs.getLong("last_calendar_sync_ms", 0L)\n        val lastNotifMs = prefs.getLong("last_reminder_sent_ms", 0L)\n        val lastNotifLabel = prefs.getString("last_reminder_sent_label", "") ?: ""\n        val nextNotifMs = prefs.getLong("next_reminder_ms", 0L)\n        val nextNotifLabel = prefs.getString("next_reminder_label", "") ?: ""'
+NEW_STATUS_VARS = '        val lastSyncMs = prefs.getLong("last_calendar_sync_ms", 0L)'
 
-SRR_CH_OLD = '        private fun ensureNotificationChannel(nm: NotificationManager) {\n            nm.createNotificationChannel(\n                NotificationChannel(\n                    CHANNEL_ID,\n                    "Työvuoro- ja kalenteri-ilmoitukset",\n                    NotificationManager.IMPORTANCE_HIGH\n                )\n            )\n        }'
-SRR_CH_NEW = '        private fun ensureNotificationChannel(nm: NotificationManager, en: Boolean = false) {\n            nm.createNotificationChannel(\n                NotificationChannel(\n                    CHANNEL_ID,\n                    if (en) "Shift and calendar notifications" else "Työvuoro- ja kalenteri-ilmoitukset",\n                    NotificationManager.IMPORTANCE_HIGH\n                )\n            )\n        }'
-SRR_POST_OLD = '            val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager\n            ensureNotificationChannel(nm)\n\n            val btnBgRes ='
-SRR_POST_NEW = '            val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager\n            ensureNotificationChannel(nm, DemoModeHelper.isEnglish(context))\n\n            val btnBgRes ='
-SRR_CAL_OLD = '            val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager\n            ensureNotificationChannel(nm)\n\n            val en = DemoModeHelper.isEnglish(context)\n            val summary = CalendarChangeTracker.formatSummary(changes)\n            val shownItems = changes.take(6).map { CalendarChangeTracker.formatNotificationLine(it) }.toMutableList()'
-SRR_CAL_NEW = '            val en = DemoModeHelper.isEnglish(context)\n            val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager\n            ensureNotificationChannel(nm, en)\n\n            val summary = CalendarChangeTracker.formatSummary(changes, en)\n            val shownItems = changes.take(6).map { CalendarChangeTracker.formatNotificationLine(it, en) }.toMutableList()'
-SRR_REQ_OLD = '            val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager\n            ensureNotificationChannel(nm)\n\n            val openIntent ='
-SRR_REQ_NEW = '            val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager\n            ensureNotificationChannel(nm, DemoModeHelper.isEnglish(context))\n\n            val openIntent ='
+OLD_STATUS_NOTIF_BLOCK = '        addStatusRow(\n            statusCard,\n            if (en) "Last stamp notification sent" else "Edellinen leimausnotifikaatio lähetetty",\n            formatTimestamp(lastNotifMs, if (en) "Not sent yet" else "Ei vielä lähetetty", en),\n            if (lastNotifMs > 0L) lastNotifLabel else null\n        )\n        addStatusRow(\n            statusCard,\n            if (en) "Next stamp notification scheduled" else "Seuraava leimausnotifikaatio lähetetään",\n            when {\n                !initialShiftReminders -> if (en) "Stamp reminders disabled" else "Leimausmuistutukset pois käytöstä"\n                nextNotifMs > System.currentTimeMillis() -> formatTimestamp(nextNotifMs, "", en)\n                else -> if (en) "No upcoming scheduled alarms" else "Ei tulevia ajoitettuja hälytyksiä"\n            },\n            if (initialShiftReminders && nextNotifMs > System.currentTimeMillis()) nextNotifLabel else null\n        )\n\n        val powerManager = context.getSystemService(Context.POWER_SERVICE) as PowerManager\n        val (batteryOptValueTv, batteryOptSubTv) = addStatusRow(\n            statusCard,\n            if (en) "Battery optimization" else "Akun virransäästörajoitukset",\n            "",\n            ""\n        )\n        statusCard.getChildAt(statusCard.childCount - 1).setOnClickListener { openBatteryOptimizationSettings() }\n\n        val (exactAlarmValueTv, exactAlarmSubTv) = addStatusRow(\n            statusCard,\n            if (en) "Exact alarms" else "Tarkat leimaushälytykset",\n            "",\n            ""\n        )\n        statusCard.getChildAt(statusCard.childCount - 1).setOnClickListener { openExactAlarmSettings() }\n\n        val (notifPermValueTv, notifPermSubTv) = addStatusRow(\n            statusCard,\n            if (en) "Notification permission" else "Ilmoitusten tila",\n            "",\n            ""\n        )\n        statusCard.getChildAt(statusCard.childCount - 1).setOnClickListener { openNotificationSettings() }\n\n        val livePillStatusPair = if (Build.VERSION.SDK_INT >= 36) {\n            addStatusRow(\n                statusCard,\n                if (en) "Live Updates pill (status bar)" else "Yläpalkin Live-ilmoitukset",\n                "",\n                ""\n            ).also {\n                statusCard.getChildAt(statusCard.childCount - 1).setOnClickListener { openLiveUpdatesSettings() }\n            }\n        } else {\n            null\n        }'
+NEW_STATUS_NOTIF_BLOCK = '        val powerManager = context.getSystemService(Context.POWER_SERVICE) as PowerManager\n        val (batteryOptValueTv, batteryOptSubTv) = addStatusRow(\n            statusCard,\n            if (en) "Battery optimization" else "Akun virransäästörajoitukset",\n            "",\n            ""\n        )\n        statusCard.getChildAt(statusCard.childCount - 1).setOnClickListener { openBatteryOptimizationSettings() }'
 
-USH_OLD = '            setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.WRAP_CONTENT)\n            setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)\n            setDimAmount(dimAmount)'
-USH_NEW = '            setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.WRAP_CONTENT)\n            @Suppress("DEPRECATION")\n            setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)\n            setDimAmount(dimAmount)'
+OLD_CAL_AFTER_DETAILS = '        calDetailsContainer.addView(editUserTag)\n        calCard.addView(calDetailsContainer)\n\n        // Väripallovalitsimet (näkyvät aina, koska värit vaikuttavat myös natiivikalenteriin ja widgettiin!)'
+NEW_CAL_AFTER_DETAILS = '        calDetailsContainer.addView(editUserTag)\n        calCard.addView(calDetailsContainer)\n\n        val calActionsCard = createSectionCard(secCal, if (en) "Calendar actions" else "Kalenteritoiminnot")\n        val btnSync = Button(context).apply {\n            text = if (en) "Fetch and update shifts now" else "Hae ja päivitä työvuorot nyt"\n            styleButton(this, "#1982C4", "#38BDF8", "#FFFFFF")\n        }\n        calActionsCard.addView(btnSync)\n\n        val btnChanges = Button(context).apply {\n            text = if (en) "Manage calendar changes" else "Hallitse kalenterimuutoksia"\n            styleButton(this, themeBtnHex, themeBorderHex, themeTextPrimary)\n        }\n        calActionsCard.addView(btnChanges)\n\n        // Väripallovalitsimet (näkyvät aina, koska värit vaikuttavat myös natiivikalenteriin ja widgettiin!)'
 
-SWP_HELPER_ANCHOR = '        private fun formatDurationShort(mins: Long, en: Boolean): String {'
-SWP_HELPER_NEW = '        private fun normalizeWidgetUnitToken(raw: String): String {\n            val noLeadingNums = raw.replace(Regex("^\\\\d+\\\\s*"), " ")\n            return noLeadingNums.lowercase().replace(Regex("[^a-zåäö0-9]+"), " ").trim().replace(Regex("\\\\s+"), " ")\n        }\n\n        private fun isOtherLocationWidgetShift(context: Context, shift: WorkShift): Boolean {\n            if (shift.isAllDayLeave || shift.location.isBlank()) return false\n            val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)\n            if (!prefs.getBoolean("highlight_other_location_shifts", true)) return false\n            val homeUnitRaw = prefs.getString("home_unit_name", "").orEmpty()\n            val homeTokens = homeUnitRaw\n                .split(",", ";", "|")\n                .map { normalizeWidgetUnitToken(it) }\n                .filter { it.length >= 2 }\n            if (homeTokens.isEmpty()) return false\n\n            val candidates = listOf(shift.location, shift.title)\n                .map { normalizeWidgetUnitToken(it) }\n                .filter { it.isNotEmpty() }\n            if (candidates.isEmpty()) return false\n\n            val matchesHome = candidates.any { cand ->\n                homeTokens.any { h ->\n                    cand.contains(h) || (cand.length >= 3 && h.contains(cand))\n                }\n            }\n            return !matchesHome\n        }\n\n        private fun formatDurationShort(mins: Long, en: Boolean): String {'
-SWP_LINE_OLD = '                val timePart = "${displayShift.start.format(FMT_TIME)}–${displayShift.end.format(FMT_TIME)}"\n                mainLine = "$dayPrefix $timePart"'
-SWP_LINE_NEW = '                val timePart = "${displayShift.start.format(FMT_TIME)}–${displayShift.end.format(FMT_TIME)}"\n                val isOtherLoc = isOtherLocationWidgetShift(context, displayShift)\n                mainLine = if (isOtherLoc) "↗ $dayPrefix $timePart" else "$dayPrefix $timePart"'
+OLD_DISPLAY_TITLE = '        val displayCard = createSectionCard(secCal, if (en) "Periods, balance & calendar" else "Jaksot, saldo ja kalenteri")'
+NEW_DISPLAY_TITLE = '        val displayCard = createSectionCard(secCal, if (en) "Periods, balance & highlights" else "Jaksot, saldo ja korostukset")'
+
+OLD_TOOLS_CARD = '        val toolsCard = createSectionCard(secNotif, if (en) "Actions" else "Pikatoiminnot")\n        val btnSync = Button(context).apply {\n            text = if (en) "Fetch and update shifts now" else "Hae ja päivitä työvuorot nyt"\n            styleButton(this, "#1982C4", "#38BDF8", "#FFFFFF")\n        }\n        toolsCard.addView(btnSync)\n\n        val btnChanges = Button(context).apply {\n            text = if (en) "Manage calendar changes" else "Hallitse kalenterimuutoksia"\n            styleButton(this, themeBtnHex, themeBorderHex, themeTextPrimary)\n        }\n        toolsCard.addView(btnChanges)\n\n        val btnTestNotif = Button(context).apply {\n            text = if (en) "Send test notification" else "Lähetä testi-ilmoitus"\n            styleButton(this, themeBtnHex, themeBorderHex, themeTextPrimary)\n        }\n        toolsCard.addView(btnTestNotif)'
+NEW_NOTIF_STATUS_CARD = '        val btnTestNotif = Button(context).apply {\n            text = if (en) "Send test notification" else "Lähetä testi-ilmoitus"\n            styleButton(this, themeBtnHex, themeBorderHex, themeTextPrimary)\n        }\n        actionCard.addView(btnTestNotif)\n\n        val notifStatusCard = createSectionCard(secNotif, if (en) "Notification status & permissions" else "Ilmoitusten tila ja luvat")\n        val lastNotifMs = prefs.getLong("last_reminder_sent_ms", 0L)\n        val lastNotifLabel = prefs.getString("last_reminder_sent_label", "") ?: ""\n        val nextNotifMs = prefs.getLong("next_reminder_ms", 0L)\n        val nextNotifLabel = prefs.getString("next_reminder_label", "") ?: ""\n\n        addStatusRow(\n            notifStatusCard,\n            if (en) "Last stamp reminder sent" else "Edellinen leimausmuistutus lähetetty",\n            formatTimestamp(lastNotifMs, if (en) "Not sent yet" else "Ei vielä lähetetty", en),\n            if (lastNotifMs > 0L) lastNotifLabel else null\n        )\n        addStatusRow(\n            notifStatusCard,\n            if (en) "Next stamp reminder scheduled" else "Seuraava leimausmuistutus lähetetään",\n            when {\n                !initialShiftReminders -> if (en) "Stamp reminders disabled" else "Leimausmuistutukset pois käytöstä"\n                nextNotifMs > System.currentTimeMillis() -> formatTimestamp(nextNotifMs, "", en)\n                else -> if (en) "No upcoming scheduled alarms" else "Ei tulevia ajoitettuja hälytyksiä"\n            },\n            if (initialShiftReminders && nextNotifMs > System.currentTimeMillis()) nextNotifLabel else null\n        )\n\n        val (exactAlarmValueTv, exactAlarmSubTv) = addStatusRow(\n            notifStatusCard,\n            if (en) "Exact alarms" else "Tarkat leimaushälytykset",\n            "",\n            ""\n        )\n        notifStatusCard.getChildAt(notifStatusCard.childCount - 1).setOnClickListener { openExactAlarmSettings() }\n\n        val (notifPermValueTv, notifPermSubTv) = addStatusRow(\n            notifStatusCard,\n            if (en) "Notification permission" else "Ilmoitusten tila",\n            "",\n            ""\n        )\n        notifStatusCard.getChildAt(notifStatusCard.childCount - 1).setOnClickListener { openNotificationSettings() }\n\n        val livePillStatusPair = if (Build.VERSION.SDK_INT >= 36) {\n            addStatusRow(\n                notifStatusCard,\n                if (en) "Live Updates pill (status bar)" else "Yläpalkin Live-ilmoitukset",\n                "",\n                ""\n            ).also {\n                notifStatusCard.getChildAt(notifStatusCard.childCount - 1).setOnClickListener { openLiveUpdatesSettings() }\n            }\n        } else {\n            null\n        }'
 
 
 def find_file(filename: str) -> Path | None:
@@ -87,44 +77,41 @@ def replace_once(text: str, old: str, new: str, label: str) -> str:
     return text
 
 
-def patch_main_activity(path: Path) -> bool:
+def patch_settings_dialog_helper(path: Path) -> bool:
     text, nl = read_text_keep_nl(path)
     orig = text
-    text = replace_once(text, MA_OLD, MA_NEW, "MainActivity: en-parametri CalendarChangeTracker.formatSummary-kutsulle")
-    if text != orig:
-        write_text_keep_nl(path, text, nl)
-        return True
-    return False
 
+    text = replace_once(
+        text,
+        OLD_STATUS_VARS,
+        NEW_STATUS_VARS,
+        "Yleiset: siirretty ilmoitusmuuttujat pois statusCardista",
+    )
+    text = replace_once(
+        text,
+        OLD_STATUS_NOTIF_BLOCK,
+        NEW_STATUS_NOTIF_BLOCK,
+        "Yleiset: jätetty statusCardiin vain synkronointi ja akkuasetukset",
+    )
+    text = replace_once(
+        text,
+        OLD_CAL_AFTER_DETAILS,
+        NEW_CAL_AFTER_DETAILS,
+        "Kalenteri: lisätty Kalenteritoiminnot-kortti (synkronointi & muutosten hallinta)",
+    )
+    text = replace_once(
+        text,
+        OLD_DISPLAY_TITLE,
+        NEW_DISPLAY_TITLE,
+        "Kalenteri: päivitetty otsikoksi Jaksot, saldo ja korostukset",
+    )
+    text = replace_once(
+        text,
+        OLD_TOOLS_CARD,
+        NEW_NOTIF_STATUS_CARD,
+        "Ilmoitukset: testi-ilmoitus muistutuskorttiin ja Ilmoitusten tila ja luvat -kortti",
+    )
 
-def patch_shift_reminder_receiver(path: Path) -> bool:
-    text, nl = read_text_keep_nl(path)
-    orig = text
-    text = replace_once(text, SRR_CH_OLD, SRR_CH_NEW, "ShiftReminderReceiver: lokalisoitu ilmoituskanavan nimi")
-    text = replace_once(text, SRR_POST_OLD, SRR_POST_NEW, "ShiftReminderReceiver: en-parametri postCustomStampNotification-kanavakutsuun")
-    text = replace_once(text, SRR_CAL_OLD, SRR_CAL_NEW, "ShiftReminderReceiver: en-parametri kalenterimuutosilmoitukseen")
-    text = replace_once(text, SRR_REQ_OLD, SRR_REQ_NEW, "ShiftReminderReceiver: en-parametri toiveilmoituksen kanavakutsuun")
-    if text != orig:
-        write_text_keep_nl(path, text, nl)
-        return True
-    return False
-
-
-def patch_ui_style_helper(path: Path) -> bool:
-    text, nl = read_text_keep_nl(path)
-    orig = text
-    text = replace_once(text, USH_OLD, USH_NEW, "UiStyleHelper: @Suppress(\"DEPRECATION\") SOFT_INPUT_ADJUST_RESIZE-riville")
-    if text != orig:
-        write_text_keep_nl(path, text, nl)
-        return True
-    return False
-
-
-def patch_shift_widget_provider(path: Path) -> bool:
-    text, nl = read_text_keep_nl(path)
-    orig = text
-    text = replace_once(text, SWP_HELPER_ANCHOR, SWP_HELPER_NEW, "ShiftWidgetProvider: kotiosastovertailun apufunktiot")
-    text = replace_once(text, SWP_LINE_OLD, SWP_LINE_NEW, "ShiftWidgetProvider: ↗-merkki kotiosaston ulkopuolisille vuoroille")
     if text != orig:
         write_text_keep_nl(path, text, nl)
         return True
@@ -158,22 +145,13 @@ def patch_build_gradle(path: Path, should_bump: bool) -> bool:
 
 def main() -> int:
     changed = 0
-    missing = 0
-
-    for filename, fn in [
-        ("MainActivity.kt", patch_main_activity),
-        ("ShiftReminderReceiver.kt", patch_shift_reminder_receiver),
-        ("UiStyleHelper.kt", patch_ui_style_helper),
-        ("ShiftWidgetProvider.kt", patch_shift_widget_provider),
-    ]:
-        fpath = find_file(filename)
-        if fpath is None:
-            print(f"[VIRHE] {filename} ei löytynyt")
-            missing += 1
-            continue
-        print(f"Käsitellään: {fpath}")
-        if fn(fpath):
-            changed += 1
+    sdh_path = find_file("SettingsDialogHelper.kt")
+    if sdh_path is None:
+        print("[VIRHE] SettingsDialogHelper.kt ei löytynyt")
+        return 1
+    print(f"Käsitellään: {sdh_path}")
+    if patch_settings_dialog_helper(sdh_path):
+        changed += 1
 
     gr_path = find_file("build.gradle.kts")
     if gr_path is not None:
@@ -182,7 +160,7 @@ def main() -> int:
             changed += 1
 
     print(f"\nValmis! Muokattuja tiedostoja: {changed}.")
-    return 1 if missing > 0 else 0
+    return 0
 
 
 if __name__ == "__main__":
