@@ -198,6 +198,7 @@ class NativeShiftsView(
         private val FMT_SHORT_DATE: DateTimeFormatter = DateTimeFormatter.ofPattern("d.M.")
         private val FMT_DATE_SINGLE: DateTimeFormatter = DateTimeFormatter.ofPattern("d.M.yyyy")
         private val FMT_DATE_PADDED: DateTimeFormatter = DateTimeFormatter.ofPattern("dd.MM.yyyy")
+        private val FMT_TIME: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
 
         private val FI_MONTHS = arrayOf(
             "Tammikuu", "Helmikuu", "Maaliskuu", "Huhtikuu", "Toukokuu", "Kesäkuu",
@@ -1979,7 +1980,7 @@ class NativeShiftsView(
                     val bgRgb = pickShiftRgb(shift, morningRgb, eveningRgb, nightRgb)
                     val fgColor = UiStyleHelper.shiftBadgeTextColor(context, bgRgb)
                     val isOtherLoc = highlightOther && isOtherLocationShift(shift, homeUnit)
-                    val isModifiedShift = date in modifiedDates
+                    val isModifiedShift = date in movedOrModifiedDates
                     val timeLines = "${shift.startText}\n${shift.endText}"
                     val label = when {
                         isOtherLoc && isModifiedShift -> "↗ ~ $timeLines"
