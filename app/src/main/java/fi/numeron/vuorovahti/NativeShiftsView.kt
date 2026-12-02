@@ -1389,6 +1389,16 @@ class NativeShiftsView(
             )
         }
 
+        val periodReqBox = buildRequestsSummaryCardView(periodStart, periodEnd, combinedMap, en)
+        if (periodReqBox != null) {
+            root.addView(
+                periodReqBox,
+                LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                    bottomMargin = dp(12)
+                }
+            )
+        }
+
         val shareRow = LinearLayout(context).apply {
             orientation = HORIZONTAL
         }
@@ -3211,6 +3221,18 @@ class NativeShiftsView(
             }
         )
 
+        val monthStart = displayedMonth.atDay(1)
+        val monthEnd = displayedMonth.atEndOfMonth()
+        val monthReqBox = buildRequestsSummaryCardView(monthStart, monthEnd, buildCombinedDayMap(), en)
+        if (monthReqBox != null) {
+            root.addView(
+                monthReqBox,
+                LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                    bottomMargin = dp(10)
+                }
+            )
+        }
+
         val dialog = UiStyleHelper.createBottomSheetDialog(context, root)
         root.addView(createDialogCloseButton(en) { dialog.dismiss() }, LayoutParams(LayoutParams.MATCH_PARENT, dp(40)))
         dialog.show()
@@ -4013,6 +4035,177 @@ class NativeShiftsView(
             }
         }
         return false
+    }
+
+    private fun resolveRequestStatusLabel(item: PersonRequestItem?, en: Boolean): String {
+        if (item == null) return ""
+        val raw = item.statusDescription.trim()
+        if (raw.isNotEmpty()) return raw
+        return when (item.statusCode) {
+            50 -> if (en) "Approved" else "Hyväksytty"
+            40 -> if (en) "Partially approved" else "Osittain hyväksytty"
+            80 -> if (en) "Rejected" else "Hylätty"
+            10 -> if (en) "Pending" else "Odottaa käsittelyä"
+            else -> ""
+        }
+    }
+
+    private fun buildRequestsSummaryCardView(
+        rangeStart: LocalDate,
+        rangeEnd: LocalDate,
+        combinedMap: Map<LocalDate, CalendarDisplayDay>,
+        en: Boolean
+    ): LinearLayout? {
+        if (DemoModeHelper.isDemoEnabled(context)) return null
+        val cachedReqs = try {
+            (NumeronApiClient.loadCachedRequests(context, "active").orEmpty() +
+                NumeronApiClient.loadCachedRequests(context, "old").orEmpty())
+                .distinctBy { it.id }
+        } catch (_: Exception) {
+            emptyList()
+        }
+
+        val overlappingCached = cachedReqs.filter { item ->
+            val fromD = item.dateFrom ?: return@filter false
+            val toD = item.dateTo ?: fromD
+            !toD.isBefore(rangeStart) && !fromD.isAfter(rangeEnd)
+        }.sortedBy { it.dateFrom ?: LocalDate.MAX }
+
+        data class RangeReqEntry(
+            val label: String,
+            val detail: String
+        )
+
+        val entries = mutableListOf<RangeReqEntry>()
+        val seenCachedIds = HashSet<String>()
+
+        for (item in overlappingCached) {
+            val fromD = item.dateFrom ?: continue
+            val toD = item.dateTo ?: fromD
+            val clampedStart = if (fromD.isBefore(rangeStart)) rangeStart else fromD
+            val clampedEnd = if (toD.isAfter(rangeEnd)) rangeEnd else toD
+            val dateRangeStr = if (clampedStart == clampedEnd) {
+                clampedStart.format(FMT_SHORT_DATE)
+            } else {
+                "${clampedStart.format(FMT_SHORT_DATE)}–${clampedEnd.format(FMT_SHORT_DATE)}"
+            }
+            val timeStr = if (item.timeFromText.isNotEmpty() && item.timeToText.isNotEmpty()) {
+                " (${item.timeFromText}–${item.timeToText})"
+            } else {
+                ""
+            }
+            val statusStr = resolveRequestStatusLabel(item, en)
+            val detailParts = mutableListOf<String>()
+            if (timeStr.isNotEmpty()) detailParts.add(timeStr.trim())
+            if (statusStr.isNotEmpty()) detailParts.add(statusStr)
+
+            entries.add(
+                RangeReqEntry(
+                    label = "$dateRangeStr • ${item.type.ifBlank { if (en) "Request" else "Toive" }}",
+                    detail = detailParts.joinToString(" • ")
+                )
+            )
+            if (item.id.isNotEmpty()) seenCachedIds.add(item.id)
+        }
+
+        var d = rangeStart
+        while (!d.isAfter(rangeEnd)) {
+            val day = combinedMap[d]
+            day?.requests?.forEach { req ->
+                val alreadyInCached = overlappingCached.any { item ->
+                    val f = item.dateFrom ?: return@any false
+                    val t = item.dateTo ?: f
+                    !d.isBefore(f) && !d.isAfter(t) &&
+                        (req.title.contains(item.type, ignoreCase = true) || item.type.contains(req.title, ignoreCase = true))
+                }
+                if (!alreadyInCached) {
+                    entries.add(
+                        RangeReqEntry(
+                            label = "${d.format(FMT_SHORT_DATE)} • ${req.title}",
+                            detail = ""
+                        )
+                    )
+                }
+            }
+            d = d.plusDays(1)
+        }
+
+        if (entries.isEmpty()) return null
+
+        val altBg = UiStyleHelper.cardAltHex(context)
+        val (rBg, rBd, rFg) = UiStyleHelper.requestColors(context)
+        val rFgColor = Color.parseColor(rFg)
+        val mutedColor = Color.parseColor(UiStyleHelper.textMutedHex(context))
+
+        val box = LinearLayout(context).apply {
+            orientation = VERTICAL
+            background = UiStyleHelper.hairlineBg(context, altBg, 14f)
+            setPadding(dp(14), dp(11), dp(14), dp(11))
+        }
+        box.addView(
+            TextView(context).apply {
+                text = if (en) "MY REQUESTS & STATUS" else "ESITETYT TOIVEET JA TILA"
+                setTextColor(Color.parseColor(UiStyleHelper.accentHex(context)))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+                setTypeface(null, Typeface.BOLD)
+                letterSpacing = 0.06f
+                setPadding(0, 0, 0, dp(8))
+            }
+        )
+
+        for (entry in entries) {
+            val row = LinearLayout(context).apply {
+                orientation = HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                background = UiStyleHelper.hairlineBg(context, rBg, 10f, rBd)
+                setPadding(dp(10), dp(7), dp(10), dp(7))
+            }
+            row.addView(
+                TextView(context).apply {
+                    text = entry.label
+                    setTextColor(rFgColor)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                    setTypeface(null, Typeface.BOLD)
+                    UiStyleHelper.applyTabularNums(this)
+                },
+                LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)
+            )
+            if (entry.detail.isNotEmpty()) {
+                row.addView(
+                    TextView(context).apply {
+                        text = entry.detail
+                        setTextColor(rFgColor)
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                        setTypeface(null, Typeface.BOLD)
+                        setPadding(dp(8), 0, 0, 0)
+                        UiStyleHelper.applyTabularNums(this)
+                    }
+                )
+            }
+            box.addView(
+                row,
+                LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                    bottomMargin = dp(5)
+                }
+            )
+        }
+
+        if (entries.isNotEmpty()) {
+            box.addView(
+                TextView(context).apply {
+                    text = if (en) {
+                        "Based on cached requests; open Requests tab to refresh statuses."
+                    } else {
+                        "Perustuu välimuistin toiveisiin; päivitä tilat Toiveet-välilehdeltä."
+                    }
+                    setTextColor(mutedColor)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+                    setPadding(0, dp(2), 0, 0)
+                }
+            )
+        }
+
+        return box
     }
 
     private fun dp(value: Int): Int = UiStyleHelper.dp(context, value)
