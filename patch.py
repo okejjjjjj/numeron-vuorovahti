@@ -5,8 +5,8 @@
 #   * Iltavuoro: Okra (Color.rgb(168, 124, 38))
 #   * Yövuoro: Luumu (Color.rgb(106, 58, 128))
 #   * Kalenterisynkronointi oletuksena pois päältä (false)
-# - Automaattinen tallennus Asetuksissa välilehteä vaihdettaessa
-# - Demotilasta poistuttaessa demotilan kalenterimerkinnät ja välimuistit tyhjennetään puhelimesta
+# - Tallentaa edellisen välilehden muutokset automaattisesti välilehteä vaihdettaessa
+# - Tyhjentää demotilan asettamat kalenterimerkinnät ja välimuistit puhelimesta demotilasta poistuttaessa
 # - Korottaa versionCode +1 ja versionName +1 tiedostossa app/build.gradle.kts vain, jos muutoksia syntyi
 
 import re
@@ -113,9 +113,35 @@ def patch_settings_dialog_helper(path: Path) -> bool:
         if m_obj:
             text = text[: m_obj.start()] + "\n" + helper_fn + "}\n"
 
+    sel_target = "        fun selectSettingsTab(idx: Int, slideDirection: Int = 0, animatePill: Boolean = true) {"
+    sel_replacement = (
+        "        fun selectSettingsTab(idx: Int, slideDirection: Int = 0, animatePill: Boolean = true) {\n"
+        "            if (activeTabIdx != idx) {\n"
+        "                persistTabChangesOnSwitch(\n"
+        "                    context = context,\n"
+        "                    syncCalendarEnabled = switchSyncCalendar.isChecked,\n"
+        "                    morningRgb = selectedMorningRgb,\n"
+        "                    eveningRgb = selectedEveningRgb,\n"
+        "                    nightRgb = selectedNightRgb\n"
+        "                )\n"
+        "            }"
+    )
+    if "persistTabChangesOnSwitch(" in text and sel_target in text and "if (activeTabIdx != idx) {\n                persistTabChangesOnSwitch(" not in text:
+        text = text.replace(sel_target, sel_replacement, 1)
+
+    save_anchor = "            if (authChanged) {"
+    save_replacement = (
+        "            if (isDemoActive && !isDemo) {\n"
+        "                DemoModeHelper.clearDemoDataOnExit(context)\n"
+        "            }\n"
+        "            if (authChanged) {"
+    )
+    if save_anchor in text and "if (isDemoActive && !isDemo) {\n                DemoModeHelper.clearDemoDataOnExit(context)" not in text:
+        text = text.replace(save_anchor, save_replacement, 1)
+
     if text != orig:
         write_text_keep_nl(path, text, nl)
-        print("  [PÄIVITETTY] SettingsDialogHelper: oletusvärit, synkronointi oletuksena pois ja välilehtitallennus")
+        print("  [PÄIVITETTY] SettingsDialogHelper: oletusvärit, synkronointi pois, välilehtitallennus ja demopoistumisen siivous")
         return True
     print("  [OK - jo sovellettu] SettingsDialogHelper")
     return False
@@ -147,11 +173,13 @@ def patch_demo_mode_helper(path: Path) -> bool:
         if m_obj:
             text = text[: m_obj.start()] + "\n" + DEMO_EXIT_HELPER + "}\n"
 
-    text = re.sub(
-        r'(prefs\.edit\(\)\.putBoolean\("demo_mode",\s*demo\)\.apply\(\))',
-        r"\1\n        if (!demo) clearDemoDataOnExit(context)",
-        text,
-    )
+    if "if (!demo) clearDemoDataOnExit(context)" not in text:
+        text = re.sub(
+            r'(prefs\.edit\(\)\.putBoolean\("demo_mode",\s*demo\)\.apply\(\))',
+            r"\1\n        if (!demo) clearDemoDataOnExit(context)",
+            text,
+            count=1,
+        )
 
     if text != orig:
         write_text_keep_nl(path, text, nl)
