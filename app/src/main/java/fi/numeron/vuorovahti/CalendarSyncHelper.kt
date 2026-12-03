@@ -102,11 +102,49 @@ object CalendarSyncHelper {
         return if (clean.isEmpty()) tagLine else "$clean\n\n$tagLine"
     }
 
+    private fun isVacationLeaveShift(shift: WorkShift): Boolean {
+        if (!shift.isAllDayLeave) return false
+        val lower = shift.title.trim().lowercase()
+        return lower == "loma" ||
+            lower.contains("vuosiloma") ||
+            lower.contains("talviloma") ||
+            lower.contains("kesäloma") ||
+            lower.contains("säästövapaa") ||
+            lower.contains("lomarahavapaa") ||
+            lower.contains("loma")
+    }
+
+    private fun normalizeLeaveTitle(rawTitle: String): String {
+        val trimmed = rawTitle.trim()
+        return if (
+            trimmed.equals("vuosiloma, ennalta tiedetty", ignoreCase = true) ||
+                trimmed.startsWith("vuosiloma, ennalta tiedetty", ignoreCase = true)
+        ) {
+            "Loma"
+        } else {
+            trimmed
+        }
+    }
+
+    private fun mapAppRgbToGoogleTargetRgb(appRgb: Int): Int = when (appRgb) {
+        Color.rgb(22, 101, 74) -> Color.rgb(11, 128, 67)
+        Color.rgb(62, 138, 110) -> Color.rgb(51, 182, 121)
+        Color.rgb(32, 98, 148) -> Color.rgb(3, 155, 229)
+        Color.rgb(58, 92, 138) -> Color.rgb(63, 81, 181)
+        Color.rgb(106, 58, 128) -> Color.rgb(142, 36, 170)
+        Color.rgb(138, 78, 124) -> Color.rgb(121, 134, 203)
+        Color.rgb(166, 86, 46) -> Color.rgb(244, 81, 30)
+        Color.rgb(168, 124, 38) -> Color.rgb(246, 191, 38)
+        Color.rgb(156, 58, 58) -> Color.rgb(213, 0, 0)
+        Color.rgb(82, 92, 108) -> Color.rgb(97, 97, 97)
+        else -> appRgb
+    }
+
     private fun resolveGoogleShiftColorKeys(context: Context, calendarId: Long): ShiftColorKeys {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val morningRgb = prefs.getInt("color_morning_rgb", SettingsDialogHelper.DEFAULT_MORNING_RGB)
-        val eveningRgb = prefs.getInt("color_evening_rgb", SettingsDialogHelper.DEFAULT_EVENING_RGB)
-        val nightRgb = prefs.getInt("color_night_rgb", SettingsDialogHelper.DEFAULT_NIGHT_RGB)
+        val morningRgb = mapAppRgbToGoogleTargetRgb(prefs.getInt("color_morning_rgb", SettingsDialogHelper.DEFAULT_MORNING_RGB))
+        val eveningRgb = mapAppRgbToGoogleTargetRgb(prefs.getInt("color_evening_rgb", SettingsDialogHelper.DEFAULT_EVENING_RGB))
+        val nightRgb = mapAppRgbToGoogleTargetRgb(prefs.getInt("color_night_rgb", SettingsDialogHelper.DEFAULT_NIGHT_RGB))
         val resolver = context.contentResolver
         var accountName: String? = null
         var accountType: String? = null
@@ -324,11 +362,11 @@ object CalendarSyncHelper {
             } else {
                 shift.end.atZone(systemZone).toInstant().toEpochMilli()
             }
+            val effectiveBaseTitle = if (shift.isAllDayLeave) normalizeLeaveTitle(shift.title) else shift.title
             PreparedShift(
                 shift = shift,
                 newStartMs = newStartMs,
                 newEndMs = newEndMs,
-                val effectiveBaseTitle = if (shift.isAllDayLeave) normalizeLeaveTitle(shift.title) else shift.title
                 desiredTitle = formatShiftTitle(
                     if (!shift.isAllDayLeave &&
                         shift.location.isNotBlank() &&
