@@ -1310,6 +1310,104 @@ class NativeShiftsView(
                     orientation = HORIZONTAL
                     setPadding(0, dp(10), 0, 0)
                 }
+                fun showBalanceConfirmDialog(isRemove: Boolean) {
+                    val cRoot = LinearLayout(context).apply {
+                        orientation = VERTICAL
+                        setPadding(dp(20), dp(4), dp(20), dp(6))
+                    }
+                    cRoot.addView(
+                        TextView(context).apply {
+                            text = if (isRemove) {
+                                if (en) "REMOVE BALANCE TRACKING" else "POISTA SALDOSEURANTA"
+                            } else {
+                                if (en) "UPDATE COMPARISON HOURS" else "PÄIVITÄ VERTAILUTUNNIT"
+                            }
+                            setTextColor(
+                                Color.parseColor(
+                                    if (isRemove) UiStyleHelper.negativeTextHex(context) else UiStyleHelper.accentHex(context)
+                                )
+                            )
+                            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                            setTypeface(null, Typeface.BOLD)
+                            letterSpacing = 0.06f
+                        }
+                    )
+                    cRoot.addView(
+                        TextView(context).apply {
+                            text = if (isRemove) {
+                                if (en) {
+                                    "Removes saved comparison hours and balance tracking for this list only. Shifts and hours in the calendar remain unchanged."
+                                } else {
+                                    "Poistaa tallennetut vertailutunnit ja saldoseurannan vain tästä listasta. Kalenterin vuorot ja tunnit säilyvät ennallaan."
+                                }
+                            } else {
+                                if (en) {
+                                    "Overwrites saved comparison hours for this list with the currently loaded hours and resets the balance difference to ±0."
+                                } else {
+                                    "Korvaa tämän listan tallennetut vertailutunnit nyt näkyvillä tunneilla ja nollaa saldon erotuksen (±0)."
+                                }
+                            }
+                            setTextColor(Color.parseColor(UiStyleHelper.textSecondaryHex(context)))
+                            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+                            setPadding(0, dp(8), 0, dp(14))
+                            UiStyleHelper.applyTabularNums(this)
+                        }
+                    )
+                    val cDialog = UiStyleHelper.createBottomSheetDialog(context, cRoot)
+                    val cRow = LinearLayout(context).apply {
+                        orientation = HORIZONTAL
+                    }
+                    val btnConfirm = Button(context).apply {
+                        text = if (isRemove) {
+                            if (en) "Remove" else "Poista"
+                        } else {
+                            if (en) "Update" else "Päivitä"
+                        }
+                        isAllCaps = false
+                        setTextColor(Color.WHITE)
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+                        setTypeface(null, Typeface.BOLD)
+                        background = if (isRemove) {
+                            UiStyleHelper.rippleGradientRoundedBg(context, "#DC2626", "#991B1B", 12f)
+                        } else {
+                            UiStyleHelper.rippleGradientRoundedBg(context, "#2090D8", "#1675B5", 12f)
+                        }
+                        setOnClickListener {
+                            cDialog.dismiss()
+                            if (isRemove) {
+                                PeriodBalanceManager.removeBaseline(context, periodStart)
+                                dialog.dismiss()
+                                renderCalendarGridIfChanged(forceRender = true)
+                                Toast.makeText(
+                                    context,
+                                    if (en) "Period balance cleared" else "Jakson saldoseuranta poistettu",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            } else if (PeriodBalanceManager.saveManualBaseline(context, periodStart, periodEnd, combinedMap)) {
+                                dialog.dismiss()
+                                renderCalendarGridIfChanged(forceRender = true)
+                                Toast.makeText(
+                                    context,
+                                    if (en) "Comparison hours updated" else "Vertailutunnit päivitetty",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }
+                        }
+                    }
+                    val btnCancel = Button(context).apply {
+                        text = if (en) "Cancel" else "Peruuta"
+                        isAllCaps = false
+                        setTextColor(Color.parseColor(UiStyleHelper.textMutedHex(context)))
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+                        background = UiStyleHelper.rippleHairlineBg(context, btnBg, 12f)
+                        setOnClickListener { cDialog.dismiss() }
+                    }
+                    cRow.addView(btnConfirm, LayoutParams(0, dp(42), 1f).apply { marginEnd = dp(8) })
+                    cRow.addView(btnCancel, LayoutParams(0, dp(42), 1f))
+                    cRoot.addView(cRow)
+                    cDialog.show()
+                }
+
                 val btnResetBase = Button(context).apply {
                     text = if (en) "Update comparison hours" else "Päivitä vertailutunnit"
                     isAllCaps = false
@@ -1320,17 +1418,7 @@ class NativeShiftsView(
                     setPadding(dp(8), dp(4), dp(8), dp(4))
                     minHeight = 0
                     minimumHeight = dp(36)
-                    setOnClickListener {
-                        if (PeriodBalanceManager.saveManualBaseline(context, periodStart, periodEnd, combinedMap)) {
-                            dialog.dismiss()
-                            renderCalendarGridIfChanged(forceRender = true)
-                            Toast.makeText(
-                                context,
-                                if (en) "Comparison hours updated" else "Vertailutunnit päivitetty",
-                                Toast.LENGTH_SHORT
-                            ).show()
-                        }
-                    }
+                    setOnClickListener { showBalanceConfirmDialog(isRemove = false) }
                 }
                 val btnClearBase = Button(context).apply {
                     val (negBg, negBd, negFg) = UiStyleHelper.negativeColors(context)
@@ -1343,16 +1431,7 @@ class NativeShiftsView(
                     setPadding(dp(8), dp(4), dp(8), dp(4))
                     minHeight = 0
                     minimumHeight = dp(36)
-                    setOnClickListener {
-                        PeriodBalanceManager.removeBaseline(context, periodStart)
-                        dialog.dismiss()
-                        renderCalendarGridIfChanged(forceRender = true)
-                        Toast.makeText(
-                            context,
-                            if (en) "Period balance cleared" else "Jakson saldoseuranta poistettu",
-                            Toast.LENGTH_SHORT
-                        ).show()
-                    }
+                    setOnClickListener { showBalanceConfirmDialog(isRemove = true) }
                 }
                 balActions.addView(btnResetBase, LayoutParams(0, dp(36), 1.3f).apply { marginEnd = dp(8) })
                 balActions.addView(btnClearBase, LayoutParams(0, dp(36), 1f))
