@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # Numeron Vuorovahti – Idempotentti patch.py:
+# - Numeroi 3 viikon työvuorolistat enemmistöpäiväsäännöllä (nollautuu vuosittain listalle 1)
 # - Yhtenäistää kalenterin jakson väliotsikon ja jaksokortin otsikon muotoon "Lista <nro>/<vuosi> (<pvm>)"
-# - Säilyttää numeroinnin (28.12.2026 = 1/2027) ja "?"-merkinnät epävarmoille numeroille
 # - Korottaa versionCode +1 ja versionName +1 app/build.gradle.kts-tiedostossa vain muutosten yhteydessä
 
 import re
@@ -9,38 +9,34 @@ import sys
 from pathlib import Path
 
 HELPER_BLOCK = """    private data class PeriodNumbering(
-        val numberText: String,
-        val year: Int,
-        val isUncertain: Boolean
-    )
+        val number: Int,
+        val year: Int
+    ) {
+        val numberText: String get() = number.toString()
+    }
+
+    private fun majorityYearOfPeriod(periodStart: LocalDate): Int {
+        var countStartYear = 0
+        val startYear = periodStart.year
+        for (offset in 0 until PERIOD_DAYS.toInt()) {
+            if (periodStart.plusDays(offset.toLong()).year == startYear) {
+                countStartYear++
+            }
+        }
+        return if (countStartYear * 2 >= PERIOD_DAYS.toInt()) startYear else startYear + 1
+    }
 
     private fun resolvePeriodNumbering(periodStart: LocalDate, periodEnd: LocalDate, anchorMonday: LocalDate): PeriodNumbering {
-        val defaultAnchor = LocalDate.of(2026, 12, 28)
-        val idxFromAnchor = Math.floorDiv(ChronoUnit.DAYS.between(anchorMonday, periodStart), PERIOD_DAYS)
-        val listYear = if (periodEnd.monthValue == 1 && periodEnd.dayOfMonth <= 21) periodEnd.year else periodStart.year
-
-        if (anchorMonday == defaultAnchor) {
-            if (idxFromAnchor >= 0L && listYear == 2027) {
-                val num = (idxFromAnchor + 1L).coerceAtLeast(1L)
-                return PeriodNumbering(
-                    numberText = num.toString(),
-                    year = 2027,
-                    isUncertain = false
-                )
-            }
-            return PeriodNumbering(
-                numberText = "?",
-                year = listYear,
-                isUncertain = true
-            )
+        val k = Math.floorDiv(ChronoUnit.DAYS.between(anchorMonday, periodStart), PERIOD_DAYS)
+        val targetYear = majorityYearOfPeriod(periodStart)
+        var firstKInYear = k
+        while (majorityYearOfPeriod(anchorMonday.plusDays((firstKInYear - 1L) * PERIOD_DAYS)) == targetYear) {
+            firstKInYear--
         }
-
-        val uncertain = idxFromAnchor < 0L
-        val numStr = if (uncertain) "?" else (idxFromAnchor + 1L).coerceAtLeast(1L).toString()
+        val num = ((k - firstKInYear) + 1L).coerceAtLeast(1L).toInt()
         return PeriodNumbering(
-            numberText = numStr,
-            year = listYear,
-            isUncertain = uncertain
+            number = num,
+            year = targetYear
         )
     }
 """
@@ -49,21 +45,21 @@ TARGET_BAR_UNPATCHED = """                val labelPrefix = if (en) "Period" els
                 val rangeText = "${periodStart.format(FMT_SHORT_DATE)}–${periodEnd.format(FMT_SHORT_DATE)}"
                 val pTv = TextView(context).apply {
                     text = "$labelPrefix $rangeText\""""
-TARGET_BAR_SPACE = """                val pNum = resolvePeriodNumbering(periodStart, periodEnd, anchorMonday)
+TARGET_BAR_PREV = """                val pNum = resolvePeriodNumbering(periodStart, periodEnd, anchorMonday)
                 val shortRange = "${periodStart.format(FMT_SHORT_DATE)}–${periodEnd.format(FMT_SHORT_DATE)}"
                 val listHeaderText = if (en) {
-                    "List ${pNum.numberText} ${pNum.year} ($shortRange)"
+                    "List ${pNum.numberText}/${pNum.year} ($shortRange)"
                 } else {
-                    "Lista ${pNum.numberText} ${pNum.year} ($shortRange)"
+                    "Lista ${pNum.numberText}/${pNum.year} ($shortRange)"
                 }
                 val pTv = TextView(context).apply {
                     text = listHeaderText"""
 NEW_BAR_BLOCK = """                val pNum = resolvePeriodNumbering(periodStart, periodEnd, anchorMonday)
                 val shortRange = "${periodStart.format(FMT_SHORT_DATE)}–${periodEnd.format(FMT_SHORT_DATE)}"
                 val listHeaderText = if (en) {
-                    "List ${pNum.numberText}/${pNum.year} ($shortRange)"
+                    "List ${pNum.number}/${pNum.year} ($shortRange)"
                 } else {
-                    "Lista ${pNum.numberText}/${pNum.year} ($shortRange)"
+                    "Lista ${pNum.number}/${pNum.year} ($shortRange)"
                 }
                 val pTv = TextView(context).apply {
                     text = listHeaderText"""
@@ -86,12 +82,38 @@ TARGET_SHEET_UNPATCHED = """        root.addView(
                 UiStyleHelper.applyTabularNums(this)
             }
         )"""
-NEW_SHEET_BLOCK = """        val pNum = resolvePeriodNumbering(periodStart, periodEnd, resolvePeriodAnchorMonday())
+TARGET_SHEET_PREV = """        val pNum = resolvePeriodNumbering(periodStart, periodEnd, resolvePeriodAnchorMonday())
         val fullRange = "${periodStart.format(FMT_DATE_SINGLE)} – ${periodEnd.format(FMT_DATE_SINGLE)}"
         val cardTitleText = if (en) {
             "List ${pNum.numberText}/${pNum.year} ($fullRange)"
         } else {
             "Lista ${pNum.numberText}/${pNum.year} ($fullRange)"
+        }
+        root.addView(
+            TextView(context).apply {
+                text = if (en) "3-WEEK SHIFT PERIOD" else "3 VIIKON TYÖVUOROLISTA"
+                setTextColor(Color.parseColor(UiStyleHelper.accentHex(context)))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                setTypeface(null, Typeface.BOLD)
+                letterSpacing = 0.06f
+            }
+        )
+        root.addView(
+            TextView(context).apply {
+                text = cardTitleText
+                setTextColor(Color.parseColor(UiStyleHelper.textPrimaryHex(context)))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 17.5f)
+                setTypeface(null, Typeface.BOLD)
+                setPadding(0, dp(3), 0, dp(12))
+                UiStyleHelper.applyTabularNums(this)
+            }
+        )"""
+NEW_SHEET_BLOCK = """        val pNum = resolvePeriodNumbering(periodStart, periodEnd, resolvePeriodAnchorMonday())
+        val fullRange = "${periodStart.format(FMT_DATE_SINGLE)} – ${periodEnd.format(FMT_DATE_SINGLE)}"
+        val cardTitleText = if (en) {
+            "List ${pNum.number}/${pNum.year} ($fullRange)"
+        } else {
+            "Lista ${pNum.number}/${pNum.year} ($fullRange)"
         }
         root.addView(
             TextView(context).apply {
@@ -147,15 +169,17 @@ def patch_native_shifts_view(path: Path) -> bool:
     text, nl = read_text_keep_nl(path)
     orig = text
 
-    if "private fun resolvePeriodNumbering(" not in text and ANCHOR_INSERT_TARGET in text:
+    if "private fun majorityYearOfPeriod(" not in text and ANCHOR_INSERT_TARGET in text:
         text = text.replace(ANCHOR_INSERT_TARGET, HELPER_BLOCK + "\n" + ANCHOR_INSERT_TARGET, 1)
-        print("  [PÄIVITETTY] NativeShiftsView: lisätty resolvePeriodNumbering")
+        print("  [PÄIVITETTY] NativeShiftsView: lisätty majorityYearOfPeriod- ja resolvePeriodNumbering-logiikka")
+    elif "private fun majorityYearOfPeriod(" in text:
+        print("  [OK - jo sovellettu] NativeShiftsView: majorityYearOfPeriod-logiikka")
 
     if NEW_BAR_BLOCK in text:
         print("  [OK - jo sovellettu] NativeShiftsView: väliotsikko 'Lista <nro>/<vuosi> (<pvm>)'")
-    elif TARGET_BAR_SPACE in text:
-        text = text.replace(TARGET_BAR_SPACE, NEW_BAR_BLOCK, 1)
-        print("  [PÄIVITETTY] NativeShiftsView: väliotsikko muutettu muotoon 'Lista <nro>/<vuosi> (<pvm>)'")
+    elif TARGET_BAR_PREV in text:
+        text = text.replace(TARGET_BAR_PREV, NEW_BAR_BLOCK, 1)
+        print("  [PÄIVITETTY] NativeShiftsView: väliotsikko päivitetty enemmistövuosilogiikkaan")
     elif TARGET_BAR_UNPATCHED in text:
         text = text.replace(TARGET_BAR_UNPATCHED, NEW_BAR_BLOCK, 1)
         print("  [PÄIVITETTY] NativeShiftsView: väliotsikko muutettu muotoon 'Lista <nro>/<vuosi> (<pvm>)'")
@@ -164,6 +188,9 @@ def patch_native_shifts_view(path: Path) -> bool:
 
     if NEW_SHEET_BLOCK in text:
         print("  [OK - jo sovellettu] NativeShiftsView: kortin otsikko 'Lista <nro>/<vuosi> (<pvm>)'")
+    elif TARGET_SHEET_PREV in text:
+        text = text.replace(TARGET_SHEET_PREV, NEW_SHEET_BLOCK, 1)
+        print("  [PÄIVITETTY] NativeShiftsView: kortin otsikko päivitetty enemmistövuosilogiikkaan")
     elif TARGET_SHEET_UNPATCHED in text:
         text = text.replace(TARGET_SHEET_UNPATCHED, NEW_SHEET_BLOCK, 1)
         print("  [PÄIVITETTY] NativeShiftsView: kortin otsikko muutettu muotoon 'Lista <nro>/<vuosi> (<pvm>)'")
