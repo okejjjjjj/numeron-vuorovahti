@@ -130,16 +130,16 @@ object CalendarSyncHelper {
     }
 
     private fun mapAppRgbToGoogleTargetRgb(appRgb: Int): Int = when (appRgb) {
-        Color.rgb(22, 101, 74) -> Color.rgb(11, 128, 67)
-        Color.rgb(62, 138, 110) -> Color.rgb(51, 182, 121)
-        Color.rgb(32, 98, 148) -> Color.rgb(3, 155, 229)
-        Color.rgb(58, 92, 138) -> Color.rgb(63, 81, 181)
-        Color.rgb(106, 58, 128) -> Color.rgb(142, 36, 170)
-        Color.rgb(138, 78, 124) -> Color.rgb(121, 134, 203)
-        Color.rgb(166, 86, 46) -> Color.rgb(244, 81, 30)
-        Color.rgb(168, 124, 38) -> Color.rgb(246, 191, 38)
-        Color.rgb(156, 58, 58) -> Color.rgb(213, 0, 0)
-        Color.rgb(82, 92, 108) -> Color.rgb(97, 97, 97)
+        Color.rgb(22, 101, 74) -> Color.rgb(11, 128, 67)     // Havunvihreä -> Eukalyptus / Basilika
+        Color.rgb(62, 138, 110) -> Color.rgb(51, 182, 121)   // Salvia -> Salvia
+        Color.rgb(32, 98, 148) -> Color.rgb(3, 155, 229)     // Meren sininen -> Sininen
+        Color.rgb(58, 92, 138) -> Color.rgb(63, 81, 181)     // Teräksensininen -> Koboltti
+        Color.rgb(106, 58, 128) -> Color.rgb(142, 36, 170)   // Luumu -> Viinirypäle
+        Color.rgb(138, 78, 124) -> Color.rgb(121, 134, 203)  // Kanerva -> Ametisti / Laventeli
+        Color.rgb(166, 86, 46) -> Color.rgb(244, 81, 30)     // Kupari -> Mandariini
+        Color.rgb(168, 124, 38) -> Color.rgb(246, 191, 38)   // Okra -> Banaani
+        Color.rgb(156, 58, 58) -> Color.rgb(213, 0, 0)       // Ruosteenpunainen -> Tomaatti
+        Color.rgb(82, 92, 108) -> Color.rgb(97, 97, 97)      // Liuskekivi -> Grafiitti
         else -> appRgb
     }
 
