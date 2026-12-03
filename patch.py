@@ -1,11 +1,15 @@
 #!/usr/bin/env python3
 # Numeron Vuorovahti – Idempotentti patch.py:
-# - Korjaa ChronoUnit-viittauksen muotoon java.time.temporal.ChronoUnit tiedostossa NativeRequestsView.kt
+# - Lisää viikkoluettelon jokaiselle toiveille sallitulle päivälle hillityn "+ Toive" / "+ Request" -painikkeen
 # - Korottaa versionCode +1 ja versionName +1 tiedostossa app/build.gradle.kts vain, jos muutoksia syntyi
 
 import re
 import sys
 from pathlib import Path
+
+NS_HELPER_BLOCK = '    private fun isNewRequestBlockedForPeriod(targetDate: LocalDate): Boolean {\n        val prefs = context.getSharedPreferences("NumeronPrefs", Context.MODE_PRIVATE)\n        val rawAnchor = prefs.getString("shift_period_anchor_iso", "2026-12-28").orEmpty().trim()\n        val parsedAnchor = try {\n            LocalDate.parse(rawAnchor)\n        } catch (_: Exception) {\n            LocalDate.of(2026, 12, 28)\n        }\n        val anchorMonday = parsedAnchor.with(DayOfWeek.MONDAY)\n        val targetMonday = targetDate.with(DayOfWeek.MONDAY)\n        val todayMonday = LocalDate.now().with(DayOfWeek.MONDAY)\n        val targetIdx = Math.floorDiv(ChronoUnit.DAYS.between(anchorMonday, targetMonday), PERIOD_DAYS)\n        val currentIdx = Math.floorDiv(ChronoUnit.DAYS.between(anchorMonday, todayMonday), PERIOD_DAYS)\n        return targetIdx < currentIdx + 2L\n    }\n\n    private fun showSurroundingDaysListSheet('
+H_MARKER = '                val dayHeaderRow = LinearLayout(context).apply {\n                    orientation = HORIZONTAL\n                    gravity = Gravity.CENTER_VERTICAL\n                }\n                dayHeaderRow.addView(\n                    TextView(context).apply {\n                        text = "$dow ${entry.date.format(FMT_SHORT_DATE)}"\n                        setTextColor(if (isSelectedDay) accentColor else primaryColor)\n                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)\n                        setTypeface(null, Typeface.BOLD)\n                        UiStyleHelper.applyTabularNums(this)\n                    }\n                )\n                if (holiday != null) {\n                    dayHeaderRow.addView(\n                        TextView(context).apply {\n                            text = holiday\n                            setTextColor(holidayColor)\n                            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)\n                            setTypeface(null, Typeface.BOLD)\n                            setPadding(dp(8), 0, 0, 0)\n                        },\n                        LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)\n                    )\n                }\n                dayCard.addView(dayHeaderRow)'
+H_REPLACEMENT = '                val dayHeaderRow = LinearLayout(context).apply {\n                    orientation = HORIZONTAL\n                    gravity = Gravity.CENTER_VERTICAL\n                }\n                dayHeaderRow.addView(\n                    TextView(context).apply {\n                        text = "$dow ${entry.date.format(FMT_SHORT_DATE)}"\n                        setTextColor(if (isSelectedDay) accentColor else primaryColor)\n                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)\n                        setTypeface(null, Typeface.BOLD)\n                        UiStyleHelper.applyTabularNums(this)\n                    }\n                )\n                if (holiday != null) {\n                    dayHeaderRow.addView(\n                        TextView(context).apply {\n                            text = holiday\n                            setTextColor(holidayColor)\n                            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)\n                            setTypeface(null, Typeface.BOLD)\n                            setPadding(dp(8), 0, 0, 0)\n                        },\n                        LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)\n                    )\n                } else {\n                    dayHeaderRow.addView(\n                        View(context),\n                        LayoutParams(0, 1, 1f)\n                    )\n                }\n                if (!DemoModeHelper.isDemoEnabled(context) &&\n                    UrlNormalizer.getSavedBaseUrl(context).isNotBlank() &&\n                    !isNewRequestBlockedForPeriod(entry.date)\n                ) {\n                    val quickAddChip = TextView(context).apply {\n                        text = if (en) "+ Request" else "+ Toive"\n                        setTextColor(softColor)\n                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)\n                        setTypeface(null, Typeface.BOLD)\n                        background = UiStyleHelper.rippleHairlineBg(context, btnBg, 99f)\n                        setPadding(dp(8), dp(3), dp(8), dp(3))\n                        setOnClickListener {\n                            UiStyleHelper.performTickHaptic(it)\n                            dialog.dismiss()\n                            onOpenRequestSheet(\n                                entry.date,\n                                null,\n                                if (en) "New request (${entry.date.format(FMT_DATE_PADDED)})"\n                                else "Uusi toive (${entry.date.format(FMT_DATE_PADDED)})"\n                            )\n                        }\n                    }\n                    dayHeaderRow.addView(\n                        quickAddChip,\n                        LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {\n                            marginStart = dp(6)\n                        }\n                    )\n                }\n                dayCard.addView(dayHeaderRow)'
 
 
 def find_file(filename: str) -> Path | None:
@@ -37,20 +41,17 @@ def write_text_keep_nl(path: Path, content: str, nl: str) -> None:
     path.write_bytes(out.encode("utf-8"))
 
 
-def patch_native_requests_view(path: Path) -> bool:
+def patch_native_shifts_view(path: Path) -> bool:
     text, nl = read_text_keep_nl(path)
     orig = text
 
-    updated_text, count = re.subn(
-        r"(?<!\.)\bChronoUnit\.DAYS\.between\(",
-        "java.time.temporal.ChronoUnit.DAYS.between(",
-        text,
-    )
-    if count > 0:
-        text = updated_text
-        print(f"  [PÄIVITETTY] NativeRequestsView: korjattu {count}x ChronoUnit -> java.time.temporal.ChronoUnit")
-    else:
-        print("  [OK - jo kunnossa] NativeRequestsView: ei korjattavaa ChronoUnit-viittausta")
+    if "private fun isNewRequestBlockedForPeriod(" not in text and "    private fun showSurroundingDaysListSheet(" in text:
+        text = text.replace("    private fun showSurroundingDaysListSheet(", NS_HELPER_BLOCK, 1)
+        print("  [PÄIVITETTY] NativeShiftsView: lisätty isNewRequestBlockedForPeriod")
+
+    if "val quickAddChip = TextView(context).apply {" not in text and H_MARKER in text:
+        text = text.replace(H_MARKER, H_REPLACEMENT, 1)
+        print("  [PÄIVITETTY] NativeShiftsView: lisätty hillitty + Toive -painike viikkoluettelon sallituille päiville")
 
     if text != orig:
         write_text_keep_nl(path, text, nl)
@@ -84,12 +85,12 @@ def patch_build_gradle(path: Path, should_bump: bool) -> bool:
 
 def main() -> int:
     changed = 0
-    nr_p = find_file("NativeRequestsView.kt")
-    if nr_p is None:
-        print("[VIRHE] NativeRequestsView.kt ei löytynyt")
+    ns_p = find_file("NativeShiftsView.kt")
+    if ns_p is None:
+        print("[VIRHE] NativeShiftsView.kt ei löytynyt")
         return 1
-    print(f"Käsitellään: {nr_p}")
-    if patch_native_requests_view(nr_p):
+    print(f"Käsitellään: {ns_p}")
+    if patch_native_shifts_view(ns_p):
         changed += 1
 
     gr_p = find_file("build.gradle.kts")
