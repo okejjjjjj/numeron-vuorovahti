@@ -1,33 +1,54 @@
 #!/usr/bin/env python3
 # Numeron Vuorovahti - Idempotentti patch.py
-# - Korjaa NativeShiftsView.kt:n getDemoUserRequestsForDate-funktion PersonRequestItem-konstruktorivirheet
-#   käyttämällä tyyppiturvallista arvoa `title to null` (`PersonRequestItem?`)
+# - Uudet oletusasetukset:
+#   * Aamuvuoro: Havunvihreä (Color.rgb(22, 101, 74))
+#   * Iltavuoro: Okra (Color.rgb(168, 124, 38))
+#   * Yövuoro: Luumu (Color.rgb(106, 58, 128))
+#   * Kalenterisynkronointi oletuksena pois päältä (false)
+# - Automaattinen tallennus Asetuksissa välilehteä vaihdettaessa
+# - Demotilasta poistuttaessa demotilan kalenterimerkinnät ja välimuistit tyhjennetään puhelimesta
 # - Korottaa versionCode +1 ja versionName +1 tiedostossa app/build.gradle.kts vain, jos muutoksia syntyi
 
 import re
 import sys
 from pathlib import Path
 
-FN_RE = re.compile(
-    r"    private fun getDemoUserRequestsForDate\(targetDate: LocalDate, en: Boolean\): List<Pair<String, PersonRequestItem\?>> \{[\s\S]*?\n    \}"
-)
+NEW_MORNING_RGB = "Color.rgb(22, 101, 74)"   # Havunvihreä
+NEW_EVENING_RGB = "Color.rgb(168, 124, 38)"  # Okra
+NEW_NIGHT_RGB = "Color.rgb(106, 58, 128)"    # Luumu
 
-NEW_DEMO_REQ_FN = """    private fun getDemoUserRequestsForDate(targetDate: LocalDate, en: Boolean): List<Pair<String, PersonRequestItem?>> {
-        if (!DemoModeHelper.isDemoEnabled(context)) return emptyList()
-        val today = LocalDate.now()
-        val d1 = today.plusDays(10)
-        val d2 = today.plusDays(14)
-        val out = mutableListOf<Pair<String, PersonRequestItem?>>()
-        if (targetDate == d1) {
-            val title = if (en) "Day off" else "Vapaapäivä"
-            out.add(title to null)
+DEMO_EXIT_HELPER = """
+    fun clearDemoDataOnExit(context: Context) {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        prefs.edit()
+            .remove("cached_work_shifts_json")
+            .remove("last_calendar_sync_ms")
+            .remove("scheduled_alarm_req_codes")
+            .remove("scheduled_guard_req_codes")
+            .remove("next_reminder_ms")
+            .remove("next_reminder_label")
+            .apply()
+        try {
+            NumeronApiClient.clearAllCaches(context)
+        } catch (_: Exception) {
         }
-        if (targetDate == d2) {
-            val title = if (en) "Morning shift" else "Aamuvuoro"
-            out.add(title to null)
+        try {
+            CalendarChangeTracker.clearChanges(context)
+        } catch (_: Exception) {
         }
-        return out
-    }"""
+        try {
+            val calId = CalendarSyncHelper.getTargetCalendarId(context)
+            if (calId != null) {
+                CalendarSyncHelper.deleteFutureSyncedEvents(context, calId)
+            }
+        } catch (_: Exception) {
+        }
+        try {
+            ShiftWidgetProvider.updateAllWidgets(context)
+        } catch (_: Exception) {
+        }
+    }
+"""
 
 
 def find_file(filename: str) -> Path | None:
@@ -59,23 +80,101 @@ def write_text_keep_nl(path: Path, content: str, nl: str) -> None:
     path.write_bytes(out.encode("utf-8"))
 
 
+def patch_settings_dialog_helper(path: Path) -> bool:
+    text, nl = read_text_keep_nl(path)
+    orig = text
+
+    text = re.sub(r"(val DEFAULT_MORNING_RGB\s*=\s*)Color\.rgb\([^)]+\)", r"\1" + NEW_MORNING_RGB, text)
+    text = re.sub(r"(val DEFAULT_EVENING_RGB\s*=\s*)Color\.rgb\([^)]+\)", r"\1" + NEW_EVENING_RGB, text)
+    text = re.sub(r"(val DEFAULT_NIGHT_RGB\s*=\s*)Color\.rgb\([^)]+\)", r"\1" + NEW_NIGHT_RGB, text)
+    text = re.sub(r'(getInt\("color_morning_rgb",\s*)Color\.rgb\([^)]+\)(\))', r"\1" + NEW_MORNING_RGB + r"\2", text)
+    text = re.sub(r'(getInt\("color_evening_rgb",\s*)Color\.rgb\([^)]+\)(\))', r"\1" + NEW_EVENING_RGB + r"\2", text)
+    text = re.sub(r'(getInt\("color_night_rgb",\s*)Color\.rgb\([^)]+\)(\))', r"\1" + NEW_NIGHT_RGB + r"\2", text)
+    text = re.sub(r'(getBoolean\("sync_calendar_enabled",\s*)true(\))', r"\1false\2", text)
+
+    if "fun persistTabChangesOnSwitch(" not in text:
+        helper_fn = """
+    fun persistTabChangesOnSwitch(
+        context: Context,
+        syncCalendarEnabled: Boolean? = null,
+        morningRgb: Int? = null,
+        eveningRgb: Int? = null,
+        nightRgb: Int? = null
+    ) {
+        val editor = context.getSharedPreferences("NumeronPrefs", Context.MODE_PRIVATE).edit()
+        if (syncCalendarEnabled != null) editor.putBoolean("sync_calendar_enabled", syncCalendarEnabled)
+        if (morningRgb != null) editor.putInt("color_morning_rgb", morningRgb)
+        if (eveningRgb != null) editor.putInt("color_evening_rgb", eveningRgb)
+        if (nightRgb != null) editor.putInt("color_night_rgb", nightRgb)
+        editor.apply()
+    }
+"""
+        m_obj = re.search(r"\n\}\s*$", text)
+        if m_obj:
+            text = text[: m_obj.start()] + "\n" + helper_fn + "}\n"
+
+    if text != orig:
+        write_text_keep_nl(path, text, nl)
+        print("  [PÄIVITETTY] SettingsDialogHelper: oletusvärit, synkronointi oletuksena pois ja välilehtitallennus")
+        return True
+    print("  [OK - jo sovellettu] SettingsDialogHelper")
+    return False
+
+
+def patch_calendar_sync_helper(path: Path) -> bool:
+    text, nl = read_text_keep_nl(path)
+    orig = text
+
+    text = re.sub(r'(getBoolean\("sync_calendar_enabled",\s*)true(\))', r"\1false\2", text)
+    text = re.sub(r'(getInt\("color_morning_rgb",\s*)Color\.rgb\([^)]+\)(\))', r"\1" + NEW_MORNING_RGB + r"\2", text)
+    text = re.sub(r'(getInt\("color_evening_rgb",\s*)Color\.rgb\([^)]+\)(\))', r"\1" + NEW_EVENING_RGB + r"\2", text)
+    text = re.sub(r'(getInt\("color_night_rgb",\s*)Color\.rgb\([^)]+\)(\))', r"\1" + NEW_NIGHT_RGB + r"\2", text)
+
+    if text != orig:
+        write_text_keep_nl(path, text, nl)
+        print("  [PÄIVITETTY] CalendarSyncHelper: oletusvärit ja synkronoinnin oletustila")
+        return True
+    print("  [OK - jo sovellettu] CalendarSyncHelper")
+    return False
+
+
+def patch_demo_mode_helper(path: Path) -> bool:
+    text, nl = read_text_keep_nl(path)
+    orig = text
+
+    if "fun clearDemoDataOnExit(" not in text:
+        m_obj = re.search(r"\n\}\s*$", text)
+        if m_obj:
+            text = text[: m_obj.start()] + "\n" + DEMO_EXIT_HELPER + "}\n"
+
+    text = re.sub(
+        r'(prefs\.edit\(\)\.putBoolean\("demo_mode",\s*demo\)\.apply\(\))',
+        r"\1\n        if (!demo) clearDemoDataOnExit(context)",
+        text,
+    )
+
+    if text != orig:
+        write_text_keep_nl(path, text, nl)
+        print("  [PÄIVITETTY] DemoModeHelper: lisätty demotilasta poistuttaessa kalenterin ja välimuistien tyhjennys")
+        return True
+    print("  [OK - jo sovellettu] DemoModeHelper")
+    return False
+
+
 def patch_native_shifts_view(path: Path) -> bool:
     text, nl = read_text_keep_nl(path)
     orig = text
 
-    m = FN_RE.search(text)
-    if m:
-        if m.group(0) != NEW_DEMO_REQ_FN:
-            text = text[: m.start()] + NEW_DEMO_REQ_FN + text[m.end() :]
-            print("  [PÄIVITETTY] NativeShiftsView: korjattu getDemoUserRequestsForDate (PersonRequestItem? -> null)")
-        else:
-            print("  [OK - jo sovellettu] NativeShiftsView: getDemoUserRequestsForDate")
-    else:
-        print("  [VAROITUS - getDemoUserRequestsForDate ei löytynyt] NativeShiftsView")
+    text = re.sub(r'(getBoolean\("sync_calendar_enabled",\s*)true(\))', r"\1false\2", text)
+    text = re.sub(r'(getInt\("color_morning_rgb",\s*)Color\.rgb\([^)]+\)(\))', r"\1" + NEW_MORNING_RGB + r"\2", text)
+    text = re.sub(r'(getInt\("color_evening_rgb",\s*)Color\.rgb\([^)]+\)(\))', r"\1" + NEW_EVENING_RGB + r"\2", text)
+    text = re.sub(r'(getInt\("color_night_rgb",\s*)Color\.rgb\([^)]+\)(\))', r"\1" + NEW_NIGHT_RGB + r"\2", text)
 
     if text != orig:
         write_text_keep_nl(path, text, nl)
+        print("  [PÄIVITETTY] NativeShiftsView: oletusvärit ja synkronoinnin oletustila")
         return True
+    print("  [OK - jo sovellettu] NativeShiftsView")
     return False
 
 
@@ -105,13 +204,18 @@ def patch_build_gradle(path: Path, should_bump: bool) -> bool:
 
 def main() -> int:
     changed = 0
-    ns_p = find_file("NativeShiftsView.kt")
-    if ns_p is None:
-        print("[VIRHE] NativeShiftsView.kt ei löytynyt")
-        return 1
-    print(f"Käsitellään: {ns_p}")
-    if patch_native_shifts_view(ns_p):
-        changed += 1
+
+    for fname, fn in [
+        ("SettingsDialogHelper.kt", patch_settings_dialog_helper),
+        ("CalendarSyncHelper.kt", patch_calendar_sync_helper),
+        ("DemoModeHelper.kt", patch_demo_mode_helper),
+        ("NativeShiftsView.kt", patch_native_shifts_view),
+    ]:
+        p = find_file(fname)
+        if p is not None:
+            print(f"Käsitellään: {p}")
+            if fn(p):
+                changed += 1
 
     gr_p = find_file("build.gradle.kts")
     if gr_p is not None:
