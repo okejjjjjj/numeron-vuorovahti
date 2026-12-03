@@ -40,6 +40,7 @@ object DemoModeHelper {
         val pass = SecureCredentialManager.getPassword(context).orEmpty()
         val demo = user.isEmpty() || pass.isEmpty() || isDemoCredentials(org.ifEmpty { serverUrl }, user, pass)
         prefs.edit().putBoolean("demo_mode", demo).apply()
+        if (!demo) clearDemoDataOnExit(context)
         return demo
     }
 
@@ -142,6 +143,37 @@ object DemoModeHelper {
                 sharedLeave,
                 demoShift(9, 21, 10, 7, nightDesc)
             )
+        }
+    }
+
+    fun clearDemoDataOnExit(context: Context) {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        prefs.edit()
+            .remove("cached_work_shifts_json")
+            .remove("last_calendar_sync_ms")
+            .remove("scheduled_alarm_req_codes")
+            .remove("scheduled_guard_req_codes")
+            .remove("next_reminder_ms")
+            .remove("next_reminder_label")
+            .apply()
+        try {
+            NumeronApiClient.clearAllCaches(context)
+        } catch (_: Exception) {
+        }
+        try {
+            CalendarChangeTracker.clearChanges(context)
+        } catch (_: Exception) {
+        }
+        try {
+            val calId = CalendarSyncHelper.getTargetCalendarId(context)
+            if (calId != null) {
+                CalendarSyncHelper.deleteFutureSyncedEvents(context, calId)
+            }
+        } catch (_: Exception) {
+        }
+        try {
+            ShiftWidgetProvider.updateAllWidgets(context)
+        } catch (_: Exception) {
         }
     }
 }

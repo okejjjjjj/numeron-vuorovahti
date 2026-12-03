@@ -106,9 +106,9 @@ object SettingsDialogHelper {
         ShiftColorChoice("Liuskekivi", Color.rgb(82, 92, 108), "Slate")
     )
 
-    val DEFAULT_MORNING_RGB = Color.rgb(11, 128, 67)
-    val DEFAULT_EVENING_RGB = Color.rgb(246, 191, 38)
-    val DEFAULT_NIGHT_RGB = Color.rgb(142, 36, 170)
+    val DEFAULT_MORNING_RGB = Color.rgb(22, 101, 74)
+    val DEFAULT_EVENING_RGB = Color.rgb(168, 124, 38)
+    val DEFAULT_NIGHT_RGB = Color.rgb(106, 58, 128)
 
     fun getAvailableCalendars(context: Context): List<CalendarOption> {
         val en = DemoModeHelper.isEnglish(context)
@@ -378,6 +378,15 @@ object SettingsDialogHelper {
         var activeTabIdx = 0
 
         fun selectSettingsTab(idx: Int, slideDirection: Int = 0, animatePill: Boolean = true) {
+            if (activeTabIdx != idx) {
+                persistTabChangesOnSwitch(
+                    context = context,
+                    syncCalendarEnabled = switchSyncCalendar.isChecked,
+                    morningRgb = selectedMorningRgb,
+                    eveningRgb = selectedEveningRgb,
+                    nightRgb = selectedNightRgb
+                )
+            }
             activeTabIdx = idx
             if (slideDirection == 0) {
                 try {
@@ -889,7 +898,7 @@ object SettingsDialogHelper {
         contentRoot.addView(secNotif)
         contentRoot.addView(secAbout)
 
-        val initialSyncCalendar = prefs.getBoolean("sync_calendar_enabled", true)
+        val initialSyncCalendar = prefs.getBoolean("sync_calendar_enabled", false)
         val initialShiftReminders = prefs.getBoolean("shift_reminders_enabled", true)
         val initialTrackRequests = prefs.getBoolean("track_requests", true)
         val anyBackgroundEnabled = initialSyncCalendar || initialShiftReminders || initialTrackRequests
@@ -1955,6 +1964,9 @@ object SettingsDialogHelper {
                 (isDemo != isDemoActive) ||
                 wasBlockedOnOpen
 
+            if (isDemoActive && !isDemo) {
+                DemoModeHelper.clearDemoDataOnExit(context)
+            }
             if (authChanged) {
                 SecureCredentialManager.saveCredentials(context, savedUser, savedPass)
                 BackgroundAuthHelper.clearSessionCache(context)
@@ -2146,5 +2158,20 @@ object SettingsDialogHelper {
                 callback(success, msg)
             }
         }
+    }
+
+    fun persistTabChangesOnSwitch(
+        context: Context,
+        syncCalendarEnabled: Boolean? = null,
+        morningRgb: Int? = null,
+        eveningRgb: Int? = null,
+        nightRgb: Int? = null
+    ) {
+        val editor = context.getSharedPreferences("NumeronPrefs", Context.MODE_PRIVATE).edit()
+        if (syncCalendarEnabled != null) editor.putBoolean("sync_calendar_enabled", syncCalendarEnabled)
+        if (morningRgb != null) editor.putInt("color_morning_rgb", morningRgb)
+        if (eveningRgb != null) editor.putInt("color_evening_rgb", eveningRgb)
+        if (nightRgb != null) editor.putInt("color_night_rgb", nightRgb)
+        editor.apply()
     }
 }

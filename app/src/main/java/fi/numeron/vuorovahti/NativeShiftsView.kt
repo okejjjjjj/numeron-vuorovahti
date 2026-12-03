@@ -920,7 +920,7 @@ class NativeShiftsView(
                     scheduleNextMonthPrefetch(ym)
 
                     val syncEnabled = context.getSharedPreferences("NumeronPrefs", Context.MODE_PRIVATE)
-                        .getBoolean("sync_calendar_enabled", true)
+                        .getBoolean("sync_calendar_enabled", false)
                     val baseUrlForSync = UrlNormalizer.getSavedBaseUrl(context)
                     if (!DemoModeHelper.isDemoEnabled(context) &&
                         syncEnabled &&
