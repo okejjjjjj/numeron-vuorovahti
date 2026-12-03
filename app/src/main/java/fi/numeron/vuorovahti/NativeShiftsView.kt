@@ -1035,6 +1035,38 @@ class NativeShiftsView(
         )
     }
 
+    private data class PeriodNumbering(
+        val number: Int,
+        val year: Int
+    ) {
+        val numberText: String get() = number.toString()
+    }
+
+    private fun majorityYearOfPeriod(periodStart: LocalDate): Int {
+        var countStartYear = 0
+        val startYear = periodStart.year
+        for (offset in 0 until PERIOD_DAYS.toInt()) {
+            if (periodStart.plusDays(offset.toLong()).year == startYear) {
+                countStartYear++
+            }
+        }
+        return if (countStartYear * 2 >= PERIOD_DAYS.toInt()) startYear else startYear + 1
+    }
+
+    private fun resolvePeriodNumbering(periodStart: LocalDate, periodEnd: LocalDate, anchorMonday: LocalDate): PeriodNumbering {
+        val k = Math.floorDiv(ChronoUnit.DAYS.between(anchorMonday, periodStart), PERIOD_DAYS)
+        val targetYear = majorityYearOfPeriod(periodStart)
+        var firstKInYear = k
+        while (majorityYearOfPeriod(anchorMonday.plusDays((firstKInYear - 1L) * PERIOD_DAYS)) == targetYear) {
+            firstKInYear--
+        }
+        val num = ((k - firstKInYear) + 1L).coerceAtLeast(1L).toInt()
+        return PeriodNumbering(
+            number = num,
+            year = targetYear
+        )
+    }
+
     private fun resolvePeriodAnchorMonday(): LocalDate {
         val prefs = context.getSharedPreferences("NumeronPrefs", Context.MODE_PRIVATE)
         val raw = prefs.getString("shift_period_anchor_iso", "2026-12-28").orEmpty().trim()
@@ -1186,9 +1218,9 @@ class NativeShiftsView(
         val pNum = resolvePeriodNumbering(periodStart, periodEnd, resolvePeriodAnchorMonday())
         val fullRange = "${periodStart.format(FMT_DATE_SINGLE)} – ${periodEnd.format(FMT_DATE_SINGLE)}"
         val cardTitleText = if (en) {
-            "List ${pNum.numberText}/${pNum.year} ($fullRange)"
+            "List ${pNum.number}/${pNum.year} ($fullRange)"
         } else {
-            "Lista ${pNum.numberText}/${pNum.year} ($fullRange)"
+            "Lista ${pNum.number}/${pNum.year} ($fullRange)"
         }
         root.addView(
             TextView(context).apply {
@@ -1716,9 +1748,9 @@ class NativeShiftsView(
                 val pNum = resolvePeriodNumbering(periodStart, periodEnd, anchorMonday)
                 val shortRange = "${periodStart.format(FMT_SHORT_DATE)}–${periodEnd.format(FMT_SHORT_DATE)}"
                 val listHeaderText = if (en) {
-                    "List ${pNum.numberText}/${pNum.year} ($shortRange)"
+                    "List ${pNum.number}/${pNum.year} ($shortRange)"
                 } else {
-                    "Lista ${pNum.numberText}/${pNum.year} ($shortRange)"
+                    "Lista ${pNum.number}/${pNum.year} ($shortRange)"
                 }
                 val pTv = TextView(context).apply {
                     text = listHeaderText
