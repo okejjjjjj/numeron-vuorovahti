@@ -1000,42 +1000,6 @@ class NativeShiftsView(
     }
 
     private data class PeriodNumbering(
-        val numberText: String,
-        val year: Int,
-        val isUncertain: Boolean
-    )
-
-    private fun resolvePeriodNumbering(periodStart: LocalDate, periodEnd: LocalDate, anchorMonday: LocalDate): PeriodNumbering {
-        val defaultAnchor = LocalDate.of(2026, 12, 28)
-        val idxFromAnchor = Math.floorDiv(ChronoUnit.DAYS.between(anchorMonday, periodStart), PERIOD_DAYS)
-        val listYear = if (periodEnd.monthValue == 1 && periodEnd.dayOfMonth <= 21) periodEnd.year else periodStart.year
-
-        if (anchorMonday == defaultAnchor) {
-            if (idxFromAnchor >= 0L && listYear == 2027) {
-                val num = (idxFromAnchor + 1L).coerceAtLeast(1L)
-                return PeriodNumbering(
-                    numberText = num.toString(),
-                    year = 2027,
-                    isUncertain = false
-                )
-            }
-            return PeriodNumbering(
-                numberText = "?",
-                year = listYear,
-                isUncertain = true
-            )
-        }
-
-        val uncertain = idxFromAnchor < 0L
-        val numStr = if (uncertain) "?" else (idxFromAnchor + 1L).coerceAtLeast(1L).toString()
-        return PeriodNumbering(
-            numberText = numStr,
-            year = listYear,
-            isUncertain = uncertain
-        )
-    }
-
-    private data class PeriodNumbering(
         val number: Int,
         val year: Int
     ) {
