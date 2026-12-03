@@ -254,9 +254,17 @@ object NumeronParser {
                 val nameText = item.selectFirst(".itemName")?.text()?.trim() ?: return@forEach
                 if (nameText.isEmpty() || isIgnoredDayOffOrSick(nameText)) return@forEach
 
+                val normalizedTitle = if (
+                    nameText.trim().equals("vuosiloma, ennalta tiedetty", ignoreCase = true) ||
+                        nameText.trim().startsWith("vuosiloma, ennalta tiedetty", ignoreCase = true)
+                ) {
+                    "Loma"
+                } else {
+                    nameText
+                }
                 val spanDays = parseAbsenceSpanDays(item.attr("style"))
 
-                if (isTrainingAbsence(nameText)) {
+                if (isTrainingAbsence(normalizedTitle)) {
                     for (offset in 0 until spanDays) {
                         val targetDate = date.plusDays(offset.toLong())
                         if (targetDate.monthValue == currentMonth && targetDate.year == currentYear) {

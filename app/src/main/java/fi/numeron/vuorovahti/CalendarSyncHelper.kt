@@ -166,8 +166,34 @@ object CalendarSyncHelper {
         )
     }
 
+    private fun isVacationLeaveShift(shift: WorkShift): Boolean {
+        if (!shift.isAllDayLeave) return false
+        val lower = shift.title.trim().lowercase()
+        return lower == "loma" ||
+            lower.contains("vuosiloma") ||
+            lower.contains("talviloma") ||
+            lower.contains("kesäloma") ||
+            lower.contains("säästövapaa") ||
+            lower.contains("lomarahavapaa") ||
+            lower.contains("loma")
+    }
+
+    private fun normalizeLeaveTitle(rawTitle: String): String {
+        val trimmed = rawTitle.trim()
+        return if (
+            trimmed.equals("vuosiloma, ennalta tiedetty", ignoreCase = true) ||
+                trimmed.startsWith("vuosiloma, ennalta tiedetty", ignoreCase = true)
+        ) {
+            "Loma"
+        } else {
+            trimmed
+        }
+    }
+
     private fun pickColorKeyForShift(shift: WorkShift, keys: ShiftColorKeys): String? {
-        if (shift.isAllDayLeave) return null
+        if (shift.isAllDayLeave) {
+            return if (isVacationLeaveShift(shift)) keys.greenKey else null
+        }
         val startMinutes = shift.start.hour * 60 + shift.start.minute
         val endMinutes = shift.end.hour * 60 + shift.end.minute
         val crossesMidnight = shift.end.toLocalDate().isAfter(shift.start.toLocalDate()) || endMinutes < startMinutes
@@ -302,6 +328,7 @@ object CalendarSyncHelper {
                 shift = shift,
                 newStartMs = newStartMs,
                 newEndMs = newEndMs,
+                val effectiveBaseTitle = if (shift.isAllDayLeave) normalizeLeaveTitle(shift.title) else shift.title
                 desiredTitle = formatShiftTitle(
                     if (!shift.isAllDayLeave &&
                         shift.location.isNotBlank() &&
@@ -310,12 +337,12 @@ object CalendarSyncHelper {
                     ) {
                         "${shift.title} ↗"
                     } else {
-                        shift.title
+                        effectiveBaseTitle
                     },
                     userTag
                 ),
                 fullDescription = buildFullDescription(shift.description, userTag),
-                desiredColorKey = pickColorKeyForShift(shift, colorKeys)
+                desiredColorKey = pickColorKeyForShift(shift.copy(title = effectiveBaseTitle), colorKeys)
             )
         }
 
