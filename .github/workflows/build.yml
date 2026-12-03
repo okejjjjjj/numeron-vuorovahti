@@ -23,13 +23,6 @@ jobs:
         uses: actions/checkout@v4
 
 
-      - name: Set up Python & Pillow
-        uses: actions/setup-python@v5
-        with:
-          python-version: '3.11'
-      - name: Install Pillow
-        run: pip install --upgrade pip pillow
-        
 
 
       - name: Run patch.py if present
