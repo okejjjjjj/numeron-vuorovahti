@@ -11,7 +11,7 @@ on:
       build_type:
         description: "Mitä rakennetaan"
         required: true
-        default: "debug"
+        default: "release"
         type: choice
         options:
           - debug
