@@ -1,23 +1,20 @@
 #!/usr/bin/env python3
 # Numeron Vuorovahti – Idempotentti patch.py:
-# - Poistaa päällekkäisen vanhan PeriodNumbering- ja resolvePeriodNumbering-lohkon
-# - Varmistaa enemmistöpäiväsääntöön perustuvan PeriodNumbering-, majorityYearOfPeriod- ja resolvePeriodNumbering-toteutuksen
-# - Varmistaa muodon "Lista <nro>/<vuosi> (<pvm>)" ("List <nro>/<vuosi> (<pvm>)") kalenterissa ja jaksokortissa
-# - Korottaa versionCode +1 ja versionName +1 app/build.gradle.kts-tiedostossa vain muutosten yhteydessä
+# 1. Päivittää kuvakeresurssit (mipmap-*/ic_launcher.png ja drawable/ic_launcher_foreground.png), jos lähdekuva löytyy juuresta
+# 2. Korottaa versionCode +1 ja versionName +1 tiedostossa app/build.gradle.kts vain, jos muutoksia syntyi
 
 import re
 import sys
 from pathlib import Path
 
-OLD_DUPLICATE_BLOCK = '    private data class PeriodNumbering(\n        val numberText: String,\n        val year: Int,\n        val isUncertain: Boolean\n    )\n\n    private fun resolvePeriodNumbering(periodStart: LocalDate, periodEnd: LocalDate, anchorMonday: LocalDate): PeriodNumbering {\n        val defaultAnchor = LocalDate.of(2026, 12, 28)\n        val idxFromAnchor = Math.floorDiv(ChronoUnit.DAYS.between(anchorMonday, periodStart), PERIOD_DAYS)\n        val listYear = if (periodEnd.monthValue == 1 && periodEnd.dayOfMonth <= 21) periodEnd.year else periodStart.year\n\n        if (anchorMonday == defaultAnchor) {\n            if (idxFromAnchor >= 0L && listYear == 2027) {\n                val num = (idxFromAnchor + 1L).coerceAtLeast(1L)\n                return PeriodNumbering(\n                    numberText = num.toString(),\n                    year = 2027,\n                    isUncertain = false\n                )\n            }\n            return PeriodNumbering(\n                numberText = "?",\n                year = listYear,\n                isUncertain = true\n            )\n        }\n\n        val uncertain = idxFromAnchor < 0L\n        val numStr = if (uncertain) "?" else (idxFromAnchor + 1L).coerceAtLeast(1L).toString()\n        return PeriodNumbering(\n            numberText = numStr,\n            year = listYear,\n            isUncertain = uncertain\n        )\n    }\n\n'
-CLEAN_BLOCK = '    private data class PeriodNumbering(\n        val number: Int,\n        val year: Int\n    ) {\n        val numberText: String get() = number.toString()\n    }\n\n    private fun majorityYearOfPeriod(periodStart: LocalDate): Int {\n        var countStartYear = 0\n        val startYear = periodStart.year\n        for (offset in 0 until PERIOD_DAYS.toInt()) {\n            if (periodStart.plusDays(offset.toLong()).year == startYear) {\n                countStartYear++\n            }\n        }\n        return if (countStartYear * 2 >= PERIOD_DAYS.toInt()) startYear else startYear + 1\n    }\n\n    private fun resolvePeriodNumbering(periodStart: LocalDate, periodEnd: LocalDate, anchorMonday: LocalDate): PeriodNumbering {\n        val k = Math.floorDiv(ChronoUnit.DAYS.between(anchorMonday, periodStart), PERIOD_DAYS)\n        val targetYear = majorityYearOfPeriod(periodStart)\n        var firstKInYear = k\n        while (majorityYearOfPeriod(anchorMonday.plusDays((firstKInYear - 1L) * PERIOD_DAYS)) == targetYear) {\n            firstKInYear--\n        }\n        val num = ((k - firstKInYear) + 1L).coerceAtLeast(1L).toInt()\n        return PeriodNumbering(\n            number = num,\n            year = targetYear\n        )\n    }\n'
-ANCHOR_INSERT_TARGET = '    private fun resolvePeriodAnchorMonday(): LocalDate {'
+try:
+    from PIL import Image
+except ImportError:
+    Image = None
 
 
 def find_file(filename: str) -> Path | None:
     candidates = [
-        Path("app/src/main/java/fi/numeron/vuorovahti") / filename,
-        Path("src/main/java/fi/numeron/vuorovahti") / filename,
         Path("app") / filename,
         Path(filename),
     ]
@@ -28,6 +25,13 @@ def find_file(filename: str) -> Path | None:
         if ".git" not in p.parts and "build" not in p.parts:
             return p
     return None
+
+
+def find_res_root() -> Path:
+    for c in [Path("app/src/main/res"), Path("src/main/res")]:
+        if c.exists():
+            return c
+    return Path("app/src/main/res")
 
 
 def read_text_keep_nl(path: Path) -> tuple[str, str]:
@@ -43,33 +47,52 @@ def write_text_keep_nl(path: Path, content: str, nl: str) -> None:
     path.write_bytes(out.encode("utf-8"))
 
 
-def patch_native_shifts_view(path: Path) -> bool:
-    text, nl = read_text_keep_nl(path)
-    orig = text
+def find_icon_source() -> Path | None:
+    for name in ["12366.jpg", "12366.png", "icon_master.png", "icon_master.jpg", "icon_source.png", "icon_source.jpg"]:
+        p = Path(name)
+        if p.exists() and p.is_file():
+            return p
+    return None
 
-    if OLD_DUPLICATE_BLOCK in text:
-        text = text.replace(OLD_DUPLICATE_BLOCK, "", 1)
-        print("  [PÄIVITETTY] NativeShiftsView: poistettu päällekkäinen vanha PeriodNumbering/resolvePeriodNumbering-lohko")
 
-    if "private fun majorityYearOfPeriod(" not in text and ANCHOR_INSERT_TARGET in text:
-        text = text.replace(ANCHOR_INSERT_TARGET, CLEAN_BLOCK + "\n" + ANCHOR_INSERT_TARGET, 1)
-        print("  [PÄIVITETTY] NativeShiftsView: lisätty majorityYearOfPeriod- ja resolvePeriodNumbering-logiikka")
-    else:
-        print("  [OK - jo paikallaan] NativeShiftsView: majorityYearOfPeriod- ja resolvePeriodNumbering-logiikka")
+def patch_icons() -> bool:
+    src_path = find_icon_source()
+    if src_path is None:
+        print("  [OHITETTU] Kuvalähdettä (esim. 12366.jpg) ei löytynyt juuresta")
+        return False
+    if Image is None:
+        print("  [VAROITUS] Pillow (PIL) ei ole saatavilla; kuvakkeita ei voitu generoida")
+        return False
 
-    old_bar_space = re.sub(
-        r'("List\s+\$\{pNum\.numberText\})\s+(\$\{pNum\.year\}\s+\(\$shortRange\)")',
-        r"\1/\2",
-        text,
-    )
-    if old_bar_space != text:
-        text = old_bar_space
-        print("  [PÄIVITETTY] NativeShiftsView: väliotsikon kauttaviiva korjattu")
+    res_root = find_res_root()
+    im = Image.open(src_path).convert("RGBA")
+    w, h = im.size
+    side = min(w, h)
+    square = im.crop(((w - side) // 2, (h - side) // 2, (w + side) // 2, (h + side) // 2))
 
-    if text != orig:
-        write_text_keep_nl(path, text, nl)
-        return True
-    return False
+    mipmaps = {
+        "mipmap-mdpi": 48,
+        "mipmap-hdpi": 72,
+        "mipmap-xhdpi": 96,
+        "mipmap-xxhdpi": 144,
+        "mipmap-xxxhdpi": 192,
+    }
+    for folder, px in mipmaps.items():
+        out_dir = res_root / folder
+        out_dir.mkdir(parents=True, exist_ok=True)
+        square.resize((px, px), Image.Resampling.LANCZOS).save(out_dir / "ic_launcher.png")
+
+    fg_size = 432
+    fg_canvas = Image.new("RGBA", (fg_size, fg_size), (0, 0, 0, 0))
+    inner_px = int(fg_size * 0.68)
+    inner_im = square.resize((inner_px, inner_px), Image.Resampling.LANCZOS).convert("RGBA")
+    fg_canvas.paste(inner_im, ((fg_size - inner_px) // 2, (fg_size - inner_px) // 2), inner_im)
+    fg_path = res_root / "drawable" / "ic_launcher_foreground.png"
+    fg_path.parent.mkdir(parents=True, exist_ok=True)
+    fg_canvas.save(fg_path)
+
+    print(f"  [PÄIVITETTY] Kuvakkeet luotu lähteestä {src_path.name} ({w}x{h} -> mipmap + drawable/ic_launcher_foreground.png)")
+    return True
 
 
 def patch_build_gradle(path: Path, should_bump: bool) -> bool:
@@ -97,22 +120,18 @@ def patch_build_gradle(path: Path, should_bump: bool) -> bool:
 
 
 def main() -> int:
-    changed = 0
-    nsv_p = find_file("NativeShiftsView.kt")
-    if nsv_p is None:
-        print("[VIRHE] NativeShiftsView.kt ei löytynyt")
-        return 1
-    print(f"Käsitellään: {nsv_p}")
-    if patch_native_shifts_view(nsv_p):
-        changed += 1
+    changed_count = 0
+
+    if patch_icons():
+        changed_count += 1
 
     gr_p = find_file("build.gradle.kts")
     if gr_p is not None:
         print(f"Käsitellään: {gr_p}")
-        if patch_build_gradle(gr_p, should_bump=(changed > 0)):
-            changed += 1
+        if patch_build_gradle(gr_p, should_bump=(changed_count > 0)):
+            changed_count += 1
 
-    print(f"\nValmis! Muokattuja tiedostoja: {changed}.")
+    print(f"\nValmis! Muokattuja kokonaisuuksia/tiedostoja: {changed_count}.")
     return 0
 
 
