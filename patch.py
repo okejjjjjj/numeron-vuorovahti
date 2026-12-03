@@ -1,37 +1,85 @@
 #!/usr/bin/env python3
 # Numeron Vuorovahti - Idempotentti patch.py
-# - Estää synkronoidun aikavälin ulkopuolella olevien (kuten myöhempien kuukausien)
-#   kalenterimerkintöjen virheellisen poiston tiedostossa CalendarSyncHelper.kt
+# - Rikastaa ja yhdenmukaistaa demotilan vuorolistan (DemoModeHelper.kt):
+#   sisältää menneen sairauslomapäivän, menneen vuoron, tämän päivän vuoron,
+#   osapäivä-/lyhyen vuoron sekä useampia aamu-, ilta- ja yövuoroja
 # - Korottaa versionCode +1 ja versionName +1 tiedostossa app/build.gradle.kts vain, jos muutoksia syntyi
 
 import re
 import sys
 from pathlib import Path
 
-TARGET = """        for (removedEx in unmatchedOwned) {
-            val alreadyStarted = if (removedEx.isAllDay) {
-                removedEx.startMs <= todayStartUtcMs
-            } else {
-                removedEx.startMs <= nowMs
-            }
-            if (alreadyStarted) continue"""
+TARGET = """        val sharedEvening = demoShift(2, 13, 2, 21, eveningDesc)
+        val sharedLeave = WorkShift(leaveTitle, today.plusDays(5).atStartOfDay(), today.plusDays(7).atStartOfDay(), true)
 
-REPLACEMENT = """        val maxSyncedEndMs = shifts.maxOfOrNull { sh ->
-            if (sh.isAllDayLeave) {
-                sh.end.toInstant(ZoneOffset.UTC).toEpochMilli()
-            } else {
-                sh.end.atZone(systemZone).toInstant().toEpochMilli()
-            }
-        }
+        return if ((variant and 1) == 0) {
+            listOf(
+                demoShift(1, 7, 1, 15, morningDesc),
+                sharedEvening,
+                demoShift(3, 21, 4, 7, nightDesc),
+                sharedLeave
+            )
+        } else {
+            listOf(
+                demoShift(1, 13, 1, 21, eveningDesc),
+                sharedEvening,
+                demoShift(4, 7, 4, 15, morningDesc),
+                sharedLeave
+            )
+        }"""
 
-        for (removedEx in unmatchedOwned) {
-            if (maxSyncedEndMs == null || removedEx.startMs >= maxSyncedEndMs) continue
-            val alreadyStarted = if (removedEx.isAllDay) {
-                removedEx.startMs <= todayStartUtcMs
-            } else {
-                removedEx.startMs <= nowMs
-            }
-            if (alreadyStarted) continue"""
+REPLACEMENT = """        val pastSickLeave = WorkShift(
+            title = if (en) "Sick Leave (Demo)" else "Sairausloma (Demo)",
+            start = today.minusDays(4).atStartOfDay(),
+            end = today.minusDays(3).atStartOfDay(),
+            isAllDayLeave = true,
+            location = unitName,
+            description = if (en) "Past sick leave" else "Mennyt sairauslomapäivä"
+        )
+        val pastMorning = demoShift(-2, 7, -2, 15, morningDesc)
+        val todayShift = demoShift(0, 7, 0, 15, morningDesc)
+        val partialShift = demoShift(
+            1,
+            8,
+            1,
+            12,
+            if (en) "Partial shift • Nurse" else "Osapäivä / lyhyt vuoro • Hoitaja"
+        )
+        val sharedEvening = demoShift(2, 13, 2, 21, eveningDesc)
+        val sharedLeave = WorkShift(
+            leaveTitle,
+            today.plusDays(5).atStartOfDay(),
+            today.plusDays(7).atStartOfDay(),
+            true,
+            unitName,
+            if (en) "Annual leave" else "Vuosiloma"
+        )
+
+        return if ((variant and 1) == 0) {
+            listOf(
+                pastSickLeave,
+                pastMorning,
+                todayShift,
+                partialShift,
+                sharedEvening,
+                demoShift(3, 21, 4, 7, nightDesc),
+                sharedLeave,
+                demoShift(8, 12, 8, 20, eveningDesc),
+                demoShift(10, 7, 10, 15, morningDesc)
+            )
+        } else {
+            listOf(
+                pastSickLeave,
+                demoShift(-3, 13, -3, 21, eveningDesc),
+                todayShift,
+                demoShift(1, 13, 1, 21, eveningDesc),
+                partialShift,
+                sharedEvening,
+                demoShift(4, 7, 4, 15, morningDesc),
+                sharedLeave,
+                demoShift(9, 21, 10, 7, nightDesc)
+            )
+        }"""
 
 
 def find_file(filename: str) -> Path | None:
@@ -63,17 +111,17 @@ def write_text_keep_nl(path: Path, content: str, nl: str) -> None:
     path.write_bytes(out.encode("utf-8"))
 
 
-def patch_calendar_sync_helper(path: Path) -> bool:
+def patch_demo_mode_helper(path: Path) -> bool:
     text, nl = read_text_keep_nl(path)
     orig = text
 
-    if "val maxSyncedEndMs = shifts.maxOfOrNull" in text:
-        print("  [OK - jo sovellettu] CalendarSyncHelper: aikarajan ulkopuolisten merkintöjen suojaus")
+    if "val pastSickLeave = WorkShift(" in text:
+        print("  [OK - jo sovellettu] DemoModeHelper: rikastettu demovuorolista")
     elif TARGET in text:
         text = text.replace(TARGET, REPLACEMENT, 1)
-        print("  [PÄIVITETTY] CalendarSyncHelper: suojattu synkronoidun aikarajan ulkopuoliset merkinnät poistolta")
+        print("  [PÄIVITETTY] DemoModeHelper: lisätty mennyt sairausloma, nykypäivän vuoro, osapäivävuoro ja lisävuoroja")
     else:
-        print("  [VAROITUS - kohdetta ei löytynyt] CalendarSyncHelper")
+        print("  [VAROITUS - kohdetta ei löytynyt] DemoModeHelper")
 
     if text != orig:
         write_text_keep_nl(path, text, nl)
@@ -107,12 +155,12 @@ def patch_build_gradle(path: Path, should_bump: bool) -> bool:
 
 def main() -> int:
     changed = 0
-    csh_p = find_file("CalendarSyncHelper.kt")
-    if csh_p is None:
-        print("[VIRHE] CalendarSyncHelper.kt ei löytynyt")
+    dm_p = find_file("DemoModeHelper.kt")
+    if dm_p is None:
+        print("[VIRHE] DemoModeHelper.kt ei löytynyt")
         return 1
-    print(f"Käsitellään: {csh_p}")
-    if patch_calendar_sync_helper(csh_p):
+    print(f"Käsitellään: {dm_p}")
+    if patch_demo_mode_helper(dm_p):
         changed += 1
 
     gr_p = find_file("build.gradle.kts")
