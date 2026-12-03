@@ -91,22 +91,56 @@ object DemoModeHelper {
                 description = desc
             )
 
+        val pastSickLeave = WorkShift(
+            title = if (en) "Sick Leave (Demo)" else "Sairausloma (Demo)",
+            start = today.minusDays(4).atStartOfDay(),
+            end = today.minusDays(3).atStartOfDay(),
+            isAllDayLeave = true,
+            location = unitName,
+            description = if (en) "Past sick leave" else "Mennyt sairauslomapäivä"
+        )
+        val pastMorning = demoShift(-2, 7, -2, 15, morningDesc)
+        val todayShift = demoShift(0, 7, 0, 15, morningDesc)
+        val partialShift = demoShift(
+            1,
+            8,
+            1,
+            12,
+            if (en) "Partial shift • Nurse" else "Osapäivä / lyhyt vuoro • Hoitaja"
+        )
         val sharedEvening = demoShift(2, 13, 2, 21, eveningDesc)
-        val sharedLeave = WorkShift(leaveTitle, today.plusDays(5).atStartOfDay(), today.plusDays(7).atStartOfDay(), true)
+        val sharedLeave = WorkShift(
+            leaveTitle,
+            today.plusDays(5).atStartOfDay(),
+            today.plusDays(7).atStartOfDay(),
+            true,
+            unitName,
+            if (en) "Annual leave" else "Vuosiloma"
+        )
 
         return if ((variant and 1) == 0) {
             listOf(
-                demoShift(1, 7, 1, 15, morningDesc),
+                pastSickLeave,
+                pastMorning,
+                todayShift,
+                partialShift,
                 sharedEvening,
                 demoShift(3, 21, 4, 7, nightDesc),
-                sharedLeave
+                sharedLeave,
+                demoShift(8, 12, 8, 20, eveningDesc),
+                demoShift(10, 7, 10, 15, morningDesc)
             )
         } else {
             listOf(
+                pastSickLeave,
+                demoShift(-3, 13, -3, 21, eveningDesc),
+                todayShift,
                 demoShift(1, 13, 1, 21, eveningDesc),
+                partialShift,
                 sharedEvening,
                 demoShift(4, 7, 4, 15, morningDesc),
-                sharedLeave
+                sharedLeave,
+                demoShift(9, 21, 10, 7, nightDesc)
             )
         }
     }
