@@ -999,6 +999,42 @@ class NativeShiftsView(
         }
     }
 
+    private data class PeriodNumbering(
+        val numberText: String,
+        val year: Int,
+        val isUncertain: Boolean
+    )
+
+    private fun resolvePeriodNumbering(periodStart: LocalDate, periodEnd: LocalDate, anchorMonday: LocalDate): PeriodNumbering {
+        val defaultAnchor = LocalDate.of(2026, 12, 28)
+        val idxFromAnchor = Math.floorDiv(ChronoUnit.DAYS.between(anchorMonday, periodStart), PERIOD_DAYS)
+        val listYear = if (periodEnd.monthValue == 1 && periodEnd.dayOfMonth <= 21) periodEnd.year else periodStart.year
+
+        if (anchorMonday == defaultAnchor) {
+            if (idxFromAnchor >= 0L && listYear == 2027) {
+                val num = (idxFromAnchor + 1L).coerceAtLeast(1L)
+                return PeriodNumbering(
+                    numberText = num.toString(),
+                    year = 2027,
+                    isUncertain = false
+                )
+            }
+            return PeriodNumbering(
+                numberText = "?",
+                year = listYear,
+                isUncertain = true
+            )
+        }
+
+        val uncertain = idxFromAnchor < 0L
+        val numStr = if (uncertain) "?" else (idxFromAnchor + 1L).coerceAtLeast(1L).toString()
+        return PeriodNumbering(
+            numberText = numStr,
+            year = listYear,
+            isUncertain = uncertain
+        )
+    }
+
     private fun resolvePeriodAnchorMonday(): LocalDate {
         val prefs = context.getSharedPreferences("NumeronPrefs", Context.MODE_PRIVATE)
         val raw = prefs.getString("shift_period_anchor_iso", "2026-12-28").orEmpty().trim()
@@ -1147,6 +1183,13 @@ class NativeShiftsView(
             setPadding(dp(20), dp(4), dp(20), dp(6))
         }
 
+        val pNum = resolvePeriodNumbering(periodStart, periodEnd, resolvePeriodAnchorMonday())
+        val fullRange = "${periodStart.format(FMT_DATE_SINGLE)} – ${periodEnd.format(FMT_DATE_SINGLE)}"
+        val cardTitleText = if (en) {
+            "List ${pNum.numberText}/${pNum.year} ($fullRange)"
+        } else {
+            "Lista ${pNum.numberText}/${pNum.year} ($fullRange)"
+        }
         root.addView(
             TextView(context).apply {
                 text = if (en) "3-WEEK SHIFT PERIOD" else "3 VIIKON TYÖVUOROLISTA"
@@ -1158,9 +1201,9 @@ class NativeShiftsView(
         )
         root.addView(
             TextView(context).apply {
-                text = "${periodStart.format(FMT_DATE_SINGLE)} – ${periodEnd.format(FMT_DATE_SINGLE)}"
+                text = cardTitleText
                 setTextColor(Color.parseColor(UiStyleHelper.textPrimaryHex(context)))
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 17.5f)
                 setTypeface(null, Typeface.BOLD)
                 setPadding(0, dp(3), 0, dp(12))
                 UiStyleHelper.applyTabularNums(this)
@@ -1670,10 +1713,15 @@ class NativeShiftsView(
                     orientation = HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
                 }
-                val labelPrefix = if (en) "Period" else "Työvuorolista"
-                val rangeText = "${periodStart.format(FMT_SHORT_DATE)}–${periodEnd.format(FMT_SHORT_DATE)}"
+                val pNum = resolvePeriodNumbering(periodStart, periodEnd, anchorMonday)
+                val shortRange = "${periodStart.format(FMT_SHORT_DATE)}–${periodEnd.format(FMT_SHORT_DATE)}"
+                val listHeaderText = if (en) {
+                    "List ${pNum.numberText}/${pNum.year} ($shortRange)"
+                } else {
+                    "Lista ${pNum.numberText}/${pNum.year} ($shortRange)"
+                }
                 val pTv = TextView(context).apply {
-                    text = "$labelPrefix $rangeText"
+                    text = listHeaderText
                     setTextColor(if (isPeriodStartRow) periodAccentColor else textMutedColor)
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
                     setTypeface(null, if (isPeriodStartRow) Typeface.BOLD else Typeface.NORMAL)
