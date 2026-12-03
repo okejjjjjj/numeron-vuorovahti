@@ -1,44 +1,22 @@
 #!/usr/bin/env python3
 # Numeron Vuorovahti - Idempotentti patch.py
-# - Korjaa virheellisesti PreparedShift(...)-argumenttien sekaan sijoitetun effectiveBaseTitle-rivin
-# - Vientiin 'Vuosiloma, ennalta tiedetty' otsikolla 'Loma' ja säilyttää muiden poissaolojen otsikot
-# - Asettaa lomille vihreän/basilika-väriavaimen ja kartoittaa 10 vuoroväriä Google-kalenterin palettiin
+# - Poistaa kaksoiskappaleet (Conflicting overloads) funktioista isVacationLeaveShift ja normalizeLeaveTitle
+#   tiedostossa CalendarSyncHelper.kt ja varmistaa 10-värisen Google-kalenterikartoituksen
 # - Korottaa versionCode +1 ja versionName +1 tiedostossa app/build.gradle.kts vain, jos muutoksia syntyi
 
 import re
 import sys
 from pathlib import Path
 
-NP_TARGET = """                val spanDays = parseAbsenceSpanDays(item.attr("style"))
+VACATION_FN_RE = re.compile(
+    r"\n    private fun isVacationLeaveShift\(shift: WorkShift\): Boolean \{[\s\S]*?\n    \}\n"
+)
+NORM_FN_RE = re.compile(
+    r"\n    private fun normalizeLeaveTitle\(rawTitle: String\): String \{[\s\S]*?\n    \}\n"
+)
 
-                if (isTrainingAbsence(nameText)) {"""
-
-NP_REPLACEMENT = """                val normalizedTitle = if (
-                    nameText.trim().equals("vuosiloma, ennalta tiedetty", ignoreCase = true) ||
-                        nameText.trim().startsWith("vuosiloma, ennalta tiedetty", ignoreCase = true)
-                ) {
-                    "Loma"
-                } else {
-                    nameText
-                }
-                val spanDays = parseAbsenceSpanDays(item.attr("style"))
-
-                if (isTrainingAbsence(normalizedTitle)) {"""
-
-NP_TITLE_TARGET = """                    shifts.add(
-                        WorkShift(
-                            title = nameText,
-                            start = leaveStart,
-                            end = leaveEnd,"""
-
-NP_TITLE_REPLACEMENT = """                    shifts.add(
-                        WorkShift(
-                            title = normalizedTitle,
-                            start = leaveStart,
-                            end = leaveEnd,"""
-
-CSH_HELPER_INSERT_BEFORE = "    private fun resolveGoogleShiftColorKeys(context: Context, calendarId: Long): ShiftColorKeys {"
-CSH_HELPER_BLOCK = """    private fun isVacationLeaveShift(shift: WorkShift): Boolean {
+HELPERS_SINGLE = """
+    private fun isVacationLeaveShift(shift: WorkShift): Boolean {
         if (!shift.isAllDayLeave) return false
         val lower = shift.title.trim().lowercase()
         return lower == "loma" ||
@@ -75,85 +53,15 @@ CSH_HELPER_BLOCK = """    private fun isVacationLeaveShift(shift: WorkShift): Bo
         Color.rgb(82, 92, 108) -> Color.rgb(97, 97, 97)
         else -> appRgb
     }
+"""
 
-    private fun resolveGoogleShiftColorKeys(context: Context, calendarId: Long): ShiftColorKeys {"""
-
-CSH_PICK_OLD = """    private fun pickColorKeyForShift(shift: WorkShift, keys: ShiftColorKeys): String? {
-        if (shift.isAllDayLeave) return null
-        val startMinutes = shift.start.hour * 60 + shift.start.minute
-        val endMinutes = shift.end.hour * 60 + shift.end.minute
-        val crossesMidnight = shift.end.toLocalDate().isAfter(shift.start.toLocalDate()) || endMinutes < startMinutes
-
-        return when {
-            crossesMidnight || startMinutes >= 20 * 60 || startMinutes < 4 * 60 -> keys.purpleKey
-            startMinutes >= 11 * 60 + 30 -> keys.orangeKey
-            else -> keys.greenKey
-        }
-    }"""
-
-CSH_PICK_NEW = """    private fun pickColorKeyForShift(shift: WorkShift, keys: ShiftColorKeys): String? {
-        if (shift.isAllDayLeave) {
-            return if (isVacationLeaveShift(shift)) keys.greenKey else null
-        }
-        val startMinutes = shift.start.hour * 60 + shift.start.minute
-        val endMinutes = shift.end.hour * 60 + shift.end.minute
-        val crossesMidnight = shift.end.toLocalDate().isAfter(shift.start.toLocalDate()) || endMinutes < startMinutes
-
-        return when {
-            crossesMidnight || startMinutes >= 20 * 60 || startMinutes < 4 * 60 -> keys.purpleKey
-            startMinutes >= 11 * 60 + 30 -> keys.orangeKey
-            else -> keys.greenKey
-        }
-    }"""
-
-CSH_RGB_OLD = """        val morningRgb = prefs.getInt("color_morning_rgb", SettingsDialogHelper.DEFAULT_MORNING_RGB)
+RGB_CALL_OLD = """        val morningRgb = prefs.getInt("color_morning_rgb", SettingsDialogHelper.DEFAULT_MORNING_RGB)
         val eveningRgb = prefs.getInt("color_evening_rgb", SettingsDialogHelper.DEFAULT_EVENING_RGB)
         val nightRgb = prefs.getInt("color_night_rgb", SettingsDialogHelper.DEFAULT_NIGHT_RGB)"""
 
-CSH_RGB_NEW = """        val morningRgb = mapAppRgbToGoogleTargetRgb(prefs.getInt("color_morning_rgb", SettingsDialogHelper.DEFAULT_MORNING_RGB))
+RGB_CALL_NEW = """        val morningRgb = mapAppRgbToGoogleTargetRgb(prefs.getInt("color_morning_rgb", SettingsDialogHelper.DEFAULT_MORNING_RGB))
         val eveningRgb = mapAppRgbToGoogleTargetRgb(prefs.getInt("color_evening_rgb", SettingsDialogHelper.DEFAULT_EVENING_RGB))
         val nightRgb = mapAppRgbToGoogleTargetRgb(prefs.getInt("color_night_rgb", SettingsDialogHelper.DEFAULT_NIGHT_RGB))"""
-
-CSH_PREP_OLD = """            PreparedShift(
-                shift = shift,
-                newStartMs = newStartMs,
-                newEndMs = newEndMs,
-                desiredTitle = formatShiftTitle(
-                    if (!shift.isAllDayLeave &&
-                        shift.location.isNotBlank() &&
-                        !shift.title.endsWith("↗") &&
-                        isOtherLocationWorkShift(context, shift.title, shift.location)
-                    ) {
-                        "${shift.title} ↗"
-                    } else {
-                        shift.title
-                    },
-                    userTag
-                ),
-                fullDescription = buildFullDescription(shift.description, userTag),
-                desiredColorKey = pickColorKeyForShift(shift, colorKeys)
-            )"""
-
-CSH_PREP_NEW = """            val effectiveBaseTitle = if (shift.isAllDayLeave) normalizeLeaveTitle(shift.title) else shift.title
-            PreparedShift(
-                shift = shift,
-                newStartMs = newStartMs,
-                newEndMs = newEndMs,
-                desiredTitle = formatShiftTitle(
-                    if (!shift.isAllDayLeave &&
-                        shift.location.isNotBlank() &&
-                        !shift.title.endsWith("↗") &&
-                        isOtherLocationWorkShift(context, shift.title, shift.location)
-                    ) {
-                        "${shift.title} ↗"
-                    } else {
-                        effectiveBaseTitle
-                    },
-                    userTag
-                ),
-                fullDescription = buildFullDescription(shift.description, userTag),
-                desiredColorKey = pickColorKeyForShift(shift.copy(title = effectiveBaseTitle), colorKeys)
-            )"""
 
 
 def find_file(filename: str) -> Path | None:
@@ -185,52 +93,40 @@ def write_text_keep_nl(path: Path, content: str, nl: str) -> None:
     path.write_bytes(out.encode("utf-8"))
 
 
-def patch_numeron_parser(path: Path) -> bool:
-    text, nl = read_text_keep_nl(path)
-    orig = text
-    if "val normalizedTitle = if (" not in text and NP_TARGET in text:
-        text = text.replace(NP_TARGET, NP_REPLACEMENT, 1)
-    if "title = normalizedTitle," in text and NP_TITLE_TARGET in text:
-        text = text.replace(NP_TITLE_TARGET, NP_TITLE_REPLACEMENT, 1)
-    if text != orig:
-        write_text_keep_nl(path, text, nl)
-        print("  [PÄIVITETTY] NumeronParser: 'Vuosiloma, ennalta tiedetty' -> 'Loma'")
-        return True
-    print("  [OK - jo sovellettu] NumeronParser")
-    return False
-
-
 def patch_calendar_sync_helper(path: Path) -> bool:
     text, nl = read_text_keep_nl(path)
     orig = text
 
-    misplaced = re.search(
-        r"(            PreparedShift\(\n(?:                [^\n]+\n)*?)                val effectiveBaseTitle = if \(shift\.isAllDayLeave\) normalizeLeaveTitle\(shift\.title\) else shift\.title\n",
-        text,
+    v_matches = list(VACATION_FN_RE.finditer(text))
+    n_matches = list(NORM_FN_RE.finditer(text))
+    has_dup = len(v_matches) > 1 or len(n_matches) > 1
+    missing_helpers = (
+        len(v_matches) == 0
+        or len(n_matches) == 0
+        or "private fun mapAppRgbToGoogleTargetRgb(" not in text
     )
-    if misplaced:
-        text = (
-            text[: misplaced.start()]
-            + "            val effectiveBaseTitle = if (shift.isAllDayLeave) normalizeLeaveTitle(shift.title) else shift.title\n"
-            + misplaced.group(1)
-            + text[misplaced.end() :]
-        )
-        print("  [KORJATTU] CalendarSyncHelper: siirretty effectiveBaseTitle PreparedShift(...)-kutsun ulkopuolelle")
 
-    if "private fun mapAppRgbToGoogleTargetRgb(" not in text and CSH_HELPER_INSERT_BEFORE in text:
-        text = text.replace(CSH_HELPER_INSERT_BEFORE, CSH_HELPER_BLOCK, 1)
-    if CSH_PICK_OLD in text:
-        text = text.replace(CSH_PICK_OLD, CSH_PICK_NEW, 1)
-    if CSH_RGB_OLD in text:
-        text = text.replace(CSH_RGB_OLD, CSH_RGB_NEW, 1)
-    if CSH_PREP_OLD in text:
-        text = text.replace(CSH_PREP_OLD, CSH_PREP_NEW, 1)
+    if has_dup or missing_helpers:
+        text = VACATION_FN_RE.sub("\n", text)
+        text = NORM_FN_RE.sub("\n", text)
+        text = re.sub(
+            r"\n    private fun mapAppRgbToGoogleTargetRgb\(appRgb: Int\): Int = when \(appRgb\) \{[\s\S]*?\n    \}\n",
+            "\n",
+            text,
+        )
+        anchor = "    private fun resolveGoogleShiftColorKeys("
+        if anchor in text:
+            text = text.replace(anchor, HELPERS_SINGLE.lstrip("\n") + "\n" + anchor, 1)
+            print("  [KORJATTU] CalendarSyncHelper: poistettu päällekkäiset funktiot ja asetettu yksi ehjä versio")
+
+    if RGB_CALL_OLD in text:
+        text = text.replace(RGB_CALL_OLD, RGB_CALL_NEW, 1)
+        print("  [PÄIVITETTY] CalendarSyncHelper: kytketty värikartoitus aamu/ilta/yö-RGB-arvoihin")
 
     if text != orig:
         write_text_keep_nl(path, text, nl)
-        print("  [PÄIVITETTY] CalendarSyncHelper: lomaotsikko, vihreä väriavain ja 10-värin kartoitus")
         return True
-    print("  [OK - jo sovellettu] CalendarSyncHelper")
+    print("  [OK - jo kunnossa] CalendarSyncHelper")
     return False
 
 
@@ -260,17 +156,13 @@ def patch_build_gradle(path: Path, should_bump: bool) -> bool:
 
 def main() -> int:
     changed = 0
-    np_p = find_file("NumeronParser.kt")
-    if np_p is not None:
-        print(f"Käsitellään: {np_p}")
-        if patch_numeron_parser(np_p):
-            changed += 1
-
     csh_p = find_file("CalendarSyncHelper.kt")
-    if csh_p is not None:
-        print(f"Käsitellään: {csh_p}")
-        if patch_calendar_sync_helper(csh_p):
-            changed += 1
+    if csh_p is None:
+        print("[VIRHE] CalendarSyncHelper.kt ei löytynyt")
+        return 1
+    print(f"Käsitellään: {csh_p}")
+    if patch_calendar_sync_helper(csh_p):
+        changed += 1
 
     gr_p = find_file("build.gradle.kts")
     if gr_p is not None:
