@@ -1,27 +1,85 @@
 #!/usr/bin/env python3
 # Numeron Vuorovahti - Idempotentti patch.py
-# - Yhdenmukaistaa demotilan viikkoluettelon ja toivemerkinnät (✦ kalenterissa, Oma toive -kortit)
-#   pääkalenterin ja Toiveet-välilehden kanssa tiedostossa NativeShiftsView.kt
+# - Varmistaa NativeShiftsView.kt:n demotilan viikkoluettelon ja toivemerkintöjen ehjän rakenteen
 # - Korottaa versionCode +1 ja versionName +1 tiedostossa app/build.gradle.kts vain, jos muutoksia syntyi
 
 import re
 import sys
 from pathlib import Path
 
-HELPER_ANCHOR = '    private fun isNewRequestBlockedForPeriod(targetDate: LocalDate): Boolean {'
-DEMO_HELPERS_KT = '    private fun getDemoUserRequestsForDate(targetDate: LocalDate, en: Boolean): List<Pair<String, PersonRequestItem?>> {\n        if (!DemoModeHelper.isDemoEnabled(context)) return emptyList()\n        val today = LocalDate.now()\n        val d1 = today.plusDays(10)\n        val d2 = today.plusDays(14)\n        val out = mutableListOf<Pair<String, PersonRequestItem?>>()\n        if (targetDate == d1) {\n            val title = if (en) "Day off" else "Vapaapäivä"\n            out.add(\n                title to PersonRequestItem(\n                    id = -101L,\n                    typeName = title,\n                    statusCode = 50,\n                    statusText = if (en) "Approved" else "Hyväksytty",\n                    dateFrom = d1,\n                    dateTo = d1,\n                    timeFrom = null,\n                    timeTo = null,\n                    comment = if (en) "Family celebration" else "Perhejuhla",\n                    canEdit = false,\n                    canDelete = false\n                )\n            )\n        }\n        if (targetDate == d2) {\n            val title = if (en) "Morning shift" else "Aamuvuoro"\n            out.add(\n                title to PersonRequestItem(\n                    id = -102L,\n                    typeName = title,\n                    statusCode = 40,\n                    statusText = if (en) "Pending" else "Odottaa käsittelyä",\n                    dateFrom = d2,\n                    dateTo = d2,\n                    timeFrom = null,\n                    timeTo = null,\n                    comment = "",\n                    canEdit = true,\n                    canDelete = true\n                )\n            )\n        }\n        return out\n    }\n\n    private fun buildDemoWeekEntries(wkMon: LocalDate): List<DayListEntry> {\n        val en = DemoModeHelper.isEnglish(context)\n        val demoShifts = DemoModeHelper.generateDemoWorkShifts(context)\n        val weekLabel = "${wkMon.format(FMT_SHORT_DATE)}–${wkMon.plusDays(6).format(FMT_DATE_SINGLE)}"\n        val entries = ArrayList<DayListEntry>(7)\n        for (off in 0L..6L) {\n            val d = wkMon.plusDays(off)\n            val monthData = NumeronApiClient.buildMonthDisplayFromCachedShifts(demoShifts, d.year, d.monthValue)\n            val dayData = monthData?.days?.get(d)\n            val comments = if (d == LocalDate.now()) {\n                listOf(if (en) "Demo shift synced across views" else "Demovuoro synkronoitu eri näkymiin")\n            } else {\n                emptyList()\n            }\n            entries.add(\n                DayListEntry(\n                    date = d,\n                    weekLabel = weekLabel,\n                    shifts = dayData?.shifts.orEmpty(),\n                    absences = dayData?.absences.orEmpty(),\n                    comments = comments,\n                    otherDepartmentTitle = "",\n                    otherRequests = emptyList()\n                )\n            )\n        }\n        return entries\n    }\n\n'
+DEMO_HELPERS_BLOCK = """    private fun getDemoUserRequestsForDate(targetDate: LocalDate, en: Boolean): List<Pair<String, PersonRequestItem?>> {
+        if (!DemoModeHelper.isDemoEnabled(context)) return emptyList()
+        val today = LocalDate.now()
+        val d1 = today.plusDays(10)
+        val d2 = today.plusDays(14)
+        val out = mutableListOf<Pair<String, PersonRequestItem?>>()
+        if (targetDate == d1) {
+            val title = if (en) "Day off" else "Vapaapäivä"
+            out.add(
+                title to PersonRequestItem(
+                    id = -101L,
+                    typeName = title,
+                    statusCode = 50,
+                    statusText = if (en) "Approved" else "Hyväksytty",
+                    dateFrom = d1,
+                    dateTo = d1,
+                    timeFrom = null,
+                    timeTo = null,
+                    comment = if (en) "Family celebration" else "Perhejuhla",
+                    canEdit = false,
+                    canDelete = false
+                )
+            )
+        }
+        if (targetDate == d2) {
+            val title = if (en) "Morning shift" else "Aamuvuoro"
+            out.add(
+                title to PersonRequestItem(
+                    id = -102L,
+                    typeName = title,
+                    statusCode = 40,
+                    statusText = if (en) "Pending" else "Odottaa käsittelyä",
+                    dateFrom = d2,
+                    dateTo = d2,
+                    timeFrom = null,
+                    timeTo = null,
+                    comment = "",
+                    canEdit = true,
+                    canDelete = true
+                )
+            )
+        }
+        return out
+    }
 
-GRID_REQ_OLD = '                val mergedReqBadges = ShiftRequestsHelper.mergeRequestsForDate(\n                    date = date,\n                    displayRequests = dayData?.requests.orEmpty(),\n                    cachedRequests = cachedUserRequests\n                )'
-GRID_REQ_NEW = '                val mergedReqBadges = (\n                    ShiftRequestsHelper.mergeRequestsForDate(\n                        date = date,\n                        displayRequests = dayData?.requests.orEmpty(),\n                        cachedRequests = cachedUserRequests\n                    ) + getDemoUserRequestsForDate(date, en)\n                ).distinctBy { it.first.lowercase() }'
-
-DAY_REQ_OLD = '        val mergedDayRequests = ShiftRequestsHelper.mergeRequestsForDate(\n            date = date,\n            displayRequests = dayData?.requests.orEmpty(),\n            cachedRequests = ShiftRequestsHelper.loadDistinctUserRequests(context)\n        )'
-DAY_REQ_NEW = '        val mergedDayRequests = (\n            ShiftRequestsHelper.mergeRequestsForDate(\n                date = date,\n                displayRequests = dayData?.requests.orEmpty(),\n                cachedRequests = ShiftRequestsHelper.loadDistinctUserRequests(context)\n            ) + getDemoUserRequestsForDate(date, en)\n        ).distinctBy { it.first.lowercase() }'
-
-WEEK_REQ_OLD = '                val mergedDayRequests = ShiftRequestsHelper.mergeRequestsForDate(\n                    date = entry.date,\n                    displayRequests = dayDisplayRequests,\n                    cachedRequests = cachedUserRequests\n                )'
-WEEK_REQ_NEW = '                val mergedDayRequests = (\n                    ShiftRequestsHelper.mergeRequestsForDate(\n                        date = entry.date,\n                        displayRequests = dayDisplayRequests,\n                        cachedRequests = cachedUserRequests\n                    ) + getDemoUserRequestsForDate(entry.date, en)\n                ).distinctBy { it.first.lowercase() }'
-
-LOAD_WEEK_OLD = '            activeJob?.cancel()\n            activeJob = scope.launch {\n                val list = NumeronApiClient.fetchDayListEntries(context, targetAnchor)\n                if (dialog.isShowing && activeAnchor == targetAnchor) {\n                    renderEntries(list, scrollToDate)\n                }\n            }'
-LOAD_WEEK_NEW = '            activeJob?.cancel()\n            activeJob = scope.launch {\n                val list = if (DemoModeHelper.isDemoEnabled(context)) {\n                    buildDemoWeekEntries(wkMon)\n                } else {\n                    NumeronApiClient.fetchDayListEntries(context, targetAnchor)\n                }\n                if (dialog.isShowing && activeAnchor == targetAnchor) {\n                    renderEntries(list, scrollToDate)\n                }\n            }'
+    private fun buildDemoWeekEntries(wkMon: LocalDate): List<DayListEntry> {
+        val en = DemoModeHelper.isEnglish(context)
+        val demoShifts = DemoModeHelper.generateDemoWorkShifts(context)
+        val weekLabel = "${wkMon.format(FMT_SHORT_DATE)}–${wkMon.plusDays(6).format(FMT_DATE_SINGLE)}"
+        val entries = ArrayList<DayListEntry>(7)
+        for (off in 0L..6L) {
+            val d = wkMon.plusDays(off)
+            val monthData = NumeronApiClient.buildMonthDisplayFromCachedShifts(demoShifts, d.year, d.monthValue)
+            val dayData = monthData?.days?.get(d)
+            val comments = if (d == LocalDate.now()) {
+                listOf(if (en) "Demo shift synced across views" else "Demovuoro synkronoitu eri näkymiin")
+            } else {
+                emptyList()
+            }
+            entries.add(
+                DayListEntry(
+                    date = d,
+                    weekLabel = weekLabel,
+                    shifts = dayData?.shifts.orEmpty(),
+                    absences = dayData?.absences.orEmpty(),
+                    comments = comments,
+                    otherDepartmentTitle = "",
+                    otherRequests = emptyList()
+                )
+            )
+        }
+        return entries
+    }"""
 
 
 def find_file(filename: str) -> Path | None:
@@ -57,25 +115,23 @@ def patch_native_shifts_view(path: Path) -> bool:
     text, nl = read_text_keep_nl(path)
     orig = text
 
-    if "private fun buildDemoWeekEntries(" not in text and HELPER_ANCHOR in text:
-        text = text.replace(HELPER_ANCHOR, DEMO_HELPERS_KT + HELPER_ANCHOR, 1)
-        print("  [PÄIVITETTY] NativeShiftsView: lisätty buildDemoWeekEntries ja getDemoUserRequestsForDate")
-
-    if GRID_REQ_OLD in text:
-        text = text.replace(GRID_REQ_OLD, GRID_REQ_NEW, 1)
-        print("  [PÄIVITETTY] NativeShiftsView: liitetty demotoiveet pääkalenterin ruudukkoon")
-
-    if DAY_REQ_OLD in text:
-        text = text.replace(DAY_REQ_OLD, DAY_REQ_NEW, 1)
-        print("  [PÄIVITETTY] NativeShiftsView: liitetty demotoiveet päivän tietokorttiin")
-
-    if WEEK_REQ_OLD in text:
-        text = text.replace(WEEK_REQ_OLD, WEEK_REQ_NEW, 1)
-        print("  [PÄIVITETTY] NativeShiftsView: liitetty demotoiveet viikkoluetteloon")
-
-    if LOAD_WEEK_OLD in text:
-        text = text.replace(LOAD_WEEK_OLD, LOAD_WEEK_NEW, 1)
-        print("  [PÄIVITETTY] NativeShiftsView: yhdistetty demovuorot viikkoluettelon lataukseen")
+    # Ensure balanced helper block before `private fun isNewRequestBlockedForPeriod(`
+    helper_block_re = re.compile(
+        r"    private fun getDemoUserRequestsForDate\([\s\S]*?    private fun isNewRequestBlockedForPeriod\("
+    )
+    if helper_block_re.search(text):
+        current_match = helper_block_re.search(text)
+        expected_snippet = DEMO_HELPERS_BLOCK + "\n\n    private fun isNewRequestBlockedForPeriod("
+        if current_match and current_match.group(0) != expected_snippet:
+            text = text[: current_match.start()] + expected_snippet + text[current_match.end() :]
+            print("  [PÄIVITETTY] NativeShiftsView: korjattu demotilan apufunktiot")
+    elif "    private fun isNewRequestBlockedForPeriod(" in text:
+        text = text.replace(
+            "    private fun isNewRequestBlockedForPeriod(",
+            DEMO_HELPERS_BLOCK + "\n\n    private fun isNewRequestBlockedForPeriod(",
+            1,
+        )
+        print("  [PÄIVITETTY] NativeShiftsView: lisätty demotilan apufunktiot")
 
     if text != orig:
         write_text_keep_nl(path, text, nl)
