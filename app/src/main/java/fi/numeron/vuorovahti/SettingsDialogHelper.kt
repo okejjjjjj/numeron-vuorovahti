@@ -94,16 +94,16 @@ object SettingsDialogHelper {
     private val FMT_DATE_DMY: DateTimeFormatter = DateTimeFormatter.ofPattern("dd.MM.yyyy")
 
     val SHIFT_COLOR_CHOICES = listOf(
-        ShiftColorChoice("Basilika (Vihreä)", Color.rgb(11, 128, 67), "Basil (Green)"),
-        ShiftColorChoice("Salvia (Vaaleanvihreä)", Color.rgb(51, 182, 121), "Sage (Light green)"),
-        ShiftColorChoice("Mandariini (Oranssi)", Color.rgb(244, 81, 30), "Tangerine (Orange)"),
-        ShiftColorChoice("Banaani (Keltainen)", Color.rgb(246, 191, 38), "Banana (Yellow)"),
-        ShiftColorChoice("Viinirypäle (Lila)", Color.rgb(142, 36, 170), "Grape (Purple)"),
-        ShiftColorChoice("Mustikka (Sininen)", Color.rgb(63, 81, 181), "Blueberry (Blue)"),
-        ShiftColorChoice("Riikinkukko (Turkoosi)", Color.rgb(3, 155, 229), "Peacock (Turquoise)"),
-        ShiftColorChoice("Flamingo (Vaaleanpunainen)", Color.rgb(230, 124, 115), "Flamingo (Pink)"),
-        ShiftColorChoice("Tomaatti (Punainen)", Color.rgb(213, 0, 0), "Tomato (Red)"),
-        ShiftColorChoice("Grafiitti (Harmaa)", Color.rgb(97, 97, 97), "Graphite (Gray)")
+        ShiftColorChoice("Havunvihreä", Color.rgb(22, 101, 74), "Pine Green"),
+        ShiftColorChoice("Salvia", Color.rgb(62, 138, 110), "Sage"),
+        ShiftColorChoice("Meren sininen", Color.rgb(32, 98, 148), "Marine Blue"),
+        ShiftColorChoice("Teräksensininen", Color.rgb(58, 92, 138), "Steel Blue"),
+        ShiftColorChoice("Luumu", Color.rgb(106, 58, 128), "Plum"),
+        ShiftColorChoice("Kanerva", Color.rgb(138, 78, 124), "Heather"),
+        ShiftColorChoice("Kupari", Color.rgb(166, 86, 46), "Copper"),
+        ShiftColorChoice("Okra", Color.rgb(168, 124, 38), "Ochre"),
+        ShiftColorChoice("Ruosteenpunainen", Color.rgb(156, 58, 58), "Rust Red"),
+        ShiftColorChoice("Liuskekivi", Color.rgb(82, 92, 108), "Slate")
     )
 
     val DEFAULT_MORNING_RGB = Color.rgb(11, 128, 67)
@@ -1217,7 +1217,7 @@ object SettingsDialogHelper {
         val switchSyncCalendar = createToggleRow(
             parent = calCard,
             title = if (en) "Sync shifts to Google Calendar" else "Synkronoi työvuorot Google-kalenteriin",
-            subtitle = if (en) "Automatically export work shifts and leaves to the selected calendar" else "Vie työvuorot ja poissaolot valittuun kalenteriin automaattisesti",
+            subtitle = if (en) "Automatically export work shifts and vacations to the selected calendar" else "Vie työvuorot ja lomat valittuun kalenteriin automaattisesti",
             initialChecked = initialSyncCalendar
         ) { enabled ->
             animateCollapsibleSection(calDetailsContainer, enabled)
@@ -1372,27 +1372,6 @@ object SettingsDialogHelper {
             animateCollapsibleSection(periodDetailsContainer, enabled)
         }
 
-        val savedAnchorIso = prefs.getString("shift_period_anchor_iso", "2026-12-28").orEmpty().trim()
-        val initialAnchorDisplay = try {
-            LocalDate.parse(savedAnchorIso)
-                .with(DayOfWeek.MONDAY)
-                .format(FMT_DATE_DMY)
-        } catch (_: Exception) {
-            "28.12.2026"
-        }
-
-        periodDetailsContainer.addView(
-            createLabel(if (en) "Period start Monday (dd.MM.yyyy)" else "Jakson alkamismaanantai (pp.kk.vvvv)")
-        )
-        val editPeriodAnchor = EditText(context).apply {
-            hint = "28.12.2026"
-            setText(initialAnchorDisplay)
-            inputType = InputType.TYPE_CLASS_TEXT
-            isSingleLine = true
-            styleEditText(this)
-            UiStyleHelper.applyTabularNums(this)
-        }
-        periodDetailsContainer.addView(editPeriodAnchor)
         displayCard.addView(periodDetailsContainer)
 
         val initialPeriodBalance = prefs.getBoolean(PeriodBalanceManager.PREF_ENABLED, true)
@@ -1400,9 +1379,9 @@ object SettingsDialogHelper {
             parent = displayCard,
             title = if (en) "Track 3-week period hour balance" else "Seuraa työvuorolistan tuntisaldoa",
             subtitle = if (en) {
-                "Compares worked hours against the published schedule (sick leaves are credited). Automatic tracking starts from the next new schedule."
+                "Compares worked hours against the published schedule. Automatic tracking starts from the next new schedule."
             } else {
-                "Vertaa toteutuneita tunteja julkaistuun listaan (sairauslomat hyvitetään). Automaattinen seuranta alkaa seuraavasta uudesta listasta."
+                "Vertaa toteutuneita tunteja julkaistuun listaan. Automaattinen seuranta alkaa seuraavasta uudesta listasta."
             },
             initialChecked = initialPeriodBalance
         )
@@ -1965,24 +1944,6 @@ object SettingsDialogHelper {
             val newAmoledTheme = (selectedThemeMode == UiStyleHelper.THEME_AMOLED)
             val newGuardEnabled = switchForgottenGuard.isChecked
             val guardMins = (editGuardMinutes.text.toString().toIntOrNull() ?: 15).coerceIn(5, 60)
-            val rawAnchorInput = editPeriodAnchor.text.toString().trim()
-            val parsedAnchorIso = try {
-                val parsedDate = if (rawAnchorInput.contains(".")) {
-                    val p = rawAnchorInput.split(".").map { it.trim() }
-                    if (p.size == 3) {
-                        LocalDate.of(p[2].toInt(), p[1].toInt(), p[0].toInt())
-                    } else {
-                        LocalDate.of(2026, 12, 28)
-                    }
-                } else {
-                    LocalDate.parse(rawAnchorInput)
-                }
-                parsedDate.with(DayOfWeek.MONDAY).toString()
-            } catch (_: Exception) {
-                prefs.getString("shift_period_anchor_iso", "2026-12-28") ?: "2026-12-28"
-            }
-
-            val anchorChanged = parsedAnchorIso != savedAnchorIso
             val isDemo = savedUser.isEmpty() || savedPass.isEmpty() || rawOrg.isEmpty() ||
                 UrlNormalizer.isDemoInput(rawOrg) ||
                 DemoModeHelper.isDemoCredentials(rawOrg, savedUser, savedPass)
@@ -2007,7 +1968,6 @@ object SettingsDialogHelper {
                 .putBoolean("shift_reminders_enabled", newShiftReminders)
                 .putBoolean("track_requests", newTrackRequests)
                 .putBoolean("show_shift_periods", newShowShiftPeriods)
-                .putString("shift_period_anchor_iso", parsedAnchorIso)
                 .putBoolean(PeriodBalanceManager.PREF_ENABLED, newPeriodBalance)
                 .putBoolean("show_finnish_holidays", newShowHolidays)
                 .putBoolean("show_short_rest_warning", newShortRest)
@@ -2086,26 +2046,7 @@ object SettingsDialogHelper {
                 }
             }
 
-            if (anchorChanged && PeriodBalanceManager.hasAnyBaselines(context)) {
-                showConfirmSheet(
-                    header = if (en) "Shift period start changed" else "Jakson alkamismaanantai vaihtui",
-                    message = if (en) {
-                        "Previously saved comparison hours no longer match the new 3-week boundaries. Reset old comparison hours so tracking starts cleanly from the next new schedule?"
-                    } else {
-                        "Aiemmin tallennetut vertailutunnit eivät enää osu uusiin 3 viikon jaksorajoihin. Nollataanko vanhat vertailutunnit, jotta seuranta alkaa puhtaasti seuraavasta uudesta listasta?"
-                    },
-                    positiveLabel = if (en) "Reset old hours" else "Nollaa vanhat",
-                    negativeLabel = if (en) "Keep old" else "Säilytä vanhat",
-                    positiveDanger = true,
-                    onPositive = {
-                        PeriodBalanceManager.clearAllBaselines(context)
-                        checkSyncDisableAndFinish()
-                    },
-                    onNegative = { checkSyncDisableAndFinish() }
-                )
-            } else {
                 checkSyncDisableAndFinish()
-            }
         }
 
         fun refreshSystemPermissionStates() {
