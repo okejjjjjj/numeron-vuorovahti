@@ -2323,11 +2323,13 @@ class NativeShiftsView(
                 }
 
                 // 4. TOIVEET: pelkkä statusvärillinen ✦-merkki ilman tekstiä tai laatikkoa ruudukossa
-                val mergedReqBadges = ShiftRequestsHelper.mergeRequestsForDate(
-                    date = date,
-                    displayRequests = dayData?.requests.orEmpty(),
-                    cachedRequests = cachedUserRequests
-                )
+                val mergedReqBadges = (
+                    ShiftRequestsHelper.mergeRequestsForDate(
+                        date = date,
+                        displayRequests = dayData?.requests.orEmpty(),
+                        cachedRequests = cachedUserRequests
+                    ) + getDemoUserRequestsForDate(date, en)
+                ).distinctBy { it.first.lowercase() }
                 if (mergedReqBadges.isNotEmpty()) {
                     val markerRow = LinearLayout(context).apply {
                         orientation = HORIZONTAL
@@ -2758,11 +2760,13 @@ class NativeShiftsView(
             )
         }
 
-        val mergedDayRequests = ShiftRequestsHelper.mergeRequestsForDate(
-            date = date,
-            displayRequests = dayData?.requests.orEmpty(),
-            cachedRequests = ShiftRequestsHelper.loadDistinctUserRequests(context)
-        )
+        val mergedDayRequests = (
+            ShiftRequestsHelper.mergeRequestsForDate(
+                date = date,
+                displayRequests = dayData?.requests.orEmpty(),
+                cachedRequests = ShiftRequestsHelper.loadDistinctUserRequests(context)
+            ) + getDemoUserRequestsForDate(date, en)
+        ).distinctBy { it.first.lowercase() }
         mergedDayRequests.forEach { (reqTitle, matchedReq) ->
             hasAny = true
             val statusText = ShiftRequestsHelper.resolveStatusLabel(matchedReq, en)
@@ -3578,6 +3582,80 @@ class NativeShiftsView(
         }
     }
 
+    private fun getDemoUserRequestsForDate(targetDate: LocalDate, en: Boolean): List<Pair<String, PersonRequestItem?>> {
+        if (!DemoModeHelper.isDemoEnabled(context)) return emptyList()
+        val today = LocalDate.now()
+        val d1 = today.plusDays(10)
+        val d2 = today.plusDays(14)
+        val out = mutableListOf<Pair<String, PersonRequestItem?>>()
+        if (targetDate == d1) {
+            val title = if (en) "Day off" else "Vapaapäivä"
+            out.add(
+                title to PersonRequestItem(
+                    id = -101L,
+                    typeName = title,
+                    statusCode = 50,
+                    statusText = if (en) "Approved" else "Hyväksytty",
+                    dateFrom = d1,
+                    dateTo = d1,
+                    timeFrom = null,
+                    timeTo = null,
+                    comment = if (en) "Family celebration" else "Perhejuhla",
+                    canEdit = false,
+                    canDelete = false
+                )
+            )
+        }
+        if (targetDate == d2) {
+            val title = if (en) "Morning shift" else "Aamuvuoro"
+            out.add(
+                title to PersonRequestItem(
+                    id = -102L,
+                    typeName = title,
+                    statusCode = 40,
+                    statusText = if (en) "Pending" else "Odottaa käsittelyä",
+                    dateFrom = d2,
+                    dateTo = d2,
+                    timeFrom = null,
+                    timeTo = null,
+                    comment = "",
+                    canEdit = true,
+                    canDelete = true
+                )
+            )
+        }
+        return out
+    }
+
+    private fun buildDemoWeekEntries(wkMon: LocalDate): List<DayListEntry> {
+        val en = DemoModeHelper.isEnglish(context)
+        val demoShifts = DemoModeHelper.generateDemoWorkShifts(context)
+        val weekLabel = "${wkMon.format(FMT_SHORT_DATE)}–${wkMon.plusDays(6).format(FMT_DATE_SINGLE)}"
+        val entries = ArrayList<DayListEntry>(7)
+        for (off in 0L..6L) {
+            val d = wkMon.plusDays(off)
+            val monthData = NumeronApiClient.buildMonthDisplayFromCachedShifts(demoShifts, d.year, d.monthValue)
+            val dayData = monthData?.days?.get(d)
+            val comments = if (d == LocalDate.now()) {
+                listOf(if (en) "Demo shift synced across views" else "Demovuoro synkronoitu eri näkymiin")
+            } else {
+                emptyList()
+            }
+            entries.add(
+                DayListEntry(
+                    date = d,
+                    weekLabel = weekLabel,
+                    shifts = dayData?.shifts.orEmpty(),
+                    absences = dayData?.absences.orEmpty(),
+                    comments = comments,
+                    otherDepartmentTitle = "",
+                    otherRequests = emptyList()
+                )
+            )
+        }
+        return entries
+    }
+
     private fun isNewRequestBlockedForPeriod(targetDate: LocalDate): Boolean {
         val prefs = context.getSharedPreferences("NumeronPrefs", Context.MODE_PRIVATE)
         val rawAnchor = prefs.getString("shift_period_anchor_iso", "2026-12-28").orEmpty().trim()
@@ -3907,11 +3985,13 @@ class NativeShiftsView(
                     combinedMap[entry.date]
                         ?: getMemoryMonth(YearMonth.from(entry.date))?.first?.days?.get(entry.date)
                     )?.requests.orEmpty()
-                val mergedDayRequests = ShiftRequestsHelper.mergeRequestsForDate(
-                    date = entry.date,
-                    displayRequests = dayDisplayRequests,
-                    cachedRequests = cachedUserRequests
-                )
+                val mergedDayRequests = (
+                    ShiftRequestsHelper.mergeRequestsForDate(
+                        date = entry.date,
+                        displayRequests = dayDisplayRequests,
+                        cachedRequests = cachedUserRequests
+                    ) + getDemoUserRequestsForDate(entry.date, en)
+                ).distinctBy { it.first.lowercase() }
                 mergedDayRequests.forEach { (reqTitle, matchedReq) ->
                     dayHasContent = true
                     val statusText = ShiftRequestsHelper.resolveStatusLabel(matchedReq, en)
@@ -4056,7 +4136,11 @@ class NativeShiftsView(
             )
             activeJob?.cancel()
             activeJob = scope.launch {
-                val list = NumeronApiClient.fetchDayListEntries(context, targetAnchor)
+                val list = if (DemoModeHelper.isDemoEnabled(context)) {
+                    buildDemoWeekEntries(wkMon)
+                } else {
+                    NumeronApiClient.fetchDayListEntries(context, targetAnchor)
+                }
                 if (dialog.isShowing && activeAnchor == targetAnchor) {
                     renderEntries(list, scrollToDate)
                 }
