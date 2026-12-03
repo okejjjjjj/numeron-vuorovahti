@@ -3590,39 +3590,11 @@ class NativeShiftsView(
         val out = mutableListOf<Pair<String, PersonRequestItem?>>()
         if (targetDate == d1) {
             val title = if (en) "Day off" else "Vapaapäivä"
-            out.add(
-                title to PersonRequestItem(
-                    id = -101L,
-                    typeName = title,
-                    statusCode = 50,
-                    statusText = if (en) "Approved" else "Hyväksytty",
-                    dateFrom = d1,
-                    dateTo = d1,
-                    timeFrom = null,
-                    timeTo = null,
-                    comment = if (en) "Family celebration" else "Perhejuhla",
-                    canEdit = false,
-                    canDelete = false
-                )
-            )
+            out.add(title to null)
         }
         if (targetDate == d2) {
             val title = if (en) "Morning shift" else "Aamuvuoro"
-            out.add(
-                title to PersonRequestItem(
-                    id = -102L,
-                    typeName = title,
-                    statusCode = 40,
-                    statusText = if (en) "Pending" else "Odottaa käsittelyä",
-                    dateFrom = d2,
-                    dateTo = d2,
-                    timeFrom = null,
-                    timeTo = null,
-                    comment = "",
-                    canEdit = true,
-                    canDelete = true
-                )
-            )
+            out.add(title to null)
         }
         return out
     }
