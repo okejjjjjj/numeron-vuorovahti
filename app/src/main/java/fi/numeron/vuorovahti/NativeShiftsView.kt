@@ -3578,6 +3578,22 @@ class NativeShiftsView(
         }
     }
 
+    private fun isNewRequestBlockedForPeriod(targetDate: LocalDate): Boolean {
+        val prefs = context.getSharedPreferences("NumeronPrefs", Context.MODE_PRIVATE)
+        val rawAnchor = prefs.getString("shift_period_anchor_iso", "2026-12-28").orEmpty().trim()
+        val parsedAnchor = try {
+            LocalDate.parse(rawAnchor)
+        } catch (_: Exception) {
+            LocalDate.of(2026, 12, 28)
+        }
+        val anchorMonday = parsedAnchor.with(DayOfWeek.MONDAY)
+        val targetMonday = targetDate.with(DayOfWeek.MONDAY)
+        val todayMonday = LocalDate.now().with(DayOfWeek.MONDAY)
+        val targetIdx = Math.floorDiv(ChronoUnit.DAYS.between(anchorMonday, targetMonday), PERIOD_DAYS)
+        val currentIdx = Math.floorDiv(ChronoUnit.DAYS.between(anchorMonday, todayMonday), PERIOD_DAYS)
+        return targetIdx < currentIdx + 2L
+    }
+
     private fun showSurroundingDaysListSheet(initialDate: LocalDate, onDismissReturn: (() -> Unit)? = null) {
         val en = DemoModeHelper.isEnglish(context)
         val accentHex = UiStyleHelper.accentHex(context)
@@ -3780,6 +3796,40 @@ class NativeShiftsView(
                             setPadding(dp(8), 0, 0, 0)
                         },
                         LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)
+                    )
+                } else {
+                    dayHeaderRow.addView(
+                        View(context),
+                        LayoutParams(0, 1, 1f)
+                    )
+                }
+                if (!DemoModeHelper.isDemoEnabled(context) &&
+                    UrlNormalizer.getSavedBaseUrl(context).isNotBlank() &&
+                    !isNewRequestBlockedForPeriod(entry.date)
+                ) {
+                    val quickAddChip = TextView(context).apply {
+                        text = if (en) "+ Request" else "+ Toive"
+                        setTextColor(softColor)
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+                        setTypeface(null, Typeface.BOLD)
+                        background = UiStyleHelper.rippleHairlineBg(context, btnBg, 99f)
+                        setPadding(dp(8), dp(3), dp(8), dp(3))
+                        setOnClickListener {
+                            UiStyleHelper.performTickHaptic(it)
+                            dialog.dismiss()
+                            onOpenRequestSheet(
+                                entry.date,
+                                null,
+                                if (en) "New request (${entry.date.format(FMT_DATE_PADDED)})"
+                                else "Uusi toive (${entry.date.format(FMT_DATE_PADDED)})"
+                            )
+                        }
+                    }
+                    dayHeaderRow.addView(
+                        quickAddChip,
+                        LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
+                            marginStart = dp(6)
+                        }
                     )
                 }
                 dayCard.addView(dayHeaderRow)
