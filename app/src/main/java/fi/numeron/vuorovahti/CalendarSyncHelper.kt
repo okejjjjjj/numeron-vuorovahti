@@ -102,6 +102,9 @@ object CalendarSyncHelper {
         return if (clean.isEmpty()) tagLine else "$clean\n\n$tagLine"
     }
 
+
+
+
     private fun isVacationLeaveShift(shift: WorkShift): Boolean {
         if (!shift.isAllDayLeave) return false
         val lower = shift.title.trim().lowercase()
@@ -204,29 +207,7 @@ object CalendarSyncHelper {
         )
     }
 
-    private fun isVacationLeaveShift(shift: WorkShift): Boolean {
-        if (!shift.isAllDayLeave) return false
-        val lower = shift.title.trim().lowercase()
-        return lower == "loma" ||
-            lower.contains("vuosiloma") ||
-            lower.contains("talviloma") ||
-            lower.contains("kesäloma") ||
-            lower.contains("säästövapaa") ||
-            lower.contains("lomarahavapaa") ||
-            lower.contains("loma")
-    }
 
-    private fun normalizeLeaveTitle(rawTitle: String): String {
-        val trimmed = rawTitle.trim()
-        return if (
-            trimmed.equals("vuosiloma, ennalta tiedetty", ignoreCase = true) ||
-                trimmed.startsWith("vuosiloma, ennalta tiedetty", ignoreCase = true)
-        ) {
-            "Loma"
-        } else {
-            trimmed
-        }
-    }
 
     private fun pickColorKeyForShift(shift: WorkShift, keys: ShiftColorKeys): String? {
         if (shift.isAllDayLeave) {
