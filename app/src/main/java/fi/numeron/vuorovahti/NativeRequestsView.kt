@@ -655,6 +655,40 @@ class NativeRequestsView(
         }
     }
 
+    private fun getNewRequestBlockReason(targetDate: LocalDate, en: Boolean): String? {
+        val periodDays = 21L
+        val prefs = context.getSharedPreferences("NumeronPrefs", Context.MODE_PRIVATE)
+        val rawAnchor = prefs.getString("shift_period_anchor_iso", "2026-12-28").orEmpty().trim()
+        val parsedAnchor = try {
+            LocalDate.parse(rawAnchor)
+        } catch (_: Exception) {
+            LocalDate.of(2026, 12, 28)
+        }
+        val anchorMonday = parsedAnchor.with(java.time.DayOfWeek.MONDAY)
+        val targetMonday = targetDate.with(java.time.DayOfWeek.MONDAY)
+        val todayMonday = LocalDate.now().with(java.time.DayOfWeek.MONDAY)
+        val targetIdx = Math.floorDiv(ChronoUnit.DAYS.between(anchorMonday, targetMonday), periodDays)
+        val currentIdx = Math.floorDiv(ChronoUnit.DAYS.between(anchorMonday, todayMonday), periodDays)
+        return when {
+            targetIdx < currentIdx -> if (en) {
+                "You cannot submit requests for a past list"
+            } else {
+                "Et voi esittää toiveita menneelle listalle"
+            }
+            targetIdx == currentIdx -> if (en) {
+                "You cannot submit requests for the current list"
+            } else {
+                "Et voi esittää toiveita meneillään olevalle listalle"
+            }
+            targetIdx == currentIdx + 1L -> if (en) {
+                "You cannot submit requests for the next list"
+            } else {
+                "Et voi esittää toiveita seuraavalle listalle"
+            }
+            else -> null
+        }
+    }
+
     fun openRequestFormSheet(
         requestId: Int? = null,
         preselectedDate: LocalDate? = null,
@@ -1196,6 +1230,13 @@ class NativeRequestsView(
             }
 
             btnSave.setOnClickListener {
+                if (!isEdit) {
+                    val blockMsg = getNewRequestBlockReason(dateFrom, en)
+                    if (blockMsg != null) {
+                        Toast.makeText(context, blockMsg, Toast.LENGTH_SHORT).show()
+                        return@setOnClickListener
+                    }
+                }
                 txtErr.visibility = View.GONE
                 setBusy(true)
                 scope.launch {

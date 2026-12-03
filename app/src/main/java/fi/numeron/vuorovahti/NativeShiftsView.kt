@@ -2504,6 +2504,39 @@ class NativeShiftsView(
         }
     }
 
+    private fun getNewRequestBlockReason(targetDate: LocalDate, en: Boolean): String? {
+        val prefs = context.getSharedPreferences("NumeronPrefs", Context.MODE_PRIVATE)
+        val rawAnchor = prefs.getString("shift_period_anchor_iso", "2026-12-28").orEmpty().trim()
+        val parsedAnchor = try {
+            LocalDate.parse(rawAnchor)
+        } catch (_: Exception) {
+            LocalDate.of(2026, 12, 28)
+        }
+        val anchorMonday = parsedAnchor.with(DayOfWeek.MONDAY)
+        val targetMonday = targetDate.with(DayOfWeek.MONDAY)
+        val todayMonday = LocalDate.now().with(DayOfWeek.MONDAY)
+        val targetIdx = Math.floorDiv(ChronoUnit.DAYS.between(anchorMonday, targetMonday), PERIOD_DAYS)
+        val currentIdx = Math.floorDiv(ChronoUnit.DAYS.between(anchorMonday, todayMonday), PERIOD_DAYS)
+        return when {
+            targetIdx < currentIdx -> if (en) {
+                "You cannot submit requests for a past list"
+            } else {
+                "Et voi esittää toiveita menneelle listalle"
+            }
+            targetIdx == currentIdx -> if (en) {
+                "You cannot submit requests for the current list"
+            } else {
+                "Et voi esittää toiveita meneillään olevalle listalle"
+            }
+            targetIdx == currentIdx + 1L -> if (en) {
+                "You cannot submit requests for the next list"
+            } else {
+                "Et voi esittää toiveita seuraavalle listalle"
+            }
+            else -> null
+        }
+    }
+
     private fun showDayDetailsDialog(
         date: LocalDate,
         dayData: CalendarDisplayDay?,
@@ -2914,6 +2947,8 @@ class NativeShiftsView(
         if (!DemoModeHelper.isDemoEnabled(context)) {
             val baseUrl = UrlNormalizer.getSavedBaseUrl(context)
 
+            val requestBlockReason = getNewRequestBlockReason(date, en)
+            val isRequestDayAllowed = (requestBlockReason == null)
             val btnAddReq = Button(context).apply {
                 text = if (en) "Add Request" else "Lisää toive"
                 isAllCaps = false
@@ -2928,8 +2963,15 @@ class NativeShiftsView(
                     null,
                     null
                 )
-                UiStyleHelper.attachPressScale(this)
+                alpha = if (isRequestDayAllowed) 1f else 0.38f
+                if (isRequestDayAllowed) {
+                    UiStyleHelper.attachPressScale(this)
+                }
                 setOnClickListener {
+                    if (!isRequestDayAllowed) {
+                        Toast.makeText(context, requestBlockReason, Toast.LENGTH_SHORT).show()
+                        return@setOnClickListener
+                    }
                     dialog.dismiss()
                     if (baseUrl.isNotBlank()) {
                         onOpenRequestSheet(
