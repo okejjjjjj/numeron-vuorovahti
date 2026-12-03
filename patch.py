@@ -1,12 +1,8 @@
 #!/usr/bin/env python3
 # Numeron Vuorovahti - Idempotentti patch.py
-# - Uudet oletusasetukset:
-#   * Aamuvuoro: Havunvihreä (Color.rgb(22, 101, 74))
-#   * Iltavuoro: Okra (Color.rgb(168, 124, 38))
-#   * Yövuoro: Luumu (Color.rgb(106, 58, 128))
-#   * Kalenterisynkronointi oletuksena pois päältä (false)
-# - Tallentaa edellisen välilehden muutokset automaattisesti välilehteä vaihdettaessa
-# - Tyhjentää demotilan asettamat kalenterimerkinnät ja välimuistit puhelimesta demotilasta poistuttaessa
+# - Korjaa DemoModeHelper.kt:n `Unresolved reference: clearAllCaches` -käännösvirheen
+# - Korjaa SettingsDialogHelper.kt:n `selectSettingsTab`-kutsun eteenpäinviittaukset (switchSyncCalendar / selected*Rgb)
+# - Varmistaa oletusasetukset (Havunvihreä, Okra, Luumu, synkronointi oletuksena pois) ja demopoistumisen siivouksen
 # - Korottaa versionCode +1 ja versionName +1 tiedostossa app/build.gradle.kts vain, jos muutoksia syntyi
 
 import re
@@ -16,6 +12,22 @@ from pathlib import Path
 NEW_MORNING_RGB = "Color.rgb(22, 101, 74)"   # Havunvihreä
 NEW_EVENING_RGB = "Color.rgb(168, 124, 38)"  # Okra
 NEW_NIGHT_RGB = "Color.rgb(106, 58, 128)"    # Luumu
+
+BAD_SEL_BLOCK = """        fun selectSettingsTab(idx: Int, slideDirection: Int = 0, animatePill: Boolean = true) {
+            if (activeTabIdx != idx) {
+                persistTabChangesOnSwitch(
+                    context = context,
+                    syncCalendarEnabled = switchSyncCalendar.isChecked,
+                    morningRgb = selectedMorningRgb,
+                    eveningRgb = selectedEveningRgb,
+                    nightRgb = selectedNightRgb
+                )
+            }"""
+
+GOOD_SEL_BLOCK = """        fun selectSettingsTab(idx: Int, slideDirection: Int = 0, animatePill: Boolean = true) {
+            if (activeTabIdx != idx) {
+                persistTabChangesOnSwitch(context = context)
+            }"""
 
 DEMO_EXIT_HELPER = """
     fun clearDemoDataOnExit(context: Context) {
@@ -29,7 +41,11 @@ DEMO_EXIT_HELPER = """
             .remove("next_reminder_label")
             .apply()
         try {
-            NumeronApiClient.clearAllCaches(context)
+            context.cacheDir?.listFiles()?.forEach { f ->
+                if (f.isFile && (f.name.endsWith(".json") || f.name.endsWith(".tmp"))) {
+                    try { f.delete() } catch (_: Exception) {}
+                }
+            }
         } catch (_: Exception) {
         }
         try {
@@ -84,6 +100,9 @@ def patch_settings_dialog_helper(path: Path) -> bool:
     text, nl = read_text_keep_nl(path)
     orig = text
 
+    if BAD_SEL_BLOCK in text:
+        text = text.replace(BAD_SEL_BLOCK, GOOD_SEL_BLOCK, 1)
+
     text = re.sub(r"(val DEFAULT_MORNING_RGB\s*=\s*)Color\.rgb\([^)]+\)", r"\1" + NEW_MORNING_RGB, text)
     text = re.sub(r"(val DEFAULT_EVENING_RGB\s*=\s*)Color\.rgb\([^)]+\)", r"\1" + NEW_EVENING_RGB, text)
     text = re.sub(r"(val DEFAULT_NIGHT_RGB\s*=\s*)Color\.rgb\([^)]+\)", r"\1" + NEW_NIGHT_RGB, text)
@@ -117,16 +136,10 @@ def patch_settings_dialog_helper(path: Path) -> bool:
     sel_replacement = (
         "        fun selectSettingsTab(idx: Int, slideDirection: Int = 0, animatePill: Boolean = true) {\n"
         "            if (activeTabIdx != idx) {\n"
-        "                persistTabChangesOnSwitch(\n"
-        "                    context = context,\n"
-        "                    syncCalendarEnabled = switchSyncCalendar.isChecked,\n"
-        "                    morningRgb = selectedMorningRgb,\n"
-        "                    eveningRgb = selectedEveningRgb,\n"
-        "                    nightRgb = selectedNightRgb\n"
-        "                )\n"
+        "                persistTabChangesOnSwitch(context = context)\n"
         "            }"
     )
-    if "persistTabChangesOnSwitch(" in text and sel_target in text and "if (activeTabIdx != idx) {\n                persistTabChangesOnSwitch(" not in text:
+    if "persistTabChangesOnSwitch(" in text and sel_target in text and "persistTabChangesOnSwitch(context = context)" not in text:
         text = text.replace(sel_target, sel_replacement, 1)
 
     save_anchor = "            if (authChanged) {"
@@ -141,9 +154,44 @@ def patch_settings_dialog_helper(path: Path) -> bool:
 
     if text != orig:
         write_text_keep_nl(path, text, nl)
-        print("  [PÄIVITETTY] SettingsDialogHelper: oletusvärit, synkronointi pois, välilehtitallennus ja demopoistumisen siivous")
+        print("  [PÄIVITETTY] SettingsDialogHelper: korjattu välilehtikutsut ja varmistettu oletusasetukset")
         return True
     print("  [OK - jo sovellettu] SettingsDialogHelper")
+    return False
+
+
+def patch_demo_mode_helper(path: Path) -> bool:
+    text, nl = read_text_keep_nl(path)
+    orig = text
+
+    if "NumeronApiClient.clearAllCaches(context)" in text:
+        text = text.replace(
+            "NumeronApiClient.clearAllCaches(context)",
+            """context.cacheDir?.listFiles()?.forEach { f ->
+                if (f.isFile && (f.name.endsWith(".json") || f.name.endsWith(".tmp"))) {
+                    try { f.delete() } catch (_: Exception) {}
+                }
+            }""",
+        )
+
+    if "fun clearDemoDataOnExit(" not in text:
+        m_obj = re.search(r"\n\}\s*$", text)
+        if m_obj:
+            text = text[: m_obj.start()] + "\n" + DEMO_EXIT_HELPER + "}\n"
+
+    if "if (!demo) clearDemoDataOnExit(context)" not in text:
+        text = re.sub(
+            r'(prefs\.edit\(\)\.putBoolean\("demo_mode",\s*demo\)\.apply\(\))',
+            r"\1\n        if (!demo) clearDemoDataOnExit(context)",
+            text,
+            count=1,
+        )
+
+    if text != orig:
+        write_text_keep_nl(path, text, nl)
+        print("  [PÄIVITETTY] DemoModeHelper: korjattu välimuistin tyhjennys ilman puuttuvaa clearAllCaches-kutsua")
+        return True
+    print("  [OK - jo sovellettu] DemoModeHelper")
     return False
 
 
@@ -161,31 +209,6 @@ def patch_calendar_sync_helper(path: Path) -> bool:
         print("  [PÄIVITETTY] CalendarSyncHelper: oletusvärit ja synkronoinnin oletustila")
         return True
     print("  [OK - jo sovellettu] CalendarSyncHelper")
-    return False
-
-
-def patch_demo_mode_helper(path: Path) -> bool:
-    text, nl = read_text_keep_nl(path)
-    orig = text
-
-    if "fun clearDemoDataOnExit(" not in text:
-        m_obj = re.search(r"\n\}\s*$", text)
-        if m_obj:
-            text = text[: m_obj.start()] + "\n" + DEMO_EXIT_HELPER + "}\n"
-
-    if "if (!demo) clearDemoDataOnExit(context)" not in text:
-        text = re.sub(
-            r'(prefs\.edit\(\)\.putBoolean\("demo_mode",\s*demo\)\.apply\(\))',
-            r"\1\n        if (!demo) clearDemoDataOnExit(context)",
-            text,
-            count=1,
-        )
-
-    if text != orig:
-        write_text_keep_nl(path, text, nl)
-        print("  [PÄIVITETTY] DemoModeHelper: lisätty demotilasta poistuttaessa kalenterin ja välimuistien tyhjennys")
-        return True
-    print("  [OK - jo sovellettu] DemoModeHelper")
     return False
 
 
@@ -235,8 +258,8 @@ def main() -> int:
 
     for fname, fn in [
         ("SettingsDialogHelper.kt", patch_settings_dialog_helper),
-        ("CalendarSyncHelper.kt", patch_calendar_sync_helper),
         ("DemoModeHelper.kt", patch_demo_mode_helper),
+        ("CalendarSyncHelper.kt", patch_calendar_sync_helper),
         ("NativeShiftsView.kt", patch_native_shifts_view),
     ]:
         p = find_file(fname)
