@@ -379,13 +379,7 @@ object SettingsDialogHelper {
 
         fun selectSettingsTab(idx: Int, slideDirection: Int = 0, animatePill: Boolean = true) {
             if (activeTabIdx != idx) {
-                persistTabChangesOnSwitch(
-                    context = context,
-                    syncCalendarEnabled = switchSyncCalendar.isChecked,
-                    morningRgb = selectedMorningRgb,
-                    eveningRgb = selectedEveningRgb,
-                    nightRgb = selectedNightRgb
-                )
+                persistTabChangesOnSwitch(context = context)
             }
             activeTabIdx = idx
             if (slideDirection == 0) {

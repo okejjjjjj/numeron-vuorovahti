@@ -157,7 +157,11 @@ object DemoModeHelper {
             .remove("next_reminder_label")
             .apply()
         try {
-            NumeronApiClient.clearAllCaches(context)
+            context.cacheDir?.listFiles()?.forEach { f ->
+                if (f.isFile && (f.name.endsWith(".json") || f.name.endsWith(".tmp"))) {
+                    try { f.delete() } catch (_: Exception) {}
+                }
+            }
         } catch (_: Exception) {
         }
         try {
