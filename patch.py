@@ -1,21 +1,117 @@
 #!/usr/bin/env python3
 # Numeron Vuorovahti – Idempotentti patch.py:
-# - Näyttää käyttäjän omat toiveet ja niiden tilan (sekä värikoodauksen) viikkokortissa
-#   kunkin toivetta koskevan päivän kohdalla
+# - Yhtenäistää kalenterin jakson väliotsikon ja jaksokortin otsikon muotoon "Lista <nro>/<vuosi> (<pvm>)"
+# - Säilyttää numeroinnin (28.12.2026 = 1/2027) ja "?"-merkinnät epävarmoille numeroille
 # - Korottaa versionCode +1 ja versionName +1 app/build.gradle.kts-tiedostossa vain muutosten yhteydessä
 
 import re
 import sys
 from pathlib import Path
 
-OLD_RENDER_HEADER = '        fun renderEntries(entries: List<DayListEntry>, focusDate: LocalDate?) {\n            itemsHost.removeAllViews()\n            var targetView: View? = null\n            val weekHasWorkOrAbsence = entries.any { it.shifts.isNotEmpty() || it.absences.isNotEmpty() }'
-NEW_RENDER_HEADER = '        fun renderEntries(entries: List<DayListEntry>, focusDate: LocalDate?) {\n            itemsHost.removeAllViews()\n            var targetView: View? = null\n            val weekHasWorkOrAbsence = entries.any { it.shifts.isNotEmpty() || it.absences.isNotEmpty() }\n            val combinedMap = buildCombinedDayMap()\n            val cachedUserRequests = ShiftRequestsHelper.loadDistinctUserRequests(context)'
+HELPER_BLOCK = """    private data class PeriodNumbering(
+        val numberText: String,
+        val year: Int,
+        val isUncertain: Boolean
+    )
 
-OLD_COMMENTS_END = '                if (entry.comments.isNotEmpty()) {\n                    dayHasContent = true\n                    val (cBg, cBd, cFg) = UiStyleHelper.commentColors(context)\n                    dayCard.addView(\n                        TextView(context).apply {\n                            text = (if (en) "Note: " else "Huomio: ") + entry.comments.joinToString("; ")\n                            setTextColor(Color.parseColor(cFg))\n                            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)\n                            background = UiStyleHelper.hairlineBg(context, cBg, 8f, cBd)\n                            setPadding(dp(10), dp(6), dp(10), dp(6))\n                        },\n                        LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6) }\n                    )\n                }'
-NEW_COMMENTS_AND_OWN_REQS = '                if (entry.comments.isNotEmpty()) {\n                    dayHasContent = true\n                    val (cBg, cBd, cFg) = UiStyleHelper.commentColors(context)\n                    dayCard.addView(\n                        TextView(context).apply {\n                            text = (if (en) "Note: " else "Huomio: ") + entry.comments.joinToString("; ")\n                            setTextColor(Color.parseColor(cFg))\n                            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)\n                            background = UiStyleHelper.hairlineBg(context, cBg, 8f, cBd)\n                            setPadding(dp(10), dp(6), dp(10), dp(6))\n                        },\n                        LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6) }\n                    )\n                }\n\n                val dayDisplayRequests = (\n                    combinedMap[entry.date]\n                        ?: getMemoryMonth(YearMonth.from(entry.date))?.first?.days?.get(entry.date)\n                    )?.requests.orEmpty()\n                val mergedDayRequests = ShiftRequestsHelper.mergeRequestsForDate(\n                    date = entry.date,\n                    displayRequests = dayDisplayRequests,\n                    cachedRequests = cachedUserRequests\n                )\n                mergedDayRequests.forEach { (reqTitle, matchedReq) ->\n                    dayHasContent = true\n                    val statusText = ShiftRequestsHelper.resolveStatusLabel(matchedReq, en)\n                    val timeRangeText = ShiftRequestsHelper.formatTimeRange(matchedReq)\n                    val prefix = if (en) "My request: " else "Oma toive: "\n                    val displayText = if (statusText.isNotEmpty()) {\n                        "$prefix$reqTitle$timeRangeText • $statusText"\n                    } else {\n                        "$prefix$reqTitle$timeRangeText"\n                    }\n                    val (rBg, rBd, rFg) = when {\n                        matchedReq == null -> UiStyleHelper.requestColors(context)\n                        matchedReq.statusCode == 50 -> UiStyleHelper.positiveColors(context)\n                        matchedReq.statusCode == 40 -> UiStyleHelper.warningColors(context)\n                        matchedReq.statusCode == 80 -> UiStyleHelper.negativeColors(context)\n                        else -> UiStyleHelper.infoColors(context)\n                    }\n                    dayCard.addView(\n                        TextView(context).apply {\n                            text = displayText\n                            setTextColor(Color.parseColor(rFg))\n                            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)\n                            setTypeface(null, Typeface.BOLD)\n                            background = UiStyleHelper.hairlineBg(context, rBg, 8f, rBd)\n                            setPadding(dp(10), dp(6), dp(10), dp(6))\n                            UiStyleHelper.applyTabularNums(this)\n                        },\n                        LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6) }\n                    )\n                }'
+    private fun resolvePeriodNumbering(periodStart: LocalDate, periodEnd: LocalDate, anchorMonday: LocalDate): PeriodNumbering {
+        val defaultAnchor = LocalDate.of(2026, 12, 28)
+        val idxFromAnchor = Math.floorDiv(ChronoUnit.DAYS.between(anchorMonday, periodStart), PERIOD_DAYS)
+        val listYear = if (periodEnd.monthValue == 1 && periodEnd.dayOfMonth <= 21) periodEnd.year else periodStart.year
 
-OLD_EMPTY_CHECK = '                if (entry.shifts.isEmpty() && entry.absences.isEmpty() && entry.comments.isEmpty() && (weekHasWorkOrAbsence || entry.otherRequests.isEmpty())) {'
-NEW_EMPTY_CHECK = '                if (entry.shifts.isEmpty() && entry.absences.isEmpty() && entry.comments.isEmpty() && mergedDayRequests.isEmpty() && (weekHasWorkOrAbsence || entry.otherRequests.isEmpty())) {'
+        if (anchorMonday == defaultAnchor) {
+            if (idxFromAnchor >= 0L && listYear == 2027) {
+                val num = (idxFromAnchor + 1L).coerceAtLeast(1L)
+                return PeriodNumbering(
+                    numberText = num.toString(),
+                    year = 2027,
+                    isUncertain = false
+                )
+            }
+            return PeriodNumbering(
+                numberText = "?",
+                year = listYear,
+                isUncertain = true
+            )
+        }
+
+        val uncertain = idxFromAnchor < 0L
+        val numStr = if (uncertain) "?" else (idxFromAnchor + 1L).coerceAtLeast(1L).toString()
+        return PeriodNumbering(
+            numberText = numStr,
+            year = listYear,
+            isUncertain = uncertain
+        )
+    }
+"""
+ANCHOR_INSERT_TARGET = "    private fun resolvePeriodAnchorMonday(): LocalDate {"
+TARGET_BAR_UNPATCHED = """                val labelPrefix = if (en) "Period" else "Työvuorolista"
+                val rangeText = "${periodStart.format(FMT_SHORT_DATE)}–${periodEnd.format(FMT_SHORT_DATE)}"
+                val pTv = TextView(context).apply {
+                    text = "$labelPrefix $rangeText\""""
+TARGET_BAR_SPACE = """                val pNum = resolvePeriodNumbering(periodStart, periodEnd, anchorMonday)
+                val shortRange = "${periodStart.format(FMT_SHORT_DATE)}–${periodEnd.format(FMT_SHORT_DATE)}"
+                val listHeaderText = if (en) {
+                    "List ${pNum.numberText} ${pNum.year} ($shortRange)"
+                } else {
+                    "Lista ${pNum.numberText} ${pNum.year} ($shortRange)"
+                }
+                val pTv = TextView(context).apply {
+                    text = listHeaderText"""
+NEW_BAR_BLOCK = """                val pNum = resolvePeriodNumbering(periodStart, periodEnd, anchorMonday)
+                val shortRange = "${periodStart.format(FMT_SHORT_DATE)}–${periodEnd.format(FMT_SHORT_DATE)}"
+                val listHeaderText = if (en) {
+                    "List ${pNum.numberText}/${pNum.year} ($shortRange)"
+                } else {
+                    "Lista ${pNum.numberText}/${pNum.year} ($shortRange)"
+                }
+                val pTv = TextView(context).apply {
+                    text = listHeaderText"""
+TARGET_SHEET_UNPATCHED = """        root.addView(
+            TextView(context).apply {
+                text = if (en) "3-WEEK SHIFT PERIOD" else "3 VIIKON TYÖVUOROLISTA"
+                setTextColor(Color.parseColor(UiStyleHelper.accentHex(context)))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                setTypeface(null, Typeface.BOLD)
+                letterSpacing = 0.06f
+            }
+        )
+        root.addView(
+            TextView(context).apply {
+                text = "${periodStart.format(FMT_DATE_SINGLE)} – ${periodEnd.format(FMT_DATE_SINGLE)}"
+                setTextColor(Color.parseColor(UiStyleHelper.textPrimaryHex(context)))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
+                setTypeface(null, Typeface.BOLD)
+                setPadding(0, dp(3), 0, dp(12))
+                UiStyleHelper.applyTabularNums(this)
+            }
+        )"""
+NEW_SHEET_BLOCK = """        val pNum = resolvePeriodNumbering(periodStart, periodEnd, resolvePeriodAnchorMonday())
+        val fullRange = "${periodStart.format(FMT_DATE_SINGLE)} – ${periodEnd.format(FMT_DATE_SINGLE)}"
+        val cardTitleText = if (en) {
+            "List ${pNum.numberText}/${pNum.year} ($fullRange)"
+        } else {
+            "Lista ${pNum.numberText}/${pNum.year} ($fullRange)"
+        }
+        root.addView(
+            TextView(context).apply {
+                text = if (en) "3-WEEK SHIFT PERIOD" else "3 VIIKON TYÖVUOROLISTA"
+                setTextColor(Color.parseColor(UiStyleHelper.accentHex(context)))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                setTypeface(null, Typeface.BOLD)
+                letterSpacing = 0.06f
+            }
+        )
+        root.addView(
+            TextView(context).apply {
+                text = cardTitleText
+                setTextColor(Color.parseColor(UiStyleHelper.textPrimaryHex(context)))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 17.5f)
+                setTypeface(null, Typeface.BOLD)
+                setPadding(0, dp(3), 0, dp(12))
+                UiStyleHelper.applyTabularNums(this)
+            }
+        )"""
 
 
 def find_file(filename: str) -> Path | None:
@@ -47,23 +143,34 @@ def write_text_keep_nl(path: Path, content: str, nl: str) -> None:
     path.write_bytes(out.encode("utf-8"))
 
 
-def replace_once(text: str, old: str, new: str, label: str) -> tuple[str, bool]:
-    if new in text:
-        print(f"  [OK - jo sovellettu] {label}")
-        return text, False
-    if old in text:
-        print(f"  [PÄIVITETTY] {label}")
-        return text.replace(old, new, 1), True
-    print(f"  [VAROITUS - kohdetta ei löytynyt] {label}")
-    return text, False
-
-
 def patch_native_shifts_view(path: Path) -> bool:
     text, nl = read_text_keep_nl(path)
-    text, c1 = replace_once(text, OLD_RENDER_HEADER, NEW_RENDER_HEADER, "NativeShiftsView: viikkokortin toivevälimuistin haku")
-    text, c2 = replace_once(text, OLD_COMMENTS_END, NEW_COMMENTS_AND_OWN_REQS, "NativeShiftsView: omien toiveiden tila ja värikoodaus viikkokorttiin")
-    text, c3 = replace_once(text, OLD_EMPTY_CHECK, NEW_EMPTY_CHECK, "NativeShiftsView: tyhjän päivän tarkistus omille toiveille")
-    if c1 or c2 or c3:
+    orig = text
+
+    if "private fun resolvePeriodNumbering(" not in text and ANCHOR_INSERT_TARGET in text:
+        text = text.replace(ANCHOR_INSERT_TARGET, HELPER_BLOCK + "\n" + ANCHOR_INSERT_TARGET, 1)
+        print("  [PÄIVITETTY] NativeShiftsView: lisätty resolvePeriodNumbering")
+
+    if NEW_BAR_BLOCK in text:
+        print("  [OK - jo sovellettu] NativeShiftsView: väliotsikko 'Lista <nro>/<vuosi> (<pvm>)'")
+    elif TARGET_BAR_SPACE in text:
+        text = text.replace(TARGET_BAR_SPACE, NEW_BAR_BLOCK, 1)
+        print("  [PÄIVITETTY] NativeShiftsView: väliotsikko muutettu muotoon 'Lista <nro>/<vuosi> (<pvm>)'")
+    elif TARGET_BAR_UNPATCHED in text:
+        text = text.replace(TARGET_BAR_UNPATCHED, NEW_BAR_BLOCK, 1)
+        print("  [PÄIVITETTY] NativeShiftsView: väliotsikko muutettu muotoon 'Lista <nro>/<vuosi> (<pvm>)'")
+    else:
+        print("  [VAROITUS - väliotsikon kohtaa ei löytynyt] NativeShiftsView")
+
+    if NEW_SHEET_BLOCK in text:
+        print("  [OK - jo sovellettu] NativeShiftsView: kortin otsikko 'Lista <nro>/<vuosi> (<pvm>)'")
+    elif TARGET_SHEET_UNPATCHED in text:
+        text = text.replace(TARGET_SHEET_UNPATCHED, NEW_SHEET_BLOCK, 1)
+        print("  [PÄIVITETTY] NativeShiftsView: kortin otsikko muutettu muotoon 'Lista <nro>/<vuosi> (<pvm>)'")
+    else:
+        print("  [VAROITUS - kortin otsikon kohtaa ei löytynyt] NativeShiftsView")
+
+    if text != orig:
         write_text_keep_nl(path, text, nl)
         return True
     return False
