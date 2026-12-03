@@ -547,7 +547,16 @@ object CalendarSyncHelper {
             }
         }
 
+        val maxSyncedEndMs = shifts.maxOfOrNull { sh ->
+            if (sh.isAllDayLeave) {
+                sh.end.toInstant(ZoneOffset.UTC).toEpochMilli()
+            } else {
+                sh.end.atZone(systemZone).toInstant().toEpochMilli()
+            }
+        }
+
         for (removedEx in unmatchedOwned) {
+            if (maxSyncedEndMs == null || removedEx.startMs >= maxSyncedEndMs) continue
             val alreadyStarted = if (removedEx.isAllDay) {
                 removedEx.startMs <= todayStartUtcMs
             } else {
