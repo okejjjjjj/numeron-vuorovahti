@@ -667,8 +667,8 @@ class NativeRequestsView(
         val anchorMonday = parsedAnchor.with(java.time.DayOfWeek.MONDAY)
         val targetMonday = targetDate.with(java.time.DayOfWeek.MONDAY)
         val todayMonday = LocalDate.now().with(java.time.DayOfWeek.MONDAY)
-        val targetIdx = Math.floorDiv(ChronoUnit.DAYS.between(anchorMonday, targetMonday), periodDays)
-        val currentIdx = Math.floorDiv(ChronoUnit.DAYS.between(anchorMonday, todayMonday), periodDays)
+        val targetIdx = Math.floorDiv(java.time.temporal.ChronoUnit.DAYS.between(anchorMonday, targetMonday), periodDays)
+        val currentIdx = Math.floorDiv(java.time.temporal.ChronoUnit.DAYS.between(anchorMonday, todayMonday), periodDays)
         return when {
             targetIdx < currentIdx -> if (en) {
                 "You cannot submit requests for a past list"
