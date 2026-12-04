@@ -4,7 +4,6 @@ import android.annotation.SuppressLint
 import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
-import android.content.res.ColorStateList
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Typeface
@@ -28,7 +27,6 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
 import android.widget.LinearLayout
-import android.widget.ProgressBar
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import kotlinx.coroutines.CoroutineScope
@@ -47,6 +45,19 @@ import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
+import android.animation.ValueAnimator
+import android.graphics.Canvas
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.PathMeasure
+import android.graphics.RadialGradient
+import android.graphics.RectF
+import android.graphics.Shader
+import android.view.WindowManager
+import android.view.animation.AccelerateDecelerateInterpolator
+import android.view.animation.LinearInterpolator
+import androidx.core.graphics.ColorUtils
 
 class QuickStampActivity : AppCompatActivity() {
 
@@ -86,11 +97,337 @@ class QuickStampActivity : AppCompatActivity() {
     private var timeoutRunnable: Runnable? = null
     private var closeRunnable: Runnable? = null
 
+    private class GlowCardView(context: Context) : LinearLayout(context) {
+        private val isLightTheme = UiStyleHelper.isLight(context)
+        private val radiusPx = UiStyleHelper.dpF(context, 24f)
+        private val topBarHeightPx = UiStyleHelper.dpF(context, 4f)
+        private val borderStrokePx = UiStyleHelper.dpF(context, 1.25f)
+
+        private var accentColor: Int = Color.parseColor(UiStyleHelper.accentHex(context))
+        private var colorAnimator: ValueAnimator? = null
+
+        private val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val topBarPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val rimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = borderStrokePx
+        }
+        private val borderRect = RectF()
+        private var shadersDirty = true
+
+        init {
+            orientation = VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            setWillNotDraw(false)
+        }
+
+        fun setAccentColorImmediate(color: Int) {
+            colorAnimator?.cancel()
+            colorAnimator = null
+            if (accentColor != color) {
+                accentColor = color
+                shadersDirty = true
+                invalidate()
+            }
+        }
+
+        fun animateAccentColor(targetColor: Int, durationMs: Long = 320L) {
+            colorAnimator?.cancel()
+            if (accentColor == targetColor) {
+                shadersDirty = true
+                invalidate()
+                return
+            }
+            val startColor = accentColor
+            colorAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+                duration = durationMs
+                interpolator = DecelerateInterpolator()
+                addUpdateListener { va ->
+                    accentColor = ColorUtils.blendARGB(startColor, targetColor, va.animatedFraction)
+                    shadersDirty = true
+                    invalidate()
+                }
+                start()
+            }
+        }
+
+        fun cancelAnimations() {
+            colorAnimator?.cancel()
+            colorAnimator = null
+        }
+
+        override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+            super.onSizeChanged(w, h, oldw, oldh)
+            shadersDirty = true
+        }
+
+        private fun rebuildShadersIfNeeded(w: Float, h: Float) {
+            if (!shadersDirty || w <= 0f || h <= 0f) return
+            shadersDirty = false
+
+            val glowCenterAlpha = if (isLightTheme) 38 else 72
+            val glowMidAlpha = if (isLightTheme) 12 else 24
+            val glowRadius = maxOf(w * 0.78f, h * 0.72f)
+            glowPaint.shader = RadialGradient(
+                w * 0.5f,
+                -h * 0.06f,
+                glowRadius,
+                intArrayOf(
+                    ColorUtils.setAlphaComponent(accentColor, glowCenterAlpha),
+                    ColorUtils.setAlphaComponent(accentColor, glowMidAlpha),
+                    ColorUtils.setAlphaComponent(accentColor, 0)
+                ),
+                floatArrayOf(0f, 0.45f, 1f),
+                Shader.TileMode.CLAMP
+            )
+
+            val barEdge = ColorUtils.setAlphaComponent(accentColor, 185)
+            val barCenter = ColorUtils.blendARGB(accentColor, Color.WHITE, if (isLightTheme) 0.12f else 0.24f)
+            topBarPaint.shader = LinearGradient(
+                0f, 0f, w, 0f,
+                intArrayOf(barEdge, barCenter, barEdge),
+                floatArrayOf(0f, 0.5f, 1f),
+                Shader.TileMode.CLAMP
+            )
+
+            val rimTop = if (isLightTheme) Color.argb(120, 255, 255, 255) else Color.argb(66, 255, 255, 255)
+            val rimMid = if (isLightTheme) Color.argb(40, 15, 23, 42) else Color.argb(26, 255, 255, 255)
+            val rimBot = if (isLightTheme) Color.argb(24, 15, 23, 42) else Color.argb(12, 255, 255, 255)
+            rimPaint.shader = LinearGradient(
+                0f, 0f, 0f, h,
+                intArrayOf(rimTop, rimMid, rimBot),
+                floatArrayOf(0f, 0.38f, 1f),
+                Shader.TileMode.CLAMP
+            )
+            val half = borderStrokePx / 2f
+            borderRect.set(half, half, w - half, h - half)
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+            val w = width.toFloat()
+            val h = height.toFloat()
+            if (w <= 0f || h <= 0f) return
+            rebuildShadersIfNeeded(w, h)
+            canvas.drawRect(0f, 0f, w, h, glowPaint)
+            canvas.drawRect(0f, 0f, w, topBarHeightPx, topBarPaint)
+            canvas.drawRoundRect(borderRect, radiusPx, radiusPx, rimPaint)
+        }
+
+        override fun onDetachedFromWindow() {
+            cancelAnimations()
+            super.onDetachedFromWindow()
+        }
+    }
+
+    private class QuickStampIndicatorView(context: Context) : View(context) {
+        private enum class Mode { LOADING, RESULT }
+
+        private var mode: Mode = Mode.LOADING
+        private var isSuccessSymbol: Boolean = true
+        private var loadingColor: Int = Color.parseColor(UiStyleHelper.accentHex(context))
+        private var resultFillColor: Int = Color.parseColor("#102C24")
+        private var resultStrokeColor: Int = Color.parseColor("#22C55E")
+        private var resultIconColor: Int = Color.parseColor("#4ADE80")
+
+        private var spinPhase: Float = 0f
+        private var resultProgress: Float = 0f
+
+        private var spinAnimator: ValueAnimator? = null
+        private var resultAnimator: ValueAnimator? = null
+
+        private val strokeW = UiStyleHelper.dpF(context, 3.6f)
+        private val iconStrokeW = UiStyleHelper.dpF(context, 3.6f)
+        private val arcBounds = RectF()
+        private val haloPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = strokeW
+        }
+        private val arcPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = strokeW
+            strokeCap = Paint.Cap.ROUND
+        }
+        private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+        }
+        private val resultRingPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = UiStyleHelper.dpF(context, 2.4f)
+        }
+        private val iconPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = iconStrokeW
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+        }
+        private val iconDotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+        }
+        private val fullSymbolPath = Path()
+        private val partialSymbolPath = Path()
+        private val pathMeasure = PathMeasure()
+        private var cachedHaloColor: Int = 0
+        private var cachedHaloRadius: Float = -1f
+
+        fun startLoading(color: Int) {
+            resultAnimator?.cancel()
+            resultAnimator = null
+            mode = Mode.LOADING
+            loadingColor = color
+            resultProgress = 0f
+            scaleX = 1f
+            scaleY = 1f
+            if (spinAnimator?.isRunning != true) {
+                spinAnimator?.cancel()
+                spinAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+                    duration = 1150L
+                    repeatCount = ValueAnimator.INFINITE
+                    interpolator = LinearInterpolator()
+                    addUpdateListener { va ->
+                        spinPhase = va.animatedValue as Float
+                        invalidate()
+                    }
+                    start()
+                }
+            }
+            invalidate()
+        }
+
+        fun animateToResult(
+            isSuccess: Boolean,
+            fillColor: Int,
+            strokeColor: Int,
+            iconColor: Int
+        ) {
+            spinAnimator?.cancel()
+            spinAnimator = null
+            resultAnimator?.cancel()
+            mode = Mode.RESULT
+            isSuccessSymbol = isSuccess
+            resultFillColor = fillColor
+            resultStrokeColor = strokeColor
+            resultIconColor = iconColor
+            resultProgress = 0f
+
+            scaleX = 0.86f
+            scaleY = 0.86f
+            animate().cancel()
+            animate()
+                .scaleX(1f)
+                .scaleY(1f)
+                .setDuration(300L)
+                .setInterpolator(OvershootInterpolator(1.7f))
+                .start()
+
+            resultAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+                duration = 420L
+                interpolator = DecelerateInterpolator(1.3f)
+                addUpdateListener { va ->
+                    resultProgress = va.animatedValue as Float
+                    invalidate()
+                }
+                start()
+            }
+        }
+
+        fun stopAnimations() {
+            spinAnimator?.cancel()
+            spinAnimator = null
+            resultAnimator?.cancel()
+            resultAnimator = null
+            animate().cancel()
+        }
+
+        override fun onDetachedFromWindow() {
+            stopAnimations()
+            super.onDetachedFromWindow()
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+            val w = width.toFloat()
+            val h = height.toFloat()
+            if (w <= 0f || h <= 0f) return
+            val cx = w / 2f
+            val cy = h / 2f
+            val outerR = (minOf(w, h) / 2f) - UiStyleHelper.dpF(context, 4f)
+            if (outerR <= 0f) return
+
+            val activeHaloColor = if (mode == Mode.LOADING) loadingColor else resultStrokeColor
+            val haloR = minOf(w, h) / 2f
+            if (cachedHaloColor != activeHaloColor || cachedHaloRadius != haloR) {
+                cachedHaloColor = activeHaloColor
+                cachedHaloRadius = haloR
+                haloPaint.shader = RadialGradient(
+                    cx, cy, haloR,
+                    intArrayOf(
+                        ColorUtils.setAlphaComponent(activeHaloColor, 46),
+                        ColorUtils.setAlphaComponent(activeHaloColor, 0)
+                    ),
+                    floatArrayOf(0.42f, 1f),
+                    Shader.TileMode.CLAMP
+                )
+            }
+            canvas.drawCircle(cx, cy, haloR, haloPaint)
+
+            val ringR = outerR - strokeW * 0.35f
+            arcBounds.set(cx - ringR, cy - ringR, cx + ringR, cy + ringR)
+
+            if (mode == Mode.LOADING) {
+                trackPaint.color = ColorUtils.setAlphaComponent(loadingColor, 54)
+                canvas.drawCircle(cx, cy, ringR, trackPaint)
+
+                val angle = (spinPhase * 360f) - 90f
+                val breath = kotlin.math.sin(spinPhase * Math.PI * 2.0).toFloat()
+                val sweep = 108f + breath * 34f
+                arcPaint.color = loadingColor
+                canvas.drawArc(arcBounds, angle, sweep, false, arcPaint)
+            } else {
+                val ringT = (resultProgress / 0.55f).coerceIn(0f, 1f)
+                val fillAlpha = (Color.alpha(resultFillColor) * ringT).toInt().coerceIn(0, 255)
+                fillPaint.color = ColorUtils.setAlphaComponent(resultFillColor, fillAlpha)
+                canvas.drawCircle(cx, cy, ringR, fillPaint)
+
+                resultRingPaint.color = resultStrokeColor
+                val sweep = 140f + 220f * ringT
+                canvas.drawArc(arcBounds, -90f, sweep, false, resultRingPaint)
+
+                val symT = ((resultProgress - 0.24f) / 0.76f).coerceIn(0f, 1f)
+                if (symT > 0f) {
+                    iconPaint.color = resultIconColor
+                    iconDotPaint.color = resultIconColor
+                    fullSymbolPath.reset()
+                    if (isSuccessSymbol) {
+                        fullSymbolPath.moveTo(cx - ringR * 0.36f, cy + ringR * 0.02f)
+                        fullSymbolPath.lineTo(cx - ringR * 0.10f, cy + ringR * 0.28f)
+                        fullSymbolPath.lineTo(cx + ringR * 0.38f, cy - ringR * 0.26f)
+                        pathMeasure.setPath(fullSymbolPath, false)
+                        partialSymbolPath.reset()
+                        pathMeasure.getSegment(0f, pathMeasure.length * symT, partialSymbolPath, true)
+                        canvas.drawPath(partialSymbolPath, iconPaint)
+                    } else {
+                        fullSymbolPath.moveTo(cx, cy - ringR * 0.34f)
+                        fullSymbolPath.lineTo(cx, cy + ringR * 0.10f)
+                        pathMeasure.setPath(fullSymbolPath, false)
+                        partialSymbolPath.reset()
+                        val lineT = (symT / 0.72f).coerceIn(0f, 1f)
+                        pathMeasure.getSegment(0f, pathMeasure.length * lineT, partialSymbolPath, true)
+                        canvas.drawPath(partialSymbolPath, iconPaint)
+                        if (symT > 0.72f) {
+                            val dotT = ((symT - 0.72f) / 0.28f).coerceIn(0f, 1f)
+                            canvas.drawCircle(cx, cy + ringR * 0.32f, iconStrokeW * 0.58f * dotT, iconDotPaint)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     private lateinit var dimView: View
-    private lateinit var cardContainer: LinearLayout
-    private lateinit var accentBar: View
-    private lateinit var progressBar: ProgressBar
-    private lateinit var statusBadge: TextView
+    private lateinit var cardContainer: GlowCardView
+    private lateinit var indicatorView: QuickStampIndicatorView
     private lateinit var titleText: TextView
     private lateinit var statusText: TextView
     private lateinit var greetingText: TextView
@@ -141,6 +478,16 @@ class QuickStampActivity : AppCompatActivity() {
         val isLight = UiStyleHelper.isLight(this)
         val accentColor = Color.parseColor(UiStyleHelper.accentHex(this))
 
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            try {
+                window.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
+                window.attributes = window.attributes.apply {
+                    blurBehindRadius = dp(16)
+                }
+            } catch (_: Exception) {
+            }
+        }
+
         val root = FrameLayout(this).apply {
             layoutParams = ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
@@ -150,7 +497,7 @@ class QuickStampActivity : AppCompatActivity() {
         }
 
         dimView = View(this).apply {
-            setBackgroundColor(Color.argb(if (isLight) 96 else 138, 0, 0, 0))
+            setBackgroundColor(Color.argb(if (isLight) 104 else 146, 0, 0, 0))
             alpha = 0f
             layoutParams = FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
@@ -165,9 +512,7 @@ class QuickStampActivity : AppCompatActivity() {
         root.addView(dimView)
 
         val cardWidthPx = minOf(resources.displayMetrics.widthPixels - dp(44), dp(332)).coerceAtLeast(dp(268))
-        cardContainer = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_HORIZONTAL
+        cardContainer = GlowCardView(this).apply {
             background = UiStyleHelper.gradientRoundedBg(
                 context = this@QuickStampActivity,
                 startHex = UiStyleHelper.heroStartHex(this@QuickStampActivity),
@@ -176,11 +521,12 @@ class QuickStampActivity : AppCompatActivity() {
                 orientation = GradientDrawable.Orientation.TL_BR,
                 strokeHex = UiStyleHelper.borderHex(this@QuickStampActivity)
             )
-            elevation = dp(16).toFloat()
+            elevation = dp(18).toFloat()
             outlineProvider = ViewOutlineProvider.BACKGROUND
             clipToOutline = true
             isClickable = true
             isFocusable = true
+            setAccentColorImmediate(accentColor)
             setOnClickListener {
                 if (isCompleted) {
                     finishCleanly()
@@ -193,52 +539,27 @@ class QuickStampActivity : AppCompatActivity() {
             )
         }
 
-        accentBar = View(this).apply {
-            setBackgroundColor(accentColor)
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                dp(4)
-            )
-        }
-        cardContainer.addView(accentBar)
-
         val body = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(dp(24), dp(22), dp(24), dp(22))
+            setPadding(dp(24), dp(26), dp(24), dp(22))
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             )
         }
 
-        val indicatorContainer = FrameLayout(this).apply {
-            layoutParams = LinearLayout.LayoutParams(dp(58), dp(58)).apply {
+        indicatorView = QuickStampIndicatorView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(64), dp(64)).apply {
                 bottomMargin = dp(14)
             }
         }
-
-        progressBar = ProgressBar(this).apply {
-            isIndeterminate = true
-            indeterminateTintList = ColorStateList.valueOf(accentColor)
-            layoutParams = FrameLayout.LayoutParams(dp(44), dp(44), Gravity.CENTER)
-        }
-        indicatorContainer.addView(progressBar)
-
-        statusBadge = TextView(this).apply {
-            textSize = 24f
-            setTypeface(null, Typeface.BOLD)
-            gravity = Gravity.CENTER
-            visibility = View.GONE
-            layoutParams = FrameLayout.LayoutParams(dp(54), dp(54), Gravity.CENTER)
-        }
-        indicatorContainer.addView(statusBadge)
-
-        body.addView(indicatorContainer)
+        indicatorView.startLoading(accentColor)
+        body.addView(indicatorView)
 
         titleText = TextView(this).apply {
             text = if (en) "Recording stamp" else "Suoritetaan leimausta"
-            textSize = 18.5f
+            textSize = 19f
             setTypeface(null, Typeface.BOLD)
             setTextColor(Color.parseColor(UiStyleHelper.textStrongHex(this@QuickStampActivity)))
             gravity = Gravity.CENTER
@@ -265,7 +586,7 @@ class QuickStampActivity : AppCompatActivity() {
         body.addView(statusText)
 
         greetingText = TextView(this).apply {
-            textSize = 15.5f
+            textSize = 15f
             setTypeface(null, Typeface.BOLD)
             gravity = Gravity.CENTER
             setLineSpacing(dp(3).toFloat(), 1f)
@@ -292,6 +613,20 @@ class QuickStampActivity : AppCompatActivity() {
         setContentView(root)
     }
 
+    private fun animateTextSwap(tv: TextView, newText: String) {
+        if (tv.text?.toString() == newText) return
+        tv.animate().cancel()
+        tv.alpha = 0.2f
+        tv.translationY = dp(6).toFloat()
+        tv.text = newText
+        tv.animate()
+            .alpha(1f)
+            .translationY(0f)
+            .setDuration(190L)
+            .setInterpolator(DecelerateInterpolator())
+            .start()
+    }
+
     private fun playEntranceAnimation() {
         dimView.animate().cancel()
         cardContainer.animate().cancel()
@@ -299,41 +634,62 @@ class QuickStampActivity : AppCompatActivity() {
         dimView.alpha = 0f
         dimView.animate()
             .alpha(1f)
-            .setDuration(180L)
+            .setDuration(220L)
             .setInterpolator(DecelerateInterpolator())
             .start()
 
         cardContainer.alpha = 0f
         cardContainer.scaleX = 0.92f
         cardContainer.scaleY = 0.92f
+        cardContainer.translationY = dp(20).toFloat()
         cardContainer.animate()
             .alpha(1f)
             .scaleX(1f)
             .scaleY(1f)
-            .setDuration(200L)
-            .setInterpolator(DecelerateInterpolator())
+            .translationY(0f)
+            .setDuration(260L)
+            .setInterpolator(DecelerateInterpolator(1.5f))
             .start()
     }
 
-    private fun applyGreetingPayload(payload: GreetingPayload) {
+    private fun styleGreetingBox(usePositiveStyle: Boolean, animate: Boolean = false) {
+        if (usePositiveStyle) {
+            val (bgHex, bdHex, fgHex) = UiStyleHelper.positiveColors(this)
+            greetingText.background = UiStyleHelper.hairlineBg(this, bgHex, 14f, bdHex)
+            greetingText.setTextColor(Color.parseColor(fgHex))
+        } else {
+            greetingText.background = UiStyleHelper.hairlineBg(
+                this,
+                UiStyleHelper.cardAltHex(this),
+                14f,
+                UiStyleHelper.hairlineHex(this)
+            )
+            greetingText.setTextColor(Color.parseColor(UiStyleHelper.accentHex(this)))
+        }
+        if (animate && greetingText.visibility == View.VISIBLE) {
+            greetingText.animate().cancel()
+            greetingText.alpha = 0.35f
+            greetingText.scaleX = 0.97f
+            greetingText.scaleY = 0.97f
+            greetingText.animate()
+                .alpha(1f)
+                .scaleX(1f)
+                .scaleY(1f)
+                .setDuration(230L)
+                .setInterpolator(DecelerateInterpolator())
+                .start()
+        }
+    }
+
+    private fun applyGreetingPayload(payload: GreetingPayload, forceNeutralWhileLoading: Boolean = false) {
         currentGreetingExtendedRead = payload.extendedReadTime
         greetingText.text = payload.text
-        when (payload.tone) {
-            GreetingTone.POSITIVE, GreetingTone.SPECIAL -> {
-                val (bgHex, bdHex, fgHex) = UiStyleHelper.positiveColors(this)
-                greetingText.background = UiStyleHelper.hairlineBg(this, bgHex, 14f, bdHex)
-                greetingText.setTextColor(Color.parseColor(fgHex))
-            }
-            GreetingTone.DEFAULT -> {
-                greetingText.background = UiStyleHelper.hairlineBg(
-                    this,
-                    UiStyleHelper.cardAltHex(this),
-                    14f,
-                    UiStyleHelper.hairlineHex(this)
-                )
-                greetingText.setTextColor(Color.parseColor(UiStyleHelper.accentHex(this)))
-            }
-        }
+        val isPositive = !forceNeutralWhileLoading &&
+            (payload.tone == GreetingTone.POSITIVE || payload.tone == GreetingTone.SPECIAL)
+        styleGreetingBox(usePositiveStyle = isPositive, animate = false)
+        greetingText.alpha = 1f
+        greetingText.scaleX = 1f
+        greetingText.scaleY = 1f
         greetingText.visibility = View.VISIBLE
     }
 
@@ -881,9 +1237,13 @@ class QuickStampActivity : AppCompatActivity() {
     }
 
     private fun resetToLoadingUi() {
-        progressBar.visibility = View.VISIBLE
-        statusBadge.animate().cancel()
-        statusBadge.visibility = View.GONE
+        val accentColor = Color.parseColor(UiStyleHelper.accentHex(this))
+        cardContainer.setAccentColorImmediate(accentColor)
+        indicatorView.startLoading(accentColor)
+        greetingText.animate().cancel()
+        greetingText.alpha = 1f
+        greetingText.scaleX = 1f
+        greetingText.scaleY = 1f
         greetingText.visibility = View.VISIBLE
     }
 
@@ -911,39 +1271,37 @@ class QuickStampActivity : AppCompatActivity() {
             ResultStyle.ERROR -> UiStyleHelper.negativeColors(this)
         }
         val barColorHex = when (style) {
-            ResultStyle.SUCCESS -> "#16A34A"
+            ResultStyle.SUCCESS -> if (UiStyleHelper.isLight(this)) "#16A34A" else "#22C55E"
             ResultStyle.INFO -> UiStyleHelper.accentHex(this)
             ResultStyle.WARNING -> "#F59E0B"
             ResultStyle.ERROR -> "#EF4444"
         }
-        accentBar.setBackgroundColor(Color.parseColor(barColorHex))
+        val targetAccentColor = Color.parseColor(barColorHex)
+        cardContainer.animateAccentColor(targetAccentColor, durationMs = 340L)
 
-        progressBar.visibility = View.GONE
-        statusBadge.background = GradientDrawable().apply {
-            shape = GradientDrawable.OVAL
-            setColor(Color.parseColor(resolvedBg))
-            setStroke(dp(2), Color.parseColor(resolvedStroke))
-        }
-        statusBadge.text = if (isSuccess) "✓" else "!"
-        statusBadge.setTextColor(Color.parseColor(resolvedFg))
-        statusBadge.scaleX = 0.55f
-        statusBadge.scaleY = 0.55f
-        statusBadge.alpha = 0f
-        statusBadge.visibility = View.VISIBLE
-        statusBadge.animate()
-            .scaleX(1f)
-            .scaleY(1f)
-            .alpha(1f)
-            .setDuration(260L)
-            .setInterpolator(OvershootInterpolator(1.6f))
-            .start()
+        indicatorView.animateToResult(
+            isSuccess = isSuccess,
+            fillColor = Color.parseColor(resolvedBg),
+            strokeColor = Color.parseColor(resolvedStroke),
+            iconColor = Color.parseColor(resolvedFg)
+        )
 
         if (style == ResultStyle.WARNING || style == ResultStyle.ERROR) {
-            greetingText.visibility = View.GONE
+            greetingText.animate().cancel()
+            greetingText.animate()
+                .alpha(0f)
+                .setDuration(150L)
+                .withEndAction {
+                    greetingText.visibility = View.GONE
+                    greetingText.alpha = 1f
+                }
+                .start()
+        } else if (isSuccess && greetingText.visibility == View.VISIBLE) {
+            styleGreetingBox(usePositiveStyle = true, animate = true)
         }
 
-        titleText.text = title
-        statusText.text = subtitle
+        animateTextSwap(titleText, title)
+        animateTextSwap(statusText, subtitle)
 
         closeRunnable?.let { mainHandler.removeCallbacks(it) }
         val r = Runnable { finishCleanly() }
@@ -955,6 +1313,8 @@ class QuickStampActivity : AppCompatActivity() {
         if (isClosing) return
         isClosing = true
         cancelTimeout()
+        indicatorView.stopAnimations()
+        cardContainer.cancelAnimations()
         destroyHiddenWebView()
         if (isFinishing || isDestroyed) return
 
@@ -972,12 +1332,14 @@ class QuickStampActivity : AppCompatActivity() {
 
         dimView.animate().cancel()
         cardContainer.animate().cancel()
-        dimView.animate().alpha(0f).setDuration(140L).start()
+        dimView.animate().alpha(0f).setDuration(170L).start()
         cardContainer.animate()
             .alpha(0f)
             .scaleX(0.94f)
             .scaleY(0.94f)
-            .setDuration(140L)
+            .translationY(dp(12).toFloat())
+            .setDuration(170L)
+            .setInterpolator(AccelerateDecelerateInterpolator())
             .withEndAction { doFinish() }
             .start()
     }
@@ -1018,28 +1380,59 @@ class QuickStampActivity : AppCompatActivity() {
 
         val isEnding = incoming?.getBooleanExtra("IS_ENDING", false) ?: false
         val isTest = incoming?.getBooleanExtra("IS_TEST", false) ?: false
+        val isPreviewOverlay = incoming?.getBooleanExtra("IS_PREVIEW_OVERLAY", false) ?: false
         val targetText = if (en) {
             if (isEnding) "Out" else "In"
         } else {
             if (isEnding) "Ulos" else "Sisään"
         }
         val actionTitle = if (en) {
-            if (isEnding) "Clocking out" else "Clocking in"
+            if (isPreviewOverlay) "Recording stamp" else if (isEnding) "Clocking out" else "Clocking in"
         } else {
-            if (isEnding) "Leimataan ulos" else "Leimataan sisään"
+            if (isPreviewOverlay) "Suoritetaan leimausta" else if (isEnding) "Leimataan ulos" else "Leimataan sisään"
         }
 
-        applyGreetingPayload(buildGreeting(isEnding))
-
-        val dirColor = Color.parseColor(if (isEnding) "#EA580C" else "#16A34A")
-        accentBar.setBackgroundColor(dirColor)
+        val loadingAccentColor = Color.parseColor(UiStyleHelper.accentHex(this))
+        cardContainer.setAccentColorImmediate(loadingAccentColor)
+        indicatorView.startLoading(loadingAccentColor)
         titleText.text = actionTitle
-        progressBar.indeterminateTintList = ColorStateList.valueOf(dirColor)
+        statusText.text = if (en) "Preparing connection…" else "Valmistellaan yhteyttä…"
+
+        val finalGreeting = buildGreeting(isEnding)
+        if (isPreviewOverlay) {
+            val loadingGreeting = GreetingPayload(
+                text = if (en) "Have a great workday!" else "Hyvää työpäivää!",
+                tone = GreetingTone.DEFAULT,
+                extendedReadTime = true
+            )
+            applyGreetingPayload(loadingGreeting, forceNeutralWhileLoading = true)
+            activeJob = scope.launch {
+                delay(520L)
+                if (isCompleted) return@launch
+                animateTextSwap(
+                    statusText,
+                    if (en) "Confirming stamp (test)…" else "Vahvistetaan leimausta (testi)…"
+                )
+                delay(680L)
+                if (isCompleted) return@launch
+                val nowTime = LocalTime.now().format(FMT_TIME)
+                applyGreetingPayload(finalGreeting, forceNeutralWhileLoading = false)
+                showFinalState(
+                    title = if (en) "Stamp confirmed" else "Leimaus vahvistettu",
+                    subtitle = if (en) "$targetText • at $nowTime (Test – not saved)" else "$targetText • klo $nowTime (Testi – ei tallennettu)",
+                    style = ResultStyle.SUCCESS,
+                    closeDelayMs = 2600L
+                )
+            }
+            return
+        }
+
+        applyGreetingPayload(finalGreeting, forceNeutralWhileLoading = true)
 
         if (isTest) {
             statusText.text = if (en) "Test notification ($targetText)…" else "Testi-ilmoitus ($targetText)…"
             activeJob = scope.launch {
-                delay(650L)
+                delay(750L)
                 showFinalState(
                     title = if (en) "Test notification ($targetText)" else "Testi-ilmoitus ($targetText)",
                     subtitle = if (en) "No actual stamp was recorded" else "Oikeaa leimausta ei suoritettu",
@@ -1509,6 +1902,8 @@ class QuickStampActivity : AppCompatActivity() {
         activeJob?.cancel()
         mainHandler.removeCallbacksAndMessages(null)
         cancelTimeout()
+        if (::indicatorView.isInitialized) indicatorView.stopAnimations()
+        if (::cardContainer.isInitialized) cardContainer.cancelAnimations()
         try {
             if (hiddenWebView != null) {
                 CookieManager.getInstance().flush()

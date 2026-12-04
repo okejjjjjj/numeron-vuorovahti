@@ -1507,6 +1507,12 @@ object SettingsDialogHelper {
         }
         actionCard.addView(btnTestNotif)
 
+        val btnTestQuickStamp = Button(context).apply {
+            text = if (en) "Test quick stamp window" else "Testaa pikaleimausikkunaa"
+            styleButton(this, themeInfoBg, themeInfoBd, themeInfoFg)
+        }
+        actionCard.addView(btnTestQuickStamp)
+
         val notifStatusCard = createSectionCard(secNotif, if (en) "Notification status & permissions" else "Ilmoitusten tila ja luvat")
         val lastNotifMs = prefs.getLong("last_reminder_sent_ms", 0L)
         val lastNotifLabel = prefs.getString("last_reminder_sent_label", "") ?: ""
@@ -1960,6 +1966,20 @@ object SettingsDialogHelper {
             val testMins = (editReminder.text.toString().toIntOrNull()
                 ?: prefs.getInt("reminder_minutes", 30)).coerceIn(1, 240)
             onTestNotification(testMins)
+        }
+        var nextPreviewIsEnding = true
+        btnTestQuickStamp.setOnClickListener {
+            UiStyleHelper.performTickHaptic(it)
+            val previewIntent = Intent(context, QuickStampActivity::class.java).apply {
+                putExtra("IS_TEST", true)
+                putExtra("IS_PREVIEW_OVERLAY", true)
+                putExtra("IS_ENDING", nextPreviewIsEnding)
+            }
+            nextPreviewIsEnding = !nextPreviewIsEnding
+            if (context !is Activity) {
+                previewIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(previewIntent)
         }
         btnCancel.setOnClickListener { dialog.dismiss() }
 
