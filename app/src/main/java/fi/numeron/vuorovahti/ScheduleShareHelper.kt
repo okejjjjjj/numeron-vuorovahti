@@ -23,11 +23,16 @@ import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 import java.util.Locale
+import android.app.Activity
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 object ScheduleShareHelper {
 
     private const val PREFS_NAME = "NumeronPrefs"
     private const val SHARE_CACHE_MAX_AGE_MS = 24L * 60L * 60L * 1000L
+    @Volatile
+    private var isRenderingPng: Boolean = false
 
     private val FMT_SHORT_DATE: DateTimeFormatter = DateTimeFormatter.ofPattern("d.M.")
     private val FMT_FULL_DATE: DateTimeFormatter = DateTimeFormatter.ofPattern("d.M.yyyy")
@@ -253,41 +258,81 @@ object ScheduleShareHelper {
         allDayMap: Map<LocalDate, CalendarDisplayDay>
     ) {
         val en = DemoModeHelper.isEnglish(context)
-        try {
-            val bitmap = renderScheduleBitmap(context, title, startDate, endDate, allDayMap)
-            val outDir = File(context.cacheDir, "shared_schedules").apply { mkdirs() }
-            val cutoffMs = System.currentTimeMillis() - SHARE_CACHE_MAX_AGE_MS
-            outDir.listFiles()?.forEach { old ->
-                if (old.isFile && old.lastModified() < cutoffMs) {
-                    old.delete()
-                }
-            }
-            val outFile = File(outDir, "vuorolista_${startDate}_${endDate}.png")
-            try {
-                FileOutputStream(outFile).use { fos ->
-                    bitmap.compress(Bitmap.CompressFormat.PNG, 95, fos)
-                }
-            } finally {
-                bitmap.recycle()
-            }
-
-            val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", outFile)
-            val intent = Intent(Intent.ACTION_SEND).apply {
-                type = "image/png"
-                putExtra(Intent.EXTRA_STREAM, uri)
-                putExtra(Intent.EXTRA_SUBJECT, title)
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            }
-            val chooser = Intent.createChooser(intent, if (en) "Share schedule image" else "Jaa vuorolistakuva").apply {
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            }
-            context.startActivity(chooser)
-        } catch (_: Exception) {
+        if (isRenderingPng) {
             Toast.makeText(
                 context,
-                if (en) "Failed to create schedule image" else "Vuorolistakuvan luonti epäonnistui",
+                if (en) "Creating image…" else "Luodaan kuvaa…",
                 Toast.LENGTH_SHORT
             ).show()
+            return
+        }
+        isRenderingPng = true
+        val appCtx = context.applicationContext
+        val dayMapSnapshot = allDayMap.toMap()
+
+        AppCoroutines.launchIo {
+            val uri = try {
+                val bitmap = renderScheduleBitmap(appCtx, title, startDate, endDate, dayMapSnapshot)
+                val outDir = File(appCtx.cacheDir, "shared_schedules").apply { mkdirs() }
+                val cutoffMs = System.currentTimeMillis() - SHARE_CACHE_MAX_AGE_MS
+                outDir.listFiles()?.forEach { old ->
+                    if (old.isFile && old.lastModified() < cutoffMs) {
+                        old.delete()
+                    }
+                }
+                val outFile = File(outDir, "vuorolista_${startDate}_${endDate}.png")
+                try {
+                    FileOutputStream(outFile).use { fos ->
+                        bitmap.compress(Bitmap.CompressFormat.PNG, 95, fos)
+                    }
+                } finally {
+                    bitmap.recycle()
+                }
+                FileProvider.getUriForFile(appCtx, "${appCtx.packageName}.fileprovider", outFile)
+            } catch (_: Exception) {
+                null
+            }
+
+            withContext(Dispatchers.Main) {
+                try {
+                    val hostAct = context as? Activity
+                    if (hostAct != null && (hostAct.isFinishing || hostAct.isDestroyed)) {
+                        return@withContext
+                    }
+                    if (uri == null) {
+                        Toast.makeText(
+                            hostAct ?: appCtx,
+                            if (en) "Failed to create schedule image" else "Vuorolistakuvan luonti epäonnistui",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                        return@withContext
+                    }
+                    val intent = Intent(Intent.ACTION_SEND).apply {
+                        type = "image/png"
+                        putExtra(Intent.EXTRA_STREAM, uri)
+                        putExtra(Intent.EXTRA_SUBJECT, title)
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                    val chooser = Intent.createChooser(
+                        intent,
+                        if (en) "Share schedule image" else "Jaa vuorolistakuva"
+                    ).apply {
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        if (hostAct == null) {
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                    }
+                    (hostAct ?: appCtx).startActivity(chooser)
+                } catch (_: Exception) {
+                    Toast.makeText(
+                        appCtx,
+                        if (en) "Failed to create schedule image" else "Vuorolistakuvan luonti epäonnistui",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                } finally {
+                    isRenderingPng = false
+                }
+            }
         }
     }
 

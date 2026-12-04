@@ -6,6 +6,8 @@ import java.time.LocalDateTime
 import java.time.LocalTime
 import java.util.Locale
 import java.time.format.DateTimeFormatter
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 object DemoModeHelper {
 
@@ -245,6 +247,10 @@ object DemoModeHelper {
             } catch (_: Exception) {
             }
             try {
+                NumeronCacheStore.clearMemoryCaches()
+            } catch (_: Exception) {
+            }
+            try {
                 CalendarChangeTracker.clearChanges(appCtx)
             } catch (_: Exception) {
             }
@@ -259,7 +265,11 @@ object DemoModeHelper {
                 ShiftWidgetProvider.updateAllWidgets(appCtx)
             } catch (_: Exception) {
             }
-            onCleared?.invoke()
+            if (onCleared != null) {
+                withContext(Dispatchers.Main) {
+                    onCleared.invoke()
+                }
+            }
         }
     }
 }

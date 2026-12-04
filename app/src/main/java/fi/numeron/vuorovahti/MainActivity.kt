@@ -121,6 +121,7 @@ class MainActivity : AppCompatActivity() {
         scope.launch(Dispatchers.IO) {
             SecureCredentialManager.getUsername(this@MainActivity)
             PeriodBalanceManager.preload(this@MainActivity)
+            ShiftRequestsHelper.preload(this@MainActivity)
             delay(1500L)
             if (!isFinishing && !isDestroyed) {
                 ShiftReminderReceiver.ensureBackgroundSyncScheduled(this@MainActivity)

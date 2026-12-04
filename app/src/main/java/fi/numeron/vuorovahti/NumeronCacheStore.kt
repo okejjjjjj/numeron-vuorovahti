@@ -10,11 +10,27 @@ import java.util.Locale
 
 internal object NumeronCacheStore {
 
+    private data class CachedRequestsEntry(
+        val modMs: Long,
+        val fileLen: Long,
+        val items: List<PersonRequestItem>
+    )
+
     private val cacheIoLock = Any()
+    private val requestsMemLock = Any()
+    private val cachedRequestsByFilter = HashMap<String, CachedRequestsEntry>()
     @Volatile
     private var cachedStampingModMs: Long = -1L
     @Volatile
     private var cachedStampingState: StampingPageState? = null
+
+    fun clearMemoryCaches() {
+        cachedStampingState = null
+        cachedStampingModMs = -1L
+        synchronized(requestsMemLock) {
+            cachedRequestsByFilter.clear()
+        }
+    }
 
     private fun writeFileAtomically(file: File, content: String) {
         synchronized(cacheIoLock) {
@@ -172,15 +188,54 @@ internal object NumeronCacheStore {
         return File(context.cacheDir, "vv_requests_$safe.json")
     }
 
-    fun saveCachedRequestsJson(context: Context, filter: String, json: String) {
-        writeFileAtomically(requestsCacheFile(context, filter), json)
+    fun saveCachedRequestsJson(
+        context: Context,
+        filter: String,
+        json: String,
+        parsedItems: List<PersonRequestItem>? = null
+    ) {
+        val safe = ShiftDomainUtils.normalizeRequestFilter(filter)
+        val file = requestsCacheFile(context, safe)
+        writeFileAtomically(file, json)
+        synchronized(requestsMemLock) {
+            if (parsedItems != null) {
+                cachedRequestsByFilter[safe] = CachedRequestsEntry(
+                    modMs = file.lastModified(),
+                    fileLen = file.length(),
+                    items = parsedItems.toList()
+                )
+            } else {
+                cachedRequestsByFilter.remove(safe)
+            }
+        }
     }
 
     fun loadCachedRequests(context: Context, filter: String): List<PersonRequestItem>? {
         return try {
-            val file = requestsCacheFile(context, filter)
-            if (!file.exists()) return null
-            NumeronApiClient.parseRequestsJson(context, file.readText(Charsets.UTF_8))
+            val safe = ShiftDomainUtils.normalizeRequestFilter(filter)
+            val file = requestsCacheFile(context, safe)
+            if (!file.exists()) {
+                synchronized(requestsMemLock) {
+                    cachedRequestsByFilter.remove(safe)
+                }
+                return null
+            }
+            val modMs = file.lastModified()
+            val fileLen = file.length()
+            synchronized(requestsMemLock) {
+                cachedRequestsByFilter[safe]?.let { mem ->
+                    if (modMs > 0L && mem.modMs == modMs && mem.fileLen == fileLen) {
+                        return mem.items
+                    }
+                }
+            }
+            val parsed = NumeronApiClient.parseRequestsJson(context, file.readText(Charsets.UTF_8))
+            if (parsed != null) {
+                synchronized(requestsMemLock) {
+                    cachedRequestsByFilter[safe] = CachedRequestsEntry(modMs, fileLen, parsed)
+                }
+            }
+            parsed
         } catch (_: Exception) {
             null
         }

@@ -194,6 +194,7 @@ class ShiftReminderReceiver : BroadcastReceiver() {
         private val FMT_DATE_DMY: DateTimeFormatter = DateTimeFormatter.ofPattern("dd.MM.yyyy")
 
         const val PREF_LIVE_PILL_ENABLED = "live_stamp_pill_enabled"
+        const val TAG_SCHEDULED_SYNC = "scheduled_sync"
         const val ACTION_SHIFT_REMINDER = "fi.numeron.vuorovahti.ACTION_SHIFT_REMINDER"
         const val ACTION_FORGOTTEN_STAMP_CHECK = "fi.numeron.vuorovahti.ACTION_FORGOTTEN_STAMP_CHECK"
         const val ACTION_REVERT_ALL_CALENDAR_CHANGES = "fi.numeron.vuorovahti.ACTION_REVERT_ALL_CALENDAR_CHANGES"
@@ -723,7 +724,11 @@ class ShiftReminderReceiver : BroadcastReceiver() {
             return nowMs + TimeUnit.HOURS.toMillis(12)
         }
 
-        fun ensureBackgroundSyncScheduled(context: Context, forceReplace: Boolean = false) {
+        fun ensureBackgroundSyncScheduled(
+            context: Context,
+            forceReplace: Boolean = false,
+            fromScheduledWorker: Boolean = false
+        ) {
             val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             val syncCalendar = prefs.getBoolean("sync_calendar_enabled", false)
             val shiftReminders = prefs.getBoolean("shift_reminders_enabled", true)
@@ -746,9 +751,14 @@ class ShiftReminderReceiver : BroadcastReceiver() {
             val syncRequest = OneTimeWorkRequestBuilder<BackgroundSyncWorker>()
                 .setInitialDelay(delayMs, TimeUnit.MILLISECONDS)
                 .setConstraints(constraints)
+                .addTag(TAG_SCHEDULED_SYNC)
                 .build()
 
-            val policy = if (forceReplace) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.KEEP
+            val policy = when {
+                fromScheduledWorker -> ExistingWorkPolicy.APPEND_OR_REPLACE
+                forceReplace -> ExistingWorkPolicy.REPLACE
+                else -> ExistingWorkPolicy.KEEP
+            }
 
             WorkManager.getInstance(context).enqueueUniqueWork(
                 "NumeronVuorovahtiSync",
@@ -912,8 +922,14 @@ class BackgroundSyncWorker(
             return@withContext Result.failure()
         }
 
+        val isScheduledSync = tags.contains(ShiftReminderReceiver.TAG_SCHEDULED_SYNC)
+
         if (BackgroundAuthHelper.isCredentialBlocked(appContext)) {
-            ShiftReminderReceiver.ensureBackgroundSyncScheduled(appContext, forceReplace = true)
+            ShiftReminderReceiver.ensureBackgroundSyncScheduled(
+                appContext,
+                forceReplace = true,
+                fromScheduledWorker = isScheduledSync
+            )
             return@withContext Result.success()
         }
 
@@ -976,12 +992,21 @@ class BackgroundSyncWorker(
             cleanupAppCaches(appContext)
             ShiftWidgetProvider.updateAllWidgets(appContext)
             QuickStampTileService.requestTileUpdate(appContext)
-            ShiftReminderReceiver.ensureBackgroundSyncScheduled(appContext, forceReplace = true)
+            ShiftReminderReceiver.ensureBackgroundSyncScheduled(
+                appContext,
+                forceReplace = true,
+                fromScheduledWorker = isScheduledSync
+            )
             Result.success()
         } else {
             if (runAttemptCount >= 3 || BackgroundAuthHelper.isCredentialBlocked(appContext)) {
-                ShiftReminderReceiver.ensureBackgroundSyncScheduled(appContext, forceReplace = true)
-                Result.failure()
+                ShiftReminderReceiver.ensureBackgroundSyncScheduled(
+                    appContext,
+                    forceReplace = true,
+                    fromScheduledWorker = isScheduledSync
+                )
+                // Ajastetussa työssä palautetaan success, jottei WorkManager peruuta APPEND_OR_REPLACE-ketjun seuraavaa synkkaa
+                if (isScheduledSync) Result.success() else Result.failure()
             } else {
                 Result.retry()
             }

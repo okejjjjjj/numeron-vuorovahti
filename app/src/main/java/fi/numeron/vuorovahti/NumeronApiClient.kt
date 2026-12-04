@@ -202,6 +202,16 @@ object NumeronApiClient {
         return false
     }
 
+    private fun isErrorAlertMessage(msg: String?): Boolean {
+        if (msg.isNullOrBlank()) return false
+        return msg.contains("virhe", ignoreCase = true) ||
+            msg.contains("ei voi", ignoreCase = true) ||
+            msg.contains("epäonnistui", ignoreCase = true) ||
+            msg.contains("error", ignoreCase = true) ||
+            msg.contains("cannot", ignoreCase = true) ||
+            msg.contains("failed", ignoreCase = true)
+    }
+
     // =========================================================================
     // TYÖAIKALEIMAUS (Vaihe 4)
     // =========================================================================
@@ -799,6 +809,9 @@ object NumeronApiClient {
             body = validateBody,
             accept = "application/json, text/javascript, */*; q=0.01"
         ) ?: return@withContext StampSubmitResult.Failed(if (en) "Validation failed" else "Leimauksen tarkistus epäonnistui")
+        if (isSessionExpiredResponse(valResp)) {
+            return@withContext StampSubmitResult.Failed(if (en) "Session expired" else "Istunto vanhentunut")
+        }
 
         val trimmedVal = valResp.body.trim()
         if (trimmedVal.startsWith("{")) {
@@ -830,16 +843,17 @@ object NumeronApiClient {
             body = saveBody,
             accept = "text/html, */*; q=0.01"
         )
+        if (isSessionExpiredResponse(saveResp)) {
+            return@withContext StampSubmitResult.Failed(if (en) "Session expired" else "Istunto vanhentunut")
+        }
         if (saveResp == null || saveResp.statusCode !in 200..299) {
             return@withContext StampSubmitResult.Failed(if (en) "Could not save stamp" else "Leimauksen tallennus epäonnistui")
         }
 
         val alertMsg = fetchAlertMessageText(context, baseUrl)
         val updated = fetchStampingState(context, forceRefreshSession = false)
-        if (!alertMsg.isNullOrBlank() &&
-            (alertMsg.contains("virhe", true) || alertMsg.contains("ei voi", true) || alertMsg.contains("error", true) || alertMsg.contains("cannot", true))
-        ) {
-            return@withContext StampSubmitResult.ValidationRejected(alertMsg)
+        if (isErrorAlertMessage(alertMsg)) {
+            return@withContext StampSubmitResult.ValidationRejected(alertMsg.orEmpty())
         }
 
         StampSubmitResult.Success(updated, direction, alertMsg.orEmpty())
@@ -861,6 +875,9 @@ object NumeronApiClient {
             ?: return@withContext StampSubmitResult.Failed(if (en) "Session expired" else "Istunto vanhentunut")
 
         val token = freshState.verificationToken
+        if (token.isBlank()) {
+            return@withContext StampSubmitResult.Failed(if (en) "Security token missing" else "Turvatunniste puuttuu")
+        }
         val validateDelUrl = resolveAbsoluteUrl(baseUrl, "/WorktimeStamping/ValidateStampDelete")
         val deleteUrl = resolveAbsoluteUrl(baseUrl, "/WorktimeStamping/DeleteStamp")
 
@@ -876,6 +893,9 @@ object NumeronApiClient {
             ),
             accept = "application/json, text/javascript, */*; q=0.01"
         ) ?: return@withContext StampSubmitResult.Failed(if (en) "Delete validation failed" else "Poiston tarkistus epäonnistui")
+        if (isSessionExpiredResponse(valResp)) {
+            return@withContext StampSubmitResult.Failed(if (en) "Session expired" else "Istunto vanhentunut")
+        }
 
         val trimmedVal = valResp.body.trim()
         if (trimmedVal.startsWith("{")) {
@@ -903,12 +923,18 @@ object NumeronApiClient {
             ),
             accept = "text/html, */*; q=0.01"
         )
+        if (isSessionExpiredResponse(delResp)) {
+            return@withContext StampSubmitResult.Failed(if (en) "Session expired" else "Istunto vanhentunut")
+        }
         if (delResp == null || delResp.statusCode !in 200..299) {
             return@withContext StampSubmitResult.Failed(if (en) "Could not delete stamp" else "Leimauksen poisto epäonnistui")
         }
 
         val alertMsg = fetchAlertMessageText(context, baseUrl)
         val updated = fetchStampingState(context, forceRefreshSession = false)
+        if (isErrorAlertMessage(alertMsg)) {
+            return@withContext StampSubmitResult.ValidationRejected(alertMsg.orEmpty())
+        }
         StampSubmitResult.Success(updated, "", alertMsg.orEmpty())
     }
 
@@ -1140,33 +1166,40 @@ object NumeronApiClient {
             refererPath = formState.actionUrl
         )
         if (isSessionExpiredResponse(resp)) {
-            if (BackgroundAuthHelper.ensureAuthenticatedSession(context, forceRefresh = true)) {
-                val refreshedForm = fetchRequestFormState(
-                    context = context,
-                    requestId = formState.rowId.takeIf { it > 0 }
-                )
-                val freshToken = refreshedForm?.hiddenFields?.get("__RequestVerificationToken")
-                if (!freshToken.isNullOrBlank()) {
-                    val retriedParams = params.map { (k, v) ->
-                        if (k == "__RequestVerificationToken") k to freshToken else k to v
-                    }
-                    resp = executeAjaxPost(
-                        context = context,
-                        baseUrl = baseUrl,
-                        urlString = postUrl,
-                        body = formEncode(retriedParams),
-                        accept = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-                        refererPath = formState.actionUrl
-                    )
-                }
+            val reauthed = BackgroundAuthHelper.ensureAuthenticatedSession(context, forceRefresh = true)
+            if (!reauthed) {
+                return@withContext RequestSubmitResult.Failed(if (en) "Session expired" else "Istunto vanhentunut")
             }
+            val refreshedForm = fetchRequestFormState(
+                context = context,
+                requestId = formState.rowId.takeIf { it > 0 }
+            )
+            val freshToken = refreshedForm?.hiddenFields?.get("__RequestVerificationToken")
+            if (freshToken.isNullOrBlank()) {
+                return@withContext RequestSubmitResult.Failed(if (en) "Session expired" else "Istunto vanhentunut")
+            }
+            val retriedParams = params.map { (k, v) ->
+                if (k == "__RequestVerificationToken") k to freshToken else k to v
+            }
+            resp = executeAjaxPost(
+                context = context,
+                baseUrl = baseUrl,
+                urlString = postUrl,
+                body = formEncode(retriedParams),
+                accept = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+                refererPath = formState.actionUrl
+            )
         }
 
         if (resp == null) {
             return@withContext RequestSubmitResult.Failed(if (en) "Network error" else "Verkkovirhe")
         }
 
-        if (resp.statusCode in 300..399) {
+        if (isSessionExpiredResponse(resp)) {
+            return@withContext RequestSubmitResult.Failed(if (en) "Session expired" else "Istunto vanhentunut")
+        }
+
+        if (resp.statusCode in 300..399 && !resp.location.contains("/Login", ignoreCase = true)) {
             return@withContext RequestSubmitResult.Success()
         }
 
@@ -1332,7 +1365,7 @@ object NumeronApiClient {
 
             val parsed = parseRequestsJson(context, json)
             if (parsed != null) {
-                NumeronCacheStore.saveCachedRequestsJson(context, filter, json)
+                NumeronCacheStore.saveCachedRequestsJson(context, filter, json, parsed)
                 context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
                     .edit()
                     .putLong("last_valid_session_ms", System.currentTimeMillis())

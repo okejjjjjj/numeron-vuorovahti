@@ -10,6 +10,15 @@ import java.time.LocalDate
  */
 object ShiftRequestsHelper {
 
+    fun preload(context: Context) {
+        if (DemoModeHelper.isDemoEnabled(context)) return
+        try {
+            NumeronApiClient.loadCachedRequests(context, "active")
+            NumeronApiClient.loadCachedRequests(context, "old")
+        } catch (_: Exception) {
+        }
+    }
+
     fun loadDistinctUserRequests(context: Context): List<PersonRequestItem> {
         if (DemoModeHelper.isDemoEnabled(context)) return DemoModeHelper.generateDemoRequests(context)
         return try {

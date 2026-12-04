@@ -193,6 +193,7 @@ internal object SettingsSystemHelper {
                 try { f.delete() } catch (_: Exception) {}
             }
         }
+        NumeronCacheStore.clearMemoryCaches()
         File(appCtx.cacheDir, "shared_schedules").listFiles()?.forEach { f ->
             try { f.delete() } catch (_: Exception) {}
         }

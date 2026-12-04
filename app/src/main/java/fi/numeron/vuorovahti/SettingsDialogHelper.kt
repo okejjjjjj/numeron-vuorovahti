@@ -1987,12 +1987,16 @@ object SettingsDialogHelper {
                     normalizedUrl.isNotEmpty()
                 if (exitingDemo) {
                     DemoModeHelper.clearDemoDataOnExit(appCtx) {
+                        val hostAct = context as? Activity
+                        val uiAlive = hostAct == null || (!hostAct.isFinishing && !hostAct.isDestroyed)
+                        if (uiAlive) {
+                            onSaved()
+                            followUp?.invoke()
+                        }
                         if (canAutoSync) {
                             ShiftReminderReceiver.triggerImmediateSync(appCtx)
                         }
                     }
-                    onSaved()
-                    followUp?.invoke()
                 } else {
                     onSaved()
                     followUp?.invoke()
