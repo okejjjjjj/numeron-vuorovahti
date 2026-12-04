@@ -1,32 +1,19 @@
 #!/usr/bin/env python3
-# Numeron Vuorovahti - Idempotentti korjaus- ja optimointipatch (patch.py)
-# - SettingsDialogHelper.kt:
-#   * Poistaa välilehtivaihdon automaattitallennuksen (Peruuta toimii oikeasti)
-#   * Lisää tarkan hasUnsavedChanges()-tarkistuksen ja varmistusdialogin suljettaessa
-#     (Tallenna / Hylkää / Jatka muokkausta) sekä Peruuta- että Takaisin-napilla
-#   * Poistaa käyttämättömän android.provider.Settings -importin
-# - CalendarSyncHelper.kt:
-#   * Tallentaa koko päivän lomat aikavyöhykeneutraaleina ISO-päivinä (startDate/endDate)
-#     säilyttäen taaksepäin yhteensopivuuden vanhan välimuistin kanssa
-#   * Esikäännetyt Regex-vakiot ja PREFS_NAME-vakio isOtherLocationWorkShift-metodiin
-# - NumeronCacheStore.kt:
-#   * Lisää muistivälimuistin loadCachedStampingState/saveCachedStampingState-metodeihin
-# - ShiftWidgetProvider.kt:
-#   * Siirtää onUpdate-latauksen taustasäikeeseen (goAsync + Dispatchers.IO)
-#   * Esikäännetyt Regex-vakiot
-# - NativeStampView.kt:
-#   * Pysäyttää 30 s ticker-ajastimen ja pulssianimaation taustalla (onWindowVisibilityChanged)
-#   * Peruu mahdollisen pendingAutoFinishRunnable-ajastimen onDetachedFromWindow-metodissa
-# - NativeShiftsView.kt, NativeShiftsDialogs.kt, NativeShiftsWeekListSheet.kt:
-#   * Suojaa showManageChangesDialog-kutsun isAttachedToWindow + Activity-elossaolotarkistuksella
-#   * Esikäännetyt Regex-vakiot silmukoista pois + käyttämätön PeriodNumbering.numberText pois
-# - ShiftSyncCoordinator.kt:
-#   * Tarkentaa hasBoundaryCrossingLeave-ehdon (ei turhaa +1 kk hakua kuukauden lopun 1 pv lomasta)
-#   * Poistaa käyttämättömän ym-muuttujan
-# - MainActivity.kt:
-#   * Poistaa ennenaikaisen widget-päivityksen manuaalisynkasta ja päivittää widget + QS-tilen kerran lopuksi
-# - app/proguard-rules.pro:
-#   * Poistaa käyttämättömän JavascriptInterface-säännön
+# Numeron Vuorovahti - Idempotentti jatko-optimointi- ja keskityspatch (patch.py)
+# Tarkoitettu ajettavaksi edellisen korjauspatchin jäljiltä (toimii idempotentisti).
+# - Luo AppCoroutines.kt:
+#   * Keskitetty SupervisorJob + Dispatchers.IO -scope tausta-ajoille
+#   * Korvaa irtonaiset CoroutineScope(Dispatchers.IO).launch -kutsut sekä CalendarChangeTrackerin
+#     oman pysyvän SingleThreadExecutorin
+# - Luo ShiftDomainUtils.kt:
+#   * Keskittää yhtenäisen MOBILE_UA-otsikon (BackgroundAuthHelper, NumeronApiClient, NumeronParser)
+#   * Keskittää normalizeRequestFilter, shiftDurationMinutes, normalizeUnitToken, isOtherLocation,
+#     resolvePeriodAnchorMonday, getNewRequestBlockReason ja isNewRequestBlockedForPeriod
+# - QuickStampTileService.kt:
+#   * Siirtää onStartListening()-tilanluvun taustasäikeeseen (ei kylmäkäynnistyksen I/O:ta pääsäikeessä)
+# - CalendarSyncHelper.kt + DemoModeHelper.kt + CalendarChangeTracker.kt + SettingsSystemHelper.kt:
+#   * Siirtää cached_work_shifts_json:n NumeronPrefs.xml:stä omaan filesDir/vv_cached_work_shifts.json
+#     -tiedostoon (automaattinen migraatio vanhasta pref-avaimesta + atomiset kirjoitukset + clearCachedShifts)
 # - Huom: app/build.gradle.kts-versiota ei koroteta, koska .github/workflows/build.yml hoitaa sen.
 
 import re
@@ -34,25 +21,276 @@ import sys
 from pathlib import Path
 
 
-PROGUARD_RULES_CLEAN = """# Ohitetaan Tink / security-crypto -kirjaston käännösaikaiset annotaatiot
--dontwarn javax.annotation.**
--dontwarn com.google.errorprone.annotations.**
+APP_COROUTINES_KT = """package fi.numeron.vuorovahti
+
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+
+/**
+ * Sovelluksen yhteinen taustasäikeiden korutiiniscope.
+ * Korvaa irtonaiset taustascopet ja erilliset Executor-poolit.
+ */
+internal object AppCoroutines {
+    val ioScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    fun launchIo(block: suspend CoroutineScope.() -> Unit): Job = ioScope.launch(block = block)
+}
 """
 
 
-def find_file(filename: str) -> Path | None:
-    candidates = [
-        Path("app/src/main/java/fi/numeron/vuorovahti") / filename,
-        Path("src/main/java/fi/numeron/vuorovahti") / filename,
-        Path("app") / filename,
-        Path(filename),
-    ]
-    for c in candidates:
-        if c.exists():
+SHIFT_DOMAIN_UTILS_KT = """package fi.numeron.vuorovahti
+
+import android.content.Context
+import java.time.DayOfWeek
+import java.time.LocalDate
+import java.time.temporal.ChronoUnit
+
+/**
+ * Keskitetty domain-logiikka vuorojen kestoille, kotiosastotarkistukselle,
+ * 3 viikon toiverajoille, suodattimille ja yhtenäiselle HTTP User-Agentille.
+ */
+internal object ShiftDomainUtils {
+
+    const val PREFS_NAME = "NumeronPrefs"
+    const val PERIOD_DAYS = 21L
+    const val MOBILE_UA =
+        "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36"
+
+    private val LEADING_NUMS_REGEX = Regex("^\\\\d+\\\\s*")
+    private val NON_ALNUM_REGEX = Regex("[^a-zåäö0-9]+")
+    private val MULTI_SPACE_REGEX = Regex("\\\\s+")
+
+    fun normalizeRequestFilter(filter: String): String = when (filter) {
+        "old", "removed" -> filter
+        else -> "active"
+    }
+
+    fun shiftDurationMinutes(startMinutes: Int, endMinutes: Int): Int =
+        if (endMinutes >= startMinutes) {
+            endMinutes - startMinutes
+        } else {
+            (24 * 60 - startMinutes) + endMinutes
+        }
+
+    fun shiftDurationMinutes(shift: CalendarDisplayShift): Int =
+        shiftDurationMinutes(shift.startMinutes, shift.endMinutes)
+
+    fun normalizeUnitToken(raw: String): String {
+        val noLeadingNums = raw.replace(LEADING_NUMS_REGEX, " ")
+        return noLeadingNums.lowercase()
+            .replace(NON_ALNUM_REGEX, " ")
+            .trim()
+            .replace(MULTI_SPACE_REGEX, " ")
+    }
+
+    fun isOtherLocation(homeUnitRaw: String, vararg candidatesRaw: String): Boolean {
+        val homeTokens = homeUnitRaw
+            .split(",", ";", "|")
+            .map { normalizeUnitToken(it) }
+            .filter { it.length >= 2 }
+        if (homeTokens.isEmpty()) return false
+
+        val candidates = candidatesRaw
+            .map { normalizeUnitToken(it) }
+            .filter { it.isNotEmpty() }
+        if (candidates.isEmpty()) return false
+
+        val matchesHome = candidates.any { cand ->
+            homeTokens.any { h ->
+                cand.contains(h) || (cand.length >= 3 && h.contains(cand))
+            }
+        }
+        return !matchesHome
+    }
+
+    fun isOtherLocation(context: Context, vararg candidatesRaw: String): Boolean {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        if (!prefs.getBoolean("highlight_other_location_shifts", true)) return false
+        val homeUnitRaw = prefs.getString("home_unit_name", "").orEmpty()
+        return isOtherLocation(homeUnitRaw, *candidatesRaw)
+    }
+
+    fun resolvePeriodAnchorMonday(context: Context): LocalDate {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val rawAnchor = prefs.getString("shift_period_anchor_iso", "2026-12-28").orEmpty().trim()
+        val parsedAnchor = try {
+            LocalDate.parse(rawAnchor)
+        } catch (_: Exception) {
+            LocalDate.of(2026, 12, 28)
+        }
+        return parsedAnchor.with(DayOfWeek.MONDAY)
+    }
+
+    fun getNewRequestBlockReason(context: Context, targetDate: LocalDate, en: Boolean): String? {
+        val anchorMonday = resolvePeriodAnchorMonday(context)
+        val targetMonday = targetDate.with(DayOfWeek.MONDAY)
+        val todayMonday = LocalDate.now().with(DayOfWeek.MONDAY)
+        val targetIdx = Math.floorDiv(ChronoUnit.DAYS.between(anchorMonday, targetMonday), PERIOD_DAYS)
+        val currentIdx = Math.floorDiv(ChronoUnit.DAYS.between(anchorMonday, todayMonday), PERIOD_DAYS)
+        return when {
+            targetIdx < currentIdx -> if (en) {
+                "You cannot submit requests for a past list"
+            } else {
+                "Et voi esittää toiveita menneelle listalle"
+            }
+            targetIdx == currentIdx -> if (en) {
+                "You cannot submit requests for the current list"
+            } else {
+                "Et voi esittää toiveita meneillään olevalle listalle"
+            }
+            targetIdx == currentIdx + 1L -> if (en) {
+                "You cannot submit requests for the next list"
+            } else {
+                "Et voi esittää toiveita seuraavalle listalle"
+            }
+            else -> null
+        }
+    }
+
+    fun isNewRequestBlockedForPeriod(context: Context, targetDate: LocalDate): Boolean {
+        val anchorMonday = resolvePeriodAnchorMonday(context)
+        val targetMonday = targetDate.with(DayOfWeek.MONDAY)
+        val todayMonday = LocalDate.now().with(DayOfWeek.MONDAY)
+        val targetIdx = Math.floorDiv(ChronoUnit.DAYS.between(anchorMonday, targetMonday), PERIOD_DAYS)
+        val currentIdx = Math.floorDiv(ChronoUnit.DAYS.between(anchorMonday, todayMonday), PERIOD_DAYS)
+        return targetIdx < currentIdx + 2L
+    }
+}
+"""
+
+
+QUICK_STAMP_TILE_SERVICE_KT = """package fi.numeron.vuorovahti
+
+import android.app.PendingIntent
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.os.Build
+import android.service.quicksettings.Tile
+import android.service.quicksettings.TileService
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.withContext
+
+class QuickStampTileService : TileService() {
+
+    private var listenJob: Job? = null
+    @Volatile
+    private var lastKnownDirection: String? = null
+
+    override fun onStartListening() {
+        super.onStartListening()
+        listenJob?.cancel()
+        val appCtx = applicationContext
+        listenJob = AppCoroutines.launchIo {
+            val en = DemoModeHelper.isEnglish(appCtx)
+            val direction = resolveStampDirection(appCtx)
+            lastKnownDirection = direction
+            withContext(Dispatchers.Main) {
+                applyTileAppearance(direction, en)
+            }
+        }
+    }
+
+    override fun onStopListening() {
+        listenJob?.cancel()
+        listenJob = null
+        super.onStopListening()
+    }
+
+    override fun onClick() {
+        super.onClick()
+        val knownDir = lastKnownDirection
+        val isEnding = if (knownDir != null) {
+            knownDir == "OUT"
+        } else {
+            qsTile?.state == Tile.STATE_ACTIVE
+        }
+        val intent = Intent(this, QuickStampActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            putExtra("AUTO_STAMP", true)
+            putExtra("IS_ENDING", isEnding)
+            putExtra("IS_TEST", false)
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            val pi = PendingIntent.getActivity(
+                this,
+                7701,
+                intent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            startActivityAndCollapse(pi)
+        } else {
+            @Suppress("DEPRECATION")
+            startActivityAndCollapse(intent)
+        }
+    }
+
+    private fun applyTileAppearance(direction: String?, en: Boolean) {
+        val tile = qsTile ?: return
+        val hasKnownState = direction != null
+        val isOutNext = direction == "OUT"
+
+        tile.label = when {
+            !hasKnownState -> if (en) "Quick stamp" else "Pikaleimaus"
+            isOutNext -> if (en) "Clock out" else "Leimaa ulos"
+            else -> if (en) "Clock in" else "Leimaa sisään"
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            tile.subtitle = when {
+                !hasKnownState -> "Vuorovahti"
+                isOutNext -> if (en) "Clocked in" else "Töissä"
+                else -> if (en) "Clocked out" else "Ulkona"
+            }
+        }
+        tile.state = if (hasKnownState && isOutNext) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
+        tile.updateTile()
+    }
+
+    companion object {
+        private const val PREFS_NAME = "NumeronPrefs"
+
+        private fun resolveStampDirection(context: Context): String? {
+            if (DemoModeHelper.isDemoEnabled(context)) {
+                val isIn = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                    .getBoolean("demo_stamped_in", false)
+                return if (isIn) "OUT" else "IN"
+            }
+            val dir = NumeronApiClient.loadCachedStampingState(context)?.nextDirection
+            return when {
+                dir.equals("OUT", ignoreCase = true) -> "OUT"
+                dir.equals("IN", ignoreCase = true) -> "IN"
+                else -> null
+            }
+        }
+
+        fun requestTileUpdate(context: Context) {
+            try {
+                requestListeningState(
+                    context.applicationContext,
+                    ComponentName(context.applicationContext, QuickStampTileService::class.java)
+                )
+            } catch (_: Exception) {
+            }
+        }
+    }
+}
+"""
+
+
+def find_pkg_dir() -> Path | None:
+    for c in [
+        Path("app/src/main/java/fi/numeron/vuorovahti"),
+        Path("src/main/java/fi/numeron/vuorovahti"),
+    ]:
+        if c.exists() and c.is_dir():
             return c
-    for p in Path(".").rglob(filename):
+    for p in Path(".").rglob("MainActivity.kt"):
         if ".git" not in p.parts and "build" not in p.parts:
-            return p
+            return p.parent
     return None
 
 
@@ -69,6 +307,15 @@ def write_text_keep_nl(path: Path, content: str, nl: str) -> None:
     path.write_bytes(out.encode("utf-8"))
 
 
+def write_if_changed(path: Path, content: str, nl: str = "\n") -> bool:
+    if path.exists():
+        cur, _ = read_text_keep_nl(path)
+        if cur == content.replace("\r\n", "\n"):
+            return False
+    write_text_keep_nl(path, content, nl)
+    return True
+
+
 def ensure_import_exact(text: str, import_line: str) -> str:
     if re.search(r"^" + re.escape(import_line) + r"\s*$", text, flags=re.MULTILINE):
         return text
@@ -79,264 +326,92 @@ def ensure_import_exact(text: str, import_line: str) -> str:
     return import_line + "\n" + text
 
 
-# 1. SettingsDialogHelper.kt
-def patch_settings_dialog_helper(path: Path) -> bool:
-    text, nl = read_text_keep_nl(path)
-    orig = text
-
-    text = text.replace("import android.provider.Settings\n", "")
-    text = ensure_import_exact(text, "import android.view.KeyEvent")
-
-    old_tab_vars = """        var activeTabIdx = 0
-        var didAutoPersistOnTabSwitch = false
-        var savedExplicitly = false
-        var autoPersistCurrentTab: ((Int) -> Unit)? = null
-
-        fun selectSettingsTab(idx: Int, slideDirection: Int = 0, animatePill: Boolean = true) {
-            if (activeTabIdx != idx) {
-                autoPersistCurrentTab?.invoke(activeTabIdx)
-            }
-            activeTabIdx = idx"""
-
-    new_tab_vars = """        var activeTabIdx = 0
-
-        fun selectSettingsTab(idx: Int, slideDirection: Int = 0, animatePill: Boolean = true) {
-            activeTabIdx = idx"""
-
-    if old_tab_vars in text:
-        text = text.replace(old_tab_vars, new_tab_vars, 1)
-
-    old_theme_var = "        var selectedThemeMode = UiStyleHelper.getThemeMode(context)"
-    new_theme_var = """        val initialThemeMode = UiStyleHelper.getThemeMode(context)
-        var selectedThemeMode = initialThemeMode"""
-    if "val initialThemeMode =" not in text and old_theme_var in text:
-        text = text.replace(old_theme_var, new_theme_var, 1)
-
-    old_color_vars = """        var selectedMorningRgb = prefs.getInt("color_morning_rgb", DEFAULT_MORNING_RGB)
-        var selectedEveningRgb = prefs.getInt("color_evening_rgb", DEFAULT_EVENING_RGB)
-        var selectedNightRgb = prefs.getInt("color_night_rgb", DEFAULT_NIGHT_RGB)"""
-    new_color_vars = """        val initialMorningRgb = prefs.getInt("color_morning_rgb", DEFAULT_MORNING_RGB)
-        val initialEveningRgb = prefs.getInt("color_evening_rgb", DEFAULT_EVENING_RGB)
-        val initialNightRgb = prefs.getInt("color_night_rgb", DEFAULT_NIGHT_RGB)
-        var selectedMorningRgb = initialMorningRgb
-        var selectedEveningRgb = initialEveningRgb
-        var selectedNightRgb = initialNightRgb"""
-    if "val initialMorningRgb =" not in text and old_color_vars in text:
-        text = text.replace(old_color_vars, new_color_vars, 1)
-
-    old_async_vars = "        var asyncInitCompleted = false"
-    new_async_vars = """        var asyncInitCompleted = false
-        var initialSelectedCalId: Long? = null"""
-    if "var initialSelectedCalId: Long? = null" not in text and old_async_vars in text:
-        text = text.replace(old_async_vars, new_async_vars, 1)
-
-    old_cal_sel = """                val savedCalId = prefs.getLong("calendar_id", -1L)
-                val idx = cals.indexOfFirst { it.id == savedCalId }
-                spinnerCalendar.setSelection(if (idx >= 0) idx else 0)"""
-    new_cal_sel = """                val savedCalId = prefs.getLong("calendar_id", -1L)
-                val idx = cals.indexOfFirst { it.id == savedCalId }
-                val targetIdx = if (idx >= 0) idx else 0
-                initialSelectedCalId = cals[targetIdx].id
-                spinnerCalendar.setSelection(targetIdx)"""
-    if "initialSelectedCalId = cals[targetIdx].id" not in text and old_cal_sel in text:
-        text = text.replace(old_cal_sel, new_cal_sel, 1)
-
-    old_auto_re = re.compile(
-        r"        autoPersistCurrentTab = \{ prevTabIdx ->[\s\S]*?        \}\n\n        selectSettingsTab\(0, slideDirection = 0, animatePill = false\)"
+def prune_unused_imports(text: str) -> str:
+    lines = text.splitlines()
+    body = "\n".join(
+        l for l in lines if not l.strip().startswith("import ") and not l.strip().startswith("package ")
     )
-    new_unsaved_block = """        val initialUserTag = prefs.getString("calendar_user_tag", "").orEmpty().trim()
-        val initialHomeUnit = prefs.getString("home_unit_name", "").orEmpty().trim()
-        val initialReminderMins = prefs.getInt("reminder_minutes", 30)
-        val initialGuardMinutes = prefs.getInt("forgotten_stamp_guard_minutes", 15)
-        val initialLivePill = ShiftReminderReceiver.isLivePillEnabled(context)
-
-        fun hasUnsavedChanges(): Boolean {
-            val rawOrg = editOrg.text.toString().trim()
-            val typedUser = editUser.text.toString().trim()
-            val typedPass = editPass.text.toString()
-            val userChanged = if (asyncInitCompleted) typedUser != initialUser else typedUser.isNotEmpty()
-            val passChanged = typedPass.isNotEmpty()
-            val selCal = if (asyncInitCompleted) spinnerCalendar.selectedItem as? CalendarOption else null
-            val calChanged = initialSelectedCalId != null && selCal != null && selCal.id != initialSelectedCalId
-            val remMins = (editReminder.text.toString().toIntOrNull() ?: initialReminderMins).coerceIn(1, 240)
-            val grdMins = (editGuardMinutes.text.toString().toIntOrNull() ?: initialGuardMinutes).coerceIn(5, 60)
-
-            return rawOrg != savedOrgPref ||
-                userChanged ||
-                passChanged ||
-                selectedThemeMode != initialThemeMode ||
-                switchSyncCalendar.isChecked != initialSyncCalendar ||
-                calChanged ||
-                editUserTag.text.toString().trim() != initialUserTag ||
-                selectedMorningRgb != initialMorningRgb ||
-                selectedEveningRgb != initialEveningRgb ||
-                selectedNightRgb != initialNightRgb ||
-                switchTintedShifts.isChecked != initialTintedShifts ||
-                switchShowShiftPeriods.isChecked != initialShowShiftPeriods ||
-                switchPeriodBalance.isChecked != initialPeriodBalance ||
-                switchShowHolidays.isChecked != initialShowHolidays ||
-                switchShortRest.isChecked != initialShortRest ||
-                switchHighlightOther.isChecked != initialHighlightOther ||
-                editHomeUnit.text.toString().trim() != initialHomeUnit ||
-                switchShiftReminders.isChecked != initialShiftReminders ||
-                remMins != initialReminderMins ||
-                switchForgottenGuard.isChecked != initialGuardEnabled ||
-                grdMins != initialGuardMinutes ||
-                switchTrackRequests.isChecked != initialTrackRequests ||
-                (switchLivePill != null && switchLivePill.isChecked != initialLivePill)
-        }
-
-        var unsavedConfirmShowing = false
-        fun handleRequestClose() {
-            if (!hasUnsavedChanges()) {
-                dialog.dismiss()
-                return
-            }
-            if (unsavedConfirmShowing) return
-            unsavedConfirmShowing = true
-
-            val sheetContent = LinearLayout(context).apply {
-                orientation = LinearLayout.VERTICAL
-                setPadding(dp(20), dp(4), dp(20), dp(6))
-            }
-            sheetContent.addView(TextView(context).apply {
-                text = if (en) "UNSAVED CHANGES" else "TALLENTAMATTOMAT MUUTOKSET"
-                setTextColor(warnIconColor)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-                setTypeface(null, Typeface.BOLD)
-                letterSpacing = 0.06f
-            })
-            sheetContent.addView(TextView(context).apply {
-                text = if (en) {
-                    "You have unsaved settings changes. Do you want to save them before closing?"
-                } else {
-                    "Olet muuttanut asetuksia. Haluatko tallentaa muutokset ennen sulkemista?"
-                }
-                setTextColor(softTextColor)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-                setPadding(0, dp(8), 0, dp(16))
-            })
-
-            val sheet = UiStyleHelper.createBottomSheetDialog(context, sheetContent)
-            sheet.setOnDismissListener { unsavedConfirmShowing = false }
-
-            val row = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
-            val bDiscard = Button(context).apply {
-                text = if (en) "Discard" else "Hylkää"
-                isAllCaps = false
-                setTextColor(negTextColor)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
-                setTypeface(null, Typeface.BOLD)
-                background = UiStyleHelper.rippleHairlineBg(context, themeNegBg, 12f, "#33F87171", themeNegBd)
-                setOnClickListener {
-                    sheet.dismiss()
-                    dialog.dismiss()
-                }
-            }
-            val bSaveNow = Button(context).apply {
-                text = if (en) "Save" else "Tallenna"
-                isAllCaps = false
-                setTextColor(Color.WHITE)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
-                setTypeface(null, Typeface.BOLD)
-                background = UiStyleHelper.rippleGradientRoundedBg(context, "#16A34A", "#15803D", 12f)
-                UiStyleHelper.attachPressScale(this)
-                setOnClickListener {
-                    sheet.dismiss()
-                    btnSave.performClick()
-                }
-            }
-            row.addView(bDiscard, LinearLayout.LayoutParams(0, dp(44), 1f).apply { marginEnd = dp(8) })
-            row.addView(bSaveNow, LinearLayout.LayoutParams(0, dp(44), 1f))
-            sheetContent.addView(row)
-
-            val bKeepEditing = Button(context).apply {
-                text = if (en) "Keep editing" else "Jatka muokkausta"
-                isAllCaps = false
-                setTextColor(mutedTextColor)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-                background = UiStyleHelper.rippleTransparentBg(context, 12f)
-                setOnClickListener { sheet.dismiss() }
-            }
-            sheetContent.addView(
-                bKeepEditing,
-                LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(40)).apply { topMargin = dp(4) }
-            )
-            sheet.show()
-        }
-
-        dialog.setCancelable(false)
-        dialog.setOnKeyListener { _, keyCode, event ->
-            if (keyCode == KeyEvent.KEYCODE_BACK && event.action == KeyEvent.ACTION_UP) {
-                handleRequestClose()
-                true
-            } else {
-                false
-            }
-        }
-
-        selectSettingsTab(0, slideDirection = 0, animatePill = false)"""
-
-    if "fun hasUnsavedChanges(): Boolean" not in text and old_auto_re.search(text):
-        text = old_auto_re.sub(new_unsaved_block, text, count=1)
-
-    text = text.replace(
-        "        btnCancel.setOnClickListener { dialog.dismiss() }",
-        "        btnCancel.setOnClickListener { handleRequestClose() }",
-    )
-    text = text.replace(
-        """            fun finishSave(forceSync: Boolean = false) {
-                savedExplicitly = true
-                dialog.dismiss()""",
-        """            fun finishSave(forceSync: Boolean = false) {
-                dialog.dismiss()""",
-    )
-    text = text.replace(
-        """        dialog.setOnDismissListener {
-            isDialogDismissed = true
-            if (didAutoPersistOnTabSwitch && !savedExplicitly) {
-                onSaved()
-            }""",
-        """        dialog.setOnDismissListener {
-            isDialogDismissed = true""",
-    )
-
-    if text != orig:
-        write_text_keep_nl(path, text, nl)
-        print("  [PÄIVITETTY] SettingsDialogHelper.kt: varmistusdialogi tallentamattomille muutoksille (Peruuta & Takaisin)")
-        return True
-    print("  [OK - jo sovellettu] SettingsDialogHelper.kt")
-    return False
+    kept = []
+    for line in lines:
+        m = re.match(r"^import\s+([A-Za-z0-9_.]+)(?:\s+as\s+([A-Za-z0-9_]+))?\s*$", line.strip())
+        if m and not m.group(1).endswith(".*"):
+            sym = m.group(2) or m.group(1).split(".")[-1]
+            if not re.search(r"\b" + re.escape(sym) + r"\b", body):
+                continue
+        kept.append(line)
+    res = "\n".join(kept)
+    if text.endswith("\n") and not res.endswith("\n"):
+        res += "\n"
+    return res
 
 
-# 2. CalendarSyncHelper.kt
 def patch_calendar_sync_helper(path: Path) -> bool:
     text, nl = read_text_keep_nl(path)
     orig = text
 
-    old_regex_anchor = '    private val USER_TAG_REGEX = Regex("${Regex.escape(EVENT_DESCRIPTION_TAG)}\\\\s*\\\\[(.+?)]")'
-    new_regex_block = (
-        old_regex_anchor
-        + '\n    private val LEADING_NUMS_REGEX = Regex("^\\\\d+\\\\s*")'
-        + '\n    private val NON_ALNUM_REGEX = Regex("[^a-zåäö0-9]+")'
-        + '\n    private val MULTI_SPACE_REGEX = Regex("\\\\s+")'
+    text = ensure_import_exact(text, "import java.io.File")
+
+    old_prefs_consts = """    const val EVENT_DESCRIPTION_TAG = "Synkronoitu Numeron Vuorovahti -sovelluksesta"
+    private const val PREFS_NAME = "NumeronPrefs" """.rstrip()
+    new_prefs_consts = """    const val EVENT_DESCRIPTION_TAG = "Synkronoitu Numeron Vuorovahti -sovelluksesta"
+    private const val PREFS_NAME = "NumeronPrefs"
+    private const val SHIFTS_CACHE_FILE = "vv_cached_work_shifts.json" """.rstrip()
+    if "SHIFTS_CACHE_FILE" not in text and old_prefs_consts in text:
+        text = text.replace(old_prefs_consts, new_prefs_consts, 1)
+
+    text = text.replace('    private val LEADING_NUMS_REGEX = Regex("^\\\\d+\\\\s*")\n', "")
+    text = text.replace('    private val NON_ALNUM_REGEX = Regex("[^a-zåäö0-9]+")\n', "")
+    text = text.replace('    private val MULTI_SPACE_REGEX = Regex("\\\\s+")\n', "")
+
+    old_cache_io_re = re.compile(
+        r"    fun saveCachedShifts\(context: Context, shifts: List<WorkShift>, updateWidgets: Boolean = true\) \{[\s\S]*?"
+        r"        return parsed\n    \}"
     )
-    if "private val LEADING_NUMS_REGEX" not in text and old_regex_anchor in text:
-        text = text.replace(old_regex_anchor, new_regex_block, 1)
 
-    old_save_loop = """        for (shift in shifts) {
-            val obj = JSONObject().apply {
-                put("title", shift.title)
-                put("startMs", shift.start.atZone(zone).toInstant().toEpochMilli())
-                put("endMs", shift.end.atZone(zone).toInstant().toEpochMilli())
-                put("isAllDayLeave", shift.isAllDayLeave)
-                put("location", shift.location)
-                put("description", shift.description)
+    new_cache_io = """    private fun shiftsCacheFile(context: Context): File =
+        File(context.applicationContext.filesDir, SHIFTS_CACHE_FILE)
+
+    private fun writeShiftsFileAtomicallyLocked(file: File, content: String) {
+        val tmp = File(file.parentFile, "${file.name}.tmp")
+        try {
+            tmp.writeText(content, Charsets.UTF_8)
+            if (!tmp.renameTo(file)) {
+                file.writeText(content, Charsets.UTF_8)
+                tmp.delete()
             }
-            arr.put(obj)
-        }"""
+        } catch (_: Exception) {
+            tmp.delete()
+            try {
+                file.writeText(content, Charsets.UTF_8)
+            } catch (_: Exception) {
+            }
+        }
+    }
 
-    new_save_loop = """        for (shift in shifts) {
+    fun clearCachedShifts(context: Context) {
+        val appCtx = context.applicationContext
+        synchronized(cacheLock) {
+            cachedShiftsRawJson = null
+            cachedShiftsList = null
+            try {
+                shiftsCacheFile(appCtx).delete()
+            } catch (_: Exception) {
+            }
+        }
+        try {
+            appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .edit()
+                .remove("cached_work_shifts_json")
+                .apply()
+        } catch (_: Exception) {
+        }
+    }
+
+    fun saveCachedShifts(context: Context, shifts: List<WorkShift>, updateWidgets: Boolean = true) {
+        val appCtx = context.applicationContext
+        val zone = ZoneId.systemDefault()
+        val arr = JSONArray()
+        for (shift in shifts) {
             val obj = JSONObject().apply {
                 put("title", shift.title)
                 if (shift.isAllDayLeave) {
@@ -353,28 +428,78 @@ def patch_calendar_sync_helper(path: Path) -> bool:
                 put("description", shift.description)
             }
             arr.put(obj)
-        }"""
+        }
+        val raw = arr.toString()
+        val snapshot = shifts.toList()
+        synchronized(cacheLock) {
+            cachedShiftsRawJson = raw
+            cachedShiftsList = snapshot
+            writeShiftsFileAtomicallyLocked(shiftsCacheFile(appCtx), raw)
+        }
+        val prefs = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        if (prefs.contains("cached_work_shifts_json")) {
+            prefs.edit().remove("cached_work_shifts_json").apply()
+        }
+        if (updateWidgets) {
+            ShiftWidgetProvider.updateAllWidgets(appCtx)
+        }
+    }
 
-    if 'put("startDate",' not in text and old_save_loop in text:
-        text = text.replace(old_save_loop, new_save_loop, 1)
+    fun hasCachedShifts(context: Context): Boolean {
+        val appCtx = context.applicationContext
+        synchronized(cacheLock) {
+            if (!cachedShiftsRawJson.isNullOrBlank()) return true
+        }
+        val file = shiftsCacheFile(appCtx)
+        if (file.exists() && file.length() > 2L) return true
+        val legacyRaw = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getString("cached_work_shifts_json", null)
+        return !legacyRaw.isNullOrBlank()
+    }
 
-    old_load_loop = """            for (i in 0 until arr.length()) {
-                val obj = arr.getJSONObject(i)
-                val startMs = obj.getLong("startMs")
-                val endMs = obj.getLong("endMs")
-                list.add(
-                    WorkShift(
-                        title = obj.optString("title", "Työvuoro"),
-                        start = Instant.ofEpochMilli(startMs).atZone(zone).toLocalDateTime(),
-                        end = Instant.ofEpochMilli(endMs).atZone(zone).toLocalDateTime(),
-                        isAllDayLeave = obj.optBoolean("isAllDayLeave", false),
-                        location = obj.optString("location", ""),
-                        description = obj.optString("description", "")
-                    )
-                )
-            }"""
+    fun loadCachedShifts(context: Context): List<WorkShift>? {
+        val appCtx = context.applicationContext
+        val raw: String? = synchronized(cacheLock) {
+            val file = shiftsCacheFile(appCtx)
+            if (file.exists()) {
+                val diskRaw = try {
+                    file.readText(Charsets.UTF_8)
+                } catch (_: Exception) {
+                    null
+                }
+                if (diskRaw != null) {
+                    if (diskRaw == cachedShiftsRawJson && cachedShiftsList != null) {
+                        return cachedShiftsList
+                    }
+                    diskRaw
+                } else {
+                    null
+                }
+            } else {
+                // Kertaluontoinen migraatio vanhasta NumeronPrefs-avaimesta omaan JSON-tiedostoon
+                val prefs = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                val legacyRaw = prefs.getString("cached_work_shifts_json", null)
+                if (legacyRaw != null) {
+                    writeShiftsFileAtomicallyLocked(file, legacyRaw)
+                    prefs.edit().remove("cached_work_shifts_json").apply()
+                    if (legacyRaw == cachedShiftsRawJson && cachedShiftsList != null) {
+                        return cachedShiftsList
+                    }
+                    legacyRaw
+                } else {
+                    cachedShiftsRawJson = null
+                    cachedShiftsList = null
+                    null
+                }
+            }
+        }
+        if (raw == null) return null
 
-    new_load_loop = """            for (i in 0 until arr.length()) {
+        val parsed = try {
+            val zone = ZoneId.systemDefault()
+            val arr = JSONArray(raw)
+            val list = ArrayList<WorkShift>(arr.length())
+            for (i in 0 until arr.length()) {
                 val obj = arr.getJSONObject(i)
                 val isAllDay = obj.optBoolean("isAllDayLeave", false)
                 val startDateStr = obj.optString("startDate", "")
@@ -399,372 +524,241 @@ def patch_calendar_sync_helper(path: Path) -> bool:
                         description = obj.optString("description", "")
                     )
                 )
-            }"""
+            }
+            list
+        } catch (_: Exception) {
+            null
+        }
+        if (parsed != null) {
+            synchronized(cacheLock) {
+                cachedShiftsRawJson = raw
+                cachedShiftsList = parsed
+            }
+        }
+        return parsed
+    }"""
 
-    if 'obj.optString("startDate",' not in text and old_load_loop in text:
-        text = text.replace(old_load_loop, new_load_loop, 1)
+    if "fun clearCachedShifts(" not in text and old_cache_io_re.search(text):
+        text = old_cache_io_re.sub(new_cache_io, text, count=1)
 
-    old_norm = """    private fun normalizeCalendarUnitToken(raw: String): String {
-        val noLeadingNums = raw.replace(Regex("^\\\\d+\\\\s*"), " ")
-        return noLeadingNums.lowercase().replace(Regex("[^a-zåäö0-9]+"), " ").trim().replace(Regex("\\\\s+"), " ")
-    }
-
-    private fun isOtherLocationWorkShift(
-        context: Context,
-        title: String,
-        description: String
-    ): Boolean {
-        val prefs = context.getSharedPreferences("NumeronPrefs", Context.MODE_PRIVATE)"""
-
-    new_norm = """    private fun normalizeCalendarUnitToken(raw: String): String {
-        val noLeadingNums = raw.replace(LEADING_NUMS_REGEX, " ")
-        return noLeadingNums.lowercase().replace(NON_ALNUM_REGEX, " ").trim().replace(MULTI_SPACE_REGEX, " ")
-    }
-
-    private fun isOtherLocationWorkShift(
+    old_other_loc_re = re.compile(
+        r"    private fun normalizeCalendarUnitToken\(raw: String\): String \{[\s\S]*?\n    \}\n\}"
+    )
+    new_other_loc = """    private fun isOtherLocationWorkShift(
         context: Context,
         title: String,
         location: String
-    ): Boolean {
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)"""
+    ): Boolean = ShiftDomainUtils.isOtherLocation(context, title, location)
+}"""
+    if "ShiftDomainUtils.isOtherLocation(context, title, location)" not in text and old_other_loc_re.search(text):
+        text = old_other_loc_re.sub(new_other_loc, text, count=1)
 
-    if old_norm in text:
-        text = text.replace(old_norm, new_norm, 1)
-        text = text.replace("val candidates = listOf(title, description)", "val candidates = listOf(title, location)", 1)
-
+    text = prune_unused_imports(text)
     if text != orig:
         write_text_keep_nl(path, text, nl)
-        print("  [PÄIVITETTY] CalendarSyncHelper.kt: aikavyöhykeneutraali lomavälimuisti ja esikäännetyt regexit")
+        print("  [PÄIVITETTY] CalendarSyncHelper.kt: tiedostopohjainen vuorovälimuisti + ShiftDomainUtils")
         return True
     print("  [OK - jo sovellettu] CalendarSyncHelper.kt")
     return False
 
 
-# 3. NumeronCacheStore.kt
-def patch_numeron_cache_store(path: Path) -> bool:
+def patch_calendar_change_tracker(path: Path) -> bool:
     text, nl = read_text_keep_nl(path)
     orig = text
 
-    old_lock = "    private val cacheIoLock = Any()"
-    new_lock = """    private val cacheIoLock = Any()
-    @Volatile
-    private var cachedStampingModMs: Long = -1L
-    @Volatile
-    private var cachedStampingState: StampingPageState? = null"""
-    if "private var cachedStampingState:" not in text and old_lock in text:
-        text = text.replace(old_lock, new_lock, 1)
+    text = ensure_import_exact(text, "import kotlinx.coroutines.Dispatchers")
+    text = ensure_import_exact(text, "import kotlinx.coroutines.withContext")
 
-    old_save_end = """            writeFileAtomically(stampingCacheFile(context), root.toString())
-        } catch (_: Exception) {
-        }"""
-    new_save_end = """            val file = stampingCacheFile(context)
-            writeFileAtomically(file, root.toString())
-            cachedStampingState = state.copy(fromCache = true, verificationToken = "")
-            cachedStampingModMs = file.lastModified()
-        } catch (_: Exception) {
-        }"""
-    if "cachedStampingState = state.copy(" not in text and old_save_end in text:
-        text = text.replace(old_save_end, new_save_end, 1)
+    old_exec = """    private val trackerLock = Any()
+    private val ioExecutor = Executors.newSingleThreadExecutor()
+    private val mainHandler = Handler(Looper.getMainLooper())
 
-    old_load_head = """    fun loadCachedStampingState(context: Context): StampingPageState? {
-        return try {
-            val file = stampingCacheFile(context)
-            if (!file.exists()) return null
-            val root = JSONObject(file.readText(Charsets.UTF_8))"""
-
-    new_load_head = """    fun loadCachedStampingState(context: Context): StampingPageState? {
-        return try {
-            val file = stampingCacheFile(context)
-            if (!file.exists()) {
-                cachedStampingState = null
-                cachedStampingModMs = -1L
-                return null
+    private fun <T> runAsyncThenUi(
+        context: Context,
+        work: (Context) -> T,
+        onResult: (T) -> Unit
+    ) {
+        val appCtx = context.applicationContext
+        ioExecutor.execute {
+            val result = work(appCtx)
+            mainHandler.post {
+                val act = context as? Activity
+                if (act != null && (act.isFinishing || act.isDestroyed)) return@post
+                onResult(result)
             }
-            val modMs = file.lastModified()
-            val mem = cachedStampingState
-            if (mem != null && modMs == cachedStampingModMs && modMs > 0L) {
-                return mem
+        }
+    }"""
+
+    new_exec = """    private val trackerLock = Any()
+
+    private fun <T> runAsyncThenUi(
+        context: Context,
+        work: (Context) -> T,
+        onResult: (T) -> Unit
+    ) {
+        val appCtx = context.applicationContext
+        AppCoroutines.launchIo {
+            val result = work(appCtx)
+            withContext(Dispatchers.Main) {
+                val act = context as? Activity
+                if (act != null && (act.isFinishing || act.isDestroyed)) return@withContext
+                onResult(result)
             }
-            val root = JSONObject(file.readText(Charsets.UTF_8))"""
+        }
+    }"""
 
-    if "val mem = cachedStampingState" not in text and old_load_head in text:
-        text = text.replace(old_load_head, new_load_head, 1)
+    if "AppCoroutines.launchIo {" not in text and old_exec in text:
+        text = text.replace(old_exec, new_exec, 1)
 
-    old_load_ret = """                getMoreStampsUrl = root.optString("getMoreStampsUrl", "/WorktimeStamping/GetMoreStamps"),
-                fromCache = true
-            )
-        } catch (_: Exception) {"""
+    old_inv = """    private fun invalidateShiftCacheAndReschedule(context: Context) {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .remove("cached_work_shifts_json")
+            .apply()"""
+    new_inv = """    private fun invalidateShiftCacheAndReschedule(context: Context) {
+        CalendarSyncHelper.clearCachedShifts(context)"""
+    if old_inv in text:
+        text = text.replace(old_inv, new_inv, 1)
 
-    new_load_ret = """                getMoreStampsUrl = root.optString("getMoreStampsUrl", "/WorktimeStamping/GetMoreStamps"),
-                fromCache = true
-            ).also { parsed ->
-                cachedStampingState = parsed
-                cachedStampingModMs = modMs
-            }
-        } catch (_: Exception) {"""
-
-    if "cachedStampingState = parsed" not in text and old_load_ret in text:
-        text = text.replace(old_load_ret, new_load_ret, 1)
-
+    text = prune_unused_imports(text)
     if text != orig:
         write_text_keep_nl(path, text, nl)
-        print("  [PÄIVITETTY] NumeronCacheStore.kt: muistivälimuisti leimaustilalle")
+        print("  [PÄIVITETTY] CalendarChangeTracker.kt: AppCoroutines.launchIo ja CalendarSyncHelper.clearCachedShifts")
         return True
-    print("  [OK - jo sovellettu] NumeronCacheStore.kt")
+    print("  [OK - jo sovellettu] CalendarChangeTracker.kt")
     return False
 
 
-# 4. ShiftWidgetProvider.kt
+def patch_demo_mode_helper(path: Path) -> bool:
+    text, nl = read_text_keep_nl(path)
+    orig = text
+
+    old_clear_head = """        val prefs = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        prefs.edit()
+            .remove("cached_work_shifts_json")"""
+    new_clear_head = """        CalendarSyncHelper.clearCachedShifts(appCtx)
+        val prefs = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        prefs.edit()"""
+    if "CalendarSyncHelper.clearCachedShifts(appCtx)" not in text and old_clear_head in text:
+        text = text.replace(old_clear_head, new_clear_head, 1)
+
+    text = text.replace("CoroutineScope(Dispatchers.IO).launch {", "AppCoroutines.launchIo {")
+    text = prune_unused_imports(text)
+    if text != orig:
+        write_text_keep_nl(path, text, nl)
+        print("  [PÄIVITETTY] DemoModeHelper.kt: AppCoroutines.launchIo ja clearCachedShifts")
+        return True
+    print("  [OK - jo sovellettu] DemoModeHelper.kt")
+    return False
+
+
+def patch_settings_system_helper(path: Path) -> bool:
+    text, nl = read_text_keep_nl(path)
+    orig = text
+
+    old_wipe = "        CalendarChangeTracker.clearChanges(appCtx)"
+    new_wipe = "        CalendarSyncHelper.clearCachedShifts(appCtx)\n        CalendarChangeTracker.clearChanges(appCtx)"
+    if "CalendarSyncHelper.clearCachedShifts(appCtx)" not in text and old_wipe in text:
+        text = text.replace(old_wipe, new_wipe, 1)
+
+    text = text.replace("return CoroutineScope(Dispatchers.IO).launch {", "return AppCoroutines.launchIo {")
+    text = prune_unused_imports(text)
+    if text != orig:
+        write_text_keep_nl(path, text, nl)
+        print("  [PÄIVITETTY] SettingsSystemHelper.kt: AppCoroutines.launchIo ja clearCachedShifts")
+        return True
+    print("  [OK - jo sovellettu] SettingsSystemHelper.kt")
+    return False
+
+
+def patch_settings_dialog_helper(path: Path) -> bool:
+    text, nl = read_text_keep_nl(path)
+    orig = text
+    text = text.replace("CoroutineScope(Dispatchers.IO).launch {", "AppCoroutines.launchIo {")
+    text = prune_unused_imports(text)
+    if text != orig:
+        write_text_keep_nl(path, text, nl)
+        print("  [PÄIVITETTY] SettingsDialogHelper.kt: irtonaiset IO-scopet -> AppCoroutines.launchIo")
+        return True
+    print("  [OK - jo sovellettu] SettingsDialogHelper.kt")
+    return False
+
+
+def patch_shift_reminder_receiver(path: Path) -> bool:
+    text, nl = read_text_keep_nl(path)
+    orig = text
+    text = text.replace("CoroutineScope(Dispatchers.IO).launch {", "AppCoroutines.launchIo {")
+    text = prune_unused_imports(text)
+    if text != orig:
+        write_text_keep_nl(path, text, nl)
+        print("  [PÄIVITETTY] ShiftReminderReceiver.kt: irtonaiset IO-scopet -> AppCoroutines.launchIo")
+        return True
+    print("  [OK - jo sovellettu] ShiftReminderReceiver.kt")
+    return False
+
+
 def patch_shift_widget_provider(path: Path) -> bool:
     text, nl = read_text_keep_nl(path)
     orig = text
 
-    text = ensure_import_exact(text, "import kotlinx.coroutines.CoroutineScope")
-    text = ensure_import_exact(text, "import kotlinx.coroutines.Dispatchers")
-    text = ensure_import_exact(text, "import kotlinx.coroutines.launch")
+    text = text.replace("CoroutineScope(Dispatchers.IO).launch {", "AppCoroutines.launchIo {")
+    text = text.replace('        private val LEADING_NUMS_REGEX = Regex("^\\\\d+\\\\s*")\n', "")
+    text = text.replace('        private val NON_ALNUM_REGEX = Regex("[^a-zåäö0-9]+")\n', "")
+    text = text.replace('        private val MULTI_SPACE_REGEX = Regex("\\\\s+")\n', "")
 
-    old_on_update = """    override fun onUpdate(
-        context: Context,
-        appWidgetManager: AppWidgetManager,
-        appWidgetIds: IntArray
-    ) {
-        if (appWidgetIds.isEmpty()) return
-        val snapshot = buildSnapshot(context)
-        for (appWidgetId in appWidgetIds) {
-            applySnapshot(context, appWidgetManager, appWidgetId, snapshot)
-        }
-    }"""
-
-    new_on_update = """    override fun onUpdate(
-        context: Context,
-        appWidgetManager: AppWidgetManager,
-        appWidgetIds: IntArray
-    ) {
-        if (appWidgetIds.isEmpty()) return
-        val appCtx = context.applicationContext
-        val idsCopy = appWidgetIds.copyOf()
-        val pendingResult = goAsync()
-        CoroutineScope(Dispatchers.IO).launch {
-            try {
-                val snapshot = buildSnapshot(appCtx)
-                for (appWidgetId in idsCopy) {
-                    applySnapshot(appCtx, appWidgetManager, appWidgetId, snapshot)
-                }
-            } catch (_: Exception) {
-            } finally {
-                pendingResult.finish()
-            }
-        }
-    }"""
-
-    if "val pendingResult = goAsync()" not in text and old_on_update in text:
-        text = text.replace(old_on_update, new_on_update, 1)
-
-    old_dow = '        private val EN_DOW = arrayOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")'
-    new_dow = (
-        old_dow
-        + '\n        private val LEADING_NUMS_REGEX = Regex("^\\\\d+\\\\s*")'
-        + '\n        private val NON_ALNUM_REGEX = Regex("[^a-zåäö0-9]+")'
-        + '\n        private val MULTI_SPACE_REGEX = Regex("\\\\s+")'
+    old_widget_loc_re = re.compile(
+        r"        private fun normalizeWidgetUnitToken\(raw: String\): String \{[\s\S]*?        private fun formatDurationShort\("
     )
-    if "private val LEADING_NUMS_REGEX" not in text and old_dow in text:
-        text = text.replace(old_dow, new_dow, 1)
+    new_widget_loc = """        private fun isOtherLocationWidgetShift(context: Context, shift: WorkShift): Boolean {
+            if (shift.isAllDayLeave || shift.location.isBlank()) return false
+            return ShiftDomainUtils.isOtherLocation(context, shift.location, shift.title)
+        }
 
-    old_norm = """        private fun normalizeWidgetUnitToken(raw: String): String {
-            val noLeadingNums = raw.replace(Regex("^\\\\d+\\\\s*"), " ")
-            return noLeadingNums.lowercase().replace(Regex("[^a-zåäö0-9]+"), " ").trim().replace(Regex("\\\\s+"), " ")
-        }"""
-    new_norm = """        private fun normalizeWidgetUnitToken(raw: String): String {
-            val noLeadingNums = raw.replace(LEADING_NUMS_REGEX, " ")
-            return noLeadingNums.lowercase().replace(NON_ALNUM_REGEX, " ").trim().replace(MULTI_SPACE_REGEX, " ")
-        }"""
-    if old_norm in text:
-        text = text.replace(old_norm, new_norm, 1)
+        private fun formatDurationShort("""
+    if "ShiftDomainUtils.isOtherLocation(context, shift.location, shift.title)" not in text and old_widget_loc_re.search(text):
+        text = old_widget_loc_re.sub(new_widget_loc, text, count=1)
 
+    text = prune_unused_imports(text)
     if text != orig:
         write_text_keep_nl(path, text, nl)
-        print("  [PÄIVITETTY] ShiftWidgetProvider.kt: onUpdate taustasäikeeseen ja esikäännetyt regexit")
+        print("  [PÄIVITETTY] ShiftWidgetProvider.kt: AppCoroutines.launchIo ja ShiftDomainUtils.isOtherLocation")
         return True
     print("  [OK - jo sovellettu] ShiftWidgetProvider.kt")
     return False
 
 
-# 5. NativeStampView.kt
-def patch_native_stamp_view(path: Path) -> bool:
-    text, nl = read_text_keep_nl(path)
-    orig = text
-
-    old_jobs = "    private var moreStampsJob: Job? = null"
-    new_jobs = """    private var moreStampsJob: Job? = null
-    private var pendingAutoFinishRunnable: Runnable? = null"""
-    if "private var pendingAutoFinishRunnable:" not in text and old_jobs in text:
-        text = text.replace(old_jobs, new_jobs, 1)
-
-    old_attach = """    override fun onAttachedToWindow() {
-        super.onAttachedToWindow()
-        tickerHandler.removeCallbacks(liveDurationRunnable)
-        tickerHandler.postDelayed(liveDurationRunnable, 30_000L)
-        if (workingPillBox.visibility == View.VISIBLE && workingPulseDot.visibility == View.VISIBLE) {
-            startWorkingDotPulse()
-        }
-    }
-
-    override fun onDetachedFromWindow() {
-        tickerHandler.removeCallbacks(liveDurationRunnable)
-        stopWorkingDotPulse()
-        punchColorAnimator?.cancel()
-        punchColorAnimator = null
-        loadJob?.cancel()
-        moreStampsJob?.cancel()
-        super.onDetachedFromWindow()
-    }"""
-
-    new_attach = """    private fun scheduleAutoFinish(delayMs: Long, onFinished: () -> Unit) {
-        pendingAutoFinishRunnable?.let { removeCallbacks(it) }
-        val r = Runnable {
-            pendingAutoFinishRunnable = null
-            if (isAttachedToWindow) {
-                onFinished()
-            }
-        }
-        pendingAutoFinishRunnable = r
-        postDelayed(r, delayMs)
-    }
-
-    override fun onAttachedToWindow() {
-        super.onAttachedToWindow()
-        if (windowVisibility == View.VISIBLE) {
-            tickerHandler.removeCallbacks(liveDurationRunnable)
-            tickerHandler.postDelayed(liveDurationRunnable, 30_000L)
-            if (workingPillBox.visibility == View.VISIBLE && workingPulseDot.visibility == View.VISIBLE) {
-                startWorkingDotPulse()
-            }
-        }
-    }
-
-    override fun onWindowVisibilityChanged(visibility: Int) {
-        super.onWindowVisibilityChanged(visibility)
-        if (visibility == View.VISIBLE) {
-            tickerHandler.removeCallbacks(liveDurationRunnable)
-            tickerHandler.postDelayed(liveDurationRunnable, 30_000L)
-            val state = currentState
-            if (state != null) {
-                if (state.nextDirection.equals("OUT", ignoreCase = true)) {
-                    updateWorkingStatusPill()
-                } else {
-                    renderStateIfChanged(state)
-                }
-            }
-            if (workingPillBox.visibility == View.VISIBLE && workingPulseDot.visibility == View.VISIBLE) {
-                startWorkingDotPulse()
-            }
-        } else {
-            tickerHandler.removeCallbacks(liveDurationRunnable)
-            stopWorkingDotPulse()
-        }
-    }
-
-    override fun onDetachedFromWindow() {
-        tickerHandler.removeCallbacks(liveDurationRunnable)
-        pendingAutoFinishRunnable?.let { removeCallbacks(it) }
-        pendingAutoFinishRunnable = null
-        stopWorkingDotPulse()
-        punchColorAnimator?.cancel()
-        punchColorAnimator = null
-        loadJob?.cancel()
-        moreStampsJob?.cancel()
-        super.onDetachedFromWindow()
-    }"""
-
-    if "override fun onWindowVisibilityChanged(" not in text and old_attach in text:
-        text = text.replace(old_attach, new_attach, 1)
-
-    text = text.replace("postDelayed(onFinished, 1200L)", "scheduleAutoFinish(1200L, onFinished)")
-    text = text.replace("postDelayed(onFinished, 1400L)", "scheduleAutoFinish(1400L, onFinished)")
-
-    if text != orig:
-        write_text_keep_nl(path, text, nl)
-        print("  [PÄIVITETTY] NativeStampView.kt: 30 s ajastimen taustapysäytys ja onFinished-siivous")
-        return True
-    print("  [OK - jo sovellettu] NativeStampView.kt")
-    return False
-
-
-# 6. NativeShiftsView.kt, NativeShiftsDialogs.kt, NativeShiftsWeekListSheet.kt
 def patch_native_shifts_view(path: Path) -> bool:
     text, nl = read_text_keep_nl(path)
     orig = text
 
-    text = ensure_import_exact(text, "import android.app.Activity")
+    text = text.replace('        private val NON_ALNUM_REGEX = Regex("[^a-zåäö0-9]+")\n', "")
 
-    old_comp_end = '        internal val EN_WEEKDAYS = arrayOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")'
-    new_comp_end = (
-        old_comp_end
-        + '\n        internal val LEADING_NUMS_REGEX = Regex("^\\\\d+\\\\s*")'
-        + '\n        private val NON_ALNUM_REGEX = Regex("[^a-zåäö0-9]+")'
-        + '\n        private val MULTI_SPACE_REGEX = Regex("\\\\s+")'
-        + '\n        private val ABSENCE_TIME_PREFIX_REGEX = Regex("^\\\\d{1,2}:\\\\d{2}\\\\s*[–-]\\\\s*\\\\d{1,2}:\\\\d{2}\\\\s+")'
+    old_dur = """    private fun shiftDurationMinutes(shift: CalendarDisplayShift): Int =
+        if (shift.endMinutes >= shift.startMinutes) {
+            shift.endMinutes - shift.startMinutes
+        } else {
+            (24 * 60 - shift.startMinutes) + shift.endMinutes
+        }"""
+    new_dur = "    private fun shiftDurationMinutes(shift: CalendarDisplayShift): Int = ShiftDomainUtils.shiftDurationMinutes(shift)"
+    if old_dur in text:
+        text = text.replace(old_dur, new_dur, 1)
+
+    old_other_re = re.compile(
+        r"    private fun normalizeLocationToken\(raw: String\): String \{[\s\S]*?    internal fun wrapOtherLocationDrawable\("
     )
-    if "internal val LEADING_NUMS_REGEX" not in text and old_comp_end in text:
-        text = text.replace(old_comp_end, new_comp_end, 1)
+    new_other = """    internal fun isOtherLocationShift(shift: CalendarDisplayShift, homeUnitRaw: String): Boolean {
+        if (shift.location.isBlank()) return false
+        return ShiftDomainUtils.isOtherLocation(homeUnitRaw, shift.location, shift.rawTitle)
+    }
 
-    old_dialog_cb = """                                    if (detected.isNotEmpty()) {
-                                        withContext(Dispatchers.Main) {
-                                            renderCalendarGridIfChanged(forceRender = true)"""
-    new_dialog_cb = """                                    if (detected.isNotEmpty()) {
-                                        withContext(Dispatchers.Main) {
-                                            val hostAct = context as? Activity
-                                            if (!isAttachedToWindow || (hostAct != null && (hostAct.isFinishing || hostAct.isDestroyed))) {
-                                                return@withContext
-                                            }
-                                            renderCalendarGridIfChanged(forceRender = true)"""
-    if "val hostAct = context as? Activity" not in text and old_dialog_cb in text:
-        text = text.replace(old_dialog_cb, new_dialog_cb, 1)
+    internal fun wrapOtherLocationDrawable("""
+    if "ShiftDomainUtils.isOtherLocation(homeUnitRaw" not in text and old_other_re.search(text):
+        text = old_other_re.sub(new_other, text, count=1)
 
-    old_pnum = """    internal data class PeriodNumbering(
-        val number: Int,
-        val year: Int
-    ) {
-        val numberText: String get() = number.toString()
-    }"""
-    new_pnum = """    internal data class PeriodNumbering(
-        val number: Int,
-        val year: Int
-    )"""
-    if old_pnum in text:
-        text = text.replace(old_pnum, new_pnum, 1)
-
-    old_abs_norm = (
-        '            fun normAbsenceKeyTitle(raw: String): String = raw\n'
-        '                .replace(Regex("""^\\d{1,2}:\\d{2}\\s*[–-]\\s*\\d{1,2}:\\d{2}\\s+"""), "")\n'
-        '                .replace(Regex("""\\s+"""), " ")\n'
-        '                .trim()\n'
-        '                .lowercase()'
-    )
-    new_abs_norm = (
-        '            fun normAbsenceKeyTitle(raw: String): String = raw\n'
-        '                .replace(ABSENCE_TIME_PREFIX_REGEX, "")\n'
-        '                .replace(MULTI_SPACE_REGEX, " ")\n'
-        '                .trim()\n'
-        '                .lowercase()'
-    )
-    if old_abs_norm in text:
-        text = text.replace(old_abs_norm, new_abs_norm, 1)
-
-    old_loc_norm = """    private fun normalizeLocationToken(raw: String): String {
-        val noLeadingNums = raw.replace(Regex("^\\\\d+\\\\s*"), " ")
-        return noLeadingNums.lowercase().replace(Regex("[^a-zåäö0-9]+"), " ").trim().replace(Regex("\\\\s+"), " ")
-    }"""
-    new_loc_norm = """    private fun normalizeLocationToken(raw: String): String {
-        val noLeadingNums = raw.replace(LEADING_NUMS_REGEX, " ")
-        return noLeadingNums.lowercase().replace(NON_ALNUM_REGEX, " ").trim().replace(MULTI_SPACE_REGEX, " ")
-    }"""
-    if old_loc_norm in text:
-        text = text.replace(old_loc_norm, new_loc_norm, 1)
-
+    text = prune_unused_imports(text)
     if text != orig:
         write_text_keep_nl(path, text, nl)
-        print("  [PÄIVITETTY] NativeShiftsView.kt: dialogisuoja, esikäännetyt regexit ja siivous")
+        print("  [PÄIVITETTY] NativeShiftsView.kt: käyttää ShiftDomainUtils-apumetodeja")
         return True
     print("  [OK - jo sovellettu] NativeShiftsView.kt")
     return False
@@ -773,13 +767,21 @@ def patch_native_shifts_view(path: Path) -> bool:
 def patch_native_shifts_dialogs(path: Path) -> bool:
     text, nl = read_text_keep_nl(path)
     orig = text
-    old_line = 'val cleanLoc = shift.location.replace(Regex("^\\\\d+\\\\s*"), "").trim()'
-    new_line = 'val cleanLoc = shift.location.replace(NativeShiftsView.LEADING_NUMS_REGEX, "").trim()'
-    if old_line in text:
-        text = text.replace(old_line, new_line, 1)
+
+    old_blk_re = re.compile(
+        r"internal fun NativeShiftsView\.getNewRequestBlockReason\(targetDate: LocalDate, en: Boolean\): String\? \{[\s\S]*?\n\}"
+    )
+    new_blk = (
+        "internal fun NativeShiftsView.getNewRequestBlockReason(targetDate: LocalDate, en: Boolean): String? =\n"
+        "    ShiftDomainUtils.getNewRequestBlockReason(context, targetDate, en)"
+    )
+    if "ShiftDomainUtils.getNewRequestBlockReason(" not in text and old_blk_re.search(text):
+        text = old_blk_re.sub(new_blk, text, count=1)
+
+    text = prune_unused_imports(text)
     if text != orig:
         write_text_keep_nl(path, text, nl)
-        print("  [PÄIVITETTY] NativeShiftsDialogs.kt: esikäännetty LEADING_NUMS_REGEX")
+        print("  [PÄIVITETTY] NativeShiftsDialogs.kt: delegoi getNewRequestBlockReason -> ShiftDomainUtils")
         return True
     print("  [OK - jo sovellettu] NativeShiftsDialogs.kt")
     return False
@@ -788,131 +790,218 @@ def patch_native_shifts_dialogs(path: Path) -> bool:
 def patch_native_shifts_week_list(path: Path) -> bool:
     text, nl = read_text_keep_nl(path)
     orig = text
-    old_line = 'val locClean = sh.location.replace(Regex("^\\\\d+\\\\s*"), "").trim()'
-    new_line = 'val locClean = sh.location.replace(NativeShiftsView.LEADING_NUMS_REGEX, "").trim()'
-    if old_line in text:
-        text = text.replace(old_line, new_line, 1)
+
+    old_blk_re = re.compile(
+        r"internal fun NativeShiftsView\.isNewRequestBlockedForPeriod\(targetDate: LocalDate\): Boolean \{[\s\S]*?\n\}"
+    )
+    new_blk = (
+        "internal fun NativeShiftsView.isNewRequestBlockedForPeriod(targetDate: LocalDate): Boolean =\n"
+        "    ShiftDomainUtils.isNewRequestBlockedForPeriod(context, targetDate)"
+    )
+    if "ShiftDomainUtils.isNewRequestBlockedForPeriod(" not in text and old_blk_re.search(text):
+        text = old_blk_re.sub(new_blk, text, count=1)
+
+    text = prune_unused_imports(text)
     if text != orig:
         write_text_keep_nl(path, text, nl)
-        print("  [PÄIVITETTY] NativeShiftsWeekListSheet.kt: esikäännetty LEADING_NUMS_REGEX")
+        print("  [PÄIVITETTY] NativeShiftsWeekListSheet.kt: delegoi isNewRequestBlockedForPeriod -> ShiftDomainUtils")
         return True
     print("  [OK - jo sovellettu] NativeShiftsWeekListSheet.kt")
     return False
 
 
-# 7. ShiftSyncCoordinator.kt
-def patch_shift_sync_coordinator(path: Path) -> bool:
+def patch_native_requests_view(path: Path) -> bool:
     text, nl = read_text_keep_nl(path)
     orig = text
 
-    old_boundary = """    private fun hasBoundaryCrossingLeave(shifts: List<WorkShift>, boundaryMonth: YearMonth): Boolean {
-        val monthEnd = boundaryMonth.atEndOfMonth()
-        val lastWeekStart = monthEnd.minusDays(6)
-        return shifts.any { sh ->
-            if (!sh.isAllDayLeave) return@any false
-            val startDate = sh.start.toLocalDate()
-            val endExcl = sh.end.toLocalDate()
-            val reachesEndOrBeyond = !endExcl.isBefore(monthEnd)
-            val startsNearMonthEnd = YearMonth.from(startDate) == boundaryMonth && !startDate.isBefore(lastWeekStart)
-            reachesEndOrBeyond || startsNearMonthEnd
+    old_blk_re = re.compile(
+        r"    private fun getNewRequestBlockReason\(targetDate: LocalDate, en: Boolean\): String\? \{[\s\S]*?\n    \}"
+    )
+    new_blk = (
+        "    private fun getNewRequestBlockReason(targetDate: LocalDate, en: Boolean): String? =\n"
+        "        ShiftDomainUtils.getNewRequestBlockReason(context, targetDate, en)"
+    )
+    if "ShiftDomainUtils.getNewRequestBlockReason(" not in text and old_blk_re.search(text):
+        text = old_blk_re.sub(new_blk, text, count=1)
+
+    text = prune_unused_imports(text)
+    if text != orig:
+        write_text_keep_nl(path, text, nl)
+        print("  [PÄIVITETTY] NativeRequestsView.kt: delegoi getNewRequestBlockReason -> ShiftDomainUtils")
+        return True
+    print("  [OK - jo sovellettu] NativeRequestsView.kt")
+    return False
+
+
+def patch_period_balance_manager(path: Path) -> bool:
+    text, nl = read_text_keep_nl(path)
+    orig = text
+
+    old_dur = """    private fun shiftDurationMinutes(shift: CalendarDisplayShift): Int {
+        return if (shift.endMinutes >= shift.startMinutes) {
+            shift.endMinutes - shift.startMinutes
+        } else {
+            (24 * 60 - shift.startMinutes) + shift.endMinutes
         }
     }"""
+    new_dur = "    private fun shiftDurationMinutes(shift: CalendarDisplayShift): Int = ShiftDomainUtils.shiftDurationMinutes(shift)"
+    if old_dur in text:
+        text = text.replace(old_dur, new_dur, 1)
 
-    new_boundary = """    private fun hasBoundaryCrossingLeave(shifts: List<WorkShift>, boundaryMonth: YearMonth): Boolean {
-        val nextMonthFirstDay = boundaryMonth.plusMonths(1).atDay(1)
-        return shifts.any { sh ->
-            if (!sh.isAllDayLeave) return@any false
-            val endExcl = sh.end.toLocalDate()
-            !endExcl.isBefore(nextMonthFirstDay)
-        }
-    }"""
+    if text != orig:
+        write_text_keep_nl(path, text, nl)
+        print("  [PÄIVITETTY] PeriodBalanceManager.kt: delegoi shiftDurationMinutes -> ShiftDomainUtils")
+        return True
+    print("  [OK - jo sovellettu] PeriodBalanceManager.kt")
+    return False
 
-    if old_boundary in text:
-        text = text.replace(old_boundary, new_boundary, 1)
+
+def patch_schedule_share_helper(path: Path) -> bool:
+    text, nl = read_text_keep_nl(path)
+    orig = text
+
+    old_dur = """    private fun shiftDurationMinutes(shift: CalendarDisplayShift): Int =
+        if (shift.endMinutes >= shift.startMinutes) {
+            shift.endMinutes - shift.startMinutes
+        } else {
+            (24 * 60 - shift.startMinutes) + shift.endMinutes
+        }"""
+    new_dur = "    private fun shiftDurationMinutes(shift: CalendarDisplayShift): Int = ShiftDomainUtils.shiftDurationMinutes(shift)"
+    if old_dur in text:
+        text = text.replace(old_dur, new_dur, 1)
+
+    if text != orig:
+        write_text_keep_nl(path, text, nl)
+        print("  [PÄIVITETTY] ScheduleShareHelper.kt: delegoi shiftDurationMinutes -> ShiftDomainUtils")
+        return True
+    print("  [OK - jo sovellettu] ScheduleShareHelper.kt")
+    return False
+
+
+def patch_background_auth_helper(path: Path) -> bool:
+    text, nl = read_text_keep_nl(path)
+    orig = text
+
+    text = text.replace('    private const val USER_AGENT = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36"\n', "")
+    text = text.replace('setRequestProperty("User-Agent", USER_AGENT)', 'setRequestProperty("User-Agent", ShiftDomainUtils.MOBILE_UA)')
+    if text != orig:
+        write_text_keep_nl(path, text, nl)
+        print("  [PÄIVITETTY] BackgroundAuthHelper.kt: yhtenäinen ShiftDomainUtils.MOBILE_UA")
+        return True
+    print("  [OK - jo sovellettu] BackgroundAuthHelper.kt")
+    return False
+
+
+def patch_numeron_api_client(path: Path) -> bool:
+    text, nl = read_text_keep_nl(path)
+    orig = text
 
     text = text.replace(
-        "        for (i in targetMonths.indices) {\n            val ym = targetMonths[i]\n            val doc = Jsoup.parse(pages[i])",
-        "        for (i in targetMonths.indices) {\n            val doc = Jsoup.parse(pages[i])",
+        '    private const val MOBILE_UA =\n        "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36"\n',
+        "",
     )
+    text = text.replace('setRequestProperty("User-Agent", MOBILE_UA)', 'setRequestProperty("User-Agent", ShiftDomainUtils.MOBILE_UA)')
+
+    old_norm = """    private fun normalizeRequestFilter(filter: String): String = when (filter) {
+        "old", "removed" -> filter
+        else -> "active"
+    }
+
+"""
+    if old_norm in text:
+        text = text.replace(old_norm, "", 1)
+    text = text.replace("val safeFilter = normalizeRequestFilter(filter)", "val safeFilter = ShiftDomainUtils.normalizeRequestFilter(filter)")
 
     if text != orig:
         write_text_keep_nl(path, text, nl)
-        print("  [PÄIVITETTY] ShiftSyncCoordinator.kt: tarkempi rajalomantunnistus ja käyttämätön muuttuja poistettu")
+        print("  [PÄIVITETTY] NumeronApiClient.kt: yhtenäinen MOBILE_UA ja ShiftDomainUtils.normalizeRequestFilter")
         return True
-    print("  [OK - jo sovellettu] ShiftSyncCoordinator.kt")
+    print("  [OK - jo sovellettu] NumeronApiClient.kt")
     return False
 
 
-# 8. MainActivity.kt
-def patch_main_activity(path: Path) -> bool:
+def patch_numeron_cache_store(path: Path) -> bool:
     text, nl = read_text_keep_nl(path)
     orig = text
 
-    old_ma_merge = """            val allShifts = CalendarSyncHelper.mergeAndSaveCachedShifts(
-                this@MainActivity,
-                syncResult.fetchedMonths,
-                syncResult.shifts
-            )"""
-    new_ma_merge = """            val allShifts = CalendarSyncHelper.mergeAndSaveCachedShifts(
-                this@MainActivity,
-                syncResult.fetchedMonths,
-                syncResult.shifts,
-                updateWidgets = false
-            )"""
-    if old_ma_merge in text:
-        text = text.replace(old_ma_merge, new_ma_merge, 1)
+    old_norm = """    private fun normalizeRequestFilter(filter: String): String = when (filter) {
+        "old", "removed" -> filter
+        else -> "active"
+    }
 
-    old_ma_after = """            CalendarSyncHelper.scheduleShiftReminders(this@MainActivity, calId)
-            if (prefs.getBoolean("track_requests", true) && baseUrl.isNotBlank()) {
-                ShiftReminderReceiver.syncRequestsAndNotify(this@MainActivity, baseUrl)
-            }"""
-    new_ma_after = """            CalendarSyncHelper.scheduleShiftReminders(this@MainActivity, calId)
-            if (prefs.getBoolean("track_requests", true) && baseUrl.isNotBlank()) {
-                ShiftReminderReceiver.syncRequestsAndNotify(this@MainActivity, baseUrl)
-            }
-            ShiftWidgetProvider.updateAllWidgets(this@MainActivity)
-            QuickStampTileService.requestTileUpdate(this@MainActivity)"""
-    if "ShiftWidgetProvider.updateAllWidgets(this@MainActivity)\n            QuickStampTileService.requestTileUpdate(this@MainActivity)\n\n            withContext" not in text and old_ma_after in text:
-        text = text.replace(old_ma_after, new_ma_after, 1)
+"""
+    if old_norm in text:
+        text = text.replace(old_norm, "", 1)
+    text = text.replace("val safe = normalizeRequestFilter(filter)", "val safe = ShiftDomainUtils.normalizeRequestFilter(filter)")
 
     if text != orig:
         write_text_keep_nl(path, text, nl)
-        print("  [PÄIVITETTY] MainActivity.kt: widget- ja QS-tile-päivitys kerran manuaalisynkan lopuksi")
+        print("  [PÄIVITETTY] NumeronCacheStore.kt: käyttää ShiftDomainUtils.normalizeRequestFilter")
         return True
-    print("  [OK - jo sovellettu] MainActivity.kt")
+    print("  [OK - jo sovellettu] NumeronCacheStore.kt")
     return False
 
 
-# 9. app/proguard-rules.pro
-def patch_proguard_rules(path: Path) -> bool:
+def patch_numeron_parser(path: Path) -> bool:
     text, nl = read_text_keep_nl(path)
-    if text.strip() != PROGUARD_RULES_CLEAN.strip():
-        write_text_keep_nl(path, PROGUARD_RULES_CLEAN, nl)
-        print("  [PÄIVITETTY] proguard-rules.pro: poistettu käyttämätön JavascriptInterface-sääntö")
+    orig = text
+
+    text = text.replace(
+        '    private const val MOBILE_UA =\n        "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36"\n\n',
+        "",
+    )
+    text = text.replace('setRequestProperty("User-Agent", MOBILE_UA)', 'setRequestProperty("User-Agent", ShiftDomainUtils.MOBILE_UA)')
+
+    if text != orig:
+        write_text_keep_nl(path, text, nl)
+        print("  [PÄIVITETTY] NumeronParser.kt: yhtenäinen ShiftDomainUtils.MOBILE_UA")
         return True
-    print("  [OK - jo sovellettu] proguard-rules.pro")
+    print("  [OK - jo sovellettu] NumeronParser.kt")
     return False
 
 
 def main() -> int:
+    pkg = find_pkg_dir()
+    if pkg is None:
+        print("[VIRHE] Paketinhakemistoa fi/numeron/vuorovahti ei löytynyt.")
+        return 1
+
     changed = 0
+    for name, content in [
+        ("AppCoroutines.kt", APP_COROUTINES_KT),
+        ("ShiftDomainUtils.kt", SHIFT_DOMAIN_UTILS_KT),
+        ("QuickStampTileService.kt", QUICK_STAMP_TILE_SERVICE_KT),
+    ]:
+        p = pkg / name
+        if write_if_changed(p, content):
+            print(f"  [PÄIVITETTY/LUOTU] {p}")
+            changed += 1
+        else:
+            print(f"  [OK - jo ajantasalla] {p}")
+
     tasks = [
-        ("SettingsDialogHelper.kt", patch_settings_dialog_helper),
         ("CalendarSyncHelper.kt", patch_calendar_sync_helper),
-        ("NumeronCacheStore.kt", patch_numeron_cache_store),
+        ("CalendarChangeTracker.kt", patch_calendar_change_tracker),
+        ("DemoModeHelper.kt", patch_demo_mode_helper),
+        ("SettingsSystemHelper.kt", patch_settings_system_helper),
+        ("SettingsDialogHelper.kt", patch_settings_dialog_helper),
+        ("ShiftReminderReceiver.kt", patch_shift_reminder_receiver),
         ("ShiftWidgetProvider.kt", patch_shift_widget_provider),
-        ("NativeStampView.kt", patch_native_stamp_view),
         ("NativeShiftsView.kt", patch_native_shifts_view),
         ("NativeShiftsDialogs.kt", patch_native_shifts_dialogs),
         ("NativeShiftsWeekListSheet.kt", patch_native_shifts_week_list),
-        ("ShiftSyncCoordinator.kt", patch_shift_sync_coordinator),
-        ("MainActivity.kt", patch_main_activity),
-        ("proguard-rules.pro", patch_proguard_rules),
+        ("NativeRequestsView.kt", patch_native_requests_view),
+        ("PeriodBalanceManager.kt", patch_period_balance_manager),
+        ("ScheduleShareHelper.kt", patch_schedule_share_helper),
+        ("BackgroundAuthHelper.kt", patch_background_auth_helper),
+        ("NumeronApiClient.kt", patch_numeron_api_client),
+        ("NumeronCacheStore.kt", patch_numeron_cache_store),
+        ("NumeronParser.kt", patch_numeron_parser),
     ]
 
     for fname, fn in tasks:
-        p = find_file(fname)
-        if p is not None:
+        p = pkg / fname
+        if p.exists():
             print(f"Käsitellään: {p}")
             if fn(p):
                 changed += 1
@@ -920,7 +1009,7 @@ def main() -> int:
             print(f"  [VIRHE] Tiedostoa ei löytynyt: {fname}")
             return 1
 
-    print(f"\nValmis! Muokattuja tiedostoja: {changed}.")
+    print(f"\nValmis! Muokattuja tai luotuja tiedostoja: {changed}.")
     print("Huom: app/build.gradle.kts-versiota ei korotettu, koska build.yml hoitaa versionkorotuksen.")
     return 0
 
