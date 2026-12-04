@@ -1360,10 +1360,15 @@ class NativeStampView(
         val baseDate = referenceInDt?.toLocalDate() ?: LocalDate.now()
         var startDt = LocalDateTime.of(baseDate, sTime)
         var endDt = LocalDateTime.of(if (eTime.isBefore(sTime)) baseDate.plusDays(1) else baseDate, eTime)
-        val now = LocalDateTime.now()
-        if (referenceInDt == null && eTime.isBefore(sTime) && now.toLocalTime().isBefore(eTime.plusHours(2))) {
-            startDt = startDt.minusDays(1)
-            endDt = endDt.minusDays(1)
+        if (eTime.isBefore(sTime)) {
+            val refTime = referenceInDt?.toLocalTime() ?: LocalTime.now()
+            val refMin = refTime.hour * 60 + refTime.minute
+            val startMin = sTime.hour * 60 + sTime.minute
+            val endPlus2Min = eTime.hour * 60 + eTime.minute + 120
+            if (refMin < endPlus2Min && refMin < startMin - 60) {
+                startDt = startDt.minusDays(1)
+                endDt = endDt.minusDays(1)
+            }
         }
         return startDt to endDt
     }

@@ -1602,7 +1602,11 @@ object SettingsDialogHelper {
 
         var unsavedConfirmShowing = false
         var pendingAfterSaveAction: (() -> Unit)? = null
-        fun handleRequestClose(afterClose: (() -> Unit)? = null) {
+        var pendingAfterSaveIsManualSync = false
+        fun handleRequestClose(
+            suppressAutoSyncOnSave: Boolean = false,
+            afterClose: (() -> Unit)? = null
+        ) {
             if (!hasUnsavedChanges()) {
                 dialog.dismiss()
                 afterClose?.invoke()
@@ -1660,6 +1664,7 @@ object SettingsDialogHelper {
                 UiStyleHelper.attachPressScale(this)
                 setOnClickListener {
                     pendingAfterSaveAction = afterClose
+                    pendingAfterSaveIsManualSync = suppressAutoSyncOnSave
                     sheet.dismiss()
                     btnSave.performClick()
                 }
@@ -1861,7 +1866,7 @@ object SettingsDialogHelper {
         }
 
         btnSync.setOnClickListener {
-            handleRequestClose { onManualSync() }
+            handleRequestClose(suppressAutoSyncOnSave = true) { onManualSync() }
         }
         btnChanges.setOnClickListener {
             handleRequestClose { onManageChanges() }
@@ -1930,9 +1935,7 @@ object SettingsDialogHelper {
                 (isDemo != isDemoActive) ||
                 wasBlockedOnOpen
 
-            if (isDemoActive && !isDemo) {
-                DemoModeHelper.clearDemoDataOnExit(context)
-            }
+            val exitingDemo = isDemoActive && !isDemo
             if (authChanged) {
                 SecureCredentialManager.saveCredentials(context, savedUser, savedPass)
                 BackgroundAuthHelper.clearSessionCache(context)
@@ -1971,13 +1974,31 @@ object SettingsDialogHelper {
 
             fun finishSave(forceSync: Boolean = false) {
                 val followUp = pendingAfterSaveAction
+                val suppressAutoSync = pendingAfterSaveIsManualSync
                 pendingAfterSaveAction = null
+                pendingAfterSaveIsManualSync = false
                 dialog.dismiss()
-                onSaved()
-                if (followUp != null) {
-                    followUp.invoke()
-                } else if ((shouldTriggerSync || forceSync) && !isDemo && savedUser.isNotEmpty() && savedPass.isNotEmpty() && normalizedUrl.isNotEmpty()) {
-                    ShiftReminderReceiver.triggerImmediateSync(context)
+                val appCtx = context.applicationContext
+                val canAutoSync = !suppressAutoSync &&
+                    (shouldTriggerSync || forceSync) &&
+                    !isDemo &&
+                    savedUser.isNotEmpty() &&
+                    savedPass.isNotEmpty() &&
+                    normalizedUrl.isNotEmpty()
+                if (exitingDemo) {
+                    DemoModeHelper.clearDemoDataOnExit(appCtx) {
+                        if (canAutoSync) {
+                            ShiftReminderReceiver.triggerImmediateSync(appCtx)
+                        }
+                    }
+                    onSaved()
+                    followUp?.invoke()
+                } else {
+                    onSaved()
+                    followUp?.invoke()
+                    if (canAutoSync) {
+                        ShiftReminderReceiver.triggerImmediateSync(appCtx)
+                    }
                 }
             }
 
@@ -2109,6 +2130,7 @@ object SettingsDialogHelper {
         dialog.setOnDismissListener {
             isDialogDismissed = true
             pendingAfterSaveAction = null
+            pendingAfterSaveIsManualSync = false
             collapsibleAnimators.values.toList().forEach { it.cancel() }
             collapsibleAnimators.clear()
             testCredentialsJob?.cancel()

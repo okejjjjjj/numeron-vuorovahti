@@ -120,6 +120,7 @@ class MainActivity : AppCompatActivity() {
 
         scope.launch(Dispatchers.IO) {
             SecureCredentialManager.getUsername(this@MainActivity)
+            PeriodBalanceManager.preload(this@MainActivity)
             delay(1500L)
             if (!isFinishing && !isDestroyed) {
                 ShiftReminderReceiver.ensureBackgroundSyncScheduled(this@MainActivity)
@@ -709,10 +710,7 @@ class MainActivity : AppCompatActivity() {
         when (requestCode) {
             REQ_PERMS_ON_SAVE -> {
                 if (grantResults.any { it == PackageManager.PERMISSION_GRANTED }) {
-                    CalendarSyncHelper.scheduleShiftReminders(this)
-                    ShiftReminderReceiver.ensureBackgroundSyncScheduled(this)
-                    val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-                    val syncEnabled = prefs.getBoolean("sync_calendar_enabled", false)
+                    val appCtx = applicationContext
                     val calGranted = ContextCompat.checkSelfPermission(
                         this,
                         Manifest.permission.READ_CALENDAR
@@ -721,14 +719,20 @@ class MainActivity : AppCompatActivity() {
                             this,
                             Manifest.permission.WRITE_CALENDAR
                         ) == PackageManager.PERMISSION_GRANTED
-                    val neverSyncedCal = prefs.getLong("last_calendar_sync_ms", 0L) <= 0L
-                    if (calGranted &&
-                        syncEnabled &&
-                        !DemoModeHelper.isDemoEnabled(this) &&
-                        (neverSyncedCal || !CalendarSyncHelper.hasCachedShifts(this)) &&
-                        getBaseUrl().isNotEmpty()
-                    ) {
-                        ShiftReminderReceiver.triggerImmediateSync(this)
+                    scope.launch(Dispatchers.IO) {
+                        CalendarSyncHelper.scheduleShiftReminders(appCtx)
+                        ShiftReminderReceiver.ensureBackgroundSyncScheduled(appCtx)
+                        val prefs = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                        val syncEnabled = prefs.getBoolean("sync_calendar_enabled", false)
+                        val neverSyncedCal = prefs.getLong("last_calendar_sync_ms", 0L) <= 0L
+                        if (calGranted &&
+                            syncEnabled &&
+                            !DemoModeHelper.isDemoEnabled(appCtx) &&
+                            (neverSyncedCal || !CalendarSyncHelper.hasCachedShifts(appCtx)) &&
+                            UrlNormalizer.getSavedBaseUrl(appCtx).isNotEmpty()
+                        ) {
+                            ShiftReminderReceiver.triggerImmediateSync(appCtx)
+                        }
                     }
                 }
             }

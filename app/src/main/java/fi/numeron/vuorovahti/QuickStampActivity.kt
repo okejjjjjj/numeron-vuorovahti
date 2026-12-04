@@ -333,14 +333,16 @@ class QuickStampActivity : AppCompatActivity() {
     }
 
     private fun resetToLoadingUi() {
+        currentGreetingExtendedRead = false
         val accentColor = Color.parseColor(UiStyleHelper.accentHex(this))
         cardContainer.setAccentColorImmediate(accentColor)
         indicatorView.startLoading(accentColor)
         greetingText.animate().cancel()
+        greetingText.text = ""
         greetingText.alpha = 1f
         greetingText.scaleX = 1f
         greetingText.scaleY = 1f
-        greetingText.visibility = View.VISIBLE
+        greetingText.visibility = View.GONE
     }
 
     private fun showFinalState(

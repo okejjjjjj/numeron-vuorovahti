@@ -30,6 +30,7 @@ import java.time.YearMonth
 import kotlin.math.abs
 import android.view.KeyEvent
 import java.time.temporal.WeekFields
+import android.widget.Toast
 
 internal fun NativeShiftsView.buildDemoWeekEntries(wkMon: LocalDate): List<DayListEntry> {
     val en = DemoModeHelper.isEnglish(context)
@@ -441,6 +442,11 @@ internal fun NativeShiftsView.showSurroundingDaysListSheet(initialDate: LocalDat
                         background = UiStyleHelper.rippleHairlineBg(context, rBg, 8f, strokeHex = rBd)
                         setPadding(dp(10), dp(6), dp(10), dp(6))
                         setOnClickListener {
+                            val blockReason = getNewRequestBlockReason(entry.date, en)
+                            if (blockReason != null) {
+                                Toast.makeText(context, blockReason, Toast.LENGTH_SHORT).show()
+                                return@setOnClickListener
+                            }
                             UiStyleHelper.performTickHaptic(it)
                             dialog.dismiss()
                             onOpenRequestSheet(entry.date, oReq.requestTypeId, oReq.typeName)

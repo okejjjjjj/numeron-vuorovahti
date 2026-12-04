@@ -220,7 +220,7 @@ object DemoModeHelper {
         )
     }
 
-    fun clearDemoDataOnExit(context: Context) {
+    fun clearDemoDataOnExit(context: Context, onCleared: (() -> Unit)? = null) {
         val appCtx = context.applicationContext
         CalendarSyncHelper.clearCachedShifts(appCtx)
         val prefs = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -259,6 +259,7 @@ object DemoModeHelper {
                 ShiftWidgetProvider.updateAllWidgets(appCtx)
             } catch (_: Exception) {
             }
+            onCleared?.invoke()
         }
     }
 }

@@ -1944,24 +1944,45 @@ class NativeShiftsView(
         val targetYm = YearMonth.from(reqStart)
         if (targetYm != displayedMonth) {
             displayedMonth = targetYm
-            renderCalendarGridIfChanged(forceRender = true)
+            loadMonth(forceNetwork = false, fromSwipe = false)
         }
-        val dayData = combinedMap[reqStart]
-            ?: (getMemoryMonth(targetYm)?.first?.days?.get(reqStart)
-                ?: NumeronApiClient.loadMonthDisplayCache(context, targetYm.year, targetYm.monthValue)?.days?.get(reqStart))
         val holidayName = if (context.getSharedPreferences("NumeronPrefs", Context.MODE_PRIVATE).getBoolean("show_finnish_holidays", true)) {
             FinnishHolidays.getHolidayName(reqStart, DemoModeHelper.isEnglish(context))
         } else {
             null
         }
-        showDayDetailsDialog(
-            date = reqStart,
-            dayData = dayData,
-            holidayName = holidayName,
-            shortRestMins = null,
-            dayBalance = null,
-            onDismissReturn = onReturnToParent
-        )
+        val inMemoryDay = combinedMap[reqStart] ?: getMemoryMonth(targetYm)?.first?.days?.get(reqStart)
+        if (inMemoryDay != null) {
+            showDayDetailsDialog(
+                date = reqStart,
+                dayData = inMemoryDay,
+                holidayName = holidayName,
+                shortRestMins = null,
+                dayBalance = null,
+                onDismissReturn = onReturnToParent
+            )
+            return
+        }
+        scope.launch {
+            val loadedDay = withContext(Dispatchers.IO) {
+                NumeronApiClient.loadMonthDisplayCache(context, targetYm.year, targetYm.monthValue)?.also { loaded ->
+                    val savedAt = NumeronApiClient.getMonthCacheSavedAtMs(context, targetYm.year, targetYm.monthValue)
+                    storeMemoryMonth(targetYm, loaded, savedAt)
+                }?.days?.get(reqStart)
+            }
+            val hostAct = context as? Activity
+            if (!isAttachedToWindow || (hostAct != null && (hostAct.isFinishing || hostAct.isDestroyed))) {
+                return@launch
+            }
+            showDayDetailsDialog(
+                date = reqStart,
+                dayData = loadedDay,
+                holidayName = holidayName,
+                shortRestMins = null,
+                dayBalance = null,
+                onDismissReturn = onReturnToParent
+            )
+        }
     }
     override fun onDetachedFromWindow() {
         loadJob?.cancel()

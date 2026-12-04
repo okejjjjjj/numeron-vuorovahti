@@ -1075,6 +1075,11 @@ internal fun NativeShiftsView.showDayDetailsDialog(
                                 background = UiStyleHelper.rippleHairlineBg(context, rBg, 10f, strokeHex = rBd)
                                 setPadding(dp(10), dp(8), dp(10), dp(8))
                                 setOnClickListener {
+                                    val blockReason = getNewRequestBlockReason(date, en)
+                                    if (blockReason != null) {
+                                        Toast.makeText(context, blockReason, Toast.LENGTH_SHORT).show()
+                                        return@setOnClickListener
+                                    }
                                     UiStyleHelper.performTickHaptic(it)
                                     dialog.dismiss()
                                     onOpenRequestSheet(date, oReq.requestTypeId, oReq.typeName)

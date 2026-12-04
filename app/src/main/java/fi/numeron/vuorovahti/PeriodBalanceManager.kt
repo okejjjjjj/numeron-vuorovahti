@@ -11,6 +11,7 @@ import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.abs
+import android.os.Looper
 
 data class PlannedDayBaseline(
     val minutes: Int,
@@ -109,6 +110,13 @@ object PeriodBalanceManager {
                 version++
                 persistLocked(context)
             }
+        }
+    }
+
+    fun preload(context: Context) {
+        if (!isEnabled(context) || DemoModeHelper.isDemoEnabled(context)) return
+        synchronized(lock) {
+            ensureLoadedLocked(context)
         }
     }
 
@@ -493,7 +501,16 @@ object PeriodBalanceManager {
                     lastCreditedSickMinutes = creditedSickMinutes
                 )
                 if (shouldFreezeNow) version++
-                persistLocked(context)
+                val appCtx = context.applicationContext
+                if (Looper.myLooper() == Looper.getMainLooper()) {
+                    AppCoroutines.launchIo {
+                        synchronized(lock) {
+                            persistLocked(appCtx)
+                        }
+                    }
+                } else {
+                    persistLocked(appCtx)
+                }
             }
         }
     }

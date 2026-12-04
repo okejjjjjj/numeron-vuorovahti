@@ -1245,17 +1245,11 @@ object NumeronApiClient {
                     cookies = SessionCookieStore.getCookieHeader(context, baseUrl)
                     liveEntries = NumeronParser.fetchDayListRange(baseUrl, cookies, anchorDate)
                 }
-                for (entry in liveEntries) {
-                    val prev = byDate[entry.date]
-                    byDate[entry.date] = DayListEntry(
-                        date = entry.date,
-                        weekLabel = entry.weekLabel,
-                        shifts = entry.shifts.ifEmpty { prev?.shifts.orEmpty() },
-                        absences = entry.absences.ifEmpty { prev?.absences.orEmpty() },
-                        comments = entry.comments,
-                        otherDepartmentTitle = entry.otherDepartmentTitle,
-                        otherRequests = entry.otherRequests
-                    )
+                if (liveEntries.isNotEmpty()) {
+                    byDate.clear()
+                    for (entry in liveEntries) {
+                        byDate[entry.date] = entry
+                    }
                 }
             }
         }
