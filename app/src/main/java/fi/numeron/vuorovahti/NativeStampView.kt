@@ -1222,7 +1222,7 @@ class NativeStampView(
                 accentHex = UiStyleHelper.accentHex(context),
                 strong = false
             )
-        } else if (!DemoModeHelper.isDemoEnabled(context) && state.nextDirection.equals("IN", ignoreCase = true) && !hasScheduledShiftForClockIn(state)) {
+        } else if (!DemoModeHelper.isDemoEnabled(context) && state.nextDirection.equals("IN", ignoreCase = true) && !isClockInReadyWindow(state)) {
             val neutralColor = Color.parseColor(UiStyleHelper.headerCellHex(context))
             val borderHex = UiStyleHelper.borderHex(context)
             applyPunchButtonStyle(
@@ -2439,6 +2439,33 @@ class NativeStampView(
         return if (diffMins in 0L..4L) dt.format(FMT_TIME) else null
     }
 
+    private fun findUpcomingShiftStartForClockIn(state: StampingPageState): LocalDateTime? {
+        val now = LocalDateTime.now()
+        val today = now.toLocalDate()
+        if (state.shiftTimes.isNotBlank()) {
+            val bounds = parseShiftBounds(state.shiftTimes, null)
+            if (bounds != null && now.isBefore(bounds.second)) {
+                return bounds.first
+            }
+        }
+        val shifts = cachedWorkShifts.orEmpty()
+        for (s in shifts) {
+            if (s.isAllDayLeave) continue
+            if ((s.start.toLocalDate() == today || (!now.isBefore(s.start.minusHours(4)) && now.isBefore(s.end))) &&
+                now.isBefore(s.end)
+            ) {
+                return s.start
+            }
+        }
+        return null
+    }
+
+    private fun isClockInReadyWindow(state: StampingPageState): Boolean {
+        val shiftStart = findUpcomingShiftStartForClockIn(state) ?: return false
+        val now = LocalDateTime.now()
+        return !now.isBefore(shiftStart.minusMinutes(90))
+    }
+
     private fun hasScheduledShiftForClockIn(state: StampingPageState): Boolean {
         val now = LocalDateTime.now()
         val today = now.toLocalDate()
@@ -2502,16 +2529,21 @@ class NativeStampView(
         val completedToday = if (state != null && !isDemo) detectCompletedShiftToday(state) else null
         val recentTime = recentStampTimeLabel()
         val earlyClockOut = if (state != null && !isDemo) detectEarlyClockOut(state) else null
-        val noScheduledShiftIn = state != null &&
+        val upcomingShiftStart = if (state != null && !isDemo && state.nextDirection.equals("IN", ignoreCase = true)) {
+            findUpcomingShiftStartForClockIn(state)
+        } else {
+            null
+        }
+        val earlyClockIn = state != null &&
             !isDemo &&
             state.nextDirection.equals("IN", ignoreCase = true) &&
-            !hasScheduledShiftForClockIn(state)
+            !isClockInReadyWindow(state)
 
         val needConfirm = !isDemo && (
             recentTime != null ||
                 completedToday != null ||
                 earlyClockOut != null ||
-                noScheduledShiftIn
+                earlyClockIn
             )
         if (needConfirm) {
             val en = DemoModeHelper.isEnglish(context)
@@ -2523,6 +2555,7 @@ class NativeStampView(
                 recentTime != null -> if (en) "CONFIRM STAMP" else "VAHVISTA LEIMAUS"
                 completedToday != null -> if (en) "SHIFT ALREADY COMPLETED" else "VUORO JO PÄÄTTYNYT"
                 earlyClockOut != null -> if (en) "EARLY CLOCK-OUT" else "AIKAINEN ULOSLEIMAUS"
+                upcomingShiftStart != null -> if (en) "EARLY CLOCK-IN" else "AIKAINEN SISÄÄNLEIMAUS"
                 else -> if (en) "NO SCHEDULED SHIFT" else "EI SUUNNITELTUA TYÖVUOROA"
             }
             val outTimeStr = completedToday?.outDt?.format(FMT_TIME).orEmpty()
@@ -2541,6 +2574,11 @@ class NativeStampView(
                     val remStr = formatDurationCompact(remMins, en)
                     if (en) "Your shift does not end until $endStr ($remStr remaining). Are you sure you want to clock out now?"
                     else "Työvuorosi päättyy vasta klo $endStr (jäljellä $remStr). Haluatko varmasti leimata ulos nyt?"
+                }
+                upcomingShiftStart != null -> {
+                    val startStr = upcomingShiftStart.format(FMT_TIME)
+                    if (en) "Your shift does not start until $startStr (more than 1.5h away). Clock in now?"
+                    else "Työvuorosi alkaa vasta klo $startStr (yli 1,5 h päässä). Leimataanko sisään nyt?"
                 }
                 else -> {
                     if (en) "You have no scheduled shift today. Are you sure you want to clock in?"
