@@ -1,0 +1,221 @@
+package fi.numeron.vuorovahti
+
+import android.Manifest
+import android.app.Activity
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import android.provider.CalendarContract
+import android.provider.Settings
+import android.widget.Toast
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+
+data class CalendarOption(
+    val id: Long,
+    val name: String,
+    val accountName: String,
+    val accountType: String,
+    val isEnglish: Boolean = false
+) {
+    override fun toString(): String {
+        val typeTag = if (accountType == "com.google") "Google" else if (isEnglish) "Local" else "Paikallinen"
+        return "$name ($accountName) [$typeTag]"
+    }
+}
+
+data class ShiftColorChoice(
+    val name: String,
+    val rgb: Int,
+    val enName: String = name,
+    val isEnglish: Boolean = false
+) {
+    override fun toString(): String = if (isEnglish) enName else name
+}
+
+internal object SettingsSystemHelper {
+
+    private const val PREFS_NAME = "NumeronPrefs"
+    private val FMT_TS_FI: DateTimeFormatter = DateTimeFormatter.ofPattern("dd.MM.yyyy 'klo' HH:mm")
+    private val FMT_TS_EN: DateTimeFormatter = DateTimeFormatter.ofPattern("dd.MM.yyyy 'at' HH:mm")
+
+    fun getAvailableCalendars(context: Context): List<CalendarOption> {
+        val en = DemoModeHelper.isEnglish(context)
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CALENDAR) != PackageManager.PERMISSION_GRANTED) {
+            return emptyList()
+        }
+        val list = mutableListOf<Pair<CalendarOption, Boolean>>()
+        val projection = arrayOf(
+            CalendarContract.Calendars._ID,
+            CalendarContract.Calendars.CALENDAR_DISPLAY_NAME,
+            CalendarContract.Calendars.ACCOUNT_NAME,
+            CalendarContract.Calendars.ACCOUNT_TYPE,
+            CalendarContract.Calendars.IS_PRIMARY
+        )
+        val selection = "${CalendarContract.Calendars.CALENDAR_ACCESS_LEVEL} >= ? AND ${CalendarContract.Calendars.VISIBLE} = 1"
+        val selectionArgs = arrayOf(CalendarContract.Calendars.CAL_ACCESS_CONTRIBUTOR.toString())
+
+        context.contentResolver.query(
+            CalendarContract.Calendars.CONTENT_URI,
+            projection,
+            selection,
+            selectionArgs,
+            null
+        )?.use { cursor ->
+            while (cursor.moveToNext()) {
+                val id = cursor.getLong(0)
+                val name = cursor.getString(1) ?: (if (en) "Calendar" else "Kalenteri")
+                val account = cursor.getString(2) ?: ""
+                val accountType = cursor.getString(3) ?: ""
+                val isPrimary = cursor.getInt(4) == 1
+                list.add(CalendarOption(id, name, account, accountType, en) to isPrimary)
+            }
+        }
+        return list
+            .sortedWith(
+                compareBy<Pair<CalendarOption, Boolean>>(
+                    { if (it.first.accountType == "com.google") 0 else 1 },
+                    { if (it.second) 0 else 1 },
+                    { it.first.id }
+                )
+            )
+            .map { it.first }
+    }
+
+    fun formatTimestamp(ms: Long, fallback: String, en: Boolean = false): String {
+        if (ms <= 0L) return fallback
+        val fmt = if (en) FMT_TS_EN else FMT_TS_FI
+        return Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault()).format(fmt)
+    }
+
+    fun launchSystemSettingsIntent(context: Context, intent: Intent): Boolean {
+        return try {
+            if (context !is Activity) {
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(intent)
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    fun openPlayStorePage(context: Context) {
+        val pkg = context.packageName
+        val marketIntent = Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=$pkg"))
+        if (!launchSystemSettingsIntent(context, marketIntent)) {
+            launchSystemSettingsIntent(context, Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/apps/details?id=$pkg")))
+        }
+    }
+
+    fun openPrivacyPolicy(context: Context, en: Boolean) {
+        val url = SettingsDialogHelper.PRIVACY_POLICY_URL.trim()
+        if (url.startsWith("https://") || url.startsWith("http://")) {
+            if (!launchSystemSettingsIntent(context, Intent(Intent.ACTION_VIEW, Uri.parse(url)))) {
+                Toast.makeText(
+                    context,
+                    if (en) "Could not open browser" else "Selainta ei voitu avata",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+        }
+    }
+
+    fun openBatteryOptimizationSettings(context: Context) {
+        val pkgUri = Uri.parse("package:${context.packageName}")
+        if (!launchSystemSettingsIntent(context, Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkgUri))) {
+            launchSystemSettingsIntent(context, Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+        }
+    }
+
+    fun openNotificationSettings(context: Context) {
+        val pkgUri = Uri.parse("package:${context.packageName}")
+        val notifIntent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+            putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+        }
+        if (!launchSystemSettingsIntent(context, notifIntent)) {
+            launchSystemSettingsIntent(context, Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkgUri))
+        }
+    }
+
+    fun openLiveUpdatesSettings(context: Context) {
+        val pkgUri = Uri.parse("package:${context.packageName}")
+        val liveIntent = Intent("android.settings.APP_NOTIFICATION_PROMOTION_SETTINGS").apply {
+            putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+            data = pkgUri
+        }
+        if (!launchSystemSettingsIntent(context, liveIntent)) {
+            val fallbackLiveIntent = Intent("android.settings.APP_NOTIFICATION_PROMOTION_SETTINGS").apply {
+                putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+            }
+            if (!launchSystemSettingsIntent(context, fallbackLiveIntent)) {
+                openNotificationSettings(context)
+            }
+        }
+    }
+
+    fun openExactAlarmSettings(context: Context) {
+        val pkgUri = Uri.parse("package:${context.packageName}")
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val exactIntent = Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, pkgUri)
+            if (!launchSystemSettingsIntent(context, exactIntent)) {
+                launchSystemSettingsIntent(context, Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkgUri))
+            }
+        } else {
+            launchSystemSettingsIntent(context, Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkgUri))
+        }
+    }
+
+    fun areAppNotificationsAllowed(context: Context): Boolean {
+        val hasRuntimePerm = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+        return hasRuntimePerm && NotificationManagerCompat.from(context).areNotificationsEnabled()
+    }
+
+    fun wipeLocalAppData(appCtx: Context) {
+        SecureCredentialManager.clearCredentials(appCtx)
+        SessionCookieStore.clear(appCtx)
+        PeriodBalanceManager.clearAllBaselines(appCtx)
+        CalendarChangeTracker.clearChanges(appCtx)
+        ShiftReminderReceiver.cancelActiveStampNotifications(appCtx)
+        appCtx.cacheDir?.listFiles()?.forEach { f ->
+            if (f.isFile && (f.name.endsWith(".json") || f.name.endsWith(".tmp"))) {
+                try { f.delete() } catch (_: Exception) {}
+            }
+        }
+        File(appCtx.cacheDir, "shared_schedules").listFiles()?.forEach { f ->
+            try { f.delete() } catch (_: Exception) {}
+        }
+        appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .clear()
+            .apply()
+        ShiftWidgetProvider.updateAllWidgets(appCtx)
+        QuickStampTileService.requestTileUpdate(appCtx)
+    }
+
+    fun testCredentialsAsync(
+        baseUrl: String,
+        username: String,
+        password: String,
+        callback: (Boolean, String) -> Unit
+    ): Job {
+        return CoroutineScope(Dispatchers.IO).launch {
+            val (success, msg) = BackgroundAuthHelper.testCredentials(baseUrl, username, password)
+            withContext(Dispatchers.Main) {
+                callback(success, msg)
+            }
+        }
+    }
+}

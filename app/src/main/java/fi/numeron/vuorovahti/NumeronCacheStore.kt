@@ -1,0 +1,378 @@
+package fi.numeron.vuorovahti
+
+import android.content.Context
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.time.LocalDate
+import java.time.YearMonth
+import java.util.Locale
+
+internal object NumeronCacheStore {
+
+    private val cacheIoLock = Any()
+
+    private fun normalizeRequestFilter(filter: String): String = when (filter) {
+        "old", "removed" -> filter
+        else -> "active"
+    }
+
+    private fun writeFileAtomically(file: File, content: String) {
+        synchronized(cacheIoLock) {
+            val tmp = File(file.parentFile, "${file.name}.tmp")
+            try {
+                tmp.writeText(content, Charsets.UTF_8)
+                if (!tmp.renameTo(file)) {
+                    file.writeText(content, Charsets.UTF_8)
+                    tmp.delete()
+                }
+            } catch (_: Exception) {
+                tmp.delete()
+                try {
+                    file.writeText(content, Charsets.UTF_8)
+                } catch (_: Exception) {
+                }
+            }
+        }
+    }
+
+    private fun stampingCacheFile(context: Context): File = File(context.cacheDir, "vv_stamping_state.json")
+
+    fun saveCachedStampingState(context: Context, state: StampingPageState) {
+        try {
+            val root = JSONObject().apply {
+                put("shiftTimes", state.shiftTimes)
+                put("shiftWorkplace", state.shiftWorkplace)
+                put("shiftDetails", state.shiftDetails)
+                put("nextDirection", state.nextDirection)
+                put("punchButtonText", state.punchButtonText)
+                put("defaultReasonCode", state.defaultReasonCode)
+                put("hasMoreStamps", state.hasMoreStamps)
+                put("currentTake", state.currentTake)
+                put("saveStampUrl", state.saveStampUrl)
+                put("validateStampSaveUrl", state.validateStampSaveUrl)
+                put("getMoreStampsUrl", state.getMoreStampsUrl)
+                put("savedAt", System.currentTimeMillis())
+            }
+            val rcArr = JSONArray()
+            for (rc in state.reasonCodes) {
+                rcArr.put(JSONObject().apply {
+                    put("id", rc.id)
+                    put("label", rc.label)
+                })
+            }
+            root.put("reasonCodes", rcArr)
+
+            val stArr = JSONArray()
+            for (row in state.latestStamps) {
+                stArr.put(JSONObject().apply {
+                    put("rowId", row.rowId)
+                    put("dayText", row.dayText)
+                    put("timeText", row.timeText)
+                    put("directionText", row.directionText)
+                    put("isIn", row.isIn)
+                    put("typeText", row.typeText)
+                })
+            }
+            root.put("latestStamps", stArr)
+            writeFileAtomically(stampingCacheFile(context), root.toString())
+        } catch (_: Exception) {
+        }
+    }
+
+    fun loadCachedStampingState(context: Context): StampingPageState? {
+        return try {
+            val file = stampingCacheFile(context)
+            if (!file.exists()) return null
+            val root = JSONObject(file.readText(Charsets.UTF_8))
+
+            val reasonCodes = mutableListOf<StampReasonCode>()
+            val rcArr = root.optJSONArray("reasonCodes")
+            if (rcArr != null) {
+                for (i in 0 until rcArr.length()) {
+                    val o = rcArr.optJSONObject(i) ?: continue
+                    reasonCodes.add(StampReasonCode(o.optInt("id", 0), o.optString("label", "")))
+                }
+            }
+
+            val stamps = mutableListOf<StampHistoryRow>()
+            val stArr = root.optJSONArray("latestStamps")
+            if (stArr != null) {
+                for (i in 0 until stArr.length()) {
+                    val o = stArr.optJSONObject(i) ?: continue
+                    stamps.add(
+                        StampHistoryRow(
+                            rowId = o.optString("rowId", ""),
+                            dayText = o.optString("dayText", ""),
+                            timeText = o.optString("timeText", ""),
+                            directionText = o.optString("directionText", ""),
+                            isIn = o.optBoolean("isIn", false),
+                            typeText = o.optString("typeText", "")
+                        )
+                    )
+                }
+            }
+
+            StampingPageState(
+                shiftTimes = root.optString("shiftTimes", ""),
+                shiftWorkplace = root.optString("shiftWorkplace", ""),
+                shiftDetails = root.optString("shiftDetails", ""),
+                nextDirection = root.optString("nextDirection", ""),
+                punchButtonText = root.optString("punchButtonText", ""),
+                defaultReasonCode = root.optInt("defaultReasonCode", 0),
+                reasonCodes = reasonCodes,
+                latestStamps = stamps,
+                hasMoreStamps = root.optBoolean("hasMoreStamps", false),
+                currentTake = root.optInt("currentTake", 6),
+                verificationToken = "",
+                saveStampUrl = root.optString("saveStampUrl", "/WorktimeStamping/SaveStamp"),
+                validateStampSaveUrl = root.optString("validateStampSaveUrl", "/WorktimeStamping/ValidateStampSave"),
+                getMoreStampsUrl = root.optString("getMoreStampsUrl", "/WorktimeStamping/GetMoreStamps"),
+                fromCache = true
+            )
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun requestsCacheFile(context: Context, filter: String): File {
+        val safe = normalizeRequestFilter(filter)
+        return File(context.cacheDir, "vv_requests_$safe.json")
+    }
+
+    fun saveCachedRequestsJson(context: Context, filter: String, json: String) {
+        writeFileAtomically(requestsCacheFile(context, filter), json)
+    }
+
+    fun loadCachedRequests(context: Context, filter: String): List<PersonRequestItem>? {
+        return try {
+            val file = requestsCacheFile(context, filter)
+            if (!file.exists()) return null
+            NumeronApiClient.parseRequestsJson(context, file.readText(Charsets.UTF_8))
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun monthCacheFile(context: Context, year: Int, month: Int): File {
+        return File(context.cacheDir, "vv_month_${year}_${month}.json")
+    }
+
+    fun saveMonthDisplayCache(context: Context, data: MonthDisplayData) {
+        try {
+            val root = JSONObject().apply {
+                put("year", data.year)
+                put("month", data.month)
+                put("savedAt", System.currentTimeMillis())
+            }
+            val daysArr = JSONArray()
+            for ((date, day) in data.days) {
+                val dObj = JSONObject().apply {
+                    put("date", date.toString())
+                    put("hasCommentCircle", day.hasCommentCircle)
+                }
+                val shiftsArr = JSONArray()
+                for (s in day.shifts) {
+                    shiftsArr.put(
+                        JSONObject().apply {
+                            put("startText", s.startText)
+                            put("endText", s.endText)
+                            put("startMinutes", s.startMinutes)
+                            put("endMinutes", s.endMinutes)
+                            put("location", s.location)
+                            put("shiftName", s.shiftName)
+                            put("role", s.role)
+                            put("rawTitle", s.rawTitle)
+                        }
+                    )
+                }
+                dObj.put("shifts", shiftsArr)
+
+                val absArr = JSONArray()
+                for (a in day.absences) {
+                    absArr.put(
+                        JSONObject().apply {
+                            put("title", a.title)
+                            put("kind", a.kind)
+                            put("spanDays", a.spanDays)
+                        }
+                    )
+                }
+                dObj.put("absences", absArr)
+
+                val reqArr = JSONArray()
+                for (r in day.requests) {
+                    reqArr.put(r.title)
+                }
+                dObj.put("requests", reqArr)
+
+                daysArr.put(dObj)
+            }
+            root.put("days", daysArr)
+            writeFileAtomically(monthCacheFile(context, data.year, data.month), root.toString())
+        } catch (_: Exception) {
+        }
+    }
+
+    fun loadMonthDisplayCache(context: Context, year: Int, month: Int): MonthDisplayData? {
+        return try {
+            val file = monthCacheFile(context, year, month)
+            if (!file.exists()) return null
+            val root = JSONObject(file.readText(Charsets.UTF_8))
+            val daysArr = root.optJSONArray("days") ?: return null
+            val map = mutableMapOf<LocalDate, CalendarDisplayDay>()
+
+            for (i in 0 until daysArr.length()) {
+                val dObj = daysArr.optJSONObject(i) ?: continue
+                val date = try {
+                    LocalDate.parse(dObj.optString("date", ""))
+                } catch (_: Exception) {
+                    continue
+                }
+                val hasCircle = dObj.optBoolean("hasCommentCircle", false)
+
+                val shifts = mutableListOf<CalendarDisplayShift>()
+                val sArr = dObj.optJSONArray("shifts")
+                if (sArr != null) {
+                    for (j in 0 until sArr.length()) {
+                        val s = sArr.optJSONObject(j) ?: continue
+                        shifts.add(
+                            CalendarDisplayShift(
+                                startText = s.optString("startText", ""),
+                                endText = s.optString("endText", ""),
+                                startMinutes = s.optInt("startMinutes", 0),
+                                endMinutes = s.optInt("endMinutes", 0),
+                                location = s.optString("location", ""),
+                                shiftName = s.optString("shiftName", ""),
+                                role = s.optString("role", ""),
+                                rawTitle = s.optString("rawTitle", "")
+                            )
+                        )
+                    }
+                }
+
+                val absences = mutableListOf<CalendarDisplayAbsence>()
+                val aArr = dObj.optJSONArray("absences")
+                if (aArr != null) {
+                    for (j in 0 until aArr.length()) {
+                        val a = aArr.optJSONObject(j) ?: continue
+                        absences.add(
+                            CalendarDisplayAbsence(
+                                title = a.optString("title", ""),
+                                kind = a.optString("kind", "other"),
+                                spanDays = a.optInt("spanDays", 1)
+                            )
+                        )
+                    }
+                }
+
+                val requests = mutableListOf<CalendarDisplayRequest>()
+                val rArr = dObj.optJSONArray("requests")
+                if (rArr != null) {
+                    for (j in 0 until rArr.length()) {
+                        val t = rArr.optString(j, "")
+                        if (t.isNotEmpty()) requests.add(CalendarDisplayRequest(t))
+                    }
+                }
+
+                map[date] = CalendarDisplayDay(
+                    date = date,
+                    shifts = shifts,
+                    absences = absences,
+                    requests = requests,
+                    hasCommentCircle = hasCircle
+                )
+            }
+            MonthDisplayData(year = year, month = month, days = map)
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    fun buildMonthDisplayFromCachedShifts(
+        shifts: List<WorkShift>,
+        year: Int,
+        month: Int
+    ): MonthDisplayData? {
+        val targetYm = YearMonth.of(year, month)
+        val firstDay = targetYm.atDay(1)
+        val lastDay = targetYm.atEndOfMonth()
+
+        val shiftsByDate = mutableMapOf<LocalDate, MutableList<CalendarDisplayShift>>()
+        val absencesByDate = mutableMapOf<LocalDate, MutableList<CalendarDisplayAbsence>>()
+        var matchedAny = false
+
+        for (shift in shifts) {
+            if (shift.isAllDayLeave) {
+                var d = shift.start.toLocalDate()
+                val endExcl = shift.end.toLocalDate()
+                val kind = when {
+                    shift.title.contains("sairaus", true) || shift.title.contains("hoitovapaa", true) -> "sick"
+                    shift.title.contains("loma", true) || shift.title.contains("säästövapaa", true) -> "vacation"
+                    else -> "other"
+                }
+                while (d.isBefore(endExcl)) {
+                    if (!d.isBefore(firstDay) && !d.isAfter(lastDay)) {
+                        matchedAny = true
+                        val list = absencesByDate.getOrPut(d) { mutableListOf() }
+                        if (list.none { it.title.equals(shift.title, true) }) {
+                            list.add(CalendarDisplayAbsence(shift.title, kind, 1))
+                        }
+                    }
+                    d = d.plusDays(1)
+                }
+            } else {
+                val d = shift.start.toLocalDate()
+                if (!d.isBefore(firstDay) && !d.isAfter(lastDay)) {
+                    matchedAny = true
+                    val startText = String.format(Locale.US, "%d:%02d", shift.start.hour, shift.start.minute)
+                    val endText = String.format(Locale.US, "%d:%02d", shift.end.hour, shift.end.minute)
+                    val startMin = shift.start.hour * 60 + shift.start.minute
+                    val endMin = shift.end.hour * 60 + shift.end.minute
+                    val list = shiftsByDate.getOrPut(d) { mutableListOf() }
+                    list.add(
+                        CalendarDisplayShift(
+                            startText = startText,
+                            endText = endText,
+                            startMinutes = startMin,
+                            endMinutes = endMin,
+                            location = shift.location,
+                            shiftName = shift.title.takeUnless { it.equals("Työvuoro", true) }.orEmpty(),
+                            role = shift.description.lineSequence().firstOrNull().orEmpty(),
+                            rawTitle = shift.title
+                        )
+                    )
+                }
+            }
+        }
+
+        if (!matchedAny) return null
+        val allDates = (shiftsByDate.keys + absencesByDate.keys)
+        val dayMap = mutableMapOf<LocalDate, CalendarDisplayDay>()
+        for (d in allDates) {
+            dayMap[d] = CalendarDisplayDay(
+                date = d,
+                shifts = shiftsByDate[d].orEmpty(),
+                absences = absencesByDate[d].orEmpty(),
+                requests = emptyList(),
+                hasCommentCircle = false
+            )
+        }
+        return MonthDisplayData(year = year, month = month, days = dayMap)
+    }
+
+    fun getStampingCacheSavedAtMs(context: Context): Long {
+        val file = stampingCacheFile(context)
+        return if (file.exists()) file.lastModified() else 0L
+    }
+
+    fun getRequestsCacheSavedAtMs(context: Context, filter: String): Long {
+        val file = requestsCacheFile(context, filter)
+        return if (file.exists()) file.lastModified() else 0L
+    }
+
+    fun getMonthCacheSavedAtMs(context: Context, year: Int, month: Int): Long {
+        val file = monthCacheFile(context, year, month)
+        return if (file.exists()) file.lastModified() else 0L
+    }
+}
