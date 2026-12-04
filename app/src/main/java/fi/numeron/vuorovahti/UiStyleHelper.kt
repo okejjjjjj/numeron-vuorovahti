@@ -469,29 +469,6 @@ object UiStyleHelper {
         rippleHex: String = rippleAccentHex(context)
     ): Drawable = wrapRipple(context, null, radiusDp, rippleHex)
 
-    fun cellBg(
-        context: Context,
-        fillHex: String,
-        strokeHex: String,
-        leftAccentHex: String? = null
-    ): Drawable {
-        val base = GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            setColor(Color.parseColor(fillHex))
-            if (strokeHex.isNotEmpty()) {
-                setStroke(1, Color.parseColor(strokeHex))
-            }
-        }
-        if (leftAccentHex == null) return base
-        val accent = GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            setColor(Color.parseColor(leftAccentHex))
-        }
-        return LayerDrawable(arrayOf(base, accent)).apply {
-            setLayerWidth(1, dp(context, 3))
-            setLayerGravity(1, Gravity.START or Gravity.FILL_VERTICAL)
-        }
-    }
 
     fun softCalendarCellBg(
         context: Context,

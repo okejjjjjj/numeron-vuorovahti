@@ -68,11 +68,6 @@ object BackgroundAuthHelper {
         return false
     }
 
-    fun getBlockedReason(context: Context): String {
-        return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .getString("failed_auth_message", "")
-            .orEmpty()
-    }
 
     fun markCredentialFailed(
         context: Context,

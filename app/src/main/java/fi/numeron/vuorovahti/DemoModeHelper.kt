@@ -5,10 +5,17 @@ import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
 import java.util.Locale
+import java.time.format.DateTimeFormatter
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 
 object DemoModeHelper {
 
     private const val PREFS_NAME = "NumeronPrefs"
+    private const val MAX_DEMO_HISTORY_ROWS = 20
+    private val FMT_FULL_DATE: DateTimeFormatter = DateTimeFormatter.ofPattern("dd.MM.yyyy")
+    private val FMT_TIME: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
 
     fun isDemoCredentials(org: String, user: String, pass: String): Boolean {
         val cleanOrg = org.trim().trimEnd('/')
@@ -40,7 +47,6 @@ object DemoModeHelper {
         val pass = SecureCredentialManager.getPassword(context).orEmpty()
         val demo = user.isEmpty() || pass.isEmpty() || isDemoCredentials(org.ifEmpty { serverUrl }, user, pass)
         prefs.edit().putBoolean("demo_mode", demo).apply()
-        if (!demo) clearDemoDataOnExit(context)
         return demo
     }
 
@@ -146,8 +152,80 @@ object DemoModeHelper {
         }
     }
 
-    fun clearDemoDataOnExit(context: Context) {
+    fun defaultDemoStampHistory(context: Context): String {
+        val today = LocalDate.now()
+        val pastWork = generateDemoWorkShifts(context)
+            .filter { !it.isAllDayLeave && it.start.toLocalDate().isBefore(today) }
+            .maxByOrNull { it.start }
+        return if (pastWork != null) {
+            val dStr = pastWork.start.toLocalDate().format(FMT_FULL_DATE)
+            val sStr = pastWork.start.toLocalTime().format(FMT_TIME)
+            val eStr = pastWork.end.toLocalTime().format(FMT_TIME)
+            "$dStr | $eStr | Ulos\n$dStr | $sStr | Sisään"
+        } else {
+            val prev = today.minusDays(2).format(FMT_FULL_DATE)
+            "$prev | 15:00 | Ulos\n$prev | 07:00 | Sisään"
+        }
+    }
+
+    fun recordDemoStamp(context: Context, wantIn: Boolean): String {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val nowDate = LocalDate.now().format(FMT_FULL_DATE)
+        val nowTime = LocalTime.now().format(FMT_TIME)
+        val defaultHistory = defaultDemoStampHistory(context)
+        val oldHistory = prefs.getString("demo_stamp_history", defaultHistory) ?: defaultHistory
+        val dirFi = if (wantIn) "Sisään" else "Ulos"
+        val newHistory = ("$nowDate | $nowTime | $dirFi\n$oldHistory")
+            .lineSequence()
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .take(MAX_DEMO_HISTORY_ROWS)
+            .joinToString("\n")
+        prefs.edit()
+            .putBoolean("demo_stamped_in", wantIn)
+            .putString("demo_stamp_history", newHistory)
+            .apply()
+        return nowTime
+    }
+
+    fun generateDemoRequests(context: Context): List<PersonRequestItem> {
+        val en = isEnglish(context)
+        val today = LocalDate.now()
+        return listOf(
+            PersonRequestItem(
+                id = 1,
+                type = if (en) "Day off" else "Vapaapäivä",
+                dateFrom = today.plusDays(10),
+                dateTo = today.plusDays(10),
+                timeFromText = "",
+                timeToText = "",
+                info = if (en) "Family event" else "Perhejuhla",
+                statusCode = 50,
+                statusDescription = if (en) "Approved" else "Hyväksytty",
+                belongsToSeries = false,
+                approvedBy = "esimies@organisaatio.fi",
+                approvedDateMs = System.currentTimeMillis() - 3600_000L * 5
+            ),
+            PersonRequestItem(
+                id = 2,
+                type = if (en) "Morning shift" else "Aamuvuoro",
+                dateFrom = today.plusDays(14),
+                dateTo = today.plusDays(14),
+                timeFromText = "",
+                timeToText = "",
+                info = "",
+                statusCode = 10,
+                statusDescription = if (en) "Pending" else "Odottaa käsittelyä",
+                belongsToSeries = false,
+                approvedBy = "",
+                approvedDateMs = null
+            )
+        )
+    }
+
+    fun clearDemoDataOnExit(context: Context) {
+        val appCtx = context.applicationContext
+        val prefs = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         prefs.edit()
             .remove("cached_work_shifts_json")
             .remove("last_calendar_sync_ms")
@@ -155,29 +233,35 @@ object DemoModeHelper {
             .remove("scheduled_guard_req_codes")
             .remove("next_reminder_ms")
             .remove("next_reminder_label")
+            .remove("demo_stamped_in")
+            .remove("demo_stamp_history")
+            .remove("demo_language")
+            .remove("demo_shift_variant")
             .apply()
-        try {
-            context.cacheDir?.listFiles()?.forEach { f ->
-                if (f.isFile && (f.name.endsWith(".json") || f.name.endsWith(".tmp"))) {
-                    try { f.delete() } catch (_: Exception) {}
+        CoroutineScope(Dispatchers.IO).launch {
+            try {
+                appCtx.cacheDir?.listFiles()?.forEach { f ->
+                    if (f.isFile && (f.name.endsWith(".json") || f.name.endsWith(".tmp"))) {
+                        try { f.delete() } catch (_: Exception) {}
+                    }
                 }
+            } catch (_: Exception) {
             }
-        } catch (_: Exception) {
-        }
-        try {
-            CalendarChangeTracker.clearChanges(context)
-        } catch (_: Exception) {
-        }
-        try {
-            val calId = CalendarSyncHelper.getTargetCalendarId(context)
-            if (calId != null) {
-                CalendarSyncHelper.deleteFutureSyncedEvents(context, calId)
+            try {
+                CalendarChangeTracker.clearChanges(appCtx)
+            } catch (_: Exception) {
             }
-        } catch (_: Exception) {
-        }
-        try {
-            ShiftWidgetProvider.updateAllWidgets(context)
-        } catch (_: Exception) {
+            try {
+                val calId = CalendarSyncHelper.getTargetCalendarId(appCtx)
+                if (calId != null) {
+                    CalendarSyncHelper.deleteDemoSyncedEvents(appCtx, calId)
+                }
+            } catch (_: Exception) {
+            }
+            try {
+                ShiftWidgetProvider.updateAllWidgets(appCtx)
+            } catch (_: Exception) {
+            }
         }
     }
 }

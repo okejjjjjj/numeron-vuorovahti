@@ -4,7 +4,7 @@ import org.json.JSONObject
 import org.json.JSONTokener
 
 /**
- * Jaettu JS- ja tilantarkistuslogiikka MainActivitylle ja QuickStampActivitylle.
+ * JS- ja tilantarkistuslogiikka QuickStampActivityn WebView-varapolulle.
  */
 object StampingWebHelper {
 

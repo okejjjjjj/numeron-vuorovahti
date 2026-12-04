@@ -52,11 +52,9 @@ class QuickStampActivity : AppCompatActivity() {
 
     companion object {
         private const val PREFS_NAME = "NumeronPrefs"
-        private const val MAX_DEMO_HISTORY_ROWS = 20
         private const val NORMAL_SUCCESS_CLOSE_MS = 1650L
         private const val EXTENDED_SUCCESS_CLOSE_MS = 2150L
         private val FMT_TIME: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
-        private val FMT_FULL_DATE: DateTimeFormatter = DateTimeFormatter.ofPattern("dd.MM.yyyy")
     }
 
     private enum class ResultStyle { SUCCESS, INFO, WARNING, ERROR }
@@ -1175,22 +1173,7 @@ class QuickStampActivity : AppCompatActivity() {
             val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             val currentlyIn = prefs.getBoolean("demo_stamped_in", false)
             if (wantIn != currentlyIn) {
-                val nowDate = LocalDate.now().format(FMT_FULL_DATE)
-                val nowTime = LocalTime.now().format(FMT_TIME)
-                val yest = LocalDate.now().minusDays(1).format(FMT_FULL_DATE)
-                val defaultHistory = "$yest | 14:30 | Ulos\n$yest | 07:00 | Sisään"
-                val oldHistory = prefs.getString("demo_stamp_history", defaultHistory) ?: defaultHistory
-                val dirFi = if (wantIn) "Sisään" else "Ulos"
-                val newHistory = ("$nowDate | $nowTime | $dirFi\n$oldHistory")
-                    .lineSequence()
-                    .map { it.trim() }
-                    .filter { it.isNotEmpty() }
-                    .take(MAX_DEMO_HISTORY_ROWS)
-                    .joinToString("\n")
-                prefs.edit()
-                    .putBoolean("demo_stamped_in", wantIn)
-                    .putString("demo_stamp_history", newHistory)
-                    .apply()
+                val nowTime = DemoModeHelper.recordDemoStamp(this@QuickStampActivity, wantIn)
 
                 ShiftReminderReceiver.cancelActiveStampNotifications(this@QuickStampActivity)
                 ShiftWidgetProvider.updateAllWidgets(this@QuickStampActivity)

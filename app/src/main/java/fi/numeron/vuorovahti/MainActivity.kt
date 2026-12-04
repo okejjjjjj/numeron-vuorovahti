@@ -36,6 +36,7 @@ import org.jsoup.Jsoup
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
+import java.time.YearMonth
 
 class MainActivity : AppCompatActivity() {
 
@@ -545,7 +546,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun startCalendarSync(allowPermissionPrompt: Boolean = true) {
         val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val syncCalendar = prefs.getBoolean("sync_calendar_enabled", true)
+        val syncCalendar = prefs.getBoolean("sync_calendar_enabled", false)
         if (allowPermissionPrompt && syncCalendar) {
             val missingCal = ContextCompat.checkSelfPermission(this, Manifest.permission.READ_CALENDAR) != PackageManager.PERMISSION_GRANTED ||
                 ContextCompat.checkSelfPermission(this, Manifest.permission.WRITE_CALENDAR) != PackageManager.PERMISSION_GRANTED
@@ -670,7 +671,7 @@ class MainActivity : AppCompatActivity() {
     private fun requestNeededPermissionsForSettings() {
         if (DemoModeHelper.isDemoEnabled(this)) return
         val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val needCalendar = prefs.getBoolean("sync_calendar_enabled", true)
+        val needCalendar = prefs.getBoolean("sync_calendar_enabled", false)
         val needNotifications = prefs.getBoolean("shift_reminders_enabled", true) ||
             prefs.getBoolean("forgotten_stamp_guard_enabled", true) ||
             prefs.getBoolean("track_requests", true) ||
@@ -715,7 +716,7 @@ class MainActivity : AppCompatActivity() {
                     CalendarSyncHelper.scheduleShiftReminders(this)
                     ShiftReminderReceiver.ensureBackgroundSyncScheduled(this)
                     val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-                    val syncEnabled = prefs.getBoolean("sync_calendar_enabled", true)
+                    val syncEnabled = prefs.getBoolean("sync_calendar_enabled", false)
                     val calGranted = ContextCompat.checkSelfPermission(
                         this,
                         Manifest.permission.READ_CALENDAR
@@ -785,13 +786,14 @@ class MainActivity : AppCompatActivity() {
                 shifts = parsedPages.filterNotNull().flatten()
             )
             val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            val syncCalendar = prefs.getBoolean("sync_calendar_enabled", true)
+            val syncCalendar = prefs.getBoolean("sync_calendar_enabled", false)
             val calId = if (syncCalendar) CalendarSyncHelper.getTargetCalendarId(this@MainActivity) else null
-            val allShifts = NumeronParser.mergeConsecutiveLeaves(rawShifts)
-            CalendarSyncHelper.saveCachedShifts(this@MainActivity, allShifts)
+            val nowYm = YearMonth.now()
+            val fetchedMonthSet = setOf(nowYm, nowYm.plusMonths(1))
+            val allShifts = CalendarSyncHelper.mergeAndSaveCachedShifts(this@MainActivity, fetchedMonthSet, rawShifts)
 
             val changes = if (syncCalendar && calId != null) {
-                CalendarSyncHelper.syncShiftsToCalendar(this@MainActivity, calId, allShifts)
+                CalendarSyncHelper.syncShiftsToCalendar(this@MainActivity, calId, allShifts, syncedMonths = fetchedMonthSet)
             } else {
                 prefs.edit().putLong("last_calendar_sync_ms", System.currentTimeMillis()).apply()
                 emptyList()

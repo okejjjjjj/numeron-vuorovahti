@@ -11,7 +11,7 @@ import java.time.LocalDate
 object ShiftRequestsHelper {
 
     fun loadDistinctUserRequests(context: Context): List<PersonRequestItem> {
-        if (DemoModeHelper.isDemoEnabled(context)) return emptyList()
+        if (DemoModeHelper.isDemoEnabled(context)) return DemoModeHelper.generateDemoRequests(context)
         return try {
             (NumeronApiClient.loadCachedRequests(context, "active").orEmpty() +
                 NumeronApiClient.loadCachedRequests(context, "old").orEmpty())

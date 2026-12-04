@@ -278,7 +278,7 @@ object NumeronParser {
 
                     shifts.add(
                         WorkShift(
-                            title = nameText,
+                            title = normalizedTitle,
                             start = leaveStart,
                             end = leaveEnd,
                             isAllDayLeave = true,
@@ -366,8 +366,6 @@ object NumeronParser {
 
         return shifts
     }
-
-    fun extractCircleDates(html: String): Set<LocalDate> = extractCircleDatesFromDoc(Jsoup.parse(html))
 
     fun extractCircleDatesFromDoc(doc: Document): Set<LocalDate> {
         val (currentYear, currentMonth) = parseMonthHeader(doc) ?: return emptySet()

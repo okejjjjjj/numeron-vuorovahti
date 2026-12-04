@@ -352,37 +352,7 @@ class NativeRequestsView(
             swipeRefresh.isRefreshing = false
             topLoadingBar.visibility = View.INVISIBLE
             txtStatus.text = if (en) "Demo mode" else "Demotila"
-            val today = LocalDate.now()
-            val demoItems = listOf(
-                PersonRequestItem(
-                    id = 1,
-                    type = if (en) "Day off" else "Vapaapäivä",
-                    dateFrom = today.plusDays(10),
-                    dateTo = today.plusDays(10),
-                    timeFromText = "",
-                    timeToText = "",
-                    info = if (en) "Family event" else "Perhejuhla",
-                    statusCode = 50,
-                    statusDescription = if (en) "Approved" else "Hyväksytty",
-                    belongsToSeries = false,
-                    approvedBy = "esimies@organisaatio.fi",
-                    approvedDateMs = System.currentTimeMillis() - 3600_000L * 5
-                ),
-                PersonRequestItem(
-                    id = 2,
-                    type = if (en) "Morning shift" else "Aamuvuoro",
-                    dateFrom = today.plusDays(14),
-                    dateTo = today.plusDays(14),
-                    timeFromText = "",
-                    timeToText = "",
-                    info = "",
-                    statusCode = 10,
-                    statusDescription = if (en) "Pending" else "Odottaa käsittelyä",
-                    belongsToSeries = false,
-                    approvedBy = "",
-                    approvedDateMs = null
-                )
-            )
+            val demoItems = DemoModeHelper.generateDemoRequests(context)
             renderRequestsIfChanged(if (filter == "removed") emptyList() else demoItems)
             return
         }

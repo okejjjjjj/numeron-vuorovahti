@@ -21,6 +21,7 @@ import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.util.UUID
 import kotlin.math.abs
+import java.time.YearMonth
 
 object CalendarSyncHelper {
 
@@ -61,7 +62,8 @@ object CalendarSyncHelper {
     private data class ShiftColorKeys(
         val greenKey: String?,
         val orangeKey: String?,
-        val purpleKey: String?
+        val purpleKey: String?,
+        val basilGreenKey: String? = null
     )
 
     private data class ReminderEventItem(
@@ -102,19 +104,14 @@ object CalendarSyncHelper {
         return if (clean.isEmpty()) tagLine else "$clean\n\n$tagLine"
     }
 
-
-
-
     private fun isVacationLeaveShift(shift: WorkShift): Boolean {
         if (!shift.isAllDayLeave) return false
         val lower = shift.title.trim().lowercase()
-        return lower == "loma" ||
-            lower.contains("vuosiloma") ||
-            lower.contains("talviloma") ||
-            lower.contains("kesäloma") ||
+        if (lower.contains("sairaus") || lower.contains("sairas") || lower.contains("sick")) return false
+        return lower.contains("loma") ||
             lower.contains("säästövapaa") ||
             lower.contains("lomarahavapaa") ||
-            lower.contains("loma")
+            lower.contains("leave")
     }
 
     private fun normalizeLeaveTitle(rawTitle: String): String {
@@ -203,15 +200,14 @@ object CalendarSyncHelper {
         return ShiftColorKeys(
             greenKey = findClosestKey(morningRgb),
             orangeKey = findClosestKey(eveningRgb),
-            purpleKey = findClosestKey(nightRgb)
+            purpleKey = findClosestKey(nightRgb),
+            basilGreenKey = findClosestKey(Color.rgb(11, 128, 67))
         )
     }
 
-
-
     private fun pickColorKeyForShift(shift: WorkShift, keys: ShiftColorKeys): String? {
         if (shift.isAllDayLeave) {
-            return if (isVacationLeaveShift(shift)) keys.greenKey else null
+            return if (isVacationLeaveShift(shift)) (keys.basilGreenKey ?: keys.greenKey) else null
         }
         val startMinutes = shift.start.hour * 60 + shift.start.minute
         val endMinutes = shift.end.hour * 60 + shift.end.minute
@@ -257,7 +253,8 @@ object CalendarSyncHelper {
     fun syncShiftsToCalendar(
         context: Context,
         calendarId: Long,
-        shifts: List<WorkShift>
+        shifts: List<WorkShift>,
+        syncedMonths: Set<YearMonth>? = null
     ): List<CalendarChangeItem> = synchronized(syncLock) {
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.WRITE_CALENDAR) != PackageManager.PERMISSION_GRANTED ||
             ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CALENDAR) != PackageManager.PERMISSION_GRANTED
@@ -556,7 +553,13 @@ object CalendarSyncHelper {
         }
 
         for (removedEx in unmatchedOwned) {
-            if (maxSyncedEndMs == null || removedEx.startMs >= maxSyncedEndMs) continue
+            if (syncedMonths != null) {
+                val exZone = if (removedEx.isAllDay) ZoneOffset.UTC else systemZone
+                val exYm = YearMonth.from(Instant.ofEpochMilli(removedEx.startMs).atZone(exZone).toLocalDate())
+                if (exYm !in syncedMonths) continue
+            } else if (maxSyncedEndMs == null || removedEx.startMs >= maxSyncedEndMs) {
+                continue
+            }
             val alreadyStarted = if (removedEx.isAllDay) {
                 removedEx.startMs <= todayStartUtcMs
             } else {
@@ -605,6 +608,21 @@ object CalendarSyncHelper {
         val d1 = Instant.ofEpochMilli(ms1).atZone(zone).toLocalDate()
         val d2 = Instant.ofEpochMilli(ms2).atZone(zone).toLocalDate()
         return d1 == d2
+    }
+
+    fun mergeAndSaveCachedShifts(
+        context: Context,
+        fetchedMonths: Set<YearMonth>,
+        newShifts: List<WorkShift>
+    ): List<WorkShift> {
+        val existingCached = loadCachedShifts(context).orEmpty()
+        val kept = existingCached.filterNot { sh ->
+            YearMonth.from(sh.start) in fetchedMonths ||
+                (!sh.isAllDayLeave && YearMonth.from(sh.end) in fetchedMonths)
+        }
+        val merged = NumeronParser.mergeConsecutiveLeaves(kept + newShifts)
+        saveCachedShifts(context, merged)
+        return merged
     }
 
     fun saveCachedShifts(context: Context, shifts: List<WorkShift>) {
@@ -695,6 +713,54 @@ object CalendarSyncHelper {
 
     fun countFutureSyncedEvents(context: Context, calendarId: Long): Int {
         return queryFutureOwnedEventIds(context, calendarId).size
+    }
+
+    fun deleteDemoSyncedEvents(context: Context, calendarId: Long): Int {
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.WRITE_CALENDAR) != PackageManager.PERMISSION_GRANTED ||
+            ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CALENDAR) != PackageManager.PERMISSION_GRANTED
+        ) {
+            return 0
+        }
+        val resolver = context.contentResolver
+        val userTag = getUserTag(context)
+        val projection = arrayOf(
+            CalendarContract.Events._ID,
+            CalendarContract.Events.TITLE,
+            CalendarContract.Events.EVENT_LOCATION,
+            CalendarContract.Events.DESCRIPTION
+        )
+        val selection = "${CalendarContract.Events.CALENDAR_ID} = ? AND ${CalendarContract.Events.DELETED} = 0"
+        val selectionArgs = arrayOf(calendarId.toString())
+        val demoIds = mutableListOf<Long>()
+
+        resolver.query(CalendarContract.Events.CONTENT_URI, projection, selection, selectionArgs, null)?.use { c ->
+            while (c.moveToNext()) {
+                val id = c.getLong(0)
+                val title = c.getString(1) ?: ""
+                val loc = c.getString(2) ?: ""
+                val desc = c.getString(3) ?: ""
+                if (belongsToAnotherUser(desc, userTag)) continue
+                if (!belongsToCurrentUser(desc, title, userTag)) continue
+                val isDemoEvent = title.contains("(Demo)", ignoreCase = true) ||
+                    loc.equals("Keskusyksikkö Helmi", ignoreCase = true) ||
+                    loc.equals("Central Care Unit Helmi", ignoreCase = true) ||
+                    loc.equals("Demo-osasto A", ignoreCase = true) ||
+                    loc.equals("Demo Ward A", ignoreCase = true) ||
+                    desc.contains("Mennyt sairauslomapäivä", ignoreCase = true) ||
+                    desc.contains("Past sick leave", ignoreCase = true)
+                if (isDemoEvent) {
+                    demoIds.add(id)
+                }
+            }
+        }
+        var deletedCount = 0
+        for (id in demoIds) {
+            val uri = ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, id)
+            if (resolver.delete(uri, null, null) > 0) {
+                deletedCount++
+            }
+        }
+        return deletedCount
     }
 
     fun deleteFutureSyncedEvents(context: Context, calendarId: Long): Int {

@@ -103,12 +103,6 @@ object PeriodBalanceManager {
             .getBoolean(PREF_ENABLED, true)
     }
 
-    fun hasAnyBaselines(context: Context): Boolean {
-        return synchronized(lock) {
-            ensureLoadedLocked(context)
-            baselines.isNotEmpty()
-        }
-    }
 
     fun clearAllBaselines(context: Context) {
         synchronized(lock) {

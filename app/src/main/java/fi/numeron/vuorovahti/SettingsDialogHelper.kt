@@ -55,9 +55,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.time.DayOfWeek
 import java.time.Instant
-import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import kotlin.math.abs
@@ -376,10 +374,13 @@ object SettingsDialogHelper {
             Triple(if (en) "About" else "Tietoja", secAbout, 3)
         )
         var activeTabIdx = 0
+        var didAutoPersistOnTabSwitch = false
+        var savedExplicitly = false
+        var autoPersistCurrentTab: ((Int) -> Unit)? = null
 
         fun selectSettingsTab(idx: Int, slideDirection: Int = 0, animatePill: Boolean = true) {
             if (activeTabIdx != idx) {
-                persistTabChangesOnSwitch(context = context)
+                autoPersistCurrentTab?.invoke(activeTabIdx)
             }
             activeTabIdx = idx
             if (slideDirection == 0) {
@@ -1735,6 +1736,53 @@ object SettingsDialogHelper {
         }
         dialogRef = dialog
 
+        autoPersistCurrentTab = { prevTabIdx ->
+            val editor = prefs.edit()
+            when (prevTabIdx) {
+                0 -> {
+                    editor
+                        .putString(UiStyleHelper.PREF_THEME_MODE, selectedThemeMode)
+                        .putBoolean("amoled_black_theme", selectedThemeMode == UiStyleHelper.THEME_AMOLED)
+                }
+                1 -> {
+                    val selCal = spinnerCalendar.selectedItem as? CalendarOption
+                    editor
+                        .putBoolean("sync_calendar_enabled", switchSyncCalendar.isChecked)
+                        .putString("calendar_user_tag", editUserTag.text.toString().trim())
+                        .putInt("color_morning_rgb", selectedMorningRgb)
+                        .putInt("color_evening_rgb", selectedEveningRgb)
+                        .putInt("color_night_rgb", selectedNightRgb)
+                        .putBoolean(UiStyleHelper.PREF_TINTED_SHIFTS, switchTintedShifts.isChecked)
+                        .putBoolean("show_shift_periods", switchShowShiftPeriods.isChecked)
+                        .putBoolean(PeriodBalanceManager.PREF_ENABLED, switchPeriodBalance.isChecked)
+                        .putBoolean("show_finnish_holidays", switchShowHolidays.isChecked)
+                        .putBoolean("show_short_rest_warning", switchShortRest.isChecked)
+                        .putBoolean("highlight_other_location_shifts", switchHighlightOther.isChecked)
+                        .putString("home_unit_name", editHomeUnit.text.toString().trim())
+                    if (selCal != null) {
+                        editor.putLong("calendar_id", selCal.id)
+                    }
+                }
+                2 -> {
+                    val remMins = (editReminder.text.toString().toIntOrNull() ?: 30).coerceIn(1, 240)
+                    val grdMins = (editGuardMinutes.text.toString().toIntOrNull() ?: 15).coerceIn(5, 60)
+                    editor
+                        .putBoolean("shift_reminders_enabled", switchShiftReminders.isChecked)
+                        .putInt("reminder_minutes", remMins)
+                        .putBoolean("forgotten_stamp_guard_enabled", switchForgottenGuard.isChecked)
+                        .putInt("forgotten_stamp_guard_minutes", grdMins)
+                        .putBoolean("track_requests", switchTrackRequests.isChecked)
+                    if (switchLivePill != null) {
+                        editor.putBoolean(ShiftReminderReceiver.PREF_LIVE_PILL_ENABLED, switchLivePill.isChecked)
+                    }
+                }
+            }
+            editor.apply()
+            if (prevTabIdx in 0..2) {
+                didAutoPersistOnTabSwitch = true
+            }
+        }
+
         selectSettingsTab(0, slideDirection = 0, animatePill = false)
 
         // Ladataan raskas I/O taustasäikeessä (kalenterit, salatut tunnukset, estotila, muutosten määrä)
@@ -1998,6 +2046,7 @@ object SettingsDialogHelper {
             val shouldTriggerSync = turnedOnSync || (!initialShiftReminders && missingCacheForReminders)
 
             fun finishSave(forceSync: Boolean = false) {
+                savedExplicitly = true
                 dialog.dismiss()
                 onSaved()
                 if ((shouldTriggerSync || forceSync) && !isDemo && savedUser.isNotEmpty() && savedPass.isNotEmpty() && normalizedUrl.isNotEmpty()) {
@@ -2129,6 +2178,9 @@ object SettingsDialogHelper {
 
         dialog.setOnDismissListener {
             isDialogDismissed = true
+            if (didAutoPersistOnTabSwitch && !savedExplicitly) {
+                onSaved()
+            }
             collapsibleAnimators.values.toList().forEach { it.cancel() }
             collapsibleAnimators.clear()
             testCredentialsJob?.cancel()
@@ -2154,18 +2206,4 @@ object SettingsDialogHelper {
         }
     }
 
-    fun persistTabChangesOnSwitch(
-        context: Context,
-        syncCalendarEnabled: Boolean? = null,
-        morningRgb: Int? = null,
-        eveningRgb: Int? = null,
-        nightRgb: Int? = null
-    ) {
-        val editor = context.getSharedPreferences("NumeronPrefs", Context.MODE_PRIVATE).edit()
-        if (syncCalendarEnabled != null) editor.putBoolean("sync_calendar_enabled", syncCalendarEnabled)
-        if (morningRgb != null) editor.putInt("color_morning_rgb", morningRgb)
-        if (eveningRgb != null) editor.putInt("color_evening_rgb", eveningRgb)
-        if (nightRgb != null) editor.putInt("color_night_rgb", nightRgb)
-        editor.apply()
-    }
 }

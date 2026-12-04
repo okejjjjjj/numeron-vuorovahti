@@ -47,6 +47,7 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.concurrent.TimeUnit
 import kotlin.random.Random
+import java.time.YearMonth
 
 class ShiftReminderReceiver : BroadcastReceiver() {
 
@@ -179,15 +180,6 @@ class ShiftReminderReceiver : BroadcastReceiver() {
         targetTimeMs: Long = 0L
     ) {
         showReminderNotificationInternal(context, shiftTitle, timeStr, isEnding, isTest, rescheduleNext, targetTimeMs)
-    }
-
-    fun showForgottenStampGuardNotification(
-        context: Context,
-        shiftTitle: String,
-        timeStr: String,
-        isEnding: Boolean
-    ) {
-        showForgottenStampGuardNotificationInternal(context, shiftTitle, timeStr, isEnding)
     }
 
     companion object {
@@ -729,7 +721,7 @@ class ShiftReminderReceiver : BroadcastReceiver() {
 
         fun ensureBackgroundSyncScheduled(context: Context, forceReplace: Boolean = false) {
             val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            val syncCalendar = prefs.getBoolean("sync_calendar_enabled", true)
+            val syncCalendar = prefs.getBoolean("sync_calendar_enabled", false)
             val shiftReminders = prefs.getBoolean("shift_reminders_enabled", true)
             val trackRequests = prefs.getBoolean("track_requests", true)
 
@@ -900,7 +892,7 @@ class BackgroundSyncWorker(
         val rawUser = SecureCredentialManager.getUsername(appContext) ?: ""
         val rawPass = SecureCredentialManager.getPassword(appContext) ?: ""
         val baseUrl = UrlNormalizer.getSavedBaseUrl(appContext)
-        val syncCalendar = prefs.getBoolean("sync_calendar_enabled", true)
+        val syncCalendar = prefs.getBoolean("sync_calendar_enabled", false)
         val shiftReminders = prefs.getBoolean("shift_reminders_enabled", true)
         val trackRequests = prefs.getBoolean("track_requests", true)
 
@@ -968,9 +960,10 @@ class BackgroundSyncWorker(
 
         if (parsedShifts != null) {
             val detectedChanges = if (needShifts) {
-                CalendarSyncHelper.saveCachedShifts(appContext, parsedShifts)
+                val fetchedMonthSet = setOf(YearMonth.from(now), YearMonth.from(nextMonth))
+                val mergedShifts = CalendarSyncHelper.mergeAndSaveCachedShifts(appContext, fetchedMonthSet, parsedShifts)
                 val calChanges = if (syncCalendar && calId != null) {
-                    CalendarSyncHelper.syncShiftsToCalendar(appContext, calId, parsedShifts)
+                    CalendarSyncHelper.syncShiftsToCalendar(appContext, calId, mergedShifts, syncedMonths = fetchedMonthSet)
                 } else {
                     prefs.edit().putLong("last_calendar_sync_ms", System.currentTimeMillis()).apply()
                     emptyList()

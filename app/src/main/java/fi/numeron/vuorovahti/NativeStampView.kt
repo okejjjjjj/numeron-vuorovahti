@@ -57,7 +57,6 @@ class NativeStampView(
 
     companion object {
         private const val PREFS_NAME = "NumeronPrefs"
-        private const val MAX_DEMO_HISTORY_ROWS = 20
         private val FMT_TIME: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
         private val FMT_SHORT_DATE: DateTimeFormatter = DateTimeFormatter.ofPattern("d.M.")
         private val FMT_FULL_DATE: DateTimeFormatter = DateTimeFormatter.ofPattern("dd.MM.yyyy")
@@ -92,6 +91,7 @@ class NativeStampView(
     private var lastRenderedThemeKey: String? = null
     private var lastRenderedBalanceKey: String? = null
     private var lastRenderedCompletedKey: String? = null
+    private var lastRenderedClockInReady: Boolean? = null
     private var cachedNextShiftText: String? = null
     private var cachedWorkShifts: List<WorkShift>? = null
     private var cachedPeriodBalance: PeriodBalanceResult? = null
@@ -905,6 +905,7 @@ class NativeStampView(
         } else {
             "NONE"
         }
+        val clockInReady = isDemo || !state.nextDirection.equals("IN", ignoreCase = true) || isClockInReadyWindow(state)
         if (!forceRender &&
             isSameVisualState(lastRenderedState, state) &&
             lastRenderedNextShift == cachedNextShiftText &&
@@ -912,7 +913,8 @@ class NativeStampView(
             lastRenderedDemo == isDemo &&
             lastRenderedThemeKey == themeKey &&
             lastRenderedBalanceKey == balKey &&
-            lastRenderedCompletedKey == compKey
+            lastRenderedCompletedKey == compKey &&
+            lastRenderedClockInReady == clockInReady
         ) {
             updateWorkingStatusPill(comp)
             updateOptionsToggleText()
@@ -925,6 +927,7 @@ class NativeStampView(
         lastRenderedThemeKey = themeKey
         lastRenderedBalanceKey = balKey
         lastRenderedCompletedKey = compKey
+        lastRenderedClockInReady = clockInReady
         renderState(state, comp)
     }
 
@@ -945,6 +948,7 @@ class NativeStampView(
             cachedWorkShifts = null
             cachedPeriodBalance = null
             lastRenderedCompletedKey = null
+            lastRenderedClockInReady = null
         }
 
         if (isDemo) {
@@ -2466,29 +2470,6 @@ class NativeStampView(
         return !now.isBefore(shiftStart.minusMinutes(90))
     }
 
-    private fun hasScheduledShiftForClockIn(state: StampingPageState): Boolean {
-        val now = LocalDateTime.now()
-        val today = now.toLocalDate()
-        if (state.shiftTimes.isNotBlank()) {
-            val bounds = parseShiftBounds(state.shiftTimes, null)
-            return if (bounds != null) {
-                !now.isBefore(bounds.first.minusHours(4)) && now.isBefore(bounds.second)
-            } else {
-                true
-            }
-        }
-        val shifts = cachedWorkShifts.orEmpty()
-        for (s in shifts) {
-            if (s.isAllDayLeave) continue
-            if ((s.start.toLocalDate() == today || (!now.isBefore(s.start.minusHours(4)) && now.isBefore(s.end))) &&
-                !now.isBefore(s.start.minusHours(4)) &&
-                now.isBefore(s.end)
-            ) {
-                return true
-            }
-        }
-        return false
-    }
 
     private fun detectEarlyClockOut(state: StampingPageState): Pair<Long, LocalDateTime>? {
         if (!state.nextDirection.equals("OUT", ignoreCase = true)) return null
@@ -2805,18 +2786,14 @@ class NativeStampView(
         txtStatus.text = statusMsg
     }
 
-    private fun defaultDemoHistory(): String {
-        val yest = LocalDate.now().minusDays(1).format(FMT_FULL_DATE)
-        return "$yest | 14:30 | Ulos\n$yest | 07:00 | Sisään"
-    }
-
     private fun buildDemoState(): StampingPageState {
         val en = DemoModeHelper.isEnglish(context)
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val isIn = prefs.getBoolean("demo_stamped_in", false)
-        val defaultHist = defaultDemoHistory()
+        val defaultHist = DemoModeHelper.defaultDemoStampHistory(context)
         val rawHist = prefs.getString("demo_stamp_history", defaultHist) ?: defaultHist
-        val todayStr = LocalDate.now().format(FMT_FULL_DATE)
+        val today = LocalDate.now()
+        val todayStr = today.format(FMT_FULL_DATE)
 
         val rows = rawHist.lineSequence()
             .map { it.trim() }
@@ -2831,10 +2808,22 @@ class NativeStampView(
             }
             .toList()
 
+        val todayDemoShift = (cachedWorkShifts ?: DemoModeHelper.generateDemoWorkShifts(context))
+            .firstOrNull { !it.isAllDayLeave && it.start.toLocalDate() == today }
+        val shiftTimesText = if (todayDemoShift != null) {
+            "${todayDemoShift.start.toLocalTime().format(FMT_TIME)} - ${todayDemoShift.end.toLocalTime().format(FMT_TIME)}"
+        } else {
+            "07:00 - 15:00"
+        }
+        val workplaceText = todayDemoShift?.location?.takeIf { it.isNotBlank() }
+            ?: if (en) "Central Care Unit Helmi" else "Keskusyksikkö Helmi"
+        val detailsText = todayDemoShift?.description?.takeIf { it.isNotBlank() }
+            ?: if (en) "Morning • Nurse" else "Aamu • Hoitaja"
+
         return StampingPageState(
-            shiftTimes = "07:00 - 14:30",
-            shiftWorkplace = if (en) "Demo Ward A" else "Demo-osasto A",
-            shiftDetails = if (en) "Morning shift • Nurse" else "Aamuvuoro • Hoitaja",
+            shiftTimes = shiftTimesText,
+            shiftWorkplace = workplaceText,
+            shiftDetails = detailsText,
             nextDirection = if (isIn) "OUT" else "IN",
             punchButtonText = if (en) {
                 if (isIn) "Clock Out" else "Clock In"
@@ -2858,22 +2847,7 @@ class NativeStampView(
     }
 
     private fun recordDemoStamp(wantIn: Boolean) {
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val nowDate = LocalDate.now().format(FMT_FULL_DATE)
-        val nowTime = LocalTime.now().format(FMT_TIME)
-        val defaultHistory = defaultDemoHistory()
-        val oldHistory = prefs.getString("demo_stamp_history", defaultHistory) ?: defaultHistory
-        val dirFi = if (wantIn) "Sisään" else "Ulos"
-        val newHistory = ("$nowDate | $nowTime | $dirFi\n$oldHistory")
-            .lineSequence()
-            .map { it.trim() }
-            .filter { it.isNotEmpty() }
-            .take(MAX_DEMO_HISTORY_ROWS)
-            .joinToString("\n")
-        prefs.edit()
-            .putBoolean("demo_stamped_in", wantIn)
-            .putString("demo_stamp_history", newHistory)
-            .apply()
+        DemoModeHelper.recordDemoStamp(context, wantIn)
     }
 
     private fun dp(value: Int): Int = UiStyleHelper.dp(context, value)
