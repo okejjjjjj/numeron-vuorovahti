@@ -314,13 +314,7 @@ object PeriodBalanceManager {
         }
     }
 
-    private fun shiftDurationMinutes(shift: CalendarDisplayShift): Int {
-        return if (shift.endMinutes >= shift.startMinutes) {
-            shift.endMinutes - shift.startMinutes
-        } else {
-            (24 * 60 - shift.startMinutes) + shift.endMinutes
-        }
-    }
+    private fun shiftDurationMinutes(shift: CalendarDisplayShift): Int = ShiftDomainUtils.shiftDurationMinutes(shift)
 
     private fun summarizeDayShifts(shifts: List<CalendarDisplayShift>): PlannedDayBaseline? {
         if (shifts.isEmpty()) return null

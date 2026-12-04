@@ -86,9 +86,6 @@ data class MonthDisplayData(
 
 object NumeronParser {
 
-    private const val MOBILE_UA =
-        "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36"
-
     private val FMT_TIME_H_MM: DateTimeFormatter = DateTimeFormatter.ofPattern("H:mm")
     private val LEADING_DIGITS_REGEX = Regex("^\\d+\\s*")
     private val WHITESPACE_REGEX = Regex("\\s+")
@@ -438,7 +435,7 @@ object NumeronParser {
                 if (!cookieHeader.isNullOrBlank()) {
                     setRequestProperty("Cookie", cookieHeader)
                 }
-                setRequestProperty("User-Agent", MOBILE_UA)
+                setRequestProperty("User-Agent", ShiftDomainUtils.MOBILE_UA)
             }
             val code = conn.responseCode
             if (code !in 200..299 || conn.url.toString().contains("/Login", ignoreCase = true)) {

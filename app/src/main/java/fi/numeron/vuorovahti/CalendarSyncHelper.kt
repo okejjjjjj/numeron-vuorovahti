@@ -23,17 +23,16 @@ import java.time.format.DateTimeFormatter
 import java.util.UUID
 import kotlin.math.abs
 import java.time.YearMonth
+import java.io.File
 
 object CalendarSyncHelper {
 
     const val EVENT_DESCRIPTION_TAG = "Synkronoitu Numeron Vuorovahti -sovelluksesta"
     private const val PREFS_NAME = "NumeronPrefs"
+    private const val SHIFTS_CACHE_FILE = "vv_cached_work_shifts.json"
 
     private val FMT_TIME: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
     private val USER_TAG_REGEX = Regex("${Regex.escape(EVENT_DESCRIPTION_TAG)}\\s*\\[(.+?)]")
-    private val LEADING_NUMS_REGEX = Regex("^\\d+\\s*")
-    private val NON_ALNUM_REGEX = Regex("[^a-zåäö0-9]+")
-    private val MULTI_SPACE_REGEX = Regex("\\s+")
     private val syncLock = Any()
     private val cacheLock = Any()
     @Volatile
@@ -679,7 +678,47 @@ object CalendarSyncHelper {
         return merged
     }
 
+    private fun shiftsCacheFile(context: Context): File =
+        File(context.applicationContext.filesDir, SHIFTS_CACHE_FILE)
+
+    private fun writeShiftsFileAtomicallyLocked(file: File, content: String) {
+        val tmp = File(file.parentFile, "${file.name}.tmp")
+        try {
+            tmp.writeText(content, Charsets.UTF_8)
+            if (!tmp.renameTo(file)) {
+                file.writeText(content, Charsets.UTF_8)
+                tmp.delete()
+            }
+        } catch (_: Exception) {
+            tmp.delete()
+            try {
+                file.writeText(content, Charsets.UTF_8)
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    fun clearCachedShifts(context: Context) {
+        val appCtx = context.applicationContext
+        synchronized(cacheLock) {
+            cachedShiftsRawJson = null
+            cachedShiftsList = null
+            try {
+                shiftsCacheFile(appCtx).delete()
+            } catch (_: Exception) {
+            }
+        }
+        try {
+            appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .edit()
+                .remove("cached_work_shifts_json")
+                .apply()
+        } catch (_: Exception) {
+        }
+    }
+
     fun saveCachedShifts(context: Context, shifts: List<WorkShift>, updateWidgets: Boolean = true) {
+        val appCtx = context.applicationContext
         val zone = ZoneId.systemDefault()
         val arr = JSONArray()
         for (shift in shifts) {
@@ -705,37 +744,67 @@ object CalendarSyncHelper {
         synchronized(cacheLock) {
             cachedShiftsRawJson = raw
             cachedShiftsList = snapshot
+            writeShiftsFileAtomicallyLocked(shiftsCacheFile(appCtx), raw)
         }
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .edit()
-            .putString("cached_work_shifts_json", raw)
-            .apply()
+        val prefs = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        if (prefs.contains("cached_work_shifts_json")) {
+            prefs.edit().remove("cached_work_shifts_json").apply()
+        }
         if (updateWidgets) {
-            ShiftWidgetProvider.updateAllWidgets(context)
+            ShiftWidgetProvider.updateAllWidgets(appCtx)
         }
     }
 
     fun hasCachedShifts(context: Context): Boolean {
-        val raw = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val appCtx = context.applicationContext
+        synchronized(cacheLock) {
+            if (!cachedShiftsRawJson.isNullOrBlank()) return true
+        }
+        val file = shiftsCacheFile(appCtx)
+        if (file.exists() && file.length() > 2L) return true
+        val legacyRaw = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .getString("cached_work_shifts_json", null)
-        return !raw.isNullOrBlank()
+        return !legacyRaw.isNullOrBlank()
     }
 
     fun loadCachedShifts(context: Context): List<WorkShift>? {
-        val raw = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .getString("cached_work_shifts_json", null)
-        if (raw == null) {
-            synchronized(cacheLock) {
-                cachedShiftsRawJson = null
-                cachedShiftsList = null
+        val appCtx = context.applicationContext
+        val raw: String? = synchronized(cacheLock) {
+            val file = shiftsCacheFile(appCtx)
+            if (file.exists()) {
+                val diskRaw = try {
+                    file.readText(Charsets.UTF_8)
+                } catch (_: Exception) {
+                    null
+                }
+                if (diskRaw != null) {
+                    if (diskRaw == cachedShiftsRawJson && cachedShiftsList != null) {
+                        return cachedShiftsList
+                    }
+                    diskRaw
+                } else {
+                    null
+                }
+            } else {
+                // Kertaluontoinen migraatio vanhasta NumeronPrefs-avaimesta omaan JSON-tiedostoon
+                val prefs = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                val legacyRaw = prefs.getString("cached_work_shifts_json", null)
+                if (legacyRaw != null) {
+                    writeShiftsFileAtomicallyLocked(file, legacyRaw)
+                    prefs.edit().remove("cached_work_shifts_json").apply()
+                    if (legacyRaw == cachedShiftsRawJson && cachedShiftsList != null) {
+                        return cachedShiftsList
+                    }
+                    legacyRaw
+                } else {
+                    cachedShiftsRawJson = null
+                    cachedShiftsList = null
+                    null
+                }
             }
-            return null
         }
-        synchronized(cacheLock) {
-            if (raw == cachedShiftsRawJson && cachedShiftsList != null) {
-                return cachedShiftsList
-            }
-        }
+        if (raw == null) return null
+
         val parsed = try {
             val zone = ZoneId.systemDefault()
             val arr = JSONArray(raw)
@@ -1231,35 +1300,9 @@ object CalendarSyncHelper {
     }
 
 
-    private fun normalizeCalendarUnitToken(raw: String): String {
-        val noLeadingNums = raw.replace(LEADING_NUMS_REGEX, " ")
-        return noLeadingNums.lowercase().replace(NON_ALNUM_REGEX, " ").trim().replace(MULTI_SPACE_REGEX, " ")
-    }
-
     private fun isOtherLocationWorkShift(
         context: Context,
         title: String,
         location: String
-    ): Boolean {
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        if (!prefs.getBoolean("highlight_other_location_shifts", true)) return false
-        val homeUnitRaw = prefs.getString("home_unit_name", "").orEmpty()
-        val homeTokens = homeUnitRaw
-            .split(",", ";", "|")
-            .map { normalizeCalendarUnitToken(it) }
-            .filter { it.length >= 2 }
-        if (homeTokens.isEmpty()) return false
-
-        val candidates = listOf(title, location)
-            .map { normalizeCalendarUnitToken(it) }
-            .filter { it.isNotEmpty() }
-        if (candidates.isEmpty()) return false
-
-        val matchesHome = candidates.any { cand ->
-            homeTokens.any { h ->
-                cand.contains(h) || (cand.length >= 3 && h.contains(cand))
-            }
-        }
-        return !matchesHome
-    }
+    ): Boolean = ShiftDomainUtils.isOtherLocation(context, title, location)
 }

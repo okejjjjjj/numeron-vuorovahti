@@ -12,10 +12,8 @@ import android.provider.Settings
 import android.widget.Toast
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.time.Instant
@@ -187,6 +185,7 @@ internal object SettingsSystemHelper {
         SecureCredentialManager.clearCredentials(appCtx)
         SessionCookieStore.clear(appCtx)
         PeriodBalanceManager.clearAllBaselines(appCtx)
+        CalendarSyncHelper.clearCachedShifts(appCtx)
         CalendarChangeTracker.clearChanges(appCtx)
         ShiftReminderReceiver.cancelActiveStampNotifications(appCtx)
         appCtx.cacheDir?.listFiles()?.forEach { f ->
@@ -211,7 +210,7 @@ internal object SettingsSystemHelper {
         password: String,
         callback: (Boolean, String) -> Unit
     ): Job {
-        return CoroutineScope(Dispatchers.IO).launch {
+        return AppCoroutines.launchIo {
             val (success, msg) = BackgroundAuthHelper.testCredentials(baseUrl, username, password)
             withContext(Dispatchers.Main) {
                 callback(success, msg)

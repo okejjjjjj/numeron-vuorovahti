@@ -912,7 +912,7 @@ object SettingsDialogHelper {
                     {
                         val appCtx = context.applicationContext
                         val targetCalId = CalendarSyncHelper.getTargetCalendarId(appCtx)
-                        CoroutineScope(Dispatchers.IO).launch {
+                        AppCoroutines.launchIo {
                             SettingsSystemHelper.wipeLocalAppData(appCtx)
                             val futureCount = if (targetCalId != null) {
                                 CalendarSyncHelper.countFutureSyncedEvents(appCtx, targetCalId)
@@ -947,7 +947,7 @@ object SettingsDialogHelper {
                                         if (en) "Keep events" else "Säilytä merkinnät",
                                         true,
                                         {
-                                            CoroutineScope(Dispatchers.IO).launch {
+                                            AppCoroutines.launchIo {
                                                 CalendarSyncHelper.deleteFutureSyncedEvents(appCtx, targetCalId)
                                                 withContext(Dispatchers.Main) {
                                                     finishWipe(deletedCalEvents = true)
@@ -1978,7 +1978,7 @@ object SettingsDialogHelper {
             fun checkSyncDisableAndFinish() {
                 if (initialSyncCalendar && !newSyncCalendar) {
                     val appCtx = context.applicationContext
-                    CoroutineScope(Dispatchers.IO).launch {
+                    AppCoroutines.launchIo {
                         val targetCalId = selectedCal?.id ?: CalendarSyncHelper.getTargetCalendarId(appCtx)
                         val futureCount = if (targetCalId != null) {
                             CalendarSyncHelper.countFutureSyncedEvents(appCtx, targetCalId)
@@ -2000,7 +2000,7 @@ object SettingsDialogHelper {
                                     negativeLabel = if (en) "Keep in calendar" else "Jätä kalenteriin",
                                     positiveDanger = true,
                                     onPositive = {
-                                        CoroutineScope(Dispatchers.IO).launch {
+                                        AppCoroutines.launchIo {
                                             CalendarSyncHelper.deleteFutureSyncedEvents(appCtx, targetCalId)
                                             withContext(Dispatchers.Main) {
                                                 val curAct = context as? Activity
@@ -2091,7 +2091,7 @@ object SettingsDialogHelper {
                 val nowExact = CalendarSyncHelper.canScheduleExactAlarms(context)
                 if (!lastExactAllowed && nowExact) {
                     val appCtx = context.applicationContext
-                    CoroutineScope(Dispatchers.IO).launch {
+                    AppCoroutines.launchIo {
                         CalendarSyncHelper.scheduleShiftReminders(appCtx)
                     }
                 }

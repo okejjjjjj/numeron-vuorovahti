@@ -34,12 +34,7 @@ object ScheduleShareHelper {
     private val FMT_SHORT_DATE: DateTimeFormatter = DateTimeFormatter.ofPattern("d.M.")
     private val FMT_FULL_DATE: DateTimeFormatter = DateTimeFormatter.ofPattern("d.M.yyyy")
 
-    private fun shiftDurationMinutes(shift: CalendarDisplayShift): Int =
-        if (shift.endMinutes >= shift.startMinutes) {
-            shift.endMinutes - shift.startMinutes
-        } else {
-            (24 * 60 - shift.startMinutes) + shift.endMinutes
-        }
+    private fun shiftDurationMinutes(shift: CalendarDisplayShift): Int = ShiftDomainUtils.shiftDurationMinutes(shift)
 
     private fun buildPeriodTitle(periodStart: LocalDate, periodEnd: LocalDate, en: Boolean): Pair<String, String> {
         val label = "${periodStart.format(FMT_SHORT_DATE)}–${periodEnd.format(FMT_SHORT_DATE)}"

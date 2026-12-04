@@ -6,9 +6,6 @@ import java.time.LocalDateTime
 import java.time.LocalTime
 import java.util.Locale
 import java.time.format.DateTimeFormatter
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
 
 object DemoModeHelper {
 
@@ -225,9 +222,9 @@ object DemoModeHelper {
 
     fun clearDemoDataOnExit(context: Context) {
         val appCtx = context.applicationContext
+        CalendarSyncHelper.clearCachedShifts(appCtx)
         val prefs = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         prefs.edit()
-            .remove("cached_work_shifts_json")
             .remove("last_calendar_sync_ms")
             .remove("scheduled_alarm_req_codes")
             .remove("scheduled_guard_req_codes")
@@ -238,7 +235,7 @@ object DemoModeHelper {
             .remove("demo_language")
             .remove("demo_shift_variant")
             .apply()
-        CoroutineScope(Dispatchers.IO).launch {
+        AppCoroutines.launchIo {
             try {
                 appCtx.cacheDir?.listFiles()?.forEach { f ->
                     if (f.isFile && (f.name.endsWith(".json") || f.name.endsWith(".tmp"))) {

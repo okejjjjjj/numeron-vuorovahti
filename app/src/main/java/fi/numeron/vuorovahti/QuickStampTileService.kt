@@ -7,17 +7,44 @@ import android.content.Intent
 import android.os.Build
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.withContext
 
 class QuickStampTileService : TileService() {
 
+    private var listenJob: Job? = null
+    @Volatile
+    private var lastKnownDirection: String? = null
+
     override fun onStartListening() {
         super.onStartListening()
-        updateTileAppearance()
+        listenJob?.cancel()
+        val appCtx = applicationContext
+        listenJob = AppCoroutines.launchIo {
+            val en = DemoModeHelper.isEnglish(appCtx)
+            val direction = resolveStampDirection(appCtx)
+            lastKnownDirection = direction
+            withContext(Dispatchers.Main) {
+                applyTileAppearance(direction, en)
+            }
+        }
+    }
+
+    override fun onStopListening() {
+        listenJob?.cancel()
+        listenJob = null
+        super.onStopListening()
     }
 
     override fun onClick() {
         super.onClick()
-        val isEnding = resolveStampDirection(this) == "OUT"
+        val knownDir = lastKnownDirection
+        val isEnding = if (knownDir != null) {
+            knownDir == "OUT"
+        } else {
+            qsTile?.state == Tile.STATE_ACTIVE
+        }
         val intent = Intent(this, QuickStampActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
             putExtra("AUTO_STAMP", true)
@@ -38,10 +65,8 @@ class QuickStampTileService : TileService() {
         }
     }
 
-    private fun updateTileAppearance() {
+    private fun applyTileAppearance(direction: String?, en: Boolean) {
         val tile = qsTile ?: return
-        val en = DemoModeHelper.isEnglish(this)
-        val direction = resolveStampDirection(this)
         val hasKnownState = direction != null
         val isOutNext = direction == "OUT"
 

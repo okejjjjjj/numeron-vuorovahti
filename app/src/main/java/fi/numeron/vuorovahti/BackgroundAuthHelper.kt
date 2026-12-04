@@ -17,7 +17,6 @@ import java.security.MessageDigest
 
 object BackgroundAuthHelper {
     private const val PREFS_NAME = "NumeronPrefs"
-    private const val USER_AGENT = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36"
 
     private val cookieSyncLock = Any()
     private val authMutex = Mutex()
@@ -268,7 +267,7 @@ object BackgroundAuthHelper {
                 requestMethod = currentMethod
                 connectTimeout = 15000
                 readTimeout = 15000
-                setRequestProperty("User-Agent", USER_AGENT)
+                setRequestProperty("User-Agent", ShiftDomainUtils.MOBILE_UA)
 
                 if (cookieStore.isNotEmpty()) {
                     val cookieHeader = cookieStore.entries.joinToString("; ") { "${it.key}=${it.value}" }

@@ -20,8 +20,6 @@ import java.util.Locale
 object NumeronApiClient {
 
     private const val PREFS_NAME = "NumeronPrefs"
-    private const val MOBILE_UA =
-        "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36"
 
     private val MAX_SESSION_REGEX = Regex("maxSessionTimeInMilliseconds\\s*=\\s*(\\d+)")
     private val DOTNET_DATE_REGEX = Regex("/Date\\((-?\\d+)\\)/")
@@ -43,11 +41,6 @@ object NumeronApiClient {
         if (obj.isNull(key)) return fallback
         val v = obj.optString(key, fallback).trim()
         return if (v.equals("null", ignoreCase = true)) fallback else v
-    }
-
-    private fun normalizeRequestFilter(filter: String): String = when (filter) {
-        "old", "removed" -> filter
-        else -> "active"
     }
 
     fun extractAndSaveMaxSessionTime(context: Context, html: String) {
@@ -121,7 +114,7 @@ object NumeronApiClient {
                 setRequestProperty("Accept", accept)
                 setRequestProperty("X-Requested-With", "XMLHttpRequest")
                 setRequestProperty("Referer", resolveAbsoluteUrl(baseUrl, refererPath))
-                setRequestProperty("User-Agent", MOBILE_UA)
+                setRequestProperty("User-Agent", ShiftDomainUtils.MOBILE_UA)
                 connectTimeout = 15_000
                 readTimeout = 15_000
 
@@ -1359,7 +1352,7 @@ object NumeronApiClient {
         }
 
     private fun executeRequestsPost(context: Context, baseUrl: String, filter: String): String? {
-        val safeFilter = normalizeRequestFilter(filter)
+        val safeFilter = ShiftDomainUtils.normalizeRequestFilter(filter)
         val resp = executeAjaxPost(
             context = context,
             baseUrl = baseUrl,

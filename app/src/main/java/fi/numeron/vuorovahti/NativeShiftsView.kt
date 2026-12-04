@@ -105,7 +105,6 @@ class NativeShiftsView(
         internal val FI_WEEKDAYS = arrayOf("Ma", "Ti", "Ke", "To", "Pe", "La", "Su")
         internal val EN_WEEKDAYS = arrayOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
         internal val LEADING_NUMS_REGEX = Regex("^\\d+\\s*")
-        private val NON_ALNUM_REGEX = Regex("[^a-zåäö0-9]+")
         private val MULTI_SPACE_REGEX = Regex("\\s+")
         private val ABSENCE_TIME_PREFIX_REGEX = Regex("^\\d{1,2}:\\d{2}\\s*[–-]\\s*\\d{1,2}:\\d{2}\\s+")
     }
@@ -839,12 +838,7 @@ class NativeShiftsView(
         }
     }
 
-    private fun shiftDurationMinutes(shift: CalendarDisplayShift): Int =
-        if (shift.endMinutes >= shift.startMinutes) {
-            shift.endMinutes - shift.startMinutes
-        } else {
-            (24 * 60 - shift.startMinutes) + shift.endMinutes
-        }
+    private fun shiftDurationMinutes(shift: CalendarDisplayShift): Int = ShiftDomainUtils.shiftDurationMinutes(shift)
 
     internal fun formatShiftBreakdown(morning: Int, evening: Int, night: Int, en: Boolean): String {
         val parts = mutableListOf<String>()
@@ -1890,30 +1884,9 @@ class NativeShiftsView(
         )
     }
 
-    private fun normalizeLocationToken(raw: String): String {
-        val noLeadingNums = raw.replace(LEADING_NUMS_REGEX, " ")
-        return noLeadingNums.lowercase().replace(NON_ALNUM_REGEX, " ").trim().replace(MULTI_SPACE_REGEX, " ")
-    }
-
     internal fun isOtherLocationShift(shift: CalendarDisplayShift, homeUnitRaw: String): Boolean {
         if (shift.location.isBlank()) return false
-        val homeTokens = homeUnitRaw
-            .split(",", ";", "|")
-            .map { normalizeLocationToken(it) }
-            .filter { it.length >= 2 }
-        if (homeTokens.isEmpty()) return false
-
-        val candidates = listOf(shift.location, shift.rawTitle)
-            .map { normalizeLocationToken(it) }
-            .filter { it.isNotEmpty() }
-        if (candidates.isEmpty()) return false
-
-        val matchesHome = candidates.any { cand ->
-            homeTokens.any { h ->
-                cand.contains(h) || (cand.length >= 3 && h.contains(cand))
-            }
-        }
-        return !matchesHome
+        return ShiftDomainUtils.isOtherLocation(homeUnitRaw, shift.location, shift.rawTitle)
     }
 
     internal fun wrapOtherLocationDrawable(

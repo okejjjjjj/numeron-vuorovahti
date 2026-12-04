@@ -30,7 +30,6 @@ import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -56,7 +55,7 @@ class ShiftReminderReceiver : BroadcastReceiver() {
         if (action == Intent.ACTION_BOOT_COMPLETED || action == Intent.ACTION_MY_PACKAGE_REPLACED || exactAlarmChanged) {
             val appCtx = context.applicationContext
             val pendingResult = goAsync()
-            CoroutineScope(Dispatchers.IO).launch {
+            AppCoroutines.launchIo {
                 try {
                     CalendarSyncHelper.scheduleShiftReminders(appCtx)
                     ensureBackgroundSyncScheduled(appCtx)
@@ -85,7 +84,7 @@ class ShiftReminderReceiver : BroadcastReceiver() {
                 nm.cancel(NOTIF_ID_CALENDAR_CHANGES)
                 val appCtx = context.applicationContext
                 val pendingResult = goAsync()
-                CoroutineScope(Dispatchers.IO).launch {
+                AppCoroutines.launchIo {
                     try {
                         val count = CalendarChangeTracker.revertAllChanges(appCtx)
                         val en = DemoModeHelper.isEnglish(appCtx)
@@ -111,7 +110,7 @@ class ShiftReminderReceiver : BroadcastReceiver() {
                 val isEnding = intent.getBooleanExtra("IS_ENDING", false)
 
                 val pendingResult = goAsync()
-                CoroutineScope(Dispatchers.IO).launch {
+                AppCoroutines.launchIo {
                     try {
                         if (BackgroundAuthHelper.isCredentialBlocked(appCtx)) return@launch
                         val state = withTimeoutOrNull(12_000L) {
@@ -163,7 +162,7 @@ class ShiftReminderReceiver : BroadcastReceiver() {
             val appCtx = context.applicationContext
             if (!DemoModeHelper.isDemoEnabled(appCtx)) {
                 val pendingResult = goAsync()
-                CoroutineScope(Dispatchers.IO).launch {
+                AppCoroutines.launchIo {
                     try {
                         withTimeoutOrNull(7_000L) {
                             BackgroundAuthHelper.ensureAuthenticatedSession(appCtx)

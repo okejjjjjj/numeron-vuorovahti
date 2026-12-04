@@ -1,6 +1,5 @@
 package fi.numeron.vuorovahti
 
-import android.content.Context
 import android.graphics.Color
 import android.graphics.Typeface
 import android.util.TypedValue
@@ -22,18 +21,15 @@ import fi.numeron.vuorovahti.NativeShiftsView.Companion.FI_WEEKDAYS
 import fi.numeron.vuorovahti.NativeShiftsView.Companion.FMT_DATE_PADDED
 import fi.numeron.vuorovahti.NativeShiftsView.Companion.FMT_DATE_SINGLE
 import fi.numeron.vuorovahti.NativeShiftsView.Companion.FMT_TIME
-import fi.numeron.vuorovahti.NativeShiftsView.Companion.PERIOD_DAYS
 import fi.numeron.vuorovahti.NativeShiftsView.PeriodStats
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.ZoneId
 import java.time.ZoneOffset
-import java.time.temporal.ChronoUnit
 
 internal fun NativeShiftsView.showMoreActionsSheet() {
     val en = DemoModeHelper.isEnglish(context)
@@ -573,38 +569,8 @@ internal fun NativeShiftsView.showPeriodSummaryDialog(
     dialog.show()
 }
 
-internal fun NativeShiftsView.getNewRequestBlockReason(targetDate: LocalDate, en: Boolean): String? {
-    val prefs = context.getSharedPreferences("NumeronPrefs", Context.MODE_PRIVATE)
-    val rawAnchor = prefs.getString("shift_period_anchor_iso", "2026-12-28").orEmpty().trim()
-    val parsedAnchor = try {
-        LocalDate.parse(rawAnchor)
-    } catch (_: Exception) {
-        LocalDate.of(2026, 12, 28)
-    }
-    val anchorMonday = parsedAnchor.with(DayOfWeek.MONDAY)
-    val targetMonday = targetDate.with(DayOfWeek.MONDAY)
-    val todayMonday = LocalDate.now().with(DayOfWeek.MONDAY)
-    val targetIdx = Math.floorDiv(ChronoUnit.DAYS.between(anchorMonday, targetMonday), PERIOD_DAYS)
-    val currentIdx = Math.floorDiv(ChronoUnit.DAYS.between(anchorMonday, todayMonday), PERIOD_DAYS)
-    return when {
-        targetIdx < currentIdx -> if (en) {
-            "You cannot submit requests for a past list"
-        } else {
-            "Et voi esittää toiveita menneelle listalle"
-        }
-        targetIdx == currentIdx -> if (en) {
-            "You cannot submit requests for the current list"
-        } else {
-            "Et voi esittää toiveita meneillään olevalle listalle"
-        }
-        targetIdx == currentIdx + 1L -> if (en) {
-            "You cannot submit requests for the next list"
-        } else {
-            "Et voi esittää toiveita seuraavalle listalle"
-        }
-        else -> null
-    }
-}
+internal fun NativeShiftsView.getNewRequestBlockReason(targetDate: LocalDate, en: Boolean): String? =
+    ShiftDomainUtils.getNewRequestBlockReason(context, targetDate, en)
 
 internal fun NativeShiftsView.showDayDetailsDialog(
     date: LocalDate,

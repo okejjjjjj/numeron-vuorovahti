@@ -16,11 +16,6 @@ internal object NumeronCacheStore {
     @Volatile
     private var cachedStampingState: StampingPageState? = null
 
-    private fun normalizeRequestFilter(filter: String): String = when (filter) {
-        "old", "removed" -> filter
-        else -> "active"
-    }
-
     private fun writeFileAtomically(file: File, content: String) {
         synchronized(cacheIoLock) {
             val tmp = File(file.parentFile, "${file.name}.tmp")
@@ -155,7 +150,7 @@ internal object NumeronCacheStore {
     }
 
     private fun requestsCacheFile(context: Context, filter: String): File {
-        val safe = normalizeRequestFilter(filter)
+        val safe = ShiftDomainUtils.normalizeRequestFilter(filter)
         return File(context.cacheDir, "vv_requests_$safe.json")
     }
 

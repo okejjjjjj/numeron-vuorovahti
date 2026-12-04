@@ -10,8 +10,6 @@ import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Typeface
-import android.os.Handler
-import android.os.Looper
 import android.provider.CalendarContract
 import android.text.InputType
 import android.view.View
@@ -27,7 +25,8 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
-import java.util.concurrent.Executors
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 
 enum class ChangeType {
@@ -109,8 +108,6 @@ object CalendarChangeTracker {
     private val FMT_TIME: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
 
     private val trackerLock = Any()
-    private val ioExecutor = Executors.newSingleThreadExecutor()
-    private val mainHandler = Handler(Looper.getMainLooper())
 
     private fun <T> runAsyncThenUi(
         context: Context,
@@ -118,11 +115,11 @@ object CalendarChangeTracker {
         onResult: (T) -> Unit
     ) {
         val appCtx = context.applicationContext
-        ioExecutor.execute {
+        AppCoroutines.launchIo {
             val result = work(appCtx)
-            mainHandler.post {
+            withContext(Dispatchers.Main) {
                 val act = context as? Activity
-                if (act != null && (act.isFinishing || act.isDestroyed)) return@post
+                if (act != null && (act.isFinishing || act.isDestroyed)) return@withContext
                 onResult(result)
             }
         }
@@ -349,10 +346,7 @@ object CalendarChangeTracker {
     }
 
     private fun invalidateShiftCacheAndReschedule(context: Context) {
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .edit()
-            .remove("cached_work_shifts_json")
-            .apply()
+        CalendarSyncHelper.clearCachedShifts(context)
         CalendarSyncHelper.getTargetCalendarId(context)?.let { calId ->
             CalendarSyncHelper.scheduleShiftReminders(context, calId)
         }

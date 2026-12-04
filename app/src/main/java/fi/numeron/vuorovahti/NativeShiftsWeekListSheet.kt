@@ -22,13 +22,11 @@ import fi.numeron.vuorovahti.NativeShiftsView.Companion.FI_WEEKDAYS
 import fi.numeron.vuorovahti.NativeShiftsView.Companion.FMT_DATE_PADDED
 import fi.numeron.vuorovahti.NativeShiftsView.Companion.FMT_DATE_SINGLE
 import fi.numeron.vuorovahti.NativeShiftsView.Companion.FMT_SHORT_DATE
-import fi.numeron.vuorovahti.NativeShiftsView.Companion.PERIOD_DAYS
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.YearMonth
-import java.time.temporal.ChronoUnit
 import kotlin.math.abs
 
 internal fun NativeShiftsView.buildDemoWeekEntries(wkMon: LocalDate): List<DayListEntry> {
@@ -64,21 +62,8 @@ internal fun NativeShiftsView.buildDemoWeekEntries(wkMon: LocalDate): List<DayLi
     return entries
 }
 
-internal fun NativeShiftsView.isNewRequestBlockedForPeriod(targetDate: LocalDate): Boolean {
-    val prefs = context.getSharedPreferences("NumeronPrefs", Context.MODE_PRIVATE)
-    val rawAnchor = prefs.getString("shift_period_anchor_iso", "2026-12-28").orEmpty().trim()
-    val parsedAnchor = try {
-        LocalDate.parse(rawAnchor)
-    } catch (_: Exception) {
-        LocalDate.of(2026, 12, 28)
-    }
-    val anchorMonday = parsedAnchor.with(DayOfWeek.MONDAY)
-    val targetMonday = targetDate.with(DayOfWeek.MONDAY)
-    val todayMonday = LocalDate.now().with(DayOfWeek.MONDAY)
-    val targetIdx = Math.floorDiv(ChronoUnit.DAYS.between(anchorMonday, targetMonday), PERIOD_DAYS)
-    val currentIdx = Math.floorDiv(ChronoUnit.DAYS.between(anchorMonday, todayMonday), PERIOD_DAYS)
-    return targetIdx < currentIdx + 2L
-}
+internal fun NativeShiftsView.isNewRequestBlockedForPeriod(targetDate: LocalDate): Boolean =
+    ShiftDomainUtils.isNewRequestBlockedForPeriod(context, targetDate)
 
 internal fun NativeShiftsView.showSurroundingDaysListSheet(initialDate: LocalDate, onDismissReturn: (() -> Unit)? = null) {
     val en = DemoModeHelper.isEnglish(context)
