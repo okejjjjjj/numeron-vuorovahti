@@ -539,6 +539,15 @@ object NumeronParser {
         return workShifts.sortedBy { it.start }
     }
 
+    private fun normalizeDisplayAbsenceTitle(rawTitle: String): String {
+        val trimmed = rawTitle.trim()
+        return if (trimmed.startsWith("vuosiloma, ennalta tiedetty", ignoreCase = true)) {
+            "Vuosiloma"
+        } else {
+            trimmed
+        }
+    }
+
     private fun classifyDisplayAbsence(nameText: String): String {
         val lower = nameText.trim().lowercase()
         return when {
@@ -585,7 +594,7 @@ object NumeronParser {
                 } else {
                     ""
                 }
-                val displayTitle = "$timePrefix$nameText"
+                val displayTitle = "$timePrefix${normalizeDisplayAbsenceTitle(nameText)}"
                 val kind = classifyDisplayAbsence(nameText)
                 val spanDays = parseAbsenceSpanDays(item.attr("style"))
                 for (offset in 0 until spanDays) {
@@ -818,7 +827,7 @@ object NumeronParser {
                     } else {
                         ""
                     }
-                    val displayTitle = "$timePrefix$rawTitle"
+                    val displayTitle = "$timePrefix${normalizeDisplayAbsenceTitle(rawTitle)}"
                     val kind = classifyDisplayAbsence(rawTitle)
                     if (absences.none { it.title.equals(displayTitle, ignoreCase = true) }) {
                         absences.add(CalendarDisplayAbsence(displayTitle, kind, 1))

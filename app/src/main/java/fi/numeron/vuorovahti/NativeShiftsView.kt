@@ -243,14 +243,10 @@ class NativeShiftsView(
     private val topLoadingBar: ProgressBar
     private val swipeRefresh: SwipeRefreshLayout
     private val txtMonthTitle: TextView
-    private val btnPrev: ImageButton
-    private val btnNext: ImageButton
-    private val btnToday: Button
-    private val btnRefresh: ImageButton
-    private val btnShare: Button
-    private val btnList: Button
+    private val btnList: ImageButton
     private val btnSearch: ImageButton
-    private val txtStatus: TextView
+    private val btnMore: ImageButton
+    private var lastStatusText: String = ""
     private val gridContainer: LinearLayout
     private val monthSummaryCard: LinearLayout
     private val txtSummaryMain: TextView
@@ -264,169 +260,84 @@ class NativeShiftsView(
         topLoadingBar = UiStyleHelper.createTopLoadingBar(context)
         addView(topLoadingBar, LayoutParams(LayoutParams.MATCH_PARENT, dp(2)))
 
-        // Kehyksetön yläosa suoraan taustalle (enemmän tilaa kalenterille)
-        val headerArea = LinearLayout(context).apply {
-            orientation = VERTICAL
-            setPadding(dp(10), dp(6), dp(10), dp(6))
-        }
-
-        val navRow = LinearLayout(context).apply {
+        // Yhden rivin selkeä otsikkopalkki (kuukausi vasemmalla, 3 toimintokuvaketta oikealla)
+        val headerRow = LinearLayout(context).apply {
             orientation = HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(12), dp(8), dp(10), dp(6))
         }
-
-        btnPrev = ImageButton(context).apply {
-            scaleType = ImageView.ScaleType.CENTER
-            setPadding(0, 0, 0, 0)
-            contentDescription = "Edellinen kuukausi"
-            setOnClickListener {
-                UiStyleHelper.performTickHaptic(it)
-                displayedMonth = displayedMonth.minusMonths(1)
-                animateMonthSlide(-1)
-                loadMonth(forceNetwork = false, fromSwipe = false)
-            }
-        }
-        navRow.addView(btnPrev, LayoutParams(dp(40), dp(38)))
 
         txtMonthTitle = TextView(context).apply {
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 18.5f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f)
             setTypeface(null, Typeface.BOLD)
-            gravity = Gravity.CENTER
-            setPadding(dp(12), dp(6), dp(12), dp(6))
-            compoundDrawablePadding = dp(4)
-            setOnClickListener { showMonthJumpDialog() }
+            gravity = Gravity.START or Gravity.CENTER_VERTICAL
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            setPadding(dp(4), dp(6), dp(8), dp(6))
+            compoundDrawablePadding = dp(5)
+            setOnClickListener {
+                UiStyleHelper.performTickHaptic(it)
+                showMonthJumpDialog()
+            }
         }
         val titleWrap = FrameLayout(context).apply {
             addView(
                 txtMonthTitle,
-                FrameLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.CENTER)
+                FrameLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.START or Gravity.CENTER_VERTICAL)
             )
         }
-        navRow.addView(
+        headerRow.addView(
             titleWrap,
             LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply {
-                marginStart = dp(6)
-                marginEnd = dp(6)
+                marginEnd = dp(8)
             }
         )
 
-        btnNext = ImageButton(context).apply {
+        btnList = ImageButton(context).apply {
             scaleType = ImageView.ScaleType.CENTER
             setPadding(0, 0, 0, 0)
-            contentDescription = "Seuraava kuukausi"
-            setOnClickListener {
-                UiStyleHelper.performTickHaptic(it)
-                displayedMonth = displayedMonth.plusMonths(1)
-                animateMonthSlide(1)
-                loadMonth(forceNetwork = false, fromSwipe = false)
-            }
-        }
-        navRow.addView(btnNext, LayoutParams(dp(40), dp(38)))
-
-        headerArea.addView(navRow, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-
-        val actionRow = LinearLayout(context).apply {
-            orientation = HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(2), dp(6), dp(2), 0)
-        }
-
-        btnToday = Button(context).apply {
-            isAllCaps = false
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-            setTypeface(null, Typeface.BOLD)
-            setPadding(dp(12), dp(2), dp(12), dp(2))
-            minHeight = 0
-            minimumHeight = dp(32)
-            setOnClickListener {
-                UiStyleHelper.performTickHaptic(it)
-                jumpToCurrentMonth()
-            }
-        }
-        actionRow.addView(btnToday, LayoutParams(LayoutParams.WRAP_CONTENT, dp(32)))
-
-        btnRefresh = ImageButton(context).apply {
-            scaleType = ImageView.ScaleType.CENTER
-            setPadding(0, 0, 0, 0)
-            contentDescription = "Päivitä"
-            setOnClickListener {
-                UiStyleHelper.animateRefreshSpin(it)
-                loadMonth(forceNetwork = true, fromSwipe = false)
-            }
-        }
-        actionRow.addView(
-            btnRefresh,
-            LayoutParams(dp(36), dp(32)).apply {
-                marginStart = dp(6)
-            }
-        )
-
-        btnShare = Button(context).apply {
-            isAllCaps = false
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-            setTypeface(null, Typeface.BOLD)
-            setPadding(dp(10), dp(2), dp(12), dp(2))
-            minWidth = 0
-            minimumWidth = 0
-            minHeight = 0
-            minimumHeight = dp(32)
-            compoundDrawablePadding = dp(5)
-            setOnClickListener { openShareMenu() }
-        }
-        actionRow.addView(
-            btnShare,
-            LayoutParams(LayoutParams.WRAP_CONTENT, dp(32)).apply {
-                marginStart = dp(6)
-            }
-        )
-
-        btnList = Button(context).apply {
-            isAllCaps = false
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-            setTypeface(null, Typeface.BOLD)
-            setPadding(dp(10), dp(2), dp(12), dp(2))
-            minWidth = 0
-            minimumWidth = 0
-            minHeight = 0
-            minimumHeight = dp(32)
+            contentDescription = "Viikkoluettelo"
             setOnClickListener {
                 UiStyleHelper.performTickHaptic(it)
                 val anchor = if (YearMonth.now() == displayedMonth) LocalDate.now() else displayedMonth.atDay(1)
                 showSurroundingDaysListSheet(anchor)
             }
         }
-        actionRow.addView(
-            btnList,
-            LayoutParams(LayoutParams.WRAP_CONTENT, dp(32)).apply {
-                marginStart = dp(6)
-            }
-        )
+        headerRow.addView(btnList, LayoutParams(dp(38), dp(38)))
 
         btnSearch = ImageButton(context).apply {
             scaleType = ImageView.ScaleType.CENTER
             setPadding(0, 0, 0, 0)
             contentDescription = "Etsi vuoroja ja vapaita"
-            setOnClickListener { showShiftSearchSheet() }
+            setOnClickListener {
+                UiStyleHelper.performTickHaptic(it)
+                showShiftSearchSheet()
+            }
         }
-        actionRow.addView(
+        headerRow.addView(
             btnSearch,
-            LayoutParams(dp(36), dp(32)).apply {
-                marginStart = dp(6)
+            LayoutParams(dp(38), dp(38)).apply {
+                marginStart = dp(8)
             }
         )
 
-        val spacer = View(context)
-        actionRow.addView(spacer, LayoutParams(0, 1, 1f))
-
-        txtStatus = TextView(context).apply {
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
-            setPadding(dp(6), 0, 0, 0)
-            UiStyleHelper.applyTabularNums(this)
+        btnMore = ImageButton(context).apply {
+            scaleType = ImageView.ScaleType.CENTER
+            setPadding(0, 0, 0, 0)
+            contentDescription = "Lisää toimintoja"
+            setOnClickListener {
+                UiStyleHelper.performTickHaptic(it)
+                showMoreActionsSheet()
+            }
         }
-        actionRow.addView(txtStatus, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
+        headerRow.addView(
+            btnMore,
+            LayoutParams(dp(38), dp(38)).apply {
+                marginStart = dp(8)
+            }
+        )
 
-        headerArea.addView(actionRow, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-        addView(headerArea, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        addView(headerRow, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
 
         swipeRefresh = SwipeRefreshLayout(context).apply {
             setOnRefreshListener { loadMonth(forceNetwork = true, fromSwipe = true) }
@@ -518,22 +429,16 @@ class NativeShiftsView(
         val chipBg = UiStyleHelper.headerCellHex(context)
         val accent = UiStyleHelper.accentHex(context)
         val primary = UiStyleHelper.textPrimaryHex(context)
-        val soft = UiStyleHelper.textSoftHex(context)
         val muted = UiStyleHelper.textMutedHex(context)
         val secondary = UiStyleHelper.textSecondaryHex(context)
 
         val primaryColor = Color.parseColor(primary)
-        val softColor = Color.parseColor(soft)
         val mutedColor = Color.parseColor(muted)
 
         setBackgroundColor(Color.parseColor(bg))
         topLoadingBar.indeterminateTintList = ColorStateList.valueOf(Color.parseColor(accent))
         UiStyleHelper.configureSwipeRefresh(swipeRefresh)
 
-        btnPrev.setImageDrawable(UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_chevron_left, accent))
-        btnPrev.background = UiStyleHelper.rippleHairlineBg(context, chipBg, 99f, strokeHex = null)
-        btnNext.setImageDrawable(UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_chevron_right, accent))
-        btnNext.background = UiStyleHelper.rippleHairlineBg(context, chipBg, 99f, strokeHex = null)
         txtMonthTitle.setTextColor(primaryColor)
         txtMonthTitle.setCompoundDrawables(
             null,
@@ -543,23 +448,12 @@ class NativeShiftsView(
         )
         txtMonthTitle.background = UiStyleHelper.rippleTransparentBg(context, 12f)
 
-        btnToday.setTextColor(softColor)
-        btnToday.background = UiStyleHelper.rippleHairlineBg(context, chipBg, 99f, strokeHex = null)
-        btnRefresh.setImageDrawable(UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_refresh, accent))
-        btnRefresh.background = UiStyleHelper.rippleHairlineBg(context, chipBg, 99f, strokeHex = null)
-        btnShare.setTextColor(softColor)
-        btnShare.setCompoundDrawables(
-            UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_share, muted, 14),
-            null,
-            null,
-            null
-        )
-        btnShare.background = UiStyleHelper.rippleHairlineBg(context, chipBg, 99f, strokeHex = null)
-        btnList.setTextColor(softColor)
+        btnList.setImageDrawable(UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_list, secondary))
         btnList.background = UiStyleHelper.rippleHairlineBg(context, chipBg, 99f, strokeHex = null)
         btnSearch.setImageDrawable(UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_search, secondary))
         btnSearch.background = UiStyleHelper.rippleHairlineBg(context, chipBg, 99f, strokeHex = null)
-        txtStatus.setTextColor(mutedColor)
+        btnMore.setImageDrawable(UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_more, secondary))
+        btnMore.background = UiStyleHelper.rippleHairlineBg(context, chipBg, 99f, strokeHex = null)
 
         txtSummaryMain.setTextColor(primaryColor)
         txtSummarySub.setTextColor(mutedColor)
@@ -638,10 +532,10 @@ class NativeShiftsView(
         val en = DemoModeHelper.isEnglish(context)
         val monthName = (if (en) EN_MONTHS else FI_MONTHS)[displayedMonth.monthValue - 1]
         txtMonthTitle.text = "$monthName ${displayedMonth.year}"
-        btnToday.text = if (en) "Today" else "Tänään"
-        btnShare.text = if (en) "Share" else "Jaa"
         txtSummaryHint.text = if (en) "Allowances" else "Lisät"
-        btnList.text = if (en) "List" else "Lista"
+        btnList.contentDescription = if (en) "Weekly list" else "Viikkoluettelo"
+        btnSearch.contentDescription = if (en) "Search shifts and free weekends" else "Etsi vuoroja ja vapaita"
+        btnMore.contentDescription = if (en) "More actions" else "Lisää toimintoja"
     }
 
     private fun buildCombinedDayMap(): Map<LocalDate, CalendarDisplayDay> {
@@ -799,7 +693,7 @@ class NativeShiftsView(
         if (DemoModeHelper.isDemoEnabled(context)) {
             swipeRefresh.isRefreshing = false
             topLoadingBar.visibility = View.INVISIBLE
-            txtStatus.text = "Demo"
+            lastStatusText = "Demo"
             val demoShifts = DemoModeHelper.generateDemoWorkShifts(context)
             currentData = NumeronApiClient.buildMonthDisplayFromCachedShifts(demoShifts, ym.year, ym.monthValue)
                 ?: MonthDisplayData(ym.year, ym.monthValue, emptyMap())
@@ -819,7 +713,7 @@ class NativeShiftsView(
         if (baseUrl.isBlank()) {
             swipeRefresh.isRefreshing = false
             topLoadingBar.visibility = View.INVISIBLE
-            txtStatus.text = if (en) "Set organization in Settings" else "Aseta organisaatio asetuksista"
+            lastStatusText = if (en) "Set organization in Settings" else "Aseta organisaatio asetuksista"
             currentData = MonthDisplayData(ym.year, ym.monthValue, emptyMap())
             adjacentDayMap = emptyMap()
             adjacentLoadedMonths = emptySet()
@@ -835,7 +729,7 @@ class NativeShiftsView(
             if (!forceNetwork && (System.currentTimeMillis() - memEntry.second) < 120_000L) {
                 swipeRefresh.isRefreshing = false
                 topLoadingBar.visibility = View.INVISIBLE
-                txtStatus.text = UiStyleHelper.formatUpdatedLabel(context, memEntry.second, isCache = false)
+                lastStatusText = UiStyleHelper.formatUpdatedLabel(context, memEntry.second, isCache = false)
                 loadJob = scope.launch {
                     val adjPair = withContext(Dispatchers.IO) { loadAdjacentMonthsCacheSync(ym) }
                     if (ym == displayedMonth) {
@@ -890,7 +784,7 @@ class NativeShiftsView(
             if (!fromSwipe) {
                 topLoadingBar.visibility = View.VISIBLE
             }
-            txtStatus.text = if (!forceNetwork && hasAnyCache) {
+            lastStatusText = if (!forceNetwork && hasAnyCache) {
                 if (en) "Updating…" else "Päivitetään…"
             } else {
                 if (en) "Loading…" else "Ladataan…"
@@ -915,7 +809,7 @@ class NativeShiftsView(
                     storeMemoryMonth(ym, parsed, fetchedAt)
                     currentData = parsed
                     currentMonthLoaded = true
-                    txtStatus.text = UiStyleHelper.formatUpdatedLabel(context, fetchedAt, isCache = false)
+                    lastStatusText = UiStyleHelper.formatUpdatedLabel(context, fetchedAt, isCache = false)
                     renderCalendarGridIfChanged()
                     scheduleNextMonthPrefetch(ym)
 
@@ -985,7 +879,7 @@ class NativeShiftsView(
                 }
             }
 
-            txtStatus.text = if (hasAnyCache) {
+            lastStatusText = if (hasAnyCache) {
                 UiStyleHelper.formatUpdatedLabel(context, cachedAtMs, isCache = true)
                     .ifEmpty { if (en) "Offline cache" else "Välimuisti" }
             } else {
@@ -1136,6 +1030,122 @@ class NativeShiftsView(
         val prevEnd = latestPrevEnd ?: return null
         val restMins = Duration.between(prevEnd, firstStartDt).toMinutes()
         return if (restMins in 0L..659L) restMins else null
+    }
+
+    private fun showMoreActionsSheet() {
+        val en = DemoModeHelper.isEnglish(context)
+        val altBg = UiStyleHelper.cardAltHex(context)
+        val accentHex = UiStyleHelper.accentHex(context)
+        val primaryColor = Color.parseColor(UiStyleHelper.textPrimaryHex(context))
+        val mutedColor = Color.parseColor(UiStyleHelper.textMutedHex(context))
+
+        val root = LinearLayout(context).apply {
+            orientation = VERTICAL
+            setPadding(dp(20), dp(4), dp(20), dp(6))
+        }
+
+        root.addView(
+            TextView(context).apply {
+                text = if (en) "CALENDAR ACTIONS" else "KALENTERIN TOIMINNOT"
+                setTextColor(Color.parseColor(accentHex))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                setTypeface(null, Typeface.BOLD)
+                letterSpacing = 0.06f
+            }
+        )
+
+        if (lastStatusText.isNotBlank()) {
+            root.addView(
+                TextView(context).apply {
+                    text = lastStatusText
+                    setTextColor(mutedColor)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                    setPadding(0, dp(3), 0, dp(12))
+                    UiStyleHelper.applyTabularNums(this)
+                }
+            )
+        } else {
+            root.addView(View(context), LayoutParams(1, dp(10)))
+        }
+
+        val dialog = UiStyleHelper.createBottomSheetDialog(context, root)
+
+        fun addActionRow(label: String, iconRes: Int?, iconTintHex: String, onClick: () -> Unit) {
+            val row = LinearLayout(context).apply {
+                orientation = HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                background = UiStyleHelper.rippleHairlineBg(context, altBg, 12f, strokeHex = null)
+                setPadding(dp(14), dp(12), dp(12), dp(12))
+                setOnClickListener {
+                    UiStyleHelper.performTickHaptic(it)
+                    dialog.dismiss()
+                    onClick()
+                }
+            }
+            if (iconRes != null) {
+                row.addView(
+                    ImageView(context).apply {
+                        setImageDrawable(UiStyleHelper.tintedIconDrawable(context, iconRes, iconTintHex, 18))
+                        scaleType = ImageView.ScaleType.CENTER_INSIDE
+                    },
+                    LayoutParams(dp(20), dp(20)).apply { marginEnd = dp(12) }
+                )
+            }
+            row.addView(
+                TextView(context).apply {
+                    text = label
+                    setTextColor(primaryColor)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
+                    setTypeface(null, Typeface.BOLD)
+                },
+                LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)
+            )
+            row.addView(
+                ImageView(context).apply {
+                    setImageDrawable(UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_chevron_small, UiStyleHelper.textMutedHex(context)))
+                    scaleType = ImageView.ScaleType.CENTER_INSIDE
+                },
+                LayoutParams(dp(16), dp(16))
+            )
+            root.addView(
+                row,
+                LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                    bottomMargin = dp(8)
+                }
+            )
+        }
+
+        if (!isOnCurrentMonth()) {
+            addActionRow(
+                label = if (en) "Jump to today" else "Siirry tähän kuukauteen",
+                iconRes = R.drawable.ic_nav_shifts,
+                iconTintHex = accentHex
+            ) {
+                jumpToCurrentMonth()
+            }
+        }
+
+        addActionRow(
+            label = if (en) "Refresh month" else "Päivitä kuukausi",
+            iconRes = R.drawable.ic_refresh,
+            iconTintHex = accentHex
+        ) {
+            loadMonth(forceNetwork = true, fromSwipe = false)
+        }
+
+        addActionRow(
+            label = if (en) "Share shifts" else "Jaa työvuorot",
+            iconRes = R.drawable.ic_share,
+            iconTintHex = UiStyleHelper.textSecondaryHex(context)
+        ) {
+            openShareMenu()
+        }
+
+        root.addView(
+            createDialogCloseButton(en) { dialog.dismiss() },
+            LayoutParams(LayoutParams.MATCH_PARENT, dp(40)).apply { topMargin = dp(2) }
+        )
+        dialog.show()
     }
 
     private fun openShareMenu() {
@@ -3382,17 +3392,45 @@ class NativeShiftsView(
             val today = LocalDate.now()
             val rows = mutableListOf<SearchRow>()
 
+            fun cleanSearchAbsenceTitle(raw: String): String {
+                val trimmed = raw.trim()
+                return if (trimmed.startsWith("vuosiloma, ennalta tiedetty", ignoreCase = true)) {
+                    "Vuosiloma"
+                } else {
+                    trimmed
+                }
+            }
+
             if (selectedFilter == "FREE_WEEKENDS") {
+                val anchorMonday = resolvePeriodAnchorMonday()
+                val scheduledPeriodIndices = HashSet<Long>()
+                var maxScheduledPeriodEnd: LocalDate? = null
+                for ((d, day) in loadedDaysMap) {
+                    if (day.shifts.isNotEmpty()) {
+                        val period = resolvePeriodRange(d, anchorMonday)
+                        scheduledPeriodIndices.add(period.index)
+                        if (maxScheduledPeriodEnd == null || period.end.isAfter(maxScheduledPeriodEnd)) {
+                            maxScheduledPeriodEnd = period.end
+                        }
+                    }
+                }
+                val limitDate = maxScheduledPeriodEnd
                 var sat = today.with(TemporalAdjusters.nextOrSame(DayOfWeek.SATURDAY))
-                while (!sat.isAfter(maxKnownDate) && rows.size < 10) {
+                while (limitDate != null && !sat.isAfter(limitDate) && !sat.isAfter(maxKnownDate) && rows.size < 10) {
                     val sun = sat.plusDays(1)
-                    if (YearMonth.from(sat) in loadedYearMonths && YearMonth.from(sun) in loadedYearMonths) {
+                    val periodIdx = resolvePeriodRange(sat, anchorMonday).index
+                    if (periodIdx in scheduledPeriodIndices &&
+                        YearMonth.from(sat) in loadedYearMonths &&
+                        YearMonth.from(sun) in loadedYearMonths
+                    ) {
                         val satShifts = loadedDaysMap[sat]?.shifts.orEmpty()
                         val sunShifts = loadedDaysMap[sun]?.shifts.orEmpty()
                         if (satShifts.isEmpty() && sunShifts.isEmpty()) {
                             val wk = sat.get(WeekFields.ISO.weekOfWeekBasedYear())
                             val absNote = (loadedDaysMap[sat]?.absences.orEmpty() + loadedDaysMap[sun]?.absences.orEmpty())
-                                .map { it.title }.distinct().joinToString(", ")
+                                .map { cleanSearchAbsenceTitle(it.title) }
+                                .distinct()
+                                .joinToString(", ")
                             val sub = if (absNote.isNotEmpty()) {
                                 (if (en) "Wk $wk • $absNote" else "Vko $wk • $absNote")
                             } else {
@@ -3403,35 +3441,75 @@ class NativeShiftsView(
                     }
                     sat = sat.plusWeeks(1)
                 }
+            } else if (selectedFilter == "LEAVES") {
+                val datesByKey = LinkedHashMap<Pair<String, String>, Pair<String, MutableSet<LocalDate>>>()
+                for ((d, day) in loadedDaysMap) {
+                    for (a in day.absences) {
+                        val cleanTitle = cleanSearchAbsenceTitle(a.title)
+                        val key = a.kind to cleanTitle.lowercase()
+                        val entry = datesByKey.getOrPut(key) { cleanTitle to mutableSetOf() }
+                        entry.second.add(d)
+                    }
+                }
+                val spans = mutableListOf<Triple<LocalDate, LocalDate, Pair<String, String>>>()
+                for ((key, pair) in datesByKey) {
+                    val (displayTitle, dateSet) = pair
+                    val sorted = dateSet.sorted()
+                    if (sorted.isEmpty()) continue
+                    var runStart = sorted[0]
+                    var runEnd = sorted[0]
+                    for (i in 1 until sorted.size) {
+                        val cur = sorted[i]
+                        if (cur == runEnd.plusDays(1)) {
+                            runEnd = cur
+                        } else {
+                            if (!runEnd.isBefore(today)) {
+                                spans.add(Triple(runStart, runEnd, displayTitle to key.first))
+                            }
+                            runStart = cur
+                            runEnd = cur
+                        }
+                    }
+                    if (!runEnd.isBefore(today)) {
+                        spans.add(Triple(runStart, runEnd, displayTitle to key.first))
+                    }
+                }
+                spans.sortBy { it.first }
+                for ((sDate, eDate, info) in spans.take(14)) {
+                    val (displayTitle, kind) = info
+                    val dowStart = (if (en) EN_WEEKDAYS else FI_WEEKDAYS)[sDate.dayOfWeek.value - 1]
+                    val dowEnd = (if (en) EN_WEEKDAYS else FI_WEEKDAYS)[eDate.dayOfWeek.value - 1]
+                    val rangeTitle = if (sDate == eDate) {
+                        "$dowStart ${sDate.format(FMT_DATE_SINGLE)}"
+                    } else {
+                        "$dowStart ${sDate.format(FMT_SHORT_DATE)} – $dowEnd ${eDate.format(FMT_SHORT_DATE)}"
+                    }
+                    val targetJump = if (sDate.isBefore(today)) today else sDate
+                    rows.add(
+                        SearchRow(
+                            targetJump,
+                            rangeTitle,
+                            displayTitle,
+                            if (kind == "sick") "#EF4444" else "#22C55E"
+                        )
+                    )
+                }
             } else {
                 val sortedDates = loadedDaysMap.keys.filter { !it.isBefore(today) }.sorted()
                 for (d in sortedDates) {
                     if (rows.size >= 14) break
                     val day = loadedDaysMap[d] ?: continue
                     val dow = (if (en) EN_WEEKDAYS else FI_WEEKDAYS)[d.dayOfWeek.value - 1]
-                    if (selectedFilter == "LEAVES") {
-                        for (a in day.absences) {
-                            rows.add(
-                                SearchRow(
-                                    d,
-                                    "$dow ${d.format(FMT_DATE_SINGLE)}",
-                                    a.title,
-                                    if (a.kind == "sick") "#EF4444" else "#22C55E"
-                                )
-                            )
-                        }
-                    } else {
-                        for (s in day.shifts) {
-                            val kind = classifyShift(s)
-                            if (kind.name == selectedFilter) {
-                                val col = when (kind) {
-                                    ShiftKind.NIGHT -> "#A855F7"
-                                    ShiftKind.EVENING -> "#F59E0B"
-                                    ShiftKind.MORNING -> "#22C55E"
-                                }
-                                val loc = s.location.takeIf { it.isNotBlank() }?.let { " • $it" }.orEmpty()
-                                rows.add(SearchRow(d, "$dow ${d.format(FMT_DATE_SINGLE)}", "${s.startText}–${s.endText}$loc", col))
+                    for (s in day.shifts) {
+                        val kind = classifyShift(s)
+                        if (kind.name == selectedFilter) {
+                            val col = when (kind) {
+                                ShiftKind.NIGHT -> "#A855F7"
+                                ShiftKind.EVENING -> "#F59E0B"
+                                ShiftKind.MORNING -> "#22C55E"
                             }
+                            val loc = s.location.takeIf { it.isNotBlank() }?.let { " • $it" }.orEmpty()
+                            rows.add(SearchRow(d, "$dow ${d.format(FMT_DATE_SINGLE)}", "${s.startText}–${s.endText}$loc", col))
                         }
                     }
                 }
@@ -3531,7 +3609,7 @@ class NativeShiftsView(
                 val nowYm = YearMonth.now()
                 if (DemoModeHelper.isDemoEnabled(context)) {
                     val demoShifts = DemoModeHelper.generateDemoWorkShifts(context)
-                    for (mOff in 0L..5L) {
+                    for (mOff in -1L..5L) {
                         val ym = nowYm.plusMonths(mOff)
                         val data = NumeronApiClient.buildMonthDisplayFromCachedShifts(demoShifts, ym.year, ym.monthValue)
                         if (data != null) {
@@ -3541,7 +3619,7 @@ class NativeShiftsView(
                     }
                 } else {
                     val cachedShifts by lazy { CalendarSyncHelper.loadCachedShifts(context) }
-                    for (mOff in 0L..5L) {
+                    for (mOff in -1L..5L) {
                         val ym = nowYm.plusMonths(mOff)
                         val mem = getMemoryMonth(ym)?.first
                         val disk = mem ?: NumeronApiClient.loadMonthDisplayCache(context, ym.year, ym.monthValue)
@@ -3556,12 +3634,12 @@ class NativeShiftsView(
                         }
                     }
                 }
-                // Rajataan vapaa-viikonloppuhaku vain oikeasti ladattuihin kuukausiin viimeisimpään merkintään asti
+                // Rajataan vapaa-viikonloppuhaku viimeisimmän työvuoron sisältävän 3 viikon jakson loppuun
                 val lastShiftDate = map.entries
-                    .filter { it.value.shifts.isNotEmpty() || it.value.absences.isNotEmpty() }
+                    .filter { it.value.shifts.isNotEmpty() }
                     .maxOfOrNull { it.key }
                     ?: nowYm.atEndOfMonth()
-                val horizon = YearMonth.from(lastShiftDate).atEndOfMonth()
+                val horizon = resolvePeriodRange(lastShiftDate, resolvePeriodAnchorMonday()).end
                 Triple(map, monthsWithData, horizon)
             }
             if (dialog.isShowing) {
