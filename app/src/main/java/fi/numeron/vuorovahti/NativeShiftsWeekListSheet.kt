@@ -28,6 +28,8 @@ import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.YearMonth
 import kotlin.math.abs
+import android.view.KeyEvent
+import java.time.temporal.WeekFields
 
 internal fun NativeShiftsView.buildDemoWeekEntries(wkMon: LocalDate): List<DayListEntry> {
     val en = DemoModeHelper.isEnglish(context)
@@ -211,7 +213,7 @@ internal fun NativeShiftsView.showSurroundingDaysListSheet(initialDate: LocalDat
 
     var activeAnchor = initialDate
     var activeJob: Job? = null
-    val weekFields = java.time.temporal.WeekFields.ISO
+    val weekFields = WeekFields.ISO
 
     fun renderEntries(entries: List<DayListEntry>, focusDate: LocalDate?) {
         itemsHost.removeAllViews()
@@ -550,8 +552,8 @@ internal fun NativeShiftsView.showSurroundingDaysListSheet(initialDate: LocalDat
     }
 
     dialog.setOnKeyListener { _, keyCode, event ->
-        if (keyCode == android.view.KeyEvent.KEYCODE_BACK &&
-            event.action == android.view.KeyEvent.ACTION_UP &&
+        if (keyCode == KeyEvent.KEYCODE_BACK &&
+            event.action == KeyEvent.ACTION_UP &&
             activeAnchor.with(DayOfWeek.MONDAY) != initMondayRef
         ) {
             UiStyleHelper.performTickHaptic(listScroll)

@@ -36,6 +36,10 @@ object CalendarSyncHelper {
     private val syncLock = Any()
     private val cacheLock = Any()
     @Volatile
+    private var cachedShiftsModMs: Long = -1L
+    @Volatile
+    private var cachedShiftsFileLen: Long = -1L
+    @Volatile
     private var cachedShiftsRawJson: String? = null
     @Volatile
     private var cachedShiftsList: List<WorkShift>? = null
@@ -217,14 +221,10 @@ object CalendarSyncHelper {
         if (shift.isAllDayLeave) {
             return if (isVacationLeaveShift(shift)) (keys.basilGreenKey ?: keys.greenKey) else null
         }
-        val startMinutes = shift.start.hour * 60 + shift.start.minute
-        val endMinutes = shift.end.hour * 60 + shift.end.minute
-        val crossesMidnight = shift.end.toLocalDate().isAfter(shift.start.toLocalDate()) || endMinutes < startMinutes
-
-        return when {
-            crossesMidnight || startMinutes >= 20 * 60 || startMinutes < 4 * 60 -> keys.purpleKey
-            startMinutes >= 11 * 60 + 30 -> keys.orangeKey
-            else -> keys.greenKey
+        return when (ShiftDomainUtils.classifyShift(shift)) {
+            ShiftDomainUtils.ShiftCategory.NIGHT -> keys.purpleKey
+            ShiftDomainUtils.ShiftCategory.EVENING -> keys.orangeKey
+            ShiftDomainUtils.ShiftCategory.MORNING -> keys.greenKey
         }
     }
 
@@ -681,26 +681,11 @@ object CalendarSyncHelper {
     private fun shiftsCacheFile(context: Context): File =
         File(context.applicationContext.filesDir, SHIFTS_CACHE_FILE)
 
-    private fun writeShiftsFileAtomicallyLocked(file: File, content: String) {
-        val tmp = File(file.parentFile, "${file.name}.tmp")
-        try {
-            tmp.writeText(content, Charsets.UTF_8)
-            if (!tmp.renameTo(file)) {
-                file.writeText(content, Charsets.UTF_8)
-                tmp.delete()
-            }
-        } catch (_: Exception) {
-            tmp.delete()
-            try {
-                file.writeText(content, Charsets.UTF_8)
-            } catch (_: Exception) {
-            }
-        }
-    }
-
     fun clearCachedShifts(context: Context) {
         val appCtx = context.applicationContext
         synchronized(cacheLock) {
+            cachedShiftsModMs = -1L
+            cachedShiftsFileLen = -1L
             cachedShiftsRawJson = null
             cachedShiftsList = null
             try {
@@ -742,9 +727,12 @@ object CalendarSyncHelper {
         val raw = arr.toString()
         val snapshot = shifts.toList()
         synchronized(cacheLock) {
+            val file = shiftsCacheFile(appCtx)
+            ShiftDomainUtils.writeFileAtomically(file, raw)
             cachedShiftsRawJson = raw
             cachedShiftsList = snapshot
-            writeShiftsFileAtomicallyLocked(shiftsCacheFile(appCtx), raw)
+            cachedShiftsModMs = file.lastModified()
+            cachedShiftsFileLen = file.length()
         }
         val prefs = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         if (prefs.contains("cached_work_shifts_json")) {
@@ -769,17 +757,29 @@ object CalendarSyncHelper {
 
     fun loadCachedShifts(context: Context): List<WorkShift>? {
         val appCtx = context.applicationContext
+        var loadedModMs = -1L
+        var loadedFileLen = -1L
         val raw: String? = synchronized(cacheLock) {
             val file = shiftsCacheFile(appCtx)
             if (file.exists()) {
+                val modMs = file.lastModified()
+                val fileLen = file.length()
+                val mem = cachedShiftsList
+                if (mem != null && modMs > 0L && modMs == cachedShiftsModMs && fileLen == cachedShiftsFileLen) {
+                    return mem
+                }
+                loadedModMs = modMs
+                loadedFileLen = fileLen
                 val diskRaw = try {
                     file.readText(Charsets.UTF_8)
                 } catch (_: Exception) {
                     null
                 }
                 if (diskRaw != null) {
-                    if (diskRaw == cachedShiftsRawJson && cachedShiftsList != null) {
-                        return cachedShiftsList
+                    if (diskRaw == cachedShiftsRawJson && mem != null) {
+                        cachedShiftsModMs = modMs
+                        cachedShiftsFileLen = fileLen
+                        return mem
                     }
                     diskRaw
                 } else {
@@ -790,13 +790,19 @@ object CalendarSyncHelper {
                 val prefs = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
                 val legacyRaw = prefs.getString("cached_work_shifts_json", null)
                 if (legacyRaw != null) {
-                    writeShiftsFileAtomicallyLocked(file, legacyRaw)
+                    ShiftDomainUtils.writeFileAtomically(file, legacyRaw)
                     prefs.edit().remove("cached_work_shifts_json").apply()
+                    loadedModMs = file.lastModified()
+                    loadedFileLen = file.length()
                     if (legacyRaw == cachedShiftsRawJson && cachedShiftsList != null) {
+                        cachedShiftsModMs = loadedModMs
+                        cachedShiftsFileLen = loadedFileLen
                         return cachedShiftsList
                     }
                     legacyRaw
                 } else {
+                    cachedShiftsModMs = -1L
+                    cachedShiftsFileLen = -1L
                     cachedShiftsRawJson = null
                     cachedShiftsList = null
                     null

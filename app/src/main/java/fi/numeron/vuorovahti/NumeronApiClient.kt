@@ -16,6 +16,7 @@ import java.time.LocalTime
 import java.time.YearMonth
 import java.time.ZoneId
 import java.util.Locale
+import java.time.LocalDateTime
 
 object NumeronApiClient {
 
@@ -612,7 +613,7 @@ object NumeronApiClient {
     }
 
     private fun toUtcIsoTimestamp(date: LocalDate, time: LocalTime): String {
-        return java.time.LocalDateTime.of(date, time)
+        return LocalDateTime.of(date, time)
             .atZone(ZoneId.systemDefault())
             .toInstant()
             .toString()
@@ -1475,6 +1476,9 @@ object NumeronApiClient {
 
     fun loadCachedStampingState(context: Context): StampingPageState? =
         NumeronCacheStore.loadCachedStampingState(context)
+
+    fun updateCachedNextDirection(context: Context, stampedIn: Boolean) =
+        NumeronCacheStore.updateCachedNextDirection(context, stampedIn)
 
     fun loadCachedRequests(context: Context, filter: String): List<PersonRequestItem>? =
         NumeronCacheStore.loadCachedRequests(context, filter)

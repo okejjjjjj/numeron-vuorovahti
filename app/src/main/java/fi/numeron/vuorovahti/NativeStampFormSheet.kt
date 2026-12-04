@@ -24,6 +24,8 @@ import fi.numeron.vuorovahti.NativeStampView.Companion.FMT_TIME
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.LocalTime
+import android.app.DatePickerDialog
+import android.app.TimePickerDialog
 
 internal fun NativeStampView.showReasonCodeDialog() {
     val codes = currentState?.reasonCodes.orEmpty()
@@ -439,7 +441,7 @@ internal fun NativeStampView.showStampFormSheet(stampId: Long?) {
             alpha = if (panelState.isDateLocked) 0.65f else 1f
             setOnClickListener {
                 UiStyleHelper.performTickHaptic(it)
-                android.app.DatePickerDialog(
+                DatePickerDialog(
                     context,
                     { _, y, m, d ->
                         selectedDate = LocalDate.of(y, m + 1, d)
@@ -467,7 +469,7 @@ internal fun NativeStampView.showStampFormSheet(stampId: Long?) {
             UiStyleHelper.applyTabularNums(this)
             setOnClickListener {
                 UiStyleHelper.performTickHaptic(it)
-                android.app.TimePickerDialog(
+                TimePickerDialog(
                     context,
                     { _, h, min ->
                         selectedTime = LocalTime.of(h, min)

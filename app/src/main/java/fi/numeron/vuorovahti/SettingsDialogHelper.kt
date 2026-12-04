@@ -1601,9 +1601,11 @@ object SettingsDialogHelper {
         }
 
         var unsavedConfirmShowing = false
-        fun handleRequestClose() {
+        var pendingAfterSaveAction: (() -> Unit)? = null
+        fun handleRequestClose(afterClose: (() -> Unit)? = null) {
             if (!hasUnsavedChanges()) {
                 dialog.dismiss()
+                afterClose?.invoke()
                 return
             }
             if (unsavedConfirmShowing) return
@@ -1645,6 +1647,7 @@ object SettingsDialogHelper {
                 setOnClickListener {
                     sheet.dismiss()
                     dialog.dismiss()
+                    afterClose?.invoke()
                 }
             }
             val bSaveNow = Button(context).apply {
@@ -1656,6 +1659,7 @@ object SettingsDialogHelper {
                 background = UiStyleHelper.rippleGradientRoundedBg(context, "#16A34A", "#15803D", 12f)
                 UiStyleHelper.attachPressScale(this)
                 setOnClickListener {
+                    pendingAfterSaveAction = afterClose
                     sheet.dismiss()
                     btnSave.performClick()
                 }
@@ -1857,12 +1861,10 @@ object SettingsDialogHelper {
         }
 
         btnSync.setOnClickListener {
-            dialog.dismiss()
-            onManualSync()
+            handleRequestClose { onManualSync() }
         }
         btnChanges.setOnClickListener {
-            dialog.dismiss()
-            onManageChanges()
+            handleRequestClose { onManageChanges() }
         }
         btnTestNotif.setOnClickListener {
             val testMins = (editReminder.text.toString().toIntOrNull()
@@ -1968,9 +1970,13 @@ object SettingsDialogHelper {
             val shouldTriggerSync = turnedOnSync || (!initialShiftReminders && missingCacheForReminders)
 
             fun finishSave(forceSync: Boolean = false) {
+                val followUp = pendingAfterSaveAction
+                pendingAfterSaveAction = null
                 dialog.dismiss()
                 onSaved()
-                if ((shouldTriggerSync || forceSync) && !isDemo && savedUser.isNotEmpty() && savedPass.isNotEmpty() && normalizedUrl.isNotEmpty()) {
+                if (followUp != null) {
+                    followUp.invoke()
+                } else if ((shouldTriggerSync || forceSync) && !isDemo && savedUser.isNotEmpty() && savedPass.isNotEmpty() && normalizedUrl.isNotEmpty()) {
                     ShiftReminderReceiver.triggerImmediateSync(context)
                 }
             }
@@ -2102,6 +2108,7 @@ object SettingsDialogHelper {
 
         dialog.setOnDismissListener {
             isDialogDismissed = true
+            pendingAfterSaveAction = null
             collapsibleAnimators.values.toList().forEach { it.cancel() }
             collapsibleAnimators.clear()
             testCredentialsJob?.cancel()

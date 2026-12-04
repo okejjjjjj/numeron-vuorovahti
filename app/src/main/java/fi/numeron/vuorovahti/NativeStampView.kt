@@ -48,6 +48,8 @@ import java.time.LocalTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import kotlin.math.abs
+import android.graphics.drawable.Drawable
+import java.time.YearMonth
 
 class NativeStampView(
     context: Context,
@@ -63,8 +65,6 @@ class NativeStampView(
         private val TIME_REGEX = Regex("(\\d{1,2}):(\\d{2})")
         private val DATE_DMY_REGEX = Regex("(\\d{1,2})\\.(\\d{1,2})\\.(\\d{4})")
         private val SHIFT_BOUNDS_REGEX = Regex("(\\d{1,2}):(\\d{2})\\s*[-–—]\\s*(\\d{1,2}):(\\d{2})")
-        private val FI_DOW = arrayOf("Ma", "Ti", "Ke", "To", "Pe", "La", "Su")
-        private val EN_DOW = arrayOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
     }
 
     private data class CompletedShiftInfo(
@@ -622,7 +622,7 @@ class NativeStampView(
         textColor: Int,
         rippleHex: String,
         strokeHex: String?,
-        finalDrawable: android.graphics.drawable.Drawable
+        finalDrawable: Drawable
     ) {
         btnPunch.setTextColor(textColor)
         val prevMode = lastPunchVisualMode
@@ -1586,7 +1586,7 @@ class NativeStampView(
             ?.minByOrNull { it.start }
 
         if (nextFromShifts != null) {
-            val dow = (if (en) EN_DOW else FI_DOW)[nextFromShifts.start.dayOfWeek.value - 1]
+            val dow = (if (en) ShiftDomainUtils.EN_WEEKDAYS else ShiftDomainUtils.FI_WEEKDAYS)[nextFromShifts.start.dayOfWeek.value - 1]
             val datePart = nextFromShifts.start.format(FMT_SHORT_DATE)
             val timePart = "${nextFromShifts.start.format(FMT_TIME)}–${nextFromShifts.end.format(FMT_TIME)}"
             val locPart = nextFromShifts.location.takeIf { it.isNotBlank() }?.let { " • $it" }.orEmpty()
@@ -1599,7 +1599,7 @@ class NativeStampView(
 
         if (!DemoModeHelper.isDemoEnabled(context)) {
             val today = now.toLocalDate()
-            val months = listOf(java.time.YearMonth.from(today), java.time.YearMonth.from(today).plusMonths(1))
+            val months = listOf(YearMonth.from(today), YearMonth.from(today).plusMonths(1))
             var bestDt: LocalDateTime? = null
             var bestLabel = ""
             for (ym in months) {
@@ -1622,7 +1622,7 @@ class NativeStampView(
                         val dt = LocalDateTime.of(d, sTime)
                         if (dt.isAfter(now) && (bestDt == null || dt.isBefore(bestDt))) {
                             bestDt = dt
-                            val dow = (if (en) EN_DOW else FI_DOW)[d.dayOfWeek.value - 1]
+                            val dow = (if (en) ShiftDomainUtils.EN_WEEKDAYS else ShiftDomainUtils.FI_WEEKDAYS)[d.dayOfWeek.value - 1]
                             val datePart = d.format(FMT_SHORT_DATE)
                             val endStr = eTime?.format(FMT_TIME) ?: sh.endText
                             val timePart = "${sTime.format(FMT_TIME)}–$endStr"

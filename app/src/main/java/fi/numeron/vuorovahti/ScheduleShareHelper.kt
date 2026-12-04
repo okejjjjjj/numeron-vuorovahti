@@ -29,8 +29,6 @@ object ScheduleShareHelper {
     private const val PREFS_NAME = "NumeronPrefs"
     private const val SHARE_CACHE_MAX_AGE_MS = 24L * 60L * 60L * 1000L
 
-    private val FI_DOW = arrayOf("Ma", "Ti", "Ke", "To", "Pe", "La", "Su")
-    private val EN_DOW = arrayOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
     private val FMT_SHORT_DATE: DateTimeFormatter = DateTimeFormatter.ofPattern("d.M.")
     private val FMT_FULL_DATE: DateTimeFormatter = DateTimeFormatter.ofPattern("d.M.yyyy")
 
@@ -184,7 +182,7 @@ object ScheduleShareHelper {
         val en = DemoModeHelper.isEnglish(context)
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val showHolidays = prefs.getBoolean("show_finnish_holidays", true)
-        val dows = if (en) EN_DOW else FI_DOW
+        val dows = if (en) ShiftDomainUtils.EN_WEEKDAYS else ShiftDomainUtils.FI_WEEKDAYS
 
         val sb = StringBuilder()
         sb.append(title).append("\n")
@@ -394,7 +392,7 @@ object ScheduleShareHelper {
         var y = (pad + headerH).toFloat()
 
         // Viikonpäiväotsikot
-        val dows = if (en) EN_DOW else FI_DOW
+        val dows = if (en) ShiftDomainUtils.EN_WEEKDAYS else ShiftDomainUtils.FI_WEEKDAYS
         for (c in 0..6) {
             val x = tableLeft + c * colW
             val rect = RectF(x, y, x + colW, y + dowH)
@@ -445,17 +443,16 @@ object ScheduleShareHelper {
                 dayData?.shifts?.forEachIndexed { idx, shift ->
                     shiftCount++
                     totalMinutes += shiftDurationMinutes(shift)
-                    val crossesMidnight = shift.endMinutes < shift.startMinutes
-                    val bgRgb = when {
-                        crossesMidnight || shift.startMinutes >= 20 * 60 || shift.startMinutes < 4 * 60 -> {
+                    val bgRgb = when (ShiftDomainUtils.classifyShift(shift)) {
+                        ShiftDomainUtils.ShiftCategory.NIGHT -> {
                             nightCount++
                             nightRgb
                         }
-                        shift.startMinutes >= 11 * 60 + 30 -> {
+                        ShiftDomainUtils.ShiftCategory.EVENING -> {
                             eveningCount++
                             eveningRgb
                         }
-                        else -> {
+                        ShiftDomainUtils.ShiftCategory.MORNING -> {
                             morningCount++
                             morningRgb
                         }

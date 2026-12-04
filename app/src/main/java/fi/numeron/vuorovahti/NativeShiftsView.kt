@@ -44,6 +44,8 @@ import java.time.Instant
 import org.jsoup.Jsoup
 import kotlin.math.abs
 import android.app.Activity
+import android.graphics.drawable.Drawable
+import android.graphics.drawable.LayerDrawable
 
 class NativeShiftsView(
     context: Context,
@@ -102,8 +104,8 @@ class NativeShiftsView(
             "Jan", "Feb", "Mar", "Apr", "May", "Jun",
             "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"
         )
-        internal val FI_WEEKDAYS = arrayOf("Ma", "Ti", "Ke", "To", "Pe", "La", "Su")
-        internal val EN_WEEKDAYS = arrayOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+        internal val FI_WEEKDAYS get() = ShiftDomainUtils.FI_WEEKDAYS
+        internal val EN_WEEKDAYS get() = ShiftDomainUtils.EN_WEEKDAYS
         internal val LEADING_NUMS_REGEX = Regex("^\\d+\\s*")
         private val MULTI_SPACE_REGEX = Regex("\\s+")
         private val ABSENCE_TIME_PREFIX_REGEX = Regex("^\\d{1,2}:\\d{2}\\s*[–-]\\s*\\d{1,2}:\\d{2}\\s+")
@@ -811,31 +813,18 @@ class NativeShiftsView(
         )
     }
 
-    internal fun resolvePeriodAnchorMonday(): LocalDate {
-        val prefs = context.getSharedPreferences("NumeronPrefs", Context.MODE_PRIVATE)
-        val raw = prefs.getString("shift_period_anchor_iso", "2026-12-28").orEmpty().trim()
-        val parsed = try {
-            LocalDate.parse(raw)
-        } catch (_: Exception) {
-            LocalDate.of(2026, 12, 28)
-        }
-        return parsed.with(DayOfWeek.MONDAY)
-    }
+    internal fun resolvePeriodAnchorMonday(): LocalDate =
+        ShiftDomainUtils.resolvePeriodAnchorMonday(context)
 
     internal fun resolvePeriodRange(date: LocalDate, anchorMonday: LocalDate): PeriodRange {
-        val monday = date.with(DayOfWeek.MONDAY)
-        val idx = Math.floorDiv(ChronoUnit.DAYS.between(anchorMonday, monday), PERIOD_DAYS)
-        val start = anchorMonday.plusDays(idx * PERIOD_DAYS)
-        return PeriodRange(idx, start, start.plusDays(PERIOD_DAYS - 1L))
+        val r = ShiftDomainUtils.resolvePeriodRange(date, anchorMonday)
+        return PeriodRange(r.index, r.start, r.end)
     }
 
-    internal fun classifyShift(shift: CalendarDisplayShift): ShiftKind {
-        val crossesMidnight = shift.endMinutes < shift.startMinutes
-        return when {
-            crossesMidnight || shift.startMinutes >= 20 * 60 || shift.startMinutes < 4 * 60 -> ShiftKind.NIGHT
-            shift.startMinutes >= 11 * 60 + 30 -> ShiftKind.EVENING
-            else -> ShiftKind.MORNING
-        }
+    internal fun classifyShift(shift: CalendarDisplayShift): ShiftKind = when (ShiftDomainUtils.classifyShift(shift)) {
+        ShiftDomainUtils.ShiftCategory.NIGHT -> ShiftKind.NIGHT
+        ShiftDomainUtils.ShiftCategory.EVENING -> ShiftKind.EVENING
+        ShiftDomainUtils.ShiftCategory.MORNING -> ShiftKind.MORNING
     }
 
     private fun shiftDurationMinutes(shift: CalendarDisplayShift): Int = ShiftDomainUtils.shiftDurationMinutes(shift)
@@ -1891,17 +1880,17 @@ class NativeShiftsView(
 
     internal fun wrapOtherLocationDrawable(
         context: Context,
-        baseDrawable: android.graphics.drawable.Drawable,
+        baseDrawable: Drawable,
         radiusDp: Float
-    ): android.graphics.drawable.Drawable {
+    ): Drawable {
         val r = UiStyleHelper.dpF(context, radiusDp)
-        val stroke = android.graphics.drawable.GradientDrawable().apply {
-            shape = android.graphics.drawable.GradientDrawable.RECTANGLE
+        val stroke = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
             cornerRadius = r
-            setColor(android.graphics.Color.TRANSPARENT)
-            setStroke(UiStyleHelper.dp(context, 2), android.graphics.Color.parseColor("#F59E0B"))
+            setColor(Color.TRANSPARENT)
+            setStroke(UiStyleHelper.dp(context, 2), Color.parseColor("#F59E0B"))
         }
-        return android.graphics.drawable.LayerDrawable(arrayOf(baseDrawable, stroke))
+        return LayerDrawable(arrayOf(baseDrawable, stroke))
     }
 
     internal fun pickShiftRgb(
@@ -1952,7 +1941,7 @@ class NativeShiftsView(
             showSurroundingDaysListSheet(reqStart, onDismissReturn = onReturnToParent)
             return
         }
-        val targetYm = java.time.YearMonth.from(reqStart)
+        val targetYm = YearMonth.from(reqStart)
         if (targetYm != displayedMonth) {
             displayedMonth = targetYm
             renderCalendarGridIfChanged(forceRender = true)
@@ -1974,5 +1963,12 @@ class NativeShiftsView(
             onDismissReturn = onReturnToParent
         )
     }
+    override fun onDetachedFromWindow() {
+        loadJob?.cancel()
+        prefetchJob?.cancel()
+        gridContainer.animate().cancel()
+        super.onDetachedFromWindow()
+    }
+
     internal fun dp(value: Int): Int = UiStyleHelper.dp(context, value)
 }

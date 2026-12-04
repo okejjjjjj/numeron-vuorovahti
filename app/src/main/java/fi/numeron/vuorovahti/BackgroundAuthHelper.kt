@@ -287,29 +287,13 @@ object BackgroundAuthHelper {
 
                 val code = conn.responseCode
 
-                conn.headerFields
+                val setCookies = conn.headerFields
                     .filterKeys { it != null && it.equals("Set-Cookie", ignoreCase = true) }
                     .values
                     .flatten()
-                    .forEach { rawCookie ->
-                        val pair = rawCookie.substringBefore(";").trim()
-                        val eqIndex = pair.indexOf('=')
-                        if (eqIndex > 0) {
-                            val name = pair.substring(0, eqIndex).trim()
-                            val value = pair.substring(eqIndex + 1).trim()
-                            val attrs = rawCookie.substringAfter(";", "")
-                            val expired = attrs.split(";").any { attr ->
-                                val trimmed = attr.trim()
-                                trimmed.equals("Max-Age=0", ignoreCase = true) ||
-                                    trimmed.startsWith("Max-Age=-", ignoreCase = true)
-                            }
-                            if (value.isNotEmpty() && !expired) {
-                                cookieStore[name] = value
-                            } else {
-                                cookieStore.remove(name)
-                            }
-                        }
-                    }
+                if (setCookies.isNotEmpty()) {
+                    SessionCookieStore.applySetCookieHeadersToMap(cookieStore, setCookies)
+                }
 
                 if (code in 300..399) {
                     val location = conn.getHeaderField("Location") ?: return null

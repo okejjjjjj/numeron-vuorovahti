@@ -126,6 +126,33 @@ object SessionCookieStore {
         }
     }
 
+    fun applySetCookieHeadersToMap(
+        target: MutableMap<String, String>,
+        rawHeaders: Collection<String>
+    ): Boolean {
+        var changed = false
+        for (raw in rawHeaders) {
+            val pair = raw.substringBefore(";").trim()
+            val eqIdx = pair.indexOf('=')
+            if (eqIdx <= 0) continue
+            val name = pair.substring(0, eqIdx).trim()
+            val value = pair.substring(eqIdx + 1).trim()
+            val attrs = raw.substringAfter(";", "")
+            val expiredByMaxAge = attrs.split(";").any { attr ->
+                val trimmed = attr.trim()
+                trimmed.equals("Max-Age=0", ignoreCase = true) ||
+                    trimmed.startsWith("Max-Age=-", ignoreCase = true)
+            }
+            if (value.isEmpty() || expiredByMaxAge) {
+                if (target.remove(name) != null) changed = true
+            } else if (target[name] != value) {
+                target[name] = value
+                changed = true
+            }
+        }
+        return changed
+    }
+
     fun mergeFromSetCookieHeaders(
         context: Context,
         baseUrl: String,
@@ -143,24 +170,8 @@ object SessionCookieStore {
                 changed = true
             }
             cachedHost = host
-            for (raw in rawHeaders) {
-                val pair = raw.substringBefore(";").trim()
-                val eqIdx = pair.indexOf('=')
-                if (eqIdx <= 0) continue
-                val name = pair.substring(0, eqIdx).trim()
-                val value = pair.substring(eqIdx + 1).trim()
-                val attrs = raw.substringAfter(";", "")
-                val expiredByMaxAge = attrs.split(";").any { attr ->
-                    val trimmed = attr.trim()
-                    trimmed.equals("Max-Age=0", ignoreCase = true) ||
-                        trimmed.startsWith("Max-Age=-", ignoreCase = true)
-                }
-                if (value.isEmpty() || expiredByMaxAge) {
-                    if (cachedCookies.remove(name) != null) changed = true
-                } else if (cachedCookies[name] != value) {
-                    cachedCookies[name] = value
-                    changed = true
-                }
+            if (applySetCookieHeadersToMap(cachedCookies, rawHeaders)) {
+                changed = true
             }
             if (changed) {
                 persistLocked(context)

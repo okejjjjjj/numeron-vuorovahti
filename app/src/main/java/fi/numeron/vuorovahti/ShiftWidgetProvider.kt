@@ -12,6 +12,7 @@ import java.time.Duration
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
+import android.os.Looper
 
 class ShiftWidgetProvider : AppWidgetProvider() {
 
@@ -41,8 +42,6 @@ class ShiftWidgetProvider : AppWidgetProvider() {
         private const val PREFS_NAME = "NumeronPrefs"
         private val FMT_TIME: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
         private val FMT_DATE: DateTimeFormatter = DateTimeFormatter.ofPattern("d.M.")
-        private val FI_DOW = arrayOf("Ma", "Ti", "Ke", "To", "Pe", "La", "Su")
-        private val EN_DOW = arrayOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
 
         private data class WidgetSnapshot(
             val isClockedIn: Boolean,
@@ -58,9 +57,8 @@ class ShiftWidgetProvider : AppWidgetProvider() {
             val btnBg: Int
         )
 
-        fun updateAllWidgets(context: Context) {
+        private fun updateAllWidgetsSync(appCtx: Context) {
             try {
-                val appCtx = context.applicationContext
                 val manager = AppWidgetManager.getInstance(appCtx)
                 val ids = manager.getAppWidgetIds(ComponentName(appCtx, ShiftWidgetProvider::class.java))
                 if (ids.isEmpty()) return
@@ -72,19 +70,27 @@ class ShiftWidgetProvider : AppWidgetProvider() {
             }
         }
 
+        fun updateAllWidgets(context: Context) {
+            val appCtx = context.applicationContext
+            if (Looper.myLooper() == Looper.getMainLooper()) {
+                AppCoroutines.launchIo {
+                    updateAllWidgetsSync(appCtx)
+                }
+            } else {
+                updateAllWidgetsSync(appCtx)
+            }
+        }
+
         private fun pickShiftColor(context: Context, shift: WorkShift?): Int {
             if (shift == null) return Color.parseColor(UiStyleHelper.accentHex(context))
             val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             val morningRgb = prefs.getInt("color_morning_rgb", SettingsDialogHelper.DEFAULT_MORNING_RGB)
             val eveningRgb = prefs.getInt("color_evening_rgb", SettingsDialogHelper.DEFAULT_EVENING_RGB)
             val nightRgb = prefs.getInt("color_night_rgb", SettingsDialogHelper.DEFAULT_NIGHT_RGB)
-            val startMin = shift.start.hour * 60 + shift.start.minute
-            val endMin = shift.end.hour * 60 + shift.end.minute
-            val crossesMidnight = shift.end.toLocalDate().isAfter(shift.start.toLocalDate()) || endMin < startMin
-            return when {
-                crossesMidnight || startMin >= 20 * 60 || startMin < 4 * 60 -> nightRgb
-                startMin >= 11 * 60 + 30 -> eveningRgb
-                else -> morningRgb
+            return when (ShiftDomainUtils.classifyShift(shift)) {
+                ShiftDomainUtils.ShiftCategory.NIGHT -> nightRgb
+                ShiftDomainUtils.ShiftCategory.EVENING -> eveningRgb
+                ShiftDomainUtils.ShiftCategory.MORNING -> morningRgb
             }
         }
 
@@ -166,7 +172,7 @@ class ShiftWidgetProvider : AppWidgetProvider() {
                     today.plusDays(1) -> if (en) "Tomorrow" else "Huomenna"
                     today.minusDays(1) -> if (en) "Yesterday" else "Eilen"
                     else -> {
-                        val dow = (if (en) EN_DOW else FI_DOW)[displayShift.start.dayOfWeek.value - 1]
+                        val dow = (if (en) ShiftDomainUtils.EN_WEEKDAYS else ShiftDomainUtils.FI_WEEKDAYS)[displayShift.start.dayOfWeek.value - 1]
                         "$dow ${displayShift.start.format(FMT_DATE)}"
                     }
                 }

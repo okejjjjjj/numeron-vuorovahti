@@ -27,6 +27,8 @@ import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.time.Duration
+import kotlin.math.abs
 
 
 enum class ChangeType {
@@ -255,8 +257,8 @@ object CalendarChangeTracker {
                 val newStartDt = Instant.ofEpochMilli(item.startMs).atZone(zone).toLocalDateTime()
                 val newEndDt = Instant.ofEpochMilli(item.endMs).atZone(zone).toLocalDateTime()
 
-                val startDeltaMins = kotlin.math.abs(java.time.Duration.between(oldStartDt, newStartDt).toMinutes())
-                val endDeltaMins = kotlin.math.abs(java.time.Duration.between(oldEndDt, newEndDt).toMinutes())
+                val startDeltaMins = abs(Duration.between(oldStartDt, newStartDt).toMinutes())
+                val endDeltaMins = abs(Duration.between(oldEndDt, newEndDt).toMinutes())
                 val titleChanged = !oldTitle.isNullOrEmpty() && oldTitle != item.title.trim()
                 val locChanged = item.prevLocation != null && item.prevLocation.trim() != item.location.trim()
                 if (startDeltaMins <= 2L && endDeltaMins <= 2L && !titleChanged && !locChanged) {

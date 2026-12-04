@@ -18,21 +18,39 @@ internal object NumeronCacheStore {
 
     private fun writeFileAtomically(file: File, content: String) {
         synchronized(cacheIoLock) {
-            val tmp = File(file.parentFile, "${file.name}.tmp")
-            try {
-                tmp.writeText(content, Charsets.UTF_8)
-                if (!tmp.renameTo(file)) {
-                    file.writeText(content, Charsets.UTF_8)
-                    tmp.delete()
-                }
-            } catch (_: Exception) {
-                tmp.delete()
-                try {
-                    file.writeText(content, Charsets.UTF_8)
-                } catch (_: Exception) {
-                }
-            }
+            ShiftDomainUtils.writeFileAtomically(file, content)
         }
+    }
+
+    fun updateCachedNextDirection(context: Context, stampedIn: Boolean) {
+        val nextDir = if (stampedIn) "OUT" else "IN"
+        val btnText = if (stampedIn) "Ulos" else "Sisään"
+        val existing = loadCachedStampingState(context)
+        val updated = if (existing != null) {
+            existing.copy(
+                nextDirection = nextDir,
+                punchButtonText = btnText
+            )
+        } else {
+            StampingPageState(
+                shiftTimes = "",
+                shiftWorkplace = "",
+                shiftDetails = "",
+                nextDirection = nextDir,
+                punchButtonText = btnText,
+                defaultReasonCode = 0,
+                reasonCodes = emptyList(),
+                latestStamps = emptyList(),
+                hasMoreStamps = false,
+                currentTake = 6,
+                verificationToken = "",
+                saveStampUrl = "/WorktimeStamping/SaveStamp",
+                validateStampSaveUrl = "/WorktimeStamping/ValidateStampSave",
+                getMoreStampsUrl = "/WorktimeStamping/GetMoreStamps",
+                fromCache = true
+            )
+        }
+        saveCachedStampingState(context, updated)
     }
 
     private fun stampingCacheFile(context: Context): File = File(context.cacheDir, "vv_stamping_state.json")

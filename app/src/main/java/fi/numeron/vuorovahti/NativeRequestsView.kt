@@ -27,6 +27,14 @@ import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import android.app.DatePickerDialog
+import android.app.TimePickerDialog
+import android.text.Editable
+import android.text.InputFilter
+import android.text.TextWatcher
+import android.view.MotionEvent
+import android.widget.EditText
+import android.widget.Switch
 
 class NativeRequestsView(
     private val context: Context,
@@ -38,8 +46,6 @@ class NativeRequestsView(
         private val FMT_DATE: DateTimeFormatter = DateTimeFormatter.ofPattern("dd.MM.yyyy")
         private val FMT_SHORT_DATE: DateTimeFormatter = DateTimeFormatter.ofPattern("dd.MM.")
         private val FMT_DATE_TIME: DateTimeFormatter = DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm")
-        private val FI_DOW = arrayOf("Ma", "Ti", "Ke", "To", "Pe", "La", "Su")
-        private val EN_DOW = arrayOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
     }
 
     private var currentFilter: String = "active"
@@ -241,13 +247,13 @@ class NativeRequestsView(
         }
     }
 
-    override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
         when (ev.actionMasked) {
-            android.view.MotionEvent.ACTION_DOWN -> {
+            MotionEvent.ACTION_DOWN -> {
                 swipeDownX = ev.x
                 swipeDownY = ev.y
             }
-            android.view.MotionEvent.ACTION_UP -> {
+            MotionEvent.ACTION_UP -> {
                 val dx = ev.x - swipeDownX
                 val dy = ev.y - swipeDownY
                 if (kotlin.math.abs(dx) > dp(64) && kotlin.math.abs(dx) > kotlin.math.abs(dy) * 1.8f) {
@@ -259,8 +265,8 @@ class NativeRequestsView(
                         order[(idx - 1).coerceAtLeast(0)]
                     }
                     if (nextFilter != currentFilter) {
-                        val cancelEv = android.view.MotionEvent.obtain(ev)
-                        cancelEv.action = android.view.MotionEvent.ACTION_CANCEL
+                        val cancelEv = MotionEvent.obtain(ev)
+                        cancelEv.action = MotionEvent.ACTION_CANCEL
                         super.dispatchTouchEvent(cancelEv)
                         cancelEv.recycle()
                         selectFilterBySwipe(nextFilter, this)
@@ -433,7 +439,7 @@ class NativeRequestsView(
     }
 
     private fun formatDateWithDow(date: LocalDate, en: Boolean, includeYear: Boolean = true): String {
-        val dow = (if (en) EN_DOW else FI_DOW)[date.dayOfWeek.value - 1]
+        val dow = (if (en) ShiftDomainUtils.EN_WEEKDAYS else ShiftDomainUtils.FI_WEEKDAYS)[date.dayOfWeek.value - 1]
         val dStr = date.format(if (includeYear) FMT_DATE else FMT_SHORT_DATE)
         return "$dow $dStr"
     }
@@ -933,7 +939,7 @@ class NativeRequestsView(
                     },
                     LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)
                 )
-                val swFullDay = android.widget.Switch(context).apply {
+                val swFullDay = Switch(context).apply {
                     isChecked = isFullDay
                     isEnabled = activeState.canSave
                     setOnCheckedChangeListener { swView, checked ->
@@ -985,7 +991,7 @@ class NativeRequestsView(
                 isEnabled = activeState.canSave && !activeState.isTimeFromReadOnly
                 setOnClickListener {
                     UiStyleHelper.performTickHaptic(it)
-                    android.app.TimePickerDialog(
+                    TimePickerDialog(
                         context,
                         { _, h, min ->
                             timeFrom = LocalTime.of(h, min)
@@ -1021,7 +1027,7 @@ class NativeRequestsView(
                 isEnabled = activeState.canSave && !activeState.isDateToReadOnly
                 setOnClickListener {
                     UiStyleHelper.performTickHaptic(it)
-                    android.app.DatePickerDialog(
+                    DatePickerDialog(
                         context,
                         { _, y, m, d ->
                             val picked = LocalDate.of(y, m + 1, d)
@@ -1038,7 +1044,7 @@ class NativeRequestsView(
 
             btnDateFrom.setOnClickListener {
                 UiStyleHelper.performTickHaptic(it)
-                android.app.DatePickerDialog(
+                DatePickerDialog(
                     context,
                     { _, y, m, d ->
                         dateFrom = LocalDate.of(y, m + 1, d)
@@ -1067,7 +1073,7 @@ class NativeRequestsView(
                 isEnabled = activeState.canSave && !activeState.isTimeToReadOnly
                 setOnClickListener {
                     UiStyleHelper.performTickHaptic(it)
-                    android.app.TimePickerDialog(
+                    TimePickerDialog(
                         context,
                         { _, h, min ->
                             timeTo = LocalTime.of(h, min)
@@ -1101,7 +1107,7 @@ class NativeRequestsView(
                 val rem = (255 - len).coerceAtLeast(0)
                 txtCounter.text = if (en) "Characters left: $rem" else "Merkkejä jäljellä: $rem"
             }
-            val editInfo = android.widget.EditText(context).apply {
+            val editInfo = EditText(context).apply {
                 setText(activeState.infoText)
                 hint = if (en) "Optional note" else "Valinnainen lisätieto"
                 setTextColor(if (activeState.canSave) primaryColor else mutedColor)
@@ -1113,11 +1119,11 @@ class NativeRequestsView(
                 background = UiStyleHelper.hairlineBg(context, altBg, 12f)
                 setPadding(dp(12), dp(10), dp(12), dp(10))
                 isEnabled = activeState.canSave
-                filters = arrayOf(android.text.InputFilter.LengthFilter(255))
-                addTextChangedListener(object : android.text.TextWatcher {
+                filters = arrayOf(InputFilter.LengthFilter(255))
+                addTextChangedListener(object : TextWatcher {
                     override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
                     override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
-                    override fun afterTextChanged(s: android.text.Editable?) {
+                    override fun afterTextChanged(s: Editable?) {
                         updateCounter(s?.length ?: 0)
                     }
                 })
@@ -1348,6 +1354,11 @@ class NativeRequestsView(
         }
     }
 
-    private fun dp(value: Int): Int = UiStyleHelper.dp(context, value)
+    override fun onDetachedFromWindow() {
+        loadJob?.cancel()
+        listContainer.animate().cancel()
+        super.onDetachedFromWindow()
+    }
 
+    private fun dp(value: Int): Int = UiStyleHelper.dp(context, value)
 }

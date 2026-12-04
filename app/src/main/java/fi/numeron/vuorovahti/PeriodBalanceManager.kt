@@ -85,7 +85,6 @@ object PeriodBalanceManager {
     const val PREF_ENABLED = "period_balance_tracking_enabled"
     private const val PREFS_NAME = "NumeronPrefs"
     private const val FILE_NAME = "vv_period_baselines.json"
-    private const val PERIOD_DAYS = 21L
     private const val DAILY_DETAIL_RETENTION_DAYS = 60L
     private const val FROZEN_SUMMARY_RETENTION_DAYS = 450L
 
@@ -142,7 +141,7 @@ object PeriodBalanceManager {
         val daysFromAnchor = ChronoUnit.DAYS.between(anchor, monday)
         val periodIdx = Math.floorDiv(daysFromAnchor, PERIOD_DAYS)
         val start = anchor.plusDays(periodIdx * PERIOD_DAYS)
-        val end = start.plusDays(PERIOD_DAYS - 1L)
+        val end = start.plusDays(ShiftDomainUtils.PERIOD_DAYS - 1L)
         return start to end
     }
 
@@ -168,7 +167,7 @@ object PeriodBalanceManager {
                     val end = try {
                         LocalDate.parse(obj.optString("periodEnd", ""))
                     } catch (_: Exception) {
-                        start.plusDays(PERIOD_DAYS - 1L)
+                        start.plusDays(ShiftDomainUtils.PERIOD_DAYS - 1L)
                     }
                     val months = mutableSetOf<String>()
                     val mArr = obj.optJSONArray("capturedMonths")
@@ -295,14 +294,7 @@ object PeriodBalanceManager {
             }
             root.put("periods", arr)
 
-            val file = storageFile(context)
-            val tmp = File(file.parentFile, "$FILE_NAME.tmp")
-            val jsonText = root.toString()
-            tmp.writeText(jsonText, Charsets.UTF_8)
-            if (!tmp.renameTo(file)) {
-                file.writeText(jsonText, Charsets.UTF_8)
-                tmp.delete()
-            }
+            ShiftDomainUtils.writeFileAtomically(storageFile(context), root.toString())
         } catch (_: Exception) {
         }
     }

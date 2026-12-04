@@ -57,6 +57,8 @@ class QuickStampActivity : AppCompatActivity() {
     private val scope = CoroutineScope(Dispatchers.Main + SupervisorJob())
     private val mainHandler = Handler(Looper.getMainLooper())
     private var activeJob: Job? = null
+    private var greetingJob: Job? = null
+    private var lastFinalStyle: ResultStyle? = null
     private var timeoutRunnable: Runnable? = null
     private var closeRunnable: Runnable? = null
 
@@ -96,7 +98,9 @@ class QuickStampActivity : AppCompatActivity() {
             isCompleted = false
             isClosing = false
             sessionRetried = false
+            lastFinalStyle = null
             activeJob?.cancel()
+            greetingJob?.cancel()
             mainHandler.removeCallbacksAndMessages(null)
             cancelTimeout()
             destroyHiddenWebView()
@@ -347,6 +351,7 @@ class QuickStampActivity : AppCompatActivity() {
     ) {
         if (isCompleted || isFinishing || isDestroyed) return
         isCompleted = true
+        lastFinalStyle = style
         cancelTimeout()
 
         val isSuccess = (style == ResultStyle.SUCCESS)
@@ -490,7 +495,6 @@ class QuickStampActivity : AppCompatActivity() {
         titleText.text = actionTitle
         statusText.text = if (en) "Preparing connection…" else "Valmistellaan yhteyttä…"
 
-        val finalGreeting = QuickStampGreetingHelper.buildGreeting(this, isEnding)
         if (isPreviewOverlay) {
             val loadingGreeting = GreetingPayload(
                 text = if (en) "Have a great workday!" else "Hyvää työpäivää!",
@@ -499,6 +503,9 @@ class QuickStampActivity : AppCompatActivity() {
             )
             applyGreetingPayload(loadingGreeting, forceNeutralWhileLoading = true)
             activeJob = scope.launch {
+                val finalGreeting = withContext(Dispatchers.IO) {
+                    QuickStampGreetingHelper.buildGreeting(this@QuickStampActivity, isEnding)
+                }
                 delay(520L)
                 if (isCompleted) return@launch
                 animateTextSwap(
@@ -519,7 +526,20 @@ class QuickStampActivity : AppCompatActivity() {
             return
         }
 
-        applyGreetingPayload(finalGreeting, forceNeutralWhileLoading = true)
+        greetingText.visibility = View.GONE
+        greetingJob?.cancel()
+        greetingJob = scope.launch {
+            val payload = withContext(Dispatchers.IO) {
+                QuickStampGreetingHelper.buildGreeting(this@QuickStampActivity, isEnding)
+            }
+            if (isFinishing || isDestroyed || isClosing) return@launch
+            val finalStyle = lastFinalStyle
+            if (finalStyle == ResultStyle.WARNING || finalStyle == ResultStyle.ERROR) return@launch
+            applyGreetingPayload(payload, forceNeutralWhileLoading = !isCompleted)
+            if (isCompleted && finalStyle == ResultStyle.SUCCESS) {
+                styleGreetingBox(usePositiveStyle = true, animate = true)
+            }
+        }
 
         if (isTest) {
             statusText.text = if (en) "Test notification ($targetText)…" else "Testi-ilmoitus ($targetText)…"
@@ -950,10 +970,14 @@ class QuickStampActivity : AppCompatActivity() {
                     )
                 ) {
                     CookieManager.getInstance().flush()
-                    SessionCookieStore.importFromWebViewCookieManager(this@QuickStampActivity, baseUrl)
-                    ShiftReminderReceiver.cancelActiveStampNotifications(this@QuickStampActivity)
-                    ShiftWidgetProvider.updateAllWidgets(this@QuickStampActivity)
-                    QuickStampTileService.requestTileUpdate(this@QuickStampActivity)
+                    val appCtx = applicationContext
+                    ShiftReminderReceiver.cancelActiveStampNotifications(appCtx)
+                    AppCoroutines.launchIo {
+                        SessionCookieStore.importFromWebViewCookieManager(appCtx, baseUrl)
+                        NumeronApiClient.updateCachedNextDirection(appCtx, stampedIn = wantIn)
+                        ShiftWidgetProvider.updateAllWidgets(appCtx)
+                        QuickStampTileService.requestTileUpdate(appCtx)
+                    }
                     val nowTime = LocalTime.now().format(FMT_TIME)
                     showFinalState(
                         title = if (en) "Stamp confirmed" else "Leimaus vahvistettu",
@@ -997,6 +1021,7 @@ class QuickStampActivity : AppCompatActivity() {
         isCompleted = true
         isClosing = true
         activeJob?.cancel()
+        greetingJob?.cancel()
         mainHandler.removeCallbacksAndMessages(null)
         cancelTimeout()
         if (::indicatorView.isInitialized) indicatorView.stopAnimations()

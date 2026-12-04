@@ -11,11 +11,11 @@ import java.time.LocalTime
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 import java.util.Locale
-import java.util.concurrent.Callable
-import java.util.concurrent.LinkedBlockingQueue
-import java.util.concurrent.ThreadPoolExecutor
-import java.util.concurrent.TimeUnit
 import kotlin.math.roundToInt
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 
 data class WorkShift(
     val title: String,
@@ -113,16 +113,6 @@ object NumeronParser {
         "januari" to 1, "februari" to 2, "mars" to 3, "maj" to 5,
         "juni" to 6, "juli" to 7, "augusti" to 8, "oktober" to 10
     )
-
-    private val commentFetchPool = ThreadPoolExecutor(
-        4,
-        4,
-        60L,
-        TimeUnit.SECONDS,
-        LinkedBlockingQueue()
-    ).apply {
-        allowCoreThreadTimeOut(true)
-    }
 
     private data class ParsedShiftText(
         val location: String,
@@ -449,7 +439,7 @@ object NumeronParser {
         }
     }
 
-    fun enrichShiftsWithListCommentsFromCircleDates(
+    suspend fun enrichShiftsWithListCommentsFromCircleDates(
         baseUrl: String,
         cookieHeader: String?,
         circleDates: Set<LocalDate>,
@@ -475,17 +465,16 @@ object NumeronParser {
                 commentsMap.putAll(parseListCommentsHtml(listHtml))
             }
         } else {
-            val tasks = weekSampleDates.map { sampleDate ->
-                Callable {
-                    val listHtml = fetchHtmlWithCookies(buildListUrl(baseUrl, sampleDate), cookieHeader)
-                    if (listHtml != null) parseListCommentsHtml(listHtml) else emptyMap()
-                }
+            val results = coroutineScope {
+                weekSampleDates.map { sampleDate ->
+                    async(Dispatchers.IO) {
+                        val listHtml = fetchHtmlWithCookies(buildListUrl(baseUrl, sampleDate), cookieHeader)
+                        if (listHtml != null) parseListCommentsHtml(listHtml) else emptyMap()
+                    }
+                }.awaitAll()
             }
-            for (future in commentFetchPool.invokeAll(tasks)) {
-                try {
-                    commentsMap.putAll(future.get())
-                } catch (_: Exception) {
-                }
+            for (part in results) {
+                commentsMap.putAll(part)
             }
         }
 
