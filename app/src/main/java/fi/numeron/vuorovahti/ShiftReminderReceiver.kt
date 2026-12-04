@@ -112,10 +112,10 @@ class ShiftReminderReceiver : BroadcastReceiver() {
                 val pendingResult = goAsync()
                 AppCoroutines.launchIo {
                     try {
-                        if (BackgroundAuthHelper.isCredentialBlocked(appCtx)) return@launch
+                        if (BackgroundAuthHelper.isCredentialBlocked(appCtx)) return@launchIo
                         val state = withTimeoutOrNull(12_000L) {
                             NumeronApiClient.fetchStampingState(appCtx, forceRefreshSession = false)
-                        } ?: return@launch
+                        } ?: return@launchIo
                         ShiftWidgetProvider.updateAllWidgets(appCtx)
                         QuickStampTileService.requestTileUpdate(appCtx)
 
