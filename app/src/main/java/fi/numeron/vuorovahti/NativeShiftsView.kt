@@ -43,6 +43,7 @@ import java.time.ZoneOffset
 import java.time.Instant
 import org.jsoup.Jsoup
 import kotlin.math.abs
+import android.app.Activity
 
 class NativeShiftsView(
     context: Context,
@@ -103,6 +104,10 @@ class NativeShiftsView(
         )
         internal val FI_WEEKDAYS = arrayOf("Ma", "Ti", "Ke", "To", "Pe", "La", "Su")
         internal val EN_WEEKDAYS = arrayOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+        internal val LEADING_NUMS_REGEX = Regex("^\\d+\\s*")
+        private val NON_ALNUM_REGEX = Regex("[^a-zåäö0-9]+")
+        private val MULTI_SPACE_REGEX = Regex("\\s+")
+        private val ABSENCE_TIME_PREFIX_REGEX = Regex("^\\d{1,2}:\\d{2}\\s*[–-]\\s*\\d{1,2}:\\d{2}\\s+")
     }
 
     internal var displayedMonth: YearMonth = YearMonth.now()
@@ -735,6 +740,10 @@ class NativeShiftsView(
                                     CalendarSyncHelper.scheduleShiftReminders(context, calId)
                                     if (detected.isNotEmpty()) {
                                         withContext(Dispatchers.Main) {
+                                            val hostAct = context as? Activity
+                                            if (!isAttachedToWindow || (hostAct != null && (hostAct.isFinishing || hostAct.isDestroyed))) {
+                                                return@withContext
+                                            }
                                             renderCalendarGridIfChanged(forceRender = true)
                                             val fp = detected.joinToString("|") {
                                                 "${it.type.name}:${it.title}:${it.startMs}:${it.endMs}"
@@ -776,9 +785,7 @@ class NativeShiftsView(
     internal data class PeriodNumbering(
         val number: Int,
         val year: Int
-    ) {
-        val numberText: String get() = number.toString()
-    }
+    )
 
     private fun majorityYearOfPeriod(periodStart: LocalDate): Int {
         var countStartYear = 0
@@ -1265,8 +1272,8 @@ class NativeShiftsView(
             val weekDayData = Array(7) { off -> combinedMap[weekDates[off]] }
             val weekDayBalances = Array(7) { off -> periodBalance?.dayDetails?.get(weekDates[off]) }
             fun normAbsenceKeyTitle(raw: String): String = raw
-                .replace(Regex("""^\d{1,2}:\d{2}\s*[–-]\s*\d{1,2}:\d{2}\s+"""), "")
-                .replace(Regex("""\s+"""), " ")
+                .replace(ABSENCE_TIME_PREFIX_REGEX, "")
+                .replace(MULTI_SPACE_REGEX, " ")
                 .trim()
                 .lowercase()
 
@@ -1884,8 +1891,8 @@ class NativeShiftsView(
     }
 
     private fun normalizeLocationToken(raw: String): String {
-        val noLeadingNums = raw.replace(Regex("^\\d+\\s*"), " ")
-        return noLeadingNums.lowercase().replace(Regex("[^a-zåäö0-9]+"), " ").trim().replace(Regex("\\s+"), " ")
+        val noLeadingNums = raw.replace(LEADING_NUMS_REGEX, " ")
+        return noLeadingNums.lowercase().replace(NON_ALNUM_REGEX, " ").trim().replace(MULTI_SPACE_REGEX, " ")
     }
 
     internal fun isOtherLocationShift(shift: CalendarDisplayShift, homeUnitRaw: String): Boolean {

@@ -12,6 +12,9 @@ import java.time.Duration
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 
 class ShiftWidgetProvider : AppWidgetProvider() {
 
@@ -21,9 +24,19 @@ class ShiftWidgetProvider : AppWidgetProvider() {
         appWidgetIds: IntArray
     ) {
         if (appWidgetIds.isEmpty()) return
-        val snapshot = buildSnapshot(context)
-        for (appWidgetId in appWidgetIds) {
-            applySnapshot(context, appWidgetManager, appWidgetId, snapshot)
+        val appCtx = context.applicationContext
+        val idsCopy = appWidgetIds.copyOf()
+        val pendingResult = goAsync()
+        CoroutineScope(Dispatchers.IO).launch {
+            try {
+                val snapshot = buildSnapshot(appCtx)
+                for (appWidgetId in idsCopy) {
+                    applySnapshot(appCtx, appWidgetManager, appWidgetId, snapshot)
+                }
+            } catch (_: Exception) {
+            } finally {
+                pendingResult.finish()
+            }
         }
     }
 
@@ -33,6 +46,9 @@ class ShiftWidgetProvider : AppWidgetProvider() {
         private val FMT_DATE: DateTimeFormatter = DateTimeFormatter.ofPattern("d.M.")
         private val FI_DOW = arrayOf("Ma", "Ti", "Ke", "To", "Pe", "La", "Su")
         private val EN_DOW = arrayOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+        private val LEADING_NUMS_REGEX = Regex("^\\d+\\s*")
+        private val NON_ALNUM_REGEX = Regex("[^a-zåäö0-9]+")
+        private val MULTI_SPACE_REGEX = Regex("\\s+")
 
         private data class WidgetSnapshot(
             val isClockedIn: Boolean,
@@ -79,8 +95,8 @@ class ShiftWidgetProvider : AppWidgetProvider() {
         }
 
         private fun normalizeWidgetUnitToken(raw: String): String {
-            val noLeadingNums = raw.replace(Regex("^\\d+\\s*"), " ")
-            return noLeadingNums.lowercase().replace(Regex("[^a-zåäö0-9]+"), " ").trim().replace(Regex("\\s+"), " ")
+            val noLeadingNums = raw.replace(LEADING_NUMS_REGEX, " ")
+            return noLeadingNums.lowercase().replace(NON_ALNUM_REGEX, " ").trim().replace(MULTI_SPACE_REGEX, " ")
         }
 
         private fun isOtherLocationWidgetShift(context: Context, shift: WorkShift): Boolean {

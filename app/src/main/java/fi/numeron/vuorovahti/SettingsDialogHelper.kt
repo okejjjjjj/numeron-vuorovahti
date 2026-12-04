@@ -17,7 +17,6 @@ import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.PowerManager
-import android.provider.Settings
 import android.text.InputType
 import android.text.method.PasswordTransformationMethod
 import android.transition.Fade
@@ -53,6 +52,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
+import android.view.KeyEvent
 
 object SettingsDialogHelper {
 
@@ -297,14 +297,8 @@ object SettingsDialogHelper {
             Triple(if (en) "About" else "Tietoja", secAbout, 3)
         )
         var activeTabIdx = 0
-        var didAutoPersistOnTabSwitch = false
-        var savedExplicitly = false
-        var autoPersistCurrentTab: ((Int) -> Unit)? = null
 
         fun selectSettingsTab(idx: Int, slideDirection: Int = 0, animatePill: Boolean = true) {
-            if (activeTabIdx != idx) {
-                autoPersistCurrentTab?.invoke(activeTabIdx)
-            }
             activeTabIdx = idx
             if (slideDirection == 0) {
                 try {
@@ -741,7 +735,8 @@ object SettingsDialogHelper {
         // OSIO 1: YLEISET, YHTEYS & TILA (secConn)
         // =====================================================================
         val themeCard = createSectionCard(secConn, if (en) "Appearance" else "Ulkoasu")
-        var selectedThemeMode = UiStyleHelper.getThemeMode(context)
+        val initialThemeMode = UiStyleHelper.getThemeMode(context)
+        var selectedThemeMode = initialThemeMode
         themeCard.addView(createLabel(if (en) "App theme" else "Sovelluksen teema"))
         val themeSegBar = UiStyleHelper.SlidingSegmentBar(context, paddingDp = 3).apply {
             applyTheme(themeCardAltHex)
@@ -812,6 +807,7 @@ object SettingsDialogHelper {
         authCard.addView(editUser)
 
         var asyncInitCompleted = false
+        var initialSelectedCalId: Long? = null
         var initialUser = ""
         var existingPassword = ""
         var wasBlockedOnOpen = false
@@ -1077,9 +1073,12 @@ object SettingsDialogHelper {
         val colorsCard = createSectionCard(secCal, if (en) "Shift colors & style" else "Vuorovärit ja tyyli")
         val localizedColors = SHIFT_COLOR_CHOICES.map { it.copy(isEnglish = en) }
 
-        var selectedMorningRgb = prefs.getInt("color_morning_rgb", DEFAULT_MORNING_RGB)
-        var selectedEveningRgb = prefs.getInt("color_evening_rgb", DEFAULT_EVENING_RGB)
-        var selectedNightRgb = prefs.getInt("color_night_rgb", DEFAULT_NIGHT_RGB)
+        val initialMorningRgb = prefs.getInt("color_morning_rgb", DEFAULT_MORNING_RGB)
+        val initialEveningRgb = prefs.getInt("color_evening_rgb", DEFAULT_EVENING_RGB)
+        val initialNightRgb = prefs.getInt("color_night_rgb", DEFAULT_NIGHT_RGB)
+        var selectedMorningRgb = initialMorningRgb
+        var selectedEveningRgb = initialEveningRgb
+        var selectedNightRgb = initialNightRgb
 
         val dotActiveStrokeColor = if (isLight) Color.parseColor("#0F172A") else Color.WHITE
         val dotIdleStrokeColor = Color.parseColor(if (isLight) "#330F172A" else "#33FFFFFF")
@@ -1559,106 +1558,134 @@ object SettingsDialogHelper {
         }
         dialogRef = dialog
 
-        autoPersistCurrentTab = { prevTabIdx ->
-            val editor = prefs.edit()
-            var tabChanged = false
-            when (prevTabIdx) {
-                0 -> {
-                    val curMode = UiStyleHelper.getThemeMode(context)
-                    if (selectedThemeMode != curMode) {
-                        editor
-                            .putString(UiStyleHelper.PREF_THEME_MODE, selectedThemeMode)
-                            .putBoolean("amoled_black_theme", selectedThemeMode == UiStyleHelper.THEME_AMOLED)
-                        tabChanged = true
-                    }
+        val initialUserTag = prefs.getString("calendar_user_tag", "").orEmpty().trim()
+        val initialHomeUnit = prefs.getString("home_unit_name", "").orEmpty().trim()
+        val initialReminderMins = prefs.getInt("reminder_minutes", 30)
+        val initialGuardMinutes = prefs.getInt("forgotten_stamp_guard_minutes", 15)
+        val initialLivePill = ShiftReminderReceiver.isLivePillEnabled(context)
+
+        fun hasUnsavedChanges(): Boolean {
+            val rawOrg = editOrg.text.toString().trim()
+            val typedUser = editUser.text.toString().trim()
+            val typedPass = editPass.text.toString()
+            val userChanged = if (asyncInitCompleted) typedUser != initialUser else typedUser.isNotEmpty()
+            val passChanged = typedPass.isNotEmpty()
+            val selCal = if (asyncInitCompleted) spinnerCalendar.selectedItem as? CalendarOption else null
+            val calChanged = initialSelectedCalId != null && selCal != null && selCal.id != initialSelectedCalId
+            val remMins = (editReminder.text.toString().toIntOrNull() ?: initialReminderMins).coerceIn(1, 240)
+            val grdMins = (editGuardMinutes.text.toString().toIntOrNull() ?: initialGuardMinutes).coerceIn(5, 60)
+
+            return rawOrg != savedOrgPref ||
+                userChanged ||
+                passChanged ||
+                selectedThemeMode != initialThemeMode ||
+                switchSyncCalendar.isChecked != initialSyncCalendar ||
+                calChanged ||
+                editUserTag.text.toString().trim() != initialUserTag ||
+                selectedMorningRgb != initialMorningRgb ||
+                selectedEveningRgb != initialEveningRgb ||
+                selectedNightRgb != initialNightRgb ||
+                switchTintedShifts.isChecked != initialTintedShifts ||
+                switchShowShiftPeriods.isChecked != initialShowShiftPeriods ||
+                switchPeriodBalance.isChecked != initialPeriodBalance ||
+                switchShowHolidays.isChecked != initialShowHolidays ||
+                switchShortRest.isChecked != initialShortRest ||
+                switchHighlightOther.isChecked != initialHighlightOther ||
+                editHomeUnit.text.toString().trim() != initialHomeUnit ||
+                switchShiftReminders.isChecked != initialShiftReminders ||
+                remMins != initialReminderMins ||
+                switchForgottenGuard.isChecked != initialGuardEnabled ||
+                grdMins != initialGuardMinutes ||
+                switchTrackRequests.isChecked != initialTrackRequests ||
+                (switchLivePill != null && switchLivePill.isChecked != initialLivePill)
+        }
+
+        var unsavedConfirmShowing = false
+        fun handleRequestClose() {
+            if (!hasUnsavedChanges()) {
+                dialog.dismiss()
+                return
+            }
+            if (unsavedConfirmShowing) return
+            unsavedConfirmShowing = true
+
+            val sheetContent = LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(20), dp(4), dp(20), dp(6))
+            }
+            sheetContent.addView(TextView(context).apply {
+                text = if (en) "UNSAVED CHANGES" else "TALLENTAMATTOMAT MUUTOKSET"
+                setTextColor(warnIconColor)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                setTypeface(null, Typeface.BOLD)
+                letterSpacing = 0.06f
+            })
+            sheetContent.addView(TextView(context).apply {
+                text = if (en) {
+                    "You have unsaved settings changes. Do you want to save them before closing?"
+                } else {
+                    "Olet muuttanut asetuksia. Haluatko tallentaa muutokset ennen sulkemista?"
                 }
-                1 -> {
-                    // sync_calendar_enabled tallennetaan Tallenna-napilla, jotta synkronoinnin
-                    // poisto-/käynnistysdialogit eivät ohitu välilehteä vaihdettaessa.
-                    val newUserTag = editUserTag.text.toString().trim()
-                    val newHomeUnit = editHomeUnit.text.toString().trim()
-                    if (newUserTag != prefs.getString("calendar_user_tag", "").orEmpty()) {
-                        editor.putString("calendar_user_tag", newUserTag)
-                        tabChanged = true
-                    }
-                    if (selectedMorningRgb != prefs.getInt("color_morning_rgb", DEFAULT_MORNING_RGB)) {
-                        editor.putInt("color_morning_rgb", selectedMorningRgb)
-                        tabChanged = true
-                    }
-                    if (selectedEveningRgb != prefs.getInt("color_evening_rgb", DEFAULT_EVENING_RGB)) {
-                        editor.putInt("color_evening_rgb", selectedEveningRgb)
-                        tabChanged = true
-                    }
-                    if (selectedNightRgb != prefs.getInt("color_night_rgb", DEFAULT_NIGHT_RGB)) {
-                        editor.putInt("color_night_rgb", selectedNightRgb)
-                        tabChanged = true
-                    }
-                    if (switchTintedShifts.isChecked != prefs.getBoolean(UiStyleHelper.PREF_TINTED_SHIFTS, false)) {
-                        editor.putBoolean(UiStyleHelper.PREF_TINTED_SHIFTS, switchTintedShifts.isChecked)
-                        tabChanged = true
-                    }
-                    if (switchShowShiftPeriods.isChecked != prefs.getBoolean("show_shift_periods", true)) {
-                        editor.putBoolean("show_shift_periods", switchShowShiftPeriods.isChecked)
-                        tabChanged = true
-                    }
-                    if (switchPeriodBalance.isChecked != prefs.getBoolean(PeriodBalanceManager.PREF_ENABLED, true)) {
-                        editor.putBoolean(PeriodBalanceManager.PREF_ENABLED, switchPeriodBalance.isChecked)
-                        tabChanged = true
-                    }
-                    if (switchShowHolidays.isChecked != prefs.getBoolean("show_finnish_holidays", true)) {
-                        editor.putBoolean("show_finnish_holidays", switchShowHolidays.isChecked)
-                        tabChanged = true
-                    }
-                    if (switchShortRest.isChecked != prefs.getBoolean("show_short_rest_warning", true)) {
-                        editor.putBoolean("show_short_rest_warning", switchShortRest.isChecked)
-                        tabChanged = true
-                    }
-                    if (switchHighlightOther.isChecked != prefs.getBoolean("highlight_other_location_shifts", true)) {
-                        editor.putBoolean("highlight_other_location_shifts", switchHighlightOther.isChecked)
-                        tabChanged = true
-                    }
-                    if (newHomeUnit != prefs.getString("home_unit_name", "").orEmpty()) {
-                        editor.putString("home_unit_name", newHomeUnit)
-                        tabChanged = true
-                    }
-                    val selCal = if (asyncInitCompleted) spinnerCalendar.selectedItem as? CalendarOption else null
-                    if (selCal != null && selCal.id != prefs.getLong("calendar_id", -1L)) {
-                        editor.putLong("calendar_id", selCal.id)
-                        tabChanged = true
-                    }
-                }
-                2 -> {
-                    val remMins = (editReminder.text.toString().toIntOrNull() ?: 30).coerceIn(1, 240)
-                    val grdMins = (editGuardMinutes.text.toString().toIntOrNull() ?: 15).coerceIn(5, 60)
-                    if (switchShiftReminders.isChecked != prefs.getBoolean("shift_reminders_enabled", true)) {
-                        editor.putBoolean("shift_reminders_enabled", switchShiftReminders.isChecked)
-                        tabChanged = true
-                    }
-                    if (remMins != prefs.getInt("reminder_minutes", 30)) {
-                        editor.putInt("reminder_minutes", remMins)
-                        tabChanged = true
-                    }
-                    if (switchForgottenGuard.isChecked != prefs.getBoolean("forgotten_stamp_guard_enabled", true)) {
-                        editor.putBoolean("forgotten_stamp_guard_enabled", switchForgottenGuard.isChecked)
-                        tabChanged = true
-                    }
-                    if (grdMins != prefs.getInt("forgotten_stamp_guard_minutes", 15)) {
-                        editor.putInt("forgotten_stamp_guard_minutes", grdMins)
-                        tabChanged = true
-                    }
-                    if (switchTrackRequests.isChecked != prefs.getBoolean("track_requests", true)) {
-                        editor.putBoolean("track_requests", switchTrackRequests.isChecked)
-                        tabChanged = true
-                    }
-                    if (switchLivePill != null && switchLivePill.isChecked != ShiftReminderReceiver.isLivePillEnabled(context)) {
-                        editor.putBoolean(ShiftReminderReceiver.PREF_LIVE_PILL_ENABLED, switchLivePill.isChecked)
-                        tabChanged = true
-                    }
+                setTextColor(softTextColor)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+                setPadding(0, dp(8), 0, dp(16))
+            })
+
+            val sheet = UiStyleHelper.createBottomSheetDialog(context, sheetContent)
+            sheet.setOnDismissListener { unsavedConfirmShowing = false }
+
+            val row = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
+            val bDiscard = Button(context).apply {
+                text = if (en) "Discard" else "Hylkää"
+                isAllCaps = false
+                setTextColor(negTextColor)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+                setTypeface(null, Typeface.BOLD)
+                background = UiStyleHelper.rippleHairlineBg(context, themeNegBg, 12f, "#33F87171", themeNegBd)
+                setOnClickListener {
+                    sheet.dismiss()
+                    dialog.dismiss()
                 }
             }
-            if (tabChanged) {
-                editor.apply()
-                didAutoPersistOnTabSwitch = true
+            val bSaveNow = Button(context).apply {
+                text = if (en) "Save" else "Tallenna"
+                isAllCaps = false
+                setTextColor(Color.WHITE)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+                setTypeface(null, Typeface.BOLD)
+                background = UiStyleHelper.rippleGradientRoundedBg(context, "#16A34A", "#15803D", 12f)
+                UiStyleHelper.attachPressScale(this)
+                setOnClickListener {
+                    sheet.dismiss()
+                    btnSave.performClick()
+                }
+            }
+            row.addView(bDiscard, LinearLayout.LayoutParams(0, dp(44), 1f).apply { marginEnd = dp(8) })
+            row.addView(bSaveNow, LinearLayout.LayoutParams(0, dp(44), 1f))
+            sheetContent.addView(row)
+
+            val bKeepEditing = Button(context).apply {
+                text = if (en) "Keep editing" else "Jatka muokkausta"
+                isAllCaps = false
+                setTextColor(mutedTextColor)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                background = UiStyleHelper.rippleTransparentBg(context, 12f)
+                setOnClickListener { sheet.dismiss() }
+            }
+            sheetContent.addView(
+                bKeepEditing,
+                LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(40)).apply { topMargin = dp(4) }
+            )
+            sheet.show()
+        }
+
+        dialog.setCancelable(false)
+        dialog.setOnKeyListener { _, keyCode, event ->
+            if (keyCode == KeyEvent.KEYCODE_BACK && event.action == KeyEvent.ACTION_UP) {
+                handleRequestClose()
+                true
+            } else {
+                false
             }
         }
 
@@ -1703,7 +1730,9 @@ object SettingsDialogHelper {
                 spinnerCalendar.adapter = createDarkAdapter(cals)
                 val savedCalId = prefs.getLong("calendar_id", -1L)
                 val idx = cals.indexOfFirst { it.id == savedCalId }
-                spinnerCalendar.setSelection(if (idx >= 0) idx else 0)
+                val targetIdx = if (idx >= 0) idx else 0
+                initialSelectedCalId = cals[targetIdx].id
+                spinnerCalendar.setSelection(targetIdx)
             } else {
                 val hasCalPerm = ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CALENDAR) == PackageManager.PERMISSION_GRANTED
                 val emptyLabel = if (hasCalPerm) {
@@ -1854,7 +1883,7 @@ object SettingsDialogHelper {
             }
             context.startActivity(previewIntent)
         }
-        btnCancel.setOnClickListener { dialog.dismiss() }
+        btnCancel.setOnClickListener { handleRequestClose() }
 
         btnSave.setOnClickListener {
             btnSave.isEnabled = false
@@ -1939,7 +1968,6 @@ object SettingsDialogHelper {
             val shouldTriggerSync = turnedOnSync || (!initialShiftReminders && missingCacheForReminders)
 
             fun finishSave(forceSync: Boolean = false) {
-                savedExplicitly = true
                 dialog.dismiss()
                 onSaved()
                 if ((shouldTriggerSync || forceSync) && !isDemo && savedUser.isNotEmpty() && savedPass.isNotEmpty() && normalizedUrl.isNotEmpty()) {
@@ -2074,9 +2102,6 @@ object SettingsDialogHelper {
 
         dialog.setOnDismissListener {
             isDialogDismissed = true
-            if (didAutoPersistOnTabSwitch && !savedExplicitly) {
-                onSaved()
-            }
             collapsibleAnimators.values.toList().forEach { it.cancel() }
             collapsibleAnimators.clear()
             testCredentialsJob?.cancel()

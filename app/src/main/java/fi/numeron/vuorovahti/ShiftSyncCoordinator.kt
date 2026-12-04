@@ -40,15 +40,11 @@ internal object ShiftSyncCoordinator {
     }
 
     private fun hasBoundaryCrossingLeave(shifts: List<WorkShift>, boundaryMonth: YearMonth): Boolean {
-        val monthEnd = boundaryMonth.atEndOfMonth()
-        val lastWeekStart = monthEnd.minusDays(6)
+        val nextMonthFirstDay = boundaryMonth.plusMonths(1).atDay(1)
         return shifts.any { sh ->
             if (!sh.isAllDayLeave) return@any false
-            val startDate = sh.start.toLocalDate()
             val endExcl = sh.end.toLocalDate()
-            val reachesEndOrBeyond = !endExcl.isBefore(monthEnd)
-            val startsNearMonthEnd = YearMonth.from(startDate) == boundaryMonth && !startDate.isBefore(lastWeekStart)
-            reachesEndOrBeyond || startsNearMonthEnd
+            !endExcl.isBefore(nextMonthFirstDay)
         }
     }
 
@@ -74,7 +70,6 @@ internal object ShiftSyncCoordinator {
         val rawShifts = mutableListOf<WorkShift>()
 
         for (i in targetMonths.indices) {
-            val ym = targetMonths[i]
             val doc = Jsoup.parse(pages[i])
             val displayData = NumeronParser.parseMonthForDisplayDoc(doc)
             if (displayData != null) {

@@ -326,7 +326,7 @@ internal fun NativeShiftsView.showSurroundingDaysListSheet(initialDate: LocalDat
                 val bgRgb = pickShiftRgb(sh, morningRgb, eveningRgb, nightRgb)
                 val fgCol = UiStyleHelper.shiftBadgeTextColor(context, bgRgb)
                 val isOtherLocList = highlightOther && isOtherLocationShift(sh, homeUnit)
-                val locClean = sh.location.replace(Regex("^\\d+\\s*"), "").trim()
+                val locClean = sh.location.replace(NativeShiftsView.LEADING_NUMS_REGEX, "").trim()
                 val locWithTag = if (isOtherLocList) {
                     val tag = if (en) "Other location" else "Muu kohde"
                     if (locClean.isNotEmpty()) "$locClean ($tag)" else tag

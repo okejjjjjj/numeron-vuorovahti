@@ -31,6 +31,9 @@ object CalendarSyncHelper {
 
     private val FMT_TIME: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
     private val USER_TAG_REGEX = Regex("${Regex.escape(EVENT_DESCRIPTION_TAG)}\\s*\\[(.+?)]")
+    private val LEADING_NUMS_REGEX = Regex("^\\d+\\s*")
+    private val NON_ALNUM_REGEX = Regex("[^a-zåäö0-9]+")
+    private val MULTI_SPACE_REGEX = Regex("\\s+")
     private val syncLock = Any()
     private val cacheLock = Any()
     @Volatile
@@ -682,8 +685,15 @@ object CalendarSyncHelper {
         for (shift in shifts) {
             val obj = JSONObject().apply {
                 put("title", shift.title)
-                put("startMs", shift.start.atZone(zone).toInstant().toEpochMilli())
-                put("endMs", shift.end.atZone(zone).toInstant().toEpochMilli())
+                if (shift.isAllDayLeave) {
+                    put("startDate", shift.start.toLocalDate().toString())
+                    put("endDate", shift.end.toLocalDate().toString())
+                    put("startMs", shift.start.toInstant(ZoneOffset.UTC).toEpochMilli())
+                    put("endMs", shift.end.toInstant(ZoneOffset.UTC).toEpochMilli())
+                } else {
+                    put("startMs", shift.start.atZone(zone).toInstant().toEpochMilli())
+                    put("endMs", shift.end.atZone(zone).toInstant().toEpochMilli())
+                }
                 put("isAllDayLeave", shift.isAllDayLeave)
                 put("location", shift.location)
                 put("description", shift.description)
@@ -732,14 +742,25 @@ object CalendarSyncHelper {
             val list = ArrayList<WorkShift>(arr.length())
             for (i in 0 until arr.length()) {
                 val obj = arr.getJSONObject(i)
-                val startMs = obj.getLong("startMs")
-                val endMs = obj.getLong("endMs")
+                val isAllDay = obj.optBoolean("isAllDayLeave", false)
+                val startDateStr = obj.optString("startDate", "")
+                val endDateStr = obj.optString("endDate", "")
+                val startDt = if (isAllDay && startDateStr.isNotEmpty()) {
+                    LocalDate.parse(startDateStr).atStartOfDay()
+                } else {
+                    Instant.ofEpochMilli(obj.getLong("startMs")).atZone(zone).toLocalDateTime()
+                }
+                val endDt = if (isAllDay && endDateStr.isNotEmpty()) {
+                    LocalDate.parse(endDateStr).atStartOfDay()
+                } else {
+                    Instant.ofEpochMilli(obj.getLong("endMs")).atZone(zone).toLocalDateTime()
+                }
                 list.add(
                     WorkShift(
                         title = obj.optString("title", "Työvuoro"),
-                        start = Instant.ofEpochMilli(startMs).atZone(zone).toLocalDateTime(),
-                        end = Instant.ofEpochMilli(endMs).atZone(zone).toLocalDateTime(),
-                        isAllDayLeave = obj.optBoolean("isAllDayLeave", false),
+                        start = startDt,
+                        end = endDt,
+                        isAllDayLeave = isAllDay,
                         location = obj.optString("location", ""),
                         description = obj.optString("description", "")
                     )
@@ -1211,16 +1232,16 @@ object CalendarSyncHelper {
 
 
     private fun normalizeCalendarUnitToken(raw: String): String {
-        val noLeadingNums = raw.replace(Regex("^\\d+\\s*"), " ")
-        return noLeadingNums.lowercase().replace(Regex("[^a-zåäö0-9]+"), " ").trim().replace(Regex("\\s+"), " ")
+        val noLeadingNums = raw.replace(LEADING_NUMS_REGEX, " ")
+        return noLeadingNums.lowercase().replace(NON_ALNUM_REGEX, " ").trim().replace(MULTI_SPACE_REGEX, " ")
     }
 
     private fun isOtherLocationWorkShift(
         context: Context,
         title: String,
-        description: String
+        location: String
     ): Boolean {
-        val prefs = context.getSharedPreferences("NumeronPrefs", Context.MODE_PRIVATE)
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         if (!prefs.getBoolean("highlight_other_location_shifts", true)) return false
         val homeUnitRaw = prefs.getString("home_unit_name", "").orEmpty()
         val homeTokens = homeUnitRaw
@@ -1229,7 +1250,7 @@ object CalendarSyncHelper {
             .filter { it.length >= 2 }
         if (homeTokens.isEmpty()) return false
 
-        val candidates = listOf(title, description)
+        val candidates = listOf(title, location)
             .map { normalizeCalendarUnitToken(it) }
             .filter { it.isNotEmpty() }
         if (candidates.isEmpty()) return false

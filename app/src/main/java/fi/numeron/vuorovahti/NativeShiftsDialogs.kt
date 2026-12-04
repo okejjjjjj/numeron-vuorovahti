@@ -756,7 +756,7 @@ internal fun NativeShiftsView.showDayDetailsDialog(
                 UiStyleHelper.applyTabularNums(this)
             }
         )
-        val cleanLoc = shift.location.replace(Regex("^\\d+\\s*"), "").trim()
+        val cleanLoc = shift.location.replace(NativeShiftsView.LEADING_NUMS_REGEX, "").trim()
         if (cleanLoc.isNotEmpty()) {
             card.addView(
                 TextView(context).apply {

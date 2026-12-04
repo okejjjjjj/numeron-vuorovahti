@@ -97,6 +97,7 @@ class NativeStampView(
     private var cachedPeriodBalance: PeriodBalanceResult? = null
     private var loadJob: Job? = null
     private var moreStampsJob: Job? = null
+    private var pendingAutoFinishRunnable: Runnable? = null
 
     private val tickerHandler = Handler(Looper.getMainLooper())
     private val liveDurationRunnable = object : Runnable {
@@ -678,17 +679,55 @@ class NativeStampView(
         }
     }
 
+    private fun scheduleAutoFinish(delayMs: Long, onFinished: () -> Unit) {
+        pendingAutoFinishRunnable?.let { removeCallbacks(it) }
+        val r = Runnable {
+            pendingAutoFinishRunnable = null
+            if (isAttachedToWindow) {
+                onFinished()
+            }
+        }
+        pendingAutoFinishRunnable = r
+        postDelayed(r, delayMs)
+    }
+
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
-        tickerHandler.removeCallbacks(liveDurationRunnable)
-        tickerHandler.postDelayed(liveDurationRunnable, 30_000L)
-        if (workingPillBox.visibility == View.VISIBLE && workingPulseDot.visibility == View.VISIBLE) {
-            startWorkingDotPulse()
+        if (windowVisibility == View.VISIBLE) {
+            tickerHandler.removeCallbacks(liveDurationRunnable)
+            tickerHandler.postDelayed(liveDurationRunnable, 30_000L)
+            if (workingPillBox.visibility == View.VISIBLE && workingPulseDot.visibility == View.VISIBLE) {
+                startWorkingDotPulse()
+            }
+        }
+    }
+
+    override fun onWindowVisibilityChanged(visibility: Int) {
+        super.onWindowVisibilityChanged(visibility)
+        if (visibility == View.VISIBLE) {
+            tickerHandler.removeCallbacks(liveDurationRunnable)
+            tickerHandler.postDelayed(liveDurationRunnable, 30_000L)
+            val state = currentState
+            if (state != null) {
+                if (state.nextDirection.equals("OUT", ignoreCase = true)) {
+                    updateWorkingStatusPill()
+                } else {
+                    renderStateIfChanged(state)
+                }
+            }
+            if (workingPillBox.visibility == View.VISIBLE && workingPulseDot.visibility == View.VISIBLE) {
+                startWorkingDotPulse()
+            }
+        } else {
+            tickerHandler.removeCallbacks(liveDurationRunnable)
+            stopWorkingDotPulse()
         }
     }
 
     override fun onDetachedFromWindow() {
         tickerHandler.removeCallbacks(liveDurationRunnable)
+        pendingAutoFinishRunnable?.let { removeCallbacks(it) }
+        pendingAutoFinishRunnable = null
         stopWorkingDotPulse()
         punchColorAnimator?.cancel()
         punchColorAnimator = null
@@ -739,7 +778,7 @@ class NativeStampView(
                 ).show()
             }
             loadState(forceNetwork = false, fromSwipe = false)
-            postDelayed(onFinished, 1200L)
+            scheduleAutoFinish(1200L, onFinished)
             return
         }
 
@@ -776,7 +815,7 @@ class NativeStampView(
                         if (en) "Stamp confirmed ($dirLabel)" else "Leimaus vahvistettu ($dirLabel)",
                         Toast.LENGTH_SHORT
                     ).show()
-                    postDelayed(onFinished, 1200L)
+                    scheduleAutoFinish(1200L, onFinished)
                 }
                 is StampSubmitResult.AlreadyInDirection -> {
                     UiStyleHelper.performStampInfoHaptic(context)
@@ -787,7 +826,7 @@ class NativeStampView(
                         Toast.LENGTH_LONG
                     ).show()
                     loadState(forceNetwork = true, fromSwipe = false)
-                    postDelayed(onFinished, 1400L)
+                    scheduleAutoFinish(1400L, onFinished)
                 }
                 is StampSubmitResult.ValidationRejected -> {
                     UiStyleHelper.performStampErrorHaptic(context)

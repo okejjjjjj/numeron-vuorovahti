@@ -756,7 +756,8 @@ class MainActivity : AppCompatActivity() {
             val allShifts = CalendarSyncHelper.mergeAndSaveCachedShifts(
                 this@MainActivity,
                 syncResult.fetchedMonths,
-                syncResult.shifts
+                syncResult.shifts,
+                updateWidgets = false
             )
 
             val changes = if (syncCalendar && calId != null) {
@@ -774,6 +775,8 @@ class MainActivity : AppCompatActivity() {
             if (prefs.getBoolean("track_requests", true) && baseUrl.isNotBlank()) {
                 ShiftReminderReceiver.syncRequestsAndNotify(this@MainActivity, baseUrl)
             }
+            ShiftWidgetProvider.updateAllWidgets(this@MainActivity)
+            QuickStampTileService.requestTileUpdate(this@MainActivity)
 
             withContext(Dispatchers.Main) {
                 if (isFinishing || isDestroyed) return@withContext

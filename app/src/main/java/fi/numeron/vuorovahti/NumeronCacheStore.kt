@@ -11,6 +11,10 @@ import java.util.Locale
 internal object NumeronCacheStore {
 
     private val cacheIoLock = Any()
+    @Volatile
+    private var cachedStampingModMs: Long = -1L
+    @Volatile
+    private var cachedStampingState: StampingPageState? = null
 
     private fun normalizeRequestFilter(filter: String): String = when (filter) {
         "old", "removed" -> filter
@@ -75,7 +79,10 @@ internal object NumeronCacheStore {
                 })
             }
             root.put("latestStamps", stArr)
-            writeFileAtomically(stampingCacheFile(context), root.toString())
+            val file = stampingCacheFile(context)
+            writeFileAtomically(file, root.toString())
+            cachedStampingState = state.copy(fromCache = true, verificationToken = "")
+            cachedStampingModMs = file.lastModified()
         } catch (_: Exception) {
         }
     }
@@ -83,7 +90,16 @@ internal object NumeronCacheStore {
     fun loadCachedStampingState(context: Context): StampingPageState? {
         return try {
             val file = stampingCacheFile(context)
-            if (!file.exists()) return null
+            if (!file.exists()) {
+                cachedStampingState = null
+                cachedStampingModMs = -1L
+                return null
+            }
+            val modMs = file.lastModified()
+            val mem = cachedStampingState
+            if (mem != null && modMs == cachedStampingModMs && modMs > 0L) {
+                return mem
+            }
             val root = JSONObject(file.readText(Charsets.UTF_8))
 
             val reasonCodes = mutableListOf<StampReasonCode>()
@@ -129,7 +145,10 @@ internal object NumeronCacheStore {
                 validateStampSaveUrl = root.optString("validateStampSaveUrl", "/WorktimeStamping/ValidateStampSave"),
                 getMoreStampsUrl = root.optString("getMoreStampsUrl", "/WorktimeStamping/GetMoreStamps"),
                 fromCache = true
-            )
+            ).also { parsed ->
+                cachedStampingState = parsed
+                cachedStampingModMs = modMs
+            }
         } catch (_: Exception) {
             null
         }
