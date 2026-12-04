@@ -1,25 +1,27 @@
 #!/usr/bin/env python3
-# Numeron Vuorovahti - Idempotentti bugikorjauspatch (patch.py)
-# - NativeShiftsView.kt:
-#   * openTargetFromRequest kutsuu loadMonth() kuukauden vaihtuessa ja lataa puuttuvan
-#     kuukausivälimuistin taustasäikeessä (ei tyhjää ruudukkoa eikä pääsäikeen levylukua)
+# Numeron Vuorovahti - Idempotentti korjaus- ja suorituskykypatch (patch.py)
 # - NumeronApiClient.kt:
-#   * fetchDayListEntries korvaa viikon välimuistimerkinnät tuoreella live-datalla
-#     (poistetut vuorot ja poissaolot eivät enää palaa haamuina viikkoluetteloon)
-# - NativeShiftsDialogs.kt & NativeShiftsWeekListSheet.kt:
-#   * Muiden esittämien toiveiden napautus tarkistaa 3 viikon toiverajan ennen lomakkeen avausta
-# - NativeStampView.kt:
-#   * parseShiftBounds käsittelee keskiyön jälkeiset yövuoron sisäänleimaukset oikealle vuorokaudelle
-# - DemoModeHelper.kt & SettingsDialogHelper.kt:
-#   * clearDemoDataOnExit tukee onCleared-callbackia, jotta demosiivous ei kilpaile uuden synkan kanssa
-#   * btnChanges ei enää ohita tarvittavaa kalenterisynkkaa Tallenna-valinnan yhteydessä
-# - QuickStampActivity.kt:
-#   * resetToLoadingUi nollaa currentGreetingExtendedRead-lipun ja piilottaa vanhan tervehdyksen
-# - PeriodBalanceManager.kt:
-#   * Lisää preload()-esilatauksen ja siirtää updateCachedOutcomeIfChanged-kirjoituksen taustasäikeeseen
-# - MainActivity.kt:
-#   * Esilataa PeriodBalanceManagerin onCreate-IO-lohkossa ja siirtää REQ_PERMS_ON_SAVE-hälytysajastuksen
-#     taustasäikeeseen
+#   * submitRequestForm: ei enää kuittaa vanhentunutta 302-/Login-istuntoa onnistuneeksi
+#   * saveEditedOrMissingStamp & deleteStamp: isSessionExpiredResponse-tarkistukset,
+#     puuttuva token.isBlank()-tarkistus deleteStampiin sekä yhteinen isErrorAlertMessage()
+#   * fetchRequests: päivittää NumeronCacheStoren muistivälimuistin samalla tallennuksella
+# - NumeronCacheStore.kt:
+#   * Lisää suodatinkohtaisen muistivälimuistin toiveille (modMs + fileLen) sekä clearMemoryCaches()
+# - DemoModeHelper.kt, SettingsDialogHelper.kt & SettingsSystemHelper.kt:
+#   * clearDemoDataOnExit tyhjentää myös NumeronCacheStoren muistivälimuistit ja ajaa onCleared-callbackin
+#     pääsäikeessä vasta siivouksen valmistuttua (ei kilpailutilannetta uuden synkan / UI-latauksen kanssa)
+#   * SettingsSystemHelper.wipeLocalAppData tyhjentää myös NumeronCacheStoren muistivälimuistit
+# - ShiftReminderReceiver.kt:
+#   * Ajastettu BackgroundSyncWorker ("scheduled_sync"-tagi) ketjuttaa seuraavan synkan
+#     ExistingWorkPolicy.APPEND_OR_REPLACE -politiikalla peruuttamatta omaa käynnissä olevaa työtään
+#   * Lopullinen virheluovutus ajastetussa workerissa palauttaa Result.success(), jottei ketjun
+#     seuraavan päivän synkka peruunnu
+# - ShiftRequestsHelper.kt & MainActivity.kt:
+#   * Lisää ShiftRequestsHelper.preload(context) ja kutsuu sitä MainActivity.onCreate-IO-lohkossa,
+#     jotta kalenteriruudukko lukee toiveet muistista ilman levylukua pääsäikeessä
+# - ScheduleShareHelper.kt:
+#   * Siirtää shareAsPng()-bittikartan piirron ja PNG-pakkauksen taustasäikeeseen (AppCoroutines.launchIo)
+#     ja estää kaksoisajon isRenderingPng-lipulla
 # - Huom: app/build.gradle.kts-versiota ei koroteta, koska .github/workflows/build.yml hoitaa sen.
 
 import re
@@ -63,84 +65,117 @@ def ensure_import_exact(text: str, import_line: str) -> str:
     return import_line + "\n" + text
 
 
-# 1. NativeShiftsView.kt
-def patch_native_shifts_view(path: Path) -> bool:
+# 1. NumeronCacheStore.kt
+def patch_numeron_cache_store(path: Path) -> bool:
     text, nl = read_text_keep_nl(path)
     orig = text
 
-    old_open_target = """        val targetYm = YearMonth.from(reqStart)
-        if (targetYm != displayedMonth) {
-            displayedMonth = targetYm
-            renderCalendarGridIfChanged(forceRender = true)
+    old_fields = """    private val cacheIoLock = Any()
+    @Volatile
+    private var cachedStampingModMs: Long = -1L
+    @Volatile
+    private var cachedStampingState: StampingPageState? = null"""
+
+    new_fields = """    private data class CachedRequestsEntry(
+        val modMs: Long,
+        val fileLen: Long,
+        val items: List<PersonRequestItem>
+    )
+
+    private val cacheIoLock = Any()
+    private val requestsMemLock = Any()
+    private val cachedRequestsByFilter = HashMap<String, CachedRequestsEntry>()
+    @Volatile
+    private var cachedStampingModMs: Long = -1L
+    @Volatile
+    private var cachedStampingState: StampingPageState? = null
+
+    fun clearMemoryCaches() {
+        cachedStampingState = null
+        cachedStampingModMs = -1L
+        synchronized(requestsMemLock) {
+            cachedRequestsByFilter.clear()
         }
-        val dayData = combinedMap[reqStart]
-            ?: (getMemoryMonth(targetYm)?.first?.days?.get(reqStart)
-                ?: NumeronApiClient.loadMonthDisplayCache(context, targetYm.year, targetYm.monthValue)?.days?.get(reqStart))
-        val holidayName = if (context.getSharedPreferences("NumeronPrefs", Context.MODE_PRIVATE).getBoolean("show_finnish_holidays", true)) {
-            FinnishHolidays.getHolidayName(reqStart, DemoModeHelper.isEnglish(context))
-        } else {
+    }"""
+
+    if "fun clearMemoryCaches()" not in text and old_fields in text:
+        text = text.replace(old_fields, new_fields, 1)
+
+    old_req_cache = """    fun saveCachedRequestsJson(context: Context, filter: String, json: String) {
+        writeFileAtomically(requestsCacheFile(context, filter), json)
+    }
+
+    fun loadCachedRequests(context: Context, filter: String): List<PersonRequestItem>? {
+        return try {
+            val file = requestsCacheFile(context, filter)
+            if (!file.exists()) return null
+            NumeronApiClient.parseRequestsJson(context, file.readText(Charsets.UTF_8))
+        } catch (_: Exception) {
             null
         }
-        showDayDetailsDialog(
-            date = reqStart,
-            dayData = dayData,
-            holidayName = holidayName,
-            shortRestMins = null,
-            dayBalance = null,
-            onDismissReturn = onReturnToParent
-        )"""
+    }"""
 
-    new_open_target = """        val targetYm = YearMonth.from(reqStart)
-        if (targetYm != displayedMonth) {
-            displayedMonth = targetYm
-            loadMonth(forceNetwork = false, fromSwipe = false)
+    new_req_cache = """    fun saveCachedRequestsJson(
+        context: Context,
+        filter: String,
+        json: String,
+        parsedItems: List<PersonRequestItem>? = null
+    ) {
+        val safe = ShiftDomainUtils.normalizeRequestFilter(filter)
+        val file = requestsCacheFile(context, safe)
+        writeFileAtomically(file, json)
+        synchronized(requestsMemLock) {
+            if (parsedItems != null) {
+                cachedRequestsByFilter[safe] = CachedRequestsEntry(
+                    modMs = file.lastModified(),
+                    fileLen = file.length(),
+                    items = parsedItems.toList()
+                )
+            } else {
+                cachedRequestsByFilter.remove(safe)
+            }
         }
-        val holidayName = if (context.getSharedPreferences("NumeronPrefs", Context.MODE_PRIVATE).getBoolean("show_finnish_holidays", true)) {
-            FinnishHolidays.getHolidayName(reqStart, DemoModeHelper.isEnglish(context))
-        } else {
+    }
+
+    fun loadCachedRequests(context: Context, filter: String): List<PersonRequestItem>? {
+        return try {
+            val safe = ShiftDomainUtils.normalizeRequestFilter(filter)
+            val file = requestsCacheFile(context, safe)
+            if (!file.exists()) {
+                synchronized(requestsMemLock) {
+                    cachedRequestsByFilter.remove(safe)
+                }
+                return null
+            }
+            val modMs = file.lastModified()
+            val fileLen = file.length()
+            synchronized(requestsMemLock) {
+                cachedRequestsByFilter[safe]?.let { mem ->
+                    if (modMs > 0L && mem.modMs == modMs && mem.fileLen == fileLen) {
+                        return mem.items
+                    }
+                }
+            }
+            val parsed = NumeronApiClient.parseRequestsJson(context, file.readText(Charsets.UTF_8))
+            if (parsed != null) {
+                synchronized(requestsMemLock) {
+                    cachedRequestsByFilter[safe] = CachedRequestsEntry(modMs, fileLen, parsed)
+                }
+            }
+            parsed
+        } catch (_: Exception) {
             null
         }
-        val inMemoryDay = combinedMap[reqStart] ?: getMemoryMonth(targetYm)?.first?.days?.get(reqStart)
-        if (inMemoryDay != null) {
-            showDayDetailsDialog(
-                date = reqStart,
-                dayData = inMemoryDay,
-                holidayName = holidayName,
-                shortRestMins = null,
-                dayBalance = null,
-                onDismissReturn = onReturnToParent
-            )
-            return
-        }
-        scope.launch {
-            val loadedDay = withContext(Dispatchers.IO) {
-                NumeronApiClient.loadMonthDisplayCache(context, targetYm.year, targetYm.monthValue)?.also { loaded ->
-                    val savedAt = NumeronApiClient.getMonthCacheSavedAtMs(context, targetYm.year, targetYm.monthValue)
-                    storeMemoryMonth(targetYm, loaded, savedAt)
-                }?.days?.get(reqStart)
-            }
-            val hostAct = context as? Activity
-            if (!isAttachedToWindow || (hostAct != null && (hostAct.isFinishing || hostAct.isDestroyed))) {
-                return@launch
-            }
-            showDayDetailsDialog(
-                date = reqStart,
-                dayData = loadedDay,
-                holidayName = holidayName,
-                shortRestMins = null,
-                dayBalance = null,
-                onDismissReturn = onReturnToParent
-            )
-        }"""
+    }"""
 
-    if "val inMemoryDay = combinedMap[reqStart]" not in text and old_open_target in text:
-        text = text.replace(old_open_target, new_open_target, 1)
+    if "private val requestsMemLock" in text and old_req_cache in text:
+        text = text.replace(old_req_cache, new_req_cache, 1)
 
     if text != orig:
         write_text_keep_nl(path, text, nl)
-        print("  [PÄIVITETTY] NativeShiftsView.kt: openTargetFromRequest lataa kohdekuukauden oikein ja lukee välimuistin taustalla")
+        print("  [PÄIVITETTY] NumeronCacheStore.kt: toiveiden muistivälimuisti ja clearMemoryCaches()")
         return True
-    print("  [OK - jo sovellettu] NativeShiftsView.kt")
+    print("  [OK - jo sovellettu] NumeronCacheStore.kt")
     return False
 
 
@@ -149,255 +184,342 @@ def patch_numeron_api_client(path: Path) -> bool:
     text, nl = read_text_keep_nl(path)
     orig = text
 
-    old_merge = """                for (entry in liveEntries) {
-                    val prev = byDate[entry.date]
-                    byDate[entry.date] = DayListEntry(
-                        date = entry.date,
-                        weekLabel = entry.weekLabel,
-                        shifts = entry.shifts.ifEmpty { prev?.shifts.orEmpty() },
-                        absences = entry.absences.ifEmpty { prev?.absences.orEmpty() },
-                        comments = entry.comments,
-                        otherDepartmentTitle = entry.otherDepartmentTitle,
-                        otherRequests = entry.otherRequests
-                    )
-                }"""
+    # 2a. Yhteinen isErrorAlertMessage()-apufunktio
+    old_is_session = """    private fun isSessionExpiredResponse(resp: SimpleHttpResponse?): Boolean {
+        if (resp == null) return false
+        if (resp.statusCode == 401 || resp.statusCode == 403) return true
+        if (resp.statusCode in 300..399 && resp.location.contains("/Login", ignoreCase = true)) return true
+        if (resp.body.contains("id=\\"LoginForm\\"", ignoreCase = true)) return true
+        return false
+    }"""
 
-    new_merge = """                if (liveEntries.isNotEmpty()) {
-                    byDate.clear()
-                    for (entry in liveEntries) {
-                        byDate[entry.date] = entry
+    new_is_session = """    private fun isSessionExpiredResponse(resp: SimpleHttpResponse?): Boolean {
+        if (resp == null) return false
+        if (resp.statusCode == 401 || resp.statusCode == 403) return true
+        if (resp.statusCode in 300..399 && resp.location.contains("/Login", ignoreCase = true)) return true
+        if (resp.body.contains("id=\\"LoginForm\\"", ignoreCase = true)) return true
+        return false
+    }
+
+    private fun isErrorAlertMessage(msg: String?): Boolean {
+        if (msg.isNullOrBlank()) return false
+        return msg.contains("virhe", ignoreCase = true) ||
+            msg.contains("ei voi", ignoreCase = true) ||
+            msg.contains("epäonnistui", ignoreCase = true) ||
+            msg.contains("error", ignoreCase = true) ||
+            msg.contains("cannot", ignoreCase = true) ||
+            msg.contains("failed", ignoreCase = true)
+    }"""
+
+    if "private fun isErrorAlertMessage(" not in text and old_is_session in text:
+        text = text.replace(old_is_session, new_is_session, 1)
+
+    # 2b. saveEditedOrMissingStamp: isSessionExpiredResponse(valResp & saveResp) + isErrorAlertMessage
+    old_save_val = """        val valResp = executeAjaxPost(
+            context = context,
+            baseUrl = baseUrl,
+            urlString = validateUrl,
+            body = validateBody,
+            accept = "application/json, text/javascript, */*; q=0.01"
+        ) ?: return@withContext StampSubmitResult.Failed(if (en) "Validation failed" else "Leimauksen tarkistus epäonnistui")
+
+        val trimmedVal = valResp.body.trim()"""
+
+    new_save_val = """        val valResp = executeAjaxPost(
+            context = context,
+            baseUrl = baseUrl,
+            urlString = validateUrl,
+            body = validateBody,
+            accept = "application/json, text/javascript, */*; q=0.01"
+        ) ?: return@withContext StampSubmitResult.Failed(if (en) "Validation failed" else "Leimauksen tarkistus epäonnistui")
+        if (isSessionExpiredResponse(valResp)) {
+            return@withContext StampSubmitResult.Failed(if (en) "Session expired" else "Istunto vanhentunut")
+        }
+
+        val trimmedVal = valResp.body.trim()"""
+
+    if old_save_val in text:
+        text = text.replace(old_save_val, new_save_val, 1)
+
+    old_save_post = """        if (saveResp == null || saveResp.statusCode !in 200..299) {
+            return@withContext StampSubmitResult.Failed(if (en) "Could not save stamp" else "Leimauksen tallennus epäonnistui")
+        }
+
+        val alertMsg = fetchAlertMessageText(context, baseUrl)
+        val updated = fetchStampingState(context, forceRefreshSession = false)
+        if (!alertMsg.isNullOrBlank() &&
+            (alertMsg.contains("virhe", true) || alertMsg.contains("ei voi", true) || alertMsg.contains("error", true) || alertMsg.contains("cannot", true))
+        ) {
+            return@withContext StampSubmitResult.ValidationRejected(alertMsg)
+        }"""
+
+    new_save_post = """        if (isSessionExpiredResponse(saveResp)) {
+            return@withContext StampSubmitResult.Failed(if (en) "Session expired" else "Istunto vanhentunut")
+        }
+        if (saveResp == null || saveResp.statusCode !in 200..299) {
+            return@withContext StampSubmitResult.Failed(if (en) "Could not save stamp" else "Leimauksen tallennus epäonnistui")
+        }
+
+        val alertMsg = fetchAlertMessageText(context, baseUrl)
+        val updated = fetchStampingState(context, forceRefreshSession = false)
+        if (isErrorAlertMessage(alertMsg)) {
+            return@withContext StampSubmitResult.ValidationRejected(alertMsg.orEmpty())
+        }"""
+
+    if old_save_post in text:
+        text = text.replace(old_save_post, new_save_post, 1)
+
+    # 2c. deleteStamp: token.isBlank(), isSessionExpiredResponse(valResp & delResp) ja isErrorAlertMessage
+    old_del_token = """        val token = freshState.verificationToken
+        val validateDelUrl = resolveAbsoluteUrl(baseUrl, "/WorktimeStamping/ValidateStampDelete")"""
+
+    new_del_token = """        val token = freshState.verificationToken
+        if (token.isBlank()) {
+            return@withContext StampSubmitResult.Failed(if (en) "Security token missing" else "Turvatunniste puuttuu")
+        }
+        val validateDelUrl = resolveAbsoluteUrl(baseUrl, "/WorktimeStamping/ValidateStampDelete")"""
+
+    if old_del_token in text:
+        text = text.replace(old_del_token, new_del_token, 1)
+
+    old_del_val = """        ) ?: return@withContext StampSubmitResult.Failed(if (en) "Delete validation failed" else "Poiston tarkistus epäonnistui")
+
+        val trimmedVal = valResp.body.trim()"""
+
+    new_del_val = """        ) ?: return@withContext StampSubmitResult.Failed(if (en) "Delete validation failed" else "Poiston tarkistus epäonnistui")
+        if (isSessionExpiredResponse(valResp)) {
+            return@withContext StampSubmitResult.Failed(if (en) "Session expired" else "Istunto vanhentunut")
+        }
+
+        val trimmedVal = valResp.body.trim()"""
+
+    if old_del_val in text:
+        text = text.replace(old_del_val, new_del_val, 1)
+
+    old_del_post = """        if (delResp == null || delResp.statusCode !in 200..299) {
+            return@withContext StampSubmitResult.Failed(if (en) "Could not delete stamp" else "Leimauksen poisto epäonnistui")
+        }
+
+        val alertMsg = fetchAlertMessageText(context, baseUrl)
+        val updated = fetchStampingState(context, forceRefreshSession = false)
+        StampSubmitResult.Success(updated, "", alertMsg.orEmpty())"""
+
+    new_del_post = """        if (isSessionExpiredResponse(delResp)) {
+            return@withContext StampSubmitResult.Failed(if (en) "Session expired" else "Istunto vanhentunut")
+        }
+        if (delResp == null || delResp.statusCode !in 200..299) {
+            return@withContext StampSubmitResult.Failed(if (en) "Could not delete stamp" else "Leimauksen poisto epäonnistui")
+        }
+
+        val alertMsg = fetchAlertMessageText(context, baseUrl)
+        val updated = fetchStampingState(context, forceRefreshSession = false)
+        if (isErrorAlertMessage(alertMsg)) {
+            return@withContext StampSubmitResult.ValidationRejected(alertMsg.orEmpty())
+        }
+        StampSubmitResult.Success(updated, "", alertMsg.orEmpty())"""
+
+    if old_del_post in text:
+        text = text.replace(old_del_post, new_del_post, 1)
+
+    # 2d. submitRequestForm: ei kuittaa vanhentunutta 302-/Login-vastausta onnistuneeksi
+    old_req_submit = """        if (isSessionExpiredResponse(resp)) {
+            if (BackgroundAuthHelper.ensureAuthenticatedSession(context, forceRefresh = true)) {
+                val refreshedForm = fetchRequestFormState(
+                    context = context,
+                    requestId = formState.rowId.takeIf { it > 0 }
+                )
+                val freshToken = refreshedForm?.hiddenFields?.get("__RequestVerificationToken")
+                if (!freshToken.isNullOrBlank()) {
+                    val retriedParams = params.map { (k, v) ->
+                        if (k == "__RequestVerificationToken") k to freshToken else k to v
                     }
-                }"""
+                    resp = executeAjaxPost(
+                        context = context,
+                        baseUrl = baseUrl,
+                        urlString = postUrl,
+                        body = formEncode(retriedParams),
+                        accept = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+                        refererPath = formState.actionUrl
+                    )
+                }
+            }
+        }
 
-    if old_merge in text:
-        text = text.replace(old_merge, new_merge, 1)
+        if (resp == null) {
+            return@withContext RequestSubmitResult.Failed(if (en) "Network error" else "Verkkovirhe")
+        }
+
+        if (resp.statusCode in 300..399) {
+            return@withContext RequestSubmitResult.Success()
+        }"""
+
+    new_req_submit = """        if (isSessionExpiredResponse(resp)) {
+            val reauthed = BackgroundAuthHelper.ensureAuthenticatedSession(context, forceRefresh = true)
+            if (!reauthed) {
+                return@withContext RequestSubmitResult.Failed(if (en) "Session expired" else "Istunto vanhentunut")
+            }
+            val refreshedForm = fetchRequestFormState(
+                context = context,
+                requestId = formState.rowId.takeIf { it > 0 }
+            )
+            val freshToken = refreshedForm?.hiddenFields?.get("__RequestVerificationToken")
+            if (freshToken.isNullOrBlank()) {
+                return@withContext RequestSubmitResult.Failed(if (en) "Session expired" else "Istunto vanhentunut")
+            }
+            val retriedParams = params.map { (k, v) ->
+                if (k == "__RequestVerificationToken") k to freshToken else k to v
+            }
+            resp = executeAjaxPost(
+                context = context,
+                baseUrl = baseUrl,
+                urlString = postUrl,
+                body = formEncode(retriedParams),
+                accept = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+                refererPath = formState.actionUrl
+            )
+        }
+
+        if (resp == null) {
+            return@withContext RequestSubmitResult.Failed(if (en) "Network error" else "Verkkovirhe")
+        }
+
+        if (isSessionExpiredResponse(resp)) {
+            return@withContext RequestSubmitResult.Failed(if (en) "Session expired" else "Istunto vanhentunut")
+        }
+
+        if (resp.statusCode in 300..399 && !resp.location.contains("/Login", ignoreCase = true)) {
+            return@withContext RequestSubmitResult.Success()
+        }"""
+
+    if old_req_submit in text:
+        text = text.replace(old_req_submit, new_req_submit, 1)
+
+    # 2e. fetchRequests: välitä parsettu lista muistivälimuistiin
+    old_save_req = "NumeronCacheStore.saveCachedRequestsJson(context, filter, json)"
+    new_save_req = "NumeronCacheStore.saveCachedRequestsJson(context, filter, json, parsed)"
+    if old_save_req in text:
+        text = text.replace(old_save_req, new_save_req, 1)
 
     if text != orig:
         write_text_keep_nl(path, text, nl)
-        print("  [PÄIVITETTY] NumeronApiClient.kt: viikkoluettelon live-data korvaa poistetut vuorot välimuistista")
+        print("  [PÄIVITETTY] NumeronApiClient.kt: istunnon vanhenemis- ja virhetarkistukset sekä pyyntövälimuistin päivitys")
         return True
     print("  [OK - jo sovellettu] NumeronApiClient.kt")
     return False
 
 
-# 3. NativeShiftsDialogs.kt
-def patch_native_shifts_dialogs(path: Path) -> bool:
-    text, nl = read_text_keep_nl(path)
-    orig = text
-
-    old_click = """                                setOnClickListener {
-                                    UiStyleHelper.performTickHaptic(it)
-                                    dialog.dismiss()
-                                    onOpenRequestSheet(date, oReq.requestTypeId, oReq.typeName)
-                                }"""
-
-    new_click = """                                setOnClickListener {
-                                    val blockReason = getNewRequestBlockReason(date, en)
-                                    if (blockReason != null) {
-                                        Toast.makeText(context, blockReason, Toast.LENGTH_SHORT).show()
-                                        return@setOnClickListener
-                                    }
-                                    UiStyleHelper.performTickHaptic(it)
-                                    dialog.dismiss()
-                                    onOpenRequestSheet(date, oReq.requestTypeId, oReq.typeName)
-                                }"""
-
-    if "val blockReason = getNewRequestBlockReason(date, en)" not in text and old_click in text:
-        text = text.replace(old_click, new_click, 1)
-
-    if text != orig:
-        write_text_keep_nl(path, text, nl)
-        print("  [PÄIVITETTY] NativeShiftsDialogs.kt: 3 viikon toiveraja muiden toiveiden klikkaukseen")
-        return True
-    print("  [OK - jo sovellettu] NativeShiftsDialogs.kt")
-    return False
-
-
-# 4. NativeShiftsWeekListSheet.kt
-def patch_native_shifts_week_list(path: Path) -> bool:
-    text, nl = read_text_keep_nl(path)
-    orig = text
-
-    old_click = """                        setOnClickListener {
-                            UiStyleHelper.performTickHaptic(it)
-                            dialog.dismiss()
-                            onOpenRequestSheet(entry.date, oReq.requestTypeId, oReq.typeName)
-                        }"""
-
-    new_click = """                        setOnClickListener {
-                            val blockReason = getNewRequestBlockReason(entry.date, en)
-                            if (blockReason != null) {
-                                Toast.makeText(context, blockReason, Toast.LENGTH_SHORT).show()
-                                return@setOnClickListener
-                            }
-                            UiStyleHelper.performTickHaptic(it)
-                            dialog.dismiss()
-                            onOpenRequestSheet(entry.date, oReq.requestTypeId, oReq.typeName)
-                        }"""
-
-    if "val blockReason = getNewRequestBlockReason(entry.date, en)" not in text and old_click in text:
-        text = ensure_import_exact(text, "import android.widget.Toast")
-        text = text.replace(old_click, new_click, 1)
-
-    if text != orig:
-        write_text_keep_nl(path, text, nl)
-        print("  [PÄIVITETTY] NativeShiftsWeekListSheet.kt: 3 viikon toiveraja muiden toiveiden klikkaukseen")
-        return True
-    print("  [OK - jo sovellettu] NativeShiftsWeekListSheet.kt")
-    return False
-
-
-# 5. NativeStampView.kt
-def patch_native_stamp_view(path: Path) -> bool:
-    text, nl = read_text_keep_nl(path)
-    orig = text
-
-    old_bounds = """        val baseDate = referenceInDt?.toLocalDate() ?: LocalDate.now()
-        var startDt = LocalDateTime.of(baseDate, sTime)
-        var endDt = LocalDateTime.of(if (eTime.isBefore(sTime)) baseDate.plusDays(1) else baseDate, eTime)
-        val now = LocalDateTime.now()
-        if (referenceInDt == null && eTime.isBefore(sTime) && now.toLocalTime().isBefore(eTime.plusHours(2))) {
-            startDt = startDt.minusDays(1)
-            endDt = endDt.minusDays(1)
-        }"""
-
-    new_bounds = """        val baseDate = referenceInDt?.toLocalDate() ?: LocalDate.now()
-        var startDt = LocalDateTime.of(baseDate, sTime)
-        var endDt = LocalDateTime.of(if (eTime.isBefore(sTime)) baseDate.plusDays(1) else baseDate, eTime)
-        if (eTime.isBefore(sTime)) {
-            val refTime = referenceInDt?.toLocalTime() ?: LocalTime.now()
-            val refMin = refTime.hour * 60 + refTime.minute
-            val startMin = sTime.hour * 60 + sTime.minute
-            val endPlus2Min = eTime.hour * 60 + eTime.minute + 120
-            if (refMin < endPlus2Min && refMin < startMin - 60) {
-                startDt = startDt.minusDays(1)
-                endDt = endDt.minusDays(1)
-            }
-        }"""
-
-    if "val refTime = referenceInDt?.toLocalTime()" not in text and old_bounds in text:
-        text = text.replace(old_bounds, new_bounds, 1)
-
-    if text != orig:
-        write_text_keep_nl(path, text, nl)
-        print("  [PÄIVITETTY] NativeStampView.kt: yövuoron etenemispalkki korjattu keskiyön jälkeiselle sisäänleimaukselle")
-        return True
-    print("  [OK - jo sovellettu] NativeStampView.kt")
-    return False
-
-
-# 6. DemoModeHelper.kt
+# 3. DemoModeHelper.kt
 def patch_demo_mode_helper(path: Path) -> bool:
     text, nl = read_text_keep_nl(path)
     orig = text
 
-    old_sig = "    fun clearDemoDataOnExit(context: Context) {"
-    new_sig = "    fun clearDemoDataOnExit(context: Context, onCleared: (() -> Unit)? = null) {"
-    if "onCleared: (() -> Unit)? = null" not in text and old_sig in text:
-        text = text.replace(old_sig, new_sig, 1)
+    text = ensure_import_exact(text, "import kotlinx.coroutines.Dispatchers")
+    text = ensure_import_exact(text, "import kotlinx.coroutines.withContext")
 
-    old_end = """            try {
+    old_clear = """            try {
+                appCtx.cacheDir?.listFiles()?.forEach { f ->
+                    if (f.isFile && (f.name.endsWith(".json") || f.name.endsWith(".tmp"))) {
+                        try { f.delete() } catch (_: Exception) {}
+                    }
+                }
+            } catch (_: Exception) {
+            }
+            try {
+                CalendarChangeTracker.clearChanges(appCtx)
+            } catch (_: Exception) {
+            }
+            try {
+                val calId = CalendarSyncHelper.getTargetCalendarId(appCtx)
+                if (calId != null) {
+                    CalendarSyncHelper.deleteDemoSyncedEvents(appCtx, calId)
+                }
+            } catch (_: Exception) {
+            }
+            try {
                 ShiftWidgetProvider.updateAllWidgets(appCtx)
             } catch (_: Exception) {
             }
-        }
-    }"""
+            onCleared?.invoke()"""
 
-    new_end = """            try {
+    new_clear = """            try {
+                appCtx.cacheDir?.listFiles()?.forEach { f ->
+                    if (f.isFile && (f.name.endsWith(".json") || f.name.endsWith(".tmp"))) {
+                        try { f.delete() } catch (_: Exception) {}
+                    }
+                }
+            } catch (_: Exception) {
+            }
+            try {
+                NumeronCacheStore.clearMemoryCaches()
+            } catch (_: Exception) {
+            }
+            try {
+                CalendarChangeTracker.clearChanges(appCtx)
+            } catch (_: Exception) {
+            }
+            try {
+                val calId = CalendarSyncHelper.getTargetCalendarId(appCtx)
+                if (calId != null) {
+                    CalendarSyncHelper.deleteDemoSyncedEvents(appCtx, calId)
+                }
+            } catch (_: Exception) {
+            }
+            try {
                 ShiftWidgetProvider.updateAllWidgets(appCtx)
             } catch (_: Exception) {
             }
-            onCleared?.invoke()
-        }
-    }"""
+            if (onCleared != null) {
+                withContext(Dispatchers.Main) {
+                    onCleared.invoke()
+                }
+            }"""
 
-    if "onCleared?.invoke()" not in text and old_end in text:
-        text = text.replace(old_end, new_end, 1)
+    if "NumeronCacheStore.clearMemoryCaches()" not in text and old_clear in text:
+        text = text.replace(old_clear, new_clear, 1)
 
     if text != orig:
         write_text_keep_nl(path, text, nl)
-        print("  [PÄIVITETTY] DemoModeHelper.kt: lisätty onCleared-callback clearDemoDataOnExit-metodiin")
+        print("  [PÄIVITETTY] DemoModeHelper.kt: clearMemoryCaches() ja onCleared pääsäikeessä vasta siivouksen jälkeen")
         return True
     print("  [OK - jo sovellettu] DemoModeHelper.kt")
     return False
 
 
-# 7. SettingsDialogHelper.kt
+# 4. SettingsSystemHelper.kt
+def patch_settings_system_helper(path: Path) -> bool:
+    text, nl = read_text_keep_nl(path)
+    orig = text
+
+    old_wipe = """        appCtx.cacheDir?.listFiles()?.forEach { f ->
+            if (f.isFile && (f.name.endsWith(".json") || f.name.endsWith(".tmp"))) {
+                try { f.delete() } catch (_: Exception) {}
+            }
+        }"""
+
+    new_wipe = """        appCtx.cacheDir?.listFiles()?.forEach { f ->
+            if (f.isFile && (f.name.endsWith(".json") || f.name.endsWith(".tmp"))) {
+                try { f.delete() } catch (_: Exception) {}
+            }
+        }
+        NumeronCacheStore.clearMemoryCaches()"""
+
+    if "NumeronCacheStore.clearMemoryCaches()" not in text and old_wipe in text:
+        text = text.replace(old_wipe, new_wipe, 1)
+
+    if text != orig:
+        write_text_keep_nl(path, text, nl)
+        print("  [PÄIVITETTY] SettingsSystemHelper.kt: wipeLocalAppData tyhjentää NumeronCacheStoren muistivälimuistit")
+        return True
+    print("  [OK - jo sovellettu] SettingsSystemHelper.kt")
+    return False
+
+
+# 5. SettingsDialogHelper.kt
 def patch_settings_dialog_helper(path: Path) -> bool:
     text, nl = read_text_keep_nl(path)
     orig = text
 
-    old_close_head = """        var unsavedConfirmShowing = false
-        var pendingAfterSaveAction: (() -> Unit)? = null
-        fun handleRequestClose(afterClose: (() -> Unit)? = null) {"""
-
-    new_close_head = """        var unsavedConfirmShowing = false
-        var pendingAfterSaveAction: (() -> Unit)? = null
-        var pendingAfterSaveIsManualSync = false
-        fun handleRequestClose(
-            suppressAutoSyncOnSave: Boolean = false,
-            afterClose: (() -> Unit)? = null
-        ) {"""
-
-    if "var pendingAfterSaveIsManualSync = false" not in text and old_close_head in text:
-        text = text.replace(old_close_head, new_close_head, 1)
-
-    old_save_click = """                setOnClickListener {
-                    pendingAfterSaveAction = afterClose
-                    sheet.dismiss()
-                    btnSave.performClick()
-                }"""
-    new_save_click = """                setOnClickListener {
-                    pendingAfterSaveAction = afterClose
-                    pendingAfterSaveIsManualSync = suppressAutoSyncOnSave
-                    sheet.dismiss()
-                    btnSave.performClick()
-                }"""
-    if "pendingAfterSaveIsManualSync = suppressAutoSyncOnSave" not in text and old_save_click in text:
-        text = text.replace(old_save_click, new_save_click, 1)
-
-    old_btn_sync = """        btnSync.setOnClickListener {
-            handleRequestClose { onManualSync() }
-        }"""
-    new_btn_sync = """        btnSync.setOnClickListener {
-            handleRequestClose(suppressAutoSyncOnSave = true) { onManualSync() }
-        }"""
-    if old_btn_sync in text:
-        text = text.replace(old_btn_sync, new_btn_sync, 1)
-
-    old_demo_exit = """            if (isDemoActive && !isDemo) {
-                DemoModeHelper.clearDemoDataOnExit(context)
-            }"""
-    new_demo_exit = """            val exitingDemo = isDemoActive && !isDemo"""
-    if "val exitingDemo = isDemoActive && !isDemo" not in text and old_demo_exit in text:
-        text = text.replace(old_demo_exit, new_demo_exit, 1)
-
-    old_finish = """            fun finishSave(forceSync: Boolean = false) {
-                val followUp = pendingAfterSaveAction
-                pendingAfterSaveAction = null
-                dialog.dismiss()
-                onSaved()
-                if (followUp != null) {
-                    followUp.invoke()
-                } else if ((shouldTriggerSync || forceSync) && !isDemo && savedUser.isNotEmpty() && savedPass.isNotEmpty() && normalizedUrl.isNotEmpty()) {
-                    ShiftReminderReceiver.triggerImmediateSync(context)
-                }
-            }"""
-
-    new_finish = """            fun finishSave(forceSync: Boolean = false) {
-                val followUp = pendingAfterSaveAction
-                val suppressAutoSync = pendingAfterSaveIsManualSync
-                pendingAfterSaveAction = null
-                pendingAfterSaveIsManualSync = false
-                dialog.dismiss()
-                val appCtx = context.applicationContext
-                val canAutoSync = !suppressAutoSync &&
-                    (shouldTriggerSync || forceSync) &&
-                    !isDemo &&
-                    savedUser.isNotEmpty() &&
-                    savedPass.isNotEmpty() &&
-                    normalizedUrl.isNotEmpty()
-                if (exitingDemo) {
+    old_exit_demo = """                if (exitingDemo) {
                     DemoModeHelper.clearDemoDataOnExit(appCtx) {
                         if (canAutoSync) {
                             ShiftReminderReceiver.triggerImmediateSync(appCtx)
@@ -405,223 +527,388 @@ def patch_settings_dialog_helper(path: Path) -> bool:
                     }
                     onSaved()
                     followUp?.invoke()
-                } else {
-                    onSaved()
-                    followUp?.invoke()
-                    if (canAutoSync) {
-                        ShiftReminderReceiver.triggerImmediateSync(appCtx)
+                } else {"""
+
+    new_exit_demo = """                if (exitingDemo) {
+                    DemoModeHelper.clearDemoDataOnExit(appCtx) {
+                        val hostAct = context as? Activity
+                        val uiAlive = hostAct == null || (!hostAct.isFinishing && !hostAct.isDestroyed)
+                        if (uiAlive) {
+                            onSaved()
+                            followUp?.invoke()
+                        }
+                        if (canAutoSync) {
+                            ShiftReminderReceiver.triggerImmediateSync(appCtx)
+                        }
                     }
-                }
-            }"""
+                } else {"""
 
-    if "val suppressAutoSync = pendingAfterSaveIsManualSync" not in text and old_finish in text:
-        text = text.replace(old_finish, new_finish, 1)
-
-    old_dismiss = """        dialog.setOnDismissListener {
-            isDialogDismissed = true
-            pendingAfterSaveAction = null"""
-    new_dismiss = """        dialog.setOnDismissListener {
-            isDialogDismissed = true
-            pendingAfterSaveAction = null
-            pendingAfterSaveIsManualSync = false"""
-    if "pendingAfterSaveAction = null\n            pendingAfterSaveIsManualSync = false" not in text and old_dismiss in text:
-        text = text.replace(old_dismiss, new_dismiss, 1)
+    if old_exit_demo in text:
+        text = text.replace(old_exit_demo, new_exit_demo, 1)
 
     if text != orig:
         write_text_keep_nl(path, text, nl)
-        print("  [PÄIVITETTY] SettingsDialogHelper.kt: synkkapolku btnChanges-tilanteessa ja turvallinen demosta poistuminen")
+        print("  [PÄIVITETTY] SettingsDialogHelper.kt: demosiivous suoritetaan loppuun ennen onSaved/followUp/synkkaa")
         return True
     print("  [OK - jo sovellettu] SettingsDialogHelper.kt")
     return False
 
 
-# 8. QuickStampActivity.kt
-def patch_quick_stamp_activity(path: Path) -> bool:
+# 6. ShiftReminderReceiver.kt
+def patch_shift_reminder_receiver(path: Path) -> bool:
     text, nl = read_text_keep_nl(path)
     orig = text
 
-    old_reset = """    private fun resetToLoadingUi() {
-        val accentColor = Color.parseColor(UiStyleHelper.accentHex(this))
-        cardContainer.setAccentColorImmediate(accentColor)
-        indicatorView.startLoading(accentColor)
-        greetingText.animate().cancel()
-        greetingText.alpha = 1f
-        greetingText.scaleX = 1f
-        greetingText.scaleY = 1f
-        greetingText.visibility = View.VISIBLE
-    }"""
+    old_consts = '        const val PREF_LIVE_PILL_ENABLED = "live_stamp_pill_enabled"'
+    new_consts = (
+        '        const val PREF_LIVE_PILL_ENABLED = "live_stamp_pill_enabled"\n'
+        '        const val TAG_SCHEDULED_SYNC = "scheduled_sync"'
+    )
+    if "const val TAG_SCHEDULED_SYNC" not in text and old_consts in text:
+        text = text.replace(old_consts, new_consts, 1)
 
-    new_reset = """    private fun resetToLoadingUi() {
-        currentGreetingExtendedRead = false
-        val accentColor = Color.parseColor(UiStyleHelper.accentHex(this))
-        cardContainer.setAccentColorImmediate(accentColor)
-        indicatorView.startLoading(accentColor)
-        greetingText.animate().cancel()
-        greetingText.text = ""
-        greetingText.alpha = 1f
-        greetingText.scaleX = 1f
-        greetingText.scaleY = 1f
-        greetingText.visibility = View.GONE
-    }"""
+    old_sched = """        fun ensureBackgroundSyncScheduled(context: Context, forceReplace: Boolean = false) {
+            val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            val syncCalendar = prefs.getBoolean("sync_calendar_enabled", false)
+            val shiftReminders = prefs.getBoolean("shift_reminders_enabled", true)
+            val trackRequests = prefs.getBoolean("track_requests", true)
 
-    if 'greetingText.text = ""' not in text and old_reset in text:
-        text = text.replace(old_reset, new_reset, 1)
+            if (!syncCalendar && !shiftReminders && !trackRequests) {
+                WorkManager.getInstance(context).cancelUniqueWork("NumeronVuorovahtiSync")
+                prefs.edit().remove("next_calendar_sync_ms").apply()
+                return
+            }
+
+            val nowMs = System.currentTimeMillis()
+            val nextTargetMs = computeNextOfficeHourSyncMs(nowMs)
+            val delayMs = (nextTargetMs - nowMs).coerceAtLeast(60_000L)
+
+            val constraints = Constraints.Builder()
+                .setRequiredNetworkType(NetworkType.CONNECTED)
+                .build()
+
+            val syncRequest = OneTimeWorkRequestBuilder<BackgroundSyncWorker>()
+                .setInitialDelay(delayMs, TimeUnit.MILLISECONDS)
+                .setConstraints(constraints)
+                .build()
+
+            val policy = if (forceReplace) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.KEEP"""
+
+    new_sched = """        fun ensureBackgroundSyncScheduled(
+            context: Context,
+            forceReplace: Boolean = false,
+            fromScheduledWorker: Boolean = false
+        ) {
+            val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            val syncCalendar = prefs.getBoolean("sync_calendar_enabled", false)
+            val shiftReminders = prefs.getBoolean("shift_reminders_enabled", true)
+            val trackRequests = prefs.getBoolean("track_requests", true)
+
+            if (!syncCalendar && !shiftReminders && !trackRequests) {
+                WorkManager.getInstance(context).cancelUniqueWork("NumeronVuorovahtiSync")
+                prefs.edit().remove("next_calendar_sync_ms").apply()
+                return
+            }
+
+            val nowMs = System.currentTimeMillis()
+            val nextTargetMs = computeNextOfficeHourSyncMs(nowMs)
+            val delayMs = (nextTargetMs - nowMs).coerceAtLeast(60_000L)
+
+            val constraints = Constraints.Builder()
+                .setRequiredNetworkType(NetworkType.CONNECTED)
+                .build()
+
+            val syncRequest = OneTimeWorkRequestBuilder<BackgroundSyncWorker>()
+                .setInitialDelay(delayMs, TimeUnit.MILLISECONDS)
+                .setConstraints(constraints)
+                .addTag(TAG_SCHEDULED_SYNC)
+                .build()
+
+            val policy = when {
+                fromScheduledWorker -> ExistingWorkPolicy.APPEND_OR_REPLACE
+                forceReplace -> ExistingWorkPolicy.REPLACE
+                else -> ExistingWorkPolicy.KEEP
+            }"""
+
+    if "fromScheduledWorker: Boolean = false" not in text and old_sched in text:
+        text = text.replace(old_sched, new_sched, 1)
+
+    old_worker_blocked = """        if (BackgroundAuthHelper.isCredentialBlocked(appContext)) {
+            ShiftReminderReceiver.ensureBackgroundSyncScheduled(appContext, forceReplace = true)
+            return@withContext Result.success()
+        }"""
+
+    new_worker_blocked = """        val isScheduledSync = tags.contains(ShiftReminderReceiver.TAG_SCHEDULED_SYNC)
+
+        if (BackgroundAuthHelper.isCredentialBlocked(appContext)) {
+            ShiftReminderReceiver.ensureBackgroundSyncScheduled(
+                appContext,
+                forceReplace = true,
+                fromScheduledWorker = isScheduledSync
+            )
+            return@withContext Result.success()
+        }"""
+
+    if "val isScheduledSync = tags.contains(" not in text and old_worker_blocked in text:
+        text = text.replace(old_worker_blocked, new_worker_blocked, 1)
+
+    old_worker_end = """            ShiftReminderReceiver.ensureBackgroundSyncScheduled(appContext, forceReplace = true)
+            Result.success()
+        } else {
+            if (runAttemptCount >= 3 || BackgroundAuthHelper.isCredentialBlocked(appContext)) {
+                ShiftReminderReceiver.ensureBackgroundSyncScheduled(appContext, forceReplace = true)
+                Result.failure()
+            } else {
+                Result.retry()
+            }
+        }"""
+
+    new_worker_end = """            ShiftReminderReceiver.ensureBackgroundSyncScheduled(
+                appContext,
+                forceReplace = true,
+                fromScheduledWorker = isScheduledSync
+            )
+            Result.success()
+        } else {
+            if (runAttemptCount >= 3 || BackgroundAuthHelper.isCredentialBlocked(appContext)) {
+                ShiftReminderReceiver.ensureBackgroundSyncScheduled(
+                    appContext,
+                    forceReplace = true,
+                    fromScheduledWorker = isScheduledSync
+                )
+                // Ajastetussa työssä palautetaan success, jottei WorkManager peruuta APPEND_OR_REPLACE-ketjun seuraavaa synkkaa
+                if (isScheduledSync) Result.success() else Result.failure()
+            } else {
+                Result.retry()
+            }
+        }"""
+
+    if "fromScheduledWorker = isScheduledSync" in text and old_worker_end in text:
+        text = text.replace(old_worker_end, new_worker_end, 1)
 
     if text != orig:
         write_text_keep_nl(path, text, nl)
-        print("  [PÄIVITETTY] QuickStampActivity.kt: resetToLoadingUi nollaa tervehdyksen tilan ja välähdyksen")
+        print("  [PÄIVITETTY] ShiftReminderReceiver.kt: APPEND_OR_REPLACE-ketjutus ajastetulle BackgroundSyncWorkerille")
         return True
-    print("  [OK - jo sovellettu] QuickStampActivity.kt")
+    print("  [OK - jo sovellettu] ShiftReminderReceiver.kt")
     return False
 
 
-# 9. PeriodBalanceManager.kt
-def patch_period_balance_manager(path: Path) -> bool:
+# 7. ShiftRequestsHelper.kt
+def patch_shift_requests_helper(path: Path) -> bool:
     text, nl = read_text_keep_nl(path)
     orig = text
 
-    text = ensure_import_exact(text, "import android.os.Looper")
+    old_head = """object ShiftRequestsHelper {
 
-    old_maint = """    fun runMaintenance(context: Context) {
-        synchronized(lock) {
-            ensureLoadedLocked(context)
-            if (applyRetentionPoliciesLocked()) {
-                version++
-                persistLocked(context)
-            }
-        }
-    }"""
+    fun loadDistinctUserRequests(context: Context): List<PersonRequestItem> {"""
 
-    new_maint = """    fun preload(context: Context) {
-        if (!isEnabled(context) || DemoModeHelper.isDemoEnabled(context)) return
-        synchronized(lock) {
-            ensureLoadedLocked(context)
+    new_head = """object ShiftRequestsHelper {
+
+    fun preload(context: Context) {
+        if (DemoModeHelper.isDemoEnabled(context)) return
+        try {
+            NumeronApiClient.loadCachedRequests(context, "active")
+            NumeronApiClient.loadCachedRequests(context, "old")
+        } catch (_: Exception) {
         }
     }
 
-    fun runMaintenance(context: Context) {
-        synchronized(lock) {
-            ensureLoadedLocked(context)
-            if (applyRetentionPoliciesLocked()) {
-                version++
-                persistLocked(context)
-            }
-        }
-    }"""
+    fun loadDistinctUserRequests(context: Context): List<PersonRequestItem> {"""
 
-    if "fun preload(context: Context)" not in text and old_maint in text:
-        text = text.replace(old_maint, new_maint, 1)
-
-    old_update = """                if (shouldFreezeNow) version++
-                persistLocked(context)
-            }
-        }
-    }"""
-
-    new_update = """                if (shouldFreezeNow) version++
-                val appCtx = context.applicationContext
-                if (Looper.myLooper() == Looper.getMainLooper()) {
-                    AppCoroutines.launchIo {
-                        synchronized(lock) {
-                            persistLocked(appCtx)
-                        }
-                    }
-                } else {
-                    persistLocked(appCtx)
-                }
-            }
-        }
-    }"""
-
-    if "Looper.myLooper() == Looper.getMainLooper()" not in text and old_update in text:
-        text = text.replace(old_update, new_update, 1)
+    if "fun preload(context: Context)" not in text and old_head in text:
+        text = text.replace(old_head, new_head, 1)
 
     if text != orig:
         write_text_keep_nl(path, text, nl)
-        print("  [PÄIVITETTY] PeriodBalanceManager.kt: preload() ja taustasäikeen persistLocked pääsäikeestä")
+        print("  [PÄIVITETTY] ShiftRequestsHelper.kt: lisätty preload() muistivälimuistin esilämmitykseen")
         return True
-    print("  [OK - jo sovellettu] PeriodBalanceManager.kt")
+    print("  [OK - jo sovellettu] ShiftRequestsHelper.kt")
     return False
 
 
-# 10. MainActivity.kt
+# 8. MainActivity.kt
 def patch_main_activity(path: Path) -> bool:
     text, nl = read_text_keep_nl(path)
     orig = text
 
-    old_init_io = """        scope.launch(Dispatchers.IO) {
+    old_preload = """        scope.launch(Dispatchers.IO) {
             SecureCredentialManager.getUsername(this@MainActivity)
-            delay(1500L)"""
-    new_init_io = """        scope.launch(Dispatchers.IO) {
+            PeriodBalanceManager.preload(this@MainActivity)"""
+    new_preload = """        scope.launch(Dispatchers.IO) {
             SecureCredentialManager.getUsername(this@MainActivity)
             PeriodBalanceManager.preload(this@MainActivity)
-            delay(1500L)"""
-    if "PeriodBalanceManager.preload(this@MainActivity)" not in text and old_init_io in text:
-        text = text.replace(old_init_io, new_init_io, 1)
+            ShiftRequestsHelper.preload(this@MainActivity)"""
 
-    old_perm = """            REQ_PERMS_ON_SAVE -> {
-                if (grantResults.any { it == PackageManager.PERMISSION_GRANTED }) {
-                    CalendarSyncHelper.scheduleShiftReminders(this)
-                    ShiftReminderReceiver.ensureBackgroundSyncScheduled(this)
-                    val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-                    val syncEnabled = prefs.getBoolean("sync_calendar_enabled", false)
-                    val calGranted = ContextCompat.checkSelfPermission(
-                        this,
-                        Manifest.permission.READ_CALENDAR
-                    ) == PackageManager.PERMISSION_GRANTED &&
-                        ContextCompat.checkSelfPermission(
-                            this,
-                            Manifest.permission.WRITE_CALENDAR
-                        ) == PackageManager.PERMISSION_GRANTED
-                    val neverSyncedCal = prefs.getLong("last_calendar_sync_ms", 0L) <= 0L
-                    if (calGranted &&
-                        syncEnabled &&
-                        !DemoModeHelper.isDemoEnabled(this) &&
-                        (neverSyncedCal || !CalendarSyncHelper.hasCachedShifts(this)) &&
-                        getBaseUrl().isNotEmpty()
-                    ) {
-                        ShiftReminderReceiver.triggerImmediateSync(this)
-                    }
-                }
-            }"""
-
-    new_perm = """            REQ_PERMS_ON_SAVE -> {
-                if (grantResults.any { it == PackageManager.PERMISSION_GRANTED }) {
-                    val appCtx = applicationContext
-                    val calGranted = ContextCompat.checkSelfPermission(
-                        this,
-                        Manifest.permission.READ_CALENDAR
-                    ) == PackageManager.PERMISSION_GRANTED &&
-                        ContextCompat.checkSelfPermission(
-                            this,
-                            Manifest.permission.WRITE_CALENDAR
-                        ) == PackageManager.PERMISSION_GRANTED
-                    scope.launch(Dispatchers.IO) {
-                        CalendarSyncHelper.scheduleShiftReminders(appCtx)
-                        ShiftReminderReceiver.ensureBackgroundSyncScheduled(appCtx)
-                        val prefs = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-                        val syncEnabled = prefs.getBoolean("sync_calendar_enabled", false)
-                        val neverSyncedCal = prefs.getLong("last_calendar_sync_ms", 0L) <= 0L
-                        if (calGranted &&
-                            syncEnabled &&
-                            !DemoModeHelper.isDemoEnabled(appCtx) &&
-                            (neverSyncedCal || !CalendarSyncHelper.hasCachedShifts(appCtx)) &&
-                            UrlNormalizer.getSavedBaseUrl(appCtx).isNotEmpty()
-                        ) {
-                            ShiftReminderReceiver.triggerImmediateSync(appCtx)
-                        }
-                    }
-                }
-            }"""
-
-    if old_perm in text:
-        text = text.replace(old_perm, new_perm, 1)
+    if "ShiftRequestsHelper.preload(this@MainActivity)" not in text and old_preload in text:
+        text = text.replace(old_preload, new_preload, 1)
 
     if text != orig:
         write_text_keep_nl(path, text, nl)
-        print("  [PÄIVITETTY] MainActivity.kt: PeriodBalanceManager.preload ja REQ_PERMS_ON_SAVE taustasäikeeseen")
+        print("  [PÄIVITETTY] MainActivity.kt: lisätty ShiftRequestsHelper.preload onCreate-IO-lohkoon")
         return True
     print("  [OK - jo sovellettu] MainActivity.kt")
+    return False
+
+
+# 9. ScheduleShareHelper.kt
+def patch_schedule_share_helper(path: Path) -> bool:
+    text, nl = read_text_keep_nl(path)
+    orig = text
+
+    text = ensure_import_exact(text, "import android.app.Activity")
+    text = ensure_import_exact(text, "import kotlinx.coroutines.Dispatchers")
+    text = ensure_import_exact(text, "import kotlinx.coroutines.withContext")
+
+    old_const = "    private const val SHARE_CACHE_MAX_AGE_MS = 24L * 60L * 60L * 1000L"
+    new_const = (
+        "    private const val SHARE_CACHE_MAX_AGE_MS = 24L * 60L * 60L * 1000L\n"
+        "    @Volatile\n"
+        "    private var isRenderingPng: Boolean = false"
+    )
+    if "private var isRenderingPng: Boolean = false" not in text and old_const in text:
+        text = text.replace(old_const, new_const, 1)
+
+    old_share_png = """    fun shareAsPng(
+        context: Context,
+        title: String,
+        startDate: LocalDate,
+        endDate: LocalDate,
+        allDayMap: Map<LocalDate, CalendarDisplayDay>
+    ) {
+        val en = DemoModeHelper.isEnglish(context)
+        try {
+            val bitmap = renderScheduleBitmap(context, title, startDate, endDate, allDayMap)
+            val outDir = File(context.cacheDir, "shared_schedules").apply { mkdirs() }
+            val cutoffMs = System.currentTimeMillis() - SHARE_CACHE_MAX_AGE_MS
+            outDir.listFiles()?.forEach { old ->
+                if (old.isFile && old.lastModified() < cutoffMs) {
+                    old.delete()
+                }
+            }
+            val outFile = File(outDir, "vuorolista_${startDate}_${endDate}.png")
+            try {
+                FileOutputStream(outFile).use { fos ->
+                    bitmap.compress(Bitmap.CompressFormat.PNG, 95, fos)
+                }
+            } finally {
+                bitmap.recycle()
+            }
+
+            val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", outFile)
+            val intent = Intent(Intent.ACTION_SEND).apply {
+                type = "image/png"
+                putExtra(Intent.EXTRA_STREAM, uri)
+                putExtra(Intent.EXTRA_SUBJECT, title)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            val chooser = Intent.createChooser(intent, if (en) "Share schedule image" else "Jaa vuorolistakuva").apply {
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            context.startActivity(chooser)
+        } catch (_: Exception) {
+            Toast.makeText(
+                context,
+                if (en) "Failed to create schedule image" else "Vuorolistakuvan luonti epäonnistui",
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+    }"""
+
+    new_share_png = """    fun shareAsPng(
+        context: Context,
+        title: String,
+        startDate: LocalDate,
+        endDate: LocalDate,
+        allDayMap: Map<LocalDate, CalendarDisplayDay>
+    ) {
+        val en = DemoModeHelper.isEnglish(context)
+        if (isRenderingPng) {
+            Toast.makeText(
+                context,
+                if (en) "Creating image…" else "Luodaan kuvaa…",
+                Toast.LENGTH_SHORT
+            ).show()
+            return
+        }
+        isRenderingPng = true
+        val appCtx = context.applicationContext
+        val dayMapSnapshot = allDayMap.toMap()
+
+        AppCoroutines.launchIo {
+            val uri = try {
+                val bitmap = renderScheduleBitmap(appCtx, title, startDate, endDate, dayMapSnapshot)
+                val outDir = File(appCtx.cacheDir, "shared_schedules").apply { mkdirs() }
+                val cutoffMs = System.currentTimeMillis() - SHARE_CACHE_MAX_AGE_MS
+                outDir.listFiles()?.forEach { old ->
+                    if (old.isFile && old.lastModified() < cutoffMs) {
+                        old.delete()
+                    }
+                }
+                val outFile = File(outDir, "vuorolista_${startDate}_${endDate}.png")
+                try {
+                    FileOutputStream(outFile).use { fos ->
+                        bitmap.compress(Bitmap.CompressFormat.PNG, 95, fos)
+                    }
+                } finally {
+                    bitmap.recycle()
+                }
+                FileProvider.getUriForFile(appCtx, "${appCtx.packageName}.fileprovider", outFile)
+            } catch (_: Exception) {
+                null
+            }
+
+            withContext(Dispatchers.Main) {
+                try {
+                    val hostAct = context as? Activity
+                    if (hostAct != null && (hostAct.isFinishing || hostAct.isDestroyed)) {
+                        return@withContext
+                    }
+                    if (uri == null) {
+                        Toast.makeText(
+                            hostAct ?: appCtx,
+                            if (en) "Failed to create schedule image" else "Vuorolistakuvan luonti epäonnistui",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                        return@withContext
+                    }
+                    val intent = Intent(Intent.ACTION_SEND).apply {
+                        type = "image/png"
+                        putExtra(Intent.EXTRA_STREAM, uri)
+                        putExtra(Intent.EXTRA_SUBJECT, title)
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                    val chooser = Intent.createChooser(
+                        intent,
+                        if (en) "Share schedule image" else "Jaa vuorolistakuva"
+                    ).apply {
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        if (hostAct == null) {
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                    }
+                    (hostAct ?: appCtx).startActivity(chooser)
+                } catch (_: Exception) {
+                    Toast.makeText(
+                        appCtx,
+                        if (en) "Failed to create schedule image" else "Vuorolistakuvan luonti epäonnistui",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                } finally {
+                    isRenderingPng = false
+                }
+            }
+        }
+    }"""
+
+    if "AppCoroutines.launchIo {" not in text and old_share_png in text:
+        text = text.replace(old_share_png, new_share_png, 1)
+
+    if text != orig:
+        write_text_keep_nl(path, text, nl)
+        print("  [PÄIVITETTY] ScheduleShareHelper.kt: PNG-renderöinti ja pakkaus taustasäikeeseen")
+        return True
+    print("  [OK - jo sovellettu] ScheduleShareHelper.kt")
     return False
 
 
@@ -633,16 +920,15 @@ def main() -> int:
 
     changed = 0
     tasks = [
-        ("NativeShiftsView.kt", patch_native_shifts_view),
+        ("NumeronCacheStore.kt", patch_numeron_cache_store),
         ("NumeronApiClient.kt", patch_numeron_api_client),
-        ("NativeShiftsDialogs.kt", patch_native_shifts_dialogs),
-        ("NativeShiftsWeekListSheet.kt", patch_native_shifts_week_list),
-        ("NativeStampView.kt", patch_native_stamp_view),
         ("DemoModeHelper.kt", patch_demo_mode_helper),
+        ("SettingsSystemHelper.kt", patch_settings_system_helper),
         ("SettingsDialogHelper.kt", patch_settings_dialog_helper),
-        ("QuickStampActivity.kt", patch_quick_stamp_activity),
-        ("PeriodBalanceManager.kt", patch_period_balance_manager),
+        ("ShiftReminderReceiver.kt", patch_shift_reminder_receiver),
+        ("ShiftRequestsHelper.kt", patch_shift_requests_helper),
         ("MainActivity.kt", patch_main_activity),
+        ("ScheduleShareHelper.kt", patch_schedule_share_helper),
     ]
 
     for fname, fn in tasks:
