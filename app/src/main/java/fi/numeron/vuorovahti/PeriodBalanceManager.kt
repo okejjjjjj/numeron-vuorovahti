@@ -4,13 +4,11 @@ import android.content.Context
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
-import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
-import java.time.temporal.ChronoUnit
 import java.util.Locale
 import kotlin.math.abs
 
@@ -124,25 +122,12 @@ object PeriodBalanceManager {
         }
     }
 
-    fun resolveAnchorMonday(context: Context): LocalDate {
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val raw = prefs.getString("shift_period_anchor_iso", "2026-12-28").orEmpty().trim()
-        val parsed = try {
-            LocalDate.parse(raw)
-        } catch (_: Exception) {
-            LocalDate.of(2026, 12, 28)
-        }
-        return parsed.with(DayOfWeek.MONDAY)
-    }
+    fun resolveAnchorMonday(context: Context): LocalDate =
+        ShiftDomainUtils.resolvePeriodAnchorMonday(context)
 
     fun getPeriodBoundsForDate(context: Context, date: LocalDate): Pair<LocalDate, LocalDate> {
-        val anchor = resolveAnchorMonday(context)
-        val monday = date.with(DayOfWeek.MONDAY)
-        val daysFromAnchor = ChronoUnit.DAYS.between(anchor, monday)
-        val periodIdx = Math.floorDiv(daysFromAnchor, PERIOD_DAYS)
-        val start = anchor.plusDays(periodIdx * PERIOD_DAYS)
-        val end = start.plusDays(ShiftDomainUtils.PERIOD_DAYS - 1L)
-        return start to end
+        val range = ShiftDomainUtils.resolvePeriodRange(context, date)
+        return range.start to range.end
     }
 
     private fun storageFile(context: Context): File = File(context.applicationContext.filesDir, FILE_NAME)
