@@ -1604,7 +1604,6 @@ class QuickStampActivity : AppCompatActivity() {
         wv.resumeTimers()
         wv.onResume()
 
-        SessionCookieStore.syncToWebViewCookieManager(this, baseUrl)
         CookieManager.getInstance().setAcceptCookie(true)
         CookieManager.getInstance().setAcceptThirdPartyCookies(wv, true)
 
@@ -1700,7 +1699,13 @@ class QuickStampActivity : AppCompatActivity() {
             }
         }
 
-        wv.loadUrl("$baseUrl/WorktimeStamping")
+        SessionCookieStore.syncToWebViewCookieManager(this, baseUrl) {
+            wv.post {
+                if (!isCompleted && hiddenWebView === wv) {
+                    wv.loadUrl("$baseUrl/WorktimeStamping")
+                }
+            }
+        }
     }
 
     private fun submitAutoLogin(view: WebView?, attempt: Int = 0) {

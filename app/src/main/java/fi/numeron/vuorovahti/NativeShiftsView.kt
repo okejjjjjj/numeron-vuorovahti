@@ -3622,7 +3622,10 @@ class NativeShiftsView(
                     for (mOff in -1L..5L) {
                         val ym = nowYm.plusMonths(mOff)
                         val mem = getMemoryMonth(ym)?.first
-                        val disk = mem ?: NumeronApiClient.loadMonthDisplayCache(context, ym.year, ym.monthValue)
+                        val disk = mem ?: NumeronApiClient.loadMonthDisplayCache(context, ym.year, ym.monthValue)?.also { loaded ->
+                            val savedAt = NumeronApiClient.getMonthCacheSavedAtMs(context, ym.year, ym.monthValue)
+                            storeMemoryMonth(ym, loaded, savedAt)
+                        }
                         val data = disk ?: cachedShifts?.let {
                             NumeronApiClient.buildMonthDisplayFromCachedShifts(it, ym.year, ym.monthValue)
                         }

@@ -410,12 +410,14 @@ class MainActivity : AppCompatActivity() {
                 onTestNotification = { mins -> triggerTestReminderNotification(mins) },
                 onSaved = {
                     applyAppThemeColors()
-                    CalendarSyncHelper.scheduleShiftReminders(this)
-                    ShiftReminderReceiver.ensureBackgroundSyncScheduled(this)
-                    ShiftWidgetProvider.updateAllWidgets(this)
-                    QuickStampTileService.requestTileUpdate(this)
                     navigateToTab(currentTab)
                     requestNeededPermissionsForSettings()
+                    scope.launch(Dispatchers.IO) {
+                        CalendarSyncHelper.scheduleShiftReminders(this@MainActivity)
+                        ShiftReminderReceiver.ensureBackgroundSyncScheduled(this@MainActivity)
+                        ShiftWidgetProvider.updateAllWidgets(this@MainActivity)
+                        QuickStampTileService.requestTileUpdate(this@MainActivity)
+                    }
                 }
             )
         }

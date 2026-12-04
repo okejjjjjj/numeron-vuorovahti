@@ -31,6 +31,11 @@ object CalendarSyncHelper {
     private val FMT_TIME: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
     private val USER_TAG_REGEX = Regex("${Regex.escape(EVENT_DESCRIPTION_TAG)}\\s*\\[(.+?)]")
     private val syncLock = Any()
+    private val cacheLock = Any()
+    @Volatile
+    private var cachedShiftsRawJson: String? = null
+    @Volatile
+    private var cachedShiftsList: List<WorkShift>? = null
 
     private val KNOWN_SHIFT_OR_LEAVE_KEYWORDS = listOf(
         "työvuoro", "vuoro", "aamuvuoro", "iltavuoro", "yövuoro", "päivävuoro", "välivuoro",
@@ -613,19 +618,43 @@ object CalendarSyncHelper {
     fun mergeAndSaveCachedShifts(
         context: Context,
         fetchedMonths: Set<YearMonth>,
-        newShifts: List<WorkShift>
+        newShifts: List<WorkShift>,
+        updateWidgets: Boolean = true
     ): List<WorkShift> {
         val existingCached = loadCachedShifts(context).orEmpty()
-        val kept = existingCached.filterNot { sh ->
-            YearMonth.from(sh.start) in fetchedMonths ||
-                (!sh.isAllDayLeave && YearMonth.from(sh.end) in fetchedMonths)
+        val kept = mutableListOf<WorkShift>()
+        for (sh in existingCached) {
+            if (!sh.isAllDayLeave) {
+                val touchesFetched = YearMonth.from(sh.start) in fetchedMonths ||
+                    YearMonth.from(sh.end) in fetchedMonths
+                if (!touchesFetched) kept.add(sh)
+            } else {
+                val startDate = sh.start.toLocalDate()
+                val endExcl = sh.end.toLocalDate()
+                if (!endExcl.isAfter(startDate)) continue
+                var d = startDate
+                var segStart: LocalDate? = null
+                while (d.isBefore(endExcl)) {
+                    val keepDay = YearMonth.from(d) !in fetchedMonths
+                    if (keepDay) {
+                        if (segStart == null) segStart = d
+                    } else if (segStart != null) {
+                        kept.add(sh.copy(start = segStart.atStartOfDay(), end = d.atStartOfDay()))
+                        segStart = null
+                    }
+                    d = d.plusDays(1)
+                }
+                if (segStart != null) {
+                    kept.add(sh.copy(start = segStart.atStartOfDay(), end = endExcl.atStartOfDay()))
+                }
+            }
         }
         val merged = NumeronParser.mergeConsecutiveLeaves(kept + newShifts)
-        saveCachedShifts(context, merged)
+        saveCachedShifts(context, merged, updateWidgets = updateWidgets)
         return merged
     }
 
-    fun saveCachedShifts(context: Context, shifts: List<WorkShift>) {
+    fun saveCachedShifts(context: Context, shifts: List<WorkShift>, updateWidgets: Boolean = true) {
         val zone = ZoneId.systemDefault()
         val arr = JSONArray()
         for (shift in shifts) {
@@ -639,11 +668,19 @@ object CalendarSyncHelper {
             }
             arr.put(obj)
         }
+        val raw = arr.toString()
+        val snapshot = shifts.toList()
+        synchronized(cacheLock) {
+            cachedShiftsRawJson = raw
+            cachedShiftsList = snapshot
+        }
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit()
-            .putString("cached_work_shifts_json", arr.toString())
+            .putString("cached_work_shifts_json", raw)
             .apply()
-        ShiftWidgetProvider.updateAllWidgets(context)
+        if (updateWidgets) {
+            ShiftWidgetProvider.updateAllWidgets(context)
+        }
     }
 
     fun hasCachedShifts(context: Context): Boolean {
@@ -654,8 +691,20 @@ object CalendarSyncHelper {
 
     fun loadCachedShifts(context: Context): List<WorkShift>? {
         val raw = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .getString("cached_work_shifts_json", null) ?: return null
-        return try {
+            .getString("cached_work_shifts_json", null)
+        if (raw == null) {
+            synchronized(cacheLock) {
+                cachedShiftsRawJson = null
+                cachedShiftsList = null
+            }
+            return null
+        }
+        synchronized(cacheLock) {
+            if (raw == cachedShiftsRawJson && cachedShiftsList != null) {
+                return cachedShiftsList
+            }
+        }
+        val parsed = try {
             val zone = ZoneId.systemDefault()
             val arr = JSONArray(raw)
             val list = ArrayList<WorkShift>(arr.length())
@@ -678,6 +727,13 @@ object CalendarSyncHelper {
         } catch (_: Exception) {
             null
         }
+        if (parsed != null) {
+            synchronized(cacheLock) {
+                cachedShiftsRawJson = raw
+                cachedShiftsList = parsed
+            }
+        }
+        return parsed
     }
 
     private fun queryFutureOwnedEventIds(context: Context, calendarId: Long): List<Long> {

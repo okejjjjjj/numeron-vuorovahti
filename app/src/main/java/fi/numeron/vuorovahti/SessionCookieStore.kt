@@ -196,8 +196,15 @@ object SessionCookieStore {
     /**
      * Kutsutaan VAIN kun WebView oikeasti avataan.
      */
-    fun syncToWebViewCookieManager(context: Context, baseUrl: String) {
-        if (baseUrl.isBlank()) return
+    fun syncToWebViewCookieManager(
+        context: Context,
+        baseUrl: String,
+        onReady: (() -> Unit)? = null
+    ) {
+        if (baseUrl.isBlank()) {
+            onReady?.invoke()
+            return
+        }
         try {
             val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             val cm = CookieManager.getInstance()
@@ -209,12 +216,16 @@ object SessionCookieStore {
                     try {
                         writeCookiesToManager(cm, baseUrl, cookies)
                     } catch (_: Exception) {
+                    } finally {
+                        onReady?.invoke()
                     }
                 }
             } else {
                 writeCookiesToManager(cm, baseUrl, cookies)
+                onReady?.invoke()
             }
         } catch (_: Exception) {
+            onReady?.invoke()
         }
     }
 

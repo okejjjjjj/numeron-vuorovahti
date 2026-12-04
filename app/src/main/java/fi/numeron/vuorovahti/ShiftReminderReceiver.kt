@@ -56,8 +56,16 @@ class ShiftReminderReceiver : BroadcastReceiver() {
         val exactAlarmChanged = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
             action == AlarmManager.ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED
         if (action == Intent.ACTION_BOOT_COMPLETED || action == Intent.ACTION_MY_PACKAGE_REPLACED || exactAlarmChanged) {
-            CalendarSyncHelper.scheduleShiftReminders(context)
-            ensureBackgroundSyncScheduled(context)
+            val appCtx = context.applicationContext
+            val pendingResult = goAsync()
+            CoroutineScope(Dispatchers.IO).launch {
+                try {
+                    CalendarSyncHelper.scheduleShiftReminders(appCtx)
+                    ensureBackgroundSyncScheduled(appCtx)
+                } finally {
+                    pendingResult.finish()
+                }
+            }
         }
     }
 
@@ -961,7 +969,7 @@ class BackgroundSyncWorker(
         if (parsedShifts != null) {
             val detectedChanges = if (needShifts) {
                 val fetchedMonthSet = setOf(YearMonth.from(now), YearMonth.from(nextMonth))
-                val mergedShifts = CalendarSyncHelper.mergeAndSaveCachedShifts(appContext, fetchedMonthSet, parsedShifts)
+                val mergedShifts = CalendarSyncHelper.mergeAndSaveCachedShifts(appContext, fetchedMonthSet, parsedShifts, updateWidgets = false)
                 val calChanges = if (syncCalendar && calId != null) {
                     CalendarSyncHelper.syncShiftsToCalendar(appContext, calId, mergedShifts, syncedMonths = fetchedMonthSet)
                 } else {

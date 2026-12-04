@@ -1744,47 +1744,103 @@ object SettingsDialogHelper {
 
         autoPersistCurrentTab = { prevTabIdx ->
             val editor = prefs.edit()
+            var tabChanged = false
             when (prevTabIdx) {
                 0 -> {
-                    editor
-                        .putString(UiStyleHelper.PREF_THEME_MODE, selectedThemeMode)
-                        .putBoolean("amoled_black_theme", selectedThemeMode == UiStyleHelper.THEME_AMOLED)
+                    val curMode = UiStyleHelper.getThemeMode(context)
+                    if (selectedThemeMode != curMode) {
+                        editor
+                            .putString(UiStyleHelper.PREF_THEME_MODE, selectedThemeMode)
+                            .putBoolean("amoled_black_theme", selectedThemeMode == UiStyleHelper.THEME_AMOLED)
+                        tabChanged = true
+                    }
                 }
                 1 -> {
-                    val selCal = spinnerCalendar.selectedItem as? CalendarOption
-                    editor
-                        .putBoolean("sync_calendar_enabled", switchSyncCalendar.isChecked)
-                        .putString("calendar_user_tag", editUserTag.text.toString().trim())
-                        .putInt("color_morning_rgb", selectedMorningRgb)
-                        .putInt("color_evening_rgb", selectedEveningRgb)
-                        .putInt("color_night_rgb", selectedNightRgb)
-                        .putBoolean(UiStyleHelper.PREF_TINTED_SHIFTS, switchTintedShifts.isChecked)
-                        .putBoolean("show_shift_periods", switchShowShiftPeriods.isChecked)
-                        .putBoolean(PeriodBalanceManager.PREF_ENABLED, switchPeriodBalance.isChecked)
-                        .putBoolean("show_finnish_holidays", switchShowHolidays.isChecked)
-                        .putBoolean("show_short_rest_warning", switchShortRest.isChecked)
-                        .putBoolean("highlight_other_location_shifts", switchHighlightOther.isChecked)
-                        .putString("home_unit_name", editHomeUnit.text.toString().trim())
-                    if (selCal != null) {
+                    // sync_calendar_enabled tallennetaan Tallenna-napilla, jotta synkronoinnin
+                    // poisto-/käynnistysdialogit eivät ohitu välilehteä vaihdettaessa.
+                    val newUserTag = editUserTag.text.toString().trim()
+                    val newHomeUnit = editHomeUnit.text.toString().trim()
+                    if (newUserTag != prefs.getString("calendar_user_tag", "").orEmpty()) {
+                        editor.putString("calendar_user_tag", newUserTag)
+                        tabChanged = true
+                    }
+                    if (selectedMorningRgb != prefs.getInt("color_morning_rgb", DEFAULT_MORNING_RGB)) {
+                        editor.putInt("color_morning_rgb", selectedMorningRgb)
+                        tabChanged = true
+                    }
+                    if (selectedEveningRgb != prefs.getInt("color_evening_rgb", DEFAULT_EVENING_RGB)) {
+                        editor.putInt("color_evening_rgb", selectedEveningRgb)
+                        tabChanged = true
+                    }
+                    if (selectedNightRgb != prefs.getInt("color_night_rgb", DEFAULT_NIGHT_RGB)) {
+                        editor.putInt("color_night_rgb", selectedNightRgb)
+                        tabChanged = true
+                    }
+                    if (switchTintedShifts.isChecked != prefs.getBoolean(UiStyleHelper.PREF_TINTED_SHIFTS, false)) {
+                        editor.putBoolean(UiStyleHelper.PREF_TINTED_SHIFTS, switchTintedShifts.isChecked)
+                        tabChanged = true
+                    }
+                    if (switchShowShiftPeriods.isChecked != prefs.getBoolean("show_shift_periods", true)) {
+                        editor.putBoolean("show_shift_periods", switchShowShiftPeriods.isChecked)
+                        tabChanged = true
+                    }
+                    if (switchPeriodBalance.isChecked != prefs.getBoolean(PeriodBalanceManager.PREF_ENABLED, true)) {
+                        editor.putBoolean(PeriodBalanceManager.PREF_ENABLED, switchPeriodBalance.isChecked)
+                        tabChanged = true
+                    }
+                    if (switchShowHolidays.isChecked != prefs.getBoolean("show_finnish_holidays", true)) {
+                        editor.putBoolean("show_finnish_holidays", switchShowHolidays.isChecked)
+                        tabChanged = true
+                    }
+                    if (switchShortRest.isChecked != prefs.getBoolean("show_short_rest_warning", true)) {
+                        editor.putBoolean("show_short_rest_warning", switchShortRest.isChecked)
+                        tabChanged = true
+                    }
+                    if (switchHighlightOther.isChecked != prefs.getBoolean("highlight_other_location_shifts", true)) {
+                        editor.putBoolean("highlight_other_location_shifts", switchHighlightOther.isChecked)
+                        tabChanged = true
+                    }
+                    if (newHomeUnit != prefs.getString("home_unit_name", "").orEmpty()) {
+                        editor.putString("home_unit_name", newHomeUnit)
+                        tabChanged = true
+                    }
+                    val selCal = if (asyncInitCompleted) spinnerCalendar.selectedItem as? CalendarOption else null
+                    if (selCal != null && selCal.id != prefs.getLong("calendar_id", -1L)) {
                         editor.putLong("calendar_id", selCal.id)
+                        tabChanged = true
                     }
                 }
                 2 -> {
                     val remMins = (editReminder.text.toString().toIntOrNull() ?: 30).coerceIn(1, 240)
                     val grdMins = (editGuardMinutes.text.toString().toIntOrNull() ?: 15).coerceIn(5, 60)
-                    editor
-                        .putBoolean("shift_reminders_enabled", switchShiftReminders.isChecked)
-                        .putInt("reminder_minutes", remMins)
-                        .putBoolean("forgotten_stamp_guard_enabled", switchForgottenGuard.isChecked)
-                        .putInt("forgotten_stamp_guard_minutes", grdMins)
-                        .putBoolean("track_requests", switchTrackRequests.isChecked)
-                    if (switchLivePill != null) {
+                    if (switchShiftReminders.isChecked != prefs.getBoolean("shift_reminders_enabled", true)) {
+                        editor.putBoolean("shift_reminders_enabled", switchShiftReminders.isChecked)
+                        tabChanged = true
+                    }
+                    if (remMins != prefs.getInt("reminder_minutes", 30)) {
+                        editor.putInt("reminder_minutes", remMins)
+                        tabChanged = true
+                    }
+                    if (switchForgottenGuard.isChecked != prefs.getBoolean("forgotten_stamp_guard_enabled", true)) {
+                        editor.putBoolean("forgotten_stamp_guard_enabled", switchForgottenGuard.isChecked)
+                        tabChanged = true
+                    }
+                    if (grdMins != prefs.getInt("forgotten_stamp_guard_minutes", 15)) {
+                        editor.putInt("forgotten_stamp_guard_minutes", grdMins)
+                        tabChanged = true
+                    }
+                    if (switchTrackRequests.isChecked != prefs.getBoolean("track_requests", true)) {
+                        editor.putBoolean("track_requests", switchTrackRequests.isChecked)
+                        tabChanged = true
+                    }
+                    if (switchLivePill != null && switchLivePill.isChecked != ShiftReminderReceiver.isLivePillEnabled(context)) {
                         editor.putBoolean(ShiftReminderReceiver.PREF_LIVE_PILL_ENABLED, switchLivePill.isChecked)
+                        tabChanged = true
                     }
                 }
             }
-            editor.apply()
-            if (prevTabIdx in 0..2) {
+            if (tabChanged) {
+                editor.apply()
                 didAutoPersistOnTabSwitch = true
             }
         }
@@ -2189,7 +2245,10 @@ object SettingsDialogHelper {
                 refreshSystemPermissionStates()
                 val nowExact = CalendarSyncHelper.canScheduleExactAlarms(context)
                 if (!lastExactAllowed && nowExact) {
-                    CalendarSyncHelper.scheduleShiftReminders(context)
+                    val appCtx = context.applicationContext
+                    CoroutineScope(Dispatchers.IO).launch {
+                        CalendarSyncHelper.scheduleShiftReminders(appCtx)
+                    }
                 }
                 lastExactAllowed = nowExact
             }
