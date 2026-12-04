@@ -32,11 +32,8 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import org.jsoup.Jsoup
-import java.time.LocalDate
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
-import java.time.YearMonth
 
 class MainActivity : AppCompatActivity() {
 
@@ -607,13 +604,6 @@ class MainActivity : AppCompatActivity() {
             return
         }
 
-        val now = LocalDate.now()
-        val nextMonth = now.plusMonths(1)
-        val urls = listOf(
-            "$baseUrl/Calendar/Month?month=${now.monthValue}&year=${now.year}",
-            "$baseUrl/Calendar/Month?month=${nextMonth.monthValue}&year=${nextMonth.year}"
-        )
-
         Toast.makeText(
             this,
             if (en) "Syncing shifts..." else "Synkronoidaan työvuoroja...",
@@ -621,10 +611,14 @@ class MainActivity : AppCompatActivity() {
         ).show()
 
         scope.launch {
-            val fetchedPages = BackgroundAuthHelper.fetchAuthenticatedPages(this@MainActivity, urls)
+            val syncResult = ShiftSyncCoordinator.fetchAndParseMonths(
+                context = this@MainActivity,
+                baseUrl = baseUrl,
+                includeExtendedLeaves = true
+            )
             if (isFinishing || isDestroyed) return@launch
-            if (fetchedPages != null && fetchedPages.size == 2) {
-                processSyncedCalendarPages(fetchedPages)
+            if (syncResult != null) {
+                processSyncedCalendarResult(syncResult, baseUrl)
             } else {
                 Toast.makeText(
                     this@MainActivity,
@@ -751,51 +745,27 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun processSyncedCalendarPages(pagesToParse: List<String>) {
+    private fun processSyncedCalendarResult(
+        syncResult: ShiftSyncCoordinator.SyncResult,
+        baseUrl: String
+    ) {
         scope.launch(Dispatchers.IO) {
-            val parsedDocs = pagesToParse.map { Jsoup.parse(it) }
-            val circleDates = mutableSetOf<LocalDate>()
-            parsedDocs.forEach { doc ->
-                val displayData = NumeronParser.parseMonthForDisplayDoc(doc)
-                if (displayData != null) {
-                    NumeronApiClient.saveMonthDisplayCache(this@MainActivity, displayData)
-                    PeriodBalanceManager.recordMonthSnapshot(this@MainActivity, displayData)
-                    displayData.days.values.forEach { day ->
-                        if (day.hasCommentCircle) circleDates.add(day.date)
-                    }
-                } else {
-                    circleDates.addAll(NumeronParser.extractCircleDatesFromDoc(doc))
-                }
-            }
-            val parsedPages = parsedDocs.map { NumeronParser.parseCalendarDoc(it) }
-            if (parsedPages.any { it == null }) {
-                withContext(Dispatchers.Main) {
-                    if (isFinishing || isDestroyed) return@withContext
-                    Toast.makeText(
-                        this@MainActivity,
-                        if (DemoModeHelper.isEnglish(this@MainActivity)) "Failed to read shifts – calendar was not modified" else "Työvuorojen luku epäonnistui – kalenteria ei muutettu",
-                        Toast.LENGTH_LONG
-                    ).show()
-                }
-                return@launch
-            }
-            val baseUrl = getBaseUrl()
-            val cookies = SessionCookieStore.getCookieHeader(this@MainActivity, baseUrl)
-            val rawShifts = NumeronParser.enrichShiftsWithListCommentsFromCircleDates(
-                baseUrl = baseUrl,
-                cookieHeader = cookies,
-                circleDates = circleDates,
-                shifts = parsedPages.filterNotNull().flatten()
-            )
             val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             val syncCalendar = prefs.getBoolean("sync_calendar_enabled", false)
             val calId = if (syncCalendar) CalendarSyncHelper.getTargetCalendarId(this@MainActivity) else null
-            val nowYm = YearMonth.now()
-            val fetchedMonthSet = setOf(nowYm, nowYm.plusMonths(1))
-            val allShifts = CalendarSyncHelper.mergeAndSaveCachedShifts(this@MainActivity, fetchedMonthSet, rawShifts)
+            val allShifts = CalendarSyncHelper.mergeAndSaveCachedShifts(
+                this@MainActivity,
+                syncResult.fetchedMonths,
+                syncResult.shifts
+            )
 
             val changes = if (syncCalendar && calId != null) {
-                CalendarSyncHelper.syncShiftsToCalendar(this@MainActivity, calId, allShifts, syncedMonths = fetchedMonthSet)
+                CalendarSyncHelper.syncShiftsToCalendar(
+                    this@MainActivity,
+                    calId,
+                    allShifts,
+                    syncedMonths = syncResult.fetchedMonths
+                )
             } else {
                 prefs.edit().putLong("last_calendar_sync_ms", System.currentTimeMillis()).apply()
                 emptyList()

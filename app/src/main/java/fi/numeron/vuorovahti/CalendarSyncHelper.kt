@@ -468,30 +468,47 @@ object CalendarSyncHelper {
                 } else {
                     newStartMs
                 }
-                val uri = ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, targetMatch.eventId)
-                val values = ContentValues().apply {
-                    put(CalendarContract.Events.TITLE, desiredTitle)
-                    put(CalendarContract.Events.EVENT_LOCATION, shift.location)
-                    put(CalendarContract.Events.DESCRIPTION, fullDescription)
-                    if (desiredColorKey != null) {
-                        put(CalendarContract.Events.EVENT_COLOR_KEY, desiredColorKey)
+                val effectiveEndMs = if (shift.isAllDayLeave && syncedMonths != null && targetMatch.endMs > newEndMs) {
+                    val newEndExclDate = Instant.ofEpochMilli(newEndMs).atZone(ZoneOffset.UTC).toLocalDate()
+                    val existingLastDay = Instant.ofEpochMilli(targetMatch.endMs).atZone(ZoneOffset.UTC).toLocalDate().minusDays(1)
+                    if (YearMonth.from(newEndExclDate) !in syncedMonths && YearMonth.from(existingLastDay) !in syncedMonths) {
+                        targetMatch.endMs
                     } else {
-                        putNull(CalendarContract.Events.EVENT_COLOR_KEY)
+                        newEndMs
                     }
-                    put(CalendarContract.Events.ALL_DAY, if (shift.isAllDayLeave) 1 else 0)
-                    put(CalendarContract.Events.EVENT_TIMEZONE, if (shift.isAllDayLeave) "UTC" else systemZoneId)
-                    put(CalendarContract.Events.DTSTART, effectiveStartMs)
-                    put(CalendarContract.Events.DTEND, newEndMs)
+                } else {
+                    newEndMs
                 }
-                val updatedRows = resolver.update(uri, values, null, null)
 
                 val contentChanged =
                     targetMatch.title != desiredTitle ||
                         targetMatch.location != shift.location ||
                         targetMatch.description != fullDescription ||
                         targetMatch.startMs != effectiveStartMs ||
-                        targetMatch.endMs != newEndMs ||
+                        targetMatch.endMs != effectiveEndMs ||
                         targetMatch.isAllDay != shift.isAllDayLeave
+
+                val needsDbUpdate = contentChanged || targetMatch.colorKey != desiredColorKey
+                val updatedRows = if (needsDbUpdate) {
+                    val uri = ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, targetMatch.eventId)
+                    val values = ContentValues().apply {
+                        put(CalendarContract.Events.TITLE, desiredTitle)
+                        put(CalendarContract.Events.EVENT_LOCATION, shift.location)
+                        put(CalendarContract.Events.DESCRIPTION, fullDescription)
+                        if (desiredColorKey != null) {
+                            put(CalendarContract.Events.EVENT_COLOR_KEY, desiredColorKey)
+                        } else {
+                            putNull(CalendarContract.Events.EVENT_COLOR_KEY)
+                        }
+                        put(CalendarContract.Events.ALL_DAY, if (shift.isAllDayLeave) 1 else 0)
+                        put(CalendarContract.Events.EVENT_TIMEZONE, if (shift.isAllDayLeave) "UTC" else systemZoneId)
+                        put(CalendarContract.Events.DTSTART, effectiveStartMs)
+                        put(CalendarContract.Events.DTEND, effectiveEndMs)
+                    }
+                    resolver.update(uri, values, null, null)
+                } else {
+                    0
+                }
 
                 if (updatedRows > 0 && contentChanged) {
                     detectedChanges.add(
@@ -502,7 +519,7 @@ object CalendarSyncHelper {
                             eventId = targetMatch.eventId,
                             title = desiredTitle,
                             startMs = effectiveStartMs,
-                            endMs = newEndMs,
+                            endMs = effectiveEndMs,
                             isAllDay = shift.isAllDayLeave,
                             location = shift.location,
                             description = fullDescription,
@@ -550,12 +567,16 @@ object CalendarSyncHelper {
             }
         }
 
-        val maxSyncedEndMs = shifts.maxOfOrNull { sh ->
-            if (sh.isAllDayLeave) {
-                sh.end.toInstant(ZoneOffset.UTC).toEpochMilli()
-            } else {
-                sh.end.atZone(systemZone).toInstant().toEpochMilli()
+        val maxSyncedEndMs = if (syncedMonths == null) {
+            shifts.maxOfOrNull { sh ->
+                if (sh.isAllDayLeave) {
+                    sh.end.toInstant(ZoneOffset.UTC).toEpochMilli()
+                } else {
+                    sh.end.atZone(systemZone).toInstant().toEpochMilli()
+                }
             }
+        } else {
+            null
         }
 
         for (removedEx in unmatchedOwned) {

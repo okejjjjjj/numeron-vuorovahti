@@ -35,7 +35,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
-import org.jsoup.Jsoup
 import java.io.File
 import java.time.DayOfWeek
 import java.time.Duration
@@ -47,7 +46,6 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.concurrent.TimeUnit
 import kotlin.random.Random
-import java.time.YearMonth
 
 class ShiftReminderReceiver : BroadcastReceiver() {
 
@@ -844,6 +842,9 @@ class ShiftReminderReceiver : BroadcastReceiver() {
                             val approvedMs = item.approvedDateMs
                             val approvedRecently = approvedMs != null && (nowMs - approvedMs) in 0L..(24L * 60L * 60L * 1000L)
                             if (baselineInitialized || approvedRecently) {
+                                if (statusId == 50) {
+                                    ShiftSyncCoordinator.invalidateExtendedLeaveSync(context)
+                                }
                                 val dateStr = item.dateFrom?.format(FMT_DATE_DMY).orEmpty()
                                 val bodyText = if (dateStr.isNotEmpty()) "${item.type} ($dateStr)" else item.type
                                 showRequestDecisionNotification(
@@ -921,57 +922,42 @@ class BackgroundSyncWorker(
         val needShifts = syncCalendar || shiftReminders
         val calId = if (syncCalendar) CalendarSyncHelper.getTargetCalendarId(appContext) else null
 
-        val now = LocalDate.now()
-        val nextMonth = now.plusMonths(1)
-        val currentMonthUrl = "$baseUrl/Calendar/Month?month=${now.monthValue}&year=${now.year}"
-        val nextMonthUrl = "$baseUrl/Calendar/Month?month=${nextMonth.monthValue}&year=${nextMonth.year}"
-
-        val parsedShifts: List<WorkShift>? = if (needShifts) {
-            val pages = BackgroundAuthHelper.fetchAuthenticatedPages(
-                appContext,
-                listOf(currentMonthUrl, nextMonthUrl)
-            )
-            if (pages == null || pages.size < 2) {
-                null
-            } else {
-                val docs = pages.map { Jsoup.parse(it) }
-                val circleDates = mutableSetOf<LocalDate>()
-                docs.forEach { doc ->
-                    val displayData = NumeronParser.parseMonthForDisplayDoc(doc)
-                    if (displayData != null) {
-                        NumeronApiClient.saveMonthDisplayCache(appContext, displayData)
-                        PeriodBalanceManager.recordMonthSnapshot(appContext, displayData)
-                        displayData.days.values.forEach { day ->
-                            if (day.hasCommentCircle) circleDates.add(day.date)
-                        }
-                    } else {
-                        circleDates.addAll(NumeronParser.extractCircleDatesFromDoc(doc))
-                    }
-                }
-                val parsed = docs.map { NumeronParser.parseCalendarDoc(it) }
-                if (parsed.any { it == null }) {
-                    null
-                } else {
-                    val cookies = SessionCookieStore.getCookieHeader(appContext, baseUrl)
-                    val enriched = NumeronParser.enrichShiftsWithListCommentsFromCircleDates(
-                        baseUrl = baseUrl,
-                        cookieHeader = cookies,
-                        circleDates = circleDates,
-                        shifts = parsed.filterNotNull().flatten()
-                    )
-                    NumeronParser.mergeConsecutiveLeaves(enriched)
-                }
-            }
-        } else {
-            if (BackgroundAuthHelper.ensureAuthenticatedSession(appContext)) emptyList() else null
+        // Tarkistetaan toiveet ensin: jos uusi lomatoive hyväksyttiin, laajennettu 4 kk haku
+        // käynnistyy heti samassa synkronointiajossa.
+        if (trackRequests) {
+            ShiftReminderReceiver.syncRequestsAndNotify(appContext, baseUrl)
         }
 
-        if (parsedShifts != null) {
+        val syncResult: ShiftSyncCoordinator.SyncResult? = if (needShifts) {
+            val includeExtended = ShiftSyncCoordinator.isExtendedLeaveSyncDue(appContext)
+            ShiftSyncCoordinator.fetchAndParseMonths(
+                context = appContext,
+                baseUrl = baseUrl,
+                includeExtendedLeaves = includeExtended
+            )
+        } else {
+            if (BackgroundAuthHelper.ensureAuthenticatedSession(appContext)) {
+                ShiftSyncCoordinator.SyncResult(emptyList(), emptySet(), extendedIncluded = false)
+            } else {
+                null
+            }
+        }
+
+        if (syncResult != null) {
             val detectedChanges = if (needShifts) {
-                val fetchedMonthSet = setOf(YearMonth.from(now), YearMonth.from(nextMonth))
-                val mergedShifts = CalendarSyncHelper.mergeAndSaveCachedShifts(appContext, fetchedMonthSet, parsedShifts, updateWidgets = false)
+                val mergedShifts = CalendarSyncHelper.mergeAndSaveCachedShifts(
+                    appContext,
+                    syncResult.fetchedMonths,
+                    syncResult.shifts,
+                    updateWidgets = false
+                )
                 val calChanges = if (syncCalendar && calId != null) {
-                    CalendarSyncHelper.syncShiftsToCalendar(appContext, calId, mergedShifts, syncedMonths = fetchedMonthSet)
+                    CalendarSyncHelper.syncShiftsToCalendar(
+                        appContext,
+                        calId,
+                        mergedShifts,
+                        syncedMonths = syncResult.fetchedMonths
+                    )
                 } else {
                     prefs.edit().putLong("last_calendar_sync_ms", System.currentTimeMillis()).apply()
                     emptyList()
@@ -981,10 +967,6 @@ class BackgroundSyncWorker(
             } else {
                 CalendarSyncHelper.scheduleShiftReminders(appContext, calId)
                 emptyList()
-            }
-
-            if (trackRequests) {
-                ShiftReminderReceiver.syncRequestsAndNotify(appContext, baseUrl)
             }
 
             if (detectedChanges.isNotEmpty()) {
