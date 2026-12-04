@@ -148,7 +148,8 @@ internal object QuickStampGreetingHelper {
         }
     }
 
-    private fun buildGreeting(
+    fun buildGreeting(
+        context: Context,
         isEnding: Boolean,
         forcedContext: GreetingContext? = null,
         forcedHolidayName: String? = null
@@ -158,7 +159,7 @@ internal object QuickStampGreetingHelper {
         val (ctx, detectedHoliday) = if (forcedContext != null) {
             forcedContext to forcedHolidayName
         } else {
-            detectGreetingContext(isEnding)
+            detectGreetingContext(context, isEnding)
         }
         val holidayName = forcedHolidayName ?: detectedHoliday
 
