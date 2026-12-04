@@ -1,70 +1,148 @@
 #!/usr/bin/env python3
 # Numeron Vuorovahti - Idempotentti patch.py
-# - Korjaa DemoModeHelper.kt:n `Unresolved reference: clearAllCaches` -käännösvirheen
-# - Korjaa SettingsDialogHelper.kt:n `selectSettingsTab`-kutsun eteenpäinviittaukset (switchSyncCalendar / selected*Rgb)
-# - Varmistaa oletusasetukset (Havunvihreä, Okra, Luumu, synkronointi oletuksena pois) ja demopoistumisen siivouksen
+# - Leimausnappi muuttuu vihreäksi vasta 1,5 h (90 min) ennen työvuoron alkua
+# - Aikaisempi sisäänleimaus (tai leimaus ilman vuoroa) varmistetaan lyhyellä dialogilla
 # - Korottaa versionCode +1 ja versionName +1 tiedostossa app/build.gradle.kts vain, jos muutoksia syntyi
 
 import re
 import sys
 from pathlib import Path
 
-NEW_MORNING_RGB = "Color.rgb(22, 101, 74)"   # Havunvihreä
-NEW_EVENING_RGB = "Color.rgb(168, 124, 38)"  # Okra
-NEW_NIGHT_RGB = "Color.rgb(106, 58, 128)"    # Luumu
+RENDER_TARGET = """        } else if (!DemoModeHelper.isDemoEnabled(context) && state.nextDirection.equals("IN", ignoreCase = true) && !hasScheduledShiftForClockIn(state)) {"""
+RENDER_REPLACEMENT = """        } else if (!DemoModeHelper.isDemoEnabled(context) && state.nextDirection.equals("IN", ignoreCase = true) && !isClockInReadyWindow(state)) {"""
 
-BAD_SEL_BLOCK = """        fun selectSettingsTab(idx: Int, slideDirection: Int = 0, animatePill: Boolean = true) {
-            if (activeTabIdx != idx) {
-                persistTabChangesOnSwitch(
-                    context = context,
-                    syncCalendarEnabled = switchSyncCalendar.isChecked,
-                    morningRgb = selectedMorningRgb,
-                    eveningRgb = selectedEveningRgb,
-                    nightRgb = selectedNightRgb
-                )
-            }"""
-
-GOOD_SEL_BLOCK = """        fun selectSettingsTab(idx: Int, slideDirection: Int = 0, animatePill: Boolean = true) {
-            if (activeTabIdx != idx) {
-                persistTabChangesOnSwitch(context = context)
-            }"""
-
-DEMO_EXIT_HELPER = """
-    fun clearDemoDataOnExit(context: Context) {
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        prefs.edit()
-            .remove("cached_work_shifts_json")
-            .remove("last_calendar_sync_ms")
-            .remove("scheduled_alarm_req_codes")
-            .remove("scheduled_guard_req_codes")
-            .remove("next_reminder_ms")
-            .remove("next_reminder_label")
-            .apply()
-        try {
-            context.cacheDir?.listFiles()?.forEach { f ->
-                if (f.isFile && (f.name.endsWith(".json") || f.name.endsWith(".tmp"))) {
-                    try { f.delete() } catch (_: Exception) {}
-                }
+HELPER_TARGET = """    private fun hasScheduledShiftForClockIn(state: StampingPageState): Boolean {"""
+HELPER_REPLACEMENT = """    private fun findUpcomingShiftStartForClockIn(state: StampingPageState): LocalDateTime? {
+        val now = LocalDateTime.now()
+        val today = now.toLocalDate()
+        if (state.shiftTimes.isNotBlank()) {
+            val bounds = parseShiftBounds(state.shiftTimes, null)
+            if (bounds != null && now.isBefore(bounds.second)) {
+                return bounds.first
             }
-        } catch (_: Exception) {
         }
-        try {
-            CalendarChangeTracker.clearChanges(context)
-        } catch (_: Exception) {
-        }
-        try {
-            val calId = CalendarSyncHelper.getTargetCalendarId(context)
-            if (calId != null) {
-                CalendarSyncHelper.deleteFutureSyncedEvents(context, calId)
+        val shifts = cachedWorkShifts.orEmpty()
+        for (s in shifts) {
+            if (s.isAllDayLeave) continue
+            if ((s.start.toLocalDate() == today || (!now.isBefore(s.start.minusHours(4)) && now.isBefore(s.end))) &&
+                now.isBefore(s.end)
+            ) {
+                return s.start
             }
-        } catch (_: Exception) {
         }
-        try {
-            ShiftWidgetProvider.updateAllWidgets(context)
-        } catch (_: Exception) {
-        }
+        return null
     }
-"""
+
+    private fun isClockInReadyWindow(state: StampingPageState): Boolean {
+        val shiftStart = findUpcomingShiftStartForClockIn(state) ?: return false
+        val now = LocalDateTime.now()
+        return !now.isBefore(shiftStart.minusMinutes(90))
+    }
+
+    private fun hasScheduledShiftForClockIn(state: StampingPageState): Boolean {"""
+
+CLICK_TARGET = """        val noScheduledShiftIn = state != null &&
+            !isDemo &&
+            state.nextDirection.equals("IN", ignoreCase = true) &&
+            !hasScheduledShiftForClockIn(state)
+
+        val needConfirm = !isDemo && (
+            recentTime != null ||
+                completedToday != null ||
+                earlyClockOut != null ||
+                noScheduledShiftIn
+            )
+        if (needConfirm) {
+            val en = DemoModeHelper.isEnglish(context)
+            val root = LinearLayout(context).apply {
+                orientation = VERTICAL
+                setPadding(dp(20), dp(4), dp(20), dp(8))
+            }
+            val headerTxt = when {
+                recentTime != null -> if (en) "CONFIRM STAMP" else "VAHVISTA LEIMAUS"
+                completedToday != null -> if (en) "SHIFT ALREADY COMPLETED" else "VUORO JO PÄÄTTYNYT"
+                earlyClockOut != null -> if (en) "EARLY CLOCK-OUT" else "AIKAINEN ULOSLEIMAUS"
+                else -> if (en) "NO SCHEDULED SHIFT" else "EI SUUNNITELTUA TYÖVUOROA"
+            }
+            val outTimeStr = completedToday?.outDt?.format(FMT_TIME).orEmpty()
+            val bodyTxt = when {
+                recentTime != null -> {
+                    if (en) "You recorded a stamp just a moment ago ($recentTime). Do you want to stamp again?"
+                    else "Teit leimauksen juuri äsken (klo $recentTime). Haluatko varmasti leimata uudelleen?"
+                }
+                completedToday != null -> {
+                    if (en) "You already clocked out today at $outTimeStr. Are you sure you want to clock in again?"
+                    else "Olet jo leimannut ulos tänään klo $outTimeStr. Haluatko varmasti leimata sisään uudelleen?"
+                }
+                earlyClockOut != null -> {
+                    val (remMins, endDt) = earlyClockOut
+                    val endStr = endDt.format(FMT_TIME)
+                    val remStr = formatDurationCompact(remMins, en)
+                    if (en) "Your shift does not end until $endStr ($remStr remaining). Are you sure you want to clock out now?"
+                    else "Työvuorosi päättyy vasta klo $endStr (jäljellä $remStr). Haluatko varmasti leimata ulos nyt?"
+                }
+                else -> {
+                    if (en) "You have no scheduled shift today. Are you sure you want to clock in?"
+                    else "Sinulle ei ole merkitty työvuoroa tälle päivälle. Haluatko varmasti leimata sisään?"
+                }
+            }"""
+
+CLICK_REPLACEMENT = """        val upcomingShiftStart = if (state != null && !isDemo && state.nextDirection.equals("IN", ignoreCase = true)) {
+            findUpcomingShiftStartForClockIn(state)
+        } else {
+            null
+        }
+        val earlyClockIn = state != null &&
+            !isDemo &&
+            state.nextDirection.equals("IN", ignoreCase = true) &&
+            !isClockInReadyWindow(state)
+
+        val needConfirm = !isDemo && (
+            recentTime != null ||
+                completedToday != null ||
+                earlyClockOut != null ||
+                earlyClockIn
+            )
+        if (needConfirm) {
+            val en = DemoModeHelper.isEnglish(context)
+            val root = LinearLayout(context).apply {
+                orientation = VERTICAL
+                setPadding(dp(20), dp(4), dp(20), dp(8))
+            }
+            val headerTxt = when {
+                recentTime != null -> if (en) "CONFIRM STAMP" else "VAHVISTA LEIMAUS"
+                completedToday != null -> if (en) "SHIFT ALREADY COMPLETED" else "VUORO JO PÄÄTTYNYT"
+                earlyClockOut != null -> if (en) "EARLY CLOCK-OUT" else "AIKAINEN ULOSLEIMAUS"
+                upcomingShiftStart != null -> if (en) "EARLY CLOCK-IN" else "AIKAINEN SISÄÄNLEIMAUS"
+                else -> if (en) "NO SCHEDULED SHIFT" else "EI SUUNNITELTUA TYÖVUOROA"
+            }
+            val outTimeStr = completedToday?.outDt?.format(FMT_TIME).orEmpty()
+            val bodyTxt = when {
+                recentTime != null -> {
+                    if (en) "You recorded a stamp just a moment ago ($recentTime). Do you want to stamp again?"
+                    else "Teit leimauksen juuri äsken (klo $recentTime). Haluatko varmasti leimata uudelleen?"
+                }
+                completedToday != null -> {
+                    if (en) "You already clocked out today at $outTimeStr. Are you sure you want to clock in again?"
+                    else "Olet jo leimannut ulos tänään klo $outTimeStr. Haluatko varmasti leimata sisään uudelleen?"
+                }
+                earlyClockOut != null -> {
+                    val (remMins, endDt) = earlyClockOut
+                    val endStr = endDt.format(FMT_TIME)
+                    val remStr = formatDurationCompact(remMins, en)
+                    if (en) "Your shift does not end until $endStr ($remStr remaining). Are you sure you want to clock out now?"
+                    else "Työvuorosi päättyy vasta klo $endStr (jäljellä $remStr). Haluatko varmasti leimata ulos nyt?"
+                }
+                upcomingShiftStart != null -> {
+                    val startStr = upcomingShiftStart.format(FMT_TIME)
+                    if (en) "Your shift does not start until $startStr (more than 1.5h away). Clock in now?"
+                    else "Työvuorosi alkaa vasta klo $startStr (yli 1,5 h päässä). Leimataanko sisään nyt?"
+                }
+                else -> {
+                    if (en) "You have no scheduled shift today. Are you sure you want to clock in?"
+                    else "Sinulle ei ole merkitty työvuoroa tälle päivälle. Haluatko varmasti leimata sisään?"
+                }
+            }"""
 
 
 def find_file(filename: str) -> Path | None:
@@ -96,136 +174,24 @@ def write_text_keep_nl(path: Path, content: str, nl: str) -> None:
     path.write_bytes(out.encode("utf-8"))
 
 
-def patch_settings_dialog_helper(path: Path) -> bool:
+def patch_native_stamp_view(path: Path) -> bool:
     text, nl = read_text_keep_nl(path)
     orig = text
 
-    if BAD_SEL_BLOCK in text:
-        text = text.replace(BAD_SEL_BLOCK, GOOD_SEL_BLOCK, 1)
+    if "private fun isClockInReadyWindow(" not in text and HELPER_TARGET in text:
+        text = text.replace(HELPER_TARGET, HELPER_REPLACEMENT, 1)
 
-    text = re.sub(r"(val DEFAULT_MORNING_RGB\s*=\s*)Color\.rgb\([^)]+\)", r"\1" + NEW_MORNING_RGB, text)
-    text = re.sub(r"(val DEFAULT_EVENING_RGB\s*=\s*)Color\.rgb\([^)]+\)", r"\1" + NEW_EVENING_RGB, text)
-    text = re.sub(r"(val DEFAULT_NIGHT_RGB\s*=\s*)Color\.rgb\([^)]+\)", r"\1" + NEW_NIGHT_RGB, text)
-    text = re.sub(r'(getInt\("color_morning_rgb",\s*)Color\.rgb\([^)]+\)(\))', r"\1" + NEW_MORNING_RGB + r"\2", text)
-    text = re.sub(r'(getInt\("color_evening_rgb",\s*)Color\.rgb\([^)]+\)(\))', r"\1" + NEW_EVENING_RGB + r"\2", text)
-    text = re.sub(r'(getInt\("color_night_rgb",\s*)Color\.rgb\([^)]+\)(\))', r"\1" + NEW_NIGHT_RGB + r"\2", text)
-    text = re.sub(r'(getBoolean\("sync_calendar_enabled",\s*)true(\))', r"\1false\2", text)
+    if RENDER_TARGET in text:
+        text = text.replace(RENDER_TARGET, RENDER_REPLACEMENT, 1)
 
-    if "fun persistTabChangesOnSwitch(" not in text:
-        helper_fn = """
-    fun persistTabChangesOnSwitch(
-        context: Context,
-        syncCalendarEnabled: Boolean? = null,
-        morningRgb: Int? = null,
-        eveningRgb: Int? = null,
-        nightRgb: Int? = null
-    ) {
-        val editor = context.getSharedPreferences("NumeronPrefs", Context.MODE_PRIVATE).edit()
-        if (syncCalendarEnabled != null) editor.putBoolean("sync_calendar_enabled", syncCalendarEnabled)
-        if (morningRgb != null) editor.putInt("color_morning_rgb", morningRgb)
-        if (eveningRgb != null) editor.putInt("color_evening_rgb", eveningRgb)
-        if (nightRgb != null) editor.putInt("color_night_rgb", nightRgb)
-        editor.apply()
-    }
-"""
-        m_obj = re.search(r"\n\}\s*$", text)
-        if m_obj:
-            text = text[: m_obj.start()] + "\n" + helper_fn + "}\n"
-
-    sel_target = "        fun selectSettingsTab(idx: Int, slideDirection: Int = 0, animatePill: Boolean = true) {"
-    sel_replacement = (
-        "        fun selectSettingsTab(idx: Int, slideDirection: Int = 0, animatePill: Boolean = true) {\n"
-        "            if (activeTabIdx != idx) {\n"
-        "                persistTabChangesOnSwitch(context = context)\n"
-        "            }"
-    )
-    if "persistTabChangesOnSwitch(" in text and sel_target in text and "persistTabChangesOnSwitch(context = context)" not in text:
-        text = text.replace(sel_target, sel_replacement, 1)
-
-    save_anchor = "            if (authChanged) {"
-    save_replacement = (
-        "            if (isDemoActive && !isDemo) {\n"
-        "                DemoModeHelper.clearDemoDataOnExit(context)\n"
-        "            }\n"
-        "            if (authChanged) {"
-    )
-    if save_anchor in text and "if (isDemoActive && !isDemo) {\n                DemoModeHelper.clearDemoDataOnExit(context)" not in text:
-        text = text.replace(save_anchor, save_replacement, 1)
+    if CLICK_TARGET in text:
+        text = text.replace(CLICK_TARGET, CLICK_REPLACEMENT, 1)
 
     if text != orig:
         write_text_keep_nl(path, text, nl)
-        print("  [PÄIVITETTY] SettingsDialogHelper: korjattu välilehtikutsut ja varmistettu oletusasetukset")
+        print("  [PÄIVITETTY] NativeStampView: vihreä nappi 1,5 h ennen alkua ja varmistusdialogi aikaiselle sisäänleimaukselle")
         return True
-    print("  [OK - jo sovellettu] SettingsDialogHelper")
-    return False
-
-
-def patch_demo_mode_helper(path: Path) -> bool:
-    text, nl = read_text_keep_nl(path)
-    orig = text
-
-    if "NumeronApiClient.clearAllCaches(context)" in text:
-        text = text.replace(
-            "NumeronApiClient.clearAllCaches(context)",
-            """context.cacheDir?.listFiles()?.forEach { f ->
-                if (f.isFile && (f.name.endsWith(".json") || f.name.endsWith(".tmp"))) {
-                    try { f.delete() } catch (_: Exception) {}
-                }
-            }""",
-        )
-
-    if "fun clearDemoDataOnExit(" not in text:
-        m_obj = re.search(r"\n\}\s*$", text)
-        if m_obj:
-            text = text[: m_obj.start()] + "\n" + DEMO_EXIT_HELPER + "}\n"
-
-    if "if (!demo) clearDemoDataOnExit(context)" not in text:
-        text = re.sub(
-            r'(prefs\.edit\(\)\.putBoolean\("demo_mode",\s*demo\)\.apply\(\))',
-            r"\1\n        if (!demo) clearDemoDataOnExit(context)",
-            text,
-            count=1,
-        )
-
-    if text != orig:
-        write_text_keep_nl(path, text, nl)
-        print("  [PÄIVITETTY] DemoModeHelper: korjattu välimuistin tyhjennys ilman puuttuvaa clearAllCaches-kutsua")
-        return True
-    print("  [OK - jo sovellettu] DemoModeHelper")
-    return False
-
-
-def patch_calendar_sync_helper(path: Path) -> bool:
-    text, nl = read_text_keep_nl(path)
-    orig = text
-
-    text = re.sub(r'(getBoolean\("sync_calendar_enabled",\s*)true(\))', r"\1false\2", text)
-    text = re.sub(r'(getInt\("color_morning_rgb",\s*)Color\.rgb\([^)]+\)(\))', r"\1" + NEW_MORNING_RGB + r"\2", text)
-    text = re.sub(r'(getInt\("color_evening_rgb",\s*)Color\.rgb\([^)]+\)(\))', r"\1" + NEW_EVENING_RGB + r"\2", text)
-    text = re.sub(r'(getInt\("color_night_rgb",\s*)Color\.rgb\([^)]+\)(\))', r"\1" + NEW_NIGHT_RGB + r"\2", text)
-
-    if text != orig:
-        write_text_keep_nl(path, text, nl)
-        print("  [PÄIVITETTY] CalendarSyncHelper: oletusvärit ja synkronoinnin oletustila")
-        return True
-    print("  [OK - jo sovellettu] CalendarSyncHelper")
-    return False
-
-
-def patch_native_shifts_view(path: Path) -> bool:
-    text, nl = read_text_keep_nl(path)
-    orig = text
-
-    text = re.sub(r'(getBoolean\("sync_calendar_enabled",\s*)true(\))', r"\1false\2", text)
-    text = re.sub(r'(getInt\("color_morning_rgb",\s*)Color\.rgb\([^)]+\)(\))', r"\1" + NEW_MORNING_RGB + r"\2", text)
-    text = re.sub(r'(getInt\("color_evening_rgb",\s*)Color\.rgb\([^)]+\)(\))', r"\1" + NEW_EVENING_RGB + r"\2", text)
-    text = re.sub(r'(getInt\("color_night_rgb",\s*)Color\.rgb\([^)]+\)(\))', r"\1" + NEW_NIGHT_RGB + r"\2", text)
-
-    if text != orig:
-        write_text_keep_nl(path, text, nl)
-        print("  [PÄIVITETTY] NativeShiftsView: oletusvärit ja synkronoinnin oletustila")
-        return True
-    print("  [OK - jo sovellettu] NativeShiftsView")
+    print("  [OK - jo sovellettu] NativeStampView")
     return False
 
 
@@ -255,18 +221,13 @@ def patch_build_gradle(path: Path, should_bump: bool) -> bool:
 
 def main() -> int:
     changed = 0
-
-    for fname, fn in [
-        ("SettingsDialogHelper.kt", patch_settings_dialog_helper),
-        ("DemoModeHelper.kt", patch_demo_mode_helper),
-        ("CalendarSyncHelper.kt", patch_calendar_sync_helper),
-        ("NativeShiftsView.kt", patch_native_shifts_view),
-    ]:
-        p = find_file(fname)
-        if p is not None:
-            print(f"Käsitellään: {p}")
-            if fn(p):
-                changed += 1
+    nsv_p = find_file("NativeStampView.kt")
+    if nsv_p is None:
+        print("[VIRHE] NativeStampView.kt ei löytynyt")
+        return 1
+    print(f"Käsitellään: {nsv_p}")
+    if patch_native_stamp_view(nsv_p):
+        changed += 1
 
     gr_p = find_file("build.gradle.kts")
     if gr_p is not None:
