@@ -14,7 +14,7 @@
         android:layout_height="wrap_content"
         android:ellipsize="end"
         android:maxLines="1"
-        android:text="Vuoro alkaa klo 07:00"
+        android:text="@string/notif_default_title"
         android:textColor="@color/notif_title_color"
         android:textSize="15sp"
         android:textStyle="bold" />
@@ -26,7 +26,7 @@
         android:layout_marginTop="2dp"
         android:ellipsize="end"
         android:maxLines="2"
-        android:text="Aamuvuoro"
+        android:text="@string/notif_default_subtitle"
         android:textColor="@color/notif_subtitle_color"
         android:textSize="13sp" />
 
@@ -40,7 +40,7 @@
         android:focusable="true"
         android:gravity="center"
         android:letterSpacing="0.03"
-        android:text="LEIMAA SISÄÄN"
+        android:text="@string/notif_stamp_in_full"
         android:textColor="#FFFFFF"
         android:textSize="16sp"
         android:textStyle="bold" />

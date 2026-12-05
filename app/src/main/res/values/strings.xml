@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Numeron Vuorovahti</string>
+    <string name="qs_tile_label">Quick stamp</string>
+    <string name="qs_tile_clock_in">Clock in</string>
+    <string name="qs_tile_clock_out">Clock out</string>
+    <string name="qs_tile_status_in">Clocked in</string>
+    <string name="qs_tile_status_out">Clocked out</string>
+    <string name="widget_label">Vuorovahti</string>
+    <string name="widget_no_shifts">No upcoming shifts</string>
+    <string name="widget_open_to_sync">Open app to sync</string>
+    <string name="widget_stamp_in_short">IN</string>
+    <string name="notif_default_title">Shift starts at 07:00</string>
+    <string name="notif_default_subtitle">Morning shift</string>
+    <string name="notif_stamp_in_full">CLOCK IN</string>
+    <string name="demo_banner_text">DEMO MODE ACTIVE – Try stamping, shifts &amp; notifications</string>
+    <string name="nav_stamp">Stamp</string>
+    <string name="nav_requests">Requests</string>
+    <string name="nav_shifts">Shifts</string>
+    <string name="nav_settings">Settings</string>
+    <string name="billing_unavailable">Google Play Billing is not available in this installation.</string>
+    <string name="billing_no_products">Support options are not available on Google Play yet.</string>
+    <string name="billing_dialog_error">Could not open payment dialog.</string>
+    <string name="billing_connecting">Connecting to Google Play, please try again in a moment.</string>
+    <string name="billing_already_owned">Finalizing a previous tip – you can support again in a moment.</string>
+    <string name="billing_interrupted">Payment interrupted (code %1$d).</string>
+    <string name="billing_thanks">Thank you so much for your support! ☕</string>
+    <string name="billing_delayed">Support recorded, but acknowledgement was delayed (code %1$d).</string>
+    <string name="billing_pending">Payment is waiting for Google Play confirmation…</string>
+</resources>

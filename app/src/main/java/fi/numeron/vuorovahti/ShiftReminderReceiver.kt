@@ -190,8 +190,14 @@ class ShiftReminderReceiver : BroadcastReceiver() {
                                 recordLocalStampCompleted(appCtx, stampedIn = false, reschedule = false)
                                 shouldNotify = false
                             } else if (!isEnding && freshState.nextDirection.equals("OUT", ignoreCase = true)) {
-                                recordLocalStampCompleted(appCtx, stampedIn = true, reschedule = false)
-                                shouldNotify = false
+                                val latestRow = freshState.latestStamps.firstOrNull()
+                                val latestMs = latestRow?.takeIf { it.isIn }?.let { parseStampRowEpochMs(it) }
+                                val inWindowStart = if (shiftStartMs > 0L) shiftStartMs - 3L * 60L * 60_000L else System.currentTimeMillis() - 3L * 60L * 60_000L
+                                val inWindowEnd = if (shiftEndMs > 0L) shiftEndMs else System.currentTimeMillis() + 60L * 60_000L
+                                if (latestMs != null && latestMs in inWindowStart..inWindowEnd) {
+                                    recordLocalStampCompleted(appCtx, stampedIn = true, stampTimeMs = latestMs, reschedule = false)
+                                    shouldNotify = false
+                                }
                             }
                         } else {
                             withTimeoutOrNull(5_000L) {

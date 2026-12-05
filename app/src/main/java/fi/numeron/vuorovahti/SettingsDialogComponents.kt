@@ -14,12 +14,10 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.view.animation.DecelerateInterpolator
-import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.EditText
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
-import android.widget.Spinner
 import android.widget.Switch
 import android.widget.TextView
 import com.google.android.play.core.appupdate.AppUpdateManagerFactory
@@ -265,11 +263,6 @@ internal class SettingsUiKit(private val context: Context) {
         }
     }
 
-    fun styleSpinner(spinner: Spinner) {
-        spinner.background = makeCardBg(themeCardAltHex, themeBorderHex, 12)
-        spinner.setPadding(dp(8), dp(6), dp(8), dp(6))
-    }
-
     fun createToggleRow(
         parent: LinearLayout,
         title: String,
@@ -337,26 +330,6 @@ internal class SettingsUiKit(private val context: Context) {
         row.addView(sw)
         parent.addView(row)
         return sw
-    }
-
-    fun createDarkAdapter(items: List<Any>): ArrayAdapter<Any> {
-        return object : ArrayAdapter<Any>(context, android.R.layout.simple_spinner_item, items) {
-            override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
-                val tv = super.getView(position, convertView, parent) as TextView
-                tv.setTextColor(primaryTextColor)
-                tv.textSize = 14f
-                return tv
-            }
-
-            override fun getDropDownView(position: Int, convertView: View?, parent: ViewGroup): View {
-                val tv = super.getDropDownView(position, convertView, parent) as TextView
-                tv.setBackgroundColor(cardColor)
-                tv.setTextColor(primaryTextColor)
-                tv.setPadding(dp(14), dp(12), dp(14), dp(12))
-                tv.textSize = 14f
-                return tv
-            }
-        }
     }
 
     fun addStatusRow(

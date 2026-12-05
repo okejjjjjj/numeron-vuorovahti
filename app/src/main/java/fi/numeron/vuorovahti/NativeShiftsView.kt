@@ -2020,14 +2020,34 @@ class NativeShiftsView(
         } else {
             null
         }
+        val prefs = context.getSharedPreferences("NumeronPrefs", Context.MODE_PRIVATE)
+        val showShortRest = prefs.getBoolean("show_short_rest_warning", true)
+        fun resolveDetailsMeta(dayMap: Map<LocalDate, CalendarDisplayDay>): Pair<Long?, DayBalanceInfo?> {
+            val restMins = if (showShortRest) computeShortRestMinutes(reqStart, dayMap) else null
+            val balInfo = if (PeriodBalanceManager.isEnabled(context) && !DemoModeHelper.isDemoEnabled(context)) {
+                val period = resolvePeriodRange(reqStart, resolvePeriodAnchorMonday())
+                val availMonths = dayMap.keys.mapTo(LinkedHashSet()) { YearMonth.from(it).toString() }
+                PeriodBalanceManager.computePeriodBalance(
+                    context = context,
+                    periodStart = period.start,
+                    periodEnd = period.end,
+                    combinedDayMap = dayMap,
+                    availableMonths = availMonths
+                )?.dayDetails?.get(reqStart)
+            } else {
+                null
+            }
+            return restMins to balInfo
+        }
         val inMemoryDay = combinedMap[reqStart] ?: getMemoryMonth(targetYm)?.first?.days?.get(reqStart)
         if (inMemoryDay != null) {
+            val (restMins, balInfo) = resolveDetailsMeta(combinedMap)
             showDayDetailsDialog(
                 date = reqStart,
                 dayData = inMemoryDay,
                 holidayName = holidayName,
-                shortRestMins = null,
-                dayBalance = null,
+                shortRestMins = restMins,
+                dayBalance = balInfo,
                 onDismissReturn = onReturnToParent
             )
             return
@@ -2043,12 +2063,14 @@ class NativeShiftsView(
             if (!isAttachedToWindow || (hostAct != null && (hostAct.isFinishing || hostAct.isDestroyed))) {
                 return@launch
             }
+            val freshCombined = buildCombinedDayMap()
+            val (restMins, balInfo) = resolveDetailsMeta(freshCombined)
             showDayDetailsDialog(
                 date = reqStart,
-                dayData = loadedDay,
+                dayData = loadedDay ?: freshCombined[reqStart],
                 holidayName = holidayName,
-                shortRestMins = null,
-                dayBalance = null,
+                shortRestMins = restMins,
+                dayBalance = balInfo,
                 onDismissReturn = onReturnToParent
             )
         }

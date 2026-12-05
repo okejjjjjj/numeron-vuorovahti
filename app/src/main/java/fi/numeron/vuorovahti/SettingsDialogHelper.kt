@@ -1502,16 +1502,6 @@ object SettingsDialogHelper {
             val typedUser = editUser.text.toString().trim()
             val typedPass = editPass.text.toString()
 
-            // Suojaa tilanne, jossa käyttäjä painaa Tallenna ennen asyncInitJob:n valmistumista
-            val effectiveInitialUser = if (asyncInitCompleted) initialUser else SecureCredentialManager.getUsername(context).orEmpty()
-            val effectiveExistingPass = if (asyncInitCompleted) existingPassword else SecureCredentialManager.getPassword(context).orEmpty()
-
-            val savedUser = if (!asyncInitCompleted && typedUser.isEmpty()) effectiveInitialUser else typedUser
-            val savedPass = when {
-                savedUser.isEmpty() -> ""
-                typedPass.isNotEmpty() -> typedPass
-                else -> effectiveExistingPass
-            }
             val newSyncCalendar = switchSyncCalendar.isChecked
             val newShiftReminders = switchShiftReminders.isChecked
             val newTrackRequests = switchTrackRequests.isChecked
@@ -1519,57 +1509,79 @@ object SettingsDialogHelper {
             val newPeriodBalance = switchPeriodBalance.isChecked
             val newShowHolidays = switchShowHolidays.isChecked
             val newShortRest = switchShortRest.isChecked
+            val newHighlightOther = switchHighlightOther.isChecked
+            val newHomeUnit = editHomeUnit.text.toString().trim()
             val newTintedShifts = switchTintedShifts.isChecked
             val newAmoledTheme = (selectedThemeMode == UiStyleHelper.THEME_AMOLED)
             val newGuardEnabled = switchForgottenGuard.isChecked
             val guardMins = (editGuardMinutes.text.toString().toIntOrNull() ?: 15).coerceIn(5, 60)
-            val isDemo = savedUser.isEmpty() || savedPass.isEmpty() || rawOrg.isEmpty() ||
-                UrlNormalizer.isDemoInput(rawOrg) ||
-                DemoModeHelper.isDemoCredentials(rawOrg, savedUser, savedPass)
+            val newLivePillChecked = switchLivePill?.isChecked
+            val appCtxForSave = context.applicationContext
 
-            val authChanged = (rawOrg != savedOrgPref) ||
-                (normalizedUrl != savedServerUrlPref) ||
-                (savedUser != effectiveInitialUser) ||
-                (savedPass != effectiveExistingPass) ||
-                (isDemo != isDemoActive) ||
-                wasBlockedOnOpen
+            AppCoroutines.launchIo {
+                // Suojaa tilanne, jossa käyttäjä painaa Tallenna ennen asyncInitJob:n valmistumista (IO-säikeessä)
+                val effectiveInitialUser = if (asyncInitCompleted) initialUser else SecureCredentialManager.getUsername(appCtxForSave).orEmpty()
+                val effectiveExistingPass = if (asyncInitCompleted) existingPassword else SecureCredentialManager.getPassword(appCtxForSave).orEmpty()
 
-            val exitingDemo = isDemoActive && !isDemo
-            if (authChanged) {
-                SecureCredentialManager.saveCredentials(context, savedUser, savedPass)
-                BackgroundAuthHelper.clearSessionCache(context)
-            }
+                val savedUser = if (!asyncInitCompleted && typedUser.isEmpty()) effectiveInitialUser else typedUser
+                val savedPass = when {
+                    savedUser.isEmpty() -> ""
+                    typedPass.isNotEmpty() -> typedPass
+                    else -> effectiveExistingPass
+                }
+                val isDemo = savedUser.isEmpty() || savedPass.isEmpty() || rawOrg.isEmpty() ||
+                    UrlNormalizer.isDemoInput(rawOrg) ||
+                    DemoModeHelper.isDemoCredentials(rawOrg, savedUser, savedPass)
 
-            prefs.edit()
-                .putString("org_raw_input", rawOrg)
-                .putString("server_url", normalizedUrl)
-                .putBoolean("demo_mode", isDemo)
-                .putBoolean("sync_calendar_enabled", newSyncCalendar)
-                .putBoolean("shift_reminders_enabled", newShiftReminders)
-                .putBoolean("track_requests", newTrackRequests)
-                .putBoolean("show_shift_periods", newShowShiftPeriods)
-                .putBoolean(PeriodBalanceManager.PREF_ENABLED, newPeriodBalance)
-                .putBoolean("show_finnish_holidays", newShowHolidays)
-                .putBoolean("show_short_rest_warning", newShortRest)
-                .putBoolean("highlight_other_location_shifts", switchHighlightOther.isChecked)
-                .putString("home_unit_name", editHomeUnit.text.toString().trim())
-                .putBoolean(UiStyleHelper.PREF_TINTED_SHIFTS, newTintedShifts)
-                .putString(UiStyleHelper.PREF_THEME_MODE, selectedThemeMode)
-                .putBoolean("amoled_black_theme", newAmoledTheme)
-                .putBoolean("forgotten_stamp_guard_enabled", newGuardEnabled)
-                .putInt("forgotten_stamp_guard_minutes", guardMins)
-                .putString("calendar_user_tag", userTag)
-                .putInt("reminder_minutes", reminderMins)
-                .putInt("color_morning_rgb", selectedMorningRgb)
-                .putInt("color_evening_rgb", selectedEveningRgb)
-                .putInt("color_night_rgb", selectedNightRgb)
-                .also { if (switchLivePill != null) it.putBoolean(ShiftReminderReceiver.PREF_LIVE_PILL_ENABLED, switchLivePill.isChecked) }
-                .also { if (selectedCal != null) it.putLong("calendar_id", selectedCal.id) }
-                .apply()
+                val authChanged = (rawOrg != savedOrgPref) ||
+                    (normalizedUrl != savedServerUrlPref) ||
+                    (savedUser != effectiveInitialUser) ||
+                    (savedPass != effectiveExistingPass) ||
+                    (isDemo != isDemoActive) ||
+                    wasBlockedOnOpen
 
-            val turnedOnSync = !initialSyncCalendar && newSyncCalendar
-            val missingCacheForReminders = newShiftReminders && !CalendarSyncHelper.hasCachedShifts(context)
-            val shouldTriggerSync = turnedOnSync || (!initialShiftReminders && missingCacheForReminders)
+                val exitingDemo = isDemoActive && !isDemo
+                if (authChanged) {
+                    SecureCredentialManager.saveCredentials(appCtxForSave, savedUser, savedPass)
+                    BackgroundAuthHelper.clearSessionCache(appCtxForSave)
+                }
+
+                prefs.edit()
+                    .putString("org_raw_input", rawOrg)
+                    .putString("server_url", normalizedUrl)
+                    .putBoolean("demo_mode", isDemo)
+                    .putBoolean("sync_calendar_enabled", newSyncCalendar)
+                    .putBoolean("shift_reminders_enabled", newShiftReminders)
+                    .putBoolean("track_requests", newTrackRequests)
+                    .putBoolean("show_shift_periods", newShowShiftPeriods)
+                    .putBoolean(PeriodBalanceManager.PREF_ENABLED, newPeriodBalance)
+                    .putBoolean("show_finnish_holidays", newShowHolidays)
+                    .putBoolean("show_short_rest_warning", newShortRest)
+                    .putBoolean("highlight_other_location_shifts", newHighlightOther)
+                    .putString("home_unit_name", newHomeUnit)
+                    .putBoolean(UiStyleHelper.PREF_TINTED_SHIFTS, newTintedShifts)
+                    .putString(UiStyleHelper.PREF_THEME_MODE, selectedThemeMode)
+                    .putBoolean("amoled_black_theme", newAmoledTheme)
+                    .putBoolean("forgotten_stamp_guard_enabled", newGuardEnabled)
+                    .putInt("forgotten_stamp_guard_minutes", guardMins)
+                    .putString("calendar_user_tag", userTag)
+                    .putInt("reminder_minutes", reminderMins)
+                    .putInt("color_morning_rgb", selectedMorningRgb)
+                    .putInt("color_evening_rgb", selectedEveningRgb)
+                    .putInt("color_night_rgb", selectedNightRgb)
+                    .also { if (newLivePillChecked != null) it.putBoolean(ShiftReminderReceiver.PREF_LIVE_PILL_ENABLED, newLivePillChecked) }
+                    .also { if (selectedCal != null) it.putLong("calendar_id", selectedCal.id) }
+                    .apply()
+
+                val turnedOnSync = !initialSyncCalendar && newSyncCalendar
+                val missingCacheForReminders = newShiftReminders && !CalendarSyncHelper.hasCachedShifts(appCtxForSave)
+                val shouldTriggerSync = turnedOnSync || (!initialShiftReminders && missingCacheForReminders)
+
+                withContext(Dispatchers.Main) {
+                    val hostAct = context as? Activity
+                    if (isDialogDismissed || (hostAct != null && (hostAct.isFinishing || hostAct.isDestroyed))) {
+                        return@withContext
+                    }
 
             fun finishSave(forceSync: Boolean = false) {
                 val followUp = pendingAfterSaveAction
@@ -1660,7 +1672,9 @@ object SettingsDialogHelper {
                 }
             }
 
-                checkSyncDisableAndFinish()
+                    checkSyncDisableAndFinish()
+                }
+            }
         }
 
         fun refreshSystemPermissionStates() {

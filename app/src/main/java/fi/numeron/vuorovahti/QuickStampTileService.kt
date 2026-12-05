@@ -22,11 +22,10 @@ class QuickStampTileService : TileService() {
         listenJob?.cancel()
         val appCtx = applicationContext
         listenJob = AppCoroutines.launchIo {
-            val en = DemoModeHelper.isEnglish(appCtx)
             val direction = resolveStampDirection(appCtx)
             lastKnownDirection = direction
             withContext(Dispatchers.Main) {
-                applyTileAppearance(direction, en)
+                applyTileAppearance(direction)
             }
         }
     }
@@ -65,21 +64,21 @@ class QuickStampTileService : TileService() {
         }
     }
 
-    private fun applyTileAppearance(direction: String?, en: Boolean) {
+    private fun applyTileAppearance(direction: String?) {
         val tile = qsTile ?: return
         val hasKnownState = direction != null
         val isOutNext = direction == "OUT"
 
         tile.label = when {
-            !hasKnownState -> if (en) "Quick stamp" else "Pikaleimaus"
-            isOutNext -> if (en) "Clock out" else "Leimaa ulos"
-            else -> if (en) "Clock in" else "Leimaa sisään"
+            !hasKnownState -> DemoModeHelper.str(this, R.string.qs_tile_label)
+            isOutNext -> DemoModeHelper.str(this, R.string.qs_tile_clock_out)
+            else -> DemoModeHelper.str(this, R.string.qs_tile_clock_in)
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             tile.subtitle = when {
-                !hasKnownState -> "Vuorovahti"
-                isOutNext -> if (en) "Clocked in" else "Töissä"
-                else -> if (en) "Clocked out" else "Ulkona"
+                !hasKnownState -> DemoModeHelper.str(this, R.string.widget_label)
+                isOutNext -> DemoModeHelper.str(this, R.string.qs_tile_status_in)
+                else -> DemoModeHelper.str(this, R.string.qs_tile_status_out)
             }
         }
         tile.state = if (hasKnownState && isOutNext) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE

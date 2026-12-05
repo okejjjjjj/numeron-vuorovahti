@@ -71,6 +71,7 @@ class MainActivity : AppCompatActivity() {
     private var currentTab: Tab = Tab.STAMP
     private var lastActiveNavBtn: Button? = null
     private var lastAppliedThemeKey: String = ""
+    private var appliedLightTheme: Boolean = false
 
     enum class Action {
         NONE, STAMP_IN, STAMP_OUT
@@ -81,11 +82,15 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        appliedLightTheme = UiStyleHelper.isLight(this)
         setTheme(
-            if (UiStyleHelper.isLight(this)) androidx.appcompat.R.style.Theme_AppCompat_Light_NoActionBar
+            if (appliedLightTheme) androidx.appcompat.R.style.Theme_AppCompat_Light_NoActionBar
             else androidx.appcompat.R.style.Theme_AppCompat_NoActionBar
         )
         super.onCreate(savedInstanceState)
+        savedInstanceState?.getString("current_tab")?.let { savedName ->
+            try { currentTab = Tab.valueOf(savedName) } catch (_: Exception) {}
+        }
         window.setBackgroundDrawable(ColorDrawable(Color.parseColor(UiStyleHelper.bgHex(this))))
         setContentView(R.layout.activity_main)
 
@@ -150,7 +155,7 @@ class MainActivity : AppCompatActivity() {
         when {
             pendingAction == Action.STAMP_IN || pendingAction == Action.STAMP_OUT -> navigateToTab(Tab.STAMP)
             openRequests -> navigateToTab(Tab.REQUESTS)
-            isInitialLaunch -> navigateToTab(Tab.STAMP)
+            isInitialLaunch -> navigateToTab(currentTab)
         }
 
         if (openChanges) {
@@ -247,6 +252,10 @@ class MainActivity : AppCompatActivity() {
 
     private fun applyAppThemeColors() {
         val isLight = UiStyleHelper.isLight(this)
+        if (lastAppliedThemeKey.isNotEmpty() && isLight != appliedLightTheme) {
+            recreate()
+            return
+        }
         val bg = Color.parseColor(UiStyleHelper.bgHex(this))
         val bar = Color.parseColor(UiStyleHelper.barHex(this))
         val divider = Color.parseColor(UiStyleHelper.hairlineHex(this))
@@ -295,17 +304,12 @@ class MainActivity : AppCompatActivity() {
 
     private fun updateDemoBanner() {
         val isDemo = DemoModeHelper.isDemoEnabled(this)
-        val en = DemoModeHelper.isEnglish(this)
         bannerDemoMode.visibility = if (isDemo) View.VISIBLE else View.GONE
-        bannerDemoMode.text = if (en) {
-            "DEMO MODE ACTIVE – Try stamping, shifts & notifications"
-        } else {
-            "DEMOTILA AKTIIVINEN – Kokeile leimausta, vuoroja ja ilmoituksia"
-        }
-        btnNavStamp.text = if (en) "Stamp" else "Leimaus"
-        btnNavRequests.text = if (en) "Requests" else "Toiveet"
-        btnNavShifts.text = if (en) "Shifts" else "Vuorot"
-        btnNavSettings.text = if (en) "Settings" else "Asetukset"
+        bannerDemoMode.text = DemoModeHelper.str(this, R.string.demo_banner_text)
+        btnNavStamp.text = DemoModeHelper.str(this, R.string.nav_stamp)
+        btnNavRequests.text = DemoModeHelper.str(this, R.string.nav_requests)
+        btnNavShifts.text = DemoModeHelper.str(this, R.string.nav_shifts)
+        btnNavSettings.text = DemoModeHelper.str(this, R.string.nav_settings)
     }
 
     private fun navigateToTab(tab: Tab, triggerOnShow: Boolean = true) {
@@ -806,6 +810,11 @@ class MainActivity : AppCompatActivity() {
         if (lastAppliedThemeKey.isNotEmpty() && curThemeKey != lastAppliedThemeKey) {
             applyAppThemeColors()
         }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putString("current_tab", currentTab.name)
     }
 
     override fun onDestroy() {

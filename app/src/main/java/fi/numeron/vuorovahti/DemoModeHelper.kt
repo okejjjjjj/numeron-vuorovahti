@@ -8,6 +8,8 @@ import java.util.Locale
 import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import android.content.res.Configuration
+import androidx.annotation.StringRes
 
 object DemoModeHelper {
 
@@ -72,6 +74,18 @@ object DemoModeHelper {
             .edit()
             .putString("demo_language", normalized)
             .apply()
+    }
+
+    fun str(context: Context, @StringRes resId: Int, vararg formatArgs: Any): String {
+        val targetLocale = if (isEnglish(context)) Locale.ENGLISH else Locale("fi")
+        val cfg = Configuration(context.resources.configuration)
+        cfg.setLocale(targetLocale)
+        val localizedRes = context.createConfigurationContext(cfg).resources
+        return if (formatArgs.isEmpty()) {
+            localizedRes.getString(resId)
+        } else {
+            localizedRes.getString(resId, *formatArgs)
+        }
     }
 
     fun generateDemoWorkShifts(context: Context): List<WorkShift> {

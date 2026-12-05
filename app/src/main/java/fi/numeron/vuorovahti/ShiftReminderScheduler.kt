@@ -339,7 +339,7 @@ internal object ShiftReminderScheduler {
         shiftStartMs: Long = 0L,
         shiftEndMs: Long = 0L
     ): Int {
-        val reqCode = ((triggerMs / 60_000L).toInt() * 2) + (if (isEnding) 1 else 0)
+        val reqCode = (((triggerMs / 60_000L).toInt() and 0x1FFFF) * 2) + (if (isEnding) 1 else 0)
         val intent = Intent(context, ShiftReminderReceiver.InternalReceiver::class.java).apply {
             action = ShiftReminderReceiver.ACTION_SHIFT_REMINDER
             putExtra("SHIFT_TITLE", title)

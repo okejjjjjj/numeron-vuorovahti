@@ -143,9 +143,6 @@ object PeriodBalanceManager {
         }
     }
 
-    fun resolveAnchorMonday(context: Context): LocalDate =
-        ShiftDomainUtils.resolvePeriodAnchorMonday(context)
-
     fun getPeriodBoundsForDate(context: Context, date: LocalDate): Pair<LocalDate, LocalDate> {
         val range = ShiftDomainUtils.resolvePeriodRange(context, date)
         return range.start to range.end

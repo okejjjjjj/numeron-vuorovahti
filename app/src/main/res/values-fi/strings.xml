@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Numeron Vuorovahti</string>
+    <string name="qs_tile_label">Pikaleimaus</string>
+    <string name="qs_tile_clock_in">Leimaa sisään</string>
+    <string name="qs_tile_clock_out">Leimaa ulos</string>
+    <string name="qs_tile_status_in">Töissä</string>
+    <string name="qs_tile_status_out">Ulkona</string>
+    <string name="widget_label">Vuorovahti</string>
+    <string name="widget_no_shifts">Ei tulevia vuoroja</string>
+    <string name="widget_open_to_sync">Avaa sovellus synkronoidaksesi</string>
+    <string name="widget_stamp_in_short">SISÄÄN</string>
+    <string name="notif_default_title">Vuoro alkaa klo 07:00</string>
+    <string name="notif_default_subtitle">Aamuvuoro</string>
+    <string name="notif_stamp_in_full">LEIMAA SISÄÄN</string>
+    <string name="demo_banner_text">DEMOTILA AKTIIVINEN – Kokeile leimausta, vuoroja ja ilmoituksia</string>
+    <string name="nav_stamp">Leimaus</string>
+    <string name="nav_requests">Toiveet</string>
+    <string name="nav_shifts">Vuorot</string>
+    <string name="nav_settings">Asetukset</string>
+    <string name="billing_unavailable">Google Play -laskutus ei ole käytettävissä tässä asennuksessa.</string>
+    <string name="billing_no_products">Tukivaihtoehtoja ei löytynyt vielä Google Playsta.</string>
+    <string name="billing_dialog_error">Maksuikkunaa ei voitu avata.</string>
+    <string name="billing_connecting">Yhdistetään Google Playhin, yritä hetken kuluttua uudelleen.</string>
+    <string name="billing_already_owned">Keskeneräinen tuki vahvistetaan – voit tukea uudelleen hetken kuluttua.</string>
+    <string name="billing_interrupted">Maksutapahtuma keskeytyi (koodi %1$d).</string>
+    <string name="billing_thanks">Lämmin kiitos tuestasi! ☕</string>
+    <string name="billing_delayed">Tuki rekisteröitiin, mutta kuittaus viivästyi (koodi %1$d).</string>
+    <string name="billing_pending">Maksu odottaa Google Playn vahvistusta…</string>
+</resources>

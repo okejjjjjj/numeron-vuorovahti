@@ -414,6 +414,7 @@ object CalendarSyncHelper {
             val sameDayOwned = unmatchedOwned
                 .filter { ex ->
                     ex.isAllDay == shift.isAllDayLeave &&
+                        (shift.isAllDayLeave || ex.startMs > nowMs) &&
                         isSameCalendarDay(ex.startMs, newStartMs, shift.isAllDayLeave, systemZone) &&
                         (!shift.isAllDayLeave || ex.title.equals(desiredTitle, ignoreCase = true) || ex.startMs == newStartMs)
                 }
@@ -428,6 +429,7 @@ object CalendarSyncHelper {
                 ?: unmatchedOwned
                     .filter { ex ->
                         ex.isAllDay == shift.isAllDayLeave &&
+                            (shift.isAllDayLeave || ex.startMs > nowMs) &&
                             isSameCalendarDay(ex.startMs, newStartMs, shift.isAllDayLeave, systemZone)
                     }
                     .minByOrNull { abs(it.startMs - newStartMs) }
@@ -436,6 +438,7 @@ object CalendarSyncHelper {
                 unmatchedExternal
                     .filter { ex ->
                         ex.isAllDay == shift.isAllDayLeave &&
+                            (shift.isAllDayLeave || ex.startMs > nowMs) &&
                             isSameCalendarDay(ex.startMs, newStartMs, shift.isAllDayLeave, systemZone) &&
                             looksLikeShiftOrLeave(ex.title, desiredTitle, userTag)
                     }
@@ -709,6 +712,8 @@ object CalendarSyncHelper {
                     put("startMs", shift.start.toInstant(ZoneOffset.UTC).toEpochMilli())
                     put("endMs", shift.end.toInstant(ZoneOffset.UTC).toEpochMilli())
                 } else {
+                    put("startLocal", shift.start.toString())
+                    put("endLocal", shift.end.toString())
                     put("startMs", shift.start.atZone(zone).toInstant().toEpochMilli())
                     put("endMs", shift.end.atZone(zone).toInstant().toEpochMilli())
                 }
@@ -814,15 +819,17 @@ object CalendarSyncHelper {
                 val isAllDay = obj.optBoolean("isAllDayLeave", false)
                 val startDateStr = obj.optString("startDate", "")
                 val endDateStr = obj.optString("endDate", "")
-                val startDt = if (isAllDay && startDateStr.isNotEmpty()) {
-                    LocalDate.parse(startDateStr).atStartOfDay()
-                } else {
-                    Instant.ofEpochMilli(obj.getLong("startMs")).atZone(zone).toLocalDateTime()
+                val startLocalStr = obj.optString("startLocal", "")
+                val endLocalStr = obj.optString("endLocal", "")
+                val startDt = when {
+                    isAllDay && startDateStr.isNotEmpty() -> LocalDate.parse(startDateStr).atStartOfDay()
+                    !isAllDay && startLocalStr.isNotEmpty() -> LocalDateTime.parse(startLocalStr)
+                    else -> Instant.ofEpochMilli(obj.getLong("startMs")).atZone(zone).toLocalDateTime()
                 }
-                val endDt = if (isAllDay && endDateStr.isNotEmpty()) {
-                    LocalDate.parse(endDateStr).atStartOfDay()
-                } else {
-                    Instant.ofEpochMilli(obj.getLong("endMs")).atZone(zone).toLocalDateTime()
+                val endDt = when {
+                    isAllDay && endDateStr.isNotEmpty() -> LocalDate.parse(endDateStr).atStartOfDay()
+                    !isAllDay && endLocalStr.isNotEmpty() -> LocalDateTime.parse(endLocalStr)
+                    else -> Instant.ofEpochMilli(obj.getLong("endMs")).atZone(zone).toLocalDateTime()
                 }
                 list.add(
                     WorkShift(

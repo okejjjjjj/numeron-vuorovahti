@@ -124,8 +124,6 @@ class SupportBillingHelper(
         )
         .build()
 
-    private fun isEn(): Boolean = DemoModeHelper.isEnglish(appContext)
-
     fun startConnection() {
         if (isDestroyed) return
         if (billingClient.isReady) {
@@ -144,8 +142,7 @@ class SupportBillingHelper(
                     consumeUnfinishedPurchases()
                 } else {
                     postStatus(
-                        if (isEn()) "Google Play Billing is not available in this installation."
-                        else "Google Play -laskutus ei ole käytettävissä tässä asennuksessa.",
+                        DemoModeHelper.str(appContext, R.string.billing_unavailable),
                         false
                     )
                 }
@@ -184,8 +181,7 @@ class SupportBillingHelper(
                 }
             } else {
                 postStatus(
-                    if (isEn()) "Support options are not available on Google Play yet."
-                    else "Tukivaihtoehtoja ei löytynyt vielä Google Playsta.",
+                    DemoModeHelper.str(appContext, R.string.billing_no_products),
                     false
                 )
             }
@@ -196,15 +192,14 @@ class SupportBillingHelper(
         val activity = findActivity(context)
         if (activity == null) {
             postStatus(
-                if (isEn()) "Could not open payment dialog." else "Maksuikkunaa ei voitu avata.",
+                DemoModeHelper.str(appContext, R.string.billing_dialog_error),
                 false
             )
             return
         }
         if (!billingClient.isReady) {
             postStatus(
-                if (isEn()) "Connecting to Google Play, please try again in a moment."
-                else "Yhdistetään Google Playhin, yritä hetken kuluttua uudelleen.",
+                DemoModeHelper.str(appContext, R.string.billing_connecting),
                 false
             )
             startConnection()
@@ -234,15 +229,13 @@ class SupportBillingHelper(
             BillingClient.BillingResponseCode.ITEM_ALREADY_OWNED -> {
                 consumeUnfinishedPurchases()
                 postStatus(
-                    if (isEn()) "Finalizing a previous tip – you can support again in a moment."
-                    else "Keskeneräinen tuki vahvistetaan – voit tukea uudelleen hetken kuluttua.",
+                    DemoModeHelper.str(appContext, R.string.billing_already_owned),
                     true
                 )
             }
             else -> {
                 postStatus(
-                    if (isEn()) "Payment interrupted (code ${billingResult.responseCode})."
-                    else "Maksutapahtuma keskeytyi (koodi ${billingResult.responseCode}).",
+                    DemoModeHelper.str(appContext, R.string.billing_interrupted, billingResult.responseCode),
                     false
                 )
             }
@@ -266,13 +259,12 @@ class SupportBillingHelper(
                     if (!isDestroyed) {
                         if (billingResult.responseCode == BillingClient.BillingResponseCode.OK) {
                             postStatus(
-                                if (isEn()) "Thank you so much for your support! ☕" else "Lämmin kiitos tuestasi! ☕",
+                                DemoModeHelper.str(appContext, R.string.billing_thanks),
                                 true
                             )
                         } else {
                             postStatus(
-                                if (isEn()) "Support recorded, but acknowledgement was delayed (code ${billingResult.responseCode})."
-                                else "Tuki rekisteröitiin, mutta kuittaus viivästyi (koodi ${billingResult.responseCode}).",
+                                DemoModeHelper.str(appContext, R.string.billing_delayed, billingResult.responseCode),
                                 false
                             )
                         }
@@ -286,8 +278,7 @@ class SupportBillingHelper(
             }
         } else if (purchase.purchaseState == Purchase.PurchaseState.PENDING) {
             postStatus(
-                if (isEn()) "Payment is waiting for Google Play confirmation..."
-                else "Maksu odottaa Google Playn vahvistusta...",
+                DemoModeHelper.str(appContext, R.string.billing_pending),
                 false
             )
         }
