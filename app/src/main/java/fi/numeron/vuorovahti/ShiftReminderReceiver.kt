@@ -243,7 +243,7 @@ class ShiftReminderReceiver : BroadcastReceiver() {
         private const val CHANNEL_ID = "numeron_vuorovahti_reminders"
         private const val CHANNEL_ID_LIVE_PILL = "numeron_vuorovahti_live_pill"
         private const val MAX_NOTIFIED_REQUEST_IDS = 300
-        private val FMT_DATE_DMY: DateTimeFormatter = DateTimeFormatter.ofPattern("dd.MM.yyyy")
+        private val FMT_DATE_DMY: DateTimeFormatter = ShiftDomainUtils.FMT_DATE_PADDED
 
         const val PREF_LIVE_PILL_ENABLED = "live_stamp_pill_enabled"
         const val TAG_SCHEDULED_SYNC = "scheduled_sync"
@@ -273,8 +273,6 @@ class ShiftReminderReceiver : BroadcastReceiver() {
             }
         }
 
-        private val STAMP_TIME_REGEX = Regex("(\\d{1,2}):(\\d{2})")
-        private val STAMP_DATE_DMY_REGEX = Regex("(\\d{1,2})\\.(\\d{1,2})\\.(\\d{4})")
         private const val PREF_LAST_CLOCK_IN_MS = "last_clock_in_ms"
         private const val PREF_LAST_CLOCK_OUT_MS = "last_clock_out_ms"
         private const val PREF_NOTIFIED_START_MS = "notified_ongoing_start_ms"
@@ -355,31 +353,8 @@ class ShiftReminderReceiver : BroadcastReceiver() {
             }
         }
 
-        private fun parseStampRowEpochMs(row: StampHistoryRow): Long? {
-            val timeMatch = STAMP_TIME_REGEX.find(row.timeText.trim()) ?: return null
-            val hh = timeMatch.groupValues[1].toIntOrNull() ?: return null
-            val mm = timeMatch.groupValues[2].toIntOrNull() ?: return null
-            val time = try { LocalTime.of(hh, mm) } catch (_: Exception) { return null }
-            val dayClean = row.dayText.trim().lowercase()
-            val today = LocalDate.now()
-            val date = when {
-                dayClean == "tänään" || dayClean == "today" || dayClean == "idag" -> today
-                dayClean == "eilen" || dayClean == "yesterday" || dayClean == "igår" -> today.minusDays(1)
-                else -> {
-                    val m = STAMP_DATE_DMY_REGEX.find(dayClean)
-                    if (m != null) {
-                        try {
-                            LocalDate.of(m.groupValues[3].toInt(), m.groupValues[2].toInt(), m.groupValues[1].toInt())
-                        } catch (_: Exception) {
-                            null
-                        }
-                    } else {
-                        null
-                    }
-                }
-            } ?: return null
-            return LocalDateTime.of(date, time).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
-        }
+        private fun parseStampRowEpochMs(row: StampHistoryRow): Long? =
+            ShiftDomainUtils.parseStampRowEpochMs(row)
 
         fun isShiftAlreadyClockedOut(context: Context, shiftStartMs: Long, shiftEndMs: Long): Boolean {
             val appCtx = context.applicationContext
@@ -582,7 +557,7 @@ class ShiftReminderReceiver : BroadcastReceiver() {
                 else -> 45L * 60_000L
             }
             val accentColor = Color.parseColor(if (isEnding) "#EA580C" else "#16A34A")
-            val dismissLabel = if (en) "Dismiss" else "Ohita"
+            val dismissLabel = DemoModeHelper.str(context, R.string.ui_b288f13a)
             val actionLabel = fullButtonLabel
                 .lowercase()
                 .replaceFirstChar { if (it.isLowerCase()) it.titlecase() else it.toString() }
@@ -754,14 +729,14 @@ class ShiftReminderReceiver : BroadcastReceiver() {
                 else -> NOTIF_ID_REMINDER_IN
             }
             val fullButtonLabel = if (isTest) {
-                if (en) "TEST (NO STAMP)" else "TESTI (EI LEIMAA)"
+                DemoModeHelper.str(context, R.string.ui_c9e0d372)
             } else if (en) {
                 if (isEnding) "CLOCK OUT" else "CLOCK IN"
             } else {
                 if (isEnding) "LEIMAA ULOS" else "LEIMAA SISÄÄN"
             }
             val shortButtonLabel = if (isTest) {
-                if (en) "TEST" else "TESTI"
+                DemoModeHelper.str(context, R.string.ui_0f646037)
             } else if (en) {
                 if (isEnding) "OUT" else "IN"
             } else {
@@ -778,7 +753,7 @@ class ShiftReminderReceiver : BroadcastReceiver() {
             } else {
                 if (isEnding) "Ulos" else "Sisään"
             }
-            val testSuffix = if (isTest) (if (en) " [Test]" else " [Testi]") else ""
+            val testSuffix = if (isTest) (DemoModeHelper.str(context, R.string.ui_572210b5)) else ""
             context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
                 .edit()
                 .putLong("last_reminder_sent_ms", System.currentTimeMillis())
@@ -840,7 +815,7 @@ class ShiftReminderReceiver : BroadcastReceiver() {
             } else {
                 if (isEnding) "ULOS" else "SISÄÄN"
             }
-            val fallbackChipText = if (en) "Stamp!" else "Leimaa!"
+            val fallbackChipText = DemoModeHelper.str(context, R.string.ui_3494e577)
 
             postStampNotification(
                 context = context,
@@ -881,7 +856,7 @@ class ShiftReminderReceiver : BroadcastReceiver() {
             }
             val detailsLines = shownItems.joinToString("\n")
             val collapsedText = shownItems.firstOrNull()
-                ?: if (en) "Tap to edit or undo individual changes" else "Napauta muokataksesi tai peruaksesi yksittäisiä muutoksia"
+                ?: DemoModeHelper.str(context, R.string.ui_957dc1cb)
 
             // Avaa sovelluksessa suoraan muutosten muokkaus- ja perumisikkunan
             val manageIntent = Intent(context, MainActivity::class.java).apply {
@@ -916,8 +891,8 @@ class ShiftReminderReceiver : BroadcastReceiver() {
                 .setPriority(NotificationCompat.PRIORITY_HIGH)
                 .setAutoCancel(true)
                 .setContentIntent(managePi)
-                .addAction(android.R.drawable.ic_menu_edit, if (en) "Edit / Undo" else "Muokkaa / Peru", managePi)
-                .addAction(android.R.drawable.ic_menu_revert, if (en) "Undo all" else "Peru kaikki", revertAllPi)
+                .addAction(android.R.drawable.ic_menu_edit, DemoModeHelper.str(context, R.string.ui_18bbaf38), managePi)
+                .addAction(android.R.drawable.ic_menu_revert, DemoModeHelper.str(context, R.string.ui_7c373b8f), revertAllPi)
                 .build()
 
             nm.notify(NOTIF_ID_CALENDAR_CHANGES, notification)

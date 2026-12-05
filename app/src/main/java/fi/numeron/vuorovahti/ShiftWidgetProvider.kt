@@ -40,8 +40,8 @@ class ShiftWidgetProvider : AppWidgetProvider() {
 
     companion object {
         private const val PREFS_NAME = "NumeronPrefs"
-        private val FMT_TIME: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
-        private val FMT_DATE: DateTimeFormatter = DateTimeFormatter.ofPattern("d.M.")
+        private val FMT_TIME: DateTimeFormatter = ShiftDomainUtils.FMT_TIME
+        private val FMT_DATE: DateTimeFormatter = ShiftDomainUtils.FMT_SHORT_DATE
 
         private data class WidgetSnapshot(
             val isClockedIn: Boolean,
@@ -147,15 +147,15 @@ class ShiftWidgetProvider : AppWidgetProvider() {
                         val remStr = formatDurationShort(remMins, en)
                         if (en) "● CLOCKED IN • $remStr left" else "● TÖISSÄ • Jäljellä $remStr"
                     } else if (remMins == 0L) {
-                        if (en) "● CLOCKED IN • Shift done" else "● TÖISSÄ • Vuoro täynnä"
+                        DemoModeHelper.str(context, R.string.ui_6544d5d8)
                     } else {
                         val overStr = formatDurationShort(-remMins, en)
                         if (en) "● CLOCKED IN • +$overStr" else "● TÖISSÄ • Ylitöillä +$overStr"
                     }
                 }
-                isClockedIn -> if (en) "● CLOCKED IN" else "● TÖISSÄ"
-                activeOrNext != null && !activeOrNext.start.isAfter(now) -> if (en) "SHIFT IN PROGRESS" else "VUORO KÄYNNISSÄ"
-                else -> if (en) "NEXT SHIFT" else "SEURAAVA VUORO"
+                isClockedIn -> DemoModeHelper.str(context, R.string.ui_81494dcb)
+                activeOrNext != null && !activeOrNext.start.isAfter(now) -> DemoModeHelper.str(context, R.string.ui_85788c42)
+                else -> DemoModeHelper.str(context, R.string.ui_47a43d2d)
             }
 
             val statusColor = Color.parseColor(
@@ -168,9 +168,9 @@ class ShiftWidgetProvider : AppWidgetProvider() {
             val subLine: String
             if (displayShift != null) {
                 val dayPrefix = when (displayShift.start.toLocalDate()) {
-                    today -> if (en) "Today" else "Tänään"
-                    today.plusDays(1) -> if (en) "Tomorrow" else "Huomenna"
-                    today.minusDays(1) -> if (en) "Yesterday" else "Eilen"
+                    today -> DemoModeHelper.str(context, R.string.ui_0f2d125f)
+                    today.plusDays(1) -> DemoModeHelper.str(context, R.string.ui_5e794dcb)
+                    today.minusDays(1) -> DemoModeHelper.str(context, R.string.ui_bf3bc037)
                     else -> {
                         val dow = (if (en) ShiftDomainUtils.EN_WEEKDAYS else ShiftDomainUtils.FI_WEEKDAYS)[displayShift.start.dayOfWeek.value - 1]
                         "$dow ${displayShift.start.format(FMT_DATE)}"
@@ -189,14 +189,14 @@ class ShiftWidgetProvider : AppWidgetProvider() {
                     displayShift.title
                 }
             } else {
-                mainLine = if (en) "No upcoming shifts" else "Ei tulevia vuoroja"
-                subLine = if (en) "Tap to open Vuorovahti" else "Napauta avataksesi Vuorovahti"
+                mainLine = DemoModeHelper.str(context, R.string.ui_36b5b81e)
+                subLine = DemoModeHelper.str(context, R.string.ui_b3124d45)
             }
 
             val btnLabel = if (isClockedIn) {
-                if (en) "OUT" else "ULOS"
+                DemoModeHelper.str(context, R.string.ui_f29239cb)
             } else {
-                if (en) "IN" else "SISÄÄN"
+                DemoModeHelper.str(context, R.string.ui_d1a888b8)
             }
             val btnBg = if (isClockedIn) R.drawable.bg_notif_btn_out else R.drawable.bg_notif_btn_in
             val cardBg = when {

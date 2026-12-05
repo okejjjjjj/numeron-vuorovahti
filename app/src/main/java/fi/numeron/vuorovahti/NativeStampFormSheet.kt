@@ -4,9 +4,6 @@ import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
-import android.text.Editable
-import android.text.InputFilter
-import android.text.TextWatcher
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
@@ -31,7 +28,6 @@ import kotlinx.coroutines.Job
 internal fun NativeStampView.showReasonCodeDialog() {
     val codes = currentState?.reasonCodes.orEmpty()
     if (codes.isEmpty()) return
-    val en = DemoModeHelper.isEnglish(context)
     val altBg = UiStyleHelper.cardAltHex(context)
     val accentColor = Color.parseColor(UiStyleHelper.accentHex(context))
     val borderColor = Color.parseColor(UiStyleHelper.borderHex(context))
@@ -526,11 +522,6 @@ internal fun NativeStampView.showStampFormSheet(stampId: Long?) {
             setPadding(dp(2), dp(4), 0, dp(8))
             UiStyleHelper.applyTabularNums(this)
         }
-        fun updateCounter(len: Int) {
-            val rem = (255 - len).coerceAtLeast(0)
-            txtCounter.text = if (en) "Characters left: $rem" else "Merkkejä jäljellä: $rem"
-        }
-
         val editSheetComment = EditText(context).apply {
             setText(panelState.commentText)
             hint = DemoModeHelper.str(context, R.string.ui_949c0083)
@@ -542,16 +533,8 @@ internal fun NativeStampView.showStampFormSheet(stampId: Long?) {
             gravity = Gravity.TOP or Gravity.START
             background = UiStyleHelper.hairlineBg(context, altBg, 12f)
             setPadding(dp(12), dp(10), dp(12), dp(10))
-            filters = arrayOf(InputFilter.LengthFilter(255))
-            addTextChangedListener(object : TextWatcher {
-                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
-                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
-                override fun afterTextChanged(s: Editable?) {
-                    updateCounter(s?.length ?: 0)
-                }
-            })
         }
-        updateCounter(panelState.commentText.length)
+        UiStyleHelper.attachCharCounter(editSheetComment, txtCounter, 255)
         formBox.addView(editSheetComment, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         formBox.addView(txtCounter, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
 

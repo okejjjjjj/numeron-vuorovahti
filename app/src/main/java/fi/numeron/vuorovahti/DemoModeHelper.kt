@@ -10,13 +10,14 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import android.content.res.Configuration
 import androidx.annotation.StringRes
+import android.content.res.Resources
 
 object DemoModeHelper {
 
     private const val PREFS_NAME = "NumeronPrefs"
     private const val MAX_DEMO_HISTORY_ROWS = 20
-    private val FMT_FULL_DATE: DateTimeFormatter = DateTimeFormatter.ofPattern("dd.MM.yyyy")
-    private val FMT_TIME: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
+    private val FMT_FULL_DATE: DateTimeFormatter = ShiftDomainUtils.FMT_DATE_PADDED
+    private val FMT_TIME: DateTimeFormatter = ShiftDomainUtils.FMT_TIME
 
     fun isDemoCredentials(org: String, user: String, pass: String): Boolean {
         val cleanOrg = org.trim().trimEnd('/')
@@ -76,11 +77,30 @@ object DemoModeHelper {
             .apply()
     }
 
+    @Volatile
+    private var cachedEnResources: Resources? = null
+    @Volatile
+    private var cachedFiResources: Resources? = null
+
+    private fun getLocalizedResources(context: Context, en: Boolean): Resources {
+        val locales = context.resources.configuration.locales
+        val currentLang = if (!locales.isEmpty) locales.get(0)?.language else null
+        val currentIsEn = currentLang != null && !currentLang.equals("fi", ignoreCase = true)
+        if (currentIsEn == en) {
+            return context.resources
+        }
+        val cached = if (en) cachedEnResources else cachedFiResources
+        if (cached != null) return cached
+        val appCtx = context.applicationContext
+        val cfg = Configuration(appCtx.resources.configuration)
+        cfg.setLocale(if (en) Locale.ENGLISH else Locale("fi"))
+        val created = appCtx.createConfigurationContext(cfg).resources
+        if (en) cachedEnResources = created else cachedFiResources = created
+        return created
+    }
+
     fun str(context: Context, @StringRes resId: Int, vararg formatArgs: Any): String {
-        val targetLocale = if (isEnglish(context)) Locale.ENGLISH else Locale("fi")
-        val cfg = Configuration(context.resources.configuration)
-        cfg.setLocale(targetLocale)
-        val localizedRes = context.createConfigurationContext(cfg).resources
+        val localizedRes = getLocalizedResources(context, isEnglish(context))
         return if (formatArgs.isEmpty()) {
             localizedRes.getString(resId)
         } else {

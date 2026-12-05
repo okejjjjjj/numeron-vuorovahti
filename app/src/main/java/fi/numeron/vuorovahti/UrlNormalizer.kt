@@ -5,7 +5,7 @@ import android.content.Context
 object UrlNormalizer {
 
     private const val PREFS_NAME = "NumeronPrefs"
-    private val WHITESPACE_REGEX = Regex("\\s+")
+    private val WHITESPACE_REGEX = ShiftDomainUtils.MULTI_SPACE_REGEX
     private val NON_SLUG_REGEX = Regex("[^a-z0-9-]")
 
     fun isDemoInput(rawInput: String?): Boolean {

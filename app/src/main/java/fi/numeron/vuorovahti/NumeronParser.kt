@@ -86,9 +86,9 @@ data class MonthDisplayData(
 
 object NumeronParser {
 
-    private val FMT_TIME_H_MM: DateTimeFormatter = DateTimeFormatter.ofPattern("H:mm")
-    private val LEADING_DIGITS_REGEX = Regex("^\\d+\\s*")
-    private val WHITESPACE_REGEX = Regex("\\s+")
+    private val FMT_TIME_H_MM: DateTimeFormatter = ShiftDomainUtils.FMT_TIME_H_MM
+    private val LEADING_DIGITS_REGEX = ShiftDomainUtils.LEADING_NUMS_REGEX
+    private val WHITESPACE_REGEX = ShiftDomainUtils.MULTI_SPACE_REGEX
     private val TIME_DASH_REGEX = Regex("[-–—]")
     private val STYLE_WIDTH_PCT_REGEX = Regex("width\\s*:\\s*(\\d+(?:\\.\\d+)?)%", RegexOption.IGNORE_CASE)
     private val NO_WORK_REGEX = Regex(

@@ -182,7 +182,7 @@ internal object NumeronRequestsApi {
         val en = DemoModeHelper.isEnglish(context)
         val baseUrl = UrlNormalizer.getSavedBaseUrl(context)
         if (baseUrl.isBlank()) {
-            return@withContext RequestSubmitResult.Failed(if (en) "Organization not configured" else "Organisaatiotunnus puuttuu")
+            return@withContext RequestSubmitResult.Failed(DemoModeHelper.str(context, R.string.ui_59bcb5b4))
         }
 
         fun ensureSeconds(hhmm: String, fallback: String): String {
@@ -317,18 +317,17 @@ internal object NumeronRequestsApi {
 
     suspend fun fetchRequests(context: Context, filter: String = "active"): RequestsFetchResult =
         withContext(Dispatchers.IO) {
-            val en = DemoModeHelper.isEnglish(context)
             val baseUrl = UrlNormalizer.getSavedBaseUrl(context)
             if (baseUrl.isBlank()) {
                 return@withContext RequestsFetchResult(
                     null,
-                    errorMessage = if (en) "Organization not configured" else "Organisaatio puuttuu"
+                    errorMessage = DemoModeHelper.str(context, R.string.ui_ca90a6fa)
                 )
             }
             if (BackgroundAuthHelper.isCredentialBlocked(context)) {
                 return@withContext RequestsFetchResult(
                     null,
-                    errorMessage = if (en) "Check credentials in Settings" else "Tarkista tunnukset asetuksista"
+                    errorMessage = DemoModeHelper.str(context, R.string.ui_aadf2606)
                 )
             }
 
@@ -350,12 +349,12 @@ internal object NumeronRequestsApi {
                     RequestsFetchResult(
                         cached,
                         fromCache = true,
-                        errorMessage = if (en) "Showing cached data" else "Näytetään välimuisti"
+                        errorMessage = DemoModeHelper.str(context, R.string.ui_9c9c660f)
                     )
                 } else {
                     RequestsFetchResult(
                         null,
-                        errorMessage = if (en) "Failed to load requests" else "Toiveiden haku epäonnistui"
+                        errorMessage = DemoModeHelper.str(context, R.string.ui_92dc3c11)
                     )
                 }
             }
@@ -371,7 +370,7 @@ internal object NumeronRequestsApi {
             } else {
                 RequestsFetchResult(
                     null,
-                    errorMessage = if (en) "Failed to parse response" else "Vastauksen lukeminen epäonnistui"
+                    errorMessage = DemoModeHelper.str(context, R.string.ui_b8fb5624)
                 )
             }
         }
@@ -409,7 +408,7 @@ internal object NumeronRequestsApi {
                 val statusCode = resolveStatusCode(rawStatus, rawDesc)
                 val statusDesc = rawDesc.ifEmpty { fallbackStatusLabel(statusCode, en) }
 
-                val type = NumeronApiClient.optCleanString(item, "Type", if (en) "Request" else "Toive")
+                val type = NumeronApiClient.optCleanString(item, "Type", DemoModeHelper.str(context, R.string.ui_2b9745b6))
                 val dateFrom = parseLocalDate(NumeronApiClient.optCleanString(item, "DateFrom"))
                 val dateTo = parseLocalDate(NumeronApiClient.optCleanString(item, "DateTo"))
                 val timeFromText = parseTimeSpan(item.optJSONObject("TimeFromTimeSpan"))

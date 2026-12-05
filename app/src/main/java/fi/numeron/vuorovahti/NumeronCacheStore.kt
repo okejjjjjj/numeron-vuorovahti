@@ -16,7 +16,6 @@ internal object NumeronCacheStore {
         val items: List<PersonRequestItem>
     )
 
-    private val cacheIoLock = Any()
     private val requestsMemLock = Any()
     private val cachedRequestsByFilter = HashMap<String, CachedRequestsEntry>()
     @Volatile
@@ -63,9 +62,7 @@ internal object NumeronCacheStore {
     }
 
     private fun writeFileAtomically(file: File, content: String) {
-        synchronized(cacheIoLock) {
-            ShiftDomainUtils.writeFileAtomically(file, content)
-        }
+        ShiftDomainUtils.writeFileAtomically(file, content)
     }
 
     fun updateCachedNextDirection(context: Context, stampedIn: Boolean) {

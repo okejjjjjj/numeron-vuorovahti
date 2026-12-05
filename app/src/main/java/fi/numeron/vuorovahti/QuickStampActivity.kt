@@ -49,7 +49,7 @@ class QuickStampActivity : AppCompatActivity() {
         private const val PREFS_NAME = "NumeronPrefs"
         private const val NORMAL_SUCCESS_CLOSE_MS = 1650L
         private const val EXTENDED_SUCCESS_CLOSE_MS = 2150L
-        private val FMT_TIME: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
+        private val FMT_TIME: DateTimeFormatter = ShiftDomainUtils.FMT_TIME
     }
 
     private enum class ResultStyle { SUCCESS, INFO, WARNING, ERROR }
@@ -113,7 +113,6 @@ class QuickStampActivity : AppCompatActivity() {
     private fun dp(value: Int): Int = UiStyleHelper.dp(this, value)
 
     private fun buildOverlayUi() {
-        val en = DemoModeHelper.isEnglish(this)
         val isLight = UiStyleHelper.isLight(this)
         val accentColor = Color.parseColor(UiStyleHelper.accentHex(this))
 
@@ -197,7 +196,7 @@ class QuickStampActivity : AppCompatActivity() {
         body.addView(indicatorView)
 
         titleText = TextView(this).apply {
-            text = if (en) "Recording stamp" else "Suoritetaan leimausta"
+            text = DemoModeHelper.str(this@QuickStampActivity, R.string.ui_85b128a8)
             textSize = 19f
             setTypeface(null, Typeface.BOLD)
             setTextColor(Color.parseColor(UiStyleHelper.textStrongHex(this@QuickStampActivity)))
@@ -212,7 +211,7 @@ class QuickStampActivity : AppCompatActivity() {
         body.addView(titleText)
 
         statusText = TextView(this).apply {
-            text = if (en) "Preparing connection…" else "Valmistellaan yhteyttä…"
+            text = DemoModeHelper.str(this@QuickStampActivity, R.string.ui_0ff63921)
             textSize = 14.5f
             setTextColor(Color.parseColor(UiStyleHelper.textMutedHex(this@QuickStampActivity)))
             gravity = Gravity.CENTER
@@ -445,11 +444,10 @@ class QuickStampActivity : AppCompatActivity() {
 
     private fun scheduleTimeout(ms: Long = 22_000L) {
         cancelTimeout()
-        val en = DemoModeHelper.isEnglish(this)
         val r = Runnable {
             showFinalState(
-                title = if (en) "Timed out" else "Aikakatkaisu",
-                subtitle = if (en) "Stamp could not be confirmed in time" else "Leimausta ei voitu vahvistaa ajoissa",
+                title = DemoModeHelper.str(this@QuickStampActivity, R.string.ui_86fff094),
+                subtitle = DemoModeHelper.str(this@QuickStampActivity, R.string.ui_a6827352),
                 style = ResultStyle.WARNING,
                 closeDelayMs = 1900L
             )
@@ -495,11 +493,11 @@ class QuickStampActivity : AppCompatActivity() {
         cardContainer.setAccentColorImmediate(loadingAccentColor)
         indicatorView.startLoading(loadingAccentColor)
         titleText.text = actionTitle
-        statusText.text = if (en) "Preparing connection…" else "Valmistellaan yhteyttä…"
+        statusText.text = DemoModeHelper.str(this@QuickStampActivity, R.string.ui_0ff63921)
 
         if (isPreviewOverlay) {
             val loadingGreeting = GreetingPayload(
-                text = if (en) "Have a great workday!" else "Hyvää työpäivää!",
+                text = DemoModeHelper.str(this@QuickStampActivity, R.string.ui_7e9d2f9a),
                 tone = GreetingTone.DEFAULT,
                 extendedReadTime = true
             )
@@ -512,14 +510,14 @@ class QuickStampActivity : AppCompatActivity() {
                 if (isCompleted) return@launch
                 animateTextSwap(
                     statusText,
-                    if (en) "Confirming stamp (test)…" else "Vahvistetaan leimausta (testi)…"
+                    DemoModeHelper.str(this@QuickStampActivity, R.string.ui_08d9a6fe)
                 )
                 delay(680L)
                 if (isCompleted) return@launch
                 val nowTime = LocalTime.now().format(FMT_TIME)
                 applyGreetingPayload(finalGreeting, forceNeutralWhileLoading = false)
                 showFinalState(
-                    title = if (en) "Stamp confirmed" else "Leimaus vahvistettu",
+                    title = DemoModeHelper.str(this@QuickStampActivity, R.string.ui_6b3c392c),
                     subtitle = if (en) "$targetText • at $nowTime (Test – not saved)" else "$targetText • klo $nowTime (Testi – ei tallennettu)",
                     style = ResultStyle.SUCCESS,
                     closeDelayMs = 2600L
@@ -549,7 +547,7 @@ class QuickStampActivity : AppCompatActivity() {
                 delay(750L)
                 showFinalState(
                     title = if (en) "Test notification ($targetText)" else "Testi-ilmoitus ($targetText)",
-                    subtitle = if (en) "No actual stamp was recorded" else "Oikeaa leimausta ei suoritettu",
+                    subtitle = DemoModeHelper.str(this@QuickStampActivity, R.string.ui_31c5bf9f),
                     style = ResultStyle.SUCCESS,
                     closeDelayMs = EXTENDED_SUCCESS_CLOSE_MS
                 )
@@ -565,8 +563,8 @@ class QuickStampActivity : AppCompatActivity() {
         val baseUrl = UrlNormalizer.getSavedBaseUrl(this)
         if (baseUrl.isEmpty()) {
             showFinalState(
-                title = if (en) "Credentials missing" else "Tunnukset puuttuvat",
-                subtitle = if (en) "Check login in the app" else "Tarkista kirjautuminen sovelluksesta",
+                title = DemoModeHelper.str(this@QuickStampActivity, R.string.ui_c4f45b2f),
+                subtitle = DemoModeHelper.str(this@QuickStampActivity, R.string.ui_d00bd268),
                 style = ResultStyle.WARNING,
                 closeDelayMs = 1900L
             )
@@ -590,8 +588,8 @@ class QuickStampActivity : AppCompatActivity() {
 
             if (!hasCredentials) {
                 showFinalState(
-                    title = if (en) "Credentials missing" else "Tunnukset puuttuvat",
-                    subtitle = if (en) "Check login in the app" else "Tarkista kirjautuminen sovelluksesta",
+                    title = DemoModeHelper.str(this@QuickStampActivity, R.string.ui_c4f45b2f),
+                    subtitle = DemoModeHelper.str(this@QuickStampActivity, R.string.ui_d00bd268),
                     style = ResultStyle.WARNING,
                     closeDelayMs = 1900L
                 )
@@ -600,8 +598,8 @@ class QuickStampActivity : AppCompatActivity() {
 
             if (isBlocked) {
                 showFinalState(
-                    title = if (en) "Login failed" else "Kirjautuminen epäonnistui",
-                    subtitle = if (en) "Check username and password in Settings" else "Tarkista käyttäjätunnus ja salasana asetuksista",
+                    title = DemoModeHelper.str(this@QuickStampActivity, R.string.ui_4e2b9e11),
+                    subtitle = DemoModeHelper.str(this@QuickStampActivity, R.string.ui_92862003),
                     style = ResultStyle.ERROR,
                     closeDelayMs = 1900L
                 )
@@ -627,7 +625,7 @@ class QuickStampActivity : AppCompatActivity() {
                     QuickStampTileService.requestTileUpdate(this@QuickStampActivity)
                     val nowTime = LocalTime.now().format(FMT_TIME)
                     showFinalState(
-                        title = if (en) "Stamp confirmed" else "Leimaus vahvistettu",
+                        title = DemoModeHelper.str(this@QuickStampActivity, R.string.ui_6b3c392c),
                         subtitle = if (en) "$targetText • at $nowTime" else "$targetText • klo $nowTime",
                         style = ResultStyle.SUCCESS,
                         closeDelayMs = successCloseDelayMs()
@@ -636,7 +634,7 @@ class QuickStampActivity : AppCompatActivity() {
                 is StampSubmitResult.AlreadyInDirection -> {
                     ShiftReminderReceiver.recordLocalStampCompleted(this@QuickStampActivity, stampedIn = wantIn)
                     showFinalState(
-                        title = if (en) "Not stamped" else "Ei leimattu",
+                        title = DemoModeHelper.str(this@QuickStampActivity, R.string.ui_4ffcb887),
                         subtitle = if (en) "Already clocked $targetText" else "Olet jo leimannut tilaan: $targetText",
                         style = ResultStyle.INFO,
                         closeDelayMs = 1650L
@@ -644,7 +642,7 @@ class QuickStampActivity : AppCompatActivity() {
                 }
                 is StampSubmitResult.ValidationRejected -> {
                     showFinalState(
-                        title = if (en) "Stamp rejected" else "Leimausta ei hyväksytty",
+                        title = DemoModeHelper.str(this@QuickStampActivity, R.string.ui_7cf58b41),
                         subtitle = result.message,
                         style = ResultStyle.WARNING,
                         closeDelayMs = 2200L
@@ -657,11 +655,11 @@ class QuickStampActivity : AppCompatActivity() {
                         true
                     }
                     if (result.fallbackToWebView && !blockedNow) {
-                        statusText.text = if (en) "Opening time stamping…" else "Avataan työaikaleimaus…"
+                        statusText.text = DemoModeHelper.str(this@QuickStampActivity, R.string.ui_ffffc395)
                         startHiddenStampingWebView(baseUrl, wantIn = wantIn, targetText = targetText)
                     } else {
                         showFinalState(
-                            title = if (en) "Stamp failed" else "Leimaus epäonnistui",
+                            title = DemoModeHelper.str(this@QuickStampActivity, R.string.ui_49b50607),
                             subtitle = result.message,
                             style = ResultStyle.ERROR,
                             closeDelayMs = 1900L
@@ -674,7 +672,7 @@ class QuickStampActivity : AppCompatActivity() {
 
     private fun handleDemoQuickStamp(wantIn: Boolean, targetText: String) {
         val en = DemoModeHelper.isEnglish(this)
-        statusText.text = if (en) "Recording demo stamp…" else "Suoritetaan demoleimaus…"
+        statusText.text = DemoModeHelper.str(this@QuickStampActivity, R.string.ui_c7cd8e9a)
         activeJob = scope.launch {
             delay(550L)
             val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -687,14 +685,14 @@ class QuickStampActivity : AppCompatActivity() {
                 QuickStampTileService.requestTileUpdate(this@QuickStampActivity)
 
                 showFinalState(
-                    title = if (en) "Demo stamp confirmed" else "Demoleimaus vahvistettu",
+                    title = DemoModeHelper.str(this@QuickStampActivity, R.string.ui_13953f39),
                     subtitle = if (en) "$targetText • at $nowTime" else "$targetText • klo $nowTime",
                     style = ResultStyle.SUCCESS,
                     closeDelayMs = successCloseDelayMs()
                 )
             } else {
                 showFinalState(
-                    title = if (en) "Not stamped" else "Ei leimattu",
+                    title = DemoModeHelper.str(this@QuickStampActivity, R.string.ui_4ffcb887),
                     subtitle = if (en) "Demo mode: Already clocked $targetText" else "Demotila: Olet jo tilassa $targetText",
                     style = ResultStyle.INFO,
                     closeDelayMs = 1650L
@@ -707,7 +705,6 @@ class QuickStampActivity : AppCompatActivity() {
     private fun startHiddenStampingWebView(baseUrl: String, wantIn: Boolean, targetText: String) {
         destroyHiddenWebView()
         scheduleTimeout(25_000L)
-        val en = DemoModeHelper.isEnglish(this)
 
         val wv = WebView(this).apply {
             settings.javaScriptEnabled = true
@@ -749,8 +746,8 @@ class QuickStampActivity : AppCompatActivity() {
                 val code = error?.errorCode ?: 0
                 if (code == -1 || code == WebViewClient.ERROR_UNKNOWN) return
                 showFinalState(
-                    title = if (en) "Connection error" else "Yhteysvirhe",
-                    subtitle = if (en) "Network connection failed" else "Verkkoyhteys epäonnistui",
+                    title = DemoModeHelper.str(this@QuickStampActivity, R.string.ui_ec9e0cb8),
+                    subtitle = DemoModeHelper.str(this@QuickStampActivity, R.string.ui_296ce8ef),
                     style = ResultStyle.ERROR,
                     closeDelayMs = 1800L
                 )
@@ -760,9 +757,9 @@ class QuickStampActivity : AppCompatActivity() {
                 super.onPageStarted(view, url, favicon)
                 if (url == null || isCompleted) return
                 if (url.contains("/Login/Login", ignoreCase = true)) {
-                    statusText.text = if (en) "Signing in…" else "Kirjaudutaan sisään…"
+                    statusText.text = DemoModeHelper.str(this@QuickStampActivity, R.string.ui_8254aae7)
                 } else if (url.contains("/WorktimeStamping", ignoreCase = true) && !stampClicked) {
-                    statusText.text = if (en) "Checking stamp status…" else "Haetaan leimaustilaa…"
+                    statusText.text = DemoModeHelper.str(this@QuickStampActivity, R.string.ui_0c032b27)
                 }
             }
 
@@ -790,12 +787,12 @@ class QuickStampActivity : AppCompatActivity() {
                     url.contains("/Login/Login", ignoreCase = true) -> {
                         if (!loginAttempted) {
                             loginAttempted = true
-                            statusText.text = if (en) "Confirming sign-in…" else "Vahvistetaan kirjautuminen…"
+                            statusText.text = DemoModeHelper.str(this@QuickStampActivity, R.string.ui_ecf4799b)
                             submitAutoLogin(view)
                         } else {
                             showFinalState(
-                                title = if (en) "Login failed" else "Kirjautuminen epäonnistui",
-                                subtitle = if (en) "Check username and password" else "Tarkista käyttäjätunnus ja salasana",
+                                title = DemoModeHelper.str(this@QuickStampActivity, R.string.ui_4e2b9e11),
+                                subtitle = DemoModeHelper.str(this@QuickStampActivity, R.string.ui_5163a68f),
                                 style = ResultStyle.ERROR,
                                 closeDelayMs = 1900L
                             )
@@ -892,7 +889,7 @@ class QuickStampActivity : AppCompatActivity() {
 
                 status == "WRONG_DIRECTION" -> {
                     showFinalState(
-                        title = if (en) "Not stamped" else "Ei leimattu",
+                        title = DemoModeHelper.str(this@QuickStampActivity, R.string.ui_4ffcb887),
                         subtitle = if (en) "Already clocked $targetText" else "Olet jo leimannut tilaan: $targetText",
                         style = ResultStyle.INFO,
                         closeDelayMs = 1650L
@@ -907,8 +904,8 @@ class QuickStampActivity : AppCompatActivity() {
 
                 else -> {
                     showFinalState(
-                        title = if (en) "Stamp failed" else "Leimaus epäonnistui",
-                        subtitle = if (en) "Stamp button not found on page" else "Leimauspainiketta ei löytynyt sivulta",
+                        title = DemoModeHelper.str(this@QuickStampActivity, R.string.ui_49b50607),
+                        subtitle = DemoModeHelper.str(this@QuickStampActivity, R.string.ui_4425f7d9),
                         style = ResultStyle.ERROR,
                         closeDelayMs = 1800L
                     )
@@ -945,7 +942,7 @@ class QuickStampActivity : AppCompatActivity() {
                 if (sessionExpired) {
                     if (!sessionRetried) {
                         sessionRetried = true
-                        statusText.text = if (en) "Refreshing session…" else "Uusitaan istuntoa…"
+                        statusText.text = DemoModeHelper.str(this@QuickStampActivity, R.string.ui_d30daf95)
                         getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
                             .edit()
                             .putLong("last_valid_session_ms", 0L)
@@ -962,8 +959,8 @@ class QuickStampActivity : AppCompatActivity() {
                         }
                     } else {
                         showFinalState(
-                            title = if (en) "Session expired" else "Istunto vanhentunut",
-                            subtitle = if (en) "Open the app and check login" else "Avaa sovellus ja tarkista kirjautuminen",
+                            title = DemoModeHelper.str(this@QuickStampActivity, R.string.ui_89ca911b),
+                            subtitle = DemoModeHelper.str(this@QuickStampActivity, R.string.ui_39487790),
                             style = ResultStyle.ERROR,
                             closeDelayMs = 1900L
                         )
@@ -994,22 +991,22 @@ class QuickStampActivity : AppCompatActivity() {
                     }
                     val nowTime = LocalTime.now().format(FMT_TIME)
                     showFinalState(
-                        title = if (en) "Stamp confirmed" else "Leimaus vahvistettu",
+                        title = DemoModeHelper.str(this@QuickStampActivity, R.string.ui_6b3c392c),
                         subtitle = if (en) "$targetText • at $nowTime" else "$targetText • klo $nowTime",
                         style = ResultStyle.SUCCESS,
                         closeDelayMs = successCloseDelayMs()
                     )
                 } else if (checkAttempt < 25) {
                     if (checkAttempt == 2) {
-                        statusText.text = if (en) "Confirming stamp…" else "Vahvistetaan leimausta…"
+                        statusText.text = DemoModeHelper.str(this@QuickStampActivity, R.string.ui_52b25e79)
                     }
                     verifyStampResult(
                         view, baseUrl, wantIn, targetText, beforeDir, beforeBtn, beforeRow, beforeRowId, checkAttempt + 1
                     )
                 } else {
                     showFinalState(
-                        title = if (en) "Confirmation delayed" else "Vahvistus viivästyi",
-                        subtitle = if (en) "Check stamp status in the app" else "Tarkista leimaustila sovelluksesta",
+                        title = DemoModeHelper.str(this@QuickStampActivity, R.string.ui_b4b7e09d),
+                        subtitle = DemoModeHelper.str(this@QuickStampActivity, R.string.ui_7a14b13d),
                         style = ResultStyle.WARNING,
                         closeDelayMs = 1900L
                     )

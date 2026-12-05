@@ -20,7 +20,7 @@ object NumeronApiClient {
     private const val PREFS_NAME = "NumeronPrefs"
 
     private val MAX_SESSION_REGEX = Regex("maxSessionTimeInMilliseconds\\s*=\\s*(\\d+)")
-    private val WHITESPACE_REGEX = Regex("\\s+")
+    private val WHITESPACE_REGEX = ShiftDomainUtils.MULTI_SPACE_REGEX
     private val WORD_OUT_REGEX = Regex("\\bout\\b")
     private val WORD_IN_REGEX = Regex("\\bin\\b")
 
@@ -268,12 +268,12 @@ object NumeronApiClient {
         val baseUrl = UrlNormalizer.getSavedBaseUrl(context)
         if (baseUrl.isBlank()) {
             return@withContext StampSubmitResult.Failed(
-                if (en) "Organization not configured" else "Organisaatiotunnus puuttuu"
+                DemoModeHelper.str(context, R.string.ui_59bcb5b4)
             )
         }
         if (BackgroundAuthHelper.isCredentialBlocked(context)) {
             return@withContext StampSubmitResult.Failed(
-                if (en) "Check username and password in Settings" else "Tarkista käyttäjätunnus ja salasana asetuksista"
+                DemoModeHelper.str(context, R.string.ui_92862003)
             )
         }
 
@@ -281,24 +281,24 @@ object NumeronApiClient {
         var state = currentState
         if (state == null || state.verificationToken.isBlank() || state.fromCache || expectedDirection != null) {
             if (!isSessionLikelyValid(context, baseUrl, isAutoStamping = expectedDirection != null)) {
-                onStatusUpdate?.invoke(if (en) "Signing in…" else "Kirjaudutaan sisään…")
+                onStatusUpdate?.invoke(DemoModeHelper.str(context, R.string.ui_8254aae7))
                 BackgroundAuthHelper.ensureAuthenticatedSession(context)
             }
-            onStatusUpdate?.invoke(if (en) "Checking stamp status…" else "Haetaan leimaustilaa…")
+            onStatusUpdate?.invoke(DemoModeHelper.str(context, R.string.ui_0c032b27))
             state = fetchStampingState(context, forceRefreshSession = false)
                 ?: fetchStampingState(context, forceRefreshSession = true)
         }
 
         if (state == null) {
             return@withContext StampSubmitResult.Failed(
-                if (en) "Could not load time stamping" else "Leimaussivun lataus epäonnistui",
+                DemoModeHelper.str(context, R.string.ui_7c5837bf),
                 fallbackToWebView = true
             )
         }
 
         if (state.nextDirection != "IN" && state.nextDirection != "OUT") {
             return@withContext StampSubmitResult.Failed(
-                if (en) "Could not detect stamp direction" else "Leimaussuuntaa ei tunnistettu",
+                DemoModeHelper.str(context, R.string.ui_52d7f36d),
                 fallbackToWebView = true
             )
         }
@@ -768,19 +768,18 @@ object NumeronApiClient {
         time: LocalTime,
         comment: String
     ): StampSubmitResult = withContext(Dispatchers.IO) {
-        val en = DemoModeHelper.isEnglish(context)
         val baseUrl = UrlNormalizer.getSavedBaseUrl(context)
         if (baseUrl.isBlank()) {
-            return@withContext StampSubmitResult.Failed(if (en) "Organization not configured" else "Organisaatiotunnus puuttuu")
+            return@withContext StampSubmitResult.Failed(DemoModeHelper.str(context, R.string.ui_59bcb5b4))
         }
 
         val freshState = fetchStampingState(context, forceRefreshSession = false)
             ?: fetchStampingState(context, forceRefreshSession = true)
-            ?: return@withContext StampSubmitResult.Failed(if (en) "Session expired" else "Istunto vanhentunut")
+            ?: return@withContext StampSubmitResult.Failed(DemoModeHelper.str(context, R.string.ui_89ca911b))
 
         val token = freshState.verificationToken
         if (token.isBlank()) {
-            return@withContext StampSubmitResult.Failed(if (en) "Security token missing" else "Turvatunniste puuttuu")
+            return@withContext StampSubmitResult.Failed(DemoModeHelper.str(context, R.string.ui_59700ac3))
         }
 
         val isoTime = toUtcIsoTimestamp(date, time)
@@ -803,9 +802,9 @@ object NumeronApiClient {
             urlString = validateUrl,
             body = validateBody,
             accept = "application/json, text/javascript, */*; q=0.01"
-        ) ?: return@withContext StampSubmitResult.Failed(if (en) "Validation failed" else "Leimauksen tarkistus epäonnistui")
+        ) ?: return@withContext StampSubmitResult.Failed(DemoModeHelper.str(context, R.string.ui_ead027e5))
         if (isSessionExpiredResponse(valResp)) {
-            return@withContext StampSubmitResult.Failed(if (en) "Session expired" else "Istunto vanhentunut")
+            return@withContext StampSubmitResult.Failed(DemoModeHelper.str(context, R.string.ui_89ca911b))
         }
 
         val trimmedVal = valResp.body.trim()
@@ -814,7 +813,7 @@ object NumeronApiClient {
                 val obj = JSONObject(trimmedVal)
                 if (obj.has("success") && !obj.optBoolean("success", true)) {
                     val msg = optCleanString(obj, "message")
-                        .ifEmpty { if (en) "Stamp is not valid for this time." else "Leimaus ei kelpaa valitulle ajalle." }
+                        .ifEmpty { DemoModeHelper.str(context, R.string.ui_29f1f6a4) }
                     return@withContext StampSubmitResult.ValidationRejected(msg)
                 }
             } catch (_: Exception) {
@@ -839,10 +838,10 @@ object NumeronApiClient {
             accept = "text/html, */*; q=0.01"
         )
         if (isSessionExpiredResponse(saveResp)) {
-            return@withContext StampSubmitResult.Failed(if (en) "Session expired" else "Istunto vanhentunut")
+            return@withContext StampSubmitResult.Failed(DemoModeHelper.str(context, R.string.ui_89ca911b))
         }
         if (saveResp == null || saveResp.statusCode !in 200..299) {
-            return@withContext StampSubmitResult.Failed(if (en) "Could not save stamp" else "Leimauksen tallennus epäonnistui")
+            return@withContext StampSubmitResult.Failed(DemoModeHelper.str(context, R.string.ui_01dc99f0))
         }
 
         val alertMsg = fetchAlertMessageText(context, baseUrl)
@@ -859,19 +858,18 @@ object NumeronApiClient {
         stampId: Long,
         comment: String
     ): StampSubmitResult = withContext(Dispatchers.IO) {
-        val en = DemoModeHelper.isEnglish(context)
         val baseUrl = UrlNormalizer.getSavedBaseUrl(context)
         if (baseUrl.isBlank() || stampId <= 0L) {
-            return@withContext StampSubmitResult.Failed(if (en) "Invalid stamp" else "Virheellinen leimaus")
+            return@withContext StampSubmitResult.Failed(DemoModeHelper.str(context, R.string.ui_bd437c34))
         }
 
         val freshState = fetchStampingState(context, forceRefreshSession = false)
             ?: fetchStampingState(context, forceRefreshSession = true)
-            ?: return@withContext StampSubmitResult.Failed(if (en) "Session expired" else "Istunto vanhentunut")
+            ?: return@withContext StampSubmitResult.Failed(DemoModeHelper.str(context, R.string.ui_89ca911b))
 
         val token = freshState.verificationToken
         if (token.isBlank()) {
-            return@withContext StampSubmitResult.Failed(if (en) "Security token missing" else "Turvatunniste puuttuu")
+            return@withContext StampSubmitResult.Failed(DemoModeHelper.str(context, R.string.ui_59700ac3))
         }
         val validateDelUrl = resolveAbsoluteUrl(baseUrl, "/WorktimeStamping/ValidateStampDelete")
         val deleteUrl = resolveAbsoluteUrl(baseUrl, "/WorktimeStamping/DeleteStamp")
@@ -887,9 +885,9 @@ object NumeronApiClient {
                 )
             ),
             accept = "application/json, text/javascript, */*; q=0.01"
-        ) ?: return@withContext StampSubmitResult.Failed(if (en) "Delete validation failed" else "Poiston tarkistus epäonnistui")
+        ) ?: return@withContext StampSubmitResult.Failed(DemoModeHelper.str(context, R.string.ui_05480744))
         if (isSessionExpiredResponse(valResp)) {
-            return@withContext StampSubmitResult.Failed(if (en) "Session expired" else "Istunto vanhentunut")
+            return@withContext StampSubmitResult.Failed(DemoModeHelper.str(context, R.string.ui_89ca911b))
         }
 
         val trimmedVal = valResp.body.trim()
@@ -898,7 +896,7 @@ object NumeronApiClient {
                 val obj = JSONObject(trimmedVal)
                 if (obj.has("success") && !obj.optBoolean("success", true)) {
                     val msg = optCleanString(obj, "message")
-                        .ifEmpty { if (en) "This stamp cannot be deleted." else "Tätä leimausta ei voi poistaa." }
+                        .ifEmpty { DemoModeHelper.str(context, R.string.ui_3db55ac7) }
                     return@withContext StampSubmitResult.ValidationRejected(msg)
                 }
             } catch (_: Exception) {
@@ -919,10 +917,10 @@ object NumeronApiClient {
             accept = "text/html, */*; q=0.01"
         )
         if (isSessionExpiredResponse(delResp)) {
-            return@withContext StampSubmitResult.Failed(if (en) "Session expired" else "Istunto vanhentunut")
+            return@withContext StampSubmitResult.Failed(DemoModeHelper.str(context, R.string.ui_89ca911b))
         }
         if (delResp == null || delResp.statusCode !in 200..299) {
-            return@withContext StampSubmitResult.Failed(if (en) "Could not delete stamp" else "Leimauksen poisto epäonnistui")
+            return@withContext StampSubmitResult.Failed(DemoModeHelper.str(context, R.string.ui_45b871df))
         }
 
         val alertMsg = fetchAlertMessageText(context, baseUrl)

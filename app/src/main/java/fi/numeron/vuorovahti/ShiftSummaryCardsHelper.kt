@@ -19,7 +19,7 @@ import java.time.format.DateTimeFormatter
  */
 object ShiftSummaryCardsHelper {
 
-    private val FMT_SHORT_DATE: DateTimeFormatter = DateTimeFormatter.ofPattern("d.M.")
+    private val FMT_SHORT_DATE: DateTimeFormatter = ShiftDomainUtils.FMT_SHORT_DATE
 
     fun buildAllowanceCardView(
         context: Context,

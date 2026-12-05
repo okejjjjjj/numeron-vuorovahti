@@ -20,7 +20,7 @@ import java.time.format.DateTimeFormatter
 internal object ShiftReminderScheduler {
 
     private const val PREFS_NAME = "NumeronPrefs"
-    private val FMT_TIME: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
+    private val FMT_TIME: DateTimeFormatter = ShiftDomainUtils.FMT_TIME
 
     private data class ReminderEventItem(
         val displayTitle: String,

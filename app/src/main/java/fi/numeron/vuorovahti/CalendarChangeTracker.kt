@@ -106,8 +106,8 @@ object CalendarChangeTracker {
     private const val PREFS_NAME = "NumeronPrefs"
     private const val KEY_CHANGES = "last_calendar_changes"
 
-    private val FMT_DATE: DateTimeFormatter = DateTimeFormatter.ofPattern("dd.MM.yyyy")
-    private val FMT_TIME: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
+    private val FMT_DATE: DateTimeFormatter = ShiftDomainUtils.FMT_DATE_PADDED
+    private val FMT_TIME: DateTimeFormatter = ShiftDomainUtils.FMT_TIME
 
     private val trackerLock = Any()
 
@@ -801,7 +801,6 @@ object CalendarChangeTracker {
         item: CalendarChangeItem,
         onSaved: () -> Unit
     ) {
-        val en = DemoModeHelper.isEnglish(context)
         fun dp(v: Int): Int = UiStyleHelper.dp(context, v)
         val themeCardAltHex = UiStyleHelper.cardAltHex(context)
         val themeBtnHex = UiStyleHelper.headerCellHex(context)

@@ -57,11 +57,9 @@ class NativeStampView(
         private const val INITIAL_VISIBLE_STAMPS = 4
         private const val STAMPS_PAGE_STEP = 6
         private const val BULLETINS_REFRESH_INTERVAL_MS = 5L * 60_000L
-        internal val FMT_TIME: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
-        internal val FMT_SHORT_DATE: DateTimeFormatter = DateTimeFormatter.ofPattern("d.M.")
-        internal val FMT_FULL_DATE: DateTimeFormatter = DateTimeFormatter.ofPattern("dd.MM.yyyy")
-        internal val TIME_REGEX = Regex("(\\d{1,2}):(\\d{2})")
-        internal val DATE_DMY_REGEX = Regex("(\\d{1,2})\\.(\\d{1,2})\\.(\\d{4})")
+        internal val FMT_TIME: DateTimeFormatter = ShiftDomainUtils.FMT_TIME
+        internal val FMT_SHORT_DATE: DateTimeFormatter = ShiftDomainUtils.FMT_SHORT_DATE
+        internal val FMT_FULL_DATE: DateTimeFormatter = ShiftDomainUtils.FMT_DATE_PADDED
         internal val SHIFT_BOUNDS_REGEX = Regex("(\\d{1,2}):(\\d{2})\\s*[-–—]\\s*(\\d{1,2}):(\\d{2})")
     }
 
@@ -455,7 +453,6 @@ class NativeStampView(
             minimumHeight = dp(38)
             compoundDrawablePadding = dp(5)
             setOnClickListener {
-                val en = DemoModeHelper.isEnglish(context)
                 if (DemoModeHelper.isDemoEnabled(context)) {
                     Toast.makeText(
                         context,
@@ -626,7 +623,6 @@ class NativeStampView(
             setOnClickListener {
                 val latest = NativeBulletinsSheet.filterVisibleBulletins(context, currentBulletins).firstOrNull()
                     ?: return@setOnClickListener
-                val en = DemoModeHelper.isEnglish(context)
                 UiStyleHelper.performTickHaptic(it)
                 NativeBulletinsSheet.hideBulletin(context, latest)
                 renderBulletinsCard()
@@ -926,7 +922,7 @@ class NativeStampView(
             val currentlyIn = prefs.getBoolean("demo_stamped_in", false)
             val dirLabel = if (en) (if (wantIn) "In" else "Out") else (if (wantIn) "Sisään" else "Ulos")
             if (wantIn != currentlyIn) {
-                recordDemoStamp(wantIn)
+                DemoModeHelper.recordDemoStamp(context, wantIn)
                 UiStyleHelper.performStampSuccessHaptic(context)
                 ShiftReminderReceiver.recordLocalStampCompleted(context, stampedIn = wantIn)
                 ShiftWidgetProvider.updateAllWidgets(context)
@@ -1010,7 +1006,6 @@ class NativeStampView(
     }
 
     private fun updateLocalizedLabels() {
-        val en = DemoModeHelper.isEnglish(context)
         txtTodayCaption.text = DemoModeHelper.str(context, R.string.ui_c6fe4149)
         txtStampCaption.text = DemoModeHelper.str(context, R.string.ui_9739d358)
         txtReasonLabel.text = DemoModeHelper.str(context, R.string.ui_21acb1f4)
@@ -1026,7 +1021,6 @@ class NativeStampView(
     }
 
     internal fun updateOptionsToggleText() {
-        val en = DemoModeHelper.isEnglish(context)
         val state = currentState
         val activeRc = state?.reasonCodes?.firstOrNull { it.id == selectedReasonCodeId }
             ?: state?.reasonCodes?.firstOrNull()
@@ -1143,7 +1137,6 @@ class NativeStampView(
     }
 
     internal fun loadState(forceNetwork: Boolean, fromSwipe: Boolean = false) {
-        val en = DemoModeHelper.isEnglish(context)
         val isDemo = DemoModeHelper.isDemoEnabled(context)
         loadJob?.cancel()
         moreStampsJob?.cancel()
@@ -1627,7 +1620,7 @@ class NativeStampView(
             val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             val currentlyIn = prefs.getBoolean("demo_stamped_in", false)
             val wantIn = !currentlyIn
-            recordDemoStamp(wantIn)
+            DemoModeHelper.recordDemoStamp(context, wantIn)
             UiStyleHelper.performStampSuccessHaptic(context)
             editComment.setText("")
             ShiftReminderReceiver.recordLocalStampCompleted(context, stampedIn = wantIn)
@@ -1800,7 +1793,6 @@ class NativeStampView(
             return
         }
         val epoch = SessionCookieStore.sessionEpoch
-        val en = DemoModeHelper.isEnglish(context)
         val nextTake = maxOf(state.currentTake + STAMPS_PAGE_STEP, visibleStampsLimit)
         btnShowMore.isEnabled = false
         topLoadingBar.visibility = View.VISIBLE
@@ -1907,10 +1899,6 @@ class NativeStampView(
             getMoreStampsUrl = "",
             fromCache = false
         )
-    }
-
-    private fun recordDemoStamp(wantIn: Boolean) {
-        DemoModeHelper.recordDemoStamp(context, wantIn)
     }
 
     internal fun dp(value: Int): Int = UiStyleHelper.dp(context, value)

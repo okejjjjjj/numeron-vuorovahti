@@ -34,10 +34,10 @@ class NativeRequestsView(
 ) : LinearLayout(context) {
 
     companion object {
-        internal val FMT_DATE: DateTimeFormatter = DateTimeFormatter.ofPattern("dd.MM.yyyy")
+        internal val FMT_DATE: DateTimeFormatter = ShiftDomainUtils.FMT_DATE_PADDED
         private val FMT_SHORT_DATE: DateTimeFormatter = DateTimeFormatter.ofPattern("dd.MM.")
         private val FMT_DATE_TIME: DateTimeFormatter = DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm")
-        internal val FMT_TIME: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
+        internal val FMT_TIME: DateTimeFormatter = ShiftDomainUtils.FMT_TIME
     }
 
     private var currentFilter: String = "active"
@@ -222,7 +222,6 @@ class NativeRequestsView(
     }
 
     private fun updateLocalizedLabels() {
-        val en = DemoModeHelper.isEnglish(context)
         txtTitle.text = DemoModeHelper.str(context, R.string.ui_0aa3a460)
         btnAdd.text = DemoModeHelper.str(context, R.string.ui_fb0e4405)
         btnFilterActive.text = DemoModeHelper.str(context, R.string.ui_42ba9a75)
@@ -280,7 +279,6 @@ class NativeRequestsView(
     }
 
     private fun openNewRequest() {
-        val en = DemoModeHelper.isEnglish(context)
         if (DemoModeHelper.isDemoEnabled(context)) {
             Toast.makeText(
                 context,

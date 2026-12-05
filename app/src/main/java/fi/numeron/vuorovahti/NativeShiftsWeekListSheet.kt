@@ -33,7 +33,6 @@ import java.time.temporal.WeekFields
 import android.widget.Toast
 
 internal fun NativeShiftsView.buildDemoWeekEntries(wkMon: LocalDate): List<DayListEntry> {
-    val en = DemoModeHelper.isEnglish(context)
     val demoShifts = DemoModeHelper.generateDemoWorkShifts(context)
     val weekLabel = "${wkMon.format(FMT_SHORT_DATE)}–${wkMon.plusDays(6).format(FMT_DATE_SINGLE)}"
     val monthCache = HashMap<YearMonth, MonthDisplayData?>()

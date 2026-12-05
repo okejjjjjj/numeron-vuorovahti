@@ -25,37 +25,8 @@ import kotlin.math.abs
  * Leimausnäkymän vuoroaikalaskenta, edistymispalkki, tilapilleri, leimaushistoriataulukko
  * ja etuajassa ulosleimauksen tunnistus (erotettu NativeStampView.kt-tiedostosta).
  */
-internal fun NativeStampView.parseStampRowDateTime(row: StampHistoryRow): LocalDateTime? {
-    val timeMatch = NativeStampView.TIME_REGEX.find(row.timeText.trim()) ?: return null
-    val hh = timeMatch.groupValues[1].toIntOrNull() ?: return null
-    val mm = timeMatch.groupValues[2].toIntOrNull() ?: return null
-    val time = try {
-        LocalTime.of(hh, mm)
-    } catch (_: Exception) {
-        return null
-    }
-
-    val dayClean = row.dayText.trim().lowercase()
-    val today = LocalDate.now()
-    val date = when {
-        dayClean == "tänään" || dayClean == "today" || dayClean == "idag" -> today
-        dayClean == "eilen" || dayClean == "yesterday" || dayClean == "igår" -> today.minusDays(1)
-        else -> {
-            val m = NativeStampView.DATE_DMY_REGEX.find(dayClean)
-            if (m != null) {
-                try {
-                    LocalDate.of(m.groupValues[3].toInt(), m.groupValues[2].toInt(), m.groupValues[1].toInt())
-                } catch (_: Exception) {
-                    null
-                }
-            } else {
-                null
-            }
-        }
-    } ?: return null
-
-    return LocalDateTime.of(date, time)
-}
+internal fun NativeStampView.parseStampRowDateTime(row: StampHistoryRow): LocalDateTime? =
+    ShiftDomainUtils.parseStampRowDateTime(row)
 
 internal fun NativeStampView.parseShiftBounds(shiftTimes: String, referenceInDt: LocalDateTime?): Pair<LocalDateTime, LocalDateTime>? {
     val m = NativeStampView.SHIFT_BOUNDS_REGEX.find(shiftTimes) ?: return null
@@ -362,7 +333,6 @@ internal fun NativeStampView.findNextUpcomingShiftText(preloadedShifts: List<Wor
 
 internal fun NativeStampView.renderStampsTable(rows: List<StampHistoryRow>) {
     stampsListContainer.removeAllViews()
-    val en = DemoModeHelper.isEnglish(context)
     val isDemo = DemoModeHelper.isDemoEnabled(context)
     val mutedHex = UiStyleHelper.textMutedHex(context)
     val dividerColor = Color.parseColor(UiStyleHelper.gridDividerHex(context))

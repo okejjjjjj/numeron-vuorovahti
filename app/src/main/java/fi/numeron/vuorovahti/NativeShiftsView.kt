@@ -77,10 +77,10 @@ class NativeShiftsView(
 
     companion object {
         internal const val PERIOD_DAYS = 21L
-        internal val FMT_SHORT_DATE: DateTimeFormatter = DateTimeFormatter.ofPattern("d.M.")
-        internal val FMT_DATE_SINGLE: DateTimeFormatter = DateTimeFormatter.ofPattern("d.M.yyyy")
-        internal val FMT_DATE_PADDED: DateTimeFormatter = DateTimeFormatter.ofPattern("dd.MM.yyyy")
-        internal val FMT_TIME: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
+        internal val FMT_SHORT_DATE: DateTimeFormatter = ShiftDomainUtils.FMT_SHORT_DATE
+        internal val FMT_DATE_SINGLE: DateTimeFormatter = ShiftDomainUtils.FMT_DATE_SINGLE
+        internal val FMT_DATE_PADDED: DateTimeFormatter = ShiftDomainUtils.FMT_DATE_PADDED
+        internal val FMT_TIME: DateTimeFormatter = ShiftDomainUtils.FMT_TIME
 
         private val FI_MONTHS = arrayOf(
             "Tammikuu", "Helmikuu", "Maaliskuu", "Huhtikuu", "Toukokuu", "Kesäkuu",
@@ -100,8 +100,8 @@ class NativeShiftsView(
         )
         internal val FI_WEEKDAYS get() = ShiftDomainUtils.FI_WEEKDAYS
         internal val EN_WEEKDAYS get() = ShiftDomainUtils.EN_WEEKDAYS
-        internal val LEADING_NUMS_REGEX = Regex("^\\d+\\s*")
-        internal val MULTI_SPACE_REGEX = Regex("\\s+")
+        internal val LEADING_NUMS_REGEX = ShiftDomainUtils.LEADING_NUMS_REGEX
+        internal val MULTI_SPACE_REGEX = ShiftDomainUtils.MULTI_SPACE_REGEX
         internal val ABSENCE_TIME_PREFIX_REGEX = Regex("^\\d{1,2}:\\d{2}\\s*[–-]\\s*\\d{1,2}:\\d{2}\\s+")
     }
 
@@ -1029,12 +1029,12 @@ class NativeShiftsView(
             displayedMonth = targetYm
             loadMonth(forceNetwork = false, fromSwipe = false)
         }
-        val holidayName = if (context.getSharedPreferences("NumeronPrefs", Context.MODE_PRIVATE).getBoolean("show_finnish_holidays", true)) {
+        val prefs = context.getSharedPreferences("NumeronPrefs", Context.MODE_PRIVATE)
+        val holidayName = if (prefs.getBoolean("show_finnish_holidays", true)) {
             FinnishHolidays.getHolidayName(reqStart, DemoModeHelper.isEnglish(context))
         } else {
             null
         }
-        val prefs = context.getSharedPreferences("NumeronPrefs", Context.MODE_PRIVATE)
         val showShortRest = prefs.getBoolean("show_short_rest_warning", true)
         fun resolveDetailsMeta(dayMap: Map<LocalDate, CalendarDisplayDay>): Pair<Long?, DayBalanceInfo?> {
             val restMins = if (showShortRest) computeShortRestMinutes(reqStart, dayMap) else null
@@ -1067,21 +1067,22 @@ class NativeShiftsView(
             return
         }
         scope.launch {
-            val loadedDay = withContext(Dispatchers.IO) {
-                NumeronApiClient.loadMonthDisplayCache(context, targetYm.year, targetYm.monthValue)?.also { loaded ->
+            val (loadedDay, restMins, balInfo) = withContext(Dispatchers.IO) {
+                val loaded = NumeronApiClient.loadMonthDisplayCache(context, targetYm.year, targetYm.monthValue)?.also { m ->
                     val savedAt = NumeronApiClient.getMonthCacheSavedAtMs(context, targetYm.year, targetYm.monthValue)
-                    storeMemoryMonth(targetYm, loaded, savedAt)
-                }?.days?.get(reqStart)
+                    storeMemoryMonth(targetYm, m, savedAt)
+                }
+                val freshCombined = buildCombinedDayMap()
+                val (rMins, bInfo) = resolveDetailsMeta(freshCombined)
+                Triple(loaded?.days?.get(reqStart) ?: freshCombined[reqStart], rMins, bInfo)
             }
             val hostAct = context as? Activity
             if (!isAttachedToWindow || (hostAct != null && (hostAct.isFinishing || hostAct.isDestroyed))) {
                 return@launch
             }
-            val freshCombined = buildCombinedDayMap()
-            val (restMins, balInfo) = resolveDetailsMeta(freshCombined)
             showDayDetailsDialog(
                 date = reqStart,
-                dayData = loadedDay ?: freshCombined[reqStart],
+                dayData = loadedDay,
                 holidayName = holidayName,
                 shortRestMins = restMins,
                 dayBalance = balInfo,

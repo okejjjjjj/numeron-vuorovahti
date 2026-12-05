@@ -53,6 +53,10 @@ import kotlin.math.abs
 import kotlin.math.ceil
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import android.text.Editable
+import android.text.InputFilter
+import android.text.TextWatcher
+import android.widget.EditText
 
 object UiStyleHelper {
 
@@ -64,7 +68,7 @@ object UiStyleHelper {
     const val THEME_DARK = "dark"
     const val THEME_AMOLED = "amoled"
 
-    private val FMT_TIME: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
+    private val FMT_TIME: DateTimeFormatter = ShiftDomainUtils.FMT_TIME
     private val FMT_DATE_TIME: DateTimeFormatter = DateTimeFormatter.ofPattern("dd.MM. HH:mm")
 
     private enum class SurfaceStyle { LIGHT, AMOLED, DARK }
@@ -213,6 +217,22 @@ object UiStyleHelper {
     fun applyCappedTextSize(tv: TextView, spValue: Float, maxFontScale: Float = 1.15f) {
         val fontScale = tv.resources.configuration.fontScale.coerceIn(0.85f, maxFontScale)
         tv.setTextSize(TypedValue.COMPLEX_UNIT_DIP, spValue * fontScale)
+    }
+
+    fun attachCharCounter(editText: EditText, counterTv: TextView, maxLength: Int = 255) {
+        fun update(len: Int) {
+            val rem = (maxLength - len).coerceAtLeast(0)
+            counterTv.text = DemoModeHelper.str(editText.context, R.string.chars_left, rem)
+        }
+        editText.filters = arrayOf(InputFilter.LengthFilter(maxLength))
+        update(editText.text?.length ?: 0)
+        editText.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+            override fun afterTextChanged(s: Editable?) {
+                update(s?.length ?: 0)
+            }
+        })
     }
 
     private fun wrapRipple(

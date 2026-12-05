@@ -10,6 +10,7 @@ import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.ZoneId
 import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
 
 /**
  * Keskitetty domain-logiikka vuorojen kestoille ja luokittelulle, kotiosastotarkistukselle,
@@ -33,15 +34,56 @@ internal object ShiftDomainUtils {
     val FI_WEEKDAYS = arrayOf("Ma", "Ti", "Ke", "To", "Pe", "La", "Su")
     val EN_WEEKDAYS = arrayOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
 
-    private val LEADING_NUMS_REGEX = Regex("^\\d+\\s*")
+    val FMT_TIME: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
+    val FMT_TIME_H_MM: DateTimeFormatter = DateTimeFormatter.ofPattern("H:mm")
+    val FMT_DATE_PADDED: DateTimeFormatter = DateTimeFormatter.ofPattern("dd.MM.yyyy")
+    val FMT_SHORT_DATE: DateTimeFormatter = DateTimeFormatter.ofPattern("d.M.")
+    val FMT_DATE_SINGLE: DateTimeFormatter = DateTimeFormatter.ofPattern("d.M.yyyy")
+
+    val LEADING_NUMS_REGEX = Regex("^\\d+\\s*")
     private val NON_ALNUM_REGEX = Regex("[^a-zåäö0-9]+")
-    private val MULTI_SPACE_REGEX = Regex("\\s+")
+    val MULTI_SPACE_REGEX = Regex("\\s+")
+    private val STAMP_TIME_REGEX = Regex("(\\d{1,2}):(\\d{2})")
+    private val STAMP_DATE_DMY_REGEX = Regex("(\\d{1,2})\\.(\\d{1,2})\\.(\\d{4})")
     private val HTML_TAG_REGEX = Regex("<[^>]+>")
     private val BULLETIN_RANGE_REGEX = Regex("(\\d{1,2})\\.(\\d{1,2})\\.(?:(\\d{4}))?\\s*[-–—]\\s*(\\d{1,2})\\.(\\d{1,2})\\.(\\d{4})")
     private val BULLETIN_PERIOD_LABEL_REGEX = Regex("(?:jakso\\w*|lista\\w*|period)\\s+(\\d{1,2}/\\d{4})", RegexOption.IGNORE_CASE)
     private val BULLETIN_DEADLINE_BEFORE_REGEX = Regex("(\\d{1,2})\\.(\\d{1,2})\\.(?:(\\d{4}))?(?:\\s*(?:klo\\s*\\d{1,2}[:.]\\d{2}))?\\s*mennessä", RegexOption.IGNORE_CASE)
     private val BULLETIN_DEADLINE_AFTER_REGEX = Regex("(?:viimeistään|päättyy|sulkeutuu|by|deadline|until)\\s+(?:[a-zäöå]+\\s+)?(\\d{1,2})\\.(\\d{1,2})\\.(?:(\\d{4}))?", RegexOption.IGNORE_CASE)
     private val fileIoLock = Any()
+
+    fun parseStampRowDateTime(row: StampHistoryRow): LocalDateTime? {
+        val timeMatch = STAMP_TIME_REGEX.find(row.timeText.trim()) ?: return null
+        val hh = timeMatch.groupValues[1].toIntOrNull() ?: return null
+        val mm = timeMatch.groupValues[2].toIntOrNull() ?: return null
+        val time = try {
+            LocalTime.of(hh, mm)
+        } catch (_: Exception) {
+            return null
+        }
+        val dayClean = row.dayText.trim().lowercase()
+        val today = LocalDate.now()
+        val date = when {
+            dayClean == "tänään" || dayClean == "today" || dayClean == "idag" -> today
+            dayClean == "eilen" || dayClean == "yesterday" || dayClean == "igår" -> today.minusDays(1)
+            else -> {
+                val m = STAMP_DATE_DMY_REGEX.find(dayClean)
+                if (m != null) {
+                    try {
+                        LocalDate.of(m.groupValues[3].toInt(), m.groupValues[2].toInt(), m.groupValues[1].toInt())
+                    } catch (_: Exception) {
+                        null
+                    }
+                } else {
+                    null
+                }
+            }
+        } ?: return null
+        return LocalDateTime.of(date, time)
+    }
+
+    fun parseStampRowEpochMs(row: StampHistoryRow, zone: ZoneId = ZoneId.systemDefault()): Long? =
+        parseStampRowDateTime(row)?.atZone(zone)?.toInstant()?.toEpochMilli()
 
     fun normalizeRequestFilter(filter: String): String = when (filter) {
         "old", "removed" -> filter

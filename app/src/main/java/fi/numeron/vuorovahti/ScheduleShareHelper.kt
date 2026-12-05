@@ -34,8 +34,8 @@ object ScheduleShareHelper {
     @Volatile
     private var isRenderingPng: Boolean = false
 
-    private val FMT_SHORT_DATE: DateTimeFormatter = DateTimeFormatter.ofPattern("d.M.")
-    private val FMT_FULL_DATE: DateTimeFormatter = DateTimeFormatter.ofPattern("d.M.yyyy")
+    private val FMT_SHORT_DATE: DateTimeFormatter = ShiftDomainUtils.FMT_SHORT_DATE
+    private val FMT_FULL_DATE: DateTimeFormatter = ShiftDomainUtils.FMT_DATE_SINGLE
 
     private fun shiftDurationMinutes(date: LocalDate, shift: CalendarDisplayShift): Int = ShiftDomainUtils.shiftDurationMinutes(date, shift)
 
@@ -257,7 +257,6 @@ object ScheduleShareHelper {
         endDate: LocalDate,
         allDayMap: Map<LocalDate, CalendarDisplayDay>
     ) {
-        val en = DemoModeHelper.isEnglish(context)
         if (isRenderingPng) {
             Toast.makeText(
                 context,

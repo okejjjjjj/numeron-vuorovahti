@@ -5,9 +5,6 @@ import android.app.TimePickerDialog
 import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Typeface
-import android.text.Editable
-import android.text.InputFilter
-import android.text.TextWatcher
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
@@ -548,10 +545,6 @@ internal fun NativeRequestsView.openRequestFormSheetInternal(
             setPadding(dp(2), dp(4), 0, dp(8))
             UiStyleHelper.applyTabularNums(this)
         }
-        fun updateCounter(len: Int) {
-            val rem = (255 - len).coerceAtLeast(0)
-            txtCounter.text = if (en) "Characters left: $rem" else "Merkkejä jäljellä: $rem"
-        }
         val editInfo = EditText(context).apply {
             setText(activeState.infoText)
             hint = DemoModeHelper.str(context, R.string.ui_1bfe065f)
@@ -564,16 +557,8 @@ internal fun NativeRequestsView.openRequestFormSheetInternal(
             background = UiStyleHelper.hairlineBg(context, altBg, 12f)
             setPadding(dp(12), dp(10), dp(12), dp(10))
             isEnabled = activeState.canSave
-            filters = arrayOf(InputFilter.LengthFilter(255))
-            addTextChangedListener(object : TextWatcher {
-                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
-                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
-                override fun afterTextChanged(s: Editable?) {
-                    updateCounter(s?.length ?: 0)
-                }
-            })
         }
-        updateCounter(activeState.infoText.length)
+        UiStyleHelper.attachCharCounter(editInfo, txtCounter, 255)
         formBox.addView(editInfo, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         formBox.addView(txtCounter, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
 

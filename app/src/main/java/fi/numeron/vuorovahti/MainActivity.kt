@@ -43,7 +43,7 @@ class MainActivity : AppCompatActivity() {
         private const val REQ_PERMS_TEST_NOTIF = 102
         private const val REQ_PERMS_MANUAL_SYNC = 103
         private const val PREFS_NAME = "NumeronPrefs"
-        private val FMT_TIME: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
+        private val FMT_TIME: DateTimeFormatter = ShiftDomainUtils.FMT_TIME
     }
 
     private var rootContentFrame: ViewGroup? = null
@@ -250,11 +250,11 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun applyAppThemeColors() {
+    private fun applyAppThemeColors(): Boolean {
         val isLight = UiStyleHelper.isLight(this)
         if (lastAppliedThemeKey.isNotEmpty() && isLight != appliedLightTheme) {
             recreate()
-            return
+            return true
         }
         val bg = Color.parseColor(UiStyleHelper.bgHex(this))
         val bar = Color.parseColor(UiStyleHelper.barHex(this))
@@ -288,6 +288,7 @@ class MainActivity : AppCompatActivity() {
         nativeStampView?.applyThemeColors()
         nativeShiftsView?.applyThemeColors()
         nativeRequestsView?.applyThemeColors()
+        return false
     }
 
     private fun animateTabReveal(target: View) {
@@ -415,15 +416,18 @@ class MainActivity : AppCompatActivity() {
                 onManageChanges = { CalendarChangeTracker.showManageChangesDialog(this) },
                 onTestNotification = { mins -> triggerTestReminderNotification(mins) },
                 onSaved = {
-                    applyAppThemeColors()
+                    val appCtx = applicationContext
+                    AppCoroutines.launchIo {
+                        CalendarSyncHelper.scheduleShiftReminders(appCtx)
+                        ShiftReminderReceiver.ensureBackgroundSyncScheduled(appCtx)
+                        ShiftWidgetProvider.updateAllWidgets(appCtx)
+                        QuickStampTileService.requestTileUpdate(appCtx)
+                    }
+                    if (applyAppThemeColors()) {
+                        return@showSettingsDialog
+                    }
                     navigateToTab(currentTab)
                     requestNeededPermissionsForSettings()
-                    scope.launch(Dispatchers.IO) {
-                        CalendarSyncHelper.scheduleShiftReminders(this@MainActivity)
-                        ShiftReminderReceiver.ensureBackgroundSyncScheduled(this@MainActivity)
-                        ShiftWidgetProvider.updateAllWidgets(this@MainActivity)
-                        QuickStampTileService.requestTileUpdate(this@MainActivity)
-                    }
                 }
             )
         }
@@ -471,11 +475,10 @@ class MainActivity : AppCompatActivity() {
             return
         }
         pendingTestNotifMinutes = null
-        val en = DemoModeHelper.isEnglish(this)
         val timeStr = LocalTime.now().plusMinutes(reminderMins.toLong()).format(FMT_TIME)
         ShiftReminderReceiver().showReminderNotification(
             context = this,
-            shiftTitle = if (en) "Morning Shift (Test notification)" else "Aamuvuoro (Testi-ilmoitus)",
+            shiftTitle = DemoModeHelper.str(this@MainActivity, R.string.ui_f80c1cf5),
             timeStr = timeStr,
             isEnding = false,
             isTest = true,
@@ -520,7 +523,7 @@ class MainActivity : AppCompatActivity() {
         when {
             syncCalendar && calId == null -> {
                 val msg = if (isDemo) {
-                    if (en) "Calendar permission or calendar missing" else "Kalenterioikeus tai kalenteri puuttuu"
+                    DemoModeHelper.str(this@MainActivity, R.string.ui_6086bacd)
                 } else {
                     if (en) "Shifts fetched ($shiftCount), but no calendar is selected" else "Vuorot haettu ($shiftCount kpl), mutta kalenteria ei ole valittu"
                 }
@@ -538,7 +541,7 @@ class MainActivity : AppCompatActivity() {
             }
             else -> {
                 val msg = when {
-                    isDemo && syncCalendar -> if (en) "Demo shifts are already up to date in calendar" else "Demovuorot ovat jo ajan tasalla kalenterissa"
+                    isDemo && syncCalendar -> DemoModeHelper.str(this@MainActivity, R.string.ui_7456e508)
                     isDemo -> if (en) "Demo shifts and reminders updated ($shiftCount shifts)" else "Demovuorot ja muistutukset päivitetty ($shiftCount vuoroa)"
                     syncCalendar -> if (en) "Calendar is up to date ($shiftCount shifts)" else "Kalenteri on ajan tasalla ($shiftCount vuoroa)"
                     else -> if (en) "Shifts and reminders updated ($shiftCount shifts)" else "Työvuorot ja muistutukset päivitetty ($shiftCount vuoroa)"
@@ -591,11 +594,10 @@ class MainActivity : AppCompatActivity() {
         }
 
         val baseUrl = getBaseUrl()
-        val en = DemoModeHelper.isEnglish(this)
         if (baseUrl.isBlank()) {
             Toast.makeText(
                 this,
-                if (en) "Set organization ID in settings first" else "Aseta ensin organisaatiotunnus asetuksista",
+                DemoModeHelper.str(this@MainActivity, R.string.ui_f1bb9f37),
                 Toast.LENGTH_LONG
             ).show()
             return
@@ -603,7 +605,7 @@ class MainActivity : AppCompatActivity() {
         if (BackgroundAuthHelper.isCredentialBlocked(this)) {
             Toast.makeText(
                 this,
-                if (en) "Login failed – please check username and password in Settings" else "Kirjautuminen epäonnistui – tarkista käyttäjätunnus ja salasana asetuksista",
+                DemoModeHelper.str(this@MainActivity, R.string.ui_8fb23563),
                 Toast.LENGTH_LONG
             ).show()
             return
@@ -611,7 +613,7 @@ class MainActivity : AppCompatActivity() {
 
         Toast.makeText(
             this,
-            if (en) "Syncing shifts..." else "Synkronoidaan työvuoroja...",
+            DemoModeHelper.str(this@MainActivity, R.string.ui_c126832a),
             Toast.LENGTH_SHORT
         ).show()
 
@@ -627,7 +629,7 @@ class MainActivity : AppCompatActivity() {
             } else {
                 Toast.makeText(
                     this@MainActivity,
-                    if (en) "Sync failed – check connection or credentials" else "Synkronointi epäonnistui – tarkista verkkoyhteys tai tunnukset",
+                    DemoModeHelper.str(this@MainActivity, R.string.ui_8c0ddc6d),
                     Toast.LENGTH_LONG
                 ).show()
             }

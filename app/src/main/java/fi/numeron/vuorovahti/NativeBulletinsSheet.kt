@@ -34,7 +34,7 @@ internal object NativeBulletinsSheet {
     private const val PREFS_NAME = "NumeronPrefs"
     private const val PREF_LAST_SEEN_BULLETIN = "last_seen_bulletin_fp"
     private const val PREF_HIDDEN_BULLETINS = "hidden_bulletin_fps"
-    private val WHITESPACE_REGEX = Regex("\\s+")
+    private val WHITESPACE_REGEX = ShiftDomainUtils.MULTI_SPACE_REGEX
     private val hiddenLock = Any()
 
     @Volatile
@@ -275,7 +275,6 @@ internal object NativeBulletinsSheet {
         onDismissReturn: (() -> Unit)? = null,
         onSeenChanged: (() -> Unit)? = null
     ) {
-        val en = DemoModeHelper.isEnglish(context)
         val dp = { v: Int -> UiStyleHelper.dp(context, v) }
         val accentHex = UiStyleHelper.accentHex(context)
         val accentColor = Color.parseColor(accentHex)

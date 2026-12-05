@@ -100,7 +100,7 @@ object PeriodBalanceManager {
     private const val DAILY_DETAIL_RETENTION_DAYS = 60L
     private const val FROZEN_SUMMARY_RETENTION_DAYS = 450L
 
-    private val FMT_TIME_H_MM: DateTimeFormatter = DateTimeFormatter.ofPattern("H:mm")
+    private val FMT_TIME_H_MM: DateTimeFormatter = ShiftDomainUtils.FMT_TIME_H_MM
     private val lock = Any()
     private var loaded: Boolean = false
     private val baselines = LinkedHashMap<LocalDate, PeriodBaseline>()
