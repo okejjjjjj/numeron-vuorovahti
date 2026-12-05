@@ -735,7 +735,11 @@ class NativeRequestsView(
         root.addView(btnClose, LayoutParams(LayoutParams.MATCH_PARENT, dp(40)).apply { topMargin = dp(6) })
         dialog.show()
 
-        fun populateForm(initialState: RequestFormState) {
+        fun populateForm(
+            initialState: RequestFormState,
+            minAllowedDate: LocalDate? = null,
+            fallbackDate: LocalDate? = preselectedDate
+        ) {
             if (!dialog.isShowing) return
             loadingBox.visibility = View.GONE
             formBox.removeAllViews()
@@ -744,15 +748,24 @@ class NativeRequestsView(
             var activeState = initialState
             var selectedTypeId = activeState.selectedTypeId
             var isFullDay = activeState.isFullDay
+            val defaultAllowedDate = fallbackDate?.takeIf { minAllowedDate == null || !it.isBefore(minAllowedDate) }
+                ?: minAllowedDate
+                ?: LocalDate.now()
             var dateFrom = try {
                 LocalDate.parse(activeState.dateFromText, FMT_DATE)
             } catch (_: Exception) {
-                preselectedDate ?: LocalDate.now()
+                defaultAllowedDate
+            }
+            if (!isEdit && minAllowedDate != null && dateFrom.isBefore(minAllowedDate)) {
+                dateFrom = defaultAllowedDate
             }
             var dateTo = try {
                 LocalDate.parse(activeState.dateToText, FMT_DATE)
             } catch (_: Exception) {
                 dateFrom
+            }
+            if (dateTo.isBefore(dateFrom)) {
+                dateTo = dateFrom
             }
             var timeFrom = try {
                 val p = activeState.timeFromText.split(":")
@@ -890,7 +903,7 @@ class NativeRequestsView(
                                         preselectedTypeId = opt.id
                                     )
                                     if (reloaded != null) {
-                                        populateForm(reloaded)
+                                        populateForm(reloaded, minAllowedDate, dateFrom)
                                     } else {
                                         selectedTypeId = opt.id
                                         btnType.text = opt.label
@@ -1028,37 +1041,65 @@ class NativeRequestsView(
                 isEnabled = activeState.canSave && !activeState.isDateToReadOnly
                 setOnClickListener {
                     UiStyleHelper.performTickHaptic(it)
-                    DatePickerDialog(
+                    val minEndDate = if (!isEdit && minAllowedDate != null && dateFrom.isBefore(minAllowedDate)) {
+                        minAllowedDate
+                    } else {
+                        dateFrom
+                    }
+                    val initialEnd = if (dateTo.isBefore(minEndDate)) minEndDate else dateTo
+                    val picker = DatePickerDialog(
                         context,
                         { _, y, m, d ->
                             val picked = LocalDate.of(y, m + 1, d)
-                            dateTo = if (picked.isBefore(dateFrom)) dateFrom else picked
+                            dateTo = if (picked.isBefore(minEndDate)) minEndDate else picked
                             text = dateTo.format(fmtDmy)
                         },
-                        dateTo.year,
-                        dateTo.monthValue - 1,
-                        dateTo.dayOfMonth
-                    ).show()
+                        initialEnd.year,
+                        initialEnd.monthValue - 1,
+                        initialEnd.dayOfMonth
+                    )
+                    picker.datePicker.minDate = minEndDate
+                        .atStartOfDay(ZoneId.systemDefault())
+                        .toInstant()
+                        .toEpochMilli()
+                    picker.show()
                 }
             }
             dateToBox.addView(btnDateTo, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
 
             btnDateFrom.setOnClickListener {
                 UiStyleHelper.performTickHaptic(it)
-                DatePickerDialog(
+                val initialStart = if (!isEdit && minAllowedDate != null && dateFrom.isBefore(minAllowedDate)) {
+                    minAllowedDate
+                } else {
+                    dateFrom
+                }
+                val picker = DatePickerDialog(
                     context,
                     { _, y, m, d ->
-                        dateFrom = LocalDate.of(y, m + 1, d)
+                        val picked = LocalDate.of(y, m + 1, d)
+                        dateFrom = if (!isEdit && minAllowedDate != null && picked.isBefore(minAllowedDate)) {
+                            minAllowedDate
+                        } else {
+                            picked
+                        }
                         btnDateFrom.text = dateFrom.format(fmtDmy)
                         if (activeState.isOneDayOnly || dateTo.isBefore(dateFrom)) {
                             dateTo = dateFrom
                             btnDateTo.text = dateTo.format(fmtDmy)
                         }
                     },
-                    dateFrom.year,
-                    dateFrom.monthValue - 1,
-                    dateFrom.dayOfMonth
-                ).show()
+                    initialStart.year,
+                    initialStart.monthValue - 1,
+                    initialStart.dayOfMonth
+                )
+                if (!isEdit && minAllowedDate != null) {
+                    picker.datePicker.minDate = minAllowedDate
+                        .atStartOfDay(ZoneId.systemDefault())
+                        .toInstant()
+                        .toEpochMilli()
+                }
+                picker.show()
             }
 
             timeToBox.addView(makeLabel(if (en) "End time" else "Päättyy klo"))
@@ -1348,15 +1389,29 @@ class NativeRequestsView(
         }
 
         scope.launch {
+            val minAllowedDate = if (!isEdit) {
+                withContext(Dispatchers.IO) {
+                    ShiftDomainUtils.resolveFirstAllowedNewRequestDate(context)
+                }
+            } else {
+                null
+            }
+            if (!dialog.isShowing) return@launch
+            val effectivePreselectedDate = when {
+                isEdit -> preselectedDate
+                preselectedDate != null && minAllowedDate != null && preselectedDate.isBefore(minAllowedDate) -> minAllowedDate
+                preselectedDate != null -> preselectedDate
+                else -> minAllowedDate
+            }
             val loaded = NumeronApiClient.fetchRequestFormState(
                 context = context,
                 requestId = requestId,
-                preselectedDate = preselectedDate,
+                preselectedDate = effectivePreselectedDate,
                 preselectedTypeId = preselectedTypeId
             )
             if (!dialog.isShowing) return@launch
             if (loaded != null) {
-                populateForm(loaded)
+                populateForm(loaded, minAllowedDate, effectivePreselectedDate)
             } else {
                 loadingBox.visibility = View.GONE
                 formBox.visibility = View.VISIBLE

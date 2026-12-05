@@ -253,6 +253,23 @@ internal object ShiftDomainUtils {
     fun isNewRequestBlockedForPeriod(context: Context, targetDate: LocalDate): Boolean =
         getNewRequestBlockReason(context, targetDate, en = false) != null
 
+    fun resolveFirstAllowedNewRequestDate(context: Context): LocalDate {
+        val today = LocalDate.now()
+        val anchorMonday = resolvePeriodAnchorMonday(context)
+        val currentRange = resolvePeriodRange(today, anchorMonday)
+        var candidate = currentRange.end.plusDays(1L)
+        if (!candidate.isAfter(today)) {
+            candidate = today.plusDays(1L)
+        }
+        for (i in 0 until 366) {
+            if (!isNewRequestBlockedForPeriod(context, candidate)) {
+                return candidate
+            }
+            candidate = candidate.plusDays(1L)
+        }
+        return currentRange.start.plusDays(3L * PERIOD_DAYS)
+    }
+
     fun writeFileAtomically(file: File, content: String) {
         synchronized(fileIoLock) {
             val tmp = File(file.parentFile, "${file.name}.tmp")
