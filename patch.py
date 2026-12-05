@@ -1,19 +1,13 @@
 #!/usr/bin/env python3
-# Numeron Vuorovahti - Korjaus toistuvaan ulosleimausmuistutukseen etuajassa ulosleimatessa (patch.py)
-# - ShiftReminderReceiver.kt:
-#   * Lisää recordLocalStampCompleted(context, stampedIn): tallentaa leimausajan (last_clock_in_ms / last_clock_out_ms),
-#     sulkee aktiiviset leimausilmoitukset ja päivittää AlarmManager-hälytykset taustalla
-#   * Lisää isShiftAlreadyClockedOut() & isShiftAlreadyClockedIn() sekä vakaamman markShiftReminderNotified() /
-#     isShiftReminderAlreadyNotified() -tarkistuksen (tunnistaa saman vuoron myös jos Numeron päivittää toteutuneen loppuajan)
-#   * InternalReceiver (ACTION_SHIFT_REMINDER): ohittaa ilmoituksen heti jos leimaus on jo tehty paikallisesti,
-#     ja varmistaa tilan palvelimelta (5 s timeout) jotta myös päätteellä/selaimella etuajassa tehty ulosleimaus ei hälytä
-#   * ACTION_DISMISS_STAMP_NOTIF ("Ohita"): merkitsee kyseisen vuoron muistutuksen kuitatuksi
-# - ShiftReminderScheduler.kt (tai CalendarSyncHelper.kt, jos eriyttämistä ei ole ajettu):
-#   * Ei ajasta eikä lähetä ulosleimausmuistutusta tai vahtihälytystä vuorolle, josta käyttäjä on jo leimannut ulos
-#   * Välittää sekä shiftStartMs että shiftEndMs hälytys-Intentiin
-#   * Vertaa "jo ilmoitettu" -tarkistuksessa myös vuoron alkuaikaan (toteutunut loppuaika ei enää laukaise uutta ilmoitusta)
-# - NativeStampView.kt & QuickStampActivity.kt:
-#   * Kutsuu recordLocalStampCompleted() onnistuneen sisään- tai ulosleimauksen jälkeen (myös demo- ja WebView-poluissa)
+# Numeron Vuorovahti - Menneiden työvuorojen suunniteltu vs. toteutunut -vertailu (patch.py)
+# - Näyttää menneille työvuoroille suunnitellun ja toteutuneen työajan sekä erotuksen
+#   aina, kun ajat tai kesto poikkeavat toisistaan — VAIN kun saldoseuranta on käytössä.
+# - NativeShiftsDialogs.kt:
+#   * Yhden vuoron päivillä vertailuosio näytetään suoraan vuorokortin sisällä alaosassa
+#   * Useamman vuoron päivillä vertailukortti näytetään vuorokorttien alla päivän yhteenvetona
+#   * Karsii päällekkäisen "Saldovaikutus" / "Muuttunut alkuperäisestä" -palkin, kun vertailuosio näkyy
+# - NativeShiftsWeekListSheet.kt:
+#   * Näyttää saman tiiviin 2-rivisen vertailun viikkoluettelon menneiden päivien korteissa
 # - Huom: app/build.gradle.kts-versiota ei koroteta, koska .github/workflows/build.yml hoitaa versionkorotuksen.
 
 import re
@@ -47,743 +41,345 @@ def write_text_keep_nl(path: Path, content: str, nl: str) -> None:
     path.write_bytes(out.encode("utf-8"))
 
 
-def ensure_import_exact(text: str, import_line: str) -> str:
-    if re.search(r"^" + re.escape(import_line) + r"\s*$", text, flags=re.MULTILINE):
-        return text
-    matches = list(re.finditer(r"^import [^\n]+$", text, flags=re.MULTILINE))
-    if matches:
-        last = matches[-1]
-        return text[: last.end()] + "\n" + import_line + text[last.end() :]
-    return import_line + "\n" + text
-
-
-# 1. ShiftReminderReceiver.kt
-def patch_shift_reminder_receiver(path: Path) -> bool:
+# 1. NativeShiftsDialogs.kt
+def patch_native_shifts_dialogs(path: Path) -> bool:
     text, nl = read_text_keep_nl(path)
     orig = text
 
-    text = ensure_import_exact(text, "import kotlin.math.abs")
+    helper_code = """internal fun normalizeShiftCompareTime(raw: String): String {
+    val clean = raw.trim().replace('.', ':')
+    val parts = clean.split(":")
+    return if (parts.size == 2) {
+        val h = parts[0].toIntOrNull()
+        if (h != null) "$h:${parts[1]}" else clean
+    } else {
+        clean
+    }
+}
 
-    # 1a. ACTION_DISMISS_STAMP_NOTIF: merkitse muistutus myös kuitatuksi
-    old_dismiss = """            if (action == ACTION_DISMISS_STAMP_NOTIF) {
-                val nid = intent.getIntExtra("NOTIF_ID", -1)
-                if (nid > 0) {
-                    val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-                    nm.cancel(nid)
-                }
-                return
-            }"""
+internal fun formatShiftDurationExact(minutes: Int, en: Boolean): String {
+    val safe = minutes.coerceAtLeast(0)
+    val h = safe / 60
+    val m = safe % 60
+    return when {
+        h > 0 && m > 0 -> if (en) "${h}h ${m}m" else "$h h $m min"
+        h > 0 -> if (en) "${h}h" else "$h h"
+        else -> if (en) "${m}m" else "$m min"
+    }
+}
 
-    new_dismiss = """            if (action == ACTION_DISMISS_STAMP_NOTIF) {
-                val nid = intent.getIntExtra("NOTIF_ID", -1)
-                if (nid > 0) {
-                    val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-                    nm.cancel(nid)
-                }
-                val dismissEnding = intent.getBooleanExtra("IS_ENDING", nid == NOTIF_ID_REMINDER_OUT)
-                val dismissStartMs = intent.getLongExtra("SHIFT_START_MS", 0L)
-                val dismissEndMs = intent.getLongExtra("SHIFT_END_MS", 0L)
-                if (dismissStartMs > 0L || dismissEndMs > 0L) {
-                    markShiftReminderNotified(context.applicationContext, dismissEnding, dismissStartMs, dismissEndMs)
-                }
-                return
-            }"""
+internal fun hasPastPlannedVsActualDiff(
+    date: LocalDate,
+    shifts: List<CalendarDisplayShift>,
+    dayBalance: DayBalanceInfo?
+): Boolean {
+    if (!date.isBefore(LocalDate.now())) return false
+    if (dayBalance == null || dayBalance.isCreditedSick || dayBalance.isCreditedOtherAbsence) return false
+    if (dayBalance.plannedMinutes <= 0 || dayBalance.actualMinutes <= 0 || shifts.isEmpty()) return false
+    if (dayBalance.plannedStartText.isBlank() || dayBalance.plannedEndText.isBlank()) return false
+    val actualStart = shifts.first().startText
+    val actualEnd = shifts.last().endText
+    val startChanged = normalizeShiftCompareTime(actualStart) != normalizeShiftCompareTime(dayBalance.plannedStartText)
+    val endChanged = normalizeShiftCompareTime(actualEnd) != normalizeShiftCompareTime(dayBalance.plannedEndText)
+    return startChanged || endChanged || dayBalance.actualMinutes != dayBalance.plannedMinutes
+}
 
-    if "markShiftReminderNotified(context.applicationContext, dismissEnding" not in text and old_dismiss in text:
-        text = text.replace(old_dismiss, new_dismiss, 1)
+"""
+    anchor_fn = "internal fun NativeShiftsView.showDayDetailsDialog("
+    if "internal fun hasPastPlannedVsActualDiff(" not in text and anchor_fn in text:
+        text = text.replace(anchor_fn, helper_code + anchor_fn, 1)
 
-    # 1b. ACTION_SHIFT_REMINDER: tarkista paikallinen & palvelimen leimaustila ennen ilmoitusta
-    old_reminder_handler = """            if (action != ACTION_SHIFT_REMINDER) return
+    # Compute showPastComparison right before `if (dayBalance != null)`
+    old_bal_if = "    if (dayBalance != null) {"
+    new_bal_if = """    val balanceTrackingOn = PeriodBalanceManager.isEnabled(context) && !DemoModeHelper.isDemoEnabled(context)
+    val effectiveDayBalance = if (balanceTrackingOn) dayBalance else null
+    val dayShiftsList = dayData?.shifts.orEmpty()
+    val showPastComparison = hasPastPlannedVsActualDiff(date, dayShiftsList, effectiveDayBalance)
 
-            val title = intent.getStringExtra("SHIFT_TITLE") ?: if (DemoModeHelper.isEnglish(context)) "Work Shift" else "Työvuoro"
-            val timeStr = intent.getStringExtra("SHIFT_TIME") ?: ""
-            val isEnding = intent.getBooleanExtra("IS_ENDING", false)
-            val shiftStartMs = intent.getLongExtra("SHIFT_START_MS", 0L)
-            val shiftEndMs = intent.getLongExtra("SHIFT_END_MS", 0L)
+    if (effectiveDayBalance != null) {
+        val dayBalance = effectiveDayBalance"""
 
-            if (!isEnding && shiftStartMs > 0L) {
-                context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-                    .edit()
-                    .putLong("notified_ongoing_start_ms", shiftStartMs)
-                    .apply()
-            } else if (isEnding && shiftEndMs > 0L) {
-                context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-                    .edit()
-                    .putLong("notified_ongoing_end_ms", shiftEndMs)
-                    .apply()
+    if "val showPastComparison = hasPastPlannedVsActualDiff(" not in text and old_bal_if in text:
+        text = text.replace(old_bal_if, new_bal_if, 1)
+
+    # Suppress redundant CHANGED banner & Saldovaikutus banner when showPastComparison is active
+    # Case A: post-shift-diff-patch structure (hasScheduleChangeBanner)
+    old_post_banner = """            val hasScheduleChangeBanner = dayBalance.changeKind != DayShiftChangeKind.NONE
+            if (hasScheduleChangeBanner) {"""
+    new_post_banner = """            val hasScheduleChangeBanner = dayBalance.changeKind != DayShiftChangeKind.NONE &&
+                !(showPastComparison && dayBalance.changeKind == DayShiftChangeKind.CHANGED)
+            if (hasScheduleChangeBanner) {"""
+    if old_post_banner in text:
+        text = text.replace(old_post_banner, new_post_banner, 1)
+
+    old_post_diff = "            if (dayBalance.diffMinutes != 0) {"
+    new_post_diff = "            if (dayBalance.diffMinutes != 0 && !showPastComparison) {"
+    if old_post_diff in text:
+        text = text.replace(old_post_diff, new_post_diff, 1)
+
+    # Case B: base structure (no hasScheduleChangeBanner)
+    old_base_diff = "        } else if (dayBalance.diffMinutes != 0) {"
+    new_base_diff = "        } else if (dayBalance.diffMinutes != 0 && !showPastComparison) {"
+    if "val hasScheduleChangeBanner =" not in text and old_base_diff in text:
+        text = text.replace(old_base_diff, new_base_diff, 1)
+
+    # Add planned vs actual comparison inside single-shift card or below multi-shift cards
+    old_shift_card_end = """        contentBox.addView(
+            card,
+            LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = dp(8)
             }
+        )
+    }"""
 
-            val targetTimeMs = if (isEnding) shiftEndMs else shiftStartMs
-            showReminderNotificationInternal(
-                context = context,
-                shiftTitle = title,
-                timeStr = timeStr,
-                isEnding = isEnding,
-                rescheduleNext = false,
-                targetTimeMs = targetTimeMs
+    new_shift_card_end = """        if (showPastComparison && dayShiftsList.size == 1 && effectiveDayBalance != null) {
+            val diffMin = effectiveDayBalance.actualMinutes - effectiveDayBalance.plannedMinutes
+            val diffStr = PeriodBalanceManager.formatSignedExact(diffMin, en)
+            val plannedDur = formatShiftDurationExact(effectiveDayBalance.plannedMinutes, en)
+            val actualDur = formatShiftDurationExact(effectiveDayBalance.actualMinutes, en)
+            val diffColorHex = when {
+                diffMin > 0 -> UiStyleHelper.positiveTextHex(context)
+                diffMin < 0 -> UiStyleHelper.negativeTextHex(context)
+                else -> UiStyleHelper.textSoftHex(context)
+            }
+            card.addView(
+                View(context).apply {
+                    setBackgroundColor(Color.parseColor(UiStyleHelper.hairlineHex(context)))
+                },
+                LayoutParams(LayoutParams.MATCH_PARENT, 1).apply {
+                    topMargin = dp(9)
+                    bottomMargin = dp(8)
+                }
             )
-
-            val appCtx = context.applicationContext
-            val pendingResult = goAsync()
-            AppCoroutines.launchIo {
-                try {
-                    try {
-                        CalendarSyncHelper.scheduleShiftReminders(appCtx)
-                    } catch (_: Exception) {
-                    }
-                    if (!DemoModeHelper.isDemoEnabled(appCtx)) {
-                        withTimeoutOrNull(7_000L) {
-                            BackgroundAuthHelper.ensureAuthenticatedSession(appCtx)
-                        }
-                    }
-                } finally {
-                    pendingResult.finish()
-                }
-            }"""
-
-    new_reminder_handler = """            if (action != ACTION_SHIFT_REMINDER) return
-
-            val appCtx = context.applicationContext
-            val title = intent.getStringExtra("SHIFT_TITLE") ?: if (DemoModeHelper.isEnglish(appCtx)) "Work Shift" else "Työvuoro"
-            val timeStr = intent.getStringExtra("SHIFT_TIME") ?: ""
-            val isEnding = intent.getBooleanExtra("IS_ENDING", false)
-            val shiftStartMs = intent.getLongExtra("SHIFT_START_MS", 0L)
-            val shiftEndMs = intent.getLongExtra("SHIFT_END_MS", 0L)
-
-            markShiftReminderNotified(appCtx, isEnding, shiftStartMs, shiftEndMs)
-
-            val alreadyDoneLocally = if (isEnding) {
-                isShiftAlreadyClockedOut(appCtx, shiftStartMs, shiftEndMs)
-            } else {
-                isShiftAlreadyClockedIn(appCtx, shiftStartMs, shiftEndMs)
-            }
-            if (alreadyDoneLocally) {
-                val pendingResult = goAsync()
-                AppCoroutines.launchIo {
-                    try {
-                        try {
-                            CalendarSyncHelper.scheduleShiftReminders(appCtx)
-                        } catch (_: Exception) {
-                        }
-                    } finally {
-                        pendingResult.finish()
-                    }
-                }
-                return
-            }
-
-            val targetTimeMs = if (isEnding) shiftEndMs else shiftStartMs
-            val pendingResult = goAsync()
-            AppCoroutines.launchIo {
-                try {
-                    var shouldNotify = true
-                    if (!DemoModeHelper.isDemoEnabled(appCtx) && !BackgroundAuthHelper.isCredentialBlocked(appCtx)) {
-                        val freshState = withTimeoutOrNull(5_000L) {
-                            NumeronApiClient.fetchStampingState(appCtx, forceRefreshSession = false)
-                        }
-                        if (freshState != null) {
-                            ShiftWidgetProvider.updateAllWidgets(appCtx)
-                            QuickStampTileService.requestTileUpdate(appCtx)
-                            if (isEnding && freshState.nextDirection.equals("IN", ignoreCase = true)) {
-                                recordLocalStampCompleted(appCtx, stampedIn = false, reschedule = false)
-                                shouldNotify = false
-                            } else if (!isEnding && freshState.nextDirection.equals("OUT", ignoreCase = true)) {
-                                recordLocalStampCompleted(appCtx, stampedIn = true, reschedule = false)
-                                shouldNotify = false
-                            }
-                        } else {
-                            withTimeoutOrNull(5_000L) {
-                                BackgroundAuthHelper.ensureAuthenticatedSession(appCtx)
-                            }
-                        }
-                    }
-                    if (shouldNotify) {
-                        showReminderNotificationInternal(
-                            context = appCtx,
-                            shiftTitle = title,
-                            timeStr = timeStr,
-                            isEnding = isEnding,
-                            rescheduleNext = false,
-                            targetTimeMs = targetTimeMs
-                        )
-                    }
-                    try {
-                        CalendarSyncHelper.scheduleShiftReminders(appCtx)
-                    } catch (_: Exception) {
-                    }
-                } finally {
-                    pendingResult.finish()
-                }
-            }"""
-
-    if "val alreadyDoneLocally = if (isEnding)" not in text and old_reminder_handler in text:
-        text = text.replace(old_reminder_handler, new_reminder_handler, 1)
-
-    # 1c. Companion-apufunktiot: leimaustilan kirjaus ja tarkistus
-    old_cancel_fn = """        fun cancelActiveStampNotifications(context: Context) {
-            try {
-                val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-                nm.cancel(NOTIF_ID_REMINDER_IN)
-                nm.cancel(NOTIF_ID_REMINDER_OUT)
-                nm.cancel(NOTIF_ID_FORGOTTEN_GUARD_IN)
-                nm.cancel(NOTIF_ID_FORGOTTEN_GUARD_OUT)
-            } catch (_: Exception) {
-            }
-        }"""
-
-    new_cancel_and_helpers = """        private val STAMP_TIME_REGEX = Regex("(\\\\d{1,2}):(\\\\d{2})")
-        private val STAMP_DATE_DMY_REGEX = Regex("(\\\\d{1,2})\\\\.(\\\\d{1,2})\\\\.(\\\\d{4})")
-        private const val PREF_LAST_CLOCK_IN_MS = "last_clock_in_ms"
-        private const val PREF_LAST_CLOCK_OUT_MS = "last_clock_out_ms"
-        private const val PREF_NOTIFIED_START_MS = "notified_ongoing_start_ms"
-        private const val PREF_NOTIFIED_END_MS = "notified_ongoing_end_ms"
-        private const val PREF_NOTIFIED_END_SHIFT_START_MS = "notified_ongoing_end_shift_start_ms"
-
-        fun cancelActiveStampNotifications(context: Context) {
-            try {
-                val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-                nm.cancel(NOTIF_ID_REMINDER_IN)
-                nm.cancel(NOTIF_ID_REMINDER_OUT)
-                nm.cancel(NOTIF_ID_FORGOTTEN_GUARD_IN)
-                nm.cancel(NOTIF_ID_FORGOTTEN_GUARD_OUT)
-            } catch (_: Exception) {
-            }
-        }
-
-        fun recordLocalStampCompleted(
-            context: Context,
-            stampedIn: Boolean,
-            stampTimeMs: Long = System.currentTimeMillis(),
-            reschedule: Boolean = true
-        ) {
-            val appCtx = context.applicationContext
-            cancelActiveStampNotifications(appCtx)
-            try {
-                val key = if (stampedIn) PREF_LAST_CLOCK_IN_MS else PREF_LAST_CLOCK_OUT_MS
-                appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-                    .edit()
-                    .putLong(key, stampTimeMs)
-                    .apply()
-            } catch (_: Exception) {
-            }
-            if (reschedule) {
-                rescheduleRemindersAsyncSafe(appCtx)
-            }
-        }
-
-        fun markShiftReminderNotified(
-            context: Context,
-            isEnding: Boolean,
-            shiftStartMs: Long,
-            shiftEndMs: Long
-        ) {
-            try {
-                val editor = context.applicationContext
-                    .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-                    .edit()
-                if (!isEnding) {
-                    if (shiftStartMs > 0L) editor.putLong(PREF_NOTIFIED_START_MS, shiftStartMs)
-                } else {
-                    if (shiftEndMs > 0L) editor.putLong(PREF_NOTIFIED_END_MS, shiftEndMs)
-                    if (shiftStartMs > 0L) editor.putLong(PREF_NOTIFIED_END_SHIFT_START_MS, shiftStartMs)
-                }
-                editor.apply()
-            } catch (_: Exception) {
-            }
-        }
-
-        fun isShiftReminderAlreadyNotified(
-            context: Context,
-            isEnding: Boolean,
-            shiftStartMs: Long,
-            shiftEndMs: Long
-        ): Boolean {
-            val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            return if (!isEnding) {
-                val prevStart = prefs.getLong(PREF_NOTIFIED_START_MS, 0L)
-                shiftStartMs > 0L && (prevStart == shiftStartMs || (prevStart > 0L && abs(prevStart - shiftStartMs) <= 2L * 60L * 60_000L))
-            } else {
-                val prevEnd = prefs.getLong(PREF_NOTIFIED_END_MS, 0L)
-                val prevEndShiftStart = prefs.getLong(PREF_NOTIFIED_END_SHIFT_START_MS, 0L)
-                val sameByShiftStart = shiftStartMs > 0L && prevEndShiftStart > 0L &&
-                    abs(prevEndShiftStart - shiftStartMs) <= 2L * 60L * 60_000L
-                val sameByEndWindow = shiftEndMs > 0L && prevEnd > 0L &&
-                    (prevEnd == shiftEndMs || abs(prevEnd - shiftEndMs) <= 6L * 60L * 60_000L)
-                sameByShiftStart || sameByEndWindow
-            }
-        }
-
-        private fun parseStampRowEpochMs(row: StampHistoryRow): Long? {
-            val timeMatch = STAMP_TIME_REGEX.find(row.timeText.trim()) ?: return null
-            val hh = timeMatch.groupValues[1].toIntOrNull() ?: return null
-            val mm = timeMatch.groupValues[2].toIntOrNull() ?: return null
-            val time = try { LocalTime.of(hh, mm) } catch (_: Exception) { return null }
-            val dayClean = row.dayText.trim().lowercase()
-            val today = LocalDate.now()
-            val date = when {
-                dayClean == "tänään" || dayClean == "today" || dayClean == "idag" -> today
-                dayClean == "eilen" || dayClean == "yesterday" || dayClean == "igår" -> today.minusDays(1)
-                else -> {
-                    val m = STAMP_DATE_DMY_REGEX.find(dayClean)
-                    if (m != null) {
-                        try {
-                            LocalDate.of(m.groupValues[3].toInt(), m.groupValues[2].toInt(), m.groupValues[1].toInt())
-                        } catch (_: Exception) {
-                            null
-                        }
+            card.addView(
+                TextView(context).apply {
+                    text = if (en) {
+                        "Planned: ${effectiveDayBalance.plannedStartText}–${effectiveDayBalance.plannedEndText} ($plannedDur)"
                     } else {
-                        null
+                        "Suunniteltu: ${effectiveDayBalance.plannedStartText}–${effectiveDayBalance.plannedEndText} ($plannedDur)"
                     }
+                    setTextColor(Color.parseColor(UiStyleHelper.textMutedHex(context)))
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                    UiStyleHelper.applyTabularNums(this)
                 }
-            } ?: return null
-            return LocalDateTime.of(date, time).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+            )
+            card.addView(
+                TextView(context).apply {
+                    text = if (en) {
+                        "Actual: ${shift.startText}–${shift.endText} ($actualDur) • $diffStr"
+                    } else {
+                        "Toteutunut: ${shift.startText}–${shift.endText} ($actualDur) • $diffStr"
+                    }
+                    setTextColor(Color.parseColor(diffColorHex))
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                    setTypeface(null, Typeface.BOLD)
+                    setPadding(0, dp(2), 0, 0)
+                    UiStyleHelper.applyTabularNums(this)
+                }
+            )
         }
-
-        fun isShiftAlreadyClockedOut(context: Context, shiftStartMs: Long, shiftEndMs: Long): Boolean {
-            val appCtx = context.applicationContext
-            val prefs = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            val windowStart = when {
-                shiftStartMs > 0L -> shiftStartMs - 2L * 60L * 60_000L
-                shiftEndMs > 0L -> shiftEndMs - 16L * 60L * 60_000L
-                else -> return false
+        contentBox.addView(
+            card,
+            LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = dp(8)
             }
-            val windowEnd = if (shiftEndMs > 0L) shiftEndMs + 2L * 60L * 60_000L else System.currentTimeMillis() + 2L * 60L * 60_000L
+        )
+    }
 
-            val lastInMs = prefs.getLong(PREF_LAST_CLOCK_IN_MS, 0L)
-            val lastOutMs = prefs.getLong(PREF_LAST_CLOCK_OUT_MS, 0L)
-            if (lastOutMs in windowStart..windowEnd && lastOutMs >= lastInMs) {
-                return true
-            }
-
-            if (DemoModeHelper.isDemoEnabled(appCtx)) {
-                return false
-            }
-
-            val cached = NumeronApiClient.loadCachedStampingState(appCtx) ?: return false
-            if (!cached.nextDirection.equals("IN", ignoreCase = true)) {
-                return false
-            }
-            val latestRow = cached.latestStamps.firstOrNull() ?: return false
-            if (latestRow.isIn) return false
-            val rowMs = parseStampRowEpochMs(latestRow) ?: return false
-            return rowMs in windowStart..windowEnd && rowMs >= lastInMs - 60_000L
+    if (showPastComparison && dayShiftsList.size > 1 && effectiveDayBalance != null) {
+        val diffMin = effectiveDayBalance.actualMinutes - effectiveDayBalance.plannedMinutes
+        val diffStr = PeriodBalanceManager.formatSignedExact(diffMin, en)
+        val plannedDur = formatShiftDurationExact(effectiveDayBalance.plannedMinutes, en)
+        val actualDur = formatShiftDurationExact(effectiveDayBalance.actualMinutes, en)
+        val (cBg, cBd, cFg) = when {
+            diffMin > 0 -> UiStyleHelper.positiveColors(context)
+            diffMin < 0 -> UiStyleHelper.negativeColors(context)
+            else -> UiStyleHelper.infoColors(context)
         }
-
-        fun isShiftAlreadyClockedIn(context: Context, shiftStartMs: Long, shiftEndMs: Long): Boolean {
-            val appCtx = context.applicationContext
-            val prefs = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            val windowStart = if (shiftStartMs > 0L) shiftStartMs - 3L * 60L * 60_000L else return false
-            val windowEnd = if (shiftEndMs > 0L) shiftEndMs else shiftStartMs + 16L * 60L * 60_000L
-
-            val lastInMs = prefs.getLong(PREF_LAST_CLOCK_IN_MS, 0L)
-            val lastOutMs = prefs.getLong(PREF_LAST_CLOCK_OUT_MS, 0L)
-            if (lastInMs in windowStart..windowEnd && lastInMs >= lastOutMs) {
-                return true
-            }
-
-            if (DemoModeHelper.isDemoEnabled(appCtx)) {
-                return prefs.getBoolean("demo_stamped_in", false)
-            }
-
-            val cached = NumeronApiClient.loadCachedStampingState(appCtx) ?: return false
-            if (!cached.nextDirection.equals("OUT", ignoreCase = true)) {
-                return false
-            }
-            val latestRow = cached.latestStamps.firstOrNull()
-            if (latestRow != null && latestRow.isIn) {
-                val rowMs = parseStampRowEpochMs(latestRow)
-                if (rowMs != null && rowMs in windowStart..windowEnd) {
-                    return true
+        val summaryCard = LinearLayout(context).apply {
+            orientation = VERTICAL
+            background = UiStyleHelper.hairlineBg(context, cBg, 12f, cBd)
+            setPadding(dp(12), dp(9), dp(12), dp(9))
+        }
+        summaryCard.addView(
+            TextView(context).apply {
+                text = if (en) {
+                    "Planned: ${effectiveDayBalance.plannedStartText}–${effectiveDayBalance.plannedEndText} ($plannedDur)"
+                } else {
+                    "Suunniteltu: ${effectiveDayBalance.plannedStartText}–${effectiveDayBalance.plannedEndText} ($plannedDur)"
                 }
+                setTextColor(Color.parseColor(UiStyleHelper.textMutedHex(context)))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                UiStyleHelper.applyTabularNums(this)
             }
-            return false
-        }"""
-
-    if "fun recordLocalStampCompleted(" not in text and old_cancel_fn in text:
-        text = text.replace(old_cancel_fn, new_cancel_and_helpers, 1)
-
-    # 1d. Live-pillerin dismissIntent: välitä myös IS_ENDING ja SHIFT_END_MS / SHIFT_START_MS
-    old_dismiss_intent = """            val dismissIntent = Intent(context, InternalReceiver::class.java).apply {
-                action = ACTION_DISMISS_STAMP_NOTIF
-                putExtra("NOTIF_ID", notifId)
-            }"""
-    new_dismiss_intent = """            val dismissIntent = Intent(context, InternalReceiver::class.java).apply {
-                action = ACTION_DISMISS_STAMP_NOTIF
-                putExtra("NOTIF_ID", notifId)
-                putExtra("IS_ENDING", isEnding)
-                if (isEnding && targetTimeMs > 0L) {
-                    putExtra("SHIFT_END_MS", targetTimeMs)
-                } else if (!isEnding && targetTimeMs > 0L) {
-                    putExtra("SHIFT_START_MS", targetTimeMs)
+        )
+        summaryCard.addView(
+            TextView(context).apply {
+                text = if (en) {
+                    "Actual: ${dayShiftsList.first().startText}–${dayShiftsList.last().endText} ($actualDur) • $diffStr"
+                } else {
+                    "Toteutunut: ${dayShiftsList.first().startText}–${dayShiftsList.last().endText} ($actualDur) • $diffStr"
                 }
-            }"""
-    if 'putExtra("IS_ENDING", isEnding)\n                if (isEnding && targetTimeMs > 0L)' not in text and old_dismiss_intent in text:
-        text = text.replace(old_dismiss_intent, new_dismiss_intent, 1)
+                setTextColor(Color.parseColor(cFg))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                setTypeface(null, Typeface.BOLD)
+                setPadding(0, dp(2), 0, 0)
+                UiStyleHelper.applyTabularNums(this)
+            }
+        )
+        contentBox.addView(
+            summaryCard,
+            LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = dp(8)
+            }
+        )
+    }"""
+
+    if "if (showPastComparison && dayShiftsList.size == 1" not in text and old_shift_card_end in text:
+        text = text.replace(old_shift_card_end, new_shift_card_end, 1)
 
     if text != orig:
         write_text_keep_nl(path, text, nl)
-        print("  [PÄIVITETTY] ShiftReminderReceiver.kt: etuajassa ulosleimauksen tarkistus, kirjaus ja palvelinvarmistus")
+        print("  [PÄIVITETTY] NativeShiftsDialogs.kt: menneiden vuorojen suunniteltu vs. toteutunut -vertailu")
         return True
-    print("  [OK - jo sovellettu] ShiftReminderReceiver.kt")
+    print("  [OK - jo sovellettu] NativeShiftsDialogs.kt")
     return False
 
 
-# 2. ShiftReminderScheduler.kt (tai CalendarSyncHelper.kt)
-def patch_reminder_scheduler(path: Path) -> bool:
+# 2. NativeShiftsWeekListSheet.kt
+def patch_native_shifts_week_list(path: Path) -> bool:
     text, nl = read_text_keep_nl(path)
     orig = text
 
-    old_start_block = """            if (!continuesFromPrev) {
-                val startStr = Instant.ofEpochMilli(current.startMs).atZone(zone).toLocalTime().format(FMT_TIME)
-                if (remindersEnabled) {
-                    val startTrigger = current.startMs - (minutesBefore * 60_000L)
-                    if (startTrigger > now) {
-                        val code = setExactAlarmSafe(
-                            context,
-                            alarmManager,
-                            startTrigger,
-                            current.displayTitle,
-                            startStr,
-                            isEnding = false,
-                            shiftStartMs = current.startMs
-                        )
-                        newReqCodes.add(code.toString())
-                        if (startTrigger < earliestNextTriggerMs) {
-                            earliestNextTriggerMs = startTrigger
-                            earliestNextLabel = "Sisään (${current.displayTitle}, vuoro klo $startStr)"
-                        }
-                    } else if (now <= current.startMs + 10L * 60_000L && current.endMs - now > 30L * 60_000L) {
-                        // Vuoro on alkamassa hetken kuluttua tai juuri alkanut eikä sisäänleimausmuistutusta ole vielä lähetetty
-                        val alreadyNotifiedStart = prefs.getLong("notified_ongoing_start_ms", 0L)
-                        if (alreadyNotifiedStart != current.startMs) {
-                            prefs.edit().putLong("notified_ongoing_start_ms", current.startMs).apply()
-                            ShiftReminderReceiver().showReminderNotification(
-                                context = context,
-                                shiftTitle = current.displayTitle,
-                                timeStr = startStr,
-                                isEnding = false,
-                                rescheduleNext = false,
-                                targetTimeMs = current.startMs
-                            )
-                        }
-                    }
-                }
-                if (guardEnabled) {
-                    val guardStartTrigger = current.startMs + (guardDelayMins * 60_000L)
-                    if (guardStartTrigger > now) {
-                        val gCode = setForgottenGuardAlarmSafe(
-                            context,
-                            alarmManager,
-                            guardStartTrigger,
-                            current.displayTitle,
-                            startStr,
-                            isEnding = false
-                        )
-                        newGuardCodes.add(gCode.toString())
-                    }
-                }
-            }
+    # Ensure balanceEnabled & entryDayBalance exist even if base zip without previous shift-diff patch
+    if "val periodBalanceCache = HashMap<LocalDate, PeriodBalanceResult?>()" not in text:
+        old_setup = """        val combinedMap = buildCombinedDayMap()
+        val cachedUserRequests = ShiftRequestsHelper.loadDistinctUserRequests(context)"""
+        new_setup = """        val combinedMap = buildCombinedDayMap()
+        val cachedUserRequests = ShiftRequestsHelper.loadDistinctUserRequests(context)
+        val anchorMonday = resolvePeriodAnchorMonday()
+        val balanceEnabled = PeriodBalanceManager.isEnabled(context) && !DemoModeHelper.isDemoEnabled(context)
+        val availableMonths = combinedMap.keys.mapTo(LinkedHashSet()) { YearMonth.from(it).toString() }
+        val periodBalanceCache = HashMap<LocalDate, PeriodBalanceResult?>()"""
+        if old_setup in text:
+            text = text.replace(old_setup, new_setup, 1)
 
-            if (!continuesToNext) {
-                val endStr = Instant.ofEpochMilli(current.endMs).atZone(zone).toLocalTime().format(FMT_TIME)
-                if (remindersEnabled) {
-                    val endTrigger = current.endMs - (minutesBefore * 60_000L)
-                    if (endTrigger > now) {
-                        val code = setExactAlarmSafe(
-                            context,
-                            alarmManager,
-                            endTrigger,
-                            current.displayTitle,
-                            endStr,
-                            isEnding = true,
-                            shiftEndMs = current.endMs
-                        )
-                        newReqCodes.add(code.toString())
-                        if (endTrigger < earliestNextTriggerMs) {
-                            earliestNextTriggerMs = endTrigger
-                            earliestNextLabel = "Ulos (${current.displayTitle}, päättyy klo $endStr)"
-                        }
-                    } else if (now <= current.endMs + 10L * 60_000L && now >= current.startMs) {
-                        // Vuoro on päättymässä tai juuri päättynyt eikä ulosleimausmuistutusta ole vielä lähetetty
-                        val alreadyNotifiedEnd = prefs.getLong("notified_ongoing_end_ms", 0L)
-                        if (alreadyNotifiedEnd != current.endMs) {
-                            prefs.edit().putLong("notified_ongoing_end_ms", current.endMs).apply()
-                            ShiftReminderReceiver().showReminderNotification(
-                                context = context,
-                                shiftTitle = current.displayTitle,
-                                timeStr = endStr,
-                                isEnding = true,
-                                rescheduleNext = false,
-                                targetTimeMs = current.endMs
-                            )
-                        }
-                    }
-                }
-                if (guardEnabled) {
-                    val guardEndTrigger = current.endMs + (guardDelayMins * 60_000L)
-                    if (guardEndTrigger > now) {
-                        val gCode = setForgottenGuardAlarmSafe(
-                            context,
-                            alarmManager,
-                            guardEndTrigger,
-                            current.displayTitle,
-                            endStr,
-                            isEnding = true
-                        )
-                        newGuardCodes.add(gCode.toString())
-                    }
-                }
-            }"""
+    if "val entryDayBalance = if (balanceEnabled)" not in text:
+        old_day_hdr = """            dayCard.addView(dayHeaderRow)
 
-    new_start_block = """            val alreadyClockedIn = ShiftReminderReceiver.isShiftAlreadyClockedIn(context, current.startMs, current.endMs)
-            val alreadyClockedOut = ShiftReminderReceiver.isShiftAlreadyClockedOut(context, current.startMs, current.endMs)
+            var dayHasContent = false"""
+        new_day_hdr = """            dayCard.addView(dayHeaderRow)
 
-            if (!continuesFromPrev) {
-                val startStr = Instant.ofEpochMilli(current.startMs).atZone(zone).toLocalTime().format(FMT_TIME)
-                if (remindersEnabled && !alreadyClockedIn && !alreadyClockedOut) {
-                    val startTrigger = current.startMs - (minutesBefore * 60_000L)
-                    if (startTrigger > now) {
-                        val code = setExactAlarmSafe(
-                            context,
-                            alarmManager,
-                            startTrigger,
-                            current.displayTitle,
-                            startStr,
-                            isEnding = false,
-                            shiftStartMs = current.startMs,
-                            shiftEndMs = current.endMs
-                        )
-                        newReqCodes.add(code.toString())
-                        if (startTrigger < earliestNextTriggerMs) {
-                            earliestNextTriggerMs = startTrigger
-                            earliestNextLabel = "Sisään (${current.displayTitle}, vuoro klo $startStr)"
-                        }
-                    } else if (now <= current.startMs + 10L * 60_000L && current.endMs - now > 30L * 60_000L) {
-                        if (!ShiftReminderReceiver.isShiftReminderAlreadyNotified(context, isEnding = false, shiftStartMs = current.startMs, shiftEndMs = current.endMs)) {
-                            ShiftReminderReceiver.markShiftReminderNotified(context, isEnding = false, shiftStartMs = current.startMs, shiftEndMs = current.endMs)
-                            ShiftReminderReceiver().showReminderNotification(
-                                context = context,
-                                shiftTitle = current.displayTitle,
-                                timeStr = startStr,
-                                isEnding = false,
-                                rescheduleNext = false,
-                                targetTimeMs = current.startMs
-                            )
-                        }
-                    }
-                }
-                if (guardEnabled && !alreadyClockedIn && !alreadyClockedOut) {
-                    val guardStartTrigger = current.startMs + (guardDelayMins * 60_000L)
-                    if (guardStartTrigger > now) {
-                        val gCode = setForgottenGuardAlarmSafe(
-                            context,
-                            alarmManager,
-                            guardStartTrigger,
-                            current.displayTitle,
-                            startStr,
-                            isEnding = false
-                        )
-                        newGuardCodes.add(gCode.toString())
-                    }
-                }
-            }
-
-            if (!continuesToNext) {
-                val endStr = Instant.ofEpochMilli(current.endMs).atZone(zone).toLocalTime().format(FMT_TIME)
-                if (remindersEnabled && !alreadyClockedOut) {
-                    val endTrigger = current.endMs - (minutesBefore * 60_000L)
-                    if (endTrigger > now) {
-                        val code = setExactAlarmSafe(
-                            context,
-                            alarmManager,
-                            endTrigger,
-                            current.displayTitle,
-                            endStr,
-                            isEnding = true,
-                            shiftStartMs = current.startMs,
-                            shiftEndMs = current.endMs
-                        )
-                        newReqCodes.add(code.toString())
-                        if (endTrigger < earliestNextTriggerMs) {
-                            earliestNextTriggerMs = endTrigger
-                            earliestNextLabel = "Ulos (${current.displayTitle}, päättyy klo $endStr)"
-                        }
-                    } else if (now <= current.endMs + 10L * 60_000L && now >= current.startMs) {
-                        if (!ShiftReminderReceiver.isShiftReminderAlreadyNotified(context, isEnding = true, shiftStartMs = current.startMs, shiftEndMs = current.endMs)) {
-                            ShiftReminderReceiver.markShiftReminderNotified(context, isEnding = true, shiftStartMs = current.startMs, shiftEndMs = current.endMs)
-                            ShiftReminderReceiver().showReminderNotification(
-                                context = context,
-                                shiftTitle = current.displayTitle,
-                                timeStr = endStr,
-                                isEnding = true,
-                                rescheduleNext = false,
-                                targetTimeMs = current.endMs
-                            )
-                        }
-                    }
-                }
-                if (guardEnabled && !alreadyClockedOut) {
-                    val guardEndTrigger = current.endMs + (guardDelayMins * 60_000L)
-                    if (guardEndTrigger > now) {
-                        val gCode = setForgottenGuardAlarmSafe(
-                            context,
-                            alarmManager,
-                            guardEndTrigger,
-                            current.displayTitle,
-                            endStr,
-                            isEnding = true
-                        )
-                        newGuardCodes.add(gCode.toString())
-                    }
-                }
-            }"""
-
-    if "val alreadyClockedOut = ShiftReminderReceiver.isShiftAlreadyClockedOut(" not in text and old_start_block in text:
-        text = text.replace(old_start_block, new_start_block, 1)
-
-    if text != orig:
-        write_text_keep_nl(path, text, nl)
-        print(f"  [PÄIVITETTY] {path.name}: ohittaa jo ulosleimatun vuoron hälytykset ja välittää shiftStartMs+shiftEndMs")
-        return True
-    print(f"  [OK - jo sovellettu] {path.name}")
-    return False
-
-
-# 3. NativeStampView.kt
-def patch_native_stamp_view(path: Path) -> bool:
-    text, nl = read_text_keep_nl(path)
-    orig = text
-
-    replacements = [
-        (
-            """                recordDemoStamp(wantIn)
-                UiStyleHelper.performStampSuccessHaptic(context)
-                ShiftReminderReceiver.cancelActiveStampNotifications(context)""",
-            """                recordDemoStamp(wantIn)
-                UiStyleHelper.performStampSuccessHaptic(context)
-                ShiftReminderReceiver.recordLocalStampCompleted(context, stampedIn = wantIn)""",
-        ),
-        (
-            """                    res.updatedState?.let {
-                        currentState = it
-                        selectedReasonCodeId = it.defaultReasonCode
-                        renderStateIfChanged(it, forceRender = true)
-                    }
-                    ShiftReminderReceiver.cancelActiveStampNotifications(context)""",
-            """                    res.updatedState?.let {
-                        currentState = it
-                        selectedReasonCodeId = it.defaultReasonCode
-                        renderStateIfChanged(it, forceRender = true)
-                    }
-                    ShiftReminderReceiver.recordLocalStampCompleted(context, stampedIn = wantIn)""",
-        ),
-        (
-            """                is StampSubmitResult.AlreadyInDirection -> {
-                    UiStyleHelper.performStampInfoHaptic(context)
-                    ShiftReminderReceiver.cancelActiveStampNotifications(context)""",
-            """                is StampSubmitResult.AlreadyInDirection -> {
-                    UiStyleHelper.performStampInfoHaptic(context)
-                    ShiftReminderReceiver.recordLocalStampCompleted(context, stampedIn = wantIn)""",
-        ),
-        (
-            """            recordDemoStamp(wantIn)
-            UiStyleHelper.performStampSuccessHaptic(context)
-            editComment.setText("")
-            ShiftReminderReceiver.cancelActiveStampNotifications(context)""",
-            """            recordDemoStamp(wantIn)
-            UiStyleHelper.performStampSuccessHaptic(context)
-            editComment.setText("")
-            ShiftReminderReceiver.recordLocalStampCompleted(context, stampedIn = wantIn)""",
-        ),
-        (
-            """                    result.updatedState?.let {
-                        currentState = it
-                        selectedReasonCodeId = it.defaultReasonCode
-                        txtStatus.text = UiStyleHelper.formatUpdatedLabel(context, lastSuccessfulStampMs, isCache = false)
-                        renderStateIfChanged(it, forceRender = true)
-                    }
-                    ShiftReminderReceiver.cancelActiveStampNotifications(context)""",
-            """                    result.updatedState?.let {
-                        currentState = it
-                        selectedReasonCodeId = it.defaultReasonCode
-                        txtStatus.text = UiStyleHelper.formatUpdatedLabel(context, lastSuccessfulStampMs, isCache = false)
-                        renderStateIfChanged(it, forceRender = true)
-                    }
-                    ShiftReminderReceiver.recordLocalStampCompleted(
-                        context,
-                        stampedIn = result.directionUsed.equals("IN", ignoreCase = true)
-                    )""",
-        ),
-        (
-            """                is StampSubmitResult.AlreadyInDirection -> {
-                    UiStyleHelper.performStampInfoHaptic(context)
-                    ShiftReminderReceiver.cancelActiveStampNotifications(context)
-                    loadState(forceNetwork = true, fromSwipe = false)""",
-            """                is StampSubmitResult.AlreadyInDirection -> {
-                    UiStyleHelper.performStampInfoHaptic(context)
-                    ShiftReminderReceiver.recordLocalStampCompleted(
-                        context,
-                        stampedIn = result.nextDirection.equals("OUT", ignoreCase = true)
+            val entryPeriod = resolvePeriodRange(entry.date, anchorMonday)
+            val entryDayBalance = if (balanceEnabled) {
+                periodBalanceCache.getOrPut(entryPeriod.start) {
+                    PeriodBalanceManager.computePeriodBalance(
+                        context = context,
+                        periodStart = entryPeriod.start,
+                        periodEnd = entryPeriod.end,
+                        combinedDayMap = combinedMap,
+                        availableMonths = availableMonths
                     )
-                    loadState(forceNetwork = true, fromSwipe = false)""",
-        ),
-    ]
+                }?.dayDetails?.get(entry.date)
+            } else {
+                null
+            }
 
-    for old, new in replacements:
-        if old in text:
-            text = text.replace(old, new, 1)
+            var dayHasContent = false"""
+        if old_day_hdr in text:
+            text = text.replace(old_day_hdr, new_day_hdr, 1)
+
+    past_week_block = """            val showPastWeekComparison = balanceEnabled &&
+                hasPastPlannedVsActualDiff(entry.date, entry.shifts, entryDayBalance)
+            if (showPastWeekComparison && entryDayBalance != null) {
+                dayHasContent = true
+                val diffMin = entryDayBalance.actualMinutes - entryDayBalance.plannedMinutes
+                val diffStr = PeriodBalanceManager.formatSignedExact(diffMin, en)
+                val plannedDur = formatShiftDurationExact(entryDayBalance.plannedMinutes, en)
+                val actualDur = formatShiftDurationExact(entryDayBalance.actualMinutes, en)
+                val (cBg, cBd, cFg) = when {
+                    diffMin > 0 -> UiStyleHelper.positiveColors(context)
+                    diffMin < 0 -> UiStyleHelper.negativeColors(context)
+                    else -> UiStyleHelper.infoColors(context)
+                }
+                val cmpBox = LinearLayout(context).apply {
+                    orientation = VERTICAL
+                    background = UiStyleHelper.hairlineBg(context, cBg, 8f, cBd)
+                    setPadding(dp(10), dp(5), dp(10), dp(5))
+                }
+                cmpBox.addView(
+                    TextView(context).apply {
+                        text = if (en) {
+                            "Planned: ${entryDayBalance.plannedStartText}–${entryDayBalance.plannedEndText} ($plannedDur)"
+                        } else {
+                            "Suunniteltu: ${entryDayBalance.plannedStartText}–${entryDayBalance.plannedEndText} ($plannedDur)"
+                        }
+                        setTextColor(mutedColor)
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+                        UiStyleHelper.applyTabularNums(this)
+                    }
+                )
+                cmpBox.addView(
+                    TextView(context).apply {
+                        text = if (en) {
+                            "Actual: ${entry.shifts.first().startText}–${entry.shifts.last().endText} ($actualDur) • $diffStr"
+                        } else {
+                            "Toteutunut: ${entry.shifts.first().startText}–${entry.shifts.last().endText} ($actualDur) • $diffStr"
+                        }
+                        setTextColor(Color.parseColor(cFg))
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                        setTypeface(null, Typeface.BOLD)
+                        setPadding(0, dp(1), 0, 0)
+                        UiStyleHelper.applyTabularNums(this)
+                    }
+                )
+                dayCard.addView(
+                    cmpBox,
+                    LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6) }
+                )
+            }"""
+
+    # Case A: post-shift-diff-patch structure (has `if (entryDayBalance != null && !entryDayBalance.isCreditedSick && entryDayBalance.changeKind != DayShiftChangeKind.NONE)`)
+    old_ch_cond = """            if (entryDayBalance != null &&
+                !entryDayBalance.isCreditedSick &&
+                entryDayBalance.changeKind != DayShiftChangeKind.NONE
+            ) {"""
+    new_ch_cond = (
+        past_week_block
+        + "\n\n"
+        + """            if (entryDayBalance != null &&
+                !entryDayBalance.isCreditedSick &&
+                entryDayBalance.changeKind != DayShiftChangeKind.NONE &&
+                !(showPastWeekComparison && entryDayBalance.changeKind == DayShiftChangeKind.CHANGED)
+            ) {"""
+    )
+
+    if "val showPastWeekComparison = balanceEnabled &&" not in text:
+        if old_ch_cond in text:
+            text = text.replace(old_ch_cond, new_ch_cond, 1)
+        else:
+            # Case B: base zip without previous shift-diff patch
+            old_after_shifts = """                dayCard.addView(
+                    TextView(context).apply {
+                        text = detailLine
+                        setTextColor(fgCol)
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                        setTypeface(null, Typeface.BOLD)
+                        background = if (isOtherLocList) wrapOtherLocationDrawable(context, baseListBg, 8f) else baseListBg
+                        setPadding(dp(10), dp(6), dp(10), dp(6))
+                        UiStyleHelper.applyTabularNums(this)
+                    },
+                    LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6) }
+                )
+            }"""
+            if old_after_shifts in text:
+                text = text.replace(old_after_shifts, old_after_shifts + "\n\n" + past_week_block, 1)
 
     if text != orig:
         write_text_keep_nl(path, text, nl)
-        print("  [PÄIVITETTY] NativeStampView.kt: kirjaa onnistuneen leimauksen ja peruu vuoron vanhat hälytykset")
+        print("  [PÄIVITETTY] NativeShiftsWeekListSheet.kt: menneiden vuorojen suunniteltu vs. toteutunut -vertailu")
         return True
-    print("  [OK - jo sovellettu] NativeStampView.kt")
-    return False
-
-
-# 4. QuickStampActivity.kt
-def patch_quick_stamp_activity(path: Path) -> bool:
-    text, nl = read_text_keep_nl(path)
-    orig = text
-
-    replacements = [
-        (
-            """                is StampSubmitResult.Success -> {
-                    ShiftReminderReceiver.cancelActiveStampNotifications(this@QuickStampActivity)""",
-            """                is StampSubmitResult.Success -> {
-                    ShiftReminderReceiver.recordLocalStampCompleted(this@QuickStampActivity, stampedIn = wantIn)""",
-        ),
-        (
-            """                is StampSubmitResult.AlreadyInDirection -> {
-                    ShiftReminderReceiver.cancelActiveStampNotifications(this@QuickStampActivity)""",
-            """                is StampSubmitResult.AlreadyInDirection -> {
-                    ShiftReminderReceiver.recordLocalStampCompleted(this@QuickStampActivity, stampedIn = wantIn)""",
-        ),
-        (
-            """                val nowTime = DemoModeHelper.recordDemoStamp(this@QuickStampActivity, wantIn)
-
-                ShiftReminderReceiver.cancelActiveStampNotifications(this@QuickStampActivity)""",
-            """                val nowTime = DemoModeHelper.recordDemoStamp(this@QuickStampActivity, wantIn)
-
-                ShiftReminderReceiver.recordLocalStampCompleted(this@QuickStampActivity, stampedIn = wantIn)""",
-        ),
-        (
-            """                    val appCtx = applicationContext
-                    ShiftReminderReceiver.cancelActiveStampNotifications(appCtx)""",
-            """                    val appCtx = applicationContext
-                    ShiftReminderReceiver.recordLocalStampCompleted(appCtx, stampedIn = wantIn)""",
-        ),
-    ]
-
-    for old, new in replacements:
-        if old in text:
-            text = text.replace(old, new, 1)
-
-    if text != orig:
-        write_text_keep_nl(path, text, nl)
-        print("  [PÄIVITETTY] QuickStampActivity.kt: kirjaa pikaleimauksen ja peruu vuoron vanhat hälytykset")
-        return True
-    print("  [OK - jo sovellettu] QuickStampActivity.kt")
+    print("  [OK - jo sovellettu] NativeShiftsWeekListSheet.kt")
     return False
 
 
@@ -793,14 +389,10 @@ def main() -> int:
         print("[VIRHE] Paketinhakemistoa fi/numeron/vuorovahti ei löytynyt.")
         return 1
 
-    scheduler_file = "ShiftReminderScheduler.kt" if (pkg / "ShiftReminderScheduler.kt").exists() else "CalendarSyncHelper.kt"
-
     changed = 0
     tasks = [
-        ("ShiftReminderReceiver.kt", patch_shift_reminder_receiver),
-        (scheduler_file, patch_reminder_scheduler),
-        ("NativeStampView.kt", patch_native_stamp_view),
-        ("QuickStampActivity.kt", patch_quick_stamp_activity),
+        ("NativeShiftsDialogs.kt", patch_native_shifts_dialogs),
+        ("NativeShiftsWeekListSheet.kt", patch_native_shifts_week_list),
     ]
 
     for fname, fn in tasks:
