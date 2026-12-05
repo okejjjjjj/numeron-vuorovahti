@@ -30,6 +30,7 @@ import java.time.LocalDate
 import java.time.YearMonth
 import java.time.ZoneId
 import java.time.ZoneOffset
+import java.time.temporal.ChronoUnit
 
 internal fun NativeShiftsView.showMoreActionsSheet() {
     val en = DemoModeHelper.isEnglish(context)
@@ -231,6 +232,45 @@ internal fun NativeShiftsView.showPeriodSummaryDialog(
                 text = if (en) "No shifts loaded for this period yet" else "Ei ladattuja vuoroja tälle jaksolle"
                 setTextColor(Color.parseColor(UiStyleHelper.textMutedHex(context)))
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+            }
+        )
+    }
+    val periodDeadline = ShiftDomainUtils.findRequestDeadlineForDate(context, periodStart)
+    if (periodDeadline != null) {
+        val today = LocalDate.now()
+        val dlDateStr = periodDeadline.deadlineDate.format(FMT_DATE_SINGLE)
+        val isClosed = today.isAfter(periodDeadline.deadlineDate)
+        val daysLeft = ChronoUnit.DAYS.between(today, periodDeadline.deadlineDate)
+        val dlText = when {
+            isClosed -> if (en) {
+                "Request deadline ended on $dlDateStr"
+            } else {
+                "Toiveiden jättöaika päättyi $dlDateStr"
+            }
+            daysLeft == 0L -> if (en) {
+                "Request deadline: today ($dlDateStr)"
+            } else {
+                "Toiveiden jättöaika: tänään ($dlDateStr)"
+            }
+            else -> if (en) {
+                "Request deadline: $dlDateStr ($daysLeft d left)"
+            } else {
+                "Toiveiden jättöaika: $dlDateStr mennessä ($daysLeft pv jäljellä)"
+            }
+        }
+        val dlColorHex = when {
+            isClosed -> UiStyleHelper.textMutedHex(context)
+            daysLeft <= 3L -> UiStyleHelper.warningIconHex(context)
+            else -> UiStyleHelper.accentHex(context)
+        }
+        summaryBox.addView(
+            TextView(context).apply {
+                text = dlText
+                setTextColor(Color.parseColor(dlColorHex))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                setTypeface(null, if (isClosed) Typeface.NORMAL else Typeface.BOLD)
+                setPadding(0, dp(6), 0, 0)
+                UiStyleHelper.applyTabularNums(this)
             }
         )
     }
@@ -1029,6 +1069,33 @@ internal fun NativeShiftsView.showDayDetailsDialog(
             dialog.dismiss()
             showSurroundingDaysListSheet(date)
         }
+    }
+    val dayDeadline = ShiftDomainUtils.findRequestDeadlineForDate(context, date)
+    if (dayDeadline != null && isRequestDayAllowed) {
+        val today = LocalDate.now()
+        val dlDateStr = dayDeadline.deadlineDate.format(FMT_DATE_SINGLE)
+        val daysLeft = ChronoUnit.DAYS.between(today, dayDeadline.deadlineDate)
+        val dlHint = if (daysLeft == 0L) {
+            if (en) "Request deadline: today ($dlDateStr)" else "Toiveiden jättöaika: tänään ($dlDateStr)"
+        } else {
+            if (en) "Requests open until $dlDateStr" else "Toiveet $dlDateStr mennessä"
+        }
+        val dlHintColor = if (daysLeft <= 3L) {
+            UiStyleHelper.warningIconHex(context)
+        } else {
+            UiStyleHelper.textMutedHex(context)
+        }
+        root.addView(
+            TextView(context).apply {
+                text = dlHint
+                setTextColor(Color.parseColor(dlHintColor))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                setTypeface(null, if (daysLeft <= 3L) Typeface.BOLD else Typeface.NORMAL)
+                setPadding(dp(2), 0, dp(2), dp(6))
+                UiStyleHelper.applyTabularNums(this)
+            },
+            LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
+        )
     }
     val dayActionRow = LinearLayout(context).apply {
         orientation = HORIZONTAL

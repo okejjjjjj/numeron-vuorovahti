@@ -222,6 +222,46 @@ object DemoModeHelper {
         )
     }
 
+    fun generateDemoBulletins(context: Context): List<BulletinItem> {
+        val en = isEnglish(context)
+        val today = LocalDate.now()
+        val futureRange = ShiftDomainUtils.resolvePeriodRange(context, today.plusDays(42))
+        val deadlineDate = today.plusDays(5)
+        val rangeStr = "${futureRange.start.dayOfMonth}.${futureRange.start.monthValue}.-${futureRange.end.dayOfMonth}.${futureRange.end.monthValue}.${futureRange.end.year}"
+        val dlStr = "${deadlineDate.dayOfMonth}.${deadlineDate.monthValue}.${deadlineDate.year}"
+        return listOf(
+            BulletinItem(
+                title = if (en) "Shift requests for upcoming period" else "Työvuorotoiveet tulevalle jaksolle",
+                dateText = today.minusDays(1).format(FMT_FULL_DATE),
+                htmlBody = if (en) {
+                    "<p>Shift requests for period ($rangeStr) must be submitted by <b>$dlStr</b>.</p>" +
+                        "<p>Remember to add notes for any training or partial-day requests.</p>"
+                } else {
+                    "<p>Jakson ($rangeStr) työvuorotoiveet tulee jättää <b>$dlStr</b> mennessä.</p>" +
+                        "<p>Lisääthän selitteen koulutuspäiviin ja osapäivätoiveisiin.</p>"
+                }
+            ),
+            BulletinItem(
+                title = if (en) "Updated time stamping instructions" else "Päivitetty ohje työaikaleimauksiin",
+                dateText = today.minusDays(6).format(FMT_FULL_DATE),
+                htmlBody = if (en) {
+                    "<p>If you forget to clock in or out, you can add a missing stamp directly from the Stamping tab.</p>"
+                } else {
+                    "<p>Unohtuneen leimauksen voi lisätä suoraan Leimaus-näkymän <b>Lisää puuttuva leimaus</b> -toiminnolla.</p>"
+                }
+            ),
+            BulletinItem(
+                title = if (en) "Planned maintenance window" else "Suunniteltu huoltokatko viikonloppuna",
+                dateText = today.minusDays(14).format(FMT_FULL_DATE),
+                htmlBody = if (en) {
+                    "<p>Short maintenance break on Sunday between 02:00 and 03:00.</p>"
+                } else {
+                    "<p>Järjestelmässä on lyhyt huoltokatko sunnuntain vastaisena yönä klo 02.00–03.00.</p>"
+                }
+            )
+        )
+    }
+
     fun clearDemoDataOnExit(context: Context, onCleared: (() -> Unit)? = null) {
         val appCtx = context.applicationContext
         CalendarSyncHelper.clearCachedShifts(appCtx)
@@ -236,6 +276,7 @@ object DemoModeHelper {
             .remove("demo_stamp_history")
             .remove("demo_language")
             .remove("demo_shift_variant")
+            .remove("bulletin_request_deadlines_json")
             .apply()
         AppCoroutines.launchIo {
             try {

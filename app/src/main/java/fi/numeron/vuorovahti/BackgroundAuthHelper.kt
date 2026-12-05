@@ -98,8 +98,14 @@ object BackgroundAuthHelper {
                 .putLong("last_valid_session_ms", 0L)
                 .remove("failed_auth_fingerprint")
                 .remove("failed_auth_message")
+                .remove("bulletins_widget_base_url")
+                .remove("bulletins_widget_id")
+                .remove("bulletins_widget_url")
+                .remove("bulletins_widget_checked_ms")
+                .remove("bulletin_request_deadlines_json")
                 .apply()
             SessionCookieStore.clear(context)
+            NumeronCacheStore.clearMemoryCaches()
         }
     }
 

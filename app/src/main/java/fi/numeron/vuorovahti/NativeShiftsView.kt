@@ -501,7 +501,8 @@ class NativeShiftsView(
         val openChangesKey = CalendarChangeTracker.getLastChanges(context)
             .joinToString(";") { "${it.id}:${it.type.name}" }
         val reqCacheTs = ShiftRequestsHelper.getRequestsCacheTimestamp(context)
-        return "$displayedMonth|$en|$isDemo|$themeKey|$tinted|$morningRgb|$highlightOther|$homeUnit|$eveningRgb|$nightRgb|$showPeriods|$showHolidays|$showShortRest|$balanceEnabled|$balVer|$currentMonthLoaded|${adjacentLoadedMonths.size}|$anchor|$openChangesKey|$reqCacheTs|${LocalDate.now()}"
+        val dlVer = NumeronCacheStore.requestDeadlinesVersion
+        return "$displayedMonth|$en|$isDemo|$themeKey|$tinted|$morningRgb|$highlightOther|$homeUnit|$eveningRgb|$nightRgb|$showPeriods|$showHolidays|$showShortRest|$balanceEnabled|$balVer|$currentMonthLoaded|${adjacentLoadedMonths.size}|$anchor|$openChangesKey|$reqCacheTs|$dlVer|${LocalDate.now()}"
     }
 
     internal fun renderCalendarGridIfChanged(forceRender: Boolean = false) {
@@ -1169,6 +1170,39 @@ class NativeShiftsView(
                             marginStart = dp(6)
                         }
                     )
+                } else {
+                    val periodDeadline = ShiftDomainUtils.findRequestDeadlineForDate(context, periodStart)
+                    if (periodDeadline != null) {
+                        val dlShort = periodDeadline.deadlineDate.format(FMT_SHORT_DATE)
+                        val isClosed = today.isAfter(periodDeadline.deadlineDate)
+                        val daysLeft = ChronoUnit.DAYS.between(today, periodDeadline.deadlineDate)
+                        val dlLabel = if (isClosed) {
+                            if (en) "Requests closed $dlShort" else "Toiveet suljettu $dlShort"
+                        } else {
+                            if (en) "Requests by $dlShort" else "Toiveet $dlShort asti"
+                        }
+                        val dlColor = when {
+                            isClosed -> textMutedColor
+                            daysLeft <= 3L -> Color.parseColor(UiStyleHelper.warningIconHex(context))
+                            else -> periodAccentColor
+                        }
+                        val dlTv = TextView(context).apply {
+                            text = dlLabel
+                            gravity = Gravity.END
+                            setTextColor(dlColor)
+                            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
+                            setTypeface(null, if (isClosed) Typeface.NORMAL else Typeface.BOLD)
+                            maxLines = 1
+                            ellipsize = TextUtils.TruncateAt.END
+                            UiStyleHelper.applyTabularNums(this)
+                        }
+                        topLine.addView(
+                            dlTv,
+                            LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply {
+                                marginStart = dp(6)
+                            }
+                        )
+                    }
                 }
                 periodContent.addView(topLine, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
 

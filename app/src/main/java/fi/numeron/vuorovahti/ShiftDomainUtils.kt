@@ -5,6 +5,7 @@ import java.io.File
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
+import java.time.format.DateTimeFormatter
 
 /**
  * Keskitetty domain-logiikka vuorojen kestoille ja luokittelulle, kotiosastotarkistukselle,
@@ -31,6 +32,12 @@ internal object ShiftDomainUtils {
     private val LEADING_NUMS_REGEX = Regex("^\\d+\\s*")
     private val NON_ALNUM_REGEX = Regex("[^a-zåäö0-9]+")
     private val MULTI_SPACE_REGEX = Regex("\\s+")
+    private val HTML_TAG_REGEX = Regex("<[^>]+>")
+    private val BULLETIN_RANGE_REGEX = Regex("(\\d{1,2})\\.(\\d{1,2})\\.(?:(\\d{4}))?\\s*[-–—]\\s*(\\d{1,2})\\.(\\d{1,2})\\.(\\d{4})")
+    private val BULLETIN_PERIOD_LABEL_REGEX = Regex("(?:jakso\\w*|lista\\w*|period)\\s+(\\d{1,2}/\\d{4})", RegexOption.IGNORE_CASE)
+    private val BULLETIN_DEADLINE_BEFORE_REGEX = Regex("(\\d{1,2})\\.(\\d{1,2})\\.(?:(\\d{4}))?(?:\\s*(?:klo\\s*\\d{1,2}[:.]\\d{2}))?\\s*mennessä", RegexOption.IGNORE_CASE)
+    private val BULLETIN_DEADLINE_AFTER_REGEX = Regex("(?:viimeistään|päättyy|sulkeutuu|by|deadline|until)\\s+(?:[a-zäöå]+\\s+)?(\\d{1,2})\\.(\\d{1,2})\\.(?:(\\d{4}))?", RegexOption.IGNORE_CASE)
+    private val FMT_DEADLINE_FULL: DateTimeFormatter = DateTimeFormatter.ofPattern("d.M.yyyy")
     private val fileIoLock = Any()
 
     fun normalizeRequestFilter(filter: String): String = when (filter) {
@@ -124,36 +131,135 @@ internal object ShiftDomainUtils {
     fun resolvePeriodRange(context: Context, date: LocalDate): PeriodRange =
         resolvePeriodRange(date, resolvePeriodAnchorMonday(context))
 
+    fun parseRequestDeadlineFromBulletin(item: BulletinItem): PeriodRequestDeadline? {
+        val plainBody = item.htmlBody
+            .replace("&nbsp;", " ", ignoreCase = true)
+            .replace("&ndash;", "-", ignoreCase = true)
+            .replace("&mdash;", "-", ignoreCase = true)
+            .replace(HTML_TAG_REGEX, " ")
+            .replace(MULTI_SPACE_REGEX, " ")
+            .trim()
+        val combined = "${item.title} $plainBody".trim()
+        val lower = combined.lowercase()
+        if (!lower.contains("toive") && !lower.contains("request")) return null
+
+        val rangeMatch = BULLETIN_RANGE_REGEX.find(combined) ?: return null
+        val sDay = rangeMatch.groupValues[1].toIntOrNull() ?: return null
+        val sMonth = rangeMatch.groupValues[2].toIntOrNull() ?: return null
+        val sYearRaw = rangeMatch.groupValues[3].toIntOrNull()
+        val eDay = rangeMatch.groupValues[4].toIntOrNull() ?: return null
+        val eMonth = rangeMatch.groupValues[5].toIntOrNull() ?: return null
+        val eYear = rangeMatch.groupValues[6].toIntOrNull() ?: return null
+        val sYear = sYearRaw ?: if (sMonth > eMonth) eYear - 1 else eYear
+
+        val periodStart = try { LocalDate.of(sYear, sMonth, sDay) } catch (_: Exception) { return null }
+        val periodEnd = try { LocalDate.of(eYear, eMonth, eDay) } catch (_: Exception) { return null }
+        val spanDays = ChronoUnit.DAYS.between(periodStart, periodEnd) + 1L
+        if (spanDays !in 7L..60L) return null
+
+        val withoutRange = combined.substring(0, rangeMatch.range.first) + " " +
+            combined.substring(rangeMatch.range.last + 1)
+        val dlMatch = BULLETIN_DEADLINE_BEFORE_REGEX.find(withoutRange)
+            ?: BULLETIN_DEADLINE_AFTER_REGEX.find(withoutRange)
+            ?: return null
+        val dDay = dlMatch.groupValues[1].toIntOrNull() ?: return null
+        val dMonth = dlMatch.groupValues[2].toIntOrNull() ?: return null
+        val dYearRaw = dlMatch.groupValues[3].toIntOrNull()
+        val deadlineDate = try {
+            if (dYearRaw != null) {
+                LocalDate.of(dYearRaw, dMonth, dDay)
+            } else {
+                val cand = LocalDate.of(periodStart.year, dMonth, dDay)
+                if (!cand.isBefore(periodStart)) LocalDate.of(periodStart.year - 1, dMonth, dDay) else cand
+            }
+        } catch (_: Exception) {
+            return null
+        }
+
+        val daysBeforeStart = ChronoUnit.DAYS.between(deadlineDate, periodStart)
+        if (daysBeforeStart !in 1L..180L) return null
+
+        val periodLabel = BULLETIN_PERIOD_LABEL_REGEX.find(combined)?.groupValues?.getOrNull(1).orEmpty()
+        return PeriodRequestDeadline(
+            periodStart = periodStart,
+            periodEnd = periodEnd,
+            deadlineDate = deadlineDate,
+            periodLabel = periodLabel
+        )
+    }
+
+    fun parseRequestDeadlinesFromBulletins(items: List<BulletinItem>): List<PeriodRequestDeadline> {
+        if (items.isEmpty()) return emptyList()
+        val byStart = LinkedHashMap<LocalDate, PeriodRequestDeadline>()
+        for (item in items) {
+            val parsed = parseRequestDeadlineFromBulletin(item) ?: continue
+            // Uusin tiedote (listan alkupäässä) jää voimaan samalle jaksolle
+            byStart.putIfAbsent(parsed.periodStart, parsed)
+        }
+        return byStart.values.sortedBy { it.periodStart }
+    }
+
+    fun findRequestDeadlineForDate(context: Context, targetDate: LocalDate): PeriodRequestDeadline? {
+        val deadlines = if (DemoModeHelper.isDemoEnabled(context)) {
+            parseRequestDeadlinesFromBulletins(DemoModeHelper.generateDemoBulletins(context))
+        } else {
+            NumeronCacheStore.loadKnownRequestDeadlines(context)
+        }
+        return deadlines.firstOrNull { d ->
+            !targetDate.isBefore(d.periodStart) && !targetDate.isAfter(d.periodEnd)
+        }
+    }
+
     fun getNewRequestBlockReason(context: Context, targetDate: LocalDate, en: Boolean): String? {
+        val today = LocalDate.now()
         val anchorMonday = resolvePeriodAnchorMonday(context)
         val targetIdx = resolvePeriodRange(targetDate, anchorMonday).index
-        val currentIdx = resolvePeriodRange(LocalDate.now(), anchorMonday).index
-        return when {
-            targetIdx < currentIdx -> if (en) {
+        val currentIdx = resolvePeriodRange(today, anchorMonday).index
+        if (targetIdx < currentIdx) {
+            return if (en) {
                 "You cannot submit requests for a past list"
             } else {
                 "Et voi esittää toiveita menneelle listalle"
             }
-            targetIdx == currentIdx -> if (en) {
+        }
+        if (targetIdx == currentIdx) {
+            return if (en) {
                 "You cannot submit requests for the current list"
             } else {
                 "Et voi esittää toiveita meneillään olevalle listalle"
             }
-            targetIdx == currentIdx + 1L -> if (en) {
+        }
+
+        val bulletinDeadline = findRequestDeadlineForDate(context, targetDate)
+        if (bulletinDeadline != null) {
+            return if (today.isAfter(bulletinDeadline.deadlineDate)) {
+                val dlStr = bulletinDeadline.deadlineDate.format(FMT_DEADLINE_FULL)
+                val lbl = bulletinDeadline.periodLabel
+                if (en) {
+                    if (lbl.isNotEmpty()) "Request deadline for period $lbl ended on $dlStr"
+                    else "Request deadline for this period ended on $dlStr"
+                } else {
+                    if (lbl.isNotEmpty()) "Jakson $lbl toiveiden jättöaika päättyi $dlStr"
+                    else "Toiveiden jättöaika tälle jaksolle päättyi $dlStr"
+                }
+            } else {
+                null
+            }
+        }
+
+        return if (targetIdx == currentIdx + 1L) {
+            if (en) {
                 "You cannot submit requests for the next list"
             } else {
                 "Et voi esittää toiveita seuraavalle listalle"
             }
-            else -> null
+        } else {
+            null
         }
     }
 
-    fun isNewRequestBlockedForPeriod(context: Context, targetDate: LocalDate): Boolean {
-        val anchorMonday = resolvePeriodAnchorMonday(context)
-        val targetIdx = resolvePeriodRange(targetDate, anchorMonday).index
-        val currentIdx = resolvePeriodRange(LocalDate.now(), anchorMonday).index
-        return targetIdx < currentIdx + 2L
-    }
+    fun isNewRequestBlockedForPeriod(context: Context, targetDate: LocalDate): Boolean =
+        getNewRequestBlockReason(context, targetDate, en = false) != null
 
     fun writeFileAtomically(file: File, content: String) {
         synchronized(fileIoLock) {

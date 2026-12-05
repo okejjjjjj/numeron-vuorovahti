@@ -119,3 +119,16 @@ sealed class RequestSubmitResult {
     data class Rejected(val message: String) : RequestSubmitResult()
     data class Failed(val message: String) : RequestSubmitResult()
 }
+
+data class BulletinItem(
+    val title: String,
+    val dateText: String,
+    val htmlBody: String
+)
+
+data class PeriodRequestDeadline(
+    val periodStart: LocalDate,
+    val periodEnd: LocalDate,
+    val deadlineDate: LocalDate,
+    val periodLabel: String = ""
+)

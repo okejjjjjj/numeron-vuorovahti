@@ -50,6 +50,7 @@ import java.time.format.DateTimeFormatter
 import kotlin.math.abs
 import android.graphics.drawable.Drawable
 import java.time.YearMonth
+import android.text.TextUtils
 
 class NativeStampView(
     context: Context,
@@ -59,6 +60,9 @@ class NativeStampView(
 
     companion object {
         private const val PREFS_NAME = "NumeronPrefs"
+        private const val INITIAL_VISIBLE_STAMPS = 4
+        private const val STAMPS_PAGE_STEP = 6
+        private const val BULLETINS_REFRESH_INTERVAL_MS = 5L * 60_000L
         internal val FMT_TIME: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
         private val FMT_SHORT_DATE: DateTimeFormatter = DateTimeFormatter.ofPattern("d.M.")
         internal val FMT_FULL_DATE: DateTimeFormatter = DateTimeFormatter.ofPattern("dd.MM.yyyy")
@@ -95,8 +99,13 @@ class NativeStampView(
     private var cachedNextShiftText: String? = null
     private var cachedWorkShifts: List<WorkShift>? = null
     private var cachedPeriodBalance: PeriodBalanceResult? = null
+    private var visibleStampsLimit: Int = INITIAL_VISIBLE_STAMPS
+    private var lastRenderedVisibleLimit: Int = INITIAL_VISIBLE_STAMPS
+    private var currentBulletins: List<BulletinItem> = emptyList()
+    private var lastBulletinsFetchMs: Long = 0L
     private var loadJob: Job? = null
     private var moreStampsJob: Job? = null
+    private var bulletinsJob: Job? = null
     private var pendingAutoFinishRunnable: Runnable? = null
 
     private val tickerHandler = Handler(Looper.getMainLooper())
@@ -119,6 +128,14 @@ class NativeStampView(
     private val todayCard: LinearLayout
     private val stampCard: LinearLayout
     private val historyCard: LinearLayout
+    private val bulletinsCard: LinearLayout
+    private val txtBulletinsCaption: TextView
+    private val bulletinUnreadDot: View
+    private val btnAllBulletins: Button
+    private val bulletinLatestRow: LinearLayout
+    private val txtBulletinLatestTitle: TextView
+    private val txtBulletinLatestMeta: TextView
+    private val imgBulletinChevron: ImageView
 
     private val txtTodayCaption: TextView
     private val btnRefresh: ImageButton
@@ -502,7 +519,113 @@ class NativeStampView(
         }
         historyCard.addView(btnShowMore, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
 
-        content.addView(historyCard, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        content.addView(
+            historyCard,
+            LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = dp(12)
+            }
+        )
+
+        // === KORTTI 4: TIEDOTTEET ===
+        bulletinsCard = LinearLayout(context).apply {
+            orientation = VERTICAL
+            setPadding(dp(16), dp(14), dp(16), dp(12))
+            visibility = View.GONE
+        }
+
+        val bulletinsHeader = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, 0, 0, dp(6))
+        }
+        txtBulletinsCaption = TextView(context).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            setTypeface(null, Typeface.BOLD)
+            letterSpacing = 0.08f
+        }
+        bulletinsHeader.addView(txtBulletinsCaption, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
+
+        bulletinUnreadDot = View(context).apply {
+            visibility = View.GONE
+        }
+        bulletinsHeader.addView(
+            bulletinUnreadDot,
+            LayoutParams(dp(7), dp(7)).apply {
+                marginStart = dp(7)
+            }
+        )
+
+        bulletinsHeader.addView(View(context), LayoutParams(0, 1, 1f))
+
+        btnAllBulletins = Button(context).apply {
+            isAllCaps = false
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            setTypeface(null, Typeface.BOLD)
+            background = UiStyleHelper.rippleTransparentBg(context, 10f)
+            setPadding(dp(8), dp(4), dp(4), dp(4))
+            minHeight = 0
+            minimumHeight = dp(32)
+            minWidth = 0
+            minimumWidth = 0
+            setOnClickListener {
+                if (currentBulletins.isEmpty()) return@setOnClickListener
+                UiStyleHelper.performTickHaptic(it)
+                NativeBulletinsSheet.showAllBulletinsSheet(context, currentBulletins) {
+                    renderBulletinsCard()
+                }
+            }
+        }
+        bulletinsHeader.addView(btnAllBulletins, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
+        bulletinsCard.addView(bulletinsHeader, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+
+        bulletinLatestRow = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = UiStyleHelper.rippleTransparentBg(context, 10f)
+            setPadding(dp(4), dp(8), dp(2), dp(6))
+            setOnClickListener {
+                val latest = currentBulletins.firstOrNull() ?: return@setOnClickListener
+                UiStyleHelper.performTickHaptic(it)
+                NativeBulletinsSheet.showBulletinDetailSheet(
+                    context = context,
+                    item = latest,
+                    onSeenChanged = { renderBulletinsCard() }
+                )
+            }
+        }
+
+        val bulletinTextCol = LinearLayout(context).apply {
+            orientation = VERTICAL
+        }
+        txtBulletinLatestTitle = TextView(context).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
+            setTypeface(null, Typeface.BOLD)
+            maxLines = 2
+            ellipsize = TextUtils.TruncateAt.END
+        }
+        bulletinTextCol.addView(txtBulletinLatestTitle, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+
+        txtBulletinLatestMeta = TextView(context).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setPadding(0, dp(3), 0, 0)
+            UiStyleHelper.applyTabularNums(this)
+        }
+        bulletinTextCol.addView(txtBulletinLatestMeta, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+
+        bulletinLatestRow.addView(bulletinTextCol, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+
+        imgBulletinChevron = ImageView(context).apply {
+            scaleType = ImageView.ScaleType.CENTER_INSIDE
+        }
+        bulletinLatestRow.addView(
+            imgBulletinChevron,
+            LayoutParams(dp(18), dp(18)).apply {
+                marginStart = dp(8)
+            }
+        )
+        bulletinsCard.addView(bulletinLatestRow, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+
+        content.addView(bulletinsCard, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         scroll.addView(content, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         swipeRefresh.addView(scroll)
         addView(swipeRefresh, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
@@ -547,6 +670,13 @@ class NativeStampView(
             accentHex = accent,
             strong = false
         )
+        bulletinsCard.background = UiStyleHelper.cardCornerAccentBg(
+            context = context,
+            fillHex = card,
+            radiusDp = 16f,
+            accentHex = accent,
+            strong = false
+        )
 
         txtTodayCaption.setTextColor(mutedColor)
         txtStatus.setTextColor(mutedColor)
@@ -573,6 +703,17 @@ class NativeStampView(
 
         txtLatestCaption.setTextColor(mutedColor)
         btnShowMore.setTextColor(accentColor)
+        txtBulletinsCaption.setTextColor(mutedColor)
+        btnAllBulletins.setTextColor(accentColor)
+        txtBulletinLatestTitle.setTextColor(strongColor)
+        txtBulletinLatestMeta.setTextColor(mutedColor)
+        bulletinUnreadDot.background = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(accentColor)
+        }
+        imgBulletinChevron.setImageDrawable(
+            UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_chevron_small, UiStyleHelper.textMutedHex(context))
+        )
 
         btnRefresh.setImageDrawable(UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_refresh, accent))
         btnRefresh.background = UiStyleHelper.rippleHairlineBg(context, headerBtn, 99f, strokeHex = null)
@@ -733,6 +874,7 @@ class NativeStampView(
         punchColorAnimator = null
         loadJob?.cancel()
         moreStampsJob?.cancel()
+        bulletinsJob?.cancel()
         super.onDetachedFromWindow()
     }
 
@@ -751,6 +893,7 @@ class NativeStampView(
     fun performAutoStamp(wantIn: Boolean, onFinished: () -> Unit) {
         loadJob?.cancel()
         moreStampsJob?.cancel()
+        bulletinsJob?.cancel()
         applyThemeColors(reRenderState = false)
         updateLocalizedLabels()
         val en = DemoModeHelper.isEnglish(context)
@@ -852,6 +995,8 @@ class NativeStampView(
         btnForgotten.text = if (en) "Add missing stamp" else "Lisää puuttuva leimaus"
         txtLatestCaption.text = if (en) "LATEST STAMPS" else "VIIMEISIMMÄT LEIMAUKSET"
         btnShowMore.text = if (en) "Show more" else "Näytä lisää"
+        txtBulletinsCaption.text = if (en) "BULLETINS" else "TIEDOTTEET"
+        renderBulletinsCard()
         updateOptionsToggleText()
     }
 
@@ -953,7 +1098,8 @@ class NativeStampView(
             lastRenderedThemeKey == themeKey &&
             lastRenderedBalanceKey == balKey &&
             lastRenderedCompletedKey == compKey &&
-            lastRenderedClockInReady == clockInReady
+            lastRenderedClockInReady == clockInReady &&
+            lastRenderedVisibleLimit == visibleStampsLimit
         ) {
             updateWorkingStatusPill(comp)
             updateOptionsToggleText()
@@ -967,6 +1113,7 @@ class NativeStampView(
         lastRenderedBalanceKey = balKey
         lastRenderedCompletedKey = compKey
         lastRenderedClockInReady = clockInReady
+        lastRenderedVisibleLimit = visibleStampsLimit
         renderState(state, comp)
     }
 
@@ -988,6 +1135,9 @@ class NativeStampView(
             cachedPeriodBalance = null
             lastRenderedCompletedKey = null
             lastRenderedClockInReady = null
+            visibleStampsLimit = INITIAL_VISIBLE_STAMPS
+            currentBulletins = emptyList()
+            lastBulletinsFetchMs = 0L
         }
 
         if (isDemo) {
@@ -998,6 +1148,8 @@ class NativeStampView(
             val demoShifts = DemoModeHelper.generateDemoWorkShifts(context)
             cachedWorkShifts = demoShifts
             cachedNextShiftText = findNextUpcomingShiftText(demoShifts)
+            currentBulletins = DemoModeHelper.generateDemoBulletins(context)
+            renderBulletinsCard()
             val demoState = buildDemoState()
             currentState = demoState
             selectedReasonCodeId = demoState.defaultReasonCode
@@ -1027,6 +1179,8 @@ class NativeStampView(
             txtShiftDetails.visibility = View.GONE
             txtShiftDetails.alpha = 1f
             lastRenderedState = null
+            currentBulletins = emptyList()
+            bulletinsCard.visibility = View.GONE
             btnPunch.isEnabled = true
             btnPunch.text = if (en) "Open Settings" else "Avaa asetukset"
             applyPunchButtonStyle(
@@ -1051,6 +1205,7 @@ class NativeStampView(
             topLoadingBar.visibility = View.INVISIBLE
             txtStatus.text = UiStyleHelper.formatUpdatedLabel(context, lastNetworkFetchMs, isCache = false)
             renderStateIfChanged(existing)
+            loadBulletinsAsync(forceNetwork = false, epoch = epoch)
             loadJob = scope.launch {
                 val bal = withContext(Dispatchers.IO) { PeriodBalanceManager.computeCurrentPeriodBalance(context) }
                 if (SessionCookieStore.sessionEpoch != epoch) return@launch
@@ -1074,7 +1229,12 @@ class NativeStampView(
                 }
                 val nextShift = findNextUpcomingShiftText(shifts)
                 val bal = PeriodBalanceManager.computeCurrentPeriodBalance(context)
-                arrayOf<Any?>(diskState, diskMs, nextShift, bal, shifts)
+                val cachedBuls = if (currentBulletins.isEmpty()) {
+                    NumeronApiClient.loadCachedBulletins(context)
+                } else {
+                    currentBulletins
+                }
+                arrayOf<Any?>(diskState, diskMs, nextShift, bal, shifts, cachedBuls)
             }
             if (SessionCookieStore.sessionEpoch != epoch) return@launch
 
@@ -1084,6 +1244,12 @@ class NativeStampView(
             cachedPeriodBalance = diskResult[3] as? PeriodBalanceResult
             @Suppress("UNCHECKED_CAST")
             cachedWorkShifts = diskResult[4] as? List<WorkShift>
+            @Suppress("UNCHECKED_CAST")
+            val diskBulletins = diskResult[5] as? List<BulletinItem>
+            if (diskBulletins != null && currentBulletins.isEmpty()) {
+                currentBulletins = diskBulletins
+            }
+            renderBulletinsCard()
             if (cached != null) {
                 if (currentState == null) {
                     currentState = cached
@@ -1118,6 +1284,7 @@ class NativeStampView(
                 if (en) "Loading…" else "Ladataan…"
             }
 
+            loadBulletinsAsync(forceNetwork = forceNetwork, epoch = epoch)
             val fresh = NumeronApiClient.fetchStampingState(context, forceRefreshSession = false)
             if (SessionCookieStore.sessionEpoch != epoch) return@launch
 
@@ -1309,8 +1476,9 @@ class NativeStampView(
             )
         }
 
-        renderStampsTable(state.latestStamps)
-        btnShowMore.visibility = if (state.hasMoreStamps) View.VISIBLE else View.GONE
+        renderStampsTable(state.latestStamps.take(visibleStampsLimit))
+        val hasMoreToReveal = state.latestStamps.size > visibleStampsLimit || state.hasMoreStamps
+        btnShowMore.visibility = if (hasMoreToReveal) View.VISIBLE else View.GONE
     }
 
     private fun parseStampRowDateTime(row: StampHistoryRow): LocalDateTime? {
@@ -2047,11 +2215,65 @@ class NativeStampView(
         }
     }
 
+    private fun renderBulletinsCard() {
+        val items = currentBulletins
+        if (items.isEmpty()) {
+            bulletinsCard.visibility = View.GONE
+            return
+        }
+        val en = DemoModeHelper.isEnglish(context)
+        val latest = items.first()
+        txtBulletinsCaption.text = if (en) "BULLETINS" else "TIEDOTTEET"
+        val unread = NativeBulletinsSheet.isLatestBulletinUnread(context, latest)
+        bulletinUnreadDot.visibility = if (unread) View.VISIBLE else View.GONE
+        btnAllBulletins.text = if (items.size > 1) {
+            if (en) "Show all (${items.size})" else "Näytä kaikki (${items.size})"
+        } else {
+            if (en) "Show all" else "Näytä kaikki"
+        }
+        txtBulletinLatestTitle.text = latest.title.ifBlank { if (en) "Bulletin" else "Tiedote" }
+        val tapHint = if (en) "Tap to read" else "Napauta lukeaksesi"
+        txtBulletinLatestMeta.text = if (latest.dateText.isNotBlank()) {
+            "${latest.dateText}  •  $tapHint"
+        } else {
+            tapHint
+        }
+        bulletinsCard.visibility = View.VISIBLE
+    }
+
+    private fun loadBulletinsAsync(forceNetwork: Boolean, epoch: Long) {
+        if (DemoModeHelper.isDemoEnabled(context)) return
+        val nowMs = System.currentTimeMillis()
+        if (!forceNetwork && lastBulletinsFetchMs > 0L && (nowMs - lastBulletinsFetchMs) < BULLETINS_REFRESH_INTERVAL_MS) {
+            return
+        }
+        bulletinsJob?.cancel()
+        bulletinsJob = scope.launch {
+            val fetched = NumeronApiClient.fetchBulletins(context)
+            if (SessionCookieStore.sessionEpoch != epoch || DemoModeHelper.isDemoEnabled(context)) {
+                return@launch
+            }
+            if (fetched != null) {
+                lastBulletinsFetchMs = System.currentTimeMillis()
+                currentBulletins = fetched
+                renderBulletinsCard()
+            }
+        }
+    }
+
     private fun loadMoreStamps() {
         val state = currentState ?: return
+        visibleStampsLimit += STAMPS_PAGE_STEP
+        if (DemoModeHelper.isDemoEnabled(context) ||
+            !state.hasMoreStamps ||
+            state.latestStamps.size >= visibleStampsLimit
+        ) {
+            renderStateIfChanged(state, forceRender = true)
+            return
+        }
         val epoch = SessionCookieStore.sessionEpoch
         val en = DemoModeHelper.isEnglish(context)
-        val nextTake = state.currentTake + 6
+        val nextTake = maxOf(state.currentTake + STAMPS_PAGE_STEP, visibleStampsLimit)
         btnShowMore.isEnabled = false
         topLoadingBar.visibility = View.VISIBLE
         txtStatus.text = if (en) "Loading more…" else "Haetaan lisää…"

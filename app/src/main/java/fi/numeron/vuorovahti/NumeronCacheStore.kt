@@ -23,10 +23,34 @@ internal object NumeronCacheStore {
     private var cachedStampingModMs: Long = -1L
     @Volatile
     private var cachedStampingState: StampingPageState? = null
+    private const val PREFS_NAME = "NumeronPrefs"
+    private const val KEY_BULLETIN_DEADLINES = "bulletin_request_deadlines_json"
+    private val deadlinesLock = Any()
+    @Volatile
+    private var cachedBulletinsModMs: Long = -1L
+    @Volatile
+    private var cachedBulletinsFileLen: Long = -1L
+    @Volatile
+    private var cachedBulletinsList: List<BulletinItem>? = null
+    @Volatile
+    private var deadlinesLoaded: Boolean = false
+    @Volatile
+    private var cachedDeadlinesList: List<PeriodRequestDeadline> = emptyList()
+    @Volatile
+    var requestDeadlinesVersion: Long = 0L
+        private set
 
     fun clearMemoryCaches() {
         cachedStampingState = null
         cachedStampingModMs = -1L
+        cachedBulletinsList = null
+        cachedBulletinsModMs = -1L
+        cachedBulletinsFileLen = -1L
+        synchronized(deadlinesLock) {
+            deadlinesLoaded = false
+            cachedDeadlinesList = emptyList()
+            requestDeadlinesVersion++
+        }
         synchronized(requestsMemLock) {
             cachedRequestsByFilter.clear()
         }
@@ -446,6 +470,165 @@ internal object NumeronCacheStore {
             )
         }
         return MonthDisplayData(year = year, month = month, days = dayMap)
+    }
+
+    private fun bulletinsCacheFile(context: Context): File =
+        File(context.cacheDir, "vv_bulletins.json")
+
+    private fun parseDeadlinesPrefsJson(raw: String): List<PeriodRequestDeadline> {
+        if (raw.isBlank()) return emptyList()
+        return try {
+            val arr = JSONArray(raw)
+            val list = ArrayList<PeriodRequestDeadline>(arr.length())
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val start = try { LocalDate.parse(o.optString("start", "")) } catch (_: Exception) { continue }
+                val end = try { LocalDate.parse(o.optString("end", "")) } catch (_: Exception) { continue }
+                val dl = try { LocalDate.parse(o.optString("deadline", "")) } catch (_: Exception) { continue }
+                val label = o.optString("label", "")
+                list.add(PeriodRequestDeadline(start, end, dl, label))
+            }
+            list
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    private fun serializeDeadlinesPrefsJson(list: List<PeriodRequestDeadline>): String {
+        val arr = JSONArray()
+        for (d in list) {
+            arr.put(
+                JSONObject().apply {
+                    put("start", d.periodStart.toString())
+                    put("end", d.periodEnd.toString())
+                    put("deadline", d.deadlineDate.toString())
+                    put("label", d.periodLabel)
+                }
+            )
+        }
+        return arr.toString()
+    }
+
+    private fun mergeAndSaveRequestDeadlines(context: Context, parsed: List<PeriodRequestDeadline>) {
+        val appCtx = context.applicationContext
+        val cutoff = LocalDate.now().minusDays(14)
+        synchronized(deadlinesLock) {
+            if (!deadlinesLoaded) {
+                val raw = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                    .getString(KEY_BULLETIN_DEADLINES, "")
+                    .orEmpty()
+                cachedDeadlinesList = parseDeadlinesPrefsJson(raw)
+                deadlinesLoaded = true
+            }
+            val map = LinkedHashMap<LocalDate, PeriodRequestDeadline>()
+            for (existing in cachedDeadlinesList) {
+                if (!existing.periodEnd.isBefore(cutoff)) {
+                    map[existing.periodStart] = existing
+                }
+            }
+            for (fresh in parsed) {
+                if (!fresh.periodEnd.isBefore(cutoff)) {
+                    map[fresh.periodStart] = fresh
+                }
+            }
+            val merged = map.values.sortedBy { it.periodStart }
+            if (merged != cachedDeadlinesList) {
+                cachedDeadlinesList = merged
+                requestDeadlinesVersion++
+                appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                    .edit()
+                    .putString(KEY_BULLETIN_DEADLINES, serializeDeadlinesPrefsJson(merged))
+                    .apply()
+            }
+        }
+    }
+
+    fun loadKnownRequestDeadlines(context: Context): List<PeriodRequestDeadline> {
+        if (deadlinesLoaded) return cachedDeadlinesList
+        val appCtx = context.applicationContext
+        synchronized(deadlinesLock) {
+            if (deadlinesLoaded) return cachedDeadlinesList
+            val raw = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .getString(KEY_BULLETIN_DEADLINES, "")
+                .orEmpty()
+            val cutoff = LocalDate.now().minusDays(14)
+            var list = parseDeadlinesPrefsJson(raw).filter { !it.periodEnd.isBefore(cutoff) }
+            if (list.isEmpty()) {
+                val cachedBuls = loadCachedBulletins(appCtx).orEmpty()
+                val fromBuls = ShiftDomainUtils.parseRequestDeadlinesFromBulletins(cachedBuls)
+                    .filter { !it.periodEnd.isBefore(cutoff) }
+                if (fromBuls.isNotEmpty()) {
+                    list = fromBuls
+                    appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                        .edit()
+                        .putString(KEY_BULLETIN_DEADLINES, serializeDeadlinesPrefsJson(list))
+                        .apply()
+                }
+            }
+            cachedDeadlinesList = list
+            deadlinesLoaded = true
+            return list
+        }
+    }
+
+    fun saveCachedBulletins(context: Context, items: List<BulletinItem>) {
+        try {
+            val arr = JSONArray()
+            for (item in items) {
+                arr.put(
+                    JSONObject().apply {
+                        put("title", item.title)
+                        put("dateText", item.dateText)
+                        put("htmlBody", item.htmlBody)
+                    }
+                )
+            }
+            val file = bulletinsCacheFile(context)
+            writeFileAtomically(file, arr.toString())
+            cachedBulletinsList = items.toList()
+            cachedBulletinsModMs = file.lastModified()
+            cachedBulletinsFileLen = file.length()
+            mergeAndSaveRequestDeadlines(
+                context,
+                ShiftDomainUtils.parseRequestDeadlinesFromBulletins(items)
+            )
+        } catch (_: Exception) {
+        }
+    }
+
+    fun loadCachedBulletins(context: Context): List<BulletinItem>? {
+        return try {
+            val file = bulletinsCacheFile(context)
+            if (!file.exists()) {
+                cachedBulletinsList = null
+                cachedBulletinsModMs = -1L
+                cachedBulletinsFileLen = -1L
+                return null
+            }
+            val modMs = file.lastModified()
+            val fileLen = file.length()
+            val mem = cachedBulletinsList
+            if (mem != null && modMs > 0L && modMs == cachedBulletinsModMs && fileLen == cachedBulletinsFileLen) {
+                return mem
+            }
+            val arr = JSONArray(file.readText(Charsets.UTF_8))
+            val list = ArrayList<BulletinItem>(arr.length())
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val title = o.optString("title", "").trim()
+                val dateText = o.optString("dateText", "").trim()
+                val htmlBody = o.optString("htmlBody", "").trim()
+                if (title.isNotEmpty() || htmlBody.isNotEmpty()) {
+                    list.add(BulletinItem(title, dateText, htmlBody))
+                }
+            }
+            cachedBulletinsList = list
+            cachedBulletinsModMs = modMs
+            cachedBulletinsFileLen = fileLen
+            list
+        } catch (_: Exception) {
+            null
+        }
     }
 
     fun getStampingCacheSavedAtMs(context: Context): Long {
