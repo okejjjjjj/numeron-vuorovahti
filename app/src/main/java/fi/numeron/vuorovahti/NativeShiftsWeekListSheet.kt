@@ -46,7 +46,7 @@ internal fun NativeShiftsView.buildDemoWeekEntries(wkMon: LocalDate): List<DayLi
         }
         val dayData = monthData?.days?.get(d)
         val comments = if (d == LocalDate.now()) {
-            listOf(if (en) "Demo shift synced across views" else "Demovuoro synkronoitu eri näkymiin")
+            listOf(DemoModeHelper.str(context, R.string.ui_84aaccd8))
         } else {
             emptyList()
         }
@@ -97,7 +97,7 @@ internal fun NativeShiftsView.showSurroundingDaysListSheet(initialDate: LocalDat
 
     root.addView(
         TextView(context).apply {
-            text = if (en) "WEEKLY LIST (MON–SUN)" else "VIIKKOLUETTELO (MA–SU)"
+            text = DemoModeHelper.str(context, R.string.ui_24b39b86)
             setTextColor(accentColor)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
             setTypeface(null, Typeface.BOLD)
@@ -121,7 +121,7 @@ internal fun NativeShiftsView.showSurroundingDaysListSheet(initialDate: LocalDat
         gravity = Gravity.CENTER_VERTICAL
     }
     val btnEarlier = Button(context).apply {
-        text = if (en) "← Prev week" else "← Edellinen viikko"
+        text = DemoModeHelper.str(context, R.string.ui_448458fe)
         isAllCaps = false
         setTextColor(softColor)
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
@@ -132,7 +132,7 @@ internal fun NativeShiftsView.showSurroundingDaysListSheet(initialDate: LocalDat
         minimumHeight = dp(36)
     }
     val btnLater = Button(context).apply {
-        text = if (en) "Next week →" else "Seuraava viikko →"
+        text = DemoModeHelper.str(context, R.string.ui_ccadf1b8)
         isAllCaps = false
         setTextColor(softColor)
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
@@ -286,7 +286,7 @@ internal fun NativeShiftsView.showSurroundingDaysListSheet(initialDate: LocalDat
                 !isNewRequestBlockedForPeriod(entry.date)
             ) {
                 val quickAddChip = TextView(context).apply {
-                    text = if (en) "+ Request" else "+ Toive"
+                    text = DemoModeHelper.str(context, R.string.ui_0e466331)
                     setTextColor(softColor)
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
                     setTypeface(null, Typeface.BOLD)
@@ -335,7 +335,7 @@ internal fun NativeShiftsView.showSurroundingDaysListSheet(initialDate: LocalDat
                 val isOtherLocList = highlightOther && isOtherLocationShift(sh, homeUnit)
                 val locClean = sh.location.replace(NativeShiftsView.LEADING_NUMS_REGEX, "").trim()
                 val locWithTag = if (isOtherLocList) {
-                    val tag = if (en) "Other location" else "Muu kohde"
+                    val tag = DemoModeHelper.str(context, R.string.ui_d38cd966)
                     if (locClean.isNotEmpty()) "$locClean ($tag)" else tag
                 } else {
                     locClean
@@ -438,7 +438,7 @@ internal fun NativeShiftsView.showSurroundingDaysListSheet(initialDate: LocalDat
                         if (relLabel.isNotEmpty()) "$base • → $relLabel" else base
                     }
                     DayShiftChangeKind.ADDED -> {
-                        val base = if (en) "Added shift (originally off)" else "Lisätty vuoro (alkup. vapaa)"
+                        val base = DemoModeHelper.str(context, R.string.ui_8ae24e96)
                         if (relLabel.isNotEmpty()) "$base • ← $relLabel" else base
                     }
                     DayShiftChangeKind.NONE -> ""
@@ -486,7 +486,7 @@ internal fun NativeShiftsView.showSurroundingDaysListSheet(initialDate: LocalDat
                 val (cBg, cBd, cFg) = UiStyleHelper.commentColors(context)
                 dayCard.addView(
                     TextView(context).apply {
-                        text = (if (en) "Note: " else "Huomio: ") + entry.comments.joinToString("; ")
+                        text = (DemoModeHelper.str(context, R.string.ui_ab145813)) + entry.comments.joinToString("; ")
                         setTextColor(Color.parseColor(cFg))
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
                         background = UiStyleHelper.hairlineBg(context, cBg, 8f, cBd)
@@ -509,7 +509,7 @@ internal fun NativeShiftsView.showSurroundingDaysListSheet(initialDate: LocalDat
                 dayHasContent = true
                 val statusText = ShiftRequestsHelper.resolveStatusLabel(matchedReq, en)
                 val timeRangeText = ShiftRequestsHelper.formatTimeRange(matchedReq)
-                val prefix = if (en) "My request: " else "Oma toive: "
+                val prefix = DemoModeHelper.str(context, R.string.ui_08f75b9d)
                 val displayText = if (statusText.isNotEmpty()) {
                     "$prefix$reqTitle$timeRangeText • $statusText"
                 } else {
@@ -600,7 +600,7 @@ internal fun NativeShiftsView.showSurroundingDaysListSheet(initialDate: LocalDat
             if (entry.shifts.isEmpty() && entry.absences.isEmpty() && entry.comments.isEmpty() && mergedDayRequests.isEmpty() && (weekHasWorkOrAbsence || entry.otherRequests.isEmpty())) {
                 dayCard.addView(
                     TextView(context).apply {
-                        text = if (en) "No shifts or requests" else "Ei vuoroja tai toiveita"
+                        text = DemoModeHelper.str(context, R.string.ui_be5b76af)
                         setTextColor(mutedColor)
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
                         setPadding(0, dp(4), 0, 0)
@@ -609,7 +609,7 @@ internal fun NativeShiftsView.showSurroundingDaysListSheet(initialDate: LocalDat
             } else if (!dayHasContent) {
                 dayCard.addView(
                     TextView(context).apply {
-                        text = if (en) "No scheduled shifts" else "Ei merkittyjä vuoroja"
+                        text = DemoModeHelper.str(context, R.string.ui_a638e01a)
                         setTextColor(mutedColor)
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
                         setPadding(0, dp(4), 0, 0)

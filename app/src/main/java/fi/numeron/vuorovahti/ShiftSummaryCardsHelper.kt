@@ -34,7 +34,7 @@ object ShiftSummaryCardsHelper {
         }
         box.addView(
             TextView(context).apply {
-                text = if (en) "SOTE-TES ALLOWANCE ESTIMATE" else "HAITTATYÖLISÄT (SOTE-TES ARVIO)"
+                text = DemoModeHelper.str(context, R.string.ui_87284bea)
                 setTextColor(Color.parseColor(UiStyleHelper.accentHex(context)))
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
                 setTypeface(null, Typeface.BOLD)
@@ -84,15 +84,15 @@ object ShiftSummaryCardsHelper {
             box.addView(r, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         }
 
-        addRow(if (en) "Evening 18–22 (15%)" else "Iltatyö 18–22 (15 %)", summary.eveningMinutes, "#F59E0B")
-        addRow(if (en) "Night 22–07 (40%)" else "Yötyö 22–07 (40 %)", summary.nightMinutes, "#A855F7")
-        addRow(if (en) "Saturday 06–18 (20%)" else "Lauantaityö 06–18 (20 %)", summary.saturdayMinutes, "#38BDF8")
-        addRow(if (en) "Sunday / Holiday (100%)" else "Su / pyhä & aatto 18–24 (100 %)", summary.sundayMinutes, "#F87171")
+        addRow(DemoModeHelper.str(context, R.string.ui_01a2b3ff), summary.eveningMinutes, "#F59E0B")
+        addRow(DemoModeHelper.str(context, R.string.ui_b9dc9dcb), summary.nightMinutes, "#A855F7")
+        addRow(DemoModeHelper.str(context, R.string.ui_1ae30146), summary.saturdayMinutes, "#38BDF8")
+        addRow(DemoModeHelper.str(context, R.string.ui_3faf5537), summary.sundayMinutes, "#F87171")
 
         if (shownRows == 0) {
             box.addView(
                 TextView(context).apply {
-                    text = if (en) "No evening, night or weekend allowances" else "Ei ilta-, yö- tai viikonloppulisiä"
+                    text = DemoModeHelper.str(context, R.string.ui_b1586b5a)
                     setTextColor(Color.parseColor(UiStyleHelper.textMutedHex(context)))
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
                     setPadding(0, UiStyleHelper.dp(context, 2), 0, UiStyleHelper.dp(context, 2))
@@ -103,9 +103,9 @@ object ShiftSummaryCardsHelper {
         if (summary.dstAdjustmentMinutes != 0) {
             val dstDeltaStr = PeriodBalanceManager.formatSignedExact(summary.dstAdjustmentMinutes, en)
             val dstSeasonLabel = if (summary.dstAdjustmentMinutes > 0) {
-                if (en) "winter time" else "talviaika"
+                DemoModeHelper.str(context, R.string.ui_125a56dc)
             } else {
-                if (en) "summer time" else "kesäaika"
+                DemoModeHelper.str(context, R.string.ui_e266d7a5)
             }
             val (iBg, iBd, iFg) = UiStyleHelper.infoColors(context)
             box.addView(
@@ -138,11 +138,7 @@ object ShiftSummaryCardsHelper {
 
         box.addView(
             TextView(context).apply {
-                text = if (en) {
-                    "Calculated from calendar times (DST changes included; excludes unpaid breaks)."
-                } else {
-                    "Laskettu kalenterin kellonajoista (kellojen siirto huomioitu, ei sisällä palkattomia ruokataukoja)."
-                }
+                text = DemoModeHelper.str(context, R.string.ui_ac99151d)
                 setTextColor(Color.parseColor(UiStyleHelper.textMutedHex(context)))
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
                 setPadding(0, UiStyleHelper.dp(context, 7), 0, 0)
@@ -196,7 +192,7 @@ object ShiftSummaryCardsHelper {
 
             entries.add(
                 RangeReqEntry(
-                    label = "$dateRangeStr • ${item.type.ifBlank { if (en) "Request" else "Toive" }}",
+                    label = "$dateRangeStr • ${item.type.ifBlank { DemoModeHelper.str(context, R.string.ui_2b9745b6) }}",
                     detail = detailParts.joinToString(" • "),
                     statusCode = item.statusCode,
                     targetDate = clampedStart,
@@ -247,7 +243,7 @@ object ShiftSummaryCardsHelper {
         }
         box.addView(
             TextView(context).apply {
-                text = if (en) "MY REQUESTS & STATUS" else "ESITETYT TOIVEET JA TILA"
+                text = DemoModeHelper.str(context, R.string.ui_b12fdc7f)
                 setTextColor(Color.parseColor(UiStyleHelper.accentHex(context)))
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
                 setTypeface(null, Typeface.BOLD)
@@ -324,11 +320,7 @@ object ShiftSummaryCardsHelper {
 
         box.addView(
             TextView(context).apply {
-                text = if (en) {
-                    "Based on cached requests; open Requests tab to refresh statuses."
-                } else {
-                    "Perustuu välimuistin toiveisiin; päivitä tilat Toiveet-välilehdeltä."
-                }
+                text = DemoModeHelper.str(context, R.string.ui_7f28c9f7)
                 setTextColor(mutedColor)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
                 setPadding(0, UiStyleHelper.dp(context, 2), 0, 0)
@@ -356,7 +348,7 @@ object ShiftSummaryCardsHelper {
 
         root.addView(
             TextView(context).apply {
-                text = if (en) "MONTHLY HOURS & ALLOWANCES" else "KUUKAUDEN TUNNIT JA LISÄT"
+                text = DemoModeHelper.str(context, R.string.ui_99b60cf4)
                 setTextColor(Color.parseColor(UiStyleHelper.accentHex(context)))
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
                 setTypeface(null, Typeface.BOLD)
@@ -419,7 +411,7 @@ object ShiftSummaryCardsHelper {
         }
 
         val closeBtn = Button(context).apply {
-            text = if (en) "Close" else "Sulje"
+            text = DemoModeHelper.str(context, R.string.ui_a4b30410)
             isAllCaps = false
             setTextColor(Color.parseColor(UiStyleHelper.textMutedHex(context)))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)

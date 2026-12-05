@@ -540,18 +540,14 @@ internal class SettingsUiKit(private val context: Context) {
             setPadding(dp(20), dp(4), dp(20), dp(6))
         }
         sheetContent.addView(TextView(context).apply {
-            text = if (en) "UNSAVED CHANGES" else "TALLENTAMATTOMAT MUUTOKSET"
+            text = DemoModeHelper.str(context, R.string.ui_f5022ddc)
             setTextColor(warnIconColor)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
             setTypeface(null, Typeface.BOLD)
             letterSpacing = 0.06f
         })
         sheetContent.addView(TextView(context).apply {
-            text = if (en) {
-                "You have unsaved settings changes. Do you want to save them before closing?"
-            } else {
-                "Olet muuttanut asetuksia. Haluatko tallentaa muutokset ennen sulkemista?"
-            }
+            text = DemoModeHelper.str(context, R.string.ui_4bb77aea)
             setTextColor(softTextColor)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
             setPadding(0, dp(8), 0, dp(16))
@@ -562,7 +558,7 @@ internal class SettingsUiKit(private val context: Context) {
 
         val row = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
         val bDiscard = Button(context).apply {
-            text = if (en) "Discard" else "Hylkää"
+            text = DemoModeHelper.str(context, R.string.ui_34468d0c)
             isAllCaps = false
             setTextColor(negTextColor)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
@@ -574,7 +570,7 @@ internal class SettingsUiKit(private val context: Context) {
             }
         }
         val bSaveNow = Button(context).apply {
-            text = if (en) "Save" else "Tallenna"
+            text = DemoModeHelper.str(context, R.string.ui_0cf2248b)
             isAllCaps = false
             setTextColor(Color.WHITE)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
@@ -591,7 +587,7 @@ internal class SettingsUiKit(private val context: Context) {
         sheetContent.addView(row)
 
         val bKeepEditing = Button(context).apply {
-            text = if (en) "Keep editing" else "Jatka muokkausta"
+            text = DemoModeHelper.str(context, R.string.ui_a82bc0d1)
             isAllCaps = false
             setTextColor(mutedTextColor)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
@@ -638,7 +634,7 @@ internal class SettingsUiKit(private val context: Context) {
                         versionSubTv.visibility = View.VISIBLE
                         btnUpdateApp.visibility = View.VISIBLE
                     } else {
-                        versionSubTv.text = if (en) "Up to date" else "Sovellus on ajan tasalla"
+                        versionSubTv.text = DemoModeHelper.str(context, R.string.ui_8ac84417)
                         versionSubTv.setTextColor(posTextColor)
                         versionSubTv.visibility = View.VISIBLE
                     }
@@ -648,12 +644,12 @@ internal class SettingsUiKit(private val context: Context) {
                     if (isDialogDismissedProvider() || (act != null && (act.isFinishing || act.isDestroyed))) {
                         return@addOnFailureListener
                     }
-                    versionSubTv.text = if (en) "Tap to check Google Play for updates" else "Napauta tarkistaaksesi päivitykset Google Playsta"
+                    versionSubTv.text = DemoModeHelper.str(context, R.string.ui_7ec58c34)
                     versionSubTv.setTextColor(mutedTextColor)
                     versionSubTv.visibility = View.VISIBLE
                 }
         } catch (_: Exception) {
-            versionSubTv.text = if (en) "Tap to check Google Play for updates" else "Napauta tarkistaaksesi päivitykset Google Playsta"
+            versionSubTv.text = DemoModeHelper.str(context, R.string.ui_7ec58c34)
             versionSubTv.setTextColor(mutedTextColor)
             versionSubTv.visibility = View.VISIBLE
         }

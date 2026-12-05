@@ -45,7 +45,7 @@ internal fun NativeStampView.showReasonCodeDialog() {
     }
     root.addView(
         TextView(context).apply {
-            text = if (en) "SELECT REASON CODE" else "VALITSE SYYKOODI"
+            text = DemoModeHelper.str(context, R.string.ui_48e8be2d)
             setTextColor(accentColor)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
             setTypeface(null, Typeface.BOLD)
@@ -98,7 +98,7 @@ internal fun NativeStampView.showReasonCodeDialog() {
     }
 
     val btnCancel = Button(context).apply {
-        text = if (en) "Cancel" else "Peruuta"
+        text = DemoModeHelper.str(context, R.string.ui_10cb154e)
         isAllCaps = false
         setTextColor(Color.parseColor(UiStyleHelper.textMutedHex(context)))
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
@@ -114,7 +114,7 @@ internal fun NativeStampView.showStampFormSheet(stampId: Long?) {
     if (DemoModeHelper.isDemoEnabled(context)) {
         Toast.makeText(
             context,
-            if (en) "Demo mode: Stamp editing is disabled" else "Demotila: Leimauksen muokkaus ei ole käytössä demossa",
+            DemoModeHelper.str(context, R.string.ui_62f690b8),
             Toast.LENGTH_SHORT
         ).show()
         return
@@ -123,7 +123,7 @@ internal fun NativeStampView.showStampFormSheet(stampId: Long?) {
     if (baseUrl.isBlank()) {
         Toast.makeText(
             context,
-            if (en) "Set organization ID in settings first" else "Aseta ensin organisaatiotunnus asetuksista",
+            DemoModeHelper.str(context, R.string.ui_f1bb9f37),
             Toast.LENGTH_LONG
         ).show()
         return
@@ -147,7 +147,7 @@ internal fun NativeStampView.showStampFormSheet(stampId: Long?) {
 
     root.addView(
         TextView(context).apply {
-            text = if (en) "TIME STAMPING" else "TYÖAIKALEIMAUS"
+            text = DemoModeHelper.str(context, R.string.ui_bc606d4e)
             setTextColor(accentColor)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
             setTypeface(null, Typeface.BOLD)
@@ -157,9 +157,9 @@ internal fun NativeStampView.showStampFormSheet(stampId: Long?) {
     root.addView(
         TextView(context).apply {
             text = if (isEdit) {
-                if (en) "Edit stamp" else "Muokkaa leimausta"
+                DemoModeHelper.str(context, R.string.ui_81b5c69c)
             } else {
-                if (en) "New stamp" else "Uusi leimaus"
+                DemoModeHelper.str(context, R.string.ui_0d25ae91)
             }
             setTextColor(primaryColor)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 19f)
@@ -182,7 +182,7 @@ internal fun NativeStampView.showStampFormSheet(stampId: Long?) {
     )
     loadingBox.addView(
         TextView(context).apply {
-            text = if (en) "Loading stamp details…" else "Haetaan leimauksen tietoja…"
+            text = DemoModeHelper.str(context, R.string.ui_cc7dfaec)
             setTextColor(mutedColor)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             setPadding(0, dp(10), 0, 0)
@@ -218,8 +218,7 @@ internal fun NativeStampView.showStampFormSheet(stampId: Long?) {
             val (errBg, errBd, errFg) = UiStyleHelper.negativeColors(context)
             formBox.addView(
                 TextView(context).apply {
-                    text = if (en) "Could not load stamp form. Check connection and try again."
-                    else "Leimauslomakkeen lataus epäonnistui. Tarkista yhteys ja yritä uudelleen."
+                    text = DemoModeHelper.str(context, R.string.ui_a04c0dce)
                     setTextColor(Color.parseColor(errFg))
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
                     setTypeface(null, Typeface.BOLD)
@@ -233,7 +232,7 @@ internal fun NativeStampView.showStampFormSheet(stampId: Long?) {
         var selectedDir = panelState.direction
         var reasonList = panelState.reasonCodes.ifEmpty {
             currentState?.reasonCodes.orEmpty().ifEmpty {
-                listOf(StampReasonCode(0, if (en) "Normal working time" else "Normaali työaika"))
+                listOf(StampReasonCode(0, DemoModeHelper.str(context, R.string.ui_079a731b)))
             }
         }
         var selectedRcId = panelState.selectedReasonCodeId
@@ -257,7 +256,7 @@ internal fun NativeStampView.showStampFormSheet(stampId: Long?) {
             }
             curCard.addView(
                 TextView(context).apply {
-                    text = if (en) "CURRENT STAMP" else "NYKYINEN LEIMAUS"
+                    text = DemoModeHelper.str(context, R.string.ui_539c5e6b)
                     setTextColor(mutedColor)
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
                     setTypeface(null, Typeface.BOLD)
@@ -289,12 +288,12 @@ internal fun NativeStampView.showStampFormSheet(stampId: Long?) {
         }
 
         // Suunta (Sisään / Ulos)
-        formBox.addView(makeFieldLabel(if (en) "Direction" else "Suunta"))
+        formBox.addView(makeFieldLabel(DemoModeHelper.str(context, R.string.ui_9c1aeba1)))
         val dirBar = UiStyleHelper.SlidingSegmentBar(context, paddingDp = 3).apply {
             applyTheme(altBg)
         }
         val btnDirIn = Button(context).apply {
-            text = if (en) "In" else "Sisään"
+            text = DemoModeHelper.str(context, R.string.ui_67e0a561)
             isAllCaps = false
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
             minWidth = 0
@@ -303,7 +302,7 @@ internal fun NativeStampView.showStampFormSheet(stampId: Long?) {
             minimumHeight = dp(36)
         }
         val btnDirOut = Button(context).apply {
-            text = if (en) "Out" else "Ulos"
+            text = DemoModeHelper.str(context, R.string.ui_f026cd11)
             isAllCaps = false
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
             minWidth = 0
@@ -320,7 +319,7 @@ internal fun NativeStampView.showStampFormSheet(stampId: Long?) {
         )
 
         // Syykoodi
-        formBox.addView(makeFieldLabel(if (en) "Reason code" else "Syykoodi"))
+        formBox.addView(makeFieldLabel(DemoModeHelper.str(context, R.string.ui_21acb1f4)))
         val btnRc = Button(context).apply {
             isAllCaps = false
             gravity = Gravity.START or Gravity.CENTER_VERTICAL
@@ -390,7 +389,7 @@ internal fun NativeStampView.showStampFormSheet(stampId: Long?) {
             }
             rcRoot.addView(
                 TextView(context).apply {
-                    text = if (en) "SELECT REASON CODE" else "VALITSE SYYKOODI"
+                    text = DemoModeHelper.str(context, R.string.ui_48e8be2d)
                     setTextColor(accentColor)
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
                     setTypeface(null, Typeface.BOLD)
@@ -433,7 +432,7 @@ internal fun NativeStampView.showStampFormSheet(stampId: Long?) {
         // Päivämäärä ja Kellonaika rinnakkain
         val dateTimeRow = LinearLayout(context).apply { orientation = HORIZONTAL }
         val dateCol = LinearLayout(context).apply { orientation = VERTICAL }
-        dateCol.addView(makeFieldLabel(if (en) "Date" else "Päivämäärä"))
+        dateCol.addView(makeFieldLabel(DemoModeHelper.str(context, R.string.ui_2a6247ba)))
         val btnDate = Button(context).apply {
             text = selectedDate.format(FMT_FULL_DATE)
             isAllCaps = false
@@ -463,7 +462,7 @@ internal fun NativeStampView.showStampFormSheet(stampId: Long?) {
         dateCol.addView(btnDate, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
 
         val timeCol = LinearLayout(context).apply { orientation = VERTICAL }
-        timeCol.addView(makeFieldLabel(if (en) "Time" else "Kellonaika"))
+        timeCol.addView(makeFieldLabel(DemoModeHelper.str(context, R.string.ui_8cd52795)))
         val btnTime = Button(context).apply {
             text = selectedTime.format(FMT_TIME)
             isAllCaps = false
@@ -515,9 +514,9 @@ internal fun NativeStampView.showStampFormSheet(stampId: Long?) {
 
         // Lisätiedot / selite
         val commentLabelText = if (isEdit) {
-            if (en) "Comment (required for edit/delete)" else "Lisätiedot (pakollinen muokattaessa/poistettaessa)"
+            DemoModeHelper.str(context, R.string.ui_c0692987)
         } else {
-            if (en) "Comment" else "Lisätiedot"
+            DemoModeHelper.str(context, R.string.ui_07970f68)
         }
         formBox.addView(makeFieldLabel(commentLabelText))
 
@@ -534,7 +533,7 @@ internal fun NativeStampView.showStampFormSheet(stampId: Long?) {
 
         val editSheetComment = EditText(context).apply {
             setText(panelState.commentText)
-            hint = if (en) "Write a note" else "Kirjoita selite"
+            hint = DemoModeHelper.str(context, R.string.ui_949c0083)
             setTextColor(primaryColor)
             setHintTextColor(Color.parseColor(UiStyleHelper.textHintHex(context)))
             textSize = 14f
@@ -571,7 +570,7 @@ internal fun NativeStampView.showStampFormSheet(stampId: Long?) {
         )
 
         val btnSaveSheet = Button(context).apply {
-            text = if (en) "Save" else "Tallenna"
+            text = DemoModeHelper.str(context, R.string.ui_0cf2248b)
             isAllCaps = false
             setTextColor(Color.WHITE)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
@@ -581,7 +580,7 @@ internal fun NativeStampView.showStampFormSheet(stampId: Long?) {
         }
         val btnDeleteSheet = Button(context).apply {
             val (negBg, negBd, negFg) = UiStyleHelper.negativeColors(context)
-            text = if (en) "Delete" else "Poista"
+            text = DemoModeHelper.str(context, R.string.ui_f8c6aad9)
             isAllCaps = false
             setTextColor(Color.parseColor(negFg))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
@@ -601,7 +600,7 @@ internal fun NativeStampView.showStampFormSheet(stampId: Long?) {
             val note = editSheetComment.text?.toString()?.trim().orEmpty()
             if (isEdit && note.isEmpty()) {
                 UiStyleHelper.performStampErrorHaptic(context)
-                txtSheetError.text = if (en) "Please enter a comment when editing a stamp." else "Kirjoita selite leimausta muokattaessa."
+                txtSheetError.text = DemoModeHelper.str(context, R.string.ui_81196800)
                 txtSheetError.visibility = View.VISIBLE
                 return@setOnClickListener
             }
@@ -634,7 +633,7 @@ internal fun NativeStampView.showStampFormSheet(stampId: Long?) {
                         QuickStampTileService.requestTileUpdate(context)
                         Toast.makeText(
                             context,
-                            if (en) "Stamp saved" else "Leimaus tallennettu",
+                            DemoModeHelper.str(context, R.string.ui_2d93a757),
                             Toast.LENGTH_SHORT
                         ).show()
                     }
@@ -657,7 +656,7 @@ internal fun NativeStampView.showStampFormSheet(stampId: Long?) {
             val note = editSheetComment.text?.toString()?.trim().orEmpty()
             if (note.isEmpty()) {
                 UiStyleHelper.performStampErrorHaptic(context)
-                txtSheetError.text = if (en) "Please enter a comment before deleting." else "Kirjoita selite ennen leimauksen poistoa."
+                txtSheetError.text = DemoModeHelper.str(context, R.string.ui_0cffc1ba)
                 txtSheetError.visibility = View.VISIBLE
                 return@setOnClickListener
             }
@@ -668,7 +667,7 @@ internal fun NativeStampView.showStampFormSheet(stampId: Long?) {
             }
             confirmRoot.addView(
                 TextView(context).apply {
-                    text = if (en) "DELETE STAMP" else "POISTA LEIMAUS"
+                    text = DemoModeHelper.str(context, R.string.ui_12218c3f)
                     setTextColor(Color.parseColor(UiStyleHelper.negativeTextHex(context)))
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
                     setTypeface(null, Typeface.BOLD)
@@ -677,7 +676,7 @@ internal fun NativeStampView.showStampFormSheet(stampId: Long?) {
             )
             confirmRoot.addView(
                 TextView(context).apply {
-                    text = if (en) "Are you sure you want to delete this stamp?" else "Haluatko varmasti poistaa tämän leimauksen?"
+                    text = DemoModeHelper.str(context, R.string.ui_df0d8d68)
                     setTextColor(secondaryColor)
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
                     setPadding(0, dp(8), 0, dp(16))
@@ -686,14 +685,14 @@ internal fun NativeStampView.showStampFormSheet(stampId: Long?) {
             val confirmSheet = UiStyleHelper.createBottomSheetDialog(context, confirmRoot)
             val cRow = LinearLayout(context).apply { orientation = HORIZONTAL }
             val bNo = Button(context).apply {
-                text = if (en) "Cancel" else "Peruuta"
+                text = DemoModeHelper.str(context, R.string.ui_10cb154e)
                 isAllCaps = false
                 setTextColor(secondaryColor)
                 background = UiStyleHelper.rippleHairlineBg(context, btnBg, 12f)
                 setOnClickListener { confirmSheet.dismiss() }
             }
             val bYes = Button(context).apply {
-                text = if (en) "Delete" else "Poista"
+                text = DemoModeHelper.str(context, R.string.ui_f8c6aad9)
                 isAllCaps = false
                 setTextColor(Color.WHITE)
                 setTypeface(null, Typeface.BOLD)
@@ -720,7 +719,7 @@ internal fun NativeStampView.showStampFormSheet(stampId: Long?) {
                                 QuickStampTileService.requestTileUpdate(context)
                                 Toast.makeText(
                                     context,
-                                    if (en) "Stamp deleted" else "Leimaus poistettu",
+                                    DemoModeHelper.str(context, R.string.ui_4d6f1f6b),
                                     Toast.LENGTH_SHORT
                                 ).show()
                             }
@@ -758,7 +757,7 @@ internal fun NativeStampView.showStampFormSheet(stampId: Long?) {
 
 internal fun NativeStampView.createSheetCloseButton(en: Boolean, onClick: () -> Unit): Button =
     Button(context).apply {
-        text = if (en) "Close" else "Sulje"
+        text = DemoModeHelper.str(context, R.string.ui_a4b30410)
         isAllCaps = false
         setTextColor(Color.parseColor(UiStyleHelper.textMutedHex(context)))
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)

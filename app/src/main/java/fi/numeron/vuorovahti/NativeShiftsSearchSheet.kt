@@ -47,7 +47,7 @@ internal fun NativeShiftsView.showShiftSearchSheet() {
     }
     root.addView(
         TextView(context).apply {
-            text = if (en) "QUICK SHIFT & FREE WEEKEND FINDER" else "VUOROJEN JA VAPAAVIIKONLOPPUJEN HAKU"
+            text = DemoModeHelper.str(context, R.string.ui_5a61bd57)
             setTextColor(Color.parseColor(UiStyleHelper.accentHex(context)))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
             setTypeface(null, Typeface.BOLD)
@@ -71,7 +71,7 @@ internal fun NativeShiftsView.showShiftSearchSheet() {
     val resultsHost = LinearLayout(context).apply { orientation = VERTICAL }
     resultsHost.addView(
         TextView(context).apply {
-            text = if (en) "Searching cached months…" else "Haetaan ladatuista kuukausista…"
+            text = DemoModeHelper.str(context, R.string.ui_4b96051f)
             setTextColor(Color.parseColor(UiStyleHelper.textMutedHex(context)))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             setPadding(dp(4), dp(12), dp(4), dp(12))
@@ -88,11 +88,11 @@ internal fun NativeShiftsView.showShiftSearchSheet() {
 
     var selectedFilter = "FREE_WEEKENDS"
     val filterDefs = listOf(
-        "FREE_WEEKENDS" to (if (en) "Free weekends" else "Vapaat vkl"),
-        "MORNING" to (if (en) "Morning" else "Aamut"),
-        "EVENING" to (if (en) "Evening" else "Illat"),
-        "NIGHT" to (if (en) "Night" else "Yöt"),
-        "LEAVES" to (if (en) "Leaves" else "Lomat")
+        "FREE_WEEKENDS" to (DemoModeHelper.str(context, R.string.ui_fba74a9e)),
+        "MORNING" to (DemoModeHelper.str(context, R.string.ui_7aa8f1bd)),
+        "EVENING" to (DemoModeHelper.str(context, R.string.ui_cd7d34c7)),
+        "NIGHT" to (DemoModeHelper.str(context, R.string.ui_98f9b672)),
+        "LEAVES" to (DemoModeHelper.str(context, R.string.ui_e4be8b72))
     )
     val filterButtons = mutableMapOf<String, Button>()
     var loadedDaysMap: Map<LocalDate, CalendarDisplayDay> = emptyMap()
@@ -273,11 +273,7 @@ internal fun NativeShiftsView.showShiftSearchSheet() {
         if (rows.isEmpty()) {
             resultsHost.addView(
                 TextView(context).apply {
-                    text = if (en) {
-                        "No matches found in loaded months. Browse forward in the calendar to load future schedules."
-                    } else {
-                        "Ei osumia ladatuista kuukausista. Selaa kalenteria eteenpäin ladataksesi tulevia listoja."
-                    }
+                    text = DemoModeHelper.str(context, R.string.ui_f9a1c7c7)
                     setTextColor(Color.parseColor(UiStyleHelper.textMutedHex(context)))
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
                     setPadding(dp(4), dp(12), dp(4), dp(12))

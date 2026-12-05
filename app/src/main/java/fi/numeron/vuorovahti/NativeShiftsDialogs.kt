@@ -47,7 +47,7 @@ internal fun NativeShiftsView.showMoreActionsSheet() {
 
     root.addView(
         TextView(context).apply {
-            text = if (en) "CALENDAR ACTIONS" else "KALENTERIN TOIMINNOT"
+            text = DemoModeHelper.str(context, R.string.ui_791b57fd)
             setTextColor(Color.parseColor(accentHex))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
             setTypeface(null, Typeface.BOLD)
@@ -118,7 +118,7 @@ internal fun NativeShiftsView.showMoreActionsSheet() {
 
     if (!isOnCurrentMonth()) {
         addActionRow(
-            label = if (en) "Jump to today" else "Siirry tähän kuukauteen",
+            label = DemoModeHelper.str(context, R.string.ui_c19b91c2),
             iconRes = R.drawable.ic_nav_shifts,
             iconTintHex = accentHex
         ) {
@@ -127,7 +127,7 @@ internal fun NativeShiftsView.showMoreActionsSheet() {
     }
 
     addActionRow(
-        label = if (en) "Refresh month" else "Päivitä kuukausi",
+        label = DemoModeHelper.str(context, R.string.ui_d3ad06ae),
         iconRes = R.drawable.ic_refresh,
         iconTintHex = accentHex
     ) {
@@ -135,7 +135,7 @@ internal fun NativeShiftsView.showMoreActionsSheet() {
     }
 
     addActionRow(
-        label = if (en) "Share shifts" else "Jaa työvuorot",
+        label = DemoModeHelper.str(context, R.string.ui_1940a576),
         iconRes = R.drawable.ic_share,
         iconTintHex = UiStyleHelper.textSecondaryHex(context)
     ) {
@@ -175,7 +175,7 @@ internal fun NativeShiftsView.showPeriodSummaryDialog(
     }
     root.addView(
         TextView(context).apply {
-            text = if (en) "3-WEEK SHIFT PERIOD" else "3 VIIKON TYÖVUOROLISTA"
+            text = DemoModeHelper.str(context, R.string.ui_8e6557bb)
             setTextColor(Color.parseColor(UiStyleHelper.accentHex(context)))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
             setTypeface(null, Typeface.BOLD)
@@ -230,7 +230,7 @@ internal fun NativeShiftsView.showPeriodSummaryDialog(
     } else {
         summaryBox.addView(
             TextView(context).apply {
-                text = if (en) "No shifts loaded for this period yet" else "Ei ladattuja vuoroja tälle jaksolle"
+                text = DemoModeHelper.str(context, R.string.ui_9829ac52)
                 setTextColor(Color.parseColor(UiStyleHelper.textMutedHex(context)))
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
             }
@@ -294,7 +294,7 @@ internal fun NativeShiftsView.showPeriodSummaryDialog(
 
             balBox.addView(
                 TextView(context).apply {
-                    val frozenTag = if (periodBalance.isFrozenSummary) (if (en) " (archived)" else " (arkistoitu)") else ""
+                    val frozenTag = if (periodBalance.isFrozenSummary) (DemoModeHelper.str(context, R.string.ui_8bc33fe1)) else ""
                     text = (if (en) "Period balance: $diffExact" else "Jakson saldo: $diffExact") + frozenTag
                     setTextColor(Color.parseColor(diffColor))
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.5f)
@@ -335,9 +335,9 @@ internal fun NativeShiftsView.showPeriodSummaryDialog(
                 cRoot.addView(
                     TextView(context).apply {
                         text = if (isRemove) {
-                            if (en) "REMOVE BALANCE TRACKING" else "POISTA SALDOSEURANTA"
+                            DemoModeHelper.str(context, R.string.ui_cd7983f8)
                         } else {
-                            if (en) "UPDATE COMPARISON HOURS" else "PÄIVITÄ VERTAILUTUNNIT"
+                            DemoModeHelper.str(context, R.string.ui_f4804d6a)
                         }
                         setTextColor(
                             Color.parseColor(
@@ -352,17 +352,9 @@ internal fun NativeShiftsView.showPeriodSummaryDialog(
                 cRoot.addView(
                     TextView(context).apply {
                         text = if (isRemove) {
-                            if (en) {
-                                "Removes saved comparison hours and balance tracking for this list only. Shifts and hours in the calendar remain unchanged."
-                            } else {
-                                "Poistaa tallennetut vertailutunnit ja saldoseurannan vain tästä listasta. Kalenterin vuorot ja tunnit säilyvät ennallaan."
-                            }
+                            DemoModeHelper.str(context, R.string.ui_949e0355)
                         } else {
-                            if (en) {
-                                "Overwrites saved comparison hours for this list with the currently loaded hours and resets the balance difference to ±0."
-                            } else {
-                                "Korvaa tämän listan tallennetut vertailutunnit nyt näkyvillä tunneilla ja nollaa saldon erotuksen (±0)."
-                            }
+                            DemoModeHelper.str(context, R.string.ui_5a92e504)
                         }
                         setTextColor(Color.parseColor(UiStyleHelper.textSecondaryHex(context)))
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
@@ -376,9 +368,9 @@ internal fun NativeShiftsView.showPeriodSummaryDialog(
                 }
                 val btnConfirm = Button(context).apply {
                     text = if (isRemove) {
-                        if (en) "Remove" else "Poista"
+                        DemoModeHelper.str(context, R.string.ui_c97714bb)
                     } else {
-                        if (en) "Update" else "Päivitä"
+                        DemoModeHelper.str(context, R.string.ui_23e7274c)
                     }
                     isAllCaps = false
                     setTextColor(Color.WHITE)
@@ -397,7 +389,7 @@ internal fun NativeShiftsView.showPeriodSummaryDialog(
                             renderCalendarGridIfChanged(forceRender = true)
                             Toast.makeText(
                                 context,
-                                if (en) "Period balance cleared" else "Jakson saldoseuranta poistettu",
+                                DemoModeHelper.str(context, R.string.ui_55e9c185),
                                 Toast.LENGTH_SHORT
                             ).show()
                         } else if (PeriodBalanceManager.saveManualBaseline(context, periodStart, periodEnd, combinedMap)) {
@@ -405,14 +397,14 @@ internal fun NativeShiftsView.showPeriodSummaryDialog(
                             renderCalendarGridIfChanged(forceRender = true)
                             Toast.makeText(
                                 context,
-                                if (en) "Comparison hours updated" else "Vertailutunnit päivitetty",
+                                DemoModeHelper.str(context, R.string.ui_b05daec9),
                                 Toast.LENGTH_SHORT
                             ).show()
                         }
                     }
                 }
                 val btnCancel = Button(context).apply {
-                    text = if (en) "Cancel" else "Peruuta"
+                    text = DemoModeHelper.str(context, R.string.ui_10cb154e)
                     isAllCaps = false
                     setTextColor(Color.parseColor(UiStyleHelper.textMutedHex(context)))
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
@@ -426,7 +418,7 @@ internal fun NativeShiftsView.showPeriodSummaryDialog(
             }
 
             val btnResetBase = Button(context).apply {
-                text = if (en) "Update comparison hours" else "Päivitä vertailutunnit"
+                text = DemoModeHelper.str(context, R.string.ui_2d6c7cd3)
                 isAllCaps = false
                 setTextColor(Color.parseColor(UiStyleHelper.accentHex(context)))
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
@@ -439,7 +431,7 @@ internal fun NativeShiftsView.showPeriodSummaryDialog(
             }
             val btnClearBase = Button(context).apply {
                 val (negBg, negBd, negFg) = UiStyleHelper.negativeColors(context)
-                text = if (en) "Remove tracking" else "Poista seuranta"
+                text = DemoModeHelper.str(context, R.string.ui_00da0f83)
                 isAllCaps = false
                 setTextColor(Color.parseColor(negFg))
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
@@ -458,11 +450,9 @@ internal fun NativeShiftsView.showPeriodSummaryDialog(
             balBox.addView(
                 TextView(context).apply {
                     text = if (isFuture) {
-                        if (en) "Comparison hours will be saved automatically once the period's shifts are loaded."
-                        else "Vertailutunnit tallentuvat automaattisesti, kun listan vuorot on ladattu."
+                        DemoModeHelper.str(context, R.string.ui_37c91299)
                     } else {
-                        if (en) "No original comparison hours are saved for this period. Tracking starts automatically from the next new schedule."
-                        else "Tälle jaksolle ei ole tallennettu alkuperäisiä vertailutunteja. Seuranta alkaa automaattisesti seuraavasta uudesta listasta."
+                        DemoModeHelper.str(context, R.string.ui_63619efe)
                     }
                     setTextColor(Color.parseColor(UiStyleHelper.textMutedHex(context)))
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
@@ -470,7 +460,7 @@ internal fun NativeShiftsView.showPeriodSummaryDialog(
             )
             if (stats.shiftCount > 0) {
                 val btnStartNow = Button(context).apply {
-                    text = if (en) "Start tracking with these shifts" else "Aloita seuranta näillä vuoroilla"
+                    text = DemoModeHelper.str(context, R.string.ui_21efdda2)
                     isAllCaps = false
                     setTextColor(Color.parseColor(UiStyleHelper.accentHex(context)))
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
@@ -485,7 +475,7 @@ internal fun NativeShiftsView.showPeriodSummaryDialog(
                             renderCalendarGridIfChanged(forceRender = true)
                             Toast.makeText(
                                 context,
-                                if (en) "Comparison hours saved for this period" else "Vertailutunnit tallennettu tälle jaksolle",
+                                DemoModeHelper.str(context, R.string.ui_2df31d8a),
                                 Toast.LENGTH_SHORT
                             ).show()
                         }
@@ -560,7 +550,7 @@ internal fun NativeShiftsView.showPeriodSummaryDialog(
         orientation = HORIZONTAL
     }
     val btnShareImg = Button(context).apply {
-        text = if (en) "Share PNG" else "Jaa kuvana"
+        text = DemoModeHelper.str(context, R.string.ui_11049dad)
         isAllCaps = false
         setTextColor(Color.WHITE)
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
@@ -573,7 +563,7 @@ internal fun NativeShiftsView.showPeriodSummaryDialog(
         }
     }
     val btnShareTxt = Button(context).apply {
-        text = if (en) "Share text" else "Jaa tekstinä"
+        text = DemoModeHelper.str(context, R.string.ui_5405c6fd)
         isAllCaps = false
         setTextColor(Color.parseColor(UiStyleHelper.textSoftHex(context)))
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
@@ -767,7 +757,7 @@ internal fun NativeShiftsView.showDayDetailsDialog(
                             if (en) "Changed from original: $oldRange → $newRange"
                             else "Muuttunut alkuperäisestä: $oldRange → $newRange"
                         } else {
-                            if (en) "Shift changed from original schedule" else "Vuoro muuttunut alkuperäisestä listasta"
+                            DemoModeHelper.str(context, R.string.ui_6ad37e21)
                         }
                     }
                     DayShiftChangeKind.REMOVED -> {
@@ -785,7 +775,7 @@ internal fun NativeShiftsView.showDayDetailsDialog(
                         }
                     }
                     DayShiftChangeKind.ADDED -> {
-                        val mainLine = if (en) "Added shift (originally off)" else "Lisätty vuoro (alkup. vapaa)"
+                        val mainLine = DemoModeHelper.str(context, R.string.ui_8ae24e96)
                         if (relDateLabel.isNotEmpty()) {
                             val hintLine = if (en) "Possibly moved ← $relDateLabel" else "Mahdollisesti siirtynyt ← $relDateLabel"
                             "$mainLine\n$hintLine"
@@ -821,7 +811,7 @@ internal fun NativeShiftsView.showDayDetailsDialog(
                     if (en) " (plan ${dayBalance.plannedStartText}–${dayBalance.plannedEndText})"
                     else " (alkup. ${dayBalance.plannedStartText}–${dayBalance.plannedEndText})"
                 } else if (dayBalance.plannedMinutes == 0) {
-                    if (en) " (added shift)" else " (lisävuoro)"
+                    DemoModeHelper.str(context, R.string.ui_4e72f06d)
                 } else {
                     ""
                 }
@@ -829,7 +819,7 @@ internal fun NativeShiftsView.showDayDetailsDialog(
                 contentBox.addView(
                     TextView(context).apply {
                         val (bBg, bBd, bFg) = if (isPos) UiStyleHelper.positiveColors(context) else UiStyleHelper.negativeColors(context)
-                        text = (if (en) "Balance impact: " else "Saldovaikutus: ") + diffStr + planInfo
+                        text = (DemoModeHelper.str(context, R.string.ui_5839f697)) + diffStr + planInfo
                         setTextColor(Color.parseColor(bFg))
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
                         setTypeface(null, Typeface.BOLD)
@@ -1043,7 +1033,7 @@ internal fun NativeShiftsView.showDayDetailsDialog(
         hasAny = true
         val statusText = ShiftRequestsHelper.resolveStatusLabel(matchedReq, en)
         val timeRangeText = ShiftRequestsHelper.formatTimeRange(matchedReq)
-        val prefix = if (en) "My request: " else "Oma toive: "
+        val prefix = DemoModeHelper.str(context, R.string.ui_08f75b9d)
         val displayText = if (statusText.isNotEmpty()) {
             "$prefix$reqTitle$timeRangeText • $statusText"
         } else {
@@ -1075,7 +1065,7 @@ internal fun NativeShiftsView.showDayDetailsDialog(
     if (!hasAny) {
         contentBox.addView(
             TextView(context).apply {
-                text = if (en) "No scheduled shifts" else "Ei merkittyjä vuoroja"
+                text = DemoModeHelper.str(context, R.string.ui_a638e01a)
                 setTextColor(Color.parseColor(UiStyleHelper.textMutedHex(context)))
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
                 setPadding(dp(2), dp(2), dp(2), dp(4))
@@ -1090,7 +1080,7 @@ internal fun NativeShiftsView.showDayDetailsDialog(
         background = UiStyleHelper.hairlineBg(context, cBg, 12f, cBd)
         setPadding(dp(12), dp(9), dp(12), dp(9))
         visibility = if (dayData?.hasCommentCircle == true && !DemoModeHelper.isDemoEnabled(context)) View.VISIBLE else View.GONE
-        text = if (en) "Loading shift comment..." else "Haetaan vuorokommenttia..."
+        text = DemoModeHelper.str(context, R.string.ui_9f482053)
     }
     contentBox.addView(
         commentTv,
@@ -1144,7 +1134,7 @@ internal fun NativeShiftsView.showDayDetailsDialog(
         }
         chCard.addView(
             TextView(context).apply {
-                text = if (en) "CALENDAR SYNC CHANGES" else "KALENTERISYNKRONOINNIN MUUTOKSET"
+                text = DemoModeHelper.str(context, R.string.ui_cbac4341)
                 setTextColor(Color.parseColor(iFgHex))
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
                 setTypeface(null, Typeface.BOLD)
@@ -1198,7 +1188,7 @@ internal fun NativeShiftsView.showDayDetailsDialog(
 
     if (dayChanges.isNotEmpty()) {
         val btnManageChanges = Button(context).apply {
-            text = if (en) "Manage changes" else "Hallitse muutoksia"
+            text = DemoModeHelper.str(context, R.string.ui_f549e162)
             isAllCaps = false
             setTextColor(Color.parseColor(UiStyleHelper.accentHex(context)))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
@@ -1226,7 +1216,7 @@ internal fun NativeShiftsView.showDayDetailsDialog(
         val requestBlockReason = getNewRequestBlockReason(date, en)
         val isRequestDayAllowed = (requestBlockReason == null)
         val btnAddReq = Button(context).apply {
-            text = if (en) "Add Request" else "Lisää toive"
+            text = DemoModeHelper.str(context, R.string.ui_7f2f9a62)
             isAllCaps = false
             setTextColor(Color.WHITE)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
@@ -1259,7 +1249,7 @@ internal fun NativeShiftsView.showDayDetailsDialog(
             }
         }
         val btnShowDay = Button(context).apply {
-        text = if (en) "Show week" else "Näytä viikko"
+        text = DemoModeHelper.str(context, R.string.ui_758c8939)
         isAllCaps = false
         setTextColor(Color.parseColor(UiStyleHelper.textSoftHex(context)))
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
@@ -1314,7 +1304,7 @@ internal fun NativeShiftsView.showDayDetailsDialog(
                 if (!dialog.isShowing) return@launch
                 if (details != null) {
                     if (details.comments.isNotEmpty()) {
-                        commentTv.text = (if (en) "Note: " else "Huomio: ") + details.comments.joinToString("\n")
+                        commentTv.text = (DemoModeHelper.str(context, R.string.ui_ab145813)) + details.comments.joinToString("\n")
                         commentTv.visibility = View.VISIBLE
                     } else {
                         commentTv.visibility = View.GONE
@@ -1324,7 +1314,7 @@ internal fun NativeShiftsView.showDayDetailsDialog(
                     if (showOtherRequests && details.otherRequests.isNotEmpty()) {
                         otherRequestsBox.removeAllViews()
                         val headerLabel = details.otherDepartmentTitle.ifEmpty {
-                            if (en) "OTHER EMPLOYEES' REQUESTS" else "MUIDEN ESITTÄMÄT TOIVEET"
+                            DemoModeHelper.str(context, R.string.ui_8dfd2c86)
                         }
                         otherRequestsBox.addView(
                             TextView(context).apply {
@@ -1426,7 +1416,7 @@ internal fun NativeShiftsView.showMonthJumpDialog() {
 
     root.addView(
         TextView(context).apply {
-            text = if (en) "JUMP TO MONTH & YEAR" else "SIIRRY KUUKAUTEEN JA VUOTEEN"
+            text = DemoModeHelper.str(context, R.string.ui_994ab9b1)
             setTextColor(Color.parseColor(UiStyleHelper.accentHex(context)))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
             setTypeface(null, Typeface.BOLD)
@@ -1530,7 +1520,7 @@ internal fun NativeShiftsView.showMonthJumpDialog() {
         orientation = HORIZONTAL
     }
     val btnNow = Button(context).apply {
-        text = if (en) "Current month" else "Nykyinen kuukausi"
+        text = DemoModeHelper.str(context, R.string.ui_7693efb2)
         isAllCaps = false
         setTextColor(Color.parseColor(UiStyleHelper.accentHex(context)))
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
@@ -1542,7 +1532,7 @@ internal fun NativeShiftsView.showMonthJumpDialog() {
         }
     }
     val btnCancel = Button(context).apply {
-        text = if (en) "Cancel" else "Peruuta"
+        text = DemoModeHelper.str(context, R.string.ui_10cb154e)
         isAllCaps = false
         setTextColor(Color.parseColor(UiStyleHelper.textMutedHex(context)))
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)

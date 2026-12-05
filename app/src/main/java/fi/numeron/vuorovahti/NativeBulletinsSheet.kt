@@ -301,7 +301,7 @@ internal object NativeBulletinsSheet {
         }
         topRow.addView(
             TextView(context).apply {
-                text = if (en) "BULLETIN" else "TIEDOTE"
+                text = DemoModeHelper.str(context, R.string.ui_7853113a)
                 setTextColor(accentColor)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
                 setTypeface(null, Typeface.BOLD)
@@ -323,7 +323,7 @@ internal object NativeBulletinsSheet {
 
         root.addView(
             TextView(context).apply {
-                text = item.title.ifBlank { if (en) "Bulletin" else "Tiedote" }
+                text = item.title.ifBlank { DemoModeHelper.str(context, R.string.ui_37bb6ee3) }
                 setTextColor(strongColor)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
                 setTypeface(null, Typeface.BOLD)
@@ -343,7 +343,7 @@ internal object NativeBulletinsSheet {
                 text = if (bodySpanned.isNotEmpty()) {
                     bodySpanned
                 } else {
-                    if (en) "No additional details." else "Ei lisätekstiä."
+                    DemoModeHelper.str(context, R.string.ui_69895af6)
                 }
                 setTextColor(if (bodySpanned.isNotEmpty()) primaryColor else mutedColor)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
@@ -373,7 +373,7 @@ internal object NativeBulletinsSheet {
             orientation = HORIZONTAL
         }
         val btnHide = Button(context).apply {
-            text = if (en) "Hide" else "Poista"
+            text = DemoModeHelper.str(context, R.string.ui_44ffe2dc)
             isAllCaps = false
             setTextColor(Color.parseColor(negFg))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
@@ -385,7 +385,7 @@ internal object NativeBulletinsSheet {
                 onSeenChanged?.invoke()
                 Toast.makeText(
                     context,
-                    if (en) "Bulletin hidden" else "Tiedote piilotettu",
+                    DemoModeHelper.str(context, R.string.ui_4ecdda68),
                     Toast.LENGTH_SHORT
                 ).show()
                 dialog.dismiss()
@@ -393,9 +393,9 @@ internal object NativeBulletinsSheet {
         }
         val btnClose = Button(context).apply {
             text = if (onDismissReturn != null) {
-                if (en) "Back" else "Takaisin"
+                DemoModeHelper.str(context, R.string.ui_c4eb4e56)
             } else {
-                if (en) "Close" else "Sulje"
+                DemoModeHelper.str(context, R.string.ui_a4b30410)
             }
             isAllCaps = false
             setTextColor(secondaryColor)
@@ -488,7 +488,7 @@ internal object NativeBulletinsSheet {
                 }
                 textCol.addView(
                     TextView(context).apply {
-                        text = item.title.ifBlank { if (en) "Bulletin" else "Tiedote" }
+                        text = item.title.ifBlank { DemoModeHelper.str(context, R.string.ui_37bb6ee3) }
                         setTextColor(strongColor)
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
                         setTypeface(null, Typeface.BOLD)
@@ -538,14 +538,14 @@ internal object NativeBulletinsSheet {
                         setImageDrawable(UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_nav_close, mutedHex, 15))
                         background = UiStyleHelper.rippleTransparentBg(context, 99f)
                         scaleType = ImageView.ScaleType.CENTER_INSIDE
-                        contentDescription = if (en) "Hide bulletin" else "Piilota tiedote"
+                        contentDescription = DemoModeHelper.str(context, R.string.ui_d6f3ec95)
                         setOnClickListener {
                             UiStyleHelper.performTickHaptic(it)
                             hideBulletin(context, item)
                             onSeenChanged?.invoke()
                             Toast.makeText(
                                 context,
-                                if (en) "Bulletin hidden" else "Tiedote piilotettu",
+                                DemoModeHelper.str(context, R.string.ui_4ecdda68),
                                 Toast.LENGTH_SHORT
                             ).show()
                             renderList()
@@ -568,7 +568,7 @@ internal object NativeBulletinsSheet {
         renderList()
 
         val btnClose = Button(context).apply {
-            text = if (en) "Close" else "Sulje"
+            text = DemoModeHelper.str(context, R.string.ui_a4b30410)
             isAllCaps = false
             setTextColor(secondaryColor)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)

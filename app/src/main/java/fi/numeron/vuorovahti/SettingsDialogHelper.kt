@@ -34,7 +34,6 @@ import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
 import androidx.core.content.ContextCompat
-import androidx.core.content.pm.PackageInfoCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.work.WorkManager
 import kotlinx.coroutines.CoroutineScope
@@ -139,13 +138,13 @@ object SettingsDialogHelper {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
         headerTitleCol.addView(TextView(context).apply {
-            text = if (en) "Settings" else "Asetukset"
+            text = DemoModeHelper.str(context, R.string.ui_99161c33)
             textSize = 20f
             setTypeface(null, Typeface.BOLD)
             setTextColor(primaryTextColor)
         })
         headerTitleCol.addView(TextView(context).apply {
-            text = if (en) "Vuorovahti" else "Numeron Vuorovahti"
+            text = DemoModeHelper.str(context, R.string.ui_08228954)
             textSize = 12f
             setTextColor(mutedTextColor)
             setPadding(0, dp(1), 0, 0)
@@ -281,10 +280,10 @@ object SettingsDialogHelper {
         val secAbout = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE }
 
         val tabSections = listOf(
-            Triple(if (en) "General" else "Yleiset", secConn, 0),
-            Triple(if (en) "Calendar" else "Kalenteri", secCal, 1),
-            Triple(if (en) "Alerts" else "Ilmoitukset", secNotif, 2),
-            Triple(if (en) "About" else "Tietoja", secAbout, 3)
+            Triple(DemoModeHelper.str(context, R.string.ui_d501ad75), secConn, 0),
+            Triple(DemoModeHelper.str(context, R.string.ui_872a78e9), secCal, 1),
+            Triple(DemoModeHelper.str(context, R.string.ui_a0ce1545), secNotif, 2),
+            Triple(DemoModeHelper.str(context, R.string.ui_7af4ff14), secAbout, 3)
         )
         var activeTabIdx = 0
 
@@ -396,25 +395,21 @@ object SettingsDialogHelper {
             }
         }
         updateBanner.addView(TextView(context).apply {
-            text = if (en) "UPDATE AVAILABLE" else "PÄIVITYS SAATAVILLA"
+            text = DemoModeHelper.str(context, R.string.ui_6f472e7e)
             textSize = 11f
             letterSpacing = 0.06f
             setTypeface(null, Typeface.BOLD)
             setTextColor(warnIconColor)
         })
         val updateBannerSubTv = TextView(context).apply {
-            text = if (en) {
-                "Your app version is outdated. Update to the latest version from Google Play."
-            } else {
-                "Käytössäsi ei ole uusin versio. Suosittelemme päivittämään sovelluksen Google Playsta."
-            }
+            text = DemoModeHelper.str(context, R.string.ui_d0ee0e2c)
             textSize = 13f
             setTextColor(Color.parseColor(themeWarnFg))
             setPadding(0, dp(4), 0, dp(8))
         }
         updateBanner.addView(updateBannerSubTv)
         val btnBannerUpdate = Button(context).apply {
-            text = if (en) "Update on Google Play" else "Päivitä Google Playsta"
+            text = DemoModeHelper.str(context, R.string.ui_d626165f)
             styleButton(this, "#D97706", "#FBBF24", "#FFFFFF")
             (layoutParams as? LinearLayout.LayoutParams)?.topMargin = dp(2)
             setOnClickListener { SettingsSystemHelper.openPlayStorePage(context) }
@@ -435,10 +430,10 @@ object SettingsDialogHelper {
         // =====================================================================
         // OSIO 1: YLEISET, YHTEYS & TILA (secConn)
         // =====================================================================
-        val themeCard = createSectionCard(secConn, if (en) "Appearance" else "Ulkoasu")
+        val themeCard = createSectionCard(secConn, DemoModeHelper.str(context, R.string.ui_a877dc2f))
         val initialThemeMode = UiStyleHelper.getThemeMode(context)
         var selectedThemeMode = initialThemeMode
-        themeCard.addView(createLabel(if (en) "App theme" else "Sovelluksen teema"))
+        themeCard.addView(createLabel(DemoModeHelper.str(context, R.string.ui_a82be9d0)))
         val themeSegBar = UiStyleHelper.SlidingSegmentBar(context, paddingDp = 3).apply {
             applyTheme(themeCardAltHex)
             layoutParams = LinearLayout.LayoutParams(
@@ -449,9 +444,9 @@ object SettingsDialogHelper {
             }
         }
         val themeModeChoices = listOf(
-            UiStyleHelper.THEME_SYSTEM to (if (en) "System" else "Järj."),
-            UiStyleHelper.THEME_LIGHT to (if (en) "Light" else "Vaalea"),
-            UiStyleHelper.THEME_DARK to (if (en) "Dark" else "Tumma"),
+            UiStyleHelper.THEME_SYSTEM to (DemoModeHelper.str(context, R.string.ui_c3f4907d)),
+            UiStyleHelper.THEME_LIGHT to (DemoModeHelper.str(context, R.string.ui_be48c6d8)),
+            UiStyleHelper.THEME_DARK to (DemoModeHelper.str(context, R.string.ui_7a977434)),
             UiStyleHelper.THEME_AMOLED to "AMOLED"
         )
         fun refreshThemeModeBtns(animate: Boolean = true) {
@@ -482,9 +477,9 @@ object SettingsDialogHelper {
         refreshThemeModeBtns(animate = false)
         themeCard.addView(themeSegBar)
 
-        val authCard = createSectionCard(secConn, if (en) "Login and connection" else "Kirjautuminen ja yhteys")
+        val authCard = createSectionCard(secConn, DemoModeHelper.str(context, R.string.ui_8c4a5c47))
 
-        authCard.addView(createLabel(if (en) "Organization ID or address (e.g. demo)" else "Organisaatiotunnus tai osoite (esim. demo)"))
+        authCard.addView(createLabel(DemoModeHelper.str(context, R.string.ui_454a3710)))
         val savedServerUrlPref = (prefs.getString("server_url", "") ?: "").trim()
         val savedOrgPref = (prefs.getString("org_raw_input", "") ?: "").trim()
             .ifEmpty { savedServerUrlPref }
@@ -497,9 +492,9 @@ object SettingsDialogHelper {
         }
         authCard.addView(editOrg)
 
-        authCard.addView(createLabel(if (en) "Username" else "Käyttäjätunnus"))
+        authCard.addView(createLabel(DemoModeHelper.str(context, R.string.ui_c5623e20)))
         val editUser = EditText(context).apply {
-            hint = if (en) "Username" else "Käyttäjätunnus"
+            hint = DemoModeHelper.str(context, R.string.ui_c5623e20)
             setText("")
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
             isSingleLine = true
@@ -513,9 +508,9 @@ object SettingsDialogHelper {
         var existingPassword = ""
         var wasBlockedOnOpen = false
 
-        authCard.addView(createLabel(if (en) "Password" else "Salasana"))
+        authCard.addView(createLabel(DemoModeHelper.str(context, R.string.ui_f8d223a3)))
         val editPass = EditText(context).apply {
-            hint = if (en) "Password" else "Salasana"
+            hint = DemoModeHelper.str(context, R.string.ui_f8d223a3)
             setText("")
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
             transformationMethod = PasswordTransformationMethod.getInstance()
@@ -532,7 +527,7 @@ object SettingsDialogHelper {
         }
 
         val btnTestCredentials = Button(context).apply {
-            text = if (en) "Test connection and credentials" else "Testaa yhteys ja tunnukset"
+            text = DemoModeHelper.str(context, R.string.ui_b9bc63ac)
             styleButton(this, themeInfoBg, themeInfoBd, themeInfoFg)
             setOnClickListener {
                 val normalizedUrl = UrlNormalizer.normalizeOrgUrl(editOrg.text.toString())
@@ -542,21 +537,17 @@ object SettingsDialogHelper {
 
                 if (normalizedUrl.isEmpty()) {
                     tvTestStatus.setTextColor(negTextColor)
-                    tvTestStatus.text = if (en) "Error: Enter organization ID." else "Virhe: Syötä organisaatiotunnus."
+                    tvTestStatus.text = DemoModeHelper.str(context, R.string.ui_ced5f25c)
                     return@setOnClickListener
                 }
                 if (user.isEmpty() || pass.isEmpty()) {
                     tvTestStatus.setTextColor(negTextColor)
-                    tvTestStatus.text = if (en) "Error: Enter username and password." else "Virhe: Syötä käyttäjätunnus ja salasana."
+                    tvTestStatus.text = DemoModeHelper.str(context, R.string.ui_4d22b341)
                     return@setOnClickListener
                 }
                 if (DemoModeHelper.isDemoCredentials(editOrg.text.toString(), user, pass)) {
                     tvTestStatus.setTextColor(posTextColor)
-                    tvTestStatus.text = if (en) {
-                        "Demo mode recognized! Save settings to enable demo mode."
-                    } else {
-                        "Demotila tunnistettu! Tallenna asetukset ottaaksesi demotilan käyttöön."
-                    }
+                    tvTestStatus.text = DemoModeHelper.str(context, R.string.ui_c5ed3800)
                     return@setOnClickListener
                 }
 
@@ -576,17 +567,13 @@ object SettingsDialogHelper {
         authCard.addView(btnTestCredentials)
         authCard.addView(tvTestStatus)
         authCard.addView(TextView(context).apply {
-            text = if (en) {
-                "Credentials are stored only on your device and sent solely to the Numeron address you enter. They are never shared with third parties or external servers."
-            } else {
-                "Tunnukset tallennetaan vain laitteellesi ja välitetään ainoastaan antamaasi Numeron-osoitteeseen. Niitä ei tallenneta tai jaeta ulkopuolisille palvelimille."
-            }
+            text = DemoModeHelper.str(context, R.string.ui_36fc19d3)
             textSize = 11f
             setTextColor(mutedTextColor)
             setPadding(0, dp(8), 0, dp(4))
         })
         authCard.addView(TextView(context).apply {
-            text = if (en) "Read privacy policy →" else "Lue tietoturvaseloste →"
+            text = DemoModeHelper.str(context, R.string.ui_81489e67)
             textSize = 12.5f
             setTypeface(null, Typeface.BOLD)
             setTextColor(accentColor)
@@ -596,19 +583,15 @@ object SettingsDialogHelper {
         })
 
         val btnDeleteAllData = Button(context).apply {
-            text = if (en) "Delete all my data from the app" else "Poista kaikki tietoni sovelluksesta"
+            text = DemoModeHelper.str(context, R.string.ui_3613bee8)
             styleButton(this, themeNegBg, themeNegBd, themeNegFg)
             setOnClickListener {
                 UiStyleHelper.performTickHaptic(it)
                 openConfirmSheetFn?.invoke(
-                    if (en) "Delete all app data?" else "Poistetaanko kaikki tiedot?",
-                    if (en) {
-                        "This deletes saved credentials, session cookies, organization settings, period balance history, and local caches from the app."
-                    } else {
-                        "Tämä poistaa sovelluksesta tallennetut tunnukset, istuntotiedot, organisaatioasetukset, jaksojen saldohistorian ja paikalliset välimuistit."
-                    },
-                    if (en) "Delete all data" else "Poista kaikki",
-                    if (en) "Cancel" else "Peruuta",
+                    DemoModeHelper.str(context, R.string.ui_a3b7d606),
+                    DemoModeHelper.str(context, R.string.ui_faed1df2),
+                    DemoModeHelper.str(context, R.string.ui_aa38971c),
+                    DemoModeHelper.str(context, R.string.ui_10cb154e),
                     true,
                     {
                         val appCtx = context.applicationContext
@@ -652,14 +635,14 @@ object SettingsDialogHelper {
                                 }
                                 if (targetCalId != null && futureCount > 0) {
                                     openConfirmSheetFn?.invoke(
-                                        if (en) "Delete calendar events?" else "Poistetaanko kalenterimerkinnät?",
+                                        DemoModeHelper.str(context, R.string.ui_e707b642),
                                         if (en) {
                                             "Do you also want to delete the upcoming shifts added to Google Calendar by this app ($futureCount events)?"
                                         } else {
                                             "Poistetaanko myös tämän sovelluksen Google-kalenteriin lisäämät tulevat työvuorot ($futureCount kpl)?"
                                         },
-                                        if (en) "Delete events" else "Poista merkinnät",
-                                        if (en) "Keep events" else "Säilytä merkinnät",
+                                        DemoModeHelper.str(context, R.string.ui_66f0683e),
+                                        DemoModeHelper.str(context, R.string.ui_26417e4f),
                                         true,
                                         {
                                             AppCoroutines.launchIo {
@@ -695,23 +678,23 @@ object SettingsDialogHelper {
             }
         )
 
-        val statusCard = createSectionCard(secConn, if (en) "Status and schedules" else "Tila ja aikataulut")
+        val statusCard = createSectionCard(secConn, DemoModeHelper.str(context, R.string.ui_bbffaf25))
         val lastSyncMs = prefs.getLong("last_calendar_sync_ms", 0L)
 
         addStatusRow(
             statusCard,
-            if (en) "Shifts and calendar checked" else "Työvuorot ja kalenteri tarkistettu",
-            SettingsSystemHelper.formatTimestamp(lastSyncMs, if (en) "Not checked yet" else "Ei vielä tarkistettu", en)
+            DemoModeHelper.str(context, R.string.ui_be44ee05),
+            SettingsSystemHelper.formatTimestamp(lastSyncMs, DemoModeHelper.str(context, R.string.ui_361a56d7), en)
         )
         val (nextSyncValueTv, _) = addStatusRow(
             statusCard,
-            if (en) "Next automatic check" else "Seuraava automaattinen tarkistus",
+            DemoModeHelper.str(context, R.string.ui_2a325f71),
             if (!anyBackgroundEnabled) {
-                if (en) "Disabled" else "Pois käytöstä"
+                DemoModeHelper.str(context, R.string.ui_c59b3898)
             } else {
                 SettingsSystemHelper.formatTimestamp(
                     prefs.getLong("next_calendar_sync_ms", 0L),
-                    if (en) "Weekdays at 10:15–11:00 and 14:30–15:00" else "Arkisin klo 10:15–11:00 ja 14:30–15:00",
+                    DemoModeHelper.str(context, R.string.ui_892328a9),
                     en
                 )
             }
@@ -727,7 +710,7 @@ object SettingsDialogHelper {
                         if (nextRun > System.currentTimeMillis() && nextRun < Long.MAX_VALUE) {
                             nextSyncValueTv.text = SettingsSystemHelper.formatTimestamp(
                                 nextRun,
-                                if (en) "Weekdays at 10:15–11:00 and 14:30–15:00" else "Arkisin klo 10:15–11:00 ja 14:30–15:00",
+                                DemoModeHelper.str(context, R.string.ui_892328a9),
                                 en
                             )
                         }
@@ -740,7 +723,7 @@ object SettingsDialogHelper {
         val powerManager = context.getSystemService(Context.POWER_SERVICE) as PowerManager
         val (batteryOptValueTv, batteryOptSubTv) = addStatusRow(
             statusCard,
-            if (en) "Battery optimization" else "Akun virransäästörajoitukset",
+            DemoModeHelper.str(context, R.string.ui_785b54a2),
             "",
             ""
         )
@@ -749,25 +732,25 @@ object SettingsDialogHelper {
         // =====================================================================
         // OSIO 2: KALENTERI & ULKOASU (secCal)
         // =====================================================================
-        val calCard = createSectionCard(secCal, if (en) "Calendar sync" else "Kalenterisynkronointi")
+        val calCard = createSectionCard(secCal, DemoModeHelper.str(context, R.string.ui_63a55a53))
 
         val calDetailsContainer = createCollapsibleContainer(initialSyncCalendar)
 
         val switchSyncCalendar = createToggleRow(
             parent = calCard,
-            title = if (en) "Sync shifts to Google Calendar" else "Synkronoi työvuorot Google-kalenteriin",
-            subtitle = if (en) "Automatically export work shifts and vacations to the selected calendar" else "Vie työvuorot ja lomat valittuun kalenteriin automaattisesti",
+            title = DemoModeHelper.str(context, R.string.ui_1d9f2dec),
+            subtitle = DemoModeHelper.str(context, R.string.ui_790e5d4c),
             initialChecked = initialSyncCalendar
         ) { enabled ->
             animateCollapsibleSection(calDetailsContainer, enabled)
         }
 
-        calDetailsContainer.addView(createLabel(if (en) "Target calendar" else "Kohdekalenteri"))
+        calDetailsContainer.addView(createLabel(DemoModeHelper.str(context, R.string.ui_d00a352c)))
         var availableCalendars: List<CalendarOption> = emptyList()
         var selectedCalendarOption: CalendarOption? = null
         val btnCalendarPicker = Button(context).apply {
             val pickerBtn = this
-            text = if (en) "Loading calendars…" else "Haetaan kalentereita…"
+            text = DemoModeHelper.str(context, R.string.ui_f1f9014b)
             isAllCaps = false
             gravity = Gravity.START or Gravity.CENTER_VERTICAL
             maxLines = 1
@@ -792,7 +775,7 @@ object SettingsDialogHelper {
                     setPadding(dp(20), dp(4), dp(20), dp(6))
                 }
                 sheetRoot.addView(TextView(context).apply {
-                    text = if (en) "SELECT TARGET CALENDAR" else "VALITSE KOHDEKALENTERI"
+                    text = DemoModeHelper.str(context, R.string.ui_4bb0a19c)
                     setTextColor(accentColor)
                     textSize = 11.5f
                     setTypeface(null, Typeface.BOLD)
@@ -842,9 +825,9 @@ object SettingsDialogHelper {
             )
         )
 
-        calDetailsContainer.addView(createLabel(if (en) "Person tag for shared calendar (optional)" else "Henkilötunniste yhteiskalenteriin (valinnainen)"))
+        calDetailsContainer.addView(createLabel(DemoModeHelper.str(context, R.string.ui_63968ae1)))
         val editUserTag = EditText(context).apply {
-            hint = if (en) "Leave empty for personal calendar" else "Jätä tyhjäksi omassa kalenterissa"
+            hint = DemoModeHelper.str(context, R.string.ui_f834a166)
             setText(prefs.getString("calendar_user_tag", ""))
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_WORDS
             isSingleLine = true
@@ -853,21 +836,21 @@ object SettingsDialogHelper {
         calDetailsContainer.addView(editUserTag)
         calCard.addView(calDetailsContainer)
 
-        val calActionsCard = createSectionCard(secCal, if (en) "Calendar actions" else "Kalenteritoiminnot")
+        val calActionsCard = createSectionCard(secCal, DemoModeHelper.str(context, R.string.ui_d3ff0e17))
         val btnSync = Button(context).apply {
-            text = if (en) "Fetch and update shifts now" else "Hae ja päivitä työvuorot nyt"
+            text = DemoModeHelper.str(context, R.string.ui_d56c95b7)
             styleButton(this, "#1982C4", "#38BDF8", "#FFFFFF")
         }
         calActionsCard.addView(btnSync)
 
         val btnChanges = Button(context).apply {
-            text = if (en) "Manage calendar changes" else "Hallitse kalenterimuutoksia"
+            text = DemoModeHelper.str(context, R.string.ui_91c04807)
             styleButton(this, themeBtnHex, themeBorderHex, themeTextPrimary)
         }
         calActionsCard.addView(btnChanges)
 
         // Väripallovalitsimet (näkyvät aina, koska värit vaikuttavat myös natiivikalenteriin ja widgettiin!)
-        val colorsCard = createSectionCard(secCal, if (en) "Shift colors & style" else "Vuorovärit ja tyyli")
+        val colorsCard = createSectionCard(secCal, DemoModeHelper.str(context, R.string.ui_1db049a2))
         val localizedColors = SHIFT_COLOR_CHOICES.map { it.copy(isEnglish = en) }
 
         val initialMorningRgb = prefs.getInt("color_morning_rgb", DEFAULT_MORNING_RGB)
@@ -877,27 +860,27 @@ object SettingsDialogHelper {
         var selectedEveningRgb = initialEveningRgb
         var selectedNightRgb = initialNightRgb
 
-        ui.addColorDotPicker(colorsCard, if (en) "Morning shift" else "Aamuvuoro", localizedColors, selectedMorningRgb) { selectedMorningRgb = it }
-        ui.addColorDotPicker(colorsCard, if (en) "Evening shift" else "Iltavuoro", localizedColors, selectedEveningRgb) { selectedEveningRgb = it }
-        ui.addColorDotPicker(colorsCard, if (en) "Night shift" else "Yövuoro", localizedColors, selectedNightRgb) { selectedNightRgb = it }
+        ui.addColorDotPicker(colorsCard, DemoModeHelper.str(context, R.string.ui_32f7cd47), localizedColors, selectedMorningRgb) { selectedMorningRgb = it }
+        ui.addColorDotPicker(colorsCard, DemoModeHelper.str(context, R.string.ui_1ccb808d), localizedColors, selectedEveningRgb) { selectedEveningRgb = it }
+        ui.addColorDotPicker(colorsCard, DemoModeHelper.str(context, R.string.ui_452c6e5d), localizedColors, selectedNightRgb) { selectedNightRgb = it }
 
         val initialTintedShifts = prefs.getBoolean(UiStyleHelper.PREF_TINTED_SHIFTS, false)
         val switchTintedShifts = createToggleRow(
             parent = colorsCard,
-            title = if (en) "Soft tinted shift badges" else "Pehmeä vuoropalkkien tyyli (Tinted)",
-            subtitle = if (en) "Translucent shift pills with an accent bar" else "Läpikuultavat vuoropalkit korostusreunalla",
+            title = DemoModeHelper.str(context, R.string.ui_89637cd7),
+            subtitle = DemoModeHelper.str(context, R.string.ui_140728a8),
             initialChecked = initialTintedShifts
         )
 
-        val displayCard = createSectionCard(secCal, if (en) "Periods, balance & highlights" else "Jaksot, saldo ja korostukset")
+        val displayCard = createSectionCard(secCal, DemoModeHelper.str(context, R.string.ui_5715babd))
 
         val initialShowShiftPeriods = prefs.getBoolean("show_shift_periods", true)
         val periodDetailsContainer = createCollapsibleContainer(initialShowShiftPeriods)
 
         val switchShowShiftPeriods = createToggleRow(
             parent = displayCard,
-            title = if (en) "Show 3-week shift periods" else "Näytä 3 viikon työvuorolistajaksot",
-            subtitle = if (en) "Marks 3-week schedule boundaries in the Shifts calendar" else "Näyttää 3 viikon työvuorolistojen rajat Vuorot-kalenterissa",
+            title = DemoModeHelper.str(context, R.string.ui_e0b683d4),
+            subtitle = DemoModeHelper.str(context, R.string.ui_cdaa07cb),
             initialChecked = initialShowShiftPeriods
         ) { enabled ->
             animateCollapsibleSection(periodDetailsContainer, enabled)
@@ -908,28 +891,24 @@ object SettingsDialogHelper {
         val initialPeriodBalance = prefs.getBoolean(PeriodBalanceManager.PREF_ENABLED, true)
         val switchPeriodBalance = createToggleRow(
             parent = displayCard,
-            title = if (en) "Track 3-week period hour balance" else "Seuraa työvuorolistan tuntisaldoa",
-            subtitle = if (en) {
-                "Compares worked hours against the published schedule. Automatic tracking starts from the next new schedule."
-            } else {
-                "Vertaa toteutuneita tunteja julkaistuun listaan. Automaattinen seuranta alkaa seuraavasta uudesta listasta."
-            },
+            title = DemoModeHelper.str(context, R.string.ui_e706a128),
+            subtitle = DemoModeHelper.str(context, R.string.ui_7d97999e),
             initialChecked = initialPeriodBalance
         )
 
         val initialShowHolidays = prefs.getBoolean("show_finnish_holidays", true)
         val switchShowHolidays = createToggleRow(
             parent = displayCard,
-            title = if (en) "Show Finnish public holidays" else "Näytä Suomen arkipyhät kalenterissa",
-            subtitle = if (en) "Highlights national holidays in red on the Shifts calendar" else "Korostaa arkipyhät punaisella Vuorot-kalenterissa",
+            title = DemoModeHelper.str(context, R.string.ui_d0b8aa4d),
+            subtitle = DemoModeHelper.str(context, R.string.ui_3dfb1972),
             initialChecked = initialShowHolidays
         )
 
         val initialShortRest = prefs.getBoolean("show_short_rest_warning", true)
         val switchShortRest = createToggleRow(
             parent = displayCard,
-            title = if (en) "Short rest warning (< 11 h)" else "Varoita lyhyestä lepoajasta (< 11 h)",
-            subtitle = if (en) "Marks days where rest between consecutive shifts is under 11 hours" else "Näyttää varoitusmerkin, jos peräkkäisten vuorojen väli on alle 11 tuntia",
+            title = DemoModeHelper.str(context, R.string.ui_66c21b42),
+            subtitle = DemoModeHelper.str(context, R.string.ui_ca795625),
             initialChecked = initialShortRest
         )
 
@@ -937,21 +916,17 @@ object SettingsDialogHelper {
         val otherDetailsContainer = createCollapsibleContainer(initialHighlightOther)
         val switchHighlightOther = createToggleRow(
             parent = displayCard,
-            title = if (en) "Highlight shifts at other locations" else "Korosta vuorot muualla",
-            subtitle = if (en) {
-                "Highlights shifts outside your main unit in the calendar and list"
-            } else {
-                "Korostaa muut kuin kotiosaston työvuorot kalenterissa ja listassa"
-            },
+            title = DemoModeHelper.str(context, R.string.ui_8339744f),
+            subtitle = DemoModeHelper.str(context, R.string.ui_617d1ac6),
             initialChecked = initialHighlightOther
         ) { enabled ->
             animateCollapsibleSection(otherDetailsContainer, enabled)
         }
         otherDetailsContainer.addView(
-            createLabel(if (en) "Home unit / ward (separate multiple with ,)" else "Kotiosasto tai kustannuspaikka (useampi pilkulla erotettuna)")
+            createLabel(DemoModeHelper.str(context, R.string.ui_c31d1f3f))
         )
         val editHomeUnit = EditText(context).apply {
-            hint = if (en) "e.g. E-ward, 2576" else "esim. K-talo, 2576"
+            hint = DemoModeHelper.str(context, R.string.ui_3bf6949d)
             setText(prefs.getString("home_unit_name", ""))
             inputType = InputType.TYPE_CLASS_TEXT
             isSingleLine = true
@@ -963,20 +938,20 @@ object SettingsDialogHelper {
         // =====================================================================
         // OSIO 3: ILMOITUKSET & TOIMINNOT (secNotif)
         // =====================================================================
-        val actionCard = createSectionCard(secNotif, if (en) "Reminders and notifications" else "Muistutukset ja ilmoitukset")
+        val actionCard = createSectionCard(secNotif, DemoModeHelper.str(context, R.string.ui_9de8ef69))
 
         val reminderDetailsContainer = createCollapsibleContainer(initialShiftReminders)
 
         val switchShiftReminders = createToggleRow(
             parent = actionCard,
-            title = if (en) "Shift stamp reminders" else "Työvuorojen leimausmuistutukset",
-            subtitle = if (en) "Notification before shift start and end with quick-stamp action" else "Ilmoitus ennen vuoron alkua ja loppua pikaleimauspainikkeella",
+            title = DemoModeHelper.str(context, R.string.ui_fb1acf52),
+            subtitle = DemoModeHelper.str(context, R.string.ui_f92cc78b),
             initialChecked = initialShiftReminders
         ) { enabled ->
             animateCollapsibleSection(reminderDetailsContainer, enabled)
         }
 
-        reminderDetailsContainer.addView(createLabel(if (en) "Reminder before shift (min)" else "Muistutus ennen vuoroa (min)"))
+        reminderDetailsContainer.addView(createLabel(DemoModeHelper.str(context, R.string.ui_1ec9e937)))
         val editReminder = EditText(context).apply {
             setText(prefs.getInt("reminder_minutes", 30).toString())
             inputType = InputType.TYPE_CLASS_NUMBER
@@ -989,8 +964,8 @@ object SettingsDialogHelper {
         val switchLivePill = if (Build.VERSION.SDK_INT >= 36) {
             createToggleRow(
                 parent = reminderDetailsContainer,
-                title = if (en) "Status bar countdown pill" else "Yläpalkin lähtölaskentapilleri",
-                subtitle = if (en) "Shows live countdown to shift start/end in Android 16 Live Alerts" else "Näyttää vuoron lähtölaskennan yläpalkin Live-pillerinä (Android 16+)",
+                title = DemoModeHelper.str(context, R.string.ui_d9e98247),
+                subtitle = DemoModeHelper.str(context, R.string.ui_e8a198c1),
                 initialChecked = ShiftReminderReceiver.isLivePillEnabled(context)
             )
         } else {
@@ -1002,14 +977,14 @@ object SettingsDialogHelper {
         val guardDetailsContainer = createCollapsibleContainer(initialGuardEnabled)
         val switchForgottenGuard = createToggleRow(
             parent = actionCard,
-            title = if (en) "Forgot-to-stamp safety check" else "Unohditko leimata? -turvavahti",
-            subtitle = if (en) "Checks stamp status after shift start/end and alerts if a stamp is missing" else "Tarkistaa leimaustilan vuoron alun/lopun jälkeen ja muistuttaa jos leimaus puuttuu",
+            title = DemoModeHelper.str(context, R.string.ui_f4190378),
+            subtitle = DemoModeHelper.str(context, R.string.ui_e5c4f8d9),
             initialChecked = initialGuardEnabled
         ) { enabled ->
             animateCollapsibleSection(guardDetailsContainer, enabled)
         }
         guardDetailsContainer.addView(
-            createLabel(if (en) "Safety check delay after shift start/end (min)" else "Tarkistusviive vuoron alun/lopun jälkeen (min)")
+            createLabel(DemoModeHelper.str(context, R.string.ui_5e7f8755))
         )
         val editGuardMinutes = EditText(context).apply {
             setText(prefs.getInt("forgotten_stamp_guard_minutes", 15).toString())
@@ -1023,24 +998,24 @@ object SettingsDialogHelper {
 
         val switchTrackRequests = createToggleRow(
             parent = actionCard,
-            title = if (en) "Notify about processed requests" else "Ilmoita käsitellyistä toiveista",
-            subtitle = if (en) "Sends a notification when your shift or leave request is approved or rejected" else "Lähettää ilmoituksen, kun työvuoro- tai lomatoiveesi hyväksytään tai hylätään",
+            title = DemoModeHelper.str(context, R.string.ui_7e45b109),
+            subtitle = DemoModeHelper.str(context, R.string.ui_b2fed4a5),
             initialChecked = initialTrackRequests
         )
 
         val btnTestNotif = Button(context).apply {
-            text = if (en) "Send test notification" else "Lähetä testi-ilmoitus"
+            text = DemoModeHelper.str(context, R.string.ui_fc160e5e)
             styleButton(this, themeBtnHex, themeBorderHex, themeTextPrimary)
         }
         actionCard.addView(btnTestNotif)
 
         val btnTestQuickStamp = Button(context).apply {
-            text = if (en) "Test quick stamp window" else "Testaa pikaleimausikkunaa"
+            text = DemoModeHelper.str(context, R.string.ui_1b29ad65)
             styleButton(this, themeInfoBg, themeInfoBd, themeInfoFg)
         }
         actionCard.addView(btnTestQuickStamp)
 
-        val notifStatusCard = createSectionCard(secNotif, if (en) "Notification status & permissions" else "Ilmoitusten tila ja luvat")
+        val notifStatusCard = createSectionCard(secNotif, DemoModeHelper.str(context, R.string.ui_9435060a))
         val lastNotifMs = prefs.getLong("last_reminder_sent_ms", 0L)
         val lastNotifLabel = prefs.getString("last_reminder_sent_label", "") ?: ""
         val nextNotifMs = prefs.getLong("next_reminder_ms", 0L)
@@ -1048,24 +1023,24 @@ object SettingsDialogHelper {
 
         addStatusRow(
             notifStatusCard,
-            if (en) "Last stamp reminder sent" else "Edellinen leimausmuistutus lähetetty",
-            SettingsSystemHelper.formatTimestamp(lastNotifMs, if (en) "Not sent yet" else "Ei vielä lähetetty", en),
+            DemoModeHelper.str(context, R.string.ui_69e2f68d),
+            SettingsSystemHelper.formatTimestamp(lastNotifMs, DemoModeHelper.str(context, R.string.ui_e7e9b9dc), en),
             if (lastNotifMs > 0L) lastNotifLabel else null
         )
         addStatusRow(
             notifStatusCard,
-            if (en) "Next stamp reminder scheduled" else "Seuraava leimausmuistutus lähetetään",
+            DemoModeHelper.str(context, R.string.ui_15247d11),
             when {
-                !initialShiftReminders -> if (en) "Stamp reminders disabled" else "Leimausmuistutukset pois käytöstä"
+                !initialShiftReminders -> DemoModeHelper.str(context, R.string.ui_9f86198f)
                 nextNotifMs > System.currentTimeMillis() -> SettingsSystemHelper.formatTimestamp(nextNotifMs, "", en)
-                else -> if (en) "No upcoming scheduled alarms" else "Ei tulevia ajoitettuja hälytyksiä"
+                else -> DemoModeHelper.str(context, R.string.ui_1a7f80cc)
             },
             if (initialShiftReminders && nextNotifMs > System.currentTimeMillis()) nextNotifLabel else null
         )
 
         val (exactAlarmValueTv, exactAlarmSubTv) = addStatusRow(
             notifStatusCard,
-            if (en) "Exact alarms" else "Tarkat leimaushälytykset",
+            DemoModeHelper.str(context, R.string.ui_d2cd119a),
             "",
             ""
         )
@@ -1073,7 +1048,7 @@ object SettingsDialogHelper {
 
         val (notifPermValueTv, notifPermSubTv) = addStatusRow(
             notifStatusCard,
-            if (en) "Notification permission" else "Ilmoitusten tila",
+            DemoModeHelper.str(context, R.string.ui_11273b07),
             "",
             ""
         )
@@ -1082,7 +1057,7 @@ object SettingsDialogHelper {
         val livePillStatusPair = if (Build.VERSION.SDK_INT >= 36) {
             addStatusRow(
                 notifStatusCard,
-                if (en) "Live Updates pill (status bar)" else "Yläpalkin Live-ilmoitukset",
+                DemoModeHelper.str(context, R.string.ui_11fc582a),
                 "",
                 ""
             ).also {
@@ -1093,118 +1068,12 @@ object SettingsDialogHelper {
         }
 
         // =====================================================================
-        // OSIO 4: TIETOJA & TUKI (secAbout)
+        // OSIO 4: TIETOJA & TUKI (secAbout) -> SettingsAboutTabBuilder.kt
         // =====================================================================
-        val supportCard = createSectionCard(secAbout, if (en) "Support app development" else "Tue sovelluksen kehitystä")
-        supportCard.addView(TextView(context).apply {
-            text = if (en) {
-                "Vuorovahti is a free, independent hobby project. All features are always available to everyone. If you wish, you can support development with a voluntary one-time tip:"
-            } else {
-                "Vuorovahti on maksuton ja itsenäinen harrastusprojekti. Kaikki ominaisuudet ovat aina kaikkien käytössä. Halutessasi voit tukea kehitystä vapaaehtoisella kertamaksulla:"
-            }
-            textSize = 12.5f
-            setTextColor(secondaryTextColor)
-            setPadding(0, 0, 0, dp(8))
-        })
-
-        val tvSupportStatus = TextView(context).apply {
-            text = if (en) "Fetching support options from Google Play..." else "Haetaan tukivaihtoehtoja Google Playsta..."
-            textSize = 12f
-            setTextColor(mutedTextColor)
-            setPadding(0, dp(2), 0, dp(4))
-        }
-        supportCard.addView(tvSupportStatus)
-
-        val tipButtonsContainer = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
-        supportCard.addView(tipButtonsContainer)
-
-        lateinit var billingHelper: SupportBillingHelper
-
-        val btnFallbackSupport = Button(context).apply {
-            text = if (en) "☕ Buy the developer a coffee" else "☕ Tarjoa kehittäjälle kahvit"
-            styleButton(this, themeInfoBg, themeInfoBd, themeInfoFg)
-            setOnClickListener {
-                tvSupportStatus.setTextColor(accentColor)
-                tvSupportStatus.text = if (en) "Connecting to Google Play..." else "Yhdistetään Google Playhin..."
-                billingHelper.startConnection()
-            }
-        }
-        tipButtonsContainer.addView(btnFallbackSupport)
-
-        billingHelper = SupportBillingHelper(
-            context = context,
-            onProductsLoaded = { products ->
-                tvSupportStatus.setTextColor(mutedTextColor)
-                tvSupportStatus.text = if (en) "Choose a one-time tip (Google Play):" else "Valitse sopiva kertatuki (Google Play):"
-                tipButtonsContainer.removeAllViews()
-                val icons = listOf("☕", "🥐", "🍲")
-                products.forEachIndexed { index, product ->
-                    val price = product.oneTimePurchaseOfferDetails?.formattedPrice ?: ""
-                    val title = product.name.ifBlank { if (en) "Support development" else "Tue kehitystä" }
-                    val icon = icons.getOrElse(index) { "☕" }
-                    val btnTier = Button(context).apply {
-                        text = if (price.isNotEmpty()) "$icon $title — $price" else "$icon $title"
-                        styleButton(this, themeInfoBg, themeInfoBd, themeInfoFg)
-                        setOnClickListener { billingHelper.launchPurchase(product) }
-                    }
-                    tipButtonsContainer.addView(btnTier)
-                }
-            },
-            onStatusMessage = { msg, isSuccess ->
-                tvSupportStatus.setTextColor(if (isSuccess) posTextColor else mutedTextColor)
-                tvSupportStatus.text = msg
-            }
-        )
-        billingHelper.startConnection()
-
-        val aboutCard = createSectionCard(secAbout, if (en) "About and privacy" else "Tietoja ja tietoturva")
-
-        val (installedVersionName, installedVersionCode) = try {
-            val pInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                context.packageManager.getPackageInfo(context.packageName, PackageManager.PackageInfoFlags.of(0))
-            } else {
-                @Suppress("DEPRECATION")
-                context.packageManager.getPackageInfo(context.packageName, 0)
-            }
-            val vCode = PackageInfoCompat.getLongVersionCode(pInfo)
-            (pInfo.versionName ?: "?") to vCode
-        } catch (_: Exception) {
-            "?" to 0L
-        }
-
-        val (_, versionSubTv) = addStatusRow(
-            aboutCard,
-            if (en) "App version" else "Sovelluksen versio",
-            "v$installedVersionName ($installedVersionCode)",
-            if (en) "Checking for updates..." else "Tarkistetaan päivityksiä..."
-        )
-        aboutCard.getChildAt(aboutCard.childCount - 1).setOnClickListener { SettingsSystemHelper.openPlayStorePage(context) }
-
-        val btnUpdateApp = Button(context).apply {
-            text = if (en) "Update to latest version (Google Play)" else "Päivitä uusimpaan versioon (Google Play)"
-            styleButton(this, "#D97706", "#FBBF24", "#FFFFFF")
-            visibility = View.GONE
-            setOnClickListener { SettingsSystemHelper.openPlayStorePage(context) }
-        }
-        aboutCard.addView(btnUpdateApp)
-
-        val btnPrivacyPolicy = Button(context).apply {
-            text = if (en) "Privacy policy" else "Tietoturvaseloste"
-            styleButton(this, themeBtnHex, themeBorderHex, themeAccent)
-            setOnClickListener { SettingsSystemHelper.openPrivacyPolicy(context, en) }
-        }
-        aboutCard.addView(btnPrivacyPolicy)
-
-        aboutCard.addView(TextView(context).apply {
-            text = if (en) {
-                "This is an independent, unofficial third-party client application. Numeron vuorovahti is not affiliated with Visma, Numeron, or any other entity."
-            } else {
-                "Tämä on itsenäinen, epävirallinen kolmannen osapuolen asiakassovellus. Numeron vuorovahti ei ole millään tavalla sidoksissa Vismaan, Numeroniin tai muihin mahdollisiin tahoihin."
-            }
-            textSize = 11f
-            setTextColor(mutedTextColor)
-            setPadding(0, dp(10), 0, dp(2))
-        })
+        val aboutTab = SettingsAboutTabBuilder.build(context, secAbout, ui, en)
+        val billingHelper = aboutTab.billingHelper
+        val versionSubTv = aboutTab.versionSubTv
+        val btnUpdateApp = aboutTab.btnUpdateApp
 
         // === ALAPALKKI ===
         val bottomDivider = View(context).apply {
@@ -1220,7 +1089,7 @@ object SettingsDialogHelper {
         }
 
         val btnCancel = Button(context).apply {
-            text = if (en) "Cancel" else "Peruuta"
+            text = DemoModeHelper.str(context, R.string.ui_10cb154e)
             background = UiStyleHelper.rippleHairlineBg(context, themeBtnHex, 12f)
             setTextColor(secondaryTextColor)
             isAllCaps = false
@@ -1235,7 +1104,7 @@ object SettingsDialogHelper {
         }
 
         val btnSave = Button(context).apply {
-            text = if (en) "Save" else "Tallenna"
+            text = DemoModeHelper.str(context, R.string.ui_0cf2248b)
             background = UiStyleHelper.rippleGradientRoundedBg(context, "#2090D8", "#1675B5", 12f)
             setTextColor(Color.WHITE)
             isAllCaps = false
@@ -1404,15 +1273,11 @@ object SettingsDialogHelper {
                 editUser.setText(u)
             }
             if (existingPassword.isNotEmpty()) {
-                editPass.hint = if (en) "•••••••• (saved – type new to change)" else "•••••••• (tallennettu – kirjoita uusi vaihtaaksesi)"
+                editPass.hint = DemoModeHelper.str(context, R.string.ui_d8d8e64d)
             }
             if (wasBlockedOnOpen) {
                 tvTestStatus.setTextColor(negTextColor)
-                tvTestStatus.text = if (en) {
-                    "Automatic login paused after a rejected password. Please verify your credentials and save."
-                } else {
-                    "Automaattinen kirjautuminen pysäytettiin virheellisen tunnuksen tai salasanan vuoksi. Tarkista tiedot ja tallenna."
-                }
+                tvTestStatus.text = DemoModeHelper.str(context, R.string.ui_c93a358a)
             }
             availableCalendars = cals
             if (cals.isNotEmpty()) {
@@ -1429,15 +1294,15 @@ object SettingsDialogHelper {
                 selectedCalendarOption = null
                 val hasCalPerm = ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CALENDAR) == PackageManager.PERMISSION_GRANTED
                 val emptyLabel = if (hasCalPerm) {
-                    if (en) "No writable calendars" else "Ei kirjoitettavia kalentereita"
+                    DemoModeHelper.str(context, R.string.ui_b8387ecb)
                 } else {
-                    if (en) "Calendar permission requested on save" else "Kalenterilupa pyydetään tallennettaessa"
+                    DemoModeHelper.str(context, R.string.ui_11e1e7e6)
                 }
                 btnCalendarPicker.text = emptyLabel
                 btnCalendarPicker.setTextColor(mutedTextColor)
                 btnCalendarPicker.isEnabled = false
             }
-            val baseLabel = if (en) "Manage calendar changes" else "Hallitse kalenterimuutoksia"
+            val baseLabel = DemoModeHelper.str(context, R.string.ui_91c04807)
             btnChanges.text = if (pendingChangesCount > 0) "$baseLabel ($pendingChangesCount)" else baseLabel
         }
 
@@ -1637,14 +1502,14 @@ object SettingsDialogHelper {
                             if (isDialogDismissed || (act != null && (act.isFinishing || act.isDestroyed))) return@withContext
                             if (targetCalId != null && futureCount > 0) {
                                 showConfirmSheet(
-                                    header = if (en) "Delete calendar events?" else "Poistetaanko kalenterimerkinnät?",
+                                    header = DemoModeHelper.str(context, R.string.ui_e707b642),
                                     message = if (en) {
                                         "Calendar sync was disabled. Do you want to delete the upcoming events added by this app to Google Calendar ($futureCount events)?"
                                     } else {
                                         "Kalenterisynkronointi otettiin pois käytöstä. Haluatko poistaa sovelluksen Google-kalenteriin lisäämät tulevat merkinnät ($futureCount kpl)?"
                                     },
-                                    positiveLabel = if (en) "Delete events" else "Poista merkinnät",
-                                    negativeLabel = if (en) "Keep in calendar" else "Jätä kalenteriin",
+                                    positiveLabel = DemoModeHelper.str(context, R.string.ui_66f0683e),
+                                    negativeLabel = DemoModeHelper.str(context, R.string.ui_d172088f),
                                     positiveDanger = true,
                                     onPositive = {
                                         AppCoroutines.launchIo {
@@ -1680,40 +1545,40 @@ object SettingsDialogHelper {
         fun refreshSystemPermissionStates() {
             val nowIgnoringBattery = powerManager.isIgnoringBatteryOptimizations(context.packageName)
             if (nowIgnoringBattery) {
-                batteryOptValueTv.text = if (en) "Unrestricted (background sync active)" else "Ei rajoitettu (taustasynkronointi aktiivinen)"
+                batteryOptValueTv.text = DemoModeHelper.str(context, R.string.ui_4f2bda75)
                 batteryOptValueTv.setTextColor(posTextColor)
-                batteryOptSubTv.text = if (en) "App info → Battery usage" else "Sovelluksen tiedot → Akun käyttö"
+                batteryOptSubTv.text = DemoModeHelper.str(context, R.string.ui_da8d6f50)
                 batteryOptSubTv.visibility = View.VISIBLE
             } else {
-                batteryOptValueTv.text = if (en) "Optimized – tap to remove restriction" else "Optimoitu – napauta poistaaksesi rajoitus"
+                batteryOptValueTv.text = DemoModeHelper.str(context, R.string.ui_96b5caef)
                 batteryOptValueTv.setTextColor(primaryTextColor)
-                batteryOptSubTv.text = if (en) "Open App info → Battery usage → Allow background / Unrestricted" else "Avaa Sovelluksen tiedot → Akun käyttö → Salli taustatoiminta / Ei rajoitettu"
+                batteryOptSubTv.text = DemoModeHelper.str(context, R.string.ui_823661c8)
                 batteryOptSubTv.visibility = View.VISIBLE
             }
 
             val exactAllowed = CalendarSyncHelper.canScheduleExactAlarms(context)
             if (exactAllowed) {
-                exactAlarmValueTv.text = if (en) "Allowed (on-time reminders)" else "Käytössä (ilmoitukset ajallaan)"
+                exactAlarmValueTv.text = DemoModeHelper.str(context, R.string.ui_f3757b59)
                 exactAlarmValueTv.setTextColor(posTextColor)
-                exactAlarmSubTv.text = if (en) "Tap to open alarm settings" else "Napauta avataksesi hälytysasetukset"
+                exactAlarmSubTv.text = DemoModeHelper.str(context, R.string.ui_2d2e35c0)
                 exactAlarmSubTv.visibility = View.VISIBLE
             } else {
-                exactAlarmValueTv.text = if (en) "Restricted – tap to allow exact alarms" else "Rajoitettu – napauta salliaksesi tarkat hälytykset"
+                exactAlarmValueTv.text = DemoModeHelper.str(context, R.string.ui_c4f1ef57)
                 exactAlarmValueTv.setTextColor(warnIconColor)
-                exactAlarmSubTv.text = if (en) "Prevents Android from delaying clock-in/out reminders" else "Estää Androidia viivästyttämästä leimausilmoituksia"
+                exactAlarmSubTv.text = DemoModeHelper.str(context, R.string.ui_976dec01)
                 exactAlarmSubTv.visibility = View.VISIBLE
             }
 
             val notifsAllowed = SettingsSystemHelper.areAppNotificationsAllowed(context)
             if (notifsAllowed) {
-                notifPermValueTv.text = if (en) "Enabled" else "Käytössä"
+                notifPermValueTv.text = DemoModeHelper.str(context, R.string.ui_ac6cd4e0)
                 notifPermValueTv.setTextColor(posTextColor)
-                notifPermSubTv.text = if (en) "Tap to open notification settings" else "Napauta avataksesi ilmoitusasetukset"
+                notifPermSubTv.text = DemoModeHelper.str(context, R.string.ui_dc3dfccc)
                 notifPermSubTv.visibility = View.VISIBLE
             } else {
-                notifPermValueTv.text = if (en) "Blocked – tap to enable" else "Estetty – napauta ottaaksesi käyttöön"
+                notifPermValueTv.text = DemoModeHelper.str(context, R.string.ui_d093ad63)
                 notifPermValueTv.setTextColor(negTextColor)
-                notifPermSubTv.text = if (en) "Required for shift and calendar alerts" else "Vaaditaan leimaus- ja kalenteri-ilmoituksiin"
+                notifPermSubTv.text = DemoModeHelper.str(context, R.string.ui_3c08321a)
                 notifPermSubTv.visibility = View.VISIBLE
             }
 
@@ -1721,14 +1586,14 @@ object SettingsDialogHelper {
                 val (liveValTv, liveSubTv) = livePillStatusPair
                 val liveAllowed = ShiftReminderReceiver.canPostPromotedNotifications(context)
                 if (liveAllowed) {
-                    liveValTv.text = if (en) "Allowed (countdown pill active)" else "Käytössä (lähtölaskentapilleri)"
+                    liveValTv.text = DemoModeHelper.str(context, R.string.ui_1c5018c7)
                     liveValTv.setTextColor(posTextColor)
-                    liveSubTv.text = if (en) "Tap to open Live Updates settings" else "Napauta avataksesi Live-ilmoitusasetukset"
+                    liveSubTv.text = DemoModeHelper.str(context, R.string.ui_4afb506d)
                     liveSubTv.visibility = View.VISIBLE
                 } else {
-                    liveValTv.text = if (en) "Disabled – tap to enable" else "Ei sallittu – napauta ottaaksesi käyttöön"
+                    liveValTv.text = DemoModeHelper.str(context, R.string.ui_115e929e)
                     liveValTv.setTextColor(warnIconColor)
-                    liveSubTv.text = if (en) "Shows shift countdown in the status bar pill" else "Näyttää vuoron lähtölaskennan yläpalkin pillerissä"
+                    liveSubTv.text = DemoModeHelper.str(context, R.string.ui_f1cf2c53)
                     liveSubTv.visibility = View.VISIBLE
                 }
             }

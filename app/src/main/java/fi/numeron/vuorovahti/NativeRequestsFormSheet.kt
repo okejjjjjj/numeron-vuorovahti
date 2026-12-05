@@ -41,7 +41,7 @@ internal fun NativeRequestsView.openRequestFormSheetInternal(
     if (DemoModeHelper.isDemoEnabled(context)) {
         Toast.makeText(
             context,
-            if (en) "Demo mode: Request editing is disabled" else "Demotila: Toiveen muokkaus ei ole käytössä demossa",
+            DemoModeHelper.str(context, R.string.ui_1d904340),
             Toast.LENGTH_SHORT
         ).show()
         return
@@ -50,7 +50,7 @@ internal fun NativeRequestsView.openRequestFormSheetInternal(
     if (baseUrl.isBlank()) {
         Toast.makeText(
             context,
-            if (en) "Set organization ID in settings first" else "Aseta ensin organisaatiotunnus asetuksista",
+            DemoModeHelper.str(context, R.string.ui_f1bb9f37),
             Toast.LENGTH_LONG
         ).show()
         return
@@ -72,7 +72,7 @@ internal fun NativeRequestsView.openRequestFormSheetInternal(
 
     root.addView(
         TextView(context).apply {
-            text = if (en) "REQUESTS" else "TOIVEET"
+            text = DemoModeHelper.str(context, R.string.ui_c8caa66d)
             setTextColor(accentColor)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
             setTypeface(null, Typeface.BOLD)
@@ -81,9 +81,9 @@ internal fun NativeRequestsView.openRequestFormSheetInternal(
     )
     val titleTv = TextView(context).apply {
         text = if (isEdit) {
-            if (en) "Edit request" else "Muokkaa toivetta"
+            DemoModeHelper.str(context, R.string.ui_7011208c)
         } else {
-            if (en) "New request" else "Uusi toive"
+            DemoModeHelper.str(context, R.string.ui_f6333976)
         }
         setTextColor(primaryColor)
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 19f)
@@ -106,7 +106,7 @@ internal fun NativeRequestsView.openRequestFormSheetInternal(
     )
     loadingBox.addView(
         TextView(context).apply {
-            text = if (en) "Loading request form…" else "Haetaan toivelomaketta…"
+            text = DemoModeHelper.str(context, R.string.ui_1e846da7)
             setTextColor(mutedColor)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             setPadding(0, dp(10), 0, 0)
@@ -127,7 +127,7 @@ internal fun NativeRequestsView.openRequestFormSheetInternal(
         activeFormJob = null
     }
     val btnClose = Button(context).apply {
-        text = if (en) "Close" else "Sulje"
+        text = DemoModeHelper.str(context, R.string.ui_a4b30410)
         isAllCaps = false
         setTextColor(mutedColor)
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
@@ -225,7 +225,7 @@ internal fun NativeRequestsView.openRequestFormSheetInternal(
         }
 
         // Toivetyyppi
-        formBox.addView(makeLabel(if (en) "Request type" else "Toivetyyppi"))
+        formBox.addView(makeLabel(DemoModeHelper.str(context, R.string.ui_13412fb8)))
         val btnType = Button(context).apply {
             isAllCaps = false
             gravity = Gravity.START or Gravity.CENTER_VERTICAL
@@ -251,7 +251,7 @@ internal fun NativeRequestsView.openRequestFormSheetInternal(
             selectedTypeId = currentOpt.id
             btnType.text = currentOpt.label
         } else {
-            btnType.text = if (en) "Select request type" else "Valitse toivetyyppi"
+            btnType.text = DemoModeHelper.str(context, R.string.ui_269f1819)
         }
         formBox.addView(
             btnType,
@@ -266,7 +266,7 @@ internal fun NativeRequestsView.openRequestFormSheetInternal(
             }
             typeRoot.addView(
                 TextView(context).apply {
-                    text = if (en) "SELECT REQUEST TYPE" else "VALITSE TOIVETYYPPI"
+                    text = DemoModeHelper.str(context, R.string.ui_70843fd1)
                     setTextColor(accentColor)
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
                     setTypeface(null, Typeface.BOLD)
@@ -349,7 +349,7 @@ internal fun NativeRequestsView.openRequestFormSheetInternal(
             }
             fdRow.addView(
                 TextView(context).apply {
-                    text = if (en) "All day" else "Koko päivän"
+                    text = DemoModeHelper.str(context, R.string.ui_7cd482c7)
                     setTextColor(primaryColor)
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
                     setTypeface(null, Typeface.BOLD)
@@ -381,7 +381,7 @@ internal fun NativeRequestsView.openRequestFormSheetInternal(
 
         val startRow = LinearLayout(context).apply { orientation = HORIZONTAL }
         val dateFromBox = LinearLayout(context).apply { orientation = VERTICAL }
-        dateFromBox.addView(makeLabel(if (en) "Start date" else "Alkaa"))
+        dateFromBox.addView(makeLabel(DemoModeHelper.str(context, R.string.ui_407d153f)))
         val btnDateFrom = Button(context).apply {
             text = dateFrom.format(fmtDmy)
             isAllCaps = false
@@ -395,7 +395,7 @@ internal fun NativeRequestsView.openRequestFormSheetInternal(
         }
         dateFromBox.addView(btnDateFrom, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
 
-        timeFromBox.addView(makeLabel(if (en) "Start time" else "Alkaa klo"))
+        timeFromBox.addView(makeLabel(DemoModeHelper.str(context, R.string.ui_a0858a14)))
         val btnTimeFrom = Button(context).apply {
             text = timeFrom.format(fmtHm)
             isAllCaps = false
@@ -431,7 +431,7 @@ internal fun NativeRequestsView.openRequestFormSheetInternal(
 
         // Päättyy (päivä + kellonaika)
         val endRow = LinearLayout(context).apply { orientation = HORIZONTAL }
-        dateToBox.addView(makeLabel(if (en) "End date" else "Päättyy"))
+        dateToBox.addView(makeLabel(DemoModeHelper.str(context, R.string.ui_76f5966f)))
         val btnDateTo = Button(context).apply {
             text = dateTo.format(fmtDmy)
             isAllCaps = false
@@ -505,7 +505,7 @@ internal fun NativeRequestsView.openRequestFormSheetInternal(
             picker.show()
         }
 
-        timeToBox.addView(makeLabel(if (en) "End time" else "Päättyy klo"))
+        timeToBox.addView(makeLabel(DemoModeHelper.str(context, R.string.ui_c145a307)))
         val btnTimeTo = Button(context).apply {
             text = timeTo.format(fmtHm)
             isAllCaps = false
@@ -541,7 +541,7 @@ internal fun NativeRequestsView.openRequestFormSheetInternal(
         syncTimeAndDateVisibility()
 
         // Info-kenttä
-        formBox.addView(makeLabel(if (en) "Info / Note" else "Lisätiedot"))
+        formBox.addView(makeLabel(DemoModeHelper.str(context, R.string.ui_963e71f9)))
         val txtCounter = TextView(context).apply {
             setTextColor(mutedColor)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
@@ -554,7 +554,7 @@ internal fun NativeRequestsView.openRequestFormSheetInternal(
         }
         val editInfo = EditText(context).apply {
             setText(activeState.infoText)
-            hint = if (en) "Optional note" else "Valinnainen lisätieto"
+            hint = DemoModeHelper.str(context, R.string.ui_1bfe065f)
             setTextColor(if (activeState.canSave) primaryColor else mutedColor)
             setHintTextColor(Color.parseColor(UiStyleHelper.textHintHex(context)))
             textSize = 14f
@@ -592,7 +592,7 @@ internal fun NativeRequestsView.openRequestFormSheetInternal(
         )
 
         val btnSave = Button(context).apply {
-            text = if (en) "Save" else "Tallenna"
+            text = DemoModeHelper.str(context, R.string.ui_0cf2248b)
             isAllCaps = false
             setTextColor(Color.WHITE)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
@@ -603,7 +603,7 @@ internal fun NativeRequestsView.openRequestFormSheetInternal(
         }
         val btnDelete = Button(context).apply {
             val (negBg, negBd, negFg) = UiStyleHelper.negativeColors(context)
-            text = if (en) "Delete request" else "Poista toive"
+            text = DemoModeHelper.str(context, R.string.ui_99b6ea6d)
             isAllCaps = false
             setTextColor(Color.parseColor(negFg))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
@@ -622,7 +622,7 @@ internal fun NativeRequestsView.openRequestFormSheetInternal(
         btnSave.setOnClickListener {
             val effectiveEnd = if (activeState.isOneDayOnly) dateFrom else dateTo
             if (effectiveEnd.isBefore(dateFrom)) {
-                val orderErr = if (en) "End date cannot be before start date" else "Loppupäivä ei voi olla ennen alkupäivää"
+                val orderErr = DemoModeHelper.str(context, R.string.ui_bce20acd)
                 UiStyleHelper.performStampErrorHaptic(context)
                 txtErr.text = orderErr
                 txtErr.visibility = View.VISIBLE
@@ -674,7 +674,7 @@ internal fun NativeRequestsView.openRequestFormSheetInternal(
                         onRequestSaved?.invoke()
                         Toast.makeText(
                             context,
-                            if (en) "Request saved" else "Toive tallennettu",
+                            DemoModeHelper.str(context, R.string.ui_26c9814a),
                             Toast.LENGTH_SHORT
                         ).show()
                     }
@@ -700,7 +700,7 @@ internal fun NativeRequestsView.openRequestFormSheetInternal(
             }
             confirmRoot.addView(
                 TextView(context).apply {
-                    text = if (en) "DELETE REQUEST" else "POISTA TOIVE"
+                    text = DemoModeHelper.str(context, R.string.ui_be4a5692)
                     setTextColor(Color.parseColor(UiStyleHelper.negativeTextHex(context)))
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
                     setTypeface(null, Typeface.BOLD)
@@ -709,7 +709,7 @@ internal fun NativeRequestsView.openRequestFormSheetInternal(
             )
             confirmRoot.addView(
                 TextView(context).apply {
-                    text = if (en) "Are you sure you want to delete this request?" else "Haluatko varmasti poistaa tämän toiveen?"
+                    text = DemoModeHelper.str(context, R.string.ui_e417068c)
                     setTextColor(secondaryColor)
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
                     setPadding(0, dp(8), 0, dp(16))
@@ -718,14 +718,14 @@ internal fun NativeRequestsView.openRequestFormSheetInternal(
             val confirmSheet = UiStyleHelper.createBottomSheetDialog(context, confirmRoot)
             val cRow = LinearLayout(context).apply { orientation = HORIZONTAL }
             val bNo = Button(context).apply {
-                text = if (en) "Cancel" else "Peruuta"
+                text = DemoModeHelper.str(context, R.string.ui_10cb154e)
                 isAllCaps = false
                 setTextColor(secondaryColor)
                 background = UiStyleHelper.rippleHairlineBg(context, btnBg, 12f)
                 setOnClickListener { confirmSheet.dismiss() }
             }
             val bYes = Button(context).apply {
-                text = if (en) "Delete" else "Poista"
+                text = DemoModeHelper.str(context, R.string.ui_f8c6aad9)
                 isAllCaps = false
                 setTextColor(Color.WHITE)
                 setTypeface(null, Typeface.BOLD)
@@ -758,7 +758,7 @@ internal fun NativeRequestsView.openRequestFormSheetInternal(
                                 onRequestSaved?.invoke()
                                 Toast.makeText(
                                     context,
-                                    if (en) "Request deleted" else "Toive poistettu",
+                                    DemoModeHelper.str(context, R.string.ui_7de7c34c),
                                     Toast.LENGTH_SHORT
                                 ).show()
                             }
@@ -823,8 +823,7 @@ internal fun NativeRequestsView.openRequestFormSheetInternal(
             val (errBg, errBd, errFg) = UiStyleHelper.negativeColors(context)
             formBox.addView(
                 TextView(context).apply {
-                    text = if (en) "Could not load request form. Check connection and try again."
-                    else "Toivelomakkeen lataus epäonnistui. Tarkista yhteys ja yritä uudelleen."
+                    text = DemoModeHelper.str(context, R.string.ui_42c00669)
                     setTextColor(Color.parseColor(errFg))
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
                     setTypeface(null, Typeface.BOLD)

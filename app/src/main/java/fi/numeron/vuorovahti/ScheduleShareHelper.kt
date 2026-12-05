@@ -65,7 +65,7 @@ object ScheduleShareHelper {
 
         root.addView(
             TextView(context).apply {
-                text = if (en) "SHARE SCHEDULE" else "JAA VUOROLISTA"
+                text = DemoModeHelper.str(context, R.string.ui_c8784115)
                 setTextColor(Color.parseColor(UiStyleHelper.accentHex(context)))
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
                 setTypeface(null, Typeface.BOLD)
@@ -141,7 +141,7 @@ object ScheduleShareHelper {
         }
 
         val btnCancel = Button(context).apply {
-            text = if (en) "Cancel" else "Peruuta"
+            text = DemoModeHelper.str(context, R.string.ui_10cb154e)
             isAllCaps = false
             setTextColor(Color.parseColor(UiStyleHelper.textMutedHex(context)))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
@@ -231,7 +231,7 @@ object ScheduleShareHelper {
             sb.append("────────────────────\n")
             sb.append(if (en) "Total: $shiftCount $word • $hoursStr h" else "Yhteensä: $shiftCount $word • $hoursStr h")
         } else {
-            sb.append(if (en) "No scheduled shifts." else "Ei merkittyjä työvuoroja.")
+            sb.append(DemoModeHelper.str(context, R.string.ui_93f56589))
         }
 
         val intent = Intent(Intent.ACTION_SEND).apply {
@@ -240,11 +240,11 @@ object ScheduleShareHelper {
             putExtra(Intent.EXTRA_TEXT, sb.toString())
         }
         try {
-            context.startActivity(Intent.createChooser(intent, if (en) "Share schedule" else "Jaa vuorolista"))
+            context.startActivity(Intent.createChooser(intent, DemoModeHelper.str(context, R.string.ui_9be76301)))
         } catch (_: Exception) {
             Toast.makeText(
                 context,
-                if (en) "No app found for sharing" else "Jakosovellusta ei löytynyt",
+                DemoModeHelper.str(context, R.string.ui_4c5d9a73),
                 Toast.LENGTH_SHORT
             ).show()
         }
@@ -261,7 +261,7 @@ object ScheduleShareHelper {
         if (isRenderingPng) {
             Toast.makeText(
                 context,
-                if (en) "Creating image…" else "Luodaan kuvaa…",
+                DemoModeHelper.str(context, R.string.ui_1892d971),
                 Toast.LENGTH_SHORT
             ).show()
             return
@@ -302,7 +302,7 @@ object ScheduleShareHelper {
                     if (uri == null) {
                         Toast.makeText(
                             hostAct ?: appCtx,
-                            if (en) "Failed to create schedule image" else "Vuorolistakuvan luonti epäonnistui",
+                            DemoModeHelper.str(context, R.string.ui_760751d4),
                             Toast.LENGTH_SHORT
                         ).show()
                         return@withContext
@@ -315,7 +315,7 @@ object ScheduleShareHelper {
                     }
                     val chooser = Intent.createChooser(
                         intent,
-                        if (en) "Share schedule image" else "Jaa vuorolistakuva"
+                        DemoModeHelper.str(context, R.string.ui_a3a98f2b)
                     ).apply {
                         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                         if (hostAct == null) {
@@ -326,7 +326,7 @@ object ScheduleShareHelper {
                 } catch (_: Exception) {
                     Toast.makeText(
                         appCtx,
-                        if (en) "Failed to create schedule image" else "Vuorolistakuvan luonti epäonnistui",
+                        DemoModeHelper.str(context, R.string.ui_760751d4),
                         Toast.LENGTH_SHORT
                     ).show()
                 } finally {
@@ -580,7 +580,7 @@ object ScheduleShareHelper {
             val breakdown = if (parts.isNotEmpty()) "  •  ${parts.joinToString(" / ")}" else ""
             "$shiftCount $word • $hoursStr h$breakdown"
         } else {
-            if (en) "No scheduled shifts" else "Ei merkittyjä vuoroja"
+            DemoModeHelper.str(context, R.string.ui_a638e01a)
         }
         canvas.drawText(summaryText, width / 2f, y + 58f, summaryPaint)
 

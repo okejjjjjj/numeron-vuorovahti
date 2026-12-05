@@ -74,7 +74,7 @@ internal object SettingsSystemHelper {
         )?.use { cursor ->
             while (cursor.moveToNext()) {
                 val id = cursor.getLong(0)
-                val name = cursor.getString(1) ?: (if (en) "Calendar" else "Kalenteri")
+                val name = cursor.getString(1) ?: (DemoModeHelper.str(context, R.string.ui_872a78e9))
                 val account = cursor.getString(2) ?: ""
                 val accountType = cursor.getString(3) ?: ""
                 val isPrimary = cursor.getInt(4) == 1
@@ -124,7 +124,7 @@ internal object SettingsSystemHelper {
             if (!launchSystemSettingsIntent(context, Intent(Intent.ACTION_VIEW, Uri.parse(url)))) {
                 Toast.makeText(
                     context,
-                    if (en) "Could not open browser" else "Selainta ei voitu avata",
+                    DemoModeHelper.str(context, R.string.ui_23bf3694),
                     Toast.LENGTH_SHORT
                 ).show()
             }

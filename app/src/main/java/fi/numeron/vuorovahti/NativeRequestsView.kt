@@ -223,11 +223,11 @@ class NativeRequestsView(
 
     private fun updateLocalizedLabels() {
         val en = DemoModeHelper.isEnglish(context)
-        txtTitle.text = if (en) "Requests" else "Toiveet"
-        btnAdd.text = if (en) "Add" else "Lisää"
-        btnFilterActive.text = if (en) "Active" else "Aktiiviset"
-        btnFilterOld.text = if (en) "All / Old" else "Myös vanhat"
-        btnFilterRemoved.text = if (en) "Removed" else "Poistetut"
+        txtTitle.text = DemoModeHelper.str(context, R.string.ui_0aa3a460)
+        btnAdd.text = DemoModeHelper.str(context, R.string.ui_fb0e4405)
+        btnFilterActive.text = DemoModeHelper.str(context, R.string.ui_42ba9a75)
+        btnFilterOld.text = DemoModeHelper.str(context, R.string.ui_257e3942)
+        btnFilterRemoved.text = DemoModeHelper.str(context, R.string.ui_573b3088)
     }
 
     private fun selectFilterBySwipe(targetFilter: String, sourceView: View) {
@@ -284,7 +284,7 @@ class NativeRequestsView(
         if (DemoModeHelper.isDemoEnabled(context)) {
             Toast.makeText(
                 context,
-                if (en) "Demo mode: Adding requests is disabled" else "Demotila: Toiveen lisäys ei ole käytössä demossa",
+                DemoModeHelper.str(context, R.string.ui_68f7d08c),
                 Toast.LENGTH_SHORT
             ).show()
             return
@@ -293,7 +293,7 @@ class NativeRequestsView(
         if (baseUrl.isBlank()) {
             Toast.makeText(
                 context,
-                if (en) "Set organization ID in settings first" else "Aseta ensin organisaatiotunnus asetuksista",
+                DemoModeHelper.str(context, R.string.ui_f1bb9f37),
                 Toast.LENGTH_LONG
             ).show()
             return
@@ -349,7 +349,7 @@ class NativeRequestsView(
         if (isDemo) {
             swipeRefresh.isRefreshing = false
             topLoadingBar.visibility = View.INVISIBLE
-            txtStatus.text = if (en) "Demo mode" else "Demotila"
+            txtStatus.text = DemoModeHelper.str(context, R.string.ui_e5b88172)
             val demoItems = DemoModeHelper.generateDemoRequests(context)
             renderRequestsIfChanged(if (filter == "removed") emptyList() else demoItems)
             return
@@ -359,7 +359,7 @@ class NativeRequestsView(
         if (baseUrl.isBlank()) {
             swipeRefresh.isRefreshing = false
             topLoadingBar.visibility = View.INVISIBLE
-            txtStatus.text = if (en) "Set organization in Settings" else "Aseta organisaatio asetuksista"
+            txtStatus.text = DemoModeHelper.str(context, R.string.ui_100fa311)
             renderRequestsIfChanged(emptyList())
             return
         }
@@ -397,9 +397,9 @@ class NativeRequestsView(
                 topLoadingBar.visibility = View.VISIBLE
             }
             txtStatus.text = if (cached != null && !forceNetwork) {
-                if (en) "Updating…" else "Päivitetään…"
+                DemoModeHelper.str(context, R.string.ui_b5ccad75)
             } else {
-                if (en) "Loading requests…" else "Haetaan toiveita…"
+                DemoModeHelper.str(context, R.string.ui_d241e9fb)
             }
 
             val result = NumeronApiClient.fetchRequests(context, filter)
@@ -422,7 +422,7 @@ class NativeRequestsView(
                 }
                 txtStatus.text = formatStatusLine(result.items.size, tsMs, isCache = result.fromCache, en = en)
             } else {
-                txtStatus.text = result.errorMessage ?: (if (en) "Failed to load" else "Haku epäonnistui")
+                txtStatus.text = result.errorMessage ?: (DemoModeHelper.str(context, R.string.ui_c7b2d390))
                 if (cached == null) {
                     renderRequestsIfChanged(emptyList())
                 }
@@ -444,7 +444,7 @@ class NativeRequestsView(
 
         if (items.isEmpty()) {
             val emptyCard = TextView(context).apply {
-                text = if (en) "No requests in this view." else "Ei toiveita tässä näkymässä."
+                text = DemoModeHelper.str(context, R.string.ui_e27aa8ff)
                 setTextColor(mutedColor)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
                 gravity = Gravity.CENTER
@@ -499,7 +499,7 @@ class NativeRequestsView(
                     if (isDemo) {
                         Toast.makeText(
                             context,
-                            if (en) "Demo mode: Editing is disabled" else "Demotila: Muokkaus ei ole käytössä demossa",
+                            DemoModeHelper.str(context, R.string.ui_f64895e6),
                             Toast.LENGTH_SHORT
                         ).show()
                     } else if (baseUrl.isNotBlank()) {
@@ -562,7 +562,7 @@ class NativeRequestsView(
                 }
                 if (item.belongsToSeries) {
                     if (isNotEmpty()) append("  •  ")
-                    append(if (en) "Recurring" else "Jatkuva")
+                    append(DemoModeHelper.str(context, R.string.ui_de11ad1c))
                 }
             }
 

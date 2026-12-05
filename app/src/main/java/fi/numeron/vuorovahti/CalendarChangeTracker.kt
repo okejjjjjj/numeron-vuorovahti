@@ -558,7 +558,7 @@ object CalendarChangeTracker {
         }
 
         rootLayout.addView(TextView(context).apply {
-            text = if (en) "CALENDAR CHANGES" else "KALENTERIMUUTOSTEN HALLINTA"
+            text = DemoModeHelper.str(context, R.string.ui_2d75348a)
             textSize = 11.5f
             letterSpacing = 0.06f
             setTypeface(null, Typeface.BOLD)
@@ -566,7 +566,7 @@ object CalendarChangeTracker {
         })
         rootLayout.addView(TextView(context).apply {
             text = if (changes.isEmpty()) {
-                if (en) "No pending changes" else "Ei avoimia muutoksia"
+                DemoModeHelper.str(context, R.string.ui_110af0c0)
             } else {
                 if (en) "Summary: ${formatSummary(changes, true)}" else "Yhteenveto: ${formatSummary(changes, false)}"
             }
@@ -585,11 +585,7 @@ object CalendarChangeTracker {
                 setPadding(dp(16), dp(18), dp(16), dp(18))
             }
             emptyBox.addView(TextView(context).apply {
-                text = if (en) {
-                    "No recent calendar changes made by sync."
-                } else {
-                    "Ei viimeisimpiä synkronoinnin tekemiä kalenterimuutoksia."
-                }
+                text = DemoModeHelper.str(context, R.string.ui_e5a23c35)
                 setTextColor(textMutedColor)
                 textSize = 14f
             })
@@ -602,11 +598,7 @@ object CalendarChangeTracker {
             )
         } else {
             rootLayout.addView(TextView(context).apply {
-                text = if (en) {
-                    "Revert individual changes, edit event details, or undo all at once:"
-                } else {
-                    "Voit perua yksittäisiä muutoksia, muokata niiden tietoja tai kumota kaikki kerralla:"
-                }
+                text = DemoModeHelper.str(context, R.string.ui_af7df873)
                 setTextColor(textMutedColor)
                 textSize = 12.5f
                 setPadding(0, 0, 0, dp(10))
@@ -633,9 +625,9 @@ object CalendarChangeTracker {
 
                 card.addView(TextView(context).apply {
                     text = when (item.type) {
-                        ChangeType.ADDED -> if (en) "ADDED" else "LISÄTTY"
-                        ChangeType.MODIFIED -> if (en) "MODIFIED" else "MUOKATTU"
-                        ChangeType.REMOVED -> if (en) "REMOVED" else "POISTETTU"
+                        ChangeType.ADDED -> DemoModeHelper.str(context, R.string.ui_b1a186a1)
+                        ChangeType.MODIFIED -> DemoModeHelper.str(context, R.string.ui_40646da0)
+                        ChangeType.REMOVED -> DemoModeHelper.str(context, R.string.ui_487a5a54)
                     }
                     textSize = 10.5f
                     letterSpacing = 0.06f
@@ -658,7 +650,7 @@ object CalendarChangeTracker {
                 }
 
                 val btnEdit = Button(context).apply {
-                    text = if (en) "Edit" else "Muokkaa"
+                    text = DemoModeHelper.str(context, R.string.ui_01d2493b)
                     isAllCaps = false
                     textSize = 13f
                     setTypeface(null, Typeface.BOLD)
@@ -673,7 +665,7 @@ object CalendarChangeTracker {
                 }
 
                 val btnRevert = Button(context).apply {
-                    text = if (en) "Revert" else "Peru muutos"
+                    text = DemoModeHelper.str(context, R.string.ui_f6f20626)
                     isAllCaps = false
                     textSize = 13f
                     setTypeface(null, Typeface.BOLD)
@@ -721,7 +713,7 @@ object CalendarChangeTracker {
                                 btnRevert.isEnabled = true
                                 Toast.makeText(
                                     appCtx,
-                                    if (en) "Failed to revert change" else "Muutoksen peruminen epäonnistui",
+                                    DemoModeHelper.str(context, R.string.ui_e90cb6ae),
                                     Toast.LENGTH_SHORT
                                 ).show()
                             }
@@ -768,7 +760,7 @@ object CalendarChangeTracker {
         }
 
         val btnAccept = Button(context).apply {
-            text = if (en) "Accept" else "Hyväksy"
+            text = DemoModeHelper.str(context, R.string.ui_8a5d11dc)
             isAllCaps = false
             textSize = 13.5f
             setTypeface(null, Typeface.BOLD)
@@ -785,7 +777,7 @@ object CalendarChangeTracker {
         rootLayout.addView(actionRow, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
 
         val btnClose = Button(context).apply {
-            text = if (en) "Close" else "Sulje"
+            text = DemoModeHelper.str(context, R.string.ui_a4b30410)
             isAllCaps = false
             textSize = 13.5f
             background = UiStyleHelper.rippleTransparentBg(context, 12f)
@@ -821,7 +813,7 @@ object CalendarChangeTracker {
         }
 
         layout.addView(TextView(context).apply {
-            text = if (en) "EDIT CALENDAR EVENT" else "MUOKKAA KALENTERITAPAHTUMAA"
+            text = DemoModeHelper.str(context, R.string.ui_c020026b)
             textSize = 11.5f
             letterSpacing = 0.06f
             setTypeface(null, Typeface.BOLD)
@@ -830,7 +822,7 @@ object CalendarChangeTracker {
         })
 
         val lblTitle = TextView(context).apply {
-            text = if (en) "Event title" else "Tapahtuman otsikko"
+            text = DemoModeHelper.str(context, R.string.ui_2a219192)
             textSize = 12.5f
             setTextColor(Color.parseColor(UiStyleHelper.textMutedHex(context)))
             setPadding(dp(2), 0, 0, dp(5))
@@ -845,7 +837,7 @@ object CalendarChangeTracker {
         }
 
         val chkAllDay = CheckBox(context).apply {
-            text = if (en) "All-day event (leave/day off)" else "Koko päivän tapahtuma (loma/vapaa)"
+            text = DemoModeHelper.str(context, R.string.ui_d956780b)
             isChecked = item.isAllDay
             setTextColor(Color.parseColor(UiStyleHelper.textSoftHex(context)))
             buttonTintList = ColorStateList.valueOf(accentColor)
@@ -881,10 +873,10 @@ object CalendarChangeTracker {
             }
         }
 
-        val lblStartDate = if (en) "Start date" else "Alkupäivä"
-        val lblStartTime = if (en) "Start time" else "Alkuaika"
-        val lblEndDate = if (en) "End date" else "Loppupäivä"
-        val lblEndTime = if (en) "End time" else "Loppuaika"
+        val lblStartDate = DemoModeHelper.str(context, R.string.ui_e0e4d7c4)
+        val lblStartTime = DemoModeHelper.str(context, R.string.ui_e317998a)
+        val lblEndDate = DemoModeHelper.str(context, R.string.ui_479afb8e)
+        val lblEndTime = DemoModeHelper.str(context, R.string.ui_d21b14a8)
 
         val btnStartDate = Button(context).apply {
             text = "$lblStartDate: ${selectedStart.format(FMT_DATE)}"
@@ -955,7 +947,7 @@ object CalendarChangeTracker {
         }
 
         val btnCancel = Button(context).apply {
-            text = if (en) "Cancel" else "Peruuta"
+            text = DemoModeHelper.str(context, R.string.ui_10cb154e)
             isAllCaps = false
             background = UiStyleHelper.rippleHairlineBg(context, themeBtnHex, 12f)
             setTextColor(Color.parseColor(UiStyleHelper.textSecondaryHex(context)))
@@ -963,7 +955,7 @@ object CalendarChangeTracker {
         }
 
         val btnSave = Button(context).apply {
-            text = if (en) "Save" else "Tallenna"
+            text = DemoModeHelper.str(context, R.string.ui_0cf2248b)
             isAllCaps = false
             setTypeface(null, Typeface.BOLD)
             background = UiStyleHelper.rippleGradientRoundedBg(context, "#2090D8", "#1675B5", 12f)
@@ -1007,7 +999,7 @@ object CalendarChangeTracker {
                     if (ok) {
                         Toast.makeText(
                             appCtx,
-                            if (en) "Event updated in calendar" else "Tapahtuma päivitetty kalenteriin",
+                            DemoModeHelper.str(context, R.string.ui_0970b2c8),
                             Toast.LENGTH_SHORT
                         ).show()
                         if (dialog.isShowing) {
@@ -1018,7 +1010,7 @@ object CalendarChangeTracker {
                         btnSave.isEnabled = true
                         Toast.makeText(
                             appCtx,
-                            if (en) "Failed to update event" else "Tapahtuman päivitys epäonnistui",
+                            DemoModeHelper.str(context, R.string.ui_8e4e173c),
                             Toast.LENGTH_SHORT
                         ).show()
                     }

@@ -1,0 +1,1015 @@
+package fi.numeron.vuorovahti
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.text.TextUtils
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.MotionEvent
+import android.view.View
+import android.widget.FrameLayout
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.LinearLayout.HORIZONTAL
+import android.widget.LinearLayout.LayoutParams
+import android.widget.LinearLayout.VERTICAL
+import android.widget.TextView
+import fi.numeron.vuorovahti.NativeShiftsView.ShiftKind
+import fi.numeron.vuorovahti.NativeShiftsView.WeekAbsenceSpan
+import java.time.DayOfWeek
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.ZoneOffset
+import java.time.temporal.WeekFields
+import kotlin.math.abs
+
+/**
+ * Kuukausikalenterin 7-sarakkeisen ruudukon, 3 viikon jakso-otsikoiden ja yhtenäisten
+ * poissaolopalkkien piirtologiikka (erotettu NativeShiftsView.kt-tiedostosta).
+ */
+@SuppressLint("ClickableViewAccessibility")
+internal fun NativeShiftsView.renderCalendarGridInternal() {
+    gridContainer.removeAllViews()
+    val en = DemoModeHelper.isEnglish(context)
+    val ym = displayedMonth
+    val today = LocalDate.now()
+    val combinedMap = buildCombinedDayMap()
+
+    val prefs = context.getSharedPreferences("NumeronPrefs", Context.MODE_PRIVATE)
+    val morningRgb = prefs.getInt("color_morning_rgb", SettingsDialogHelper.DEFAULT_MORNING_RGB)
+    val eveningRgb = prefs.getInt("color_evening_rgb", SettingsDialogHelper.DEFAULT_EVENING_RGB)
+    val nightRgb = prefs.getInt("color_night_rgb", SettingsDialogHelper.DEFAULT_NIGHT_RGB)
+    val showShiftPeriods = prefs.getBoolean("show_shift_periods", true)
+    val showHolidays = prefs.getBoolean("show_finnish_holidays", true)
+    val showShortRest = prefs.getBoolean("show_short_rest_warning", true)
+    val highlightOther = prefs.getBoolean("highlight_other_location_shifts", true)
+    val homeUnit = prefs.getString("home_unit_name", "").orEmpty()
+    val anchorMonday = resolvePeriodAnchorMonday()
+
+    // Ratkaistaan teemavärit kerran ennen viikko- ja päiväsilmukoita
+    val accentHex = UiStyleHelper.accentHex(context)
+    val accentAltHex = UiStyleHelper.accentAltHex(context)
+    val periodBarStartHex = UiStyleHelper.periodBarStartHex(context)
+    val periodBarMidHex = UiStyleHelper.periodBarMidHex(context)
+    val textMutedHex = UiStyleHelper.textMutedHex(context)
+    val warningIconHex = UiStyleHelper.warningIconHex(context)
+    val otherMonthCellHex = UiStyleHelper.otherMonthCellHex(context)
+    val holidayCellHex = UiStyleHelper.holidayCellHex(context)
+    val todayCellHex = UiStyleHelper.todayCellHex(context)
+    val pastWeekendCellHex = UiStyleHelper.pastWeekendCellHex(context)
+    val pastCellHex = UiStyleHelper.pastCellHex(context)
+    val weekendCellHex = UiStyleHelper.weekendCellHex(context)
+    val cardHex = UiStyleHelper.cardHex(context)
+    val cardAltHex = UiStyleHelper.cardAltHex(context)
+    val (reqBg, reqBd, reqFgHex) = UiStyleHelper.requestColors(context)
+
+    val dividerColor = Color.parseColor(UiStyleHelper.gridDividerHex(context))
+    val textHintColor = Color.parseColor(UiStyleHelper.textHintHex(context))
+    val textMutedColor = Color.parseColor(textMutedHex)
+    val textSoftColor = Color.parseColor(UiStyleHelper.textSoftHex(context))
+    val weekendTextColor = Color.parseColor(UiStyleHelper.weekendTextHex(context))
+    val holidayTextColor = Color.parseColor(UiStyleHelper.holidayTextHex(context))
+    val holidaySubTextColor = Color.parseColor(UiStyleHelper.holidaySubTextHex(context))
+    val otherMonthTextColor = Color.parseColor(UiStyleHelper.otherMonthTextHex(context))
+    val otherMonthWeekendTextColor = Color.parseColor(UiStyleHelper.otherMonthWeekendTextHex(context))
+    val otherMonthHolidayTextColor = Color.parseColor(UiStyleHelper.otherMonthHolidayTextHex(context))
+    val todayCircleTextColor = Color.parseColor(UiStyleHelper.todayCircleTextHex(context))
+    val accentColor = Color.parseColor(accentHex)
+    val positiveTextColor = Color.parseColor(UiStyleHelper.positiveTextHex(context))
+    val negativeTextColor = Color.parseColor(UiStyleHelper.negativeTextHex(context))
+    val commentDotColor = Color.parseColor("#F59E0B")
+    val sickSubTextColor = Color.parseColor("#FECACA")
+    val vacBgColor = Color.parseColor("#15803D")
+    val sickBgColor = Color.parseColor("#B91C1C")
+    val otherAbsBgColor = Color.parseColor("#334155")
+    val otherAbsFgColor = Color.parseColor("#F1F5F9")
+
+    // Pehmeä viikonpäiväotsikkorivi ilman raskaita ristikon pystyviivoja
+    val headerRow = LinearLayout(context).apply {
+        orientation = HORIZONTAL
+        setPadding(0, dp(4), 0, dp(6))
+    }
+    val dayHeaders = if (en) {
+        arrayOf("Wk", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+    } else {
+        arrayOf("Vko", "Ma", "Ti", "Ke", "To", "Pe", "La", "Su")
+    }
+    for (i in dayHeaders.indices) {
+        val isWeekendHeader = (i == 6 || i == 7)
+        val tv = TextView(context).apply {
+            text = dayHeaders[i]
+            gravity = Gravity.CENTER
+            setTextColor(
+                when {
+                    i == 0 -> textHintColor
+                    isWeekendHeader -> weekendTextColor
+                    else -> textMutedColor
+                }
+            )
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, if (i == 0) 9.5f else 11.5f)
+            setTypeface(null, Typeface.BOLD)
+        }
+        val lp = if (i == 0) LayoutParams(dp(24), LayoutParams.WRAP_CONTENT) else LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)
+        headerRow.addView(tv, lp)
+    }
+    gridContainer.addView(headerRow, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+
+    val headerDivider = View(context).apply { setBackgroundColor(dividerColor) }
+    gridContainer.addView(headerDivider, LayoutParams(LayoutParams.MATCH_PARENT, 1))
+
+    val firstOfMonth = ym.atDay(1)
+    val lastOfMonth = ym.atEndOfMonth()
+    val startMonday = firstOfMonth.with(DayOfWeek.MONDAY)
+    val endSunday = lastOfMonth.with(DayOfWeek.SUNDAY)
+
+    var weekStart = startMonday
+    val weekFields = WeekFields.ISO
+
+    val availableMonths = LinkedHashSet<String>().apply {
+        if (currentMonthLoaded) add(ym.toString())
+        addAll(adjacentLoadedMonths)
+    }
+    val balanceEnabled = PeriodBalanceManager.isEnabled(context) && !DemoModeHelper.isDemoEnabled(context)
+    val periodBalanceCache = HashMap<LocalDate, PeriodBalanceResult?>()
+    val cachedUserRequests = ShiftRequestsHelper.loadDistinctUserRequests(context)
+
+    val systemZone = ZoneId.systemDefault()
+    val openCalendarChanges = if (!DemoModeHelper.isDemoEnabled(context)) {
+        CalendarChangeTracker.getLastChanges(context)
+    } else {
+        emptyList()
+    }
+    val movedOrModifiedDates = HashSet<LocalDate>()
+    for (ch in openCalendarChanges) {
+        val zone = if (ch.isAllDay) ZoneOffset.UTC else systemZone
+        if (ch.type == ChangeType.MODIFIED) {
+            val sDate = Instant.ofEpochMilli(ch.startMs).atZone(zone).toLocalDate()
+            val eDateRaw = Instant.ofEpochMilli(ch.endMs).atZone(zone).toLocalDate()
+            val eDate = if (ch.isAllDay && eDateRaw.isAfter(sDate)) eDateRaw.minusDays(1) else eDateRaw
+            var cur = sDate
+            while (!cur.isAfter(eDate)) {
+                movedOrModifiedDates.add(cur)
+                cur = cur.plusDays(1)
+            }
+        } else if (!ch.isAllDay) {
+            val sDate = Instant.ofEpochMilli(ch.startMs).atZone(zone).toLocalDate()
+            movedOrModifiedDates.add(sDate)
+            ch.prevStartMs?.let { pStart ->
+                movedOrModifiedDates.add(Instant.ofEpochMilli(pStart).atZone(zone).toLocalDate())
+            }
+        }
+    }
+
+    // Kuukausikoosteen laskurit
+    var shiftCount = 0
+    var totalMinutes = 0
+    var morningCount = 0
+    var eveningCount = 0
+    var nightCount = 0
+
+    var isFirstWeekRow = true
+    var currentPeriodGroup: LinearLayout? = null
+
+    while (!weekStart.isAfter(endSunday)) {
+        val period = resolvePeriodRange(weekStart, anchorMonday)
+        val periodStart = period.start
+        val periodEnd = period.end
+        val isPeriodStartRow = (weekStart == periodStart)
+        val periodAccentHex = if (abs(period.index) % 2L == 0L) accentHex else accentAltHex
+        val periodAccentColor = Color.parseColor(periodAccentHex)
+
+        val periodBalance = if (balanceEnabled) {
+            periodBalanceCache.getOrPut(periodStart) {
+                PeriodBalanceManager.computePeriodBalance(
+                    context = context,
+                    periodStart = periodStart,
+                    periodEnd = periodEnd,
+                    combinedDayMap = combinedMap,
+                    availableMonths = availableMonths
+                )
+            }
+        } else {
+            null
+        }
+
+        // 3 viikon työvuorolistajakson otsikkopalkki
+        if (showShiftPeriods && (isPeriodStartRow || weekStart == startMonday)) {
+            val pStats = computePeriodStats(periodStart, periodEnd, combinedMap)
+            val periodGroup = PeriodAccentGroup(
+                context = context,
+                accentRgb = periodAccentColor,
+                alphaInt = if (isPeriodStartRow) 235 else 195
+            )
+            gridContainer.addView(
+                periodGroup,
+                LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                    topMargin = if (isFirstWeekRow) dp(6) else dp(8)
+                    bottomMargin = dp(2)
+                }
+            )
+            currentPeriodGroup = periodGroup
+
+            val periodBar = LinearLayout(context).apply {
+                orientation = HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                background = UiStyleHelper.rippleHairlineBg(
+                    context = context,
+                    fillHex = if (isPeriodStartRow) periodBarStartHex else periodBarMidHex,
+                    radiusDp = 8f,
+                    strokeHex = null
+                )
+                setPadding(dp(10), dp(6), dp(6), dp(5))
+                setOnClickListener {
+                    showPeriodSummaryDialog(periodStart, periodEnd, pStats, periodBalance, combinedMap)
+                }
+            }
+
+            val periodContent = LinearLayout(context).apply {
+                orientation = VERTICAL
+            }
+
+            val topLine = LinearLayout(context).apply {
+                orientation = HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            val pNum = resolvePeriodNumbering(periodStart, periodEnd, anchorMonday)
+            val shortRange = "${periodStart.format(NativeShiftsView.FMT_SHORT_DATE)}–${periodEnd.format(NativeShiftsView.FMT_SHORT_DATE)}"
+            val listHeaderText = if (en) {
+                "List ${pNum.number}/${pNum.year} ($shortRange)"
+            } else {
+                "Lista ${pNum.number}/${pNum.year} ($shortRange)"
+            }
+            val pTv = TextView(context).apply {
+                text = listHeaderText
+                setTextColor(if (isPeriodStartRow) periodAccentColor else textMutedColor)
+                UiStyleHelper.applyCappedTextSize(this, 10.5f)
+                setTypeface(null, if (isPeriodStartRow) Typeface.BOLD else Typeface.NORMAL)
+                maxLines = 1
+                UiStyleHelper.applyTabularNums(this)
+            }
+            topLine.addView(pTv, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
+
+            if (pStats.shiftCount > 0) {
+                val pHours = ScheduleShareHelper.formatHours(pStats.totalMinutes, en)
+                val unitShort = DemoModeHelper.str(context, R.string.ui_9a72d734)
+                val pBreakdown = formatShiftBreakdown(pStats.morningCount, pStats.eveningCount, pStats.nightCount, en)
+                val pBreakdownSuffix = if (pBreakdown.isNotEmpty()) " • $pBreakdown" else ""
+
+                val hTv = TextView(context).apply {
+                    text = "${pStats.shiftCount} $unitShort • $pHours h$pBreakdownSuffix"
+                    gravity = Gravity.END
+                    setTextColor(if (isPeriodStartRow) textSoftColor else textMutedColor)
+                    UiStyleHelper.applyCappedTextSize(this, 10f)
+                    setTypeface(null, Typeface.BOLD)
+                    maxLines = 1
+                    ellipsize = TextUtils.TruncateAt.END
+                    UiStyleHelper.applyTabularNums(this)
+                }
+                topLine.addView(
+                    hTv,
+                    LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply {
+                        marginStart = dp(6)
+                    }
+                )
+            } else {
+                val periodDeadline = ShiftDomainUtils.findRequestDeadlineForDate(context, periodStart)
+                if (periodDeadline != null && !today.isAfter(periodDeadline.deadlineDate)) {
+                    val dlShort = periodDeadline.deadlineDate.format(NativeShiftsView.FMT_SHORT_DATE)
+                    val daysLeft = ChronoUnit.DAYS.between(today, periodDeadline.deadlineDate)
+                    val dlLabel = if (en) "Requests by $dlShort" else "Toiveet $dlShort asti"
+                    val dlColor = if (daysLeft <= 3L) {
+                        Color.parseColor(UiStyleHelper.warningIconHex(context))
+                    } else {
+                        periodAccentColor
+                    }
+                    val dlTv = TextView(context).apply {
+                        text = dlLabel
+                        gravity = Gravity.END
+                        setTextColor(dlColor)
+                        UiStyleHelper.applyCappedTextSize(this, 10f)
+                        setTypeface(null, Typeface.BOLD)
+                        maxLines = 1
+                        ellipsize = TextUtils.TruncateAt.END
+                        UiStyleHelper.applyTabularNums(this)
+                    }
+                    topLine.addView(
+                        dlTv,
+                        LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply {
+                            marginStart = dp(6)
+                        }
+                    )
+                }
+            }
+            periodContent.addView(topLine, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+
+            if (periodBalance != null) {
+                val balRow = LinearLayout(context).apply {
+                    orientation = HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(0, dp(2), 0, 0)
+                }
+                val planH = PeriodBalanceManager.formatHoursDecimal(periodBalance.plannedMinutes, en)
+                val sickTag = if (periodBalance.creditedSickDays > 0) {
+                    if (en) " • ${periodBalance.creditedSickDays} SL credited" else " • ${periodBalance.creditedSickDays} SL hyvitetty"
+                } else {
+                    ""
+                }
+                val origTv = TextView(context).apply {
+                    text = (if (en) "Plan $planH h" else "Alkup. $planH h") + sickTag
+                    setTextColor(textMutedColor)
+                    UiStyleHelper.applyCappedTextSize(this, 9.5f)
+                    maxLines = 1
+                    ellipsize = TextUtils.TruncateAt.END
+                    UiStyleHelper.applyTabularNums(this)
+                }
+                balRow.addView(origTv, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply {
+                    marginEnd = dp(6)
+                })
+
+                val signedStr = PeriodBalanceManager.formatSignedHours(periodBalance.diffMinutes, en)
+                val balColor = when {
+                    periodBalance.diffMinutes > 0 -> positiveTextColor
+                    periodBalance.diffMinutes < 0 -> negativeTextColor
+                    else -> textMutedColor
+                }
+                val balTv = TextView(context).apply {
+                    text = if (en) "Bal $signedStr" else "Saldo $signedStr"
+                    setTextColor(balColor)
+                    UiStyleHelper.applyCappedTextSize(this, 10f)
+                    setTypeface(null, Typeface.BOLD)
+                    maxLines = 1
+                    UiStyleHelper.applyTabularNums(this)
+                }
+                balRow.addView(balTv, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
+                periodContent.addView(balRow, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+            }
+
+            periodBar.addView(periodContent, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+            val periodArrow = ImageView(context).apply {
+                setImageDrawable(
+                    UiStyleHelper.tintedIconDrawable(
+                        context,
+                        R.drawable.ic_chevron_small,
+                        textMutedHex
+                    )
+                )
+                scaleType = ImageView.ScaleType.CENTER_INSIDE
+            }
+            periodBar.addView(
+                periodArrow,
+                LayoutParams(dp(14), dp(14)).apply {
+                    marginStart = dp(4)
+                }
+            )
+
+            periodGroup.addView(
+                periodBar,
+                LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                    bottomMargin = dp(3)
+                }
+            )
+        } else if (!isFirstWeekRow) {
+            val weekDivider = View(context).apply { setBackgroundColor(dividerColor) }
+            val dividerTarget = currentPeriodGroup ?: gridContainer
+            dividerTarget.addView(
+                weekDivider,
+                LayoutParams(LayoutParams.MATCH_PARENT, 1).apply {
+                    if (currentPeriodGroup != null) marginStart = dp(4)
+                }
+            )
+        }
+        isFirstWeekRow = false
+
+        // Kerää viikon säännölliset (ei-hyvitetyt) poissaolot ja yhdistä peräkkäiset päivät yhtenäisiksi palkeiksi
+        val weekDates = Array(7) { off -> weekStart.plusDays(off.toLong()) }
+        val weekDayData = Array(7) { off -> combinedMap[weekDates[off]] }
+        val weekDayBalances = Array(7) { off -> periodBalance?.dayDetails?.get(weekDates[off]) }
+        fun normAbsenceKeyTitle(raw: String): String = raw
+            .replace(NativeShiftsView.ABSENCE_TIME_PREFIX_REGEX, "")
+            .replace(NativeShiftsView.MULTI_SPACE_REGEX, " ")
+            .trim()
+            .lowercase()
+
+        val weekRegularKeysByDay = Array(7) { off ->
+            val dd = weekDayData[off]
+            val db = weekDayBalances[off]
+            val map = LinkedHashMap<String, Pair<String, String>>()
+            dd?.absences?.forEach { absItem ->
+                val isCredited = absItem.kind == "sick" &&
+                    db?.isCreditedSick == true &&
+                    db.plannedStartText.isNotEmpty() &&
+                    dd.shifts.isEmpty()
+                if (!isCredited) {
+                    val k = "${absItem.kind}|${normAbsenceKeyTitle(absItem.title)}"
+                    if (!map.containsKey(k)) map[k] = absItem.title to absItem.kind
+                }
+            }
+            map
+        }
+        val weekSpans = mutableListOf<WeekAbsenceSpan>()
+        val spannedKeysByDay = Array(7) { HashSet<String>() }
+        val seenRunKeys = HashSet<String>()
+        val laneOccupancy = mutableListOf<BooleanArray>()
+
+        for (startOff in 0..6) {
+            for ((key, pair) in weekRegularKeysByDay[startOff]) {
+                val runTag = "$startOff|$key"
+                if (runTag in seenRunKeys) continue
+                var endOff = startOff
+                while (endOff + 1 <= 6 &&
+                    weekRegularKeysByDay[endOff + 1].containsKey(key)
+                ) {
+                    endOff++
+                    seenRunKeys.add("$endOff|$key")
+                }
+                val (spanTitle, spanKind) = pair
+                val targetNorm = normAbsenceKeyTitle(spanTitle)
+                val prevWeekAbs = if (startOff == 0) combinedMap[weekDates[0].minusDays(1)]?.absences.orEmpty() else emptyList()
+                val nextWeekAbs = if (endOff == 6) combinedMap[weekDates[6].plusDays(1)]?.absences.orEmpty() else emptyList()
+                val contLeft = startOff == 0 && prevWeekAbs.any {
+                    it.kind == spanKind && normAbsenceKeyTitle(it.title) == targetNorm
+                }
+                val contRight = endOff == 6 && nextWeekAbs.any {
+                    it.kind == spanKind && normAbsenceKeyTitle(it.title) == targetNorm
+                }
+                if (endOff > startOff || contLeft || contRight) {
+                    var chosenLane = -1
+                    for (l in laneOccupancy.indices) {
+                        if ((startOff..endOff).none { laneOccupancy[l][it] }) {
+                            chosenLane = l
+                            break
+                        }
+                    }
+                    if (chosenLane == -1) {
+                        chosenLane = laneOccupancy.size
+                        laneOccupancy.add(BooleanArray(7))
+                    }
+                    var anyInMonth = false
+                    for (dOff in startOff..endOff) {
+                        laneOccupancy[chosenLane][dOff] = true
+                        spannedKeysByDay[dOff].add(key)
+                        val d = weekDates[dOff]
+                        if (d.monthValue == ym.monthValue && d.year == ym.year) anyInMonth = true
+                    }
+                    weekSpans.add(
+                        WeekAbsenceSpan(
+                            key = key,
+                            title = spanTitle,
+                            kind = spanKind,
+                            startOffset = startOff,
+                            endOffset = endOff,
+                            continuesLeft = contLeft,
+                            continuesRight = contRight,
+                            lane = chosenLane,
+                            hasCurrentMonthDay = anyInMonth
+                        )
+                    )
+                }
+            }
+        }
+        val row = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            minimumHeight = dp(74)
+            setPadding(0, dp(2), 0, dp(2))
+        }
+
+        // Viikkonumero (yhtenäinen jaksoraita piirretään PeriodAccentGroupin reunaan)
+        val weekNum = weekStart.get(weekFields.weekOfWeekBasedYear())
+        val wkTv = TextView(context).apply {
+            text = weekNum.toString()
+            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+            setTextColor(textMutedColor)
+            UiStyleHelper.applyCappedTextSize(this, 9.5f)
+            setPadding(dp(5), dp(5), dp(2), dp(4))
+            UiStyleHelper.applyTabularNums(this)
+        }
+        row.addView(wkTv, LayoutParams(dp(24), LayoutParams.MATCH_PARENT))
+
+        val dayCells = arrayOfNulls<LinearLayout>(7)
+        val dayClickActions = arrayOfNulls<() -> Unit>(7)
+        val spanStartPlaceholders = HashMap<WeekAbsenceSpan, View>()
+
+        for (offset in 0..6) {
+            val date = weekDates[offset]
+            val isCurrentMonth = (date.monthValue == ym.monthValue && date.year == ym.year)
+            val contentAlpha = if (isCurrentMonth) 1f else 0.45f
+            val isToday = (date == today)
+            val isPast = date.isBefore(today)
+            val isWeekend = (offset == 5 || offset == 6)
+            val holidayName = if (showHolidays) FinnishHolidays.getHolidayName(date, en) else null
+            val dayData = weekDayData[offset]
+            val dayBalance = weekDayBalances[offset]
+            val shortRestMins = if (showShortRest) computeShortRestMinutes(date, combinedMap) else null
+
+            if (isCurrentMonth && dayData != null) {
+                for (shift in dayData.shifts) {
+                    shiftCount++
+                    totalMinutes += shiftDurationMinutes(date, shift)
+                    when (classifyShift(shift)) {
+                        ShiftKind.NIGHT -> nightCount++
+                        ShiftKind.EVENING -> eveningCount++
+                        ShiftKind.MORNING -> morningCount++
+                    }
+                }
+            }
+
+            val cellBgColor = when {
+                !isCurrentMonth -> otherMonthCellHex
+                holidayName != null -> holidayCellHex
+                isToday -> todayCellHex
+                isPast -> if (isWeekend) pastWeekendCellHex else pastCellHex
+                isWeekend -> weekendCellHex
+                else -> cardHex
+            }
+
+            val clickAction: () -> Unit = { showDayDetailsDialog(date, dayData, holidayName, shortRestMins, dayBalance) }
+            dayClickActions[offset] = clickAction
+
+            val cell = LinearLayout(context).apply {
+                orientation = VERTICAL
+                background = UiStyleHelper.softCalendarCellBg(context, cellBgColor)
+                setPadding(dp(2), dp(3), dp(2), dp(3))
+                minimumHeight = dp(72)
+                setOnClickListener { clickAction() }
+            }
+            dayCells[offset] = cell
+
+            // 0. Päivänumero (tänään kirkas korostusympyrä) + varoitusikoni + kommenttipallukka
+            val topRow = LinearLayout(context).apply {
+                orientation = HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(0, 0, 0, dp(3))
+            }
+
+            val numWrap = FrameLayout(context)
+            val numTv = TextView(context).apply {
+                text = date.dayOfMonth.toString()
+                gravity = Gravity.CENTER
+                includeFontPadding = false
+                UiStyleHelper.applyTabularNums(this)
+                if (isToday) {
+                    setTextColor(todayCircleTextColor)
+                    UiStyleHelper.applyCappedTextSize(this, 11f)
+                    setTypeface(null, Typeface.BOLD)
+                    background = GradientDrawable().apply {
+                        shape = GradientDrawable.OVAL
+                        setColor(accentColor)
+                    }
+                } else {
+                    setTextColor(
+                        when {
+                            !isCurrentMonth && holidayName != null -> otherMonthHolidayTextColor
+                            !isCurrentMonth && isWeekend -> otherMonthWeekendTextColor
+                            !isCurrentMonth -> otherMonthTextColor
+                            holidayName != null -> holidayTextColor
+                            isWeekend -> weekendTextColor
+                            else -> textSoftColor
+                        }
+                    )
+                    UiStyleHelper.applyCappedTextSize(this, 11.5f)
+                    setTypeface(null, Typeface.BOLD)
+                    setPadding(dp(2), 0, 0, 0)
+                }
+            }
+            if (isToday) {
+                numWrap.addView(numTv, FrameLayout.LayoutParams(dp(21), dp(21), Gravity.START or Gravity.CENTER_VERTICAL))
+            } else {
+                numWrap.addView(numTv, FrameLayout.LayoutParams(LayoutParams.WRAP_CONTENT, dp(21), Gravity.START or Gravity.CENTER_VERTICAL))
+            }
+            topRow.addView(numWrap, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+
+            if (shortRestMins != null) {
+                val warnIv = ImageView(context).apply {
+                    setImageDrawable(UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_warning, warningIconHex))
+                    scaleType = ImageView.ScaleType.FIT_CENTER
+                    alpha = contentAlpha
+                }
+                topRow.addView(
+                    warnIv,
+                    LayoutParams(dp(11), dp(11)).apply {
+                        marginEnd = dp(2)
+                    }
+                )
+            }
+
+            if (dayData?.hasCommentCircle == true) {
+                val dot = View(context).apply {
+                    background = GradientDrawable().apply {
+                        shape = GradientDrawable.OVAL
+                        setColor(commentDotColor)
+                    }
+                    alpha = contentAlpha
+                }
+                topRow.addView(
+                    dot,
+                    LayoutParams(dp(6), dp(6)).apply {
+                        marginEnd = dp(2)
+                    }
+                )
+            }
+            cell.addView(topRow, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+
+            // 1. TYÖVUOROT AINA YLHÄÄLLÄ (tasaisessa linjassa joka päiväsolussa)
+            dayData?.shifts?.forEach { shift ->
+                val bgRgb = pickShiftRgb(shift, morningRgb, eveningRgb, nightRgb)
+                val fgColor = UiStyleHelper.shiftBadgeTextColor(context, bgRgb)
+                val isOtherLoc = highlightOther && isOtherLocationShift(shift, homeUnit)
+                val isAddedFromPlan = dayBalance?.changeKind == DayShiftChangeKind.ADDED
+                val isModifiedShift = dayBalance?.changeKind == DayShiftChangeKind.CHANGED ||
+                    date in movedOrModifiedDates
+                val timeLines = "${shift.startText}\n${shift.endText}"
+                val label = when {
+                    isOtherLoc && isAddedFromPlan -> "↗ + $timeLines"
+                    isOtherLoc && isModifiedShift -> "↗ ~ $timeLines"
+                    isOtherLoc -> "↗ $timeLines"
+                    isAddedFromPlan -> "+ $timeLines"
+                    isModifiedShift -> "~ $timeLines"
+                    else -> timeLines
+                }
+                val baseBadgeBg = UiStyleHelper.shiftBadgeDrawable(context, bgRgb, 6f)
+                val badge = TextView(context).apply {
+                    text = label
+                    setTextColor(fgColor)
+                    UiStyleHelper.applyCappedTextSize(this, 10f)
+                    setTypeface(null, Typeface.BOLD)
+                    gravity = Gravity.CENTER
+                    maxLines = 2
+                    includeFontPadding = false
+                    setLineSpacing(dp(1).toFloat(), 1f)
+                    UiStyleHelper.applyTabularNums(this)
+                    background = if (isOtherLoc) wrapOtherLocationDrawable(context, baseBadgeBg, 6f) else baseBadgeBg
+                    setPadding(dp(2), dp(3), dp(2), dp(3))
+                    alpha = contentAlpha
+                }
+                cell.addView(
+                    badge,
+                    LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                        bottomMargin = dp(2)
+                    }
+                )
+            }
+
+            // 1b. ALKUPERÄISESTÄ LISTASTA POISTUNUT / SIIRTYNYT VUORO (haalea yliviivattu alkuperäinen aika)
+            if (dayData?.shifts.isNullOrEmpty() &&
+                dayData?.absences.isNullOrEmpty() &&
+                dayBalance?.changeKind == DayShiftChangeKind.REMOVED &&
+                dayBalance.plannedStartText.isNotEmpty()
+            ) {
+                val removedBadge = TextView(context).apply {
+                    text = "${dayBalance.plannedStartText}\n${dayBalance.plannedEndText}"
+                    setTextColor(textMutedColor)
+                    UiStyleHelper.applyCappedTextSize(this, 9.5f)
+                    setTypeface(null, Typeface.NORMAL)
+                    paintFlags = paintFlags or Paint.STRIKE_THRU_TEXT_FLAG
+                    gravity = Gravity.CENTER
+                    maxLines = 2
+                    includeFontPadding = false
+                    setLineSpacing(dp(1).toFloat(), 1f)
+                    UiStyleHelper.applyTabularNums(this)
+                    background = UiStyleHelper.hairlineBg(context, cardAltHex, 6f)
+                    setPadding(dp(2), dp(3), dp(2), dp(3))
+                    alpha = contentAlpha * 0.78f
+                }
+                cell.addView(
+                    removedBadge,
+                    LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                        bottomMargin = dp(2)
+                    }
+                )
+            }
+
+            // 2. POISSAOLOT (hyvitetty sairausloma / tilavaraukset yhtenäisille lomapalkeille / yksittäispäivät)
+            dayData?.absences?.forEach { absItem ->
+                if (absItem.kind == "sick" &&
+                    dayBalance?.isCreditedSick == true &&
+                    dayBalance.plannedStartText.isNotEmpty() &&
+                    dayData.shifts.isEmpty()
+                ) {
+                    val sickBox = LinearLayout(context).apply {
+                        orientation = VERTICAL
+                        gravity = Gravity.CENTER
+                        background = UiStyleHelper.hairlineBg(context, "#991B1B", 6f, "#66F87171")
+                        setPadding(dp(2), dp(3), dp(2), dp(3))
+                        alpha = contentAlpha
+                    }
+                    sickBox.addView(
+                        TextView(context).apply {
+                            text = "${dayBalance.plannedStartText}\n${dayBalance.plannedEndText}"
+                            setTextColor(Color.WHITE)
+                            UiStyleHelper.applyCappedTextSize(this, 9.5f)
+                            setTypeface(null, Typeface.BOLD)
+                            gravity = Gravity.CENTER
+                            maxLines = 2
+                            includeFontPadding = false
+                            UiStyleHelper.applyTabularNums(this)
+                        },
+                        LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
+                    )
+                    sickBox.addView(
+                        TextView(context).apply {
+                            text = DemoModeHelper.str(context, R.string.ui_12b7fd53)
+                            setTextColor(sickSubTextColor)
+                            UiStyleHelper.applyCappedTextSize(this, 8f)
+                            setTypeface(null, Typeface.BOLD)
+                            gravity = Gravity.CENTER
+                            maxLines = 1
+                            includeFontPadding = false
+                        },
+                        LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
+                    )
+                    cell.addView(
+                        sickBox,
+                        LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                            bottomMargin = dp(2)
+                        }
+                    )
+                }
+            }
+
+            val maxLaneForDay = weekSpans
+                .filter { offset in it.startOffset..it.endOffset }
+                .maxOfOrNull { it.lane } ?: -1
+            if (maxLaneForDay >= 0) {
+                for (laneIdx in 0..maxLaneForDay) {
+                    val placeholder = TextView(context).apply {
+                        text = "A"
+                        UiStyleHelper.applyCappedTextSize(this, 9.5f)
+                        setTypeface(null, Typeface.BOLD)
+                        maxLines = 1
+                        includeFontPadding = false
+                        setPadding(0, dp(2), 0, dp(2))
+                        visibility = View.INVISIBLE
+                    }
+                    cell.addView(
+                        placeholder,
+                        LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                            bottomMargin = dp(2)
+                        }
+                    )
+                    val startingSpan = weekSpans.firstOrNull { it.lane == laneIdx && it.startOffset == offset }
+                    if (startingSpan != null) {
+                        spanStartPlaceholders[startingSpan] = placeholder
+                    }
+                }
+            }
+
+            val prevDate = date.minusDays(1)
+            val nextDate = date.plusDays(1)
+            val prevAbsences = combinedMap[prevDate]?.absences.orEmpty()
+            val nextAbsences = combinedMap[nextDate]?.absences.orEmpty()
+
+            dayData?.absences?.forEach { absItem ->
+                val isCredited = absItem.kind == "sick" &&
+                    dayBalance?.isCreditedSick == true &&
+                    dayBalance.plannedStartText.isNotEmpty() &&
+                    dayData.shifts.isEmpty()
+                val itemNormTitle = normAbsenceKeyTitle(absItem.title)
+                val itemKey = "${absItem.kind}|$itemNormTitle"
+                if (!isCredited && itemKey !in spannedKeysByDay[offset]) {
+                    val connectedLeft = prevAbsences.any {
+                        normAbsenceKeyTitle(it.title) == itemNormTitle
+                    }
+                    val connectedRight = nextAbsences.any {
+                        normAbsenceKeyTitle(it.title) == itemNormTitle
+                    }
+                    val (bgColor, fgColor) = when (absItem.kind) {
+                        "vacation" -> vacBgColor to Color.WHITE
+                        "sick" -> sickBgColor to Color.WHITE
+                        else -> otherAbsBgColor to otherAbsFgColor
+                    }
+                    val r = dp(5).toFloat()
+                    val rL = if (connectedLeft) 0f else r
+                    val rR = if (connectedRight) 0f else r
+                    val badge = TextView(context).apply {
+                        text = if (connectedLeft && offset > 0) " " else absItem.title
+                        setTextColor(fgColor)
+                        UiStyleHelper.applyCappedTextSize(this, 9.5f)
+                        setTypeface(null, Typeface.BOLD)
+                        maxLines = 1
+                        ellipsize = TextUtils.TruncateAt.END
+                        includeFontPadding = false
+                        background = GradientDrawable().apply {
+                            shape = GradientDrawable.RECTANGLE
+                            setColor(bgColor)
+                            cornerRadii = floatArrayOf(rL, rL, rR, rR, rR, rR, rL, rL)
+                        }
+                        setPadding(if (connectedLeft && offset > 0) 0 else dp(3), dp(2), if (connectedRight && offset < 6) 0 else dp(3), dp(2))
+                        alpha = contentAlpha
+                    }
+                    cell.addView(
+                        badge,
+                        LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                            bottomMargin = dp(2)
+                        }
+                    )
+                }
+            }
+
+
+            // 3. ARKIPYHÄ MAHDOLLISEN TYÖVUORON ALLA
+            if (holidayName != null) {
+                val holTv = TextView(context).apply {
+                    text = holidayName
+                    setTextColor(holidaySubTextColor)
+                    UiStyleHelper.applyCappedTextSize(this, 8.5f)
+                    setTypeface(null, Typeface.BOLD)
+                    maxLines = 1
+                    ellipsize = TextUtils.TruncateAt.END
+                    includeFontPadding = false
+                    setPadding(dp(2), dp(1), dp(1), dp(1))
+                    alpha = contentAlpha
+                }
+                cell.addView(
+                    holTv,
+                    LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                        bottomMargin = dp(2)
+                    }
+                )
+            }
+
+            // 4. TOIVEET: pelkkä statusvärillinen ✦-merkki ilman tekstiä tai laatikkoa ruudukossa
+            val mergedReqBadges = ShiftRequestsHelper.mergeRequestsForDate(
+                date = date,
+                displayRequests = dayData?.requests.orEmpty(),
+                cachedRequests = cachedUserRequests
+            )
+            if (mergedReqBadges.isNotEmpty()) {
+                val markerRow = LinearLayout(context).apply {
+                    orientation = HORIZONTAL
+                    gravity = Gravity.START or Gravity.CENTER_VERTICAL
+                    setPadding(dp(2), 0, dp(2), dp(2))
+                }
+                val posColors = UiStyleHelper.positiveColors(context)
+                val warnColors = UiStyleHelper.warningColors(context)
+                val negColors = UiStyleHelper.negativeColors(context)
+                val infoColors = UiStyleHelper.infoColors(context)
+                mergedReqBadges.forEach { (_, matchedReq) ->
+                    val (_, _, markerFgHex) = when {
+                        matchedReq == null -> Triple(reqBg, reqBd, reqFgHex)
+                        matchedReq.statusCode == 50 -> posColors
+                        matchedReq.statusCode == 40 -> warnColors
+                        matchedReq.statusCode == 80 -> negColors
+                        else -> infoColors
+                    }
+                    val starTv = TextView(context).apply {
+                        text = "✦"
+                        setTextColor(Color.parseColor(markerFgHex))
+                        UiStyleHelper.applyCappedTextSize(this, 10.5f)
+                        setTypeface(null, Typeface.BOLD)
+                        maxLines = 1
+                        includeFontPadding = false
+                        setPadding(0, 0, dp(2), 0)
+                        alpha = contentAlpha
+                    }
+                    markerRow.addView(
+                        starTv,
+                        LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT)
+                    )
+                }
+                cell.addView(
+                    markerRow,
+                    LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
+                )
+            }
+            row.addView(
+                cell,
+                LayoutParams(0, LayoutParams.MATCH_PARENT, 1f).apply {
+                    marginStart = dp(1)
+                    marginEnd = dp(1)
+                }
+            )
+        }
+
+        val weekTarget = currentPeriodGroup ?: gridContainer
+        if (weekSpans.isEmpty()) {
+            weekTarget.addView(row, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        } else {
+            val weekFrame = FrameLayout(context).apply {
+                clipChildren = false
+                clipToPadding = false
+            }
+            weekFrame.addView(row, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+
+            val spanBindings = mutableListOf<Triple<WeekAbsenceSpan, TextView, View>>()
+            for (span in weekSpans) {
+                val placeholder = spanStartPlaceholders[span] ?: continue
+                val (bgColor, fgColor) = when (span.kind) {
+                    "vacation" -> vacBgColor to Color.WHITE
+                    "sick" -> sickBgColor to Color.WHITE
+                    else -> otherAbsBgColor to otherAbsFgColor
+                }
+                val r = dp(5).toFloat()
+                val rL = if (span.continuesLeft) 0f else r
+                val rR = if (span.continuesRight) 0f else r
+                var lastTapX = -1f
+                val spanTv = TextView(context).apply {
+                    text = span.title
+                    setTextColor(fgColor)
+                    UiStyleHelper.applyCappedTextSize(this, 9.5f)
+                    setTypeface(null, Typeface.BOLD)
+                    gravity = Gravity.CENTER_VERTICAL or Gravity.START
+                    maxLines = 1
+                    ellipsize = TextUtils.TruncateAt.END
+                    includeFontPadding = false
+                    background = GradientDrawable().apply {
+                        shape = GradientDrawable.RECTANGLE
+                        setColor(bgColor)
+                        cornerRadii = floatArrayOf(rL, rL, rR, rR, rR, rR, rL, rL)
+                    }
+                    setPadding(dp(5), dp(2), dp(5), dp(2))
+                    alpha = if (span.hasCurrentMonthDay) 1f else 0.45f
+                    visibility = View.INVISIBLE
+                    setOnTouchListener { _, ev ->
+                        when (ev.actionMasked) {
+                            MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP -> lastTapX = ev.x
+                            MotionEvent.ACTION_CANCEL -> lastTapX = -1f
+                        }
+                        false
+                    }
+                    setOnClickListener { v ->
+                        val spanDays = (span.endOffset - span.startOffset + 1).coerceAtLeast(1)
+                        val frac = if (v.width > 0 && lastTapX >= 0f) (lastTapX / v.width.toFloat()).coerceIn(0f, 0.9999f) else 0f
+                        val tappedOffset = (span.startOffset + (frac * spanDays).toInt()).coerceIn(span.startOffset, span.endOffset)
+                        dayClickActions[tappedOffset]?.invoke()
+                    }
+                }
+                weekFrame.addView(
+                    spanTv,
+                    FrameLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.START)
+                )
+                spanBindings.add(Triple(span, spanTv, placeholder))
+            }
+
+            val applySpanBounds: () -> Unit = {
+                val insetPx = dp(2)
+                for ((span, spanTv, placeholder) in spanBindings) {
+                    val startCell = dayCells[span.startOffset] ?: continue
+                    val endCell = dayCells[span.endOffset] ?: continue
+                    val leftPx = if (span.continuesLeft) 0 else startCell.left + insetPx
+                    val rightPx = if (span.continuesRight) row.width else endCell.right - insetPx
+                    val targetW = (rightPx - leftPx).coerceAtLeast(0)
+                    val targetH = placeholder.height
+                    val topPx = row.top + startCell.top + placeholder.top
+                    if (targetW > 0 && targetH > 0) {
+                        val lp = spanTv.layoutParams as FrameLayout.LayoutParams
+                        val changed = lp.width != targetW || lp.height != targetH || lp.leftMargin != leftPx || lp.topMargin != topPx
+                        if (changed) {
+                            lp.width = targetW
+                            lp.height = targetH
+                            lp.leftMargin = leftPx
+                            lp.topMargin = topPx
+                            spanTv.layoutParams = lp
+                            spanTv.requestLayout()
+                        }
+                        spanTv.measure(
+                            MeasureSpec.makeMeasureSpec(targetW, MeasureSpec.EXACTLY),
+                            MeasureSpec.makeMeasureSpec(targetH, MeasureSpec.EXACTLY)
+                        )
+                        spanTv.layout(leftPx, topPx, leftPx + targetW, topPx + targetH)
+                        if (spanTv.visibility != View.VISIBLE) {
+                            spanTv.visibility = View.VISIBLE
+                        }
+                    }
+                }
+            }
+            row.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+                applySpanBounds()
+                row.post { applySpanBounds() }
+            }
+            weekFrame.post { applySpanBounds() }
+            weekTarget.addView(weekFrame, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        }
+        weekStart = weekStart.plusWeeks(1)
+    }
+
+    // Kaksiosainen kuukausikooste + SOTE-TES lisälaskenta napautukselle
+    if (shiftCount > 0) {
+        lastMonthAllowance = ShiftAllowanceHelper.computeRangeAllowances(firstOfMonth, lastOfMonth, combinedMap)
+        val hoursStr = ScheduleShareHelper.formatHours(totalMinutes, en)
+        val breakdown = formatShiftBreakdown(morningCount, eveningCount, nightCount, en)
+
+        val shiftWord = if (en) {
+            if (shiftCount == 1) "shift" else "shifts"
+        } else {
+            if (shiftCount == 1) "vuoro" else "vuoroa"
+        }
+        txtSummaryMain.text = "$shiftCount $shiftWord  •  $hoursStr h"
+        if (breakdown.isNotEmpty()) {
+            txtSummarySub.text = breakdown
+            txtSummarySub.visibility = View.VISIBLE
+        } else {
+            txtSummarySub.visibility = View.GONE
+        }
+
+        txtSummaryHint.text = DemoModeHelper.str(context, R.string.ui_56d5a02a)
+        monthSummaryCard.visibility = View.VISIBLE
+    } else {
+        lastMonthAllowance = null
+        monthSummaryCard.visibility = View.GONE
+    }
+}

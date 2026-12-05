@@ -1,0 +1,521 @@
+package fi.numeron.vuorovahti
+
+import android.graphics.Color
+import android.graphics.Typeface
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.View
+import android.widget.LinearLayout
+import android.widget.LinearLayout.HORIZONTAL
+import android.widget.LinearLayout.LayoutParams
+import android.widget.TextView
+import fi.numeron.vuorovahti.NativeStampView.CompletedShiftInfo
+import java.time.Duration
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.LocalTime
+
+/**
+ * Leimausnäkymän vuoroaikalaskenta, edistymispalkki, tilapilleri, leimaushistoriataulukko
+ * ja etuajassa ulosleimauksen tunnistus (erotettu NativeStampView.kt-tiedostosta).
+ */
+internal fun NativeStampView.parseStampRowDateTime(row: StampHistoryRow): LocalDateTime? {
+    val timeMatch = NativeStampView.TIME_REGEX.find(row.timeText.trim()) ?: return null
+    val hh = timeMatch.groupValues[1].toIntOrNull() ?: return null
+    val mm = timeMatch.groupValues[2].toIntOrNull() ?: return null
+    val time = try {
+        LocalTime.of(hh, mm)
+    } catch (_: Exception) {
+        return null
+    }
+
+    val dayClean = row.dayText.trim().lowercase()
+    val today = LocalDate.now()
+    val date = when {
+        dayClean == "tänään" || dayClean == "today" || dayClean == "idag" -> today
+        dayClean == "eilen" || dayClean == "yesterday" || dayClean == "igår" -> today.minusDays(1)
+        else -> {
+            val m = NativeStampView.DATE_DMY_REGEX.find(dayClean)
+            if (m != null) {
+                try {
+                    LocalDate.of(m.groupValues[3].toInt(), m.groupValues[2].toInt(), m.groupValues[1].toInt())
+                } catch (_: Exception) {
+                    null
+                }
+            } else {
+                null
+            }
+        }
+    } ?: return null
+
+    return LocalDateTime.of(date, time)
+}
+
+internal fun NativeStampView.parseShiftBounds(shiftTimes: String, referenceInDt: LocalDateTime?): Pair<LocalDateTime, LocalDateTime>? {
+    val m = NativeStampView.SHIFT_BOUNDS_REGEX.find(shiftTimes) ?: return null
+    val sTime = try {
+        LocalTime.of(m.groupValues[1].toInt(), m.groupValues[2].toInt())
+    } catch (_: Exception) {
+        return null
+    }
+    val eTime = try {
+        LocalTime.of(m.groupValues[3].toInt(), m.groupValues[4].toInt())
+    } catch (_: Exception) {
+        return null
+    }
+    val baseDate = referenceInDt?.toLocalDate() ?: LocalDate.now()
+    var startDt = LocalDateTime.of(baseDate, sTime)
+    var endDt = LocalDateTime.of(if (eTime.isBefore(sTime)) baseDate.plusDays(1) else baseDate, eTime)
+    if (eTime.isBefore(sTime)) {
+        val refTime = referenceInDt?.toLocalTime() ?: LocalTime.now()
+        val refMin = refTime.hour * 60 + refTime.minute
+        val startMin = sTime.hour * 60 + sTime.minute
+        val endPlus2Min = eTime.hour * 60 + eTime.minute + 120
+        if (refMin < endPlus2Min && refMin < startMin - 60) {
+            startDt = startDt.minusDays(1)
+            endDt = endDt.minusDays(1)
+        }
+    }
+    return startDt to endDt
+}
+
+internal fun NativeStampView.updateShiftProgressBar(state: StampingPageState, inDt: LocalDateTime?) {
+    val en = DemoModeHelper.isEnglish(context)
+    if (!state.nextDirection.equals("OUT", ignoreCase = true) || state.shiftTimes.isBlank()) {
+        shiftProgressContainer.visibility = View.GONE
+        return
+    }
+    val bounds = parseShiftBounds(state.shiftTimes, inDt)
+    if (bounds == null) {
+        shiftProgressContainer.visibility = View.GONE
+        return
+    }
+    val (shiftStart, shiftEnd) = bounds
+    val totalMins = Duration.between(shiftStart, shiftEnd).toMinutes()
+    if (totalMins <= 0L) {
+        shiftProgressContainer.visibility = View.GONE
+        return
+    }
+    val now = LocalDateTime.now()
+    val elapsedMins = Duration.between(shiftStart, now).toMinutes()
+    val remainingMins = Duration.between(now, shiftEnd).toMinutes()
+    val ratio = (elapsedMins.toFloat() / totalMins.toFloat()).coerceIn(0f, 1f)
+    val pct = (ratio * 100f).toInt().coerceIn(0, 100)
+
+    val statusLabel = when {
+        remainingMins > 0L -> {
+            val dur = formatDurationCompact(remainingMins, en)
+            if (en) "Remaining $dur • $pct%" else "Jäljellä $dur • $pct %"
+        }
+        remainingMins == 0L -> {
+            DemoModeHelper.str(context, R.string.ui_e5cff796)
+        }
+        else -> {
+            val over = formatDurationCompact(-remainingMins, en)
+            if (en) "Overtime +$over" else "Ylitöillä +$over"
+        }
+    }
+    txtShiftRemaining.text = statusLabel
+    val fillColorHex = when {
+        remainingMins < 0L -> "#F59E0B"
+        ratio >= 0.85f -> "#22C55E"
+        else -> "#38BDF8"
+    }
+    shiftProgressFill.background = UiStyleHelper.roundedBg(context, fillColorHex, fillColorHex, 99f, 0)
+
+    val fillWeight = ratio.coerceIn(0.02f, 1f)
+    (shiftProgressFill.layoutParams as LayoutParams).weight = fillWeight
+    (shiftProgressRest.layoutParams as LayoutParams).weight = (1f - fillWeight).coerceAtLeast(0f)
+    shiftProgressTrack.requestLayout()
+    shiftProgressContainer.visibility = View.VISIBLE
+}
+
+internal fun NativeStampView.detectCompletedShiftToday(state: StampingPageState): CompletedShiftInfo? {
+    if (!state.nextDirection.equals("IN", ignoreCase = true)) return null
+    if (state.latestStamps.size < 2) return null
+
+    val latest = state.latestStamps[0]
+    val prev = state.latestStamps[1]
+    if (latest.isIn || !prev.isIn) return null
+
+    val outDt = parseStampRowDateTime(latest) ?: return null
+    val inDt = parseStampRowDateTime(prev) ?: return null
+    val now = LocalDateTime.now()
+
+    if (outDt.toLocalDate() != now.toLocalDate() || outDt.isAfter(now.plusMinutes(5))) {
+        return null
+    }
+    val actualMins = Duration.between(inDt, outDt).toMinutes()
+    if (actualMins !in 15L..(20L * 60L)) return null
+
+    val displayedBounds = if (state.shiftTimes.isNotBlank()) parseShiftBounds(state.shiftTimes, null) else null
+    val displayedIsUpcomingLater = displayedBounds != null && displayedBounds.first.isAfter(outDt.plusHours(1))
+
+    val shifts = cachedWorkShifts.orEmpty()
+    val upcomingCandidates = mutableListOf<LocalDateTime>()
+    for (s in shifts) {
+        if (!s.isAllDayLeave && s.start.isAfter(outDt.plusMinutes(30)) && s.start.isAfter(now.minusMinutes(30))) {
+            upcomingCandidates.add(s.start)
+        }
+    }
+    if (displayedIsUpcomingLater && displayedBounds != null) {
+        upcomingCandidates.add(displayedBounds.first)
+    }
+    val nextStart = upcomingCandidates.minOrNull()
+    if (nextStart != null && Duration.between(now, nextStart).toMinutes() <= 120L) {
+        return null
+    }
+
+    var plannedMins: Long? = null
+    val matchedCached = shifts
+        .filter { !it.isAllDayLeave }
+        .map { it to abs(Duration.between(it.start, inDt).toMinutes()) }
+        .filter { it.second <= 4L * 60L }
+        .minByOrNull { it.second }
+        ?.first
+    if (matchedCached != null) {
+        val dur = Duration.between(matchedCached.start, matchedCached.end).toMinutes()
+        if (dur > 0L) plannedMins = dur
+    } else if (state.shiftTimes.isNotBlank() && !displayedIsUpcomingLater) {
+        val fb = parseShiftBounds(state.shiftTimes, inDt)
+        if (fb != null && abs(Duration.between(fb.first, inDt).toMinutes()) <= 4L * 60L) {
+            val dur = Duration.between(fb.first, fb.second).toMinutes()
+            if (dur > 0L) plannedMins = dur
+        }
+    }
+
+    val deltaMins = plannedMins?.let { actualMins - it }
+    val isNight = inDt.toLocalDate().isBefore(outDt.toLocalDate())
+    return CompletedShiftInfo(
+        inDt = inDt,
+        outDt = outDt,
+        actualMinutes = actualMins,
+        deltaMinutes = deltaMins,
+        isNightShift = isNight,
+        displayedShiftIsUpcomingLater = displayedIsUpcomingLater
+    )
+}
+
+internal fun NativeStampView.formatDurationCompact(mins: Long, en: Boolean): String {
+    val h = mins / 60L
+    val m = mins % 60L
+    return if (en) {
+        if (h > 0L && m > 0L) "${h}h ${m}m" else if (h > 0L) "${h}h" else "${m}m"
+    } else {
+        if (h > 0L && m > 0L) "$h h $m min" else if (h > 0L) "$h h" else "$m min"
+    }
+}
+
+internal fun NativeStampView.updateWorkingStatusPill(completedOverride: CompletedShiftInfo? = null) {
+    val state = currentState
+    if (state == null) {
+        workingPillBox.visibility = View.GONE
+        workingPulseDot.visibility = View.GONE
+        stopWorkingDotPulse()
+        shiftProgressContainer.visibility = View.GONE
+        return
+    }
+    val en = DemoModeHelper.isEnglish(context)
+
+    if (!state.nextDirection.equals("OUT", ignoreCase = true)) {
+        shiftProgressContainer.visibility = View.GONE
+        workingPulseDot.visibility = View.GONE
+        stopWorkingDotPulse()
+        val completed = completedOverride ?: detectCompletedShiftToday(state)
+        if (completed != null) {
+            val inStr = completed.inDt.format(NativeStampView.FMT_TIME)
+            val outStr = completed.outDt.format(NativeStampView.FMT_TIME)
+            val durStr = formatDurationCompact(completed.actualMinutes, en)
+            val deltaPart = completed.deltaMinutes?.takeIf { it != 0L }?.let { d ->
+                val sign = if (d > 0L) "+" else "−"
+                val dStr = formatDurationCompact(abs(d), en)
+                ", $sign$dStr"
+            }.orEmpty()
+            val label = when {
+                completed.isNightShift -> DemoModeHelper.str(context, R.string.ui_502c8ccc)
+                else -> DemoModeHelper.str(context, R.string.ui_13c1abf3)
+            }
+            val (posBg, posBd, posFg) = UiStyleHelper.positiveColors(context)
+            txtWorkingPill.setTextColor(Color.parseColor(posFg))
+            workingPillBox.background = UiStyleHelper.hairlineBg(context, posBg, 99f, posBd)
+            txtWorkingPill.text = "$label • $inStr–$outStr ($durStr$deltaPart)"
+            workingPillBox.visibility = View.VISIBLE
+        } else {
+            workingPillBox.visibility = View.GONE
+        }
+        return
+    }
+
+    val latestIn = state.latestStamps.firstOrNull { it.isIn }
+    val inDt = latestIn?.let { parseStampRowDateTime(it) }
+    val now = LocalDateTime.now()
+
+    updateShiftProgressBar(state, inDt)
+
+    val (posBg, posBd, posFg) = UiStyleHelper.positiveColors(context)
+    val fgColor = Color.parseColor(posFg)
+    txtWorkingPill.setTextColor(fgColor)
+    workingPillBox.background = UiStyleHelper.hairlineBg(context, posBg, 99f, posBd)
+    workingPulseDot.background = GradientDrawable().apply {
+        shape = GradientDrawable.OVAL
+        setColor(fgColor)
+    }
+    workingPulseDot.visibility = View.VISIBLE
+
+    if (inDt != null && !inDt.isAfter(now.plusMinutes(2))) {
+        val mins = Duration.between(inDt, now).toMinutes().coerceAtLeast(0L)
+        if (mins <= 20L * 60L) {
+            val timeStr = inDt.format(NativeStampView.FMT_TIME)
+            val durStr = formatDurationCompact(mins, en)
+            txtWorkingPill.text = if (en) {
+                "Clocked in • $timeStr • $durStr"
+            } else {
+                "Töissä • sisään klo $timeStr • $durStr"
+            }
+            workingPillBox.visibility = View.VISIBLE
+            startWorkingDotPulse()
+            return
+        }
+    }
+
+    txtWorkingPill.text = DemoModeHelper.str(context, R.string.ui_358da699)
+    workingPillBox.visibility = View.VISIBLE
+    startWorkingDotPulse()
+}
+
+internal fun NativeStampView.findNextUpcomingShiftText(preloadedShifts: List<WorkShift>? = null): String? {
+    val en = DemoModeHelper.isEnglish(context)
+    val now = LocalDateTime.now()
+    val shifts = preloadedShifts ?: if (DemoModeHelper.isDemoEnabled(context)) {
+        DemoModeHelper.generateDemoWorkShifts(context)
+    } else {
+        CalendarSyncHelper.loadCachedShifts(context)
+    }
+
+    val nextFromShifts = shifts
+        ?.filter { !it.isAllDayLeave && it.start.isAfter(now) }
+        ?.minByOrNull { it.start }
+
+    if (nextFromShifts != null) {
+        val dow = (if (en) ShiftDomainUtils.EN_WEEKDAYS else ShiftDomainUtils.FI_WEEKDAYS)[nextFromShifts.start.dayOfWeek.value - 1]
+        val datePart = nextFromShifts.start.format(NativeStampView.FMT_SHORT_DATE)
+        val timePart = "${nextFromShifts.start.format(NativeStampView.FMT_TIME)}–${nextFromShifts.end.format(NativeStampView.FMT_TIME)}"
+        val locPart = nextFromShifts.location.takeIf { it.isNotBlank() }?.let { " • $it" }.orEmpty()
+        return if (en) {
+            "Next shift: $dow $datePart $timePart$locPart"
+        } else {
+            "Seuraava vuoro: $dow $datePart klo $timePart$locPart"
+        }
+    }
+
+    if (!DemoModeHelper.isDemoEnabled(context)) {
+        val today = now.toLocalDate()
+        val months = listOf(YearMonth.from(today), YearMonth.from(today).plusMonths(1))
+        var bestDt: LocalDateTime? = null
+        var bestLabel = ""
+        for (ym in months) {
+            val monthCache = NumeronApiClient.loadMonthDisplayCache(context, ym.year, ym.monthValue) ?: continue
+            for ((d, day) in monthCache.days) {
+                if (d.isBefore(today)) continue
+                for (sh in day.shifts) {
+                    val sTime = try {
+                        val parts = sh.startText.split(":")
+                        LocalTime.of(parts[0].toInt(), parts[1].toInt())
+                    } catch (_: Exception) {
+                        null
+                    } ?: continue
+                    val eTime = try {
+                        val parts = sh.endText.split(":")
+                        LocalTime.of(parts[0].toInt(), parts[1].toInt())
+                    } catch (_: Exception) {
+                        null
+                    }
+                    val dt = LocalDateTime.of(d, sTime)
+                    if (dt.isAfter(now) && (bestDt == null || dt.isBefore(bestDt))) {
+                        bestDt = dt
+                        val dow = (if (en) ShiftDomainUtils.EN_WEEKDAYS else ShiftDomainUtils.FI_WEEKDAYS)[d.dayOfWeek.value - 1]
+                        val datePart = d.format(NativeStampView.FMT_SHORT_DATE)
+                        val endStr = eTime?.format(NativeStampView.FMT_TIME) ?: sh.endText
+                        val timePart = "${sTime.format(NativeStampView.FMT_TIME)}–$endStr"
+                        val locPart = sh.location.takeIf { it.isNotBlank() }?.let { " • $it" }.orEmpty()
+                        bestLabel = if (en) {
+                            "Next shift: $dow $datePart $timePart$locPart"
+                        } else {
+                            "Seuraava vuoro: $dow $datePart klo $timePart$locPart"
+                        }
+                    }
+                }
+            }
+        }
+        if (bestDt != null && bestLabel.isNotEmpty()) {
+            return bestLabel
+        }
+    }
+    return null
+}
+
+internal fun NativeStampView.renderStampsTable(rows: List<StampHistoryRow>) {
+    stampsListContainer.removeAllViews()
+    val en = DemoModeHelper.isEnglish(context)
+    val isDemo = DemoModeHelper.isDemoEnabled(context)
+    val mutedHex = UiStyleHelper.textMutedHex(context)
+    val dividerColor = Color.parseColor(UiStyleHelper.gridDividerHex(context))
+
+    if (rows.isEmpty()) {
+        stampsListContainer.addView(
+            TextView(context).apply {
+                text = DemoModeHelper.str(context, R.string.ui_28b74b72)
+                setTextColor(Color.parseColor(mutedHex))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+                setPadding(0, dp(6), 0, dp(6))
+            }
+        )
+        return
+    }
+
+    val secondaryColor = Color.parseColor(UiStyleHelper.textSecondaryHex(context))
+    val strongColor = Color.parseColor(UiStyleHelper.textStrongHex(context))
+    val posColors = UiStyleHelper.positiveColors(context)
+    val negColors = UiStyleHelper.negativeColors(context)
+    val posFgColor = Color.parseColor(posColors.third)
+    val negFgColor = Color.parseColor(negColors.third)
+
+    for (i in rows.indices) {
+        val row = rows[i]
+        if (i > 0) {
+            val divider = View(context).apply {
+                setBackgroundColor(dividerColor)
+            }
+            stampsListContainer.addView(divider, LayoutParams(LayoutParams.MATCH_PARENT, 1))
+        }
+
+        val rowView = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(4), dp(12), dp(2), dp(12))
+            if (!isDemo && row.rowId.isNotEmpty()) {
+                background = UiStyleHelper.rippleTransparentBg(context, 10f)
+                setOnClickListener { showStampFormSheet(stampId = row.rowId.toLongOrNull()) }
+            }
+        }
+
+        val dayTv = TextView(context).apply {
+            text = row.dayText
+            setTextColor(secondaryColor)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            UiStyleHelper.applyTabularNums(this)
+        }
+        rowView.addView(dayTv, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1.2f))
+
+        val timeTv = TextView(context).apply {
+            text = row.timeText
+            setTextColor(strongColor)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
+            setTypeface(null, Typeface.BOLD)
+            UiStyleHelper.applyTabularNums(this)
+        }
+        rowView.addView(timeTv, LayoutParams(0, LayoutParams.WRAP_CONTENT, 0.8f))
+
+        val (badgeBg, badgeBorder, badgeFgColor) = if (row.isIn) {
+            Triple(posColors.first, posColors.second, posFgColor)
+        } else {
+            Triple(negColors.first, negColors.second, negFgColor)
+        }
+        val dirBadge = TextView(context).apply {
+            text = row.directionText
+            setTextColor(badgeFgColor)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            setTypeface(null, Typeface.BOLD)
+            background = UiStyleHelper.hairlineBg(context, badgeBg, 99f, badgeBorder)
+            setPadding(dp(10), dp(4), dp(10), dp(4))
+        }
+        rowView.addView(dirBadge, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
+
+        if (!isDemo && row.rowId.isNotEmpty()) {
+            val arrow = ImageView(context).apply {
+                setImageDrawable(UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_chevron_small, mutedHex))
+                scaleType = ImageView.ScaleType.CENTER_INSIDE
+            }
+            rowView.addView(
+                arrow,
+                LayoutParams(dp(18), dp(18)).apply {
+                    marginStart = dp(6)
+                }
+            )
+        }
+
+        stampsListContainer.addView(rowView, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+    }
+}
+
+internal fun NativeStampView.recentStampTimeLabel(): String? {
+    val nowMs = System.currentTimeMillis()
+    if (lastSuccessfulStampMs > 0L && (nowMs - lastSuccessfulStampMs) in 0L..(4L * 60_000L)) {
+        return Instant.ofEpochMilli(lastSuccessfulStampMs)
+            .atZone(ZoneId.systemDefault())
+            .toLocalTime()
+            .format(NativeStampView.FMT_TIME)
+    }
+    val latest = currentState?.latestStamps?.firstOrNull() ?: return null
+    val dt = parseStampRowDateTime(latest) ?: return null
+    val diffMins = Duration.between(dt, LocalDateTime.now()).toMinutes()
+    return if (diffMins in 0L..4L) dt.format(NativeStampView.FMT_TIME) else null
+}
+
+internal fun NativeStampView.findUpcomingShiftStartForClockIn(state: StampingPageState): LocalDateTime? {
+    val now = LocalDateTime.now()
+    val today = now.toLocalDate()
+    if (state.shiftTimes.isNotBlank()) {
+        val bounds = parseShiftBounds(state.shiftTimes, null)
+        if (bounds != null && now.isBefore(bounds.second)) {
+            return bounds.first
+        }
+    }
+    val shifts = cachedWorkShifts.orEmpty()
+    for (s in shifts) {
+        if (s.isAllDayLeave) continue
+        if ((s.start.toLocalDate() == today || (!now.isBefore(s.start.minusHours(4)) && now.isBefore(s.end))) &&
+            now.isBefore(s.end)
+        ) {
+            return s.start
+        }
+    }
+    return null
+}
+
+internal fun NativeStampView.isClockInReadyWindow(state: StampingPageState): Boolean {
+    val shiftStart = findUpcomingShiftStartForClockIn(state) ?: return false
+    val now = LocalDateTime.now()
+    return !now.isBefore(shiftStart.minusMinutes(90))
+}
+
+
+internal fun NativeStampView.detectEarlyClockOut(state: StampingPageState): Pair<Long, LocalDateTime>? {
+    if (!state.nextDirection.equals("OUT", ignoreCase = true)) return null
+    val latestIn = state.latestStamps.firstOrNull { it.isIn }
+    val inDt = latestIn?.let { parseStampRowDateTime(it) }
+    val now = LocalDateTime.now()
+
+    var bounds = if (state.shiftTimes.isNotBlank()) parseShiftBounds(state.shiftTimes, inDt) else null
+    if (bounds == null) {
+        val matched = cachedWorkShifts.orEmpty()
+            .filter { !it.isAllDayLeave }
+            .firstOrNull { s ->
+                if (inDt != null) {
+                    abs(Duration.between(s.start, inDt).toMinutes()) <= 4L * 60L
+                } else {
+                    !now.isBefore(s.start.minusHours(1)) && now.isBefore(s.end.plusHours(2))
+                }
+            }
+        if (matched != null) {
+            bounds = matched.start to matched.end
+        }
+    }
+    val (_, shiftEnd) = bounds ?: return null
+    val remainingMins = Duration.between(now, shiftEnd).toMinutes()
+    return if (remainingMins in 30L..(16L * 60L)) {
+        remainingMins to shiftEnd
+    } else {
+        null
+    }
+}
