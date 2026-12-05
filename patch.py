@@ -1,13 +1,20 @@
 #!/usr/bin/env python3
-# Numeron Vuorovahti - Menneiden työvuorojen suunniteltu vs. toteutunut -vertailu (patch.py)
-# - Näyttää menneille työvuoroille suunnitellun ja toteutuneen työajan sekä erotuksen
-#   aina, kun ajat tai kesto poikkeavat toisistaan — VAIN kun saldoseuranta on käytössä.
-# - NativeShiftsDialogs.kt:
-#   * Yhden vuoron päivillä vertailuosio näytetään suoraan vuorokortin sisällä alaosassa
-#   * Useamman vuoron päivillä vertailukortti näytetään vuorokorttien alla päivän yhteenvetona
-#   * Karsii päällekkäisen "Saldovaikutus" / "Muuttunut alkuperäisestä" -palkin, kun vertailuosio näkyy
-# - NativeShiftsWeekListSheet.kt:
-#   * Näyttää saman tiiviin 2-rivisen vertailun viikkoluettelon menneiden päivien korteissa
+# Numeron Vuorovahti - Kellojen siirron (kesä-/talviaika, DST) huomiointi (patch.py)
+# - ShiftDomainUtils.kt:
+#   * Lisää resolveShiftZonedBounds(date, startMinutes, endMinutes, zone) ja päivämäärätietoiset
+#     shiftDurationMinutes(date, ...) -ylikuormitukset, jotka laskevat todellisen keston ZonedDateTime-erotuksena
+#     (esim. 21:00–07:00 yövuoro on kesäaikaan siirryttäessä 9 h ja talviaikaan siirryttäessä 11 h)
+# - ShiftAllowanceHelper.kt:
+#   * Lisää dstAdjustmentMinutes-kentän ShiftAllowanceSummary-malliin
+#   * Laskee haittatyölisät (ilta, yö, lauantai, sunnuntai/pyhä) todellisen kuluneen ajan mukaan
+#     ZonedDateTime-siirtymärajat huomioiden
+# - ShiftSummaryCardsHelper.kt:
+#   * Näyttää haittalisäkortissa erillisen korostusrivin, kun jaksolla/kuukaudella on kellojen siirron ylittävä vuoro
+#     ("Kellojen siirto huomioitu: +1 h (talviaika)" / "−1 h (kesäaika)")
+#   * Päivittää kortin alahuomautuksen kertomaan, että kellojen siirto on laskelmassa huomioitu
+# - PeriodBalanceManager.kt, NativeShiftsView.kt & ScheduleShareHelper.kt:
+#   * Käyttävät päivämäärätietoista DST-kestolaskentaa vuorojen kokonaistunneissa, saldolaskennassa,
+#     lyhyen lepoajan tarkistuksessa (computeShortRestMinutes) ja vuorolistan jaossa
 # - Huom: app/build.gradle.kts-versiota ei koroteta, koska .github/workflows/build.yml hoitaa versionkorotuksen.
 
 import re
@@ -41,345 +48,514 @@ def write_text_keep_nl(path: Path, content: str, nl: str) -> None:
     path.write_bytes(out.encode("utf-8"))
 
 
-# 1. NativeShiftsDialogs.kt
-def patch_native_shifts_dialogs(path: Path) -> bool:
+def ensure_import_exact(text: str, import_line: str) -> str:
+    if re.search(r"^" + re.escape(import_line) + r"\s*$", text, flags=re.MULTILINE):
+        return text
+    matches = list(re.finditer(r"^import [^\n]+$", text, flags=re.MULTILINE))
+    if matches:
+        last = matches[-1]
+        return text[: last.end()] + "\n" + import_line + text[last.end() :]
+    return import_line + "\n" + text
+
+
+def remove_unused_imports(text: str, candidates: list[str]) -> str:
+    body = "\n".join(
+        l for l in text.splitlines()
+        if not l.strip().startswith("import ") and not l.strip().startswith("package ")
+    )
+    for imp in candidates:
+        sym = imp.split(".")[-1].strip()
+        if not re.search(r"\b" + re.escape(sym) + r"\b", body):
+            text = re.sub(r"^" + re.escape(imp) + r"\s*\n", "", text, flags=re.MULTILINE)
+    return text
+
+
+# 1. ShiftDomainUtils.kt
+def patch_shift_domain_utils(path: Path) -> bool:
     text, nl = read_text_keep_nl(path)
     orig = text
 
-    helper_code = """internal fun normalizeShiftCompareTime(raw: String): String {
-    val clean = raw.trim().replace('.', ':')
-    val parts = clean.split(":")
-    return if (parts.size == 2) {
-        val h = parts[0].toIntOrNull()
-        if (h != null) "$h:${parts[1]}" else clean
-    } else {
-        clean
-    }
-}
+    for imp in [
+        "import java.time.Duration",
+        "import java.time.LocalDateTime",
+        "import java.time.LocalTime",
+        "import java.time.ZoneId",
+        "import java.time.ZonedDateTime",
+    ]:
+        text = ensure_import_exact(text, imp)
 
-internal fun formatShiftDurationExact(minutes: Int, en: Boolean): String {
-    val safe = minutes.coerceAtLeast(0)
-    val h = safe / 60
-    val m = safe % 60
-    return when {
-        h > 0 && m > 0 -> if (en) "${h}h ${m}m" else "$h h $m min"
-        h > 0 -> if (en) "${h}h" else "$h h"
-        else -> if (en) "${m}m" else "$m min"
-    }
-}
+    old_dur = """    fun shiftDurationMinutes(shift: CalendarDisplayShift): Int =
+        shiftDurationMinutes(shift.startMinutes, shift.endMinutes)"""
 
-internal fun hasPastPlannedVsActualDiff(
-    date: LocalDate,
-    shifts: List<CalendarDisplayShift>,
-    dayBalance: DayBalanceInfo?
-): Boolean {
-    if (!date.isBefore(LocalDate.now())) return false
-    if (dayBalance == null || dayBalance.isCreditedSick || dayBalance.isCreditedOtherAbsence) return false
-    if (dayBalance.plannedMinutes <= 0 || dayBalance.actualMinutes <= 0 || shifts.isEmpty()) return false
-    if (dayBalance.plannedStartText.isBlank() || dayBalance.plannedEndText.isBlank()) return false
-    val actualStart = shifts.first().startText
-    val actualEnd = shifts.last().endText
-    val startChanged = normalizeShiftCompareTime(actualStart) != normalizeShiftCompareTime(dayBalance.plannedStartText)
-    val endChanged = normalizeShiftCompareTime(actualEnd) != normalizeShiftCompareTime(dayBalance.plannedEndText)
-    return startChanged || endChanged || dayBalance.actualMinutes != dayBalance.plannedMinutes
-}
+    new_dur = """    fun shiftDurationMinutes(shift: CalendarDisplayShift): Int =
+        shiftDurationMinutes(shift.startMinutes, shift.endMinutes)
 
-"""
-    anchor_fn = "internal fun NativeShiftsView.showDayDetailsDialog("
-    if "internal fun hasPastPlannedVsActualDiff(" not in text and anchor_fn in text:
-        text = text.replace(anchor_fn, helper_code + anchor_fn, 1)
-
-    # Compute showPastComparison right before `if (dayBalance != null)`
-    old_bal_if = "    if (dayBalance != null) {"
-    new_bal_if = """    val balanceTrackingOn = PeriodBalanceManager.isEnabled(context) && !DemoModeHelper.isDemoEnabled(context)
-    val effectiveDayBalance = if (balanceTrackingOn) dayBalance else null
-    val dayShiftsList = dayData?.shifts.orEmpty()
-    val showPastComparison = hasPastPlannedVsActualDiff(date, dayShiftsList, effectiveDayBalance)
-
-    if (effectiveDayBalance != null) {
-        val dayBalance = effectiveDayBalance"""
-
-    if "val showPastComparison = hasPastPlannedVsActualDiff(" not in text and old_bal_if in text:
-        text = text.replace(old_bal_if, new_bal_if, 1)
-
-    # Suppress redundant CHANGED banner & Saldovaikutus banner when showPastComparison is active
-    # Case A: post-shift-diff-patch structure (hasScheduleChangeBanner)
-    old_post_banner = """            val hasScheduleChangeBanner = dayBalance.changeKind != DayShiftChangeKind.NONE
-            if (hasScheduleChangeBanner) {"""
-    new_post_banner = """            val hasScheduleChangeBanner = dayBalance.changeKind != DayShiftChangeKind.NONE &&
-                !(showPastComparison && dayBalance.changeKind == DayShiftChangeKind.CHANGED)
-            if (hasScheduleChangeBanner) {"""
-    if old_post_banner in text:
-        text = text.replace(old_post_banner, new_post_banner, 1)
-
-    old_post_diff = "            if (dayBalance.diffMinutes != 0) {"
-    new_post_diff = "            if (dayBalance.diffMinutes != 0 && !showPastComparison) {"
-    if old_post_diff in text:
-        text = text.replace(old_post_diff, new_post_diff, 1)
-
-    # Case B: base structure (no hasScheduleChangeBanner)
-    old_base_diff = "        } else if (dayBalance.diffMinutes != 0) {"
-    new_base_diff = "        } else if (dayBalance.diffMinutes != 0 && !showPastComparison) {"
-    if "val hasScheduleChangeBanner =" not in text and old_base_diff in text:
-        text = text.replace(old_base_diff, new_base_diff, 1)
-
-    # Add planned vs actual comparison inside single-shift card or below multi-shift cards
-    old_shift_card_end = """        contentBox.addView(
-            card,
-            LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
-                bottomMargin = dp(8)
-            }
-        )
-    }"""
-
-    new_shift_card_end = """        if (showPastComparison && dayShiftsList.size == 1 && effectiveDayBalance != null) {
-            val diffMin = effectiveDayBalance.actualMinutes - effectiveDayBalance.plannedMinutes
-            val diffStr = PeriodBalanceManager.formatSignedExact(diffMin, en)
-            val plannedDur = formatShiftDurationExact(effectiveDayBalance.plannedMinutes, en)
-            val actualDur = formatShiftDurationExact(effectiveDayBalance.actualMinutes, en)
-            val diffColorHex = when {
-                diffMin > 0 -> UiStyleHelper.positiveTextHex(context)
-                diffMin < 0 -> UiStyleHelper.negativeTextHex(context)
-                else -> UiStyleHelper.textSoftHex(context)
-            }
-            card.addView(
-                View(context).apply {
-                    setBackgroundColor(Color.parseColor(UiStyleHelper.hairlineHex(context)))
-                },
-                LayoutParams(LayoutParams.MATCH_PARENT, 1).apply {
-                    topMargin = dp(9)
-                    bottomMargin = dp(8)
-                }
-            )
-            card.addView(
-                TextView(context).apply {
-                    text = if (en) {
-                        "Planned: ${effectiveDayBalance.plannedStartText}–${effectiveDayBalance.plannedEndText} ($plannedDur)"
-                    } else {
-                        "Suunniteltu: ${effectiveDayBalance.plannedStartText}–${effectiveDayBalance.plannedEndText} ($plannedDur)"
-                    }
-                    setTextColor(Color.parseColor(UiStyleHelper.textMutedHex(context)))
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-                    UiStyleHelper.applyTabularNums(this)
-                }
-            )
-            card.addView(
-                TextView(context).apply {
-                    text = if (en) {
-                        "Actual: ${shift.startText}–${shift.endText} ($actualDur) • $diffStr"
-                    } else {
-                        "Toteutunut: ${shift.startText}–${shift.endText} ($actualDur) • $diffStr"
-                    }
-                    setTextColor(Color.parseColor(diffColorHex))
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
-                    setTypeface(null, Typeface.BOLD)
-                    setPadding(0, dp(2), 0, 0)
-                    UiStyleHelper.applyTabularNums(this)
-                }
-            )
+    fun resolveShiftZonedBounds(
+        date: LocalDate,
+        startMinutes: Int,
+        endMinutes: Int,
+        zone: ZoneId = ZoneId.systemDefault()
+    ): Pair<ZonedDateTime, ZonedDateTime> {
+        val safeStart = startMinutes.coerceIn(0, 24 * 60 - 1)
+        val safeEnd = endMinutes.coerceIn(0, 24 * 60)
+        val startDt = LocalDateTime.of(date, LocalTime.of(safeStart / 60, safeStart % 60))
+        val endDate = if (safeEnd < safeStart || safeEnd == 24 * 60) date.plusDays(1) else date
+        val endTime = if (safeEnd == 24 * 60) LocalTime.MIDNIGHT else LocalTime.of(safeEnd / 60, safeEnd % 60)
+        val endDt = LocalDateTime.of(endDate, endTime)
+        val startZdt = startDt.atZone(zone)
+        var endZdt = endDt.atZone(zone)
+        if (!endZdt.isAfter(startZdt) && endDt.isAfter(startDt)) {
+            endZdt = endZdt.withLaterOffsetAtOverlap()
         }
-        contentBox.addView(
-            card,
-            LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
-                bottomMargin = dp(8)
-            }
-        )
+        return startZdt to endZdt
     }
 
-    if (showPastComparison && dayShiftsList.size > 1 && effectiveDayBalance != null) {
-        val diffMin = effectiveDayBalance.actualMinutes - effectiveDayBalance.plannedMinutes
-        val diffStr = PeriodBalanceManager.formatSignedExact(diffMin, en)
-        val plannedDur = formatShiftDurationExact(effectiveDayBalance.plannedMinutes, en)
-        val actualDur = formatShiftDurationExact(effectiveDayBalance.actualMinutes, en)
-        val (cBg, cBd, cFg) = when {
-            diffMin > 0 -> UiStyleHelper.positiveColors(context)
-            diffMin < 0 -> UiStyleHelper.negativeColors(context)
-            else -> UiStyleHelper.infoColors(context)
-        }
-        val summaryCard = LinearLayout(context).apply {
-            orientation = VERTICAL
-            background = UiStyleHelper.hairlineBg(context, cBg, 12f, cBd)
-            setPadding(dp(12), dp(9), dp(12), dp(9))
-        }
-        summaryCard.addView(
-            TextView(context).apply {
-                text = if (en) {
-                    "Planned: ${effectiveDayBalance.plannedStartText}–${effectiveDayBalance.plannedEndText} ($plannedDur)"
-                } else {
-                    "Suunniteltu: ${effectiveDayBalance.plannedStartText}–${effectiveDayBalance.plannedEndText} ($plannedDur)"
-                }
-                setTextColor(Color.parseColor(UiStyleHelper.textMutedHex(context)))
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-                UiStyleHelper.applyTabularNums(this)
-            }
-        )
-        summaryCard.addView(
-            TextView(context).apply {
-                text = if (en) {
-                    "Actual: ${dayShiftsList.first().startText}–${dayShiftsList.last().endText} ($actualDur) • $diffStr"
-                } else {
-                    "Toteutunut: ${dayShiftsList.first().startText}–${dayShiftsList.last().endText} ($actualDur) • $diffStr"
-                }
-                setTextColor(Color.parseColor(cFg))
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
-                setTypeface(null, Typeface.BOLD)
-                setPadding(0, dp(2), 0, 0)
-                UiStyleHelper.applyTabularNums(this)
-            }
-        )
-        contentBox.addView(
-            summaryCard,
-            LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
-                bottomMargin = dp(8)
-            }
-        )
-    }"""
+    fun shiftDurationMinutes(
+        date: LocalDate,
+        startMinutes: Int,
+        endMinutes: Int,
+        zone: ZoneId = ZoneId.systemDefault()
+    ): Int {
+        val (startZdt, endZdt) = resolveShiftZonedBounds(date, startMinutes, endMinutes, zone)
+        return Duration.between(startZdt, endZdt).toMinutes().toInt().coerceAtLeast(0)
+    }
 
-    if "if (showPastComparison && dayShiftsList.size == 1" not in text and old_shift_card_end in text:
-        text = text.replace(old_shift_card_end, new_shift_card_end, 1)
+    fun shiftDurationMinutes(
+        date: LocalDate,
+        shift: CalendarDisplayShift,
+        zone: ZoneId = ZoneId.systemDefault()
+    ): Int = shiftDurationMinutes(date, shift.startMinutes, shift.endMinutes, zone)"""
+
+    if "fun resolveShiftZonedBounds(" not in text and old_dur in text:
+        text = text.replace(old_dur, new_dur, 1)
 
     if text != orig:
         write_text_keep_nl(path, text, nl)
-        print("  [PÄIVITETTY] NativeShiftsDialogs.kt: menneiden vuorojen suunniteltu vs. toteutunut -vertailu")
+        print("  [PÄIVITETTY] ShiftDomainUtils.kt: ZonedDateTime-pohjainen DST-kestolaskenta")
         return True
-    print("  [OK - jo sovellettu] NativeShiftsDialogs.kt")
+    print("  [OK - jo sovellettu] ShiftDomainUtils.kt")
     return False
 
 
-# 2. NativeShiftsWeekListSheet.kt
-def patch_native_shifts_week_list(path: Path) -> bool:
+# 2. ShiftAllowanceHelper.kt
+def patch_shift_allowance_helper(path: Path) -> bool:
     text, nl = read_text_keep_nl(path)
     orig = text
 
-    # Ensure balanceEnabled & entryDayBalance exist even if base zip without previous shift-diff patch
-    if "val periodBalanceCache = HashMap<LocalDate, PeriodBalanceResult?>()" not in text:
-        old_setup = """        val combinedMap = buildCombinedDayMap()
-        val cachedUserRequests = ShiftRequestsHelper.loadDistinctUserRequests(context)"""
-        new_setup = """        val combinedMap = buildCombinedDayMap()
-        val cachedUserRequests = ShiftRequestsHelper.loadDistinctUserRequests(context)
-        val anchorMonday = resolvePeriodAnchorMonday()
-        val balanceEnabled = PeriodBalanceManager.isEnabled(context) && !DemoModeHelper.isDemoEnabled(context)
-        val availableMonths = combinedMap.keys.mapTo(LinkedHashSet()) { YearMonth.from(it).toString() }
-        val periodBalanceCache = HashMap<LocalDate, PeriodBalanceResult?>()"""
-        if old_setup in text:
-            text = text.replace(old_setup, new_setup, 1)
+    for imp in [
+        "import java.time.Duration",
+        "import java.time.ZoneId",
+    ]:
+        text = ensure_import_exact(text, imp)
 
-    if "val entryDayBalance = if (balanceEnabled)" not in text:
-        old_day_hdr = """            dayCard.addView(dayHeaderRow)
+    old_model = """data class ShiftAllowanceSummary(
+    val shiftCount: Int,
+    val totalMinutes: Int,
+    val eveningMinutes: Int,
+    val nightMinutes: Int,
+    val saturdayMinutes: Int,
+    val sundayMinutes: Int
+)"""
 
-            var dayHasContent = false"""
-        new_day_hdr = """            dayCard.addView(dayHeaderRow)
+    new_model = """data class ShiftAllowanceSummary(
+    val shiftCount: Int,
+    val totalMinutes: Int,
+    val eveningMinutes: Int,
+    val nightMinutes: Int,
+    val saturdayMinutes: Int,
+    val sundayMinutes: Int,
+    val dstAdjustmentMinutes: Int = 0
+)"""
 
-            val entryPeriod = resolvePeriodRange(entry.date, anchorMonday)
-            val entryDayBalance = if (balanceEnabled) {
-                periodBalanceCache.getOrPut(entryPeriod.start) {
-                    PeriodBalanceManager.computePeriodBalance(
-                        context = context,
-                        periodStart = entryPeriod.start,
-                        periodEnd = entryPeriod.end,
-                        combinedDayMap = combinedMap,
-                        availableMonths = availableMonths
-                    )
-                }?.dayDetails?.get(entry.date)
-            } else {
-                null
+    if "val dstAdjustmentMinutes: Int = 0" not in text and old_model in text:
+        text = text.replace(old_model, new_model, 1)
+
+    old_compute = """    fun computeRangeAllowances(
+        startDate: LocalDate,
+        endDate: LocalDate,
+        dayMap: Map<LocalDate, CalendarDisplayDay>
+    ): ShiftAllowanceSummary {
+        var shiftCount = 0
+        var totalMin = 0
+        var eveningMin = 0
+        var nightMin = 0
+        var saturdayMin = 0
+        var sundayMin = 0
+
+        var d = startDate
+        while (!d.isAfter(endDate)) {
+            val shifts = dayMap[d]?.shifts.orEmpty()
+            for (shift in shifts) {
+                val dur = if (shift.endMinutes >= shift.startMinutes) {
+                    shift.endMinutes - shift.startMinutes
+                } else {
+                    (24 * 60 - shift.startMinutes) + shift.endMinutes
+                }
+                if (dur <= 0) continue
+                shiftCount++
+                totalMin += dur
+
+                var curDate = d
+                var curMin = shift.startMinutes.coerceIn(0, 24 * 60 - 1)
+                var remaining = dur
+                while (remaining > 0) {
+                    val minsInThisDay = minOf(remaining, 24 * 60 - curMin)
+                    val segStart = curMin
+                    val segEnd = curMin + minsInThisDay
+
+                    // Iltatyö 18:00–22:00
+                    eveningMin += overlap(segStart, segEnd, 18 * 60, 22 * 60)
+
+                    // Yötyö 00:00–07:00 ja 22:00–24:00
+                    nightMin += overlap(segStart, segEnd, 0, 7 * 60)
+                    nightMin += overlap(segStart, segEnd, 22 * 60, 24 * 60)
+
+                    // Sunnuntai / pyhä / aatto vs. lauantai
+                    if (isSundayOrOfficialHoliday(curDate)) {
+                        sundayMin += minsInThisDay
+                    } else {
+                        if (isEveOfSundayOrHoliday(curDate)) {
+                            sundayMin += overlap(segStart, segEnd, 18 * 60, 24 * 60)
+                        }
+                        if (curDate.dayOfWeek == DayOfWeek.SATURDAY) {
+                            saturdayMin += overlap(segStart, segEnd, 6 * 60, 18 * 60)
+                        }
+                    }
+
+                    remaining -= minsInThisDay
+                    curDate = curDate.plusDays(1)
+                    curMin = 0
+                }
             }
+            d = d.plusDays(1)
+        }
 
-            var dayHasContent = false"""
-        if old_day_hdr in text:
-            text = text.replace(old_day_hdr, new_day_hdr, 1)
+        return ShiftAllowanceSummary(
+            shiftCount = shiftCount,
+            totalMinutes = totalMin,
+            eveningMinutes = eveningMin,
+            nightMinutes = nightMin,
+            saturdayMinutes = saturdayMin,
+            sundayMinutes = sundayMin
+        )
+    }"""
 
-    past_week_block = """            val showPastWeekComparison = balanceEnabled &&
-                hasPastPlannedVsActualDiff(entry.date, entry.shifts, entryDayBalance)
-            if (showPastWeekComparison && entryDayBalance != null) {
-                dayHasContent = true
-                val diffMin = entryDayBalance.actualMinutes - entryDayBalance.plannedMinutes
-                val diffStr = PeriodBalanceManager.formatSignedExact(diffMin, en)
-                val plannedDur = formatShiftDurationExact(entryDayBalance.plannedMinutes, en)
-                val actualDur = formatShiftDurationExact(entryDayBalance.actualMinutes, en)
-                val (cBg, cBd, cFg) = when {
-                    diffMin > 0 -> UiStyleHelper.positiveColors(context)
-                    diffMin < 0 -> UiStyleHelper.negativeColors(context)
-                    else -> UiStyleHelper.infoColors(context)
+    new_compute = """    fun computeRangeAllowances(
+        startDate: LocalDate,
+        endDate: LocalDate,
+        dayMap: Map<LocalDate, CalendarDisplayDay>,
+        zone: ZoneId = ZoneId.systemDefault()
+    ): ShiftAllowanceSummary {
+        var shiftCount = 0
+        var totalMin = 0
+        var eveningMin = 0
+        var nightMin = 0
+        var saturdayMin = 0
+        var sundayMin = 0
+        var dstAdjMin = 0
+        val zoneRules = zone.rules
+
+        var d = startDate
+        while (!d.isAfter(endDate)) {
+            val shifts = dayMap[d]?.shifts.orEmpty()
+            for (shift in shifts) {
+                val wallDur = ShiftDomainUtils.shiftDurationMinutes(shift.startMinutes, shift.endMinutes)
+                val (startZdt, endZdt) = ShiftDomainUtils.resolveShiftZonedBounds(
+                    d,
+                    shift.startMinutes,
+                    shift.endMinutes,
+                    zone
+                )
+                val dur = Duration.between(startZdt, endZdt).toMinutes().toInt()
+                if (dur <= 0) continue
+                shiftCount++
+                totalMin += dur
+                if (wallDur > 0 && dur != wallDur) {
+                    dstAdjMin += (dur - wallDur)
                 }
-                val cmpBox = LinearLayout(context).apply {
-                    orientation = VERTICAL
-                    background = UiStyleHelper.hairlineBg(context, cBg, 8f, cBd)
-                    setPadding(dp(10), dp(5), dp(10), dp(5))
+
+                // Käydään vuoro läpi todellisina aikaväleinä pilkkoen keskiyön ja kellojen siirron rajoilta,
+                // jolloin jokaisen välin sisällä kellonaika etenee 1:1 todellisen työajan kanssa.
+                var cur = startZdt
+                while (cur.isBefore(endZdt)) {
+                    val curDate = cur.toLocalDate()
+                    val nextMidnight = curDate.plusDays(1).atStartOfDay(zone)
+                    var segEndZdt = if (nextMidnight.isAfter(cur) && nextMidnight.isBefore(endZdt)) {
+                        nextMidnight
+                    } else {
+                        endZdt
+                    }
+                    val nextTrans = zoneRules.nextTransition(cur.toInstant())
+                    if (nextTrans != null) {
+                        val transZdt = nextTrans.instant.atZone(zone)
+                        if (transZdt.isAfter(cur) && transZdt.isBefore(segEndZdt)) {
+                            segEndZdt = transZdt
+                        }
+                    }
+
+                    val minsInSeg = Duration.between(cur, segEndZdt).toMinutes().toInt()
+                    if (minsInSeg <= 0) break
+
+                    val segStart = cur.hour * 60 + cur.minute
+                    val segEnd = (segStart + minsInSeg).coerceAtMost(24 * 60)
+
+                    // Iltatyö 18:00–22:00
+                    eveningMin += overlap(segStart, segEnd, 18 * 60, 22 * 60)
+
+                    // Yötyö 00:00–07:00 ja 22:00–24:00
+                    nightMin += overlap(segStart, segEnd, 0, 7 * 60)
+                    nightMin += overlap(segStart, segEnd, 22 * 60, 24 * 60)
+
+                    // Sunnuntai / pyhä / aatto vs. lauantai
+                    if (isSundayOrOfficialHoliday(curDate)) {
+                        sundayMin += minsInSeg
+                    } else {
+                        if (isEveOfSundayOrHoliday(curDate)) {
+                            sundayMin += overlap(segStart, segEnd, 18 * 60, 24 * 60)
+                        }
+                        if (curDate.dayOfWeek == DayOfWeek.SATURDAY) {
+                            saturdayMin += overlap(segStart, segEnd, 6 * 60, 18 * 60)
+                        }
+                    }
+
+                    cur = segEndZdt
                 }
-                cmpBox.addView(
-                    TextView(context).apply {
-                        text = if (en) {
-                            "Planned: ${entryDayBalance.plannedStartText}–${entryDayBalance.plannedEndText} ($plannedDur)"
-                        } else {
-                            "Suunniteltu: ${entryDayBalance.plannedStartText}–${entryDayBalance.plannedEndText} ($plannedDur)"
-                        }
-                        setTextColor(mutedColor)
-                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
-                        UiStyleHelper.applyTabularNums(this)
-                    }
-                )
-                cmpBox.addView(
-                    TextView(context).apply {
-                        text = if (en) {
-                            "Actual: ${entry.shifts.first().startText}–${entry.shifts.last().endText} ($actualDur) • $diffStr"
-                        } else {
-                            "Toteutunut: ${entry.shifts.first().startText}–${entry.shifts.last().endText} ($actualDur) • $diffStr"
-                        }
-                        setTextColor(Color.parseColor(cFg))
-                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-                        setTypeface(null, Typeface.BOLD)
-                        setPadding(0, dp(1), 0, 0)
-                        UiStyleHelper.applyTabularNums(this)
-                    }
-                )
-                dayCard.addView(
-                    cmpBox,
-                    LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6) }
-                )
-            }"""
+            }
+            d = d.plusDays(1)
+        }
 
-    # Case A: post-shift-diff-patch structure (has `if (entryDayBalance != null && !entryDayBalance.isCreditedSick && entryDayBalance.changeKind != DayShiftChangeKind.NONE)`)
-    old_ch_cond = """            if (entryDayBalance != null &&
-                !entryDayBalance.isCreditedSick &&
-                entryDayBalance.changeKind != DayShiftChangeKind.NONE
-            ) {"""
-    new_ch_cond = (
-        past_week_block
-        + "\n\n"
-        + """            if (entryDayBalance != null &&
-                !entryDayBalance.isCreditedSick &&
-                entryDayBalance.changeKind != DayShiftChangeKind.NONE &&
-                !(showPastWeekComparison && entryDayBalance.changeKind == DayShiftChangeKind.CHANGED)
-            ) {"""
-    )
+        return ShiftAllowanceSummary(
+            shiftCount = shiftCount,
+            totalMinutes = totalMin,
+            eveningMinutes = eveningMin,
+            nightMinutes = nightMin,
+            saturdayMinutes = saturdayMin,
+            sundayMinutes = sundayMin,
+            dstAdjustmentMinutes = dstAdjMin
+        )
+    }"""
 
-    if "val showPastWeekComparison = balanceEnabled &&" not in text:
-        if old_ch_cond in text:
-            text = text.replace(old_ch_cond, new_ch_cond, 1)
-        else:
-            # Case B: base zip without previous shift-diff patch
-            old_after_shifts = """                dayCard.addView(
-                    TextView(context).apply {
-                        text = detailLine
-                        setTextColor(fgCol)
-                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
-                        setTypeface(null, Typeface.BOLD)
-                        background = if (isOtherLocList) wrapOtherLocationDrawable(context, baseListBg, 8f) else baseListBg
-                        setPadding(dp(10), dp(6), dp(10), dp(6))
-                        UiStyleHelper.applyTabularNums(this)
-                    },
-                    LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6) }
-                )
-            }"""
-            if old_after_shifts in text:
-                text = text.replace(old_after_shifts, old_after_shifts + "\n\n" + past_week_block, 1)
+    if "val zoneRules = zone.rules" not in text and old_compute in text:
+        text = text.replace(old_compute, new_compute, 1)
 
     if text != orig:
         write_text_keep_nl(path, text, nl)
-        print("  [PÄIVITETTY] NativeShiftsWeekListSheet.kt: menneiden vuorojen suunniteltu vs. toteutunut -vertailu")
+        print("  [PÄIVITETTY] ShiftAllowanceHelper.kt: todellisen ajan DST-haittalisälaskenta")
         return True
-    print("  [OK - jo sovellettu] NativeShiftsWeekListSheet.kt")
+    print("  [OK - jo sovellettu] ShiftAllowanceHelper.kt")
+    return False
+
+
+# 3. ShiftSummaryCardsHelper.kt
+def patch_shift_summary_cards_helper(path: Path) -> bool:
+    text, nl = read_text_keep_nl(path)
+    orig = text
+
+    old_footer = """        box.addView(
+            TextView(context).apply {
+                text = if (en) {
+                    "Calculated from scheduled/worked times without unpaid break deductions."
+                } else {
+                    "Laskettu kalenterin kellonajoista (ei sisällä mahdollisia palkattomia ruokataukoja)."
+                }
+                setTextColor(Color.parseColor(UiStyleHelper.textMutedHex(context)))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+                setPadding(0, UiStyleHelper.dp(context, 7), 0, 0)
+            }
+        )"""
+
+    new_footer = """        if (summary.dstAdjustmentMinutes != 0) {
+            val dstDeltaStr = PeriodBalanceManager.formatSignedExact(summary.dstAdjustmentMinutes, en)
+            val dstSeasonLabel = if (summary.dstAdjustmentMinutes > 0) {
+                if (en) "winter time" else "talviaika"
+            } else {
+                if (en) "summer time" else "kesäaika"
+            }
+            val (iBg, iBd, iFg) = UiStyleHelper.infoColors(context)
+            box.addView(
+                TextView(context).apply {
+                    text = if (en) {
+                        "DST change included: $dstDeltaStr ($dstSeasonLabel)"
+                    } else {
+                        "Kellojen siirto huomioitu: $dstDeltaStr ($dstSeasonLabel)"
+                    }
+                    setTextColor(Color.parseColor(iFg))
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                    setTypeface(null, Typeface.BOLD)
+                    background = UiStyleHelper.hairlineBg(context, iBg, 8f, iBd)
+                    setPadding(
+                        UiStyleHelper.dp(context, 10),
+                        UiStyleHelper.dp(context, 5),
+                        UiStyleHelper.dp(context, 10),
+                        UiStyleHelper.dp(context, 5)
+                    )
+                    UiStyleHelper.applyTabularNums(this)
+                },
+                LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply {
+                    topMargin = UiStyleHelper.dp(context, 6)
+                }
+            )
+        }
+
+        box.addView(
+            TextView(context).apply {
+                text = if (en) {
+                    "Calculated from calendar times (DST changes included; excludes unpaid breaks)."
+                } else {
+                    "Laskettu kalenterin kellonajoista (kellojen siirto huomioitu, ei sisällä palkattomia ruokataukoja)."
+                }
+                setTextColor(Color.parseColor(UiStyleHelper.textMutedHex(context)))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+                setPadding(0, UiStyleHelper.dp(context, 7), 0, 0)
+            }
+        )"""
+
+    if "summary.dstAdjustmentMinutes != 0" not in text and old_footer in text:
+        text = text.replace(old_footer, new_footer, 1)
+
+    if text != orig:
+        write_text_keep_nl(path, text, nl)
+        print("  [PÄIVITETTY] ShiftSummaryCardsHelper.kt: kellojen siirron huomiointi näkyviin haittalisäkortissa")
+        return True
+    print("  [OK - jo sovellettu] ShiftSummaryCardsHelper.kt")
+    return False
+
+
+# 4. PeriodBalanceManager.kt
+def patch_period_balance_manager(path: Path) -> bool:
+    text, nl = read_text_keep_nl(path)
+    orig = text
+
+    old_fn = """    private fun shiftDurationMinutes(shift: CalendarDisplayShift): Int = ShiftDomainUtils.shiftDurationMinutes(shift)
+
+    private fun summarizeDayShifts(shifts: List<CalendarDisplayShift>): PlannedDayBaseline? {
+        if (shifts.isEmpty()) return null
+        val total = shifts.sumOf { shiftDurationMinutes(it) }"""
+
+    new_fn = """    private fun shiftDurationMinutes(date: LocalDate, shift: CalendarDisplayShift): Int =
+        ShiftDomainUtils.shiftDurationMinutes(date, shift)
+
+    private fun summarizeDayShifts(date: LocalDate, shifts: List<CalendarDisplayShift>): PlannedDayBaseline? {
+        if (shifts.isEmpty()) return null
+        val total = shifts.sumOf { shiftDurationMinutes(date, it) }"""
+
+    if "private fun summarizeDayShifts(date: LocalDate," not in text and old_fn in text:
+        text = text.replace(old_fn, new_fn, 1)
+
+    text = text.replace("summarizeDayShifts(day.shifts)", "summarizeDayShifts(d, day.shifts)")
+    text = text.replace("val actualMin = shifts.sumOf { shiftDurationMinutes(it) }", "val actualMin = shifts.sumOf { shiftDurationMinutes(d, it) }")
+
+    if text != orig:
+        write_text_keep_nl(path, text, nl)
+        print("  [PÄIVITETTY] PeriodBalanceManager.kt: saldolaskennan kestot huomioivat kellojen siirron")
+        return True
+    print("  [OK - jo sovellettu] PeriodBalanceManager.kt")
+    return False
+
+
+# 5. NativeShiftsView.kt
+def patch_native_shifts_view(path: Path) -> bool:
+    text, nl = read_text_keep_nl(path)
+    orig = text
+
+    text = ensure_import_exact(text, "import java.time.ZonedDateTime")
+
+    old_dur_fn = "    private fun shiftDurationMinutes(shift: CalendarDisplayShift): Int = ShiftDomainUtils.shiftDurationMinutes(shift)"
+    new_dur_fn = "    private fun shiftDurationMinutes(date: LocalDate, shift: CalendarDisplayShift): Int = ShiftDomainUtils.shiftDurationMinutes(date, shift)"
+    if old_dur_fn in text:
+        text = text.replace(old_dur_fn, new_dur_fn, 1)
+
+    text = text.replace("mins += shiftDurationMinutes(shift)", "mins += shiftDurationMinutes(d, shift)")
+    text = text.replace("totalMinutes += shiftDurationMinutes(shift)", "totalMinutes += shiftDurationMinutes(date, shift)")
+
+    old_rest = """        val firstToday = todayShifts.minByOrNull { it.startMinutes } ?: return null
+        val firstStartDt = LocalDateTime.of(
+            date,
+            LocalTime.of((firstToday.startMinutes / 60).coerceIn(0, 23), (firstToday.startMinutes % 60).coerceIn(0, 59))
+        )
+
+        var latestPrevEnd: LocalDateTime? = null
+        val prevDate = date.minusDays(1)
+        combinedMap[prevDate]?.shifts?.forEach { prevShift ->
+            val endDate = if (prevShift.endMinutes < prevShift.startMinutes) date else prevDate
+            val endDt = LocalDateTime.of(
+                endDate,
+                LocalTime.of((prevShift.endMinutes / 60).coerceIn(0, 23), (prevShift.endMinutes % 60).coerceIn(0, 59))
+            )
+            if (!endDt.isAfter(firstStartDt) && (latestPrevEnd == null || endDt.isAfter(latestPrevEnd))) {
+                latestPrevEnd = endDt
+            }
+        }
+
+        val prevEnd = latestPrevEnd ?: return null
+        val restMins = Duration.between(prevEnd, firstStartDt).toMinutes()"""
+
+    new_rest = """        val zone = ZoneId.systemDefault()
+        val firstToday = todayShifts.minByOrNull { it.startMinutes } ?: return null
+        val firstStartZdt = ShiftDomainUtils.resolveShiftZonedBounds(
+            date,
+            firstToday.startMinutes,
+            firstToday.endMinutes,
+            zone
+        ).first
+
+        var latestPrevEnd: ZonedDateTime? = null
+        val prevDate = date.minusDays(1)
+        combinedMap[prevDate]?.shifts?.forEach { prevShift ->
+            val prevEndZdt = ShiftDomainUtils.resolveShiftZonedBounds(
+                prevDate,
+                prevShift.startMinutes,
+                prevShift.endMinutes,
+                zone
+            ).second
+            if (!prevEndZdt.isAfter(firstStartZdt) && (latestPrevEnd == null || prevEndZdt.isAfter(latestPrevEnd))) {
+                latestPrevEnd = prevEndZdt
+            }
+        }
+
+        val prevEnd = latestPrevEnd ?: return null
+        val restMins = Duration.between(prevEnd, firstStartZdt).toMinutes()"""
+
+    if "val firstStartZdt = ShiftDomainUtils.resolveShiftZonedBounds(" not in text and old_rest in text:
+        text = text.replace(old_rest, new_rest, 1)
+
+    text = remove_unused_imports(
+        text,
+        [
+            "import java.time.LocalDateTime",
+            "import java.time.LocalTime",
+        ],
+    )
+
+    if text != orig:
+        write_text_keep_nl(path, text, nl)
+        print("  [PÄIVITETTY] NativeShiftsView.kt: DST-kestolaskenta kuukausi-/jaksotunneissa ja lyhyessä lepoajassa")
+        return True
+    print("  [OK - jo sovellettu] NativeShiftsView.kt")
+    return False
+
+
+# 6. ScheduleShareHelper.kt
+def patch_schedule_share_helper(path: Path) -> bool:
+    text, nl = read_text_keep_nl(path)
+    orig = text
+
+    old_fn = "    private fun shiftDurationMinutes(shift: CalendarDisplayShift): Int = ShiftDomainUtils.shiftDurationMinutes(shift)"
+    new_fn = "    private fun shiftDurationMinutes(date: LocalDate, shift: CalendarDisplayShift): Int = ShiftDomainUtils.shiftDurationMinutes(date, shift)"
+    if old_fn in text:
+        text = text.replace(old_fn, new_fn, 1)
+
+    text = text.replace("totalMin += shiftDurationMinutes(s)", "totalMin += shiftDurationMinutes(d, s)")
+    text = text.replace("totalMinutes += shiftDurationMinutes(shift)", "totalMinutes += shiftDurationMinutes(date, shift)")
+
+    if text != orig:
+        write_text_keep_nl(path, text, nl)
+        print("  [PÄIVITETTY] ScheduleShareHelper.kt: DST-kestolaskenta jaetuissa vuorolistoissa")
+        return True
+    print("  [OK - jo sovellettu] ScheduleShareHelper.kt")
     return False
 
 
@@ -391,8 +567,12 @@ def main() -> int:
 
     changed = 0
     tasks = [
-        ("NativeShiftsDialogs.kt", patch_native_shifts_dialogs),
-        ("NativeShiftsWeekListSheet.kt", patch_native_shifts_week_list),
+        ("ShiftDomainUtils.kt", patch_shift_domain_utils),
+        ("ShiftAllowanceHelper.kt", patch_shift_allowance_helper),
+        ("ShiftSummaryCardsHelper.kt", patch_shift_summary_cards_helper),
+        ("PeriodBalanceManager.kt", patch_period_balance_manager),
+        ("NativeShiftsView.kt", patch_native_shifts_view),
+        ("ScheduleShareHelper.kt", patch_schedule_share_helper),
     ]
 
     for fname, fn in tasks:
