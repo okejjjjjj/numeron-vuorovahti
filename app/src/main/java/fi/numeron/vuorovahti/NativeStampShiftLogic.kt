@@ -14,6 +14,12 @@ import java.time.Duration
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
+import android.graphics.drawable.GradientDrawable
+import android.widget.ImageView
+import java.time.Instant
+import java.time.YearMonth
+import java.time.ZoneId
+import kotlin.math.abs
 
 /**
  * Leimausnäkymän vuoroaikalaskenta, edistymispalkki, tilapilleri, leimaushistoriataulukko
