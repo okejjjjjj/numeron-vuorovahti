@@ -604,6 +604,44 @@ internal fun NativeShiftsView.showPeriodSummaryDialog(
 internal fun NativeShiftsView.getNewRequestBlockReason(targetDate: LocalDate, en: Boolean): String? =
     ShiftDomainUtils.getNewRequestBlockReason(context, targetDate, en)
 
+internal fun normalizeShiftCompareTime(raw: String): String {
+    val clean = raw.trim().replace('.', ':')
+    val parts = clean.split(":")
+    return if (parts.size == 2) {
+        val h = parts[0].toIntOrNull()
+        if (h != null) "$h:${parts[1]}" else clean
+    } else {
+        clean
+    }
+}
+
+internal fun formatShiftDurationExact(minutes: Int, en: Boolean): String {
+    val safe = minutes.coerceAtLeast(0)
+    val h = safe / 60
+    val m = safe % 60
+    return when {
+        h > 0 && m > 0 -> if (en) "${h}h ${m}m" else "$h h $m min"
+        h > 0 -> if (en) "${h}h" else "$h h"
+        else -> if (en) "${m}m" else "$m min"
+    }
+}
+
+internal fun hasPastPlannedVsActualDiff(
+    date: LocalDate,
+    shifts: List<CalendarDisplayShift>,
+    dayBalance: DayBalanceInfo?
+): Boolean {
+    if (!date.isBefore(LocalDate.now())) return false
+    if (dayBalance == null || dayBalance.isCreditedSick || dayBalance.isCreditedOtherAbsence) return false
+    if (dayBalance.plannedMinutes <= 0 || dayBalance.actualMinutes <= 0 || shifts.isEmpty()) return false
+    if (dayBalance.plannedStartText.isBlank() || dayBalance.plannedEndText.isBlank()) return false
+    val actualStart = shifts.first().startText
+    val actualEnd = shifts.last().endText
+    val startChanged = normalizeShiftCompareTime(actualStart) != normalizeShiftCompareTime(dayBalance.plannedStartText)
+    val endChanged = normalizeShiftCompareTime(actualEnd) != normalizeShiftCompareTime(dayBalance.plannedEndText)
+    return startChanged || endChanged || dayBalance.actualMinutes != dayBalance.plannedMinutes
+}
+
 internal fun NativeShiftsView.showDayDetailsDialog(
     date: LocalDate,
     dayData: CalendarDisplayDay?,
@@ -674,7 +712,13 @@ internal fun NativeShiftsView.showDayDetailsDialog(
         )
     }
 
-    if (dayBalance != null) {
+    val balanceTrackingOn = PeriodBalanceManager.isEnabled(context) && !DemoModeHelper.isDemoEnabled(context)
+    val effectiveDayBalance = if (balanceTrackingOn) dayBalance else null
+    val dayShiftsList = dayData?.shifts.orEmpty()
+    val showPastComparison = hasPastPlannedVsActualDiff(date, dayShiftsList, effectiveDayBalance)
+
+    if (effectiveDayBalance != null) {
+        val dayBalance = effectiveDayBalance
         if (dayBalance.isCreditedSick) {
             val credMin = (dayBalance.plannedMinutes - dayBalance.actualMinutes).coerceAtLeast(0)
             val credH = PeriodBalanceManager.formatHoursDecimal(credMin, en)
@@ -703,7 +747,8 @@ internal fun NativeShiftsView.showDayDetailsDialog(
                 }
             )
         } else {
-            val hasScheduleChangeBanner = dayBalance.changeKind != DayShiftChangeKind.NONE
+            val hasScheduleChangeBanner = dayBalance.changeKind != DayShiftChangeKind.NONE &&
+                !(showPastComparison && dayBalance.changeKind == DayShiftChangeKind.CHANGED)
             if (hasScheduleChangeBanner) {
                 val relDate = dayBalance.relatedMoveDate
                 val relDateLabel = if (relDate != null) {
@@ -768,7 +813,7 @@ internal fun NativeShiftsView.showDayDetailsDialog(
                     )
                 }
             }
-            if (dayBalance.diffMinutes != 0) {
+            if (dayBalance.diffMinutes != 0 && !showPastComparison) {
                 val diffStr = PeriodBalanceManager.formatSignedExact(dayBalance.diffMinutes, en)
                 val planInfo = if (hasScheduleChangeBanner) {
                     ""
@@ -846,8 +891,103 @@ internal fun NativeShiftsView.showDayDetailsDialog(
                 }
             )
         }
+        if (showPastComparison && dayShiftsList.size == 1 && effectiveDayBalance != null) {
+            val diffMin = effectiveDayBalance.actualMinutes - effectiveDayBalance.plannedMinutes
+            val diffStr = PeriodBalanceManager.formatSignedExact(diffMin, en)
+            val plannedDur = formatShiftDurationExact(effectiveDayBalance.plannedMinutes, en)
+            val actualDur = formatShiftDurationExact(effectiveDayBalance.actualMinutes, en)
+            val diffColorHex = when {
+                diffMin > 0 -> UiStyleHelper.positiveTextHex(context)
+                diffMin < 0 -> UiStyleHelper.negativeTextHex(context)
+                else -> UiStyleHelper.textSoftHex(context)
+            }
+            card.addView(
+                View(context).apply {
+                    setBackgroundColor(Color.parseColor(UiStyleHelper.hairlineHex(context)))
+                },
+                LayoutParams(LayoutParams.MATCH_PARENT, 1).apply {
+                    topMargin = dp(9)
+                    bottomMargin = dp(8)
+                }
+            )
+            card.addView(
+                TextView(context).apply {
+                    text = if (en) {
+                        "Planned: ${effectiveDayBalance.plannedStartText}–${effectiveDayBalance.plannedEndText} ($plannedDur)"
+                    } else {
+                        "Suunniteltu: ${effectiveDayBalance.plannedStartText}–${effectiveDayBalance.plannedEndText} ($plannedDur)"
+                    }
+                    setTextColor(Color.parseColor(UiStyleHelper.textMutedHex(context)))
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                    UiStyleHelper.applyTabularNums(this)
+                }
+            )
+            card.addView(
+                TextView(context).apply {
+                    text = if (en) {
+                        "Actual: ${shift.startText}–${shift.endText} ($actualDur) • $diffStr"
+                    } else {
+                        "Toteutunut: ${shift.startText}–${shift.endText} ($actualDur) • $diffStr"
+                    }
+                    setTextColor(Color.parseColor(diffColorHex))
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                    setTypeface(null, Typeface.BOLD)
+                    setPadding(0, dp(2), 0, 0)
+                    UiStyleHelper.applyTabularNums(this)
+                }
+            )
+        }
         contentBox.addView(
             card,
+            LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = dp(8)
+            }
+        )
+    }
+
+    if (showPastComparison && dayShiftsList.size > 1 && effectiveDayBalance != null) {
+        val diffMin = effectiveDayBalance.actualMinutes - effectiveDayBalance.plannedMinutes
+        val diffStr = PeriodBalanceManager.formatSignedExact(diffMin, en)
+        val plannedDur = formatShiftDurationExact(effectiveDayBalance.plannedMinutes, en)
+        val actualDur = formatShiftDurationExact(effectiveDayBalance.actualMinutes, en)
+        val (cBg, cBd, cFg) = when {
+            diffMin > 0 -> UiStyleHelper.positiveColors(context)
+            diffMin < 0 -> UiStyleHelper.negativeColors(context)
+            else -> UiStyleHelper.infoColors(context)
+        }
+        val summaryCard = LinearLayout(context).apply {
+            orientation = VERTICAL
+            background = UiStyleHelper.hairlineBg(context, cBg, 12f, cBd)
+            setPadding(dp(12), dp(9), dp(12), dp(9))
+        }
+        summaryCard.addView(
+            TextView(context).apply {
+                text = if (en) {
+                    "Planned: ${effectiveDayBalance.plannedStartText}–${effectiveDayBalance.plannedEndText} ($plannedDur)"
+                } else {
+                    "Suunniteltu: ${effectiveDayBalance.plannedStartText}–${effectiveDayBalance.plannedEndText} ($plannedDur)"
+                }
+                setTextColor(Color.parseColor(UiStyleHelper.textMutedHex(context)))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                UiStyleHelper.applyTabularNums(this)
+            }
+        )
+        summaryCard.addView(
+            TextView(context).apply {
+                text = if (en) {
+                    "Actual: ${dayShiftsList.first().startText}–${dayShiftsList.last().endText} ($actualDur) • $diffStr"
+                } else {
+                    "Toteutunut: ${dayShiftsList.first().startText}–${dayShiftsList.last().endText} ($actualDur) • $diffStr"
+                }
+                setTextColor(Color.parseColor(cFg))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                setTypeface(null, Typeface.BOLD)
+                setPadding(0, dp(2), 0, 0)
+                UiStyleHelper.applyTabularNums(this)
+            }
+        )
+        contentBox.addView(
+            summaryCard,
             LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
                 bottomMargin = dp(8)
             }

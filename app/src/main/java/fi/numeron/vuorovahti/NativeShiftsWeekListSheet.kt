@@ -361,9 +361,60 @@ internal fun NativeShiftsView.showSurroundingDaysListSheet(initialDate: LocalDat
                 )
             }
 
+            val showPastWeekComparison = balanceEnabled &&
+                hasPastPlannedVsActualDiff(entry.date, entry.shifts, entryDayBalance)
+            if (showPastWeekComparison && entryDayBalance != null) {
+                dayHasContent = true
+                val diffMin = entryDayBalance.actualMinutes - entryDayBalance.plannedMinutes
+                val diffStr = PeriodBalanceManager.formatSignedExact(diffMin, en)
+                val plannedDur = formatShiftDurationExact(entryDayBalance.plannedMinutes, en)
+                val actualDur = formatShiftDurationExact(entryDayBalance.actualMinutes, en)
+                val (cBg, cBd, cFg) = when {
+                    diffMin > 0 -> UiStyleHelper.positiveColors(context)
+                    diffMin < 0 -> UiStyleHelper.negativeColors(context)
+                    else -> UiStyleHelper.infoColors(context)
+                }
+                val cmpBox = LinearLayout(context).apply {
+                    orientation = VERTICAL
+                    background = UiStyleHelper.hairlineBg(context, cBg, 8f, cBd)
+                    setPadding(dp(10), dp(5), dp(10), dp(5))
+                }
+                cmpBox.addView(
+                    TextView(context).apply {
+                        text = if (en) {
+                            "Planned: ${entryDayBalance.plannedStartText}–${entryDayBalance.plannedEndText} ($plannedDur)"
+                        } else {
+                            "Suunniteltu: ${entryDayBalance.plannedStartText}–${entryDayBalance.plannedEndText} ($plannedDur)"
+                        }
+                        setTextColor(mutedColor)
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+                        UiStyleHelper.applyTabularNums(this)
+                    }
+                )
+                cmpBox.addView(
+                    TextView(context).apply {
+                        text = if (en) {
+                            "Actual: ${entry.shifts.first().startText}–${entry.shifts.last().endText} ($actualDur) • $diffStr"
+                        } else {
+                            "Toteutunut: ${entry.shifts.first().startText}–${entry.shifts.last().endText} ($actualDur) • $diffStr"
+                        }
+                        setTextColor(Color.parseColor(cFg))
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                        setTypeface(null, Typeface.BOLD)
+                        setPadding(0, dp(1), 0, 0)
+                        UiStyleHelper.applyTabularNums(this)
+                    }
+                )
+                dayCard.addView(
+                    cmpBox,
+                    LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6) }
+                )
+            }
+
             if (entryDayBalance != null &&
                 !entryDayBalance.isCreditedSick &&
-                entryDayBalance.changeKind != DayShiftChangeKind.NONE
+                entryDayBalance.changeKind != DayShiftChangeKind.NONE &&
+                !(showPastWeekComparison && entryDayBalance.changeKind == DayShiftChangeKind.CHANGED)
             ) {
                 val relDate = entryDayBalance.relatedMoveDate
                 val relLabel = if (relDate != null) {
