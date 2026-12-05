@@ -914,28 +914,28 @@ object CalendarChangeTracker {
         }
 
         btnStartDate.setOnClickListener {
-            DatePickerDialog(context, { _, y, m, d ->
+            DatePickerDialog(context, UiStyleHelper.pickerDialogTheme(context), { _, y, m, d ->
                 selectedStart = selectedStart.withYear(y).withMonth(m + 1).withDayOfMonth(d)
                 btnStartDate.text = "$lblStartDate: ${selectedStart.format(FMT_DATE)}"
             }, selectedStart.year, selectedStart.monthValue - 1, selectedStart.dayOfMonth).show()
         }
 
         btnStartTime.setOnClickListener {
-            TimePickerDialog(context, { _, h, min ->
+            TimePickerDialog(context, UiStyleHelper.pickerDialogTheme(context), { _, h, min ->
                 selectedStart = selectedStart.withHour(h).withMinute(min)
                 btnStartTime.text = "$lblStartTime: ${selectedStart.format(FMT_TIME)}"
             }, selectedStart.hour, selectedStart.minute, true).show()
         }
 
         btnEndDate.setOnClickListener {
-            DatePickerDialog(context, { _, y, m, d ->
+            DatePickerDialog(context, UiStyleHelper.pickerDialogTheme(context), { _, y, m, d ->
                 selectedEnd = selectedEnd.withYear(y).withMonth(m + 1).withDayOfMonth(d)
                 btnEndDate.text = "$lblEndDate: ${selectedEnd.format(FMT_DATE)}"
             }, selectedEnd.year, selectedEnd.monthValue - 1, selectedEnd.dayOfMonth).show()
         }
 
         btnEndTime.setOnClickListener {
-            TimePickerDialog(context, { _, h, min ->
+            TimePickerDialog(context, UiStyleHelper.pickerDialogTheme(context), { _, h, min ->
                 selectedEnd = selectedEnd.withHour(h).withMinute(min)
                 btnEndTime.text = "$lblEndTime: ${selectedEnd.format(FMT_TIME)}"
             }, selectedEnd.hour, selectedEnd.minute, true).show()

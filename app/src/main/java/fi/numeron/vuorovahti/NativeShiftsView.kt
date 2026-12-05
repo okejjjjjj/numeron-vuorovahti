@@ -1148,7 +1148,7 @@ class NativeShiftsView(
                 val pTv = TextView(context).apply {
                     text = listHeaderText
                     setTextColor(if (isPeriodStartRow) periodAccentColor else textMutedColor)
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+                    UiStyleHelper.applyCappedTextSize(this, 10.5f)
                     setTypeface(null, if (isPeriodStartRow) Typeface.BOLD else Typeface.NORMAL)
                     maxLines = 1
                     UiStyleHelper.applyTabularNums(this)
@@ -1165,7 +1165,7 @@ class NativeShiftsView(
                         text = "${pStats.shiftCount} $unitShort • $pHours h$pBreakdownSuffix"
                         gravity = Gravity.END
                         setTextColor(if (isPeriodStartRow) textSoftColor else textMutedColor)
-                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
+                        UiStyleHelper.applyCappedTextSize(this, 10f)
                         setTypeface(null, Typeface.BOLD)
                         maxLines = 1
                         ellipsize = TextUtils.TruncateAt.END
@@ -1192,7 +1192,7 @@ class NativeShiftsView(
                             text = dlLabel
                             gravity = Gravity.END
                             setTextColor(dlColor)
-                            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
+                            UiStyleHelper.applyCappedTextSize(this, 10f)
                             setTypeface(null, Typeface.BOLD)
                             maxLines = 1
                             ellipsize = TextUtils.TruncateAt.END
@@ -1223,7 +1223,7 @@ class NativeShiftsView(
                     val origTv = TextView(context).apply {
                         text = (if (en) "Plan $planH h" else "Alkup. $planH h") + sickTag
                         setTextColor(textMutedColor)
-                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f)
+                        UiStyleHelper.applyCappedTextSize(this, 9.5f)
                         maxLines = 1
                         ellipsize = TextUtils.TruncateAt.END
                         UiStyleHelper.applyTabularNums(this)
@@ -1241,7 +1241,7 @@ class NativeShiftsView(
                     val balTv = TextView(context).apply {
                         text = if (en) "Bal $signedStr" else "Saldo $signedStr"
                         setTextColor(balColor)
-                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
+                        UiStyleHelper.applyCappedTextSize(this, 10f)
                         setTypeface(null, Typeface.BOLD)
                         maxLines = 1
                         UiStyleHelper.applyTabularNums(this)
@@ -1385,7 +1385,7 @@ class NativeShiftsView(
                 text = weekNum.toString()
                 gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
                 setTextColor(textMutedColor)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f)
+                UiStyleHelper.applyCappedTextSize(this, 9.5f)
                 setPadding(dp(5), dp(5), dp(2), dp(4))
                 UiStyleHelper.applyTabularNums(this)
             }
@@ -1455,7 +1455,7 @@ class NativeShiftsView(
                     UiStyleHelper.applyTabularNums(this)
                     if (isToday) {
                         setTextColor(todayCircleTextColor)
-                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+                        UiStyleHelper.applyCappedTextSize(this, 11f)
                         setTypeface(null, Typeface.BOLD)
                         background = GradientDrawable().apply {
                             shape = GradientDrawable.OVAL
@@ -1472,7 +1472,7 @@ class NativeShiftsView(
                                 else -> textSoftColor
                             }
                         )
-                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                        UiStyleHelper.applyCappedTextSize(this, 11.5f)
                         setTypeface(null, Typeface.BOLD)
                         setPadding(dp(2), 0, 0, 0)
                     }
@@ -1536,7 +1536,7 @@ class NativeShiftsView(
                     val badge = TextView(context).apply {
                         text = label
                         setTextColor(fgColor)
-                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
+                        UiStyleHelper.applyCappedTextSize(this, 10f)
                         setTypeface(null, Typeface.BOLD)
                         gravity = Gravity.CENTER
                         maxLines = 2
@@ -1564,7 +1564,7 @@ class NativeShiftsView(
                     val removedBadge = TextView(context).apply {
                         text = "${dayBalance.plannedStartText}\n${dayBalance.plannedEndText}"
                         setTextColor(textMutedColor)
-                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f)
+                        UiStyleHelper.applyCappedTextSize(this, 9.5f)
                         setTypeface(null, Typeface.NORMAL)
                         paintFlags = paintFlags or Paint.STRIKE_THRU_TEXT_FLAG
                         gravity = Gravity.CENTER
@@ -1602,7 +1602,7 @@ class NativeShiftsView(
                             TextView(context).apply {
                                 text = "${dayBalance.plannedStartText}\n${dayBalance.plannedEndText}"
                                 setTextColor(Color.WHITE)
-                                setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f)
+                                UiStyleHelper.applyCappedTextSize(this, 9.5f)
                                 setTypeface(null, Typeface.BOLD)
                                 gravity = Gravity.CENTER
                                 maxLines = 2
@@ -1615,7 +1615,7 @@ class NativeShiftsView(
                             TextView(context).apply {
                                 text = if (en) "SL cred." else "SL hyv."
                                 setTextColor(sickSubTextColor)
-                                setTextSize(TypedValue.COMPLEX_UNIT_SP, 8f)
+                                UiStyleHelper.applyCappedTextSize(this, 8f)
                                 setTypeface(null, Typeface.BOLD)
                                 gravity = Gravity.CENTER
                                 maxLines = 1
@@ -1639,7 +1639,7 @@ class NativeShiftsView(
                     for (laneIdx in 0..maxLaneForDay) {
                         val placeholder = TextView(context).apply {
                             text = "A"
-                            setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f)
+                            UiStyleHelper.applyCappedTextSize(this, 9.5f)
                             setTypeface(null, Typeface.BOLD)
                             maxLines = 1
                             includeFontPadding = false
@@ -1689,7 +1689,7 @@ class NativeShiftsView(
                         val badge = TextView(context).apply {
                             text = if (connectedLeft && offset > 0) " " else absItem.title
                             setTextColor(fgColor)
-                            setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f)
+                            UiStyleHelper.applyCappedTextSize(this, 9.5f)
                             setTypeface(null, Typeface.BOLD)
                             maxLines = 1
                             ellipsize = TextUtils.TruncateAt.END
@@ -1717,7 +1717,7 @@ class NativeShiftsView(
                     val holTv = TextView(context).apply {
                         text = holidayName
                         setTextColor(holidaySubTextColor)
-                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 8.5f)
+                        UiStyleHelper.applyCappedTextSize(this, 8.5f)
                         setTypeface(null, Typeface.BOLD)
                         maxLines = 1
                         ellipsize = TextUtils.TruncateAt.END
@@ -1760,7 +1760,7 @@ class NativeShiftsView(
                         val starTv = TextView(context).apply {
                             text = "✦"
                             setTextColor(Color.parseColor(markerFgHex))
-                            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+                            UiStyleHelper.applyCappedTextSize(this, 10.5f)
                             setTypeface(null, Typeface.BOLD)
                             maxLines = 1
                             includeFontPadding = false
@@ -1811,7 +1811,7 @@ class NativeShiftsView(
                     val spanTv = TextView(context).apply {
                         text = span.title
                         setTextColor(fgColor)
-                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f)
+                        UiStyleHelper.applyCappedTextSize(this, 9.5f)
                         setTypeface(null, Typeface.BOLD)
                         gravity = Gravity.CENTER_VERTICAL or Gravity.START
                         maxLines = 1

@@ -25,13 +25,11 @@ import android.view.ViewGroup
 import android.view.ViewTreeObserver
 import android.view.Window
 import android.view.WindowManager
-import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.EditText
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.ScrollView
-import android.widget.Spinner
 import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
@@ -48,6 +46,7 @@ import kotlin.math.abs
 import android.view.KeyEvent
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import android.text.TextUtils
 
 object SettingsDialogHelper {
 
@@ -367,7 +366,6 @@ object SettingsDialogHelper {
         fun styleEditText(et: EditText) = ui.styleEditText(et)
         fun styleButton(btn: Button, bgHex: String = themeBtnHex, strokeHex: String = themeBorderHex, textHex: String = themeTextPrimary) =
             ui.styleButton(btn, bgHex, strokeHex, textHex)
-        fun styleSpinner(spinner: Spinner) = ui.styleSpinner(spinner)
         fun createToggleRow(
             parent: LinearLayout,
             title: String,
@@ -375,7 +373,6 @@ object SettingsDialogHelper {
             initialChecked: Boolean,
             onToggle: ((Boolean) -> Unit)? = null
         ): Switch = ui.createToggleRow(parent, title, subtitle, initialChecked, onToggle)
-        fun createDarkAdapter(items: List<Any>): ArrayAdapter<Any> = ui.createDarkAdapter(items)
         fun addStatusRow(parent: LinearLayout, title: String, value: String, subValue: String? = null): Pair<TextView, TextView> =
             ui.addStatusRow(parent, title, value, subValue)
 
@@ -766,9 +763,83 @@ object SettingsDialogHelper {
         }
 
         calDetailsContainer.addView(createLabel(if (en) "Target calendar" else "Kohdekalenteri"))
-        val spinnerCalendar = Spinner(context).apply { styleSpinner(this) }
-        spinnerCalendar.adapter = createDarkAdapter(listOf(if (en) "Loading calendars…" else "Haetaan kalentereita…"))
-        calDetailsContainer.addView(spinnerCalendar)
+        var availableCalendars: List<CalendarOption> = emptyList()
+        var selectedCalendarOption: CalendarOption? = null
+        val btnCalendarPicker = Button(context).apply {
+            text = if (en) "Loading calendars…" else "Haetaan kalentereita…"
+            isAllCaps = false
+            gravity = Gravity.START or Gravity.CENTER_VERTICAL
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            setTextColor(mutedTextColor)
+            textSize = 14f
+            background = UiStyleHelper.rippleHairlineBg(context, themeCardAltHex, 12f, strokeHex = themeBorderHex)
+            setPadding(dp(12), dp(10), dp(10), dp(10))
+            compoundDrawablePadding = dp(6)
+            setCompoundDrawables(
+                null,
+                null,
+                UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_chevron_down, UiStyleHelper.textMutedHex(context), 18),
+                null
+            )
+            isEnabled = false
+            setOnClickListener {
+                if (availableCalendars.isEmpty()) return@setOnClickListener
+                UiStyleHelper.performTickHaptic(it)
+                val sheetRoot = LinearLayout(context).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setPadding(dp(20), dp(4), dp(20), dp(6))
+                }
+                sheetRoot.addView(TextView(context).apply {
+                    text = if (en) "SELECT TARGET CALENDAR" else "VALITSE KOHDEKALENTERI"
+                    setTextColor(accentColor)
+                    textSize = 11.5f
+                    setTypeface(null, Typeface.BOLD)
+                    letterSpacing = 0.06f
+                    setPadding(0, 0, 0, dp(10))
+                })
+                val calSheet = UiStyleHelper.createBottomSheetDialog(context, sheetRoot, accentHex = themeAccent)
+                for (opt in availableCalendars) {
+                    val active = opt.id == selectedCalendarOption?.id
+                    val optBtn = Button(context).apply {
+                        text = opt.toString()
+                        isAllCaps = false
+                        gravity = Gravity.START or Gravity.CENTER_VERTICAL
+                        setTextColor(if (active) primaryTextColor else secondaryTextColor)
+                        textSize = 14f
+                        setTypeface(null, if (active) Typeface.BOLD else Typeface.NORMAL)
+                        background = if (active) {
+                            UiStyleHelper.rippleHairlineBg(context, themeInfoBg, 12f, strokeHex = themeInfoBd)
+                        } else {
+                            UiStyleHelper.rippleHairlineBg(context, themeCardAltHex, 12f, strokeHex = null)
+                        }
+                        setPadding(dp(14), dp(11), dp(14), dp(11))
+                        setOnClickListener {
+                            UiStyleHelper.performTickHaptic(it)
+                            selectedCalendarOption = opt
+                            btnCalendarPicker.text = opt.toString()
+                            btnCalendarPicker.setTextColor(primaryTextColor)
+                            calSheet.dismiss()
+                        }
+                    }
+                    sheetRoot.addView(
+                        optBtn,
+                        LinearLayout.LayoutParams(
+                            LinearLayout.LayoutParams.MATCH_PARENT,
+                            LinearLayout.LayoutParams.WRAP_CONTENT
+                        ).apply { bottomMargin = dp(8) }
+                    )
+                }
+                calSheet.show()
+            }
+        }
+        calDetailsContainer.addView(
+            btnCalendarPicker,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+        )
 
         calDetailsContainer.addView(createLabel(if (en) "Person tag for shared calendar (optional)" else "Henkilötunniste yhteiskalenteriin (valinnainen)"))
         val editUserTag = EditText(context).apply {
@@ -1235,7 +1306,7 @@ object SettingsDialogHelper {
             val typedPass = editPass.text.toString()
             val userChanged = if (asyncInitCompleted) typedUser != initialUser else typedUser.isNotEmpty()
             val passChanged = typedPass.isNotEmpty()
-            val selCal = if (asyncInitCompleted) spinnerCalendar.selectedItem as? CalendarOption else null
+            val selCal = if (asyncInitCompleted) selectedCalendarOption else null
             val calChanged = initialSelectedCalId != null && selCal != null && selCal.id != initialSelectedCalId
             val remMins = (editReminder.text.toString().toIntOrNull() ?: initialReminderMins).coerceIn(1, 240)
             val grdMins = (editGuardMinutes.text.toString().toIntOrNull() ?: initialGuardMinutes).coerceIn(5, 60)
@@ -1342,21 +1413,28 @@ object SettingsDialogHelper {
                     "Automaattinen kirjautuminen pysäytettiin virheellisen tunnuksen tai salasanan vuoksi. Tarkista tiedot ja tallenna."
                 }
             }
+            availableCalendars = cals
             if (cals.isNotEmpty()) {
-                spinnerCalendar.adapter = createDarkAdapter(cals)
                 val savedCalId = prefs.getLong("calendar_id", -1L)
                 val idx = cals.indexOfFirst { it.id == savedCalId }
                 val targetIdx = if (idx >= 0) idx else 0
-                initialSelectedCalId = cals[targetIdx].id
-                spinnerCalendar.setSelection(targetIdx)
+                val chosen = cals[targetIdx]
+                initialSelectedCalId = chosen.id
+                selectedCalendarOption = chosen
+                btnCalendarPicker.text = chosen.toString()
+                btnCalendarPicker.setTextColor(primaryTextColor)
+                btnCalendarPicker.isEnabled = true
             } else {
+                selectedCalendarOption = null
                 val hasCalPerm = ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CALENDAR) == PackageManager.PERMISSION_GRANTED
                 val emptyLabel = if (hasCalPerm) {
                     if (en) "No writable calendars" else "Ei kirjoitettavia kalentereita"
                 } else {
                     if (en) "Calendar permission requested on save" else "Kalenterilupa pyydetään tallennettaessa"
                 }
-                spinnerCalendar.adapter = createDarkAdapter(listOf(emptyLabel))
+                btnCalendarPicker.text = emptyLabel
+                btnCalendarPicker.setTextColor(mutedTextColor)
+                btnCalendarPicker.isEnabled = false
             }
             val baseLabel = if (en) "Manage calendar changes" else "Hallitse kalenterimuutoksia"
             btnChanges.text = if (pendingChangesCount > 0) "$baseLabel ($pendingChangesCount)" else baseLabel
@@ -1416,7 +1494,7 @@ object SettingsDialogHelper {
             btnSave.isEnabled = false
             val rawOrg = editOrg.text.toString().trim()
             val normalizedUrl = UrlNormalizer.normalizeOrgUrl(rawOrg)
-            val selectedCal = spinnerCalendar.selectedItem as? CalendarOption
+            val selectedCal = selectedCalendarOption
             val userTag = editUserTag.text.toString().trim()
             val reminderMins = (editReminder.text.toString().toIntOrNull() ?: 30).coerceIn(1, 240)
 

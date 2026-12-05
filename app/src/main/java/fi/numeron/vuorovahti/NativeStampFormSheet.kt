@@ -448,7 +448,7 @@ internal fun NativeStampView.showStampFormSheet(stampId: Long?) {
             setOnClickListener {
                 UiStyleHelper.performTickHaptic(it)
                 DatePickerDialog(
-                    context,
+                    context, UiStyleHelper.pickerDialogTheme(context),
                     { _, y, m, d ->
                         selectedDate = LocalDate.of(y, m + 1, d)
                         text = selectedDate.format(FMT_FULL_DATE)
@@ -476,7 +476,7 @@ internal fun NativeStampView.showStampFormSheet(stampId: Long?) {
             setOnClickListener {
                 UiStyleHelper.performTickHaptic(it)
                 TimePickerDialog(
-                    context,
+                    context, UiStyleHelper.pickerDialogTheme(context),
                     { _, h, min ->
                         selectedTime = LocalTime.of(h, min)
                         text = selectedTime.format(FMT_TIME)

@@ -206,6 +206,15 @@ object UiStyleHelper {
         tv.fontFeatureSettings = "tnum"
     }
 
+    fun pickerDialogTheme(context: Context): Int =
+        if (isLight(context)) android.R.style.Theme_DeviceDefault_Light_Dialog_Alert
+        else android.R.style.Theme_DeviceDefault_Dialog_Alert
+
+    fun applyCappedTextSize(tv: TextView, spValue: Float, maxFontScale: Float = 1.15f) {
+        val fontScale = tv.resources.configuration.fontScale.coerceIn(0.85f, maxFontScale)
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_DIP, spValue * fontScale)
+    }
+
     private fun wrapRipple(
         context: Context,
         content: Drawable?,

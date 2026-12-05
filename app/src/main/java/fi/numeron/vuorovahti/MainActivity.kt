@@ -34,6 +34,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
+import android.graphics.drawable.ColorDrawable
 
 class MainActivity : AppCompatActivity() {
 
@@ -63,7 +64,6 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnNavRequests: Button
     private lateinit var btnNavShifts: Button
     private lateinit var btnNavSettings: Button
-    private lateinit var btnNavClose: Button
 
     private val scope = CoroutineScope(Dispatchers.Main + SupervisorJob())
     private var pendingAction: Action = Action.NONE
@@ -81,8 +81,12 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        setTheme(androidx.appcompat.R.style.Theme_AppCompat_NoActionBar)
+        setTheme(
+            if (UiStyleHelper.isLight(this)) androidx.appcompat.R.style.Theme_AppCompat_Light_NoActionBar
+            else androidx.appcompat.R.style.Theme_AppCompat_NoActionBar
+        )
         super.onCreate(savedInstanceState)
+        window.setBackgroundDrawable(ColorDrawable(Color.parseColor(UiStyleHelper.bgHex(this))))
         setContentView(R.layout.activity_main)
 
         rootContentFrame = findViewById(android.R.id.content)
@@ -100,7 +104,6 @@ class MainActivity : AppCompatActivity() {
         btnNavRequests = findViewById(R.id.btnNavRequests)
         btnNavShifts = findViewById(R.id.btnNavShifts)
         btnNavSettings = findViewById(R.id.btnNavSettings)
-        btnNavClose = findViewById(R.id.btnNavClose)
 
         applyAppThemeColors()
 
@@ -270,10 +273,6 @@ class MainActivity : AppCompatActivity() {
         btnNavSettings.setTextColor(mutedColor)
         TextViewCompat.setCompoundDrawableTintList(btnNavSettings, ColorStateList.valueOf(mutedColor))
 
-        btnNavClose.setBackgroundResource(if (isLight) R.drawable.nav_btn_close_light else R.drawable.nav_btn_close)
-        val closeTint = Color.parseColor(if (isLight) "#DC2626" else "#F87171")
-        TextViewCompat.setCompoundDrawableTintList(btnNavClose, ColorStateList.valueOf(closeTint))
-
         lastActiveNavBtn?.let { setActiveTab(it) }
 
         lastAppliedThemeKey = UiStyleHelper.themeCacheKey(this)
@@ -425,10 +424,6 @@ class MainActivity : AppCompatActivity() {
             )
         }
 
-        btnNavClose.setOnClickListener {
-            UiStyleHelper.performTickHaptic(it)
-            finishAndRemoveTask()
-        }
     }
 
     private fun setupBackNavigation() {
@@ -449,7 +444,7 @@ class MainActivity : AppCompatActivity() {
                             navigateToTab(Tab.STAMP)
                         }
                         Tab.STAMP -> {
-                            moveTaskToBack(true)
+                            finishAndRemoveTask()
                         }
                     }
                 }

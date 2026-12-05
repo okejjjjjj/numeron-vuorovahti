@@ -409,7 +409,7 @@ internal fun NativeRequestsView.openRequestFormSheetInternal(
             setOnClickListener {
                 UiStyleHelper.performTickHaptic(it)
                 TimePickerDialog(
-                    context,
+                    context, UiStyleHelper.pickerDialogTheme(context),
                     { _, h, min ->
                         timeFrom = LocalTime.of(h, min)
                         text = timeFrom.format(fmtHm)
@@ -451,7 +451,7 @@ internal fun NativeRequestsView.openRequestFormSheetInternal(
                 }
                 val initialEnd = if (dateTo.isBefore(minEndDate)) minEndDate else dateTo
                 val picker = DatePickerDialog(
-                    context,
+                    context, UiStyleHelper.pickerDialogTheme(context),
                     { _, y, m, d ->
                         val picked = LocalDate.of(y, m + 1, d)
                         dateTo = if (picked.isBefore(minEndDate)) minEndDate else picked
@@ -478,7 +478,7 @@ internal fun NativeRequestsView.openRequestFormSheetInternal(
                 dateFrom
             }
             val picker = DatePickerDialog(
-                context,
+                context, UiStyleHelper.pickerDialogTheme(context),
                 { _, y, m, d ->
                     val picked = LocalDate.of(y, m + 1, d)
                     dateFrom = if (!isEdit && minAllowedDate != null && picked.isBefore(minAllowedDate)) {
@@ -519,7 +519,7 @@ internal fun NativeRequestsView.openRequestFormSheetInternal(
             setOnClickListener {
                 UiStyleHelper.performTickHaptic(it)
                 TimePickerDialog(
-                    context,
+                    context, UiStyleHelper.pickerDialogTheme(context),
                     { _, h, min ->
                         timeTo = LocalTime.of(h, min)
                         text = timeTo.format(fmtHm)
