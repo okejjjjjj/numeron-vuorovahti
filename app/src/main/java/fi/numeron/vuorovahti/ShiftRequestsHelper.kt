@@ -32,8 +32,8 @@ object ShiftRequestsHelper {
             if (mem != null && ver == cachedDistinctVersion && ts == cachedDistinctTimestamp) {
                 return mem
             }
-            val built = (NumeronApiClient.loadCachedRequests(context, "active").orEmpty() +
-                NumeronApiClient.loadCachedRequests(context, "old").orEmpty())
+            val built = (NumeronCacheStore.loadCachedRequests(context, "active").orEmpty() +
+                NumeronCacheStore.loadCachedRequests(context, "old").orEmpty())
                 .distinctBy { it.id.toString().trim() }
             synchronized(distinctCacheLock) {
                 cachedDistinctList = built
@@ -49,8 +49,8 @@ object ShiftRequestsHelper {
     fun getRequestsCacheTimestamp(context: Context): Long {
         if (DemoModeHelper.isDemoEnabled(context)) return 0L
         return try {
-            NumeronApiClient.getRequestsCacheSavedAtMs(context, "active") +
-                NumeronApiClient.getRequestsCacheSavedAtMs(context, "old")
+            NumeronCacheStore.getRequestsCacheSavedAtMs(context, "active") +
+                NumeronCacheStore.getRequestsCacheSavedAtMs(context, "old")
         } catch (_: Exception) {
             0L
         }

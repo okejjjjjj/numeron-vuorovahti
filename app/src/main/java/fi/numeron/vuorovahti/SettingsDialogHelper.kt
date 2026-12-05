@@ -46,6 +46,7 @@ import android.view.KeyEvent
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import android.text.TextUtils
+import kotlinx.coroutines.SupervisorJob
 
 object SettingsDialogHelper {
 
@@ -138,7 +139,7 @@ object SettingsDialogHelper {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
         headerTitleCol.addView(TextView(context).apply {
-            text = DemoModeHelper.str(context, R.string.ui_99161c33)
+            text = DemoModeHelper.str(context, R.string.nav_settings)
             textSize = 20f
             setTypeface(null, Typeface.BOLD)
             setTextColor(primaryTextColor)
@@ -353,28 +354,6 @@ object SettingsDialogHelper {
             tabBar.addSegmentButton(btn, heightDp = 34)
         }
 
-        fun animateCollapsibleSection(container: View, expand: Boolean) = ui.animateCollapsibleSection(container, expand)
-        fun createCollapsibleContainer(initialVisible: Boolean): LinearLayout = ui.createCollapsibleContainer(initialVisible)
-        fun createSectionCard(
-            parentSection: LinearLayout,
-            title: String,
-            cardAccentHex: String = themeAccent,
-            strongAccent: Boolean = false
-        ): LinearLayout = ui.createSectionCard(parentSection, title, cardAccentHex, strongAccent)
-        fun createLabel(text: String): TextView = ui.createLabel(text)
-        fun styleEditText(et: EditText) = ui.styleEditText(et)
-        fun styleButton(btn: Button, bgHex: String = themeBtnHex, strokeHex: String = themeBorderHex, textHex: String = themeTextPrimary) =
-            ui.styleButton(btn, bgHex, strokeHex, textHex)
-        fun createToggleRow(
-            parent: LinearLayout,
-            title: String,
-            subtitle: String,
-            initialChecked: Boolean,
-            onToggle: ((Boolean) -> Unit)? = null
-        ): Switch = ui.createToggleRow(parent, title, subtitle, initialChecked, onToggle)
-        fun addStatusRow(parent: LinearLayout, title: String, value: String, subValue: String? = null): Pair<TextView, TextView> =
-            ui.addStatusRow(parent, title, value, subValue)
-
         // Päivitysbanneri ylimmäksi (näkyy välilehdestä riippumatta jos Play-kaupassa on uudempi versio)
         val updateBanner = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
@@ -410,7 +389,7 @@ object SettingsDialogHelper {
         updateBanner.addView(updateBannerSubTv)
         val btnBannerUpdate = Button(context).apply {
             text = DemoModeHelper.str(context, R.string.ui_d626165f)
-            styleButton(this, "#D97706", "#FBBF24", "#FFFFFF")
+            ui.styleButton(this, "#D97706", "#FBBF24", "#FFFFFF")
             (layoutParams as? LinearLayout.LayoutParams)?.topMargin = dp(2)
             setOnClickListener { SettingsSystemHelper.openPlayStorePage(context) }
         }
@@ -430,10 +409,10 @@ object SettingsDialogHelper {
         // =====================================================================
         // OSIO 1: YLEISET, YHTEYS & TILA (secConn)
         // =====================================================================
-        val themeCard = createSectionCard(secConn, DemoModeHelper.str(context, R.string.ui_a877dc2f))
+        val themeCard = ui.createSectionCard(secConn, DemoModeHelper.str(context, R.string.ui_a877dc2f))
         val initialThemeMode = UiStyleHelper.getThemeMode(context)
         var selectedThemeMode = initialThemeMode
-        themeCard.addView(createLabel(DemoModeHelper.str(context, R.string.ui_a82be9d0)))
+        themeCard.addView(ui.createLabel(DemoModeHelper.str(context, R.string.ui_a82be9d0)))
         val themeSegBar = UiStyleHelper.SlidingSegmentBar(context, paddingDp = 3).apply {
             applyTheme(themeCardAltHex)
             layoutParams = LinearLayout.LayoutParams(
@@ -477,9 +456,9 @@ object SettingsDialogHelper {
         refreshThemeModeBtns(animate = false)
         themeCard.addView(themeSegBar)
 
-        val authCard = createSectionCard(secConn, DemoModeHelper.str(context, R.string.ui_8c4a5c47))
+        val authCard = ui.createSectionCard(secConn, DemoModeHelper.str(context, R.string.ui_8c4a5c47))
 
-        authCard.addView(createLabel(DemoModeHelper.str(context, R.string.ui_454a3710)))
+        authCard.addView(ui.createLabel(DemoModeHelper.str(context, R.string.ui_454a3710)))
         val savedServerUrlPref = (prefs.getString("server_url", "") ?: "").trim()
         val savedOrgPref = (prefs.getString("org_raw_input", "") ?: "").trim()
             .ifEmpty { savedServerUrlPref }
@@ -488,17 +467,17 @@ object SettingsDialogHelper {
             setText(savedOrgPref)
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
             isSingleLine = true
-            styleEditText(this)
+            ui.styleEditText(this)
         }
         authCard.addView(editOrg)
 
-        authCard.addView(createLabel(DemoModeHelper.str(context, R.string.ui_c5623e20)))
+        authCard.addView(ui.createLabel(DemoModeHelper.str(context, R.string.ui_c5623e20)))
         val editUser = EditText(context).apply {
             hint = DemoModeHelper.str(context, R.string.ui_c5623e20)
             setText("")
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
             isSingleLine = true
-            styleEditText(this)
+            ui.styleEditText(this)
         }
         authCard.addView(editUser)
 
@@ -508,14 +487,14 @@ object SettingsDialogHelper {
         var existingPassword = ""
         var wasBlockedOnOpen = false
 
-        authCard.addView(createLabel(DemoModeHelper.str(context, R.string.ui_f8d223a3)))
+        authCard.addView(ui.createLabel(DemoModeHelper.str(context, R.string.ui_f8d223a3)))
         val editPass = EditText(context).apply {
             hint = DemoModeHelper.str(context, R.string.ui_f8d223a3)
             setText("")
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
             transformationMethod = PasswordTransformationMethod.getInstance()
             isSingleLine = true
-            styleEditText(this)
+            ui.styleEditText(this)
         }
         authCard.addView(editPass)
 
@@ -528,7 +507,7 @@ object SettingsDialogHelper {
 
         val btnTestCredentials = Button(context).apply {
             text = DemoModeHelper.str(context, R.string.ui_b9bc63ac)
-            styleButton(this, themeInfoBg, themeInfoBd, themeInfoFg)
+            ui.styleButton(this, themeInfoBg, themeInfoBd, themeInfoFg)
             setOnClickListener {
                 val normalizedUrl = UrlNormalizer.normalizeOrgUrl(editOrg.text.toString())
                 val user = editUser.text.toString().trim()
@@ -584,7 +563,7 @@ object SettingsDialogHelper {
 
         val btnDeleteAllData = Button(context).apply {
             text = DemoModeHelper.str(context, R.string.ui_3613bee8)
-            styleButton(this, themeNegBg, themeNegBd, themeNegFg)
+            ui.styleButton(this, themeNegBg, themeNegBd, themeNegFg)
             setOnClickListener {
                 UiStyleHelper.performTickHaptic(it)
                 openConfirmSheetFn?.invoke(
@@ -678,15 +657,15 @@ object SettingsDialogHelper {
             }
         )
 
-        val statusCard = createSectionCard(secConn, DemoModeHelper.str(context, R.string.ui_bbffaf25))
+        val statusCard = ui.createSectionCard(secConn, DemoModeHelper.str(context, R.string.ui_bbffaf25))
         val lastSyncMs = prefs.getLong("last_calendar_sync_ms", 0L)
 
-        addStatusRow(
+        ui.addStatusRow(
             statusCard,
             DemoModeHelper.str(context, R.string.ui_be44ee05),
             SettingsSystemHelper.formatTimestamp(lastSyncMs, DemoModeHelper.str(context, R.string.ui_361a56d7), en)
         )
-        val (nextSyncValueTv, _) = addStatusRow(
+        val (nextSyncValueTv, _) = ui.addStatusRow(
             statusCard,
             DemoModeHelper.str(context, R.string.ui_2a325f71),
             if (!anyBackgroundEnabled) {
@@ -721,7 +700,7 @@ object SettingsDialogHelper {
             }
         }
         val powerManager = context.getSystemService(Context.POWER_SERVICE) as PowerManager
-        val (batteryOptValueTv, batteryOptSubTv) = addStatusRow(
+        val (batteryOptValueTv, batteryOptSubTv) = ui.addStatusRow(
             statusCard,
             DemoModeHelper.str(context, R.string.ui_785b54a2),
             "",
@@ -732,20 +711,20 @@ object SettingsDialogHelper {
         // =====================================================================
         // OSIO 2: KALENTERI & ULKOASU (secCal)
         // =====================================================================
-        val calCard = createSectionCard(secCal, DemoModeHelper.str(context, R.string.ui_63a55a53))
+        val calCard = ui.createSectionCard(secCal, DemoModeHelper.str(context, R.string.ui_63a55a53))
 
-        val calDetailsContainer = createCollapsibleContainer(initialSyncCalendar)
+        val calDetailsContainer = ui.createCollapsibleContainer(initialSyncCalendar)
 
-        val switchSyncCalendar = createToggleRow(
+        val switchSyncCalendar = ui.createToggleRow(
             parent = calCard,
             title = DemoModeHelper.str(context, R.string.ui_1d9f2dec),
             subtitle = DemoModeHelper.str(context, R.string.ui_790e5d4c),
             initialChecked = initialSyncCalendar
         ) { enabled ->
-            animateCollapsibleSection(calDetailsContainer, enabled)
+            ui.animateCollapsibleSection(calDetailsContainer, enabled)
         }
 
-        calDetailsContainer.addView(createLabel(DemoModeHelper.str(context, R.string.ui_d00a352c)))
+        calDetailsContainer.addView(ui.createLabel(DemoModeHelper.str(context, R.string.ui_d00a352c)))
         var availableCalendars: List<CalendarOption> = emptyList()
         var selectedCalendarOption: CalendarOption? = null
         val btnCalendarPicker = Button(context).apply {
@@ -825,32 +804,32 @@ object SettingsDialogHelper {
             )
         )
 
-        calDetailsContainer.addView(createLabel(DemoModeHelper.str(context, R.string.ui_63968ae1)))
+        calDetailsContainer.addView(ui.createLabel(DemoModeHelper.str(context, R.string.ui_63968ae1)))
         val editUserTag = EditText(context).apply {
             hint = DemoModeHelper.str(context, R.string.ui_f834a166)
             setText(prefs.getString("calendar_user_tag", ""))
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_WORDS
             isSingleLine = true
-            styleEditText(this)
+            ui.styleEditText(this)
         }
         calDetailsContainer.addView(editUserTag)
         calCard.addView(calDetailsContainer)
 
-        val calActionsCard = createSectionCard(secCal, DemoModeHelper.str(context, R.string.ui_d3ff0e17))
+        val calActionsCard = ui.createSectionCard(secCal, DemoModeHelper.str(context, R.string.ui_d3ff0e17))
         val btnSync = Button(context).apply {
             text = DemoModeHelper.str(context, R.string.ui_d56c95b7)
-            styleButton(this, "#1982C4", "#38BDF8", "#FFFFFF")
+            ui.styleButton(this, "#1982C4", "#38BDF8", "#FFFFFF")
         }
         calActionsCard.addView(btnSync)
 
         val btnChanges = Button(context).apply {
             text = DemoModeHelper.str(context, R.string.ui_91c04807)
-            styleButton(this, themeBtnHex, themeBorderHex, themeTextPrimary)
+            ui.styleButton(this, themeBtnHex, themeBorderHex, themeTextPrimary)
         }
         calActionsCard.addView(btnChanges)
 
         // Väripallovalitsimet (näkyvät aina, koska värit vaikuttavat myös natiivikalenteriin ja widgettiin!)
-        val colorsCard = createSectionCard(secCal, DemoModeHelper.str(context, R.string.ui_1db049a2))
+        val colorsCard = ui.createSectionCard(secCal, DemoModeHelper.str(context, R.string.ui_1db049a2))
         val localizedColors = SHIFT_COLOR_CHOICES.map { it.copy(isEnglish = en) }
 
         val initialMorningRgb = prefs.getInt("color_morning_rgb", DEFAULT_MORNING_RGB)
@@ -860,36 +839,36 @@ object SettingsDialogHelper {
         var selectedEveningRgb = initialEveningRgb
         var selectedNightRgb = initialNightRgb
 
-        ui.addColorDotPicker(colorsCard, DemoModeHelper.str(context, R.string.ui_32f7cd47), localizedColors, selectedMorningRgb) { selectedMorningRgb = it }
+        ui.addColorDotPicker(colorsCard, DemoModeHelper.str(context, R.string.notif_default_subtitle), localizedColors, selectedMorningRgb) { selectedMorningRgb = it }
         ui.addColorDotPicker(colorsCard, DemoModeHelper.str(context, R.string.ui_1ccb808d), localizedColors, selectedEveningRgb) { selectedEveningRgb = it }
         ui.addColorDotPicker(colorsCard, DemoModeHelper.str(context, R.string.ui_452c6e5d), localizedColors, selectedNightRgb) { selectedNightRgb = it }
 
         val initialTintedShifts = prefs.getBoolean(UiStyleHelper.PREF_TINTED_SHIFTS, false)
-        val switchTintedShifts = createToggleRow(
+        val switchTintedShifts = ui.createToggleRow(
             parent = colorsCard,
             title = DemoModeHelper.str(context, R.string.ui_89637cd7),
             subtitle = DemoModeHelper.str(context, R.string.ui_140728a8),
             initialChecked = initialTintedShifts
         )
 
-        val displayCard = createSectionCard(secCal, DemoModeHelper.str(context, R.string.ui_5715babd))
+        val displayCard = ui.createSectionCard(secCal, DemoModeHelper.str(context, R.string.ui_5715babd))
 
         val initialShowShiftPeriods = prefs.getBoolean("show_shift_periods", true)
-        val periodDetailsContainer = createCollapsibleContainer(initialShowShiftPeriods)
+        val periodDetailsContainer = ui.createCollapsibleContainer(initialShowShiftPeriods)
 
-        val switchShowShiftPeriods = createToggleRow(
+        val switchShowShiftPeriods = ui.createToggleRow(
             parent = displayCard,
             title = DemoModeHelper.str(context, R.string.ui_e0b683d4),
             subtitle = DemoModeHelper.str(context, R.string.ui_cdaa07cb),
             initialChecked = initialShowShiftPeriods
         ) { enabled ->
-            animateCollapsibleSection(periodDetailsContainer, enabled)
+            ui.animateCollapsibleSection(periodDetailsContainer, enabled)
         }
 
         displayCard.addView(periodDetailsContainer)
 
         val initialPeriodBalance = prefs.getBoolean(PeriodBalanceManager.PREF_ENABLED, true)
-        val switchPeriodBalance = createToggleRow(
+        val switchPeriodBalance = ui.createToggleRow(
             parent = displayCard,
             title = DemoModeHelper.str(context, R.string.ui_e706a128),
             subtitle = DemoModeHelper.str(context, R.string.ui_7d97999e),
@@ -897,7 +876,7 @@ object SettingsDialogHelper {
         )
 
         val initialShowHolidays = prefs.getBoolean("show_finnish_holidays", true)
-        val switchShowHolidays = createToggleRow(
+        val switchShowHolidays = ui.createToggleRow(
             parent = displayCard,
             title = DemoModeHelper.str(context, R.string.ui_d0b8aa4d),
             subtitle = DemoModeHelper.str(context, R.string.ui_3dfb1972),
@@ -905,7 +884,7 @@ object SettingsDialogHelper {
         )
 
         val initialShortRest = prefs.getBoolean("show_short_rest_warning", true)
-        val switchShortRest = createToggleRow(
+        val switchShortRest = ui.createToggleRow(
             parent = displayCard,
             title = DemoModeHelper.str(context, R.string.ui_66c21b42),
             subtitle = DemoModeHelper.str(context, R.string.ui_ca795625),
@@ -913,24 +892,24 @@ object SettingsDialogHelper {
         )
 
         val initialHighlightOther = prefs.getBoolean("highlight_other_location_shifts", true)
-        val otherDetailsContainer = createCollapsibleContainer(initialHighlightOther)
-        val switchHighlightOther = createToggleRow(
+        val otherDetailsContainer = ui.createCollapsibleContainer(initialHighlightOther)
+        val switchHighlightOther = ui.createToggleRow(
             parent = displayCard,
             title = DemoModeHelper.str(context, R.string.ui_8339744f),
             subtitle = DemoModeHelper.str(context, R.string.ui_617d1ac6),
             initialChecked = initialHighlightOther
         ) { enabled ->
-            animateCollapsibleSection(otherDetailsContainer, enabled)
+            ui.animateCollapsibleSection(otherDetailsContainer, enabled)
         }
         otherDetailsContainer.addView(
-            createLabel(DemoModeHelper.str(context, R.string.ui_c31d1f3f))
+            ui.createLabel(DemoModeHelper.str(context, R.string.ui_c31d1f3f))
         )
         val editHomeUnit = EditText(context).apply {
             hint = DemoModeHelper.str(context, R.string.ui_3bf6949d)
             setText(prefs.getString("home_unit_name", ""))
             inputType = InputType.TYPE_CLASS_TEXT
             isSingleLine = true
-            styleEditText(this)
+            ui.styleEditText(this)
         }
         otherDetailsContainer.addView(editHomeUnit)
         displayCard.addView(otherDetailsContainer)
@@ -938,31 +917,31 @@ object SettingsDialogHelper {
         // =====================================================================
         // OSIO 3: ILMOITUKSET & TOIMINNOT (secNotif)
         // =====================================================================
-        val actionCard = createSectionCard(secNotif, DemoModeHelper.str(context, R.string.ui_9de8ef69))
+        val actionCard = ui.createSectionCard(secNotif, DemoModeHelper.str(context, R.string.ui_9de8ef69))
 
-        val reminderDetailsContainer = createCollapsibleContainer(initialShiftReminders)
+        val reminderDetailsContainer = ui.createCollapsibleContainer(initialShiftReminders)
 
-        val switchShiftReminders = createToggleRow(
+        val switchShiftReminders = ui.createToggleRow(
             parent = actionCard,
             title = DemoModeHelper.str(context, R.string.ui_fb1acf52),
             subtitle = DemoModeHelper.str(context, R.string.ui_f92cc78b),
             initialChecked = initialShiftReminders
         ) { enabled ->
-            animateCollapsibleSection(reminderDetailsContainer, enabled)
+            ui.animateCollapsibleSection(reminderDetailsContainer, enabled)
         }
 
-        reminderDetailsContainer.addView(createLabel(DemoModeHelper.str(context, R.string.ui_1ec9e937)))
+        reminderDetailsContainer.addView(ui.createLabel(DemoModeHelper.str(context, R.string.ui_1ec9e937)))
         val editReminder = EditText(context).apply {
             setText(prefs.getInt("reminder_minutes", 30).toString())
             inputType = InputType.TYPE_CLASS_NUMBER
             isSingleLine = true
-            styleEditText(this)
+            ui.styleEditText(this)
             UiStyleHelper.applyTabularNums(this)
         }
         reminderDetailsContainer.addView(editReminder)
 
         val switchLivePill = if (Build.VERSION.SDK_INT >= 36) {
-            createToggleRow(
+            ui.createToggleRow(
                 parent = reminderDetailsContainer,
                 title = DemoModeHelper.str(context, R.string.ui_d9e98247),
                 subtitle = DemoModeHelper.str(context, R.string.ui_e8a198c1),
@@ -974,29 +953,29 @@ object SettingsDialogHelper {
         actionCard.addView(reminderDetailsContainer)
 
         val initialGuardEnabled = prefs.getBoolean("forgotten_stamp_guard_enabled", true)
-        val guardDetailsContainer = createCollapsibleContainer(initialGuardEnabled)
-        val switchForgottenGuard = createToggleRow(
+        val guardDetailsContainer = ui.createCollapsibleContainer(initialGuardEnabled)
+        val switchForgottenGuard = ui.createToggleRow(
             parent = actionCard,
             title = DemoModeHelper.str(context, R.string.ui_f4190378),
             subtitle = DemoModeHelper.str(context, R.string.ui_e5c4f8d9),
             initialChecked = initialGuardEnabled
         ) { enabled ->
-            animateCollapsibleSection(guardDetailsContainer, enabled)
+            ui.animateCollapsibleSection(guardDetailsContainer, enabled)
         }
         guardDetailsContainer.addView(
-            createLabel(DemoModeHelper.str(context, R.string.ui_5e7f8755))
+            ui.createLabel(DemoModeHelper.str(context, R.string.ui_5e7f8755))
         )
         val editGuardMinutes = EditText(context).apply {
             setText(prefs.getInt("forgotten_stamp_guard_minutes", 15).toString())
             inputType = InputType.TYPE_CLASS_NUMBER
             isSingleLine = true
-            styleEditText(this)
+            ui.styleEditText(this)
             UiStyleHelper.applyTabularNums(this)
         }
         guardDetailsContainer.addView(editGuardMinutes)
         actionCard.addView(guardDetailsContainer)
 
-        val switchTrackRequests = createToggleRow(
+        val switchTrackRequests = ui.createToggleRow(
             parent = actionCard,
             title = DemoModeHelper.str(context, R.string.ui_7e45b109),
             subtitle = DemoModeHelper.str(context, R.string.ui_b2fed4a5),
@@ -1005,29 +984,29 @@ object SettingsDialogHelper {
 
         val btnTestNotif = Button(context).apply {
             text = DemoModeHelper.str(context, R.string.ui_fc160e5e)
-            styleButton(this, themeBtnHex, themeBorderHex, themeTextPrimary)
+            ui.styleButton(this, themeBtnHex, themeBorderHex, themeTextPrimary)
         }
         actionCard.addView(btnTestNotif)
 
         val btnTestQuickStamp = Button(context).apply {
             text = DemoModeHelper.str(context, R.string.ui_1b29ad65)
-            styleButton(this, themeInfoBg, themeInfoBd, themeInfoFg)
+            ui.styleButton(this, themeInfoBg, themeInfoBd, themeInfoFg)
         }
         actionCard.addView(btnTestQuickStamp)
 
-        val notifStatusCard = createSectionCard(secNotif, DemoModeHelper.str(context, R.string.ui_9435060a))
+        val notifStatusCard = ui.createSectionCard(secNotif, DemoModeHelper.str(context, R.string.ui_9435060a))
         val lastNotifMs = prefs.getLong("last_reminder_sent_ms", 0L)
         val lastNotifLabel = prefs.getString("last_reminder_sent_label", "") ?: ""
         val nextNotifMs = prefs.getLong("next_reminder_ms", 0L)
         val nextNotifLabel = prefs.getString("next_reminder_label", "") ?: ""
 
-        addStatusRow(
+        ui.addStatusRow(
             notifStatusCard,
             DemoModeHelper.str(context, R.string.ui_69e2f68d),
             SettingsSystemHelper.formatTimestamp(lastNotifMs, DemoModeHelper.str(context, R.string.ui_e7e9b9dc), en),
             if (lastNotifMs > 0L) lastNotifLabel else null
         )
-        addStatusRow(
+        ui.addStatusRow(
             notifStatusCard,
             DemoModeHelper.str(context, R.string.ui_15247d11),
             when {
@@ -1038,7 +1017,7 @@ object SettingsDialogHelper {
             if (initialShiftReminders && nextNotifMs > System.currentTimeMillis()) nextNotifLabel else null
         )
 
-        val (exactAlarmValueTv, exactAlarmSubTv) = addStatusRow(
+        val (exactAlarmValueTv, exactAlarmSubTv) = ui.addStatusRow(
             notifStatusCard,
             DemoModeHelper.str(context, R.string.ui_d2cd119a),
             "",
@@ -1046,7 +1025,7 @@ object SettingsDialogHelper {
         )
         notifStatusCard.getChildAt(notifStatusCard.childCount - 1).setOnClickListener { SettingsSystemHelper.openExactAlarmSettings(context) }
 
-        val (notifPermValueTv, notifPermSubTv) = addStatusRow(
+        val (notifPermValueTv, notifPermSubTv) = ui.addStatusRow(
             notifStatusCard,
             DemoModeHelper.str(context, R.string.ui_11273b07),
             "",
@@ -1055,7 +1034,7 @@ object SettingsDialogHelper {
         notifStatusCard.getChildAt(notifStatusCard.childCount - 1).setOnClickListener { SettingsSystemHelper.openNotificationSettings(context) }
 
         val livePillStatusPair = if (Build.VERSION.SDK_INT >= 36) {
-            addStatusRow(
+            ui.addStatusRow(
                 notifStatusCard,
                 DemoModeHelper.str(context, R.string.ui_11fc582a),
                 "",
@@ -1249,7 +1228,7 @@ object SettingsDialogHelper {
         selectSettingsTab(0, slideDirection = 0, animatePill = false)
 
         // Ladataan raskas I/O taustasäikeessä (kalenterit, salatut tunnukset, estotila, muutosten määrä)
-        val asyncInitJob = CoroutineScope(Dispatchers.Main).launch {
+        val asyncInitJob = CoroutineScope(SupervisorJob() + Dispatchers.Main).launch {
             val loadedData = withContext(Dispatchers.IO) {
                 val cals = getAvailableCalendars(context)
                 val u = SecureCredentialManager.getUsername(context) ?: ""
@@ -1306,27 +1285,8 @@ object SettingsDialogHelper {
             btnChanges.text = if (pendingChangesCount > 0) "$baseLabel ($pendingChangesCount)" else baseLabel
         }
 
-        fun checkForAppUpdate() = ui.checkForAppUpdate(
-            en = en,
-            isDialogDismissedProvider = { isDialogDismissed },
-            updateBanner = updateBanner,
-            updateBannerSubTv = updateBannerSubTv,
-            versionSubTv = versionSubTv,
-            btnUpdateApp = btnUpdateApp
-        )
-
-        fun showConfirmSheet(
-            header: String,
-            message: String,
-            positiveLabel: String,
-            negativeLabel: String,
-            positiveDanger: Boolean,
-            onPositive: () -> Unit,
-            onNegative: () -> Unit
-        ) = ui.showConfirmSheet(header, message, positiveLabel, negativeLabel, positiveDanger, onPositive, onNegative)
-
         openConfirmSheetFn = { h, m, posL, negL, danger, onPos, onNeg ->
-            showConfirmSheet(h, m, posL, negL, danger, onPos, onNeg)
+            ui.showConfirmSheet(h, m, posL, negL, danger, onPos, onNeg)
         }
 
         btnSync.setOnClickListener {
@@ -1501,7 +1461,7 @@ object SettingsDialogHelper {
                             val act = context as? Activity
                             if (isDialogDismissed || (act != null && (act.isFinishing || act.isDestroyed))) return@withContext
                             if (targetCalId != null && futureCount > 0) {
-                                showConfirmSheet(
+                                ui.showConfirmSheet(
                                     header = DemoModeHelper.str(context, R.string.ui_e707b642),
                                     message = if (en) {
                                         "Calendar sync was disabled. Do you want to delete the upcoming events added by this app to Google Calendar ($futureCount events)?"
@@ -1629,7 +1589,14 @@ object SettingsDialogHelper {
         }
         dialog.show()
         ViewCompat.requestApplyInsets(rootContainer)
-        checkForAppUpdate()
+        ui.checkForAppUpdate(
+            en = en,
+            isDialogDismissedProvider = { isDialogDismissed },
+            updateBanner = updateBanner,
+            updateBannerSubTv = updateBannerSubTv,
+            versionSubTv = versionSubTv,
+            btnUpdateApp = btnUpdateApp
+        )
     }
 
 }

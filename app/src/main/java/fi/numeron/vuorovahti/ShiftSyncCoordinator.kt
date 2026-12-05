@@ -87,7 +87,7 @@ internal object ShiftSyncCoordinator {
             }
             val displayData = NumeronParser.parseMonthForDisplayDoc(doc)
             if (displayData != null) {
-                NumeronApiClient.saveMonthDisplayCache(context, displayData)
+                NumeronCacheStore.saveMonthDisplayCache(context, displayData)
                 if (isNearMonth || displayData.days.values.any { it.shifts.isNotEmpty() }) {
                     PeriodBalanceManager.recordMonthSnapshot(context, displayData)
                 }
@@ -120,7 +120,7 @@ internal object ShiftSyncCoordinator {
                 if (extraParsed != null) {
                     val extraDisplay = NumeronParser.parseMonthForDisplayDoc(extraDoc)
                     if (extraDisplay != null) {
-                        NumeronApiClient.saveMonthDisplayCache(context, extraDisplay)
+                        NumeronCacheStore.saveMonthDisplayCache(context, extraDisplay)
                         if (extraDisplay.days.values.any { it.shifts.isNotEmpty() }) {
                             PeriodBalanceManager.recordMonthSnapshot(context, extraDisplay)
                         }

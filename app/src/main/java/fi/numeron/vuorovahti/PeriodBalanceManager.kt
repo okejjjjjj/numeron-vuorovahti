@@ -667,7 +667,7 @@ object PeriodBalanceManager {
         val availableMonths = LinkedHashSet<String>()
 
         for (ym in yms) {
-            val cached = NumeronApiClient.loadMonthDisplayCache(context, ym.year, ym.monthValue)
+            val cached = NumeronCacheStore.loadMonthDisplayCache(context, ym.year, ym.monthValue)
             if (cached != null) {
                 availableMonths.add(ym.toString())
                 combined.putAll(cached.days)

@@ -257,7 +257,7 @@ internal object NumeronCacheStore {
                     }
                 }
             }
-            val parsed = NumeronApiClient.parseRequestsJson(context, file.readText(Charsets.UTF_8))
+            val parsed = NumeronRequestsApi.parseRequestsJson(context, file.readText(Charsets.UTF_8))
             if (parsed != null) {
                 synchronized(requestsMemLock) {
                     cachedRequestsByFilter[safe] = CachedRequestsEntry(modMs, fileLen, parsed)

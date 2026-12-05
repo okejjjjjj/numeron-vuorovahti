@@ -51,7 +51,7 @@ internal fun NativeShiftsView.renderCalendarGridInternal() {
     val showShortRest = prefs.getBoolean("show_short_rest_warning", true)
     val highlightOther = prefs.getBoolean("highlight_other_location_shifts", true)
     val homeUnit = prefs.getString("home_unit_name", "").orEmpty()
-    val anchorMonday = resolvePeriodAnchorMonday()
+    val anchorMonday = ShiftDomainUtils.resolvePeriodAnchorMonday(context)
 
     // Ratkaistaan teemavärit kerran ennen viikko- ja päiväsilmukoita
     val accentHex = UiStyleHelper.accentHex(context)
@@ -70,26 +70,26 @@ internal fun NativeShiftsView.renderCalendarGridInternal() {
     val cardAltHex = UiStyleHelper.cardAltHex(context)
     val (reqBg, reqBd, reqFgHex) = UiStyleHelper.requestColors(context)
 
-    val dividerColor = Color.parseColor(UiStyleHelper.gridDividerHex(context))
-    val textHintColor = Color.parseColor(UiStyleHelper.textHintHex(context))
-    val textMutedColor = Color.parseColor(textMutedHex)
-    val textSoftColor = Color.parseColor(UiStyleHelper.textSoftHex(context))
-    val weekendTextColor = Color.parseColor(UiStyleHelper.weekendTextHex(context))
-    val holidayTextColor = Color.parseColor(UiStyleHelper.holidayTextHex(context))
-    val holidaySubTextColor = Color.parseColor(UiStyleHelper.holidaySubTextHex(context))
-    val otherMonthTextColor = Color.parseColor(UiStyleHelper.otherMonthTextHex(context))
-    val otherMonthWeekendTextColor = Color.parseColor(UiStyleHelper.otherMonthWeekendTextHex(context))
-    val otherMonthHolidayTextColor = Color.parseColor(UiStyleHelper.otherMonthHolidayTextHex(context))
-    val todayCircleTextColor = Color.parseColor(UiStyleHelper.todayCircleTextHex(context))
-    val accentColor = Color.parseColor(accentHex)
-    val positiveTextColor = Color.parseColor(UiStyleHelper.positiveTextHex(context))
-    val negativeTextColor = Color.parseColor(UiStyleHelper.negativeTextHex(context))
-    val commentDotColor = Color.parseColor("#F59E0B")
-    val sickSubTextColor = Color.parseColor("#FECACA")
-    val vacBgColor = Color.parseColor("#15803D")
-    val sickBgColor = Color.parseColor("#B91C1C")
-    val otherAbsBgColor = Color.parseColor("#334155")
-    val otherAbsFgColor = Color.parseColor("#F1F5F9")
+    val dividerColor = UiStyleHelper.parseColorCached(UiStyleHelper.gridDividerHex(context))
+    val textHintColor = UiStyleHelper.parseColorCached(UiStyleHelper.textHintHex(context))
+    val textMutedColor = UiStyleHelper.parseColorCached(textMutedHex)
+    val textSoftColor = UiStyleHelper.parseColorCached(UiStyleHelper.textSoftHex(context))
+    val weekendTextColor = UiStyleHelper.parseColorCached(UiStyleHelper.weekendTextHex(context))
+    val holidayTextColor = UiStyleHelper.parseColorCached(UiStyleHelper.holidayTextHex(context))
+    val holidaySubTextColor = UiStyleHelper.parseColorCached(UiStyleHelper.holidaySubTextHex(context))
+    val otherMonthTextColor = UiStyleHelper.parseColorCached(UiStyleHelper.otherMonthTextHex(context))
+    val otherMonthWeekendTextColor = UiStyleHelper.parseColorCached(UiStyleHelper.otherMonthWeekendTextHex(context))
+    val otherMonthHolidayTextColor = UiStyleHelper.parseColorCached(UiStyleHelper.otherMonthHolidayTextHex(context))
+    val todayCircleTextColor = UiStyleHelper.parseColorCached(UiStyleHelper.todayCircleTextHex(context))
+    val accentColor = UiStyleHelper.parseColorCached(accentHex)
+    val positiveTextColor = UiStyleHelper.parseColorCached(UiStyleHelper.positiveTextHex(context))
+    val negativeTextColor = UiStyleHelper.parseColorCached(UiStyleHelper.negativeTextHex(context))
+    val commentDotColor = UiStyleHelper.parseColorCached("#F59E0B")
+    val sickSubTextColor = UiStyleHelper.parseColorCached("#FECACA")
+    val vacBgColor = UiStyleHelper.parseColorCached("#15803D")
+    val sickBgColor = UiStyleHelper.parseColorCached("#B91C1C")
+    val otherAbsBgColor = UiStyleHelper.parseColorCached("#334155")
+    val otherAbsFgColor = UiStyleHelper.parseColorCached("#F1F5F9")
 
     // Pehmeä viikonpäiväotsikkorivi ilman raskaita ristikon pystyviivoja
     val headerRow = LinearLayout(context).apply {
@@ -183,7 +183,7 @@ internal fun NativeShiftsView.renderCalendarGridInternal() {
         val periodEnd = period.end
         val isPeriodStartRow = (weekStart == periodStart)
         val periodAccentHex = if (abs(period.index) % 2L == 0L) accentHex else accentAltHex
-        val periodAccentColor = Color.parseColor(periodAccentHex)
+        val periodAccentColor = UiStyleHelper.parseColorCached(periodAccentHex)
 
         val periodBalance = if (balanceEnabled) {
             periodBalanceCache.getOrPut(periodStart) {
@@ -285,7 +285,7 @@ internal fun NativeShiftsView.renderCalendarGridInternal() {
                     val daysLeft = ChronoUnit.DAYS.between(today, periodDeadline.deadlineDate)
                     val dlLabel = if (en) "Requests by $dlShort" else "Toiveet $dlShort asti"
                     val dlColor = if (daysLeft <= 3L) {
-                        Color.parseColor(UiStyleHelper.warningIconHex(context))
+                        UiStyleHelper.parseColorCached(UiStyleHelper.warningIconHex(context))
                     } else {
                         periodAccentColor
                     }
@@ -511,7 +511,7 @@ internal fun NativeShiftsView.renderCalendarGridInternal() {
             if (isCurrentMonth && dayData != null) {
                 for (shift in dayData.shifts) {
                     shiftCount++
-                    totalMinutes += shiftDurationMinutes(date, shift)
+                    totalMinutes += ShiftDomainUtils.shiftDurationMinutes(date, shift)
                     when (classifyShift(shift)) {
                         ShiftKind.NIGHT -> nightCount++
                         ShiftKind.EVENING -> eveningCount++
@@ -860,7 +860,7 @@ internal fun NativeShiftsView.renderCalendarGridInternal() {
                     }
                     val starTv = TextView(context).apply {
                         text = "✦"
-                        setTextColor(Color.parseColor(markerFgHex))
+                        setTextColor(UiStyleHelper.parseColorCached(markerFgHex))
                         UiStyleHelper.applyCappedTextSize(this, 10.5f)
                         setTypeface(null, Typeface.BOLD)
                         maxLines = 1

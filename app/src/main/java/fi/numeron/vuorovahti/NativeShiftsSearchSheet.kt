@@ -115,7 +115,7 @@ internal fun NativeShiftsView.showShiftSearchSheet() {
             computeShortRestMinutes(targetDate, loadedDaysMap)
         } else null
         val dayBalance = if (PeriodBalanceManager.isEnabled(context) && !DemoModeHelper.isDemoEnabled(context)) {
-            val period = resolvePeriodRange(targetDate, resolvePeriodAnchorMonday())
+            val period = resolvePeriodRange(targetDate, ShiftDomainUtils.resolvePeriodAnchorMonday(context))
             val available = loadedYearMonths.mapTo(LinkedHashSet()) { it.toString() }
             PeriodBalanceManager.computePeriodBalance(
                 context = context,
@@ -157,7 +157,7 @@ internal fun NativeShiftsView.showShiftSearchSheet() {
         }
 
         if (selectedFilter == "FREE_WEEKENDS") {
-            val anchorMonday = resolvePeriodAnchorMonday()
+            val anchorMonday = ShiftDomainUtils.resolvePeriodAnchorMonday(context)
             val scheduledPeriodIndices = HashSet<Long>()
             var maxScheduledPeriodEnd: LocalDate? = null
             for ((d, day) in loadedDaysMap) {
@@ -362,7 +362,7 @@ internal fun NativeShiftsView.showShiftSearchSheet() {
                 val demoShifts = DemoModeHelper.generateDemoWorkShifts(context)
                 for (mOff in -1L..5L) {
                     val ym = nowYm.plusMonths(mOff)
-                    val data = NumeronApiClient.buildMonthDisplayFromCachedShifts(demoShifts, ym.year, ym.monthValue)
+                    val data = NumeronCacheStore.buildMonthDisplayFromCachedShifts(demoShifts, ym.year, ym.monthValue)
                     if (data != null) {
                         map.putAll(data.days)
                         monthsWithData.add(ym)
@@ -373,12 +373,12 @@ internal fun NativeShiftsView.showShiftSearchSheet() {
                 for (mOff in -1L..5L) {
                     val ym = nowYm.plusMonths(mOff)
                     val mem = getMemoryMonth(ym)?.first
-                    val disk = mem ?: NumeronApiClient.loadMonthDisplayCache(context, ym.year, ym.monthValue)?.also { loaded ->
-                        val savedAt = NumeronApiClient.getMonthCacheSavedAtMs(context, ym.year, ym.monthValue)
+                    val disk = mem ?: NumeronCacheStore.loadMonthDisplayCache(context, ym.year, ym.monthValue)?.also { loaded ->
+                        val savedAt = NumeronCacheStore.getMonthCacheSavedAtMs(context, ym.year, ym.monthValue)
                         storeMemoryMonth(ym, loaded, savedAt)
                     }
                     val data = disk ?: cachedShifts?.let {
-                        NumeronApiClient.buildMonthDisplayFromCachedShifts(it, ym.year, ym.monthValue)
+                        NumeronCacheStore.buildMonthDisplayFromCachedShifts(it, ym.year, ym.monthValue)
                     }
                     if (data != null) {
                         map.putAll(data.days)
@@ -393,7 +393,7 @@ internal fun NativeShiftsView.showShiftSearchSheet() {
                 .filter { it.value.shifts.isNotEmpty() }
                 .maxOfOrNull { it.key }
                 ?: nowYm.atEndOfMonth()
-            val horizon = resolvePeriodRange(lastShiftDate, resolvePeriodAnchorMonday()).end
+            val horizon = resolvePeriodRange(lastShiftDate, ShiftDomainUtils.resolvePeriodAnchorMonday(context)).end
             Triple(map, monthsWithData, horizon)
         }
         if (dialog.isShowing) {

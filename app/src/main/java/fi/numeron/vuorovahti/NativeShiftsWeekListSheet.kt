@@ -2,7 +2,6 @@ package fi.numeron.vuorovahti
 
 import android.content.Context
 import android.content.res.ColorStateList
-import android.graphics.Color
 import android.graphics.Typeface
 import android.util.TypedValue
 import android.view.Gravity
@@ -41,7 +40,7 @@ internal fun NativeShiftsView.buildDemoWeekEntries(wkMon: LocalDate): List<DayLi
         val d = wkMon.plusDays(off)
         val ym = YearMonth.from(d)
         val monthData = monthCache.getOrPut(ym) {
-            NumeronApiClient.buildMonthDisplayFromCachedShifts(demoShifts, ym.year, ym.monthValue)
+            NumeronCacheStore.buildMonthDisplayFromCachedShifts(demoShifts, ym.year, ym.monthValue)
         }
         val dayData = monthData?.days?.get(d)
         val comments = if (d == LocalDate.now()) {
@@ -70,14 +69,14 @@ internal fun NativeShiftsView.isNewRequestBlockedForPeriod(targetDate: LocalDate
 internal fun NativeShiftsView.showSurroundingDaysListSheet(initialDate: LocalDate, onDismissReturn: (() -> Unit)? = null) {
     val en = DemoModeHelper.isEnglish(context)
     val accentHex = UiStyleHelper.accentHex(context)
-    val accentColor = Color.parseColor(accentHex)
+    val accentColor = UiStyleHelper.parseColorCached(accentHex)
     val cardHex = UiStyleHelper.cardHex(context)
     val altBg = UiStyleHelper.cardAltHex(context)
     val btnBg = UiStyleHelper.headerCellHex(context)
-    val primaryColor = Color.parseColor(UiStyleHelper.textPrimaryHex(context))
-    val softColor = Color.parseColor(UiStyleHelper.textSoftHex(context))
-    val mutedColor = Color.parseColor(UiStyleHelper.textMutedHex(context))
-    val holidayColor = Color.parseColor(UiStyleHelper.holidayTextHex(context))
+    val primaryColor = UiStyleHelper.parseColorCached(UiStyleHelper.textPrimaryHex(context))
+    val softColor = UiStyleHelper.parseColorCached(UiStyleHelper.textSoftHex(context))
+    val mutedColor = UiStyleHelper.parseColorCached(UiStyleHelper.textMutedHex(context))
+    val holidayColor = UiStyleHelper.parseColorCached(UiStyleHelper.holidayTextHex(context))
     val prefs = context.getSharedPreferences("NumeronPrefs", Context.MODE_PRIVATE)
     val morningRgb = prefs.getInt("color_morning_rgb", SettingsDialogHelper.DEFAULT_MORNING_RGB)
     val eveningRgb = prefs.getInt("color_evening_rgb", SettingsDialogHelper.DEFAULT_EVENING_RGB)
@@ -221,7 +220,7 @@ internal fun NativeShiftsView.showSurroundingDaysListSheet(initialDate: LocalDat
         val weekHasWorkOrAbsence = entries.any { it.shifts.isNotEmpty() || it.absences.isNotEmpty() }
         val combinedMap = buildCombinedDayMap()
         val cachedUserRequests = ShiftRequestsHelper.loadDistinctUserRequests(context)
-        val anchorMonday = resolvePeriodAnchorMonday()
+        val anchorMonday = ShiftDomainUtils.resolvePeriodAnchorMonday(context)
         val balanceEnabled = PeriodBalanceManager.isEnabled(context) && !DemoModeHelper.isDemoEnabled(context)
         val availableMonths = combinedMap.keys.mapTo(LinkedHashSet()) { YearMonth.from(it).toString() }
         val periodBalanceCache = HashMap<LocalDate, PeriodBalanceResult?>()
@@ -397,7 +396,7 @@ internal fun NativeShiftsView.showSurroundingDaysListSheet(initialDate: LocalDat
                         } else {
                             "Toteutunut: ${entry.shifts.first().startText}–${entry.shifts.last().endText} ($actualDur) • $diffStr"
                         }
-                        setTextColor(Color.parseColor(cFg))
+                        setTextColor(UiStyleHelper.parseColorCached(cFg))
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
                         setTypeface(null, Typeface.BOLD)
                         setPadding(0, dp(1), 0, 0)
@@ -448,7 +447,7 @@ internal fun NativeShiftsView.showSurroundingDaysListSheet(initialDate: LocalDat
                     dayCard.addView(
                         TextView(context).apply {
                             text = chNote
-                            setTextColor(Color.parseColor(iFg))
+                            setTextColor(UiStyleHelper.parseColorCached(iFg))
                             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
                             setTypeface(null, Typeface.BOLD)
                             background = UiStyleHelper.hairlineBg(context, iBg, 8f, iBd)
@@ -470,7 +469,7 @@ internal fun NativeShiftsView.showSurroundingDaysListSheet(initialDate: LocalDat
                 dayCard.addView(
                     TextView(context).apply {
                         text = absItem.title
-                        setTextColor(Color.parseColor(abFg))
+                        setTextColor(UiStyleHelper.parseColorCached(abFg))
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
                         setTypeface(null, Typeface.BOLD)
                         background = UiStyleHelper.hairlineBg(context, abBg, 8f, abBd)
@@ -486,7 +485,7 @@ internal fun NativeShiftsView.showSurroundingDaysListSheet(initialDate: LocalDat
                 dayCard.addView(
                     TextView(context).apply {
                         text = (DemoModeHelper.str(context, R.string.ui_ab145813)) + entry.comments.joinToString("; ")
-                        setTextColor(Color.parseColor(cFg))
+                        setTextColor(UiStyleHelper.parseColorCached(cFg))
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
                         background = UiStyleHelper.hairlineBg(context, cBg, 8f, cBd)
                         setPadding(dp(10), dp(6), dp(10), dp(6))
@@ -524,7 +523,7 @@ internal fun NativeShiftsView.showSurroundingDaysListSheet(initialDate: LocalDat
                 dayCard.addView(
                     TextView(context).apply {
                         text = displayText
-                        setTextColor(Color.parseColor(rFg))
+                        setTextColor(UiStyleHelper.parseColorCached(rFg))
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
                         setTypeface(null, Typeface.BOLD)
                         background = UiStyleHelper.hairlineBg(context, rBg, 8f, rBd)
@@ -573,7 +572,7 @@ internal fun NativeShiftsView.showSurroundingDaysListSheet(initialDate: LocalDat
                     rRow.addView(
                         TextView(context).apply {
                             text = oReq.typeName
-                            setTextColor(Color.parseColor(rFg))
+                            setTextColor(UiStyleHelper.parseColorCached(rFg))
                             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
                             setTypeface(null, Typeface.BOLD)
                         },
@@ -582,7 +581,7 @@ internal fun NativeShiftsView.showSurroundingDaysListSheet(initialDate: LocalDat
                     rRow.addView(
                         TextView(context).apply {
                             text = oReq.count.toString()
-                            setTextColor(Color.parseColor(rFg))
+                            setTextColor(UiStyleHelper.parseColorCached(rFg))
                             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
                             setTypeface(null, Typeface.BOLD)
                             UiStyleHelper.applyTabularNums(this)

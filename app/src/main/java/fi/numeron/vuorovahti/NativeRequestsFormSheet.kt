@@ -296,7 +296,7 @@ internal fun NativeRequestsView.openRequestFormSheetInternal(
                             loadingBox.visibility = View.VISIBLE
                             activeFormJob?.cancel()
                             activeFormJob = scope.launch {
-                                val reloaded = NumeronApiClient.fetchRequestFormState(
+                                val reloaded = NumeronRequestsApi.fetchRequestFormState(
                                     context = context,
                                     requestId = null,
                                     preselectedDate = dateFrom,
@@ -637,7 +637,7 @@ internal fun NativeRequestsView.openRequestFormSheetInternal(
             setBusy(true)
             activeFormJob?.cancel()
             activeFormJob = scope.launch {
-                val res = NumeronApiClient.submitRequestForm(
+                val res = NumeronRequestsApi.submitRequestForm(
                     context = context,
                     formState = activeState,
                     selectedTypeId = selectedTypeId,
@@ -721,7 +721,7 @@ internal fun NativeRequestsView.openRequestFormSheetInternal(
                     setBusy(true)
                     activeFormJob?.cancel()
                     activeFormJob = scope.launch {
-                        val delRes = NumeronApiClient.submitRequestForm(
+                        val delRes = NumeronRequestsApi.submitRequestForm(
                             context = context,
                             formState = activeState,
                             selectedTypeId = selectedTypeId,
@@ -793,7 +793,7 @@ internal fun NativeRequestsView.openRequestFormSheetInternal(
             preselectedDate != null -> preselectedDate
             else -> minAllowedDate
         }
-        val loaded = NumeronApiClient.fetchRequestFormState(
+        val loaded = NumeronRequestsApi.fetchRequestFormState(
             context = context,
             requestId = requestId,
             preselectedDate = effectivePreselectedDate,

@@ -119,7 +119,7 @@ class ShiftWidgetProvider : AppWidgetProvider() {
             val isClockedIn = if (isDemo) {
                 prefs.getBoolean("demo_stamped_in", false)
             } else {
-                NumeronApiClient.loadCachedStampingState(context)
+                NumeronCacheStore.loadCachedStampingState(context)
                     ?.nextDirection?.equals("OUT", ignoreCase = true) == true
             }
 
@@ -189,14 +189,14 @@ class ShiftWidgetProvider : AppWidgetProvider() {
                     displayShift.title
                 }
             } else {
-                mainLine = DemoModeHelper.str(context, R.string.ui_36b5b81e)
+                mainLine = DemoModeHelper.str(context, R.string.widget_no_shifts)
                 subLine = DemoModeHelper.str(context, R.string.ui_b3124d45)
             }
 
             val btnLabel = if (isClockedIn) {
                 DemoModeHelper.str(context, R.string.ui_f29239cb)
             } else {
-                DemoModeHelper.str(context, R.string.ui_d1a888b8)
+                DemoModeHelper.str(context, R.string.widget_stamp_in_short)
             }
             val btnBg = if (isClockedIn) R.drawable.bg_notif_btn_out else R.drawable.bg_notif_btn_in
             val cardBg = when {

@@ -291,7 +291,7 @@ internal fun NativeStampView.findNextUpcomingShiftText(preloadedShifts: List<Wor
         var bestDt: LocalDateTime? = null
         var bestLabel = ""
         for (ym in months) {
-            val monthCache = NumeronApiClient.loadMonthDisplayCache(context, ym.year, ym.monthValue) ?: continue
+            val monthCache = NumeronCacheStore.loadMonthDisplayCache(context, ym.year, ym.monthValue) ?: continue
             for ((d, day) in monthCache.days) {
                 if (d.isBefore(today)) continue
                 for (sh in day.shifts) {

@@ -127,20 +127,41 @@ object CalendarChangeTracker {
         }
     }
 
+    @Volatile
+    private var cachedChangesRaw: String? = null
+    @Volatile
+    private var cachedChangesList: List<CalendarChangeItem>? = null
+
+    fun preload(context: Context) {
+        getLastChanges(context.applicationContext)
+    }
+
     fun saveChanges(context: Context, changes: List<CalendarChangeItem>) = synchronized(trackerLock) {
         val arr = JSONArray()
         for (item in changes) {
             arr.put(item.toJson())
         }
+        val serialized = arr.toString()
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit()
-            .putString(KEY_CHANGES, arr.toString())
+            .putString(KEY_CHANGES, serialized)
             .apply()
+        cachedChangesRaw = serialized
+        cachedChangesList = changes.toList()
     }
 
     fun getLastChanges(context: Context): List<CalendarChangeItem> = synchronized(trackerLock) {
         val raw = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .getString(KEY_CHANGES, null) ?: return@synchronized emptyList()
+            .getString(KEY_CHANGES, null)
+        if (raw == null) {
+            cachedChangesRaw = null
+            cachedChangesList = emptyList()
+            return@synchronized emptyList()
+        }
+        val mem = cachedChangesList
+        if (mem != null && raw == cachedChangesRaw) {
+            return@synchronized mem
+        }
         val result = mutableListOf<CalendarChangeItem>()
         try {
             val arr = JSONArray(raw)
@@ -152,7 +173,10 @@ object CalendarChangeTracker {
             }
         } catch (_: Exception) {
         }
-        result
+        val snapshot = result.toList()
+        cachedChangesRaw = raw
+        cachedChangesList = snapshot
+        snapshot
     }
 
     fun mergeChanges(context: Context, newChanges: List<CalendarChangeItem>) = synchronized(trackerLock) {

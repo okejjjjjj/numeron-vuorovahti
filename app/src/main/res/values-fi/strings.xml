@@ -163,7 +163,6 @@
     <string name="ui_cd7d34c7">Illat</string>
     <string name="ui_98f9b672">Yöt</string>
     <string name="ui_e4be8b72">Lomat</string>
-    <string name="ui_0aa3a460">Toiveet</string>
     <string name="ui_fb0e4405">Lisää</string>
     <string name="ui_42ba9a75">Aktiiviset</string>
     <string name="ui_257e3942">Myös vanhat</string>
@@ -204,7 +203,6 @@
     <string name="ui_7d97999e">Vertaa toteutuneita tunteja julkaistuun listaan. Automaattinen seuranta alkaa seuraavasta uudesta listasta.</string>
     <string name="ui_617d1ac6">Korostaa muut kuin kotiosaston työvuorot kalenterissa ja listassa</string>
     <string name="ui_c93a358a">Automaattinen kirjautuminen pysäytettiin virheellisen tunnuksen tai salasanan vuoksi. Tarkista tiedot ja tallenna.</string>
-    <string name="ui_99161c33">Asetukset</string>
     <string name="ui_08228954">Numeron Vuorovahti</string>
     <string name="ui_d501ad75">Yleiset</string>
     <string name="ui_872a78e9">Kalenteri</string>
@@ -250,7 +248,6 @@
     <string name="ui_d56c95b7">Hae ja päivitä työvuorot nyt</string>
     <string name="ui_91c04807">Hallitse kalenterimuutoksia</string>
     <string name="ui_1db049a2">Vuorovärit ja tyyli</string>
-    <string name="ui_32f7cd47">Aamuvuoro</string>
     <string name="ui_1ccb808d">Iltavuoro</string>
     <string name="ui_452c6e5d">Yövuoro</string>
     <string name="ui_89637cd7">Pehmeä vuoropalkkien tyyli (Tinted)</string>
@@ -439,8 +436,23 @@
     <string name="ui_47a43d2d">SEURAAVA VUORO</string>
     <string name="ui_5e794dcb">Huomenna</string>
     <string name="ui_bf3bc037">Eilen</string>
-    <string name="ui_36b5b81e">Ei tulevia vuoroja</string>
     <string name="ui_b3124d45">Napauta avataksesi Vuorovahti</string>
     <string name="ui_f29239cb">ULOS</string>
-    <string name="ui_d1a888b8">SISÄÄN</string>
+    <string name="ui_e910d5f3">&lt;p&gt;Unohtuneen leimauksen voi lisätä suoraan Leimaus-näkymän &lt;b&gt;Lisää puuttuva leimaus&lt;/b&gt; -toiminnolla.&lt;/p&gt;</string>
+    <string name="ui_1caa24d7">&lt;p&gt;Järjestelmässä on lyhyt huoltokatko sunnuntain vastaisena yönä klo 02.00–03.00.&lt;/p&gt;</string>
+    <string name="ui_8ea76a21">Työvuoro</string>
+    <string name="ui_f50d4143">Ilta • Hoitaja</string>
+    <string name="ui_86486bfe">Yö • Hoitaja</string>
+    <string name="ui_7682b2ff">Vuosiloma (Demo)</string>
+    <string name="ui_6f95e6ef">Sairausloma (Demo)</string>
+    <string name="ui_0b6cfdee">Mennyt sairauslomapäivä</string>
+    <string name="ui_4274953f">Osapäivä / lyhyt vuoro • Hoitaja</string>
+    <string name="ui_db9d273d">Vuosiloma</string>
+    <string name="ui_165e7136">Vapaapäivä</string>
+    <string name="ui_552d6a06">Perhejuhla</string>
+    <string name="ui_01bf96af">Hyväksytty</string>
+    <string name="ui_7c52c084">Odottaa käsittelyä</string>
+    <string name="ui_bf7c0a81">Työvuorotoiveet tulevalle jaksolle</string>
+    <string name="ui_e97111fd">Päivitetty ohje työaikaleimauksiin</string>
+    <string name="ui_6b731233">Suunniteltu huoltokatko viikonloppuna</string>
 </resources>

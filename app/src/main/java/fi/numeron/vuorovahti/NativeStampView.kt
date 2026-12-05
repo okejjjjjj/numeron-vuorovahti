@@ -655,13 +655,13 @@ class NativeStampView(
         val cardAlt = UiStyleHelper.cardAltHex(context)
         val headerBtn = UiStyleHelper.headerCellHex(context)
         val accent = UiStyleHelper.accentHex(context)
-        val mutedColor = Color.parseColor(UiStyleHelper.textMutedHex(context))
-        val secondaryColor = Color.parseColor(UiStyleHelper.textSecondaryHex(context))
-        val primaryColor = Color.parseColor(UiStyleHelper.textPrimaryHex(context))
-        val strongColor = Color.parseColor(UiStyleHelper.textStrongHex(context))
-        val accentColor = Color.parseColor(accent)
+        val mutedColor = UiStyleHelper.parseColorCached(UiStyleHelper.textMutedHex(context))
+        val secondaryColor = UiStyleHelper.parseColorCached(UiStyleHelper.textSecondaryHex(context))
+        val primaryColor = UiStyleHelper.parseColorCached(UiStyleHelper.textPrimaryHex(context))
+        val strongColor = UiStyleHelper.parseColorCached(UiStyleHelper.textStrongHex(context))
+        val accentColor = UiStyleHelper.parseColorCached(accent)
 
-        setBackgroundColor(Color.parseColor(bg))
+        setBackgroundColor(UiStyleHelper.parseColorCached(bg))
         topLoadingBar.indeterminateTintList = ColorStateList.valueOf(accentColor)
         UiStyleHelper.configureSwipeRefresh(swipeRefresh)
         todayCard.background = UiStyleHelper.heroCornerAccentBg(
@@ -700,7 +700,7 @@ class NativeStampView(
         txtShiftWorkplace.setTextColor(accentColor)
         txtShiftDetails.setTextColor(secondaryColor)
         txtShiftRemaining.setTextColor(secondaryColor)
-        txtNextShift.setTextColor(Color.parseColor(UiStyleHelper.textSoftHex(context)))
+        txtNextShift.setTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.textSoftHex(context)))
 
         txtStampCaption.setTextColor(mutedColor)
         btnOptionsToggle.setTextColor(secondaryColor)
@@ -708,7 +708,7 @@ class NativeStampView(
         btnReasonSelector.setTextColor(primaryColor)
         txtCommentLabel.setTextColor(mutedColor)
         editComment.setTextColor(strongColor)
-        editComment.setHintTextColor(Color.parseColor(UiStyleHelper.textHintHex(context)))
+        editComment.setHintTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.textHintHex(context)))
         btnForgotten.setTextColor(accentColor)
         btnForgotten.setCompoundDrawables(
             UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_plus, accent, 15),
@@ -795,7 +795,7 @@ class NativeStampView(
 
         if (prevMode != null && prevMode != mode && prevColors != null && isAttachedToWindow) {
             val radiusPx = UiStyleHelper.dpF(context, 12f)
-            val strokeCol = strokeHex?.takeIf { it.isNotEmpty() }?.let { Color.parseColor(it) }
+            val strokeCol = strokeHex?.takeIf { it.isNotEmpty() }?.let { UiStyleHelper.parseColorCached(it) }
             val animGrad = GradientDrawable(
                 GradientDrawable.Orientation.TOP_BOTTOM,
                 intArrayOf(prevColors.first, prevColors.second)
@@ -809,7 +809,7 @@ class NativeStampView(
                 cornerRadius = radiusPx
                 setColor(Color.WHITE)
             }
-            btnPunch.background = RippleDrawable(ColorStateList.valueOf(Color.parseColor(rippleHex)), animGrad, mask)
+            btnPunch.background = RippleDrawable(ColorStateList.valueOf(UiStyleHelper.parseColorCached(rippleHex)), animGrad, mask)
 
             var cancelled = false
             punchColorAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
@@ -1092,7 +1092,7 @@ class NativeStampView(
         } else {
             UiStyleHelper.negativeColors(context)
         }
-        txtPeriodBalance.setTextColor(Color.parseColor(fgH))
+        txtPeriodBalance.setTextColor(UiStyleHelper.parseColorCached(fgH))
         txtPeriodBalance.background = UiStyleHelper.hairlineBg(context, bgH, 12f, bdH)
         txtPeriodBalance.visibility = View.VISIBLE
     }
@@ -1188,11 +1188,11 @@ class NativeStampView(
             txtNextShift.visibility = View.GONE
             txtShiftTimes.visibility = View.VISIBLE
             txtShiftTimes.alpha = 1f
-            txtShiftTimes.setTextColor(Color.parseColor(UiStyleHelper.textStrongHex(context)))
+            txtShiftTimes.setTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.textStrongHex(context)))
             txtShiftTimes.text = DemoModeHelper.str(context, R.string.ui_53c64688)
             txtShiftWorkplace.visibility = View.VISIBLE
             txtShiftWorkplace.alpha = 1f
-            txtShiftWorkplace.setTextColor(Color.parseColor(UiStyleHelper.accentHex(context)))
+            txtShiftWorkplace.setTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.accentHex(context)))
             txtShiftWorkplace.text = DemoModeHelper.str(context, R.string.ui_d2107101)
             txtShiftDetails.visibility = View.GONE
             txtShiftDetails.alpha = 1f
@@ -1203,8 +1203,8 @@ class NativeStampView(
             btnPunch.text = DemoModeHelper.str(context, R.string.ui_698c8260)
             applyPunchButtonStyle(
                 mode = "SETTINGS",
-                startColor = Color.parseColor("#2090D8"),
-                endColor = Color.parseColor("#1675B5"),
+                startColor = UiStyleHelper.parseColorCached("#2090D8"),
+                endColor = UiStyleHelper.parseColorCached("#1675B5"),
                 textColor = Color.WHITE,
                 rippleHex = "#44FFFFFF",
                 strokeHex = "#26FFFFFF",
@@ -1238,8 +1238,8 @@ class NativeStampView(
             var cachedAtMs: Long = lastNetworkFetchMs
 
             val diskResult = withContext(Dispatchers.IO) {
-                val diskState = if (cached == null) NumeronApiClient.loadCachedStampingState(context) else cached
-                val diskMs = if (cached == null) NumeronApiClient.getStampingCacheSavedAtMs(context) else cachedAtMs
+                val diskState = if (cached == null) NumeronCacheStore.loadCachedStampingState(context) else cached
+                val diskMs = if (cached == null) NumeronCacheStore.getStampingCacheSavedAtMs(context) else cachedAtMs
                 val shifts = if (forceNetwork || cachedWorkShifts == null) {
                     CalendarSyncHelper.loadCachedShifts(context)
                 } else {
@@ -1248,7 +1248,7 @@ class NativeStampView(
                 val nextShift = findNextUpcomingShiftText(shifts)
                 val bal = PeriodBalanceManager.computeCurrentPeriodBalance(context)
                 val cachedBuls = if (currentBulletins.isEmpty()) {
-                    NumeronApiClient.loadCachedBulletins(context)
+                    NumeronCacheStore.loadCachedBulletins(context)
                 } else {
                     currentBulletins
                 }
@@ -1344,7 +1344,7 @@ class NativeStampView(
         if (state.shiftTimes.isNotEmpty()) {
             txtShiftTimes.visibility = View.VISIBLE
             txtShiftTimes.text = state.shiftTimes
-            txtShiftTimes.setTextColor(Color.parseColor(if (dimDisplayedShift) UiStyleHelper.textMutedHex(context) else UiStyleHelper.textStrongHex(context)))
+            txtShiftTimes.setTextColor(UiStyleHelper.parseColorCached(if (dimDisplayedShift) UiStyleHelper.textMutedHex(context) else UiStyleHelper.textStrongHex(context)))
             txtShiftTimes.alpha = if (dimDisplayedShift) 0.78f else 1f
         } else {
             txtShiftTimes.visibility = View.GONE
@@ -1354,17 +1354,17 @@ class NativeStampView(
         if (state.shiftWorkplace.isNotEmpty()) {
             txtShiftWorkplace.visibility = View.VISIBLE
             txtShiftWorkplace.text = state.shiftWorkplace
-            txtShiftWorkplace.setTextColor(Color.parseColor(if (dimDisplayedShift) UiStyleHelper.accentSoftHex(context) else UiStyleHelper.accentHex(context)))
+            txtShiftWorkplace.setTextColor(UiStyleHelper.parseColorCached(if (dimDisplayedShift) UiStyleHelper.accentSoftHex(context) else UiStyleHelper.accentHex(context)))
             txtShiftWorkplace.alpha = if (dimDisplayedShift) 0.75f else 1f
         } else if (state.shiftTimes.isEmpty()) {
             txtShiftWorkplace.visibility = View.VISIBLE
             if (completed != null && completed.isNightShift) {
                 txtShiftWorkplace.text = DemoModeHelper.str(context, R.string.ui_2db03d7b)
-                txtShiftWorkplace.setTextColor(Color.parseColor(UiStyleHelper.textMutedHex(context)))
+                txtShiftWorkplace.setTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.textMutedHex(context)))
                 txtShiftWorkplace.alpha = 0.95f
             } else {
                 txtShiftWorkplace.text = DemoModeHelper.str(context, R.string.ui_186065c3)
-                txtShiftWorkplace.setTextColor(Color.parseColor(UiStyleHelper.accentHex(context)))
+                txtShiftWorkplace.setTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.accentHex(context)))
                 txtShiftWorkplace.alpha = 1f
             }
         } else {
@@ -1410,8 +1410,8 @@ class NativeStampView(
         if (isOutNext) {
             applyPunchButtonStyle(
                 mode = "OUT",
-                startColor = Color.parseColor("#DC2626"),
-                endColor = Color.parseColor("#B91C1C"),
+                startColor = UiStyleHelper.parseColorCached("#DC2626"),
+                endColor = UiStyleHelper.parseColorCached("#B91C1C"),
                 textColor = Color.WHITE,
                 rippleHex = "#44FFFFFF",
                 strokeHex = "#26FFFFFF",
@@ -1426,12 +1426,12 @@ class NativeStampView(
             )
         } else if (completed != null) {
             val (_, posBorder, _) = UiStyleHelper.positiveColors(context)
-            val neutralColor = Color.parseColor(UiStyleHelper.headerCellHex(context))
+            val neutralColor = UiStyleHelper.parseColorCached(UiStyleHelper.headerCellHex(context))
             applyPunchButtonStyle(
                 mode = "DONE",
                 startColor = neutralColor,
                 endColor = neutralColor,
-                textColor = Color.parseColor(UiStyleHelper.textSecondaryHex(context)),
+                textColor = UiStyleHelper.parseColorCached(UiStyleHelper.textSecondaryHex(context)),
                 rippleHex = "#3322C55E",
                 strokeHex = posBorder,
                 finalDrawable = UiStyleHelper.rippleHairlineBg(
@@ -1450,13 +1450,13 @@ class NativeStampView(
                 strong = false
             )
         } else if (!DemoModeHelper.isDemoEnabled(context) && state.nextDirection.equals("IN", ignoreCase = true) && !isClockInReadyWindow(state)) {
-            val neutralColor = Color.parseColor(UiStyleHelper.headerCellHex(context))
+            val neutralColor = UiStyleHelper.parseColorCached(UiStyleHelper.headerCellHex(context))
             val borderHex = UiStyleHelper.borderHex(context)
             applyPunchButtonStyle(
                 mode = "UNSCHEDULED_IN",
                 startColor = neutralColor,
                 endColor = neutralColor,
-                textColor = Color.parseColor(UiStyleHelper.textSecondaryHex(context)),
+                textColor = UiStyleHelper.parseColorCached(UiStyleHelper.textSecondaryHex(context)),
                 rippleHex = "#2294A3B8",
                 strokeHex = borderHex,
                 finalDrawable = UiStyleHelper.rippleHairlineBg(
@@ -1477,8 +1477,8 @@ class NativeStampView(
         } else {
             applyPunchButtonStyle(
                 mode = "IN",
-                startColor = Color.parseColor("#16A34A"),
-                endColor = Color.parseColor("#15803D"),
+                startColor = UiStyleHelper.parseColorCached("#16A34A"),
+                endColor = UiStyleHelper.parseColorCached("#15803D"),
                 textColor = Color.WHITE,
                 rippleHex = "#44FFFFFF",
                 strokeHex = "#26FFFFFF",
@@ -1565,7 +1565,7 @@ class NativeStampView(
             root.addView(
                 TextView(context).apply {
                     text = headerTxt
-                    setTextColor(Color.parseColor(UiStyleHelper.warningIconHex(context)))
+                    setTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.warningIconHex(context)))
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
                     setTypeface(null, Typeface.BOLD)
                     letterSpacing = 0.06f
@@ -1574,7 +1574,7 @@ class NativeStampView(
             root.addView(
                 TextView(context).apply {
                     text = bodyTxt
-                    setTextColor(Color.parseColor(UiStyleHelper.textSoftHex(context)))
+                    setTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.textSoftHex(context)))
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
                     setPadding(0, dp(8), 0, dp(16))
                     UiStyleHelper.applyTabularNums(this)
@@ -1585,7 +1585,7 @@ class NativeStampView(
             val btnCancel = Button(context).apply {
                 text = DemoModeHelper.str(context, R.string.ui_10cb154e)
                 isAllCaps = false
-                setTextColor(Color.parseColor(UiStyleHelper.textSecondaryHex(context)))
+                setTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.textSecondaryHex(context)))
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
                 background = UiStyleHelper.rippleHairlineBg(context, UiStyleHelper.headerCellHex(context), 12f)
                 setOnClickListener { dialog.dismiss() }
@@ -1699,7 +1699,7 @@ class NativeStampView(
                     root.addView(
                         TextView(context).apply {
                             text = DemoModeHelper.str(context, R.string.ui_4fe7881f)
-                            setTextColor(Color.parseColor(UiStyleHelper.negativeTextHex(context)))
+                            setTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.negativeTextHex(context)))
                             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
                             setTypeface(null, Typeface.BOLD)
                             letterSpacing = 0.06f
@@ -1708,7 +1708,7 @@ class NativeStampView(
                     root.addView(
                         TextView(context).apply {
                             text = result.message
-                            setTextColor(Color.parseColor(UiStyleHelper.textSoftHex(context)))
+                            setTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.textSoftHex(context)))
                             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
                             setPadding(0, dp(8), 0, dp(16))
                         }
@@ -1770,7 +1770,7 @@ class NativeStampView(
         }
         bulletinsJob?.cancel()
         bulletinsJob = scope.launch {
-            val fetched = NumeronApiClient.fetchBulletins(context)
+            val fetched = NumeronBulletinsApi.fetchBulletins(context)
             if (SessionCookieStore.sessionEpoch != epoch || DemoModeHelper.isDemoEnabled(context)) {
                 return@launch
             }
@@ -1816,7 +1816,7 @@ class NativeStampView(
                 lastNetworkFetchMs = updatedAt
                 currentState = updated
                 withContext(Dispatchers.IO) {
-                    NumeronApiClient.saveCachedStampingState(context, updated)
+                    NumeronCacheStore.saveCachedStampingState(context, updated)
                 }
                 txtStatus.text = UiStyleHelper.formatUpdatedLabel(context, updatedAt, isCache = false)
                 renderStateIfChanged(updated, forceRender = true)

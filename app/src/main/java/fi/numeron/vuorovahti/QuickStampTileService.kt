@@ -94,7 +94,7 @@ class QuickStampTileService : TileService() {
                     .getBoolean("demo_stamped_in", false)
                 return if (isIn) "OUT" else "IN"
             }
-            val dir = NumeronApiClient.loadCachedStampingState(context)?.nextDirection
+            val dir = NumeronCacheStore.loadCachedStampingState(context)?.nextDirection
             return when {
                 dir.equals("OUT", ignoreCase = true) -> "OUT"
                 dir.equals("IN", ignoreCase = true) -> "IN"

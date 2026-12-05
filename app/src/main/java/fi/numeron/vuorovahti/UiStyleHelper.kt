@@ -57,6 +57,7 @@ import android.text.Editable
 import android.text.InputFilter
 import android.text.TextWatcher
 import android.widget.EditText
+import java.util.concurrent.ConcurrentHashMap
 
 object UiStyleHelper {
 
@@ -68,7 +69,13 @@ object UiStyleHelper {
     const val THEME_DARK = "dark"
     const val THEME_AMOLED = "amoled"
 
+    private val colorParseCache = ConcurrentHashMap<String, Int>(64)
     private val FMT_TIME: DateTimeFormatter = ShiftDomainUtils.FMT_TIME
+
+    fun parseColorCached(hex: String): Int =
+        colorParseCache[hex] ?: Color.parseColor(hex).also {
+            if (colorParseCache.size < 256) colorParseCache[hex] = it
+        }
     private val FMT_DATE_TIME: DateTimeFormatter = DateTimeFormatter.ofPattern("dd.MM. HH:mm")
 
     private enum class SurfaceStyle { LIGHT, AMOLED, DARK }

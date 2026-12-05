@@ -109,17 +109,16 @@ object DemoModeHelper {
     }
 
     fun generateDemoWorkShifts(context: Context): List<WorkShift> {
-        val en = isEnglish(context)
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val variant = prefs.getInt("demo_shift_variant", 0)
         val today = LocalDate.now()
 
-        val shiftTitle = if (en) "Work Shift" else "Työvuoro"
-        val unitName = if (en) "Central Care Unit Helmi" else "Keskusyksikkö Helmi"
-        val morningDesc = if (en) "Morning • Nurse" else "Aamu • Hoitaja"
-        val eveningDesc = if (en) "Evening • Nurse" else "Ilta • Hoitaja"
-        val nightDesc = if (en) "Night • Nurse" else "Yö • Hoitaja"
-        val leaveTitle = if (en) "Annual Leave (Demo)" else "Vuosiloma (Demo)"
+        val shiftTitle = str(context, R.string.ui_8ea76a21)
+        val unitName = str(context, R.string.ui_121a8b54)
+        val morningDesc = str(context, R.string.ui_386c8914)
+        val eveningDesc = str(context, R.string.ui_f50d4143)
+        val nightDesc = str(context, R.string.ui_86486bfe)
+        val leaveTitle = str(context, R.string.ui_7682b2ff)
 
         fun demoShift(startDayOffset: Long, startHour: Int, endDayOffset: Long, endHour: Int, desc: String): WorkShift =
             WorkShift(
@@ -132,12 +131,12 @@ object DemoModeHelper {
             )
 
         val pastSickLeave = WorkShift(
-            title = if (en) "Sick Leave (Demo)" else "Sairausloma (Demo)",
+            title = str(context, R.string.ui_6f95e6ef),
             start = today.minusDays(4).atStartOfDay(),
             end = today.minusDays(3).atStartOfDay(),
             isAllDayLeave = true,
             location = unitName,
-            description = if (en) "Past sick leave" else "Mennyt sairauslomapäivä"
+            description = str(context, R.string.ui_0b6cfdee)
         )
         val pastMorning = demoShift(-2, 7, -2, 15, morningDesc)
         val todayShift = demoShift(0, 7, 0, 15, morningDesc)
@@ -146,7 +145,7 @@ object DemoModeHelper {
             8,
             1,
             12,
-            if (en) "Partial shift • Nurse" else "Osapäivä / lyhyt vuoro • Hoitaja"
+            str(context, R.string.ui_4274953f)
         )
         val sharedEvening = demoShift(2, 13, 2, 21, eveningDesc)
         val sharedLeave = WorkShift(
@@ -155,7 +154,7 @@ object DemoModeHelper {
             today.plusDays(7).atStartOfDay(),
             true,
             unitName,
-            if (en) "Annual leave" else "Vuosiloma"
+            str(context, R.string.ui_db9d273d)
         )
 
         return if ((variant and 1) == 0) {
@@ -222,33 +221,32 @@ object DemoModeHelper {
     }
 
     fun generateDemoRequests(context: Context): List<PersonRequestItem> {
-        val en = isEnglish(context)
         val today = LocalDate.now()
         return listOf(
             PersonRequestItem(
                 id = 1,
-                type = if (en) "Day off" else "Vapaapäivä",
+                type = str(context, R.string.ui_165e7136),
                 dateFrom = today.plusDays(10),
                 dateTo = today.plusDays(10),
                 timeFromText = "",
                 timeToText = "",
-                info = if (en) "Family event" else "Perhejuhla",
+                info = str(context, R.string.ui_552d6a06),
                 statusCode = 50,
-                statusDescription = if (en) "Approved" else "Hyväksytty",
+                statusDescription = str(context, R.string.ui_01bf96af),
                 belongsToSeries = false,
                 approvedBy = "esimies@organisaatio.fi",
                 approvedDateMs = System.currentTimeMillis() - 3600_000L * 5
             ),
             PersonRequestItem(
                 id = 2,
-                type = if (en) "Morning shift" else "Aamuvuoro",
+                type = str(context, R.string.notif_default_subtitle),
                 dateFrom = today.plusDays(14),
                 dateTo = today.plusDays(14),
                 timeFromText = "",
                 timeToText = "",
                 info = "",
                 statusCode = 10,
-                statusDescription = if (en) "Pending" else "Odottaa käsittelyä",
+                statusDescription = str(context, R.string.ui_7c52c084),
                 belongsToSeries = false,
                 approvedBy = "",
                 approvedDateMs = null
@@ -265,7 +263,7 @@ object DemoModeHelper {
         val dlStr = "${deadlineDate.dayOfMonth}.${deadlineDate.monthValue}.${deadlineDate.year}"
         return listOf(
             BulletinItem(
-                title = if (en) "Shift requests for upcoming period" else "Työvuorotoiveet tulevalle jaksolle",
+                title = str(context, R.string.ui_bf7c0a81),
                 dateText = today.minusDays(1).format(FMT_FULL_DATE),
                 htmlBody = if (en) {
                     "<p>Shift requests for period ($rangeStr) must be submitted by <b>$dlStr</b>.</p>" +
@@ -276,22 +274,14 @@ object DemoModeHelper {
                 }
             ),
             BulletinItem(
-                title = if (en) "Updated time stamping instructions" else "Päivitetty ohje työaikaleimauksiin",
+                title = str(context, R.string.ui_e97111fd),
                 dateText = today.minusDays(6).format(FMT_FULL_DATE),
-                htmlBody = if (en) {
-                    "<p>If you forget to clock in or out, you can add a missing stamp directly from the Stamping tab.</p>"
-                } else {
-                    "<p>Unohtuneen leimauksen voi lisätä suoraan Leimaus-näkymän <b>Lisää puuttuva leimaus</b> -toiminnolla.</p>"
-                }
+                htmlBody = str(context, R.string.ui_e910d5f3)
             ),
             BulletinItem(
-                title = if (en) "Planned maintenance window" else "Suunniteltu huoltokatko viikonloppuna",
+                title = str(context, R.string.ui_6b731233),
                 dateText = today.minusDays(14).format(FMT_FULL_DATE),
-                htmlBody = if (en) {
-                    "<p>Short maintenance break on Sunday between 02:00 and 03:00.</p>"
-                } else {
-                    "<p>Järjestelmässä on lyhyt huoltokatko sunnuntain vastaisena yönä klo 02.00–03.00.</p>"
-                }
+                htmlBody = str(context, R.string.ui_1caa24d7)
             )
         )
     }

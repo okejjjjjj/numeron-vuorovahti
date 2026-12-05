@@ -425,10 +425,23 @@ class NativeShiftsView(
         btnMore.contentDescription = DemoModeHelper.str(context, R.string.ui_b60ddba9)
     }
 
+    private var cachedCombinedCurRef: MonthDisplayData? = null
+    private var cachedCombinedAdjRef: Map<LocalDate, CalendarDisplayDay>? = null
+    private var cachedCombinedMap: Map<LocalDate, CalendarDisplayDay>? = null
+
     internal fun buildCombinedDayMap(): Map<LocalDate, CalendarDisplayDay> {
-        val combined = LinkedHashMap<LocalDate, CalendarDisplayDay>(adjacentDayMap.size + (currentData?.days?.size ?: 0))
-        combined.putAll(adjacentDayMap)
-        currentData?.days?.let { combined.putAll(it) }
+        val cur = currentData
+        val adj = adjacentDayMap
+        val cached = cachedCombinedMap
+        if (cached != null && cur === cachedCombinedCurRef && adj === cachedCombinedAdjRef) {
+            return cached
+        }
+        val combined = LinkedHashMap<LocalDate, CalendarDisplayDay>(adj.size + (cur?.days?.size ?: 0))
+        combined.putAll(adj)
+        cur?.days?.let { combined.putAll(it) }
+        cachedCombinedCurRef = cur
+        cachedCombinedAdjRef = adj
+        cachedCombinedMap = combined
         return combined
     }
 
@@ -457,20 +470,20 @@ class NativeShiftsView(
         val nextYm = ym.plusMonths(1)
         if (DemoModeHelper.isDemoEnabled(context)) {
             val demoShifts = DemoModeHelper.generateDemoWorkShifts(context)
-            NumeronApiClient.buildMonthDisplayFromCachedShifts(demoShifts, prevYm.year, prevYm.monthValue)?.days?.let { map.putAll(it) }
-            NumeronApiClient.buildMonthDisplayFromCachedShifts(demoShifts, nextYm.year, nextYm.monthValue)?.days?.let { map.putAll(it) }
+            NumeronCacheStore.buildMonthDisplayFromCachedShifts(demoShifts, prevYm.year, prevYm.monthValue)?.days?.let { map.putAll(it) }
+            NumeronCacheStore.buildMonthDisplayFromCachedShifts(demoShifts, nextYm.year, nextYm.monthValue)?.days?.let { map.putAll(it) }
             return map to loadedKeys
         }
         val cachedShifts by lazy { CalendarSyncHelper.loadCachedShifts(context) }
         for (adjYm in listOf(prevYm, nextYm)) {
             val mem = getMemoryMonth(adjYm)?.first
-            val disk = mem ?: NumeronApiClient.loadMonthDisplayCache(context, adjYm.year, adjYm.monthValue)
+            val disk = mem ?: NumeronCacheStore.loadMonthDisplayCache(context, adjYm.year, adjYm.monthValue)
             if (disk != null) {
                 loadedKeys.add(adjYm.toString())
                 map.putAll(disk.days)
             } else {
                 cachedShifts?.let {
-                    NumeronApiClient.buildMonthDisplayFromCachedShifts(it, adjYm.year, adjYm.monthValue)
+                    NumeronCacheStore.buildMonthDisplayFromCachedShifts(it, adjYm.year, adjYm.monthValue)
                 }?.days?.let { map.putAll(it) }
             }
         }
@@ -531,9 +544,9 @@ class NativeShiftsView(
             val fetchedResults = coroutineScope {
                 targets.map { targetYm ->
                     async(Dispatchers.IO) {
-                        val savedMs = NumeronApiClient.getMonthCacheSavedAtMs(context, targetYm.year, targetYm.monthValue)
+                        val savedMs = NumeronCacheStore.getMonthCacheSavedAtMs(context, targetYm.year, targetYm.monthValue)
                         if (savedMs > 0L && (System.currentTimeMillis() - savedMs) < 10L * 60_000L) {
-                            val diskData = NumeronApiClient.loadMonthDisplayCache(context, targetYm.year, targetYm.monthValue)
+                            val diskData = NumeronCacheStore.loadMonthDisplayCache(context, targetYm.year, targetYm.monthValue)
                             if (diskData != null) {
                                 return@async Triple(targetYm, diskData, savedMs)
                             }
@@ -543,7 +556,7 @@ class NativeShiftsView(
                         val parsed = withContext(Dispatchers.Default) {
                             NumeronParser.parseMonthForDisplay(html)
                         } ?: return@async null
-                        NumeronApiClient.saveMonthDisplayCache(context, parsed)
+                        NumeronCacheStore.saveMonthDisplayCache(context, parsed)
                         PeriodBalanceManager.recordMonthSnapshot(context, parsed)
                         Triple(targetYm, parsed, System.currentTimeMillis())
                     }
@@ -583,13 +596,13 @@ class NativeShiftsView(
             topLoadingBar.visibility = View.INVISIBLE
             lastStatusText = "Demo"
             val demoShifts = DemoModeHelper.generateDemoWorkShifts(context)
-            currentData = NumeronApiClient.buildMonthDisplayFromCachedShifts(demoShifts, ym.year, ym.monthValue)
+            currentData = NumeronCacheStore.buildMonthDisplayFromCachedShifts(demoShifts, ym.year, ym.monthValue)
                 ?: MonthDisplayData(ym.year, ym.monthValue, emptyMap())
             val adjMap = LinkedHashMap<LocalDate, CalendarDisplayDay>()
             val prevYm = ym.minusMonths(1)
             val nextYm = ym.plusMonths(1)
-            NumeronApiClient.buildMonthDisplayFromCachedShifts(demoShifts, prevYm.year, prevYm.monthValue)?.days?.let { adjMap.putAll(it) }
-            NumeronApiClient.buildMonthDisplayFromCachedShifts(demoShifts, nextYm.year, nextYm.monthValue)?.days?.let { adjMap.putAll(it) }
+            NumeronCacheStore.buildMonthDisplayFromCachedShifts(demoShifts, prevYm.year, prevYm.monthValue)?.days?.let { adjMap.putAll(it) }
+            NumeronCacheStore.buildMonthDisplayFromCachedShifts(demoShifts, nextYm.year, nextYm.monthValue)?.days?.let { adjMap.putAll(it) }
             adjacentDayMap = adjMap
             adjacentLoadedMonths = emptySet()
             currentMonthLoaded = false
@@ -640,11 +653,11 @@ class NativeShiftsView(
             val diskLoad = withContext(Dispatchers.IO) {
                 val adjPair = loadAdjacentMonthsCacheSync(ym)
                 if (cachedMonth == null) {
-                    val mCache = NumeronApiClient.loadMonthDisplayCache(context, ym.year, ym.monthValue)
-                    val mSaved = NumeronApiClient.getMonthCacheSavedAtMs(context, ym.year, ym.monthValue)
+                    val mCache = NumeronCacheStore.loadMonthDisplayCache(context, ym.year, ym.monthValue)
+                    val mSaved = NumeronCacheStore.getMonthCacheSavedAtMs(context, ym.year, ym.monthValue)
                     val fallback = if (mCache == null) {
                         CalendarSyncHelper.loadCachedShifts(context)?.let {
-                            NumeronApiClient.buildMonthDisplayFromCachedShifts(it, ym.year, ym.monthValue)
+                            NumeronCacheStore.buildMonthDisplayFromCachedShifts(it, ym.year, ym.monthValue)
                         }
                     } else {
                         null
@@ -691,7 +704,7 @@ class NativeShiftsView(
                 if (parsed != null) {
                     val fetchedAt = System.currentTimeMillis()
                     withContext(Dispatchers.IO) {
-                        NumeronApiClient.saveMonthDisplayCache(context, parsed)
+                        NumeronCacheStore.saveMonthDisplayCache(context, parsed)
                         PeriodBalanceManager.recordMonthSnapshot(context, parsed)
                     }
                     storeMemoryMonth(ym, parsed, fetchedAt)
@@ -810,9 +823,6 @@ class NativeShiftsView(
         )
     }
 
-    internal fun resolvePeriodAnchorMonday(): LocalDate =
-        ShiftDomainUtils.resolvePeriodAnchorMonday(context)
-
     internal fun resolvePeriodRange(date: LocalDate, anchorMonday: LocalDate): PeriodRange {
         val r = ShiftDomainUtils.resolvePeriodRange(date, anchorMonday)
         return PeriodRange(r.index, r.start, r.end)
@@ -823,8 +833,6 @@ class NativeShiftsView(
         ShiftDomainUtils.ShiftCategory.EVENING -> ShiftKind.EVENING
         ShiftDomainUtils.ShiftCategory.MORNING -> ShiftKind.MORNING
     }
-
-    internal fun shiftDurationMinutes(date: LocalDate, shift: CalendarDisplayShift): Int = ShiftDomainUtils.shiftDurationMinutes(date, shift)
 
     internal fun formatShiftBreakdown(morning: Int, evening: Int, night: Int, en: Boolean): String {
         val parts = mutableListOf<String>()
@@ -860,7 +868,7 @@ class NativeShiftsView(
             if (day != null) {
                 for (shift in day.shifts) {
                     count++
-                    mins += shiftDurationMinutes(d, shift)
+                    mins += ShiftDomainUtils.shiftDurationMinutes(d, shift)
                     when (classifyShift(shift)) {
                         ShiftKind.NIGHT -> night++
                         ShiftKind.EVENING -> evening++
@@ -913,7 +921,7 @@ class NativeShiftsView(
         val ym = displayedMonth
         val monthName = (if (en) EN_MONTHS else FI_MONTHS)[ym.monthValue - 1]
         val monthTitle = "$monthName ${ym.year}"
-        val anchorMonday = resolvePeriodAnchorMonday()
+        val anchorMonday = ShiftDomainUtils.resolvePeriodAnchorMonday(context)
         val refDate = if (YearMonth.now() == ym) LocalDate.now() else ym.atDay(1)
         val period = resolvePeriodRange(refDate, anchorMonday)
 
@@ -928,9 +936,6 @@ class NativeShiftsView(
     }
 
     private fun renderCalendarGrid() = renderCalendarGridInternal()
-
-    internal fun buildAllowanceCardView(summary: ShiftAllowanceSummary, en: Boolean): LinearLayout =
-        ShiftSummaryCardsHelper.buildAllowanceCardView(context, summary, en)
 
     private fun showAllowanceBottomSheet(
         periodTitle: String,
@@ -987,18 +992,6 @@ class NativeShiftsView(
         ShiftKind.MORNING -> morningRgb
     }
 
-    internal fun hasAnyEntryInWeek(date: LocalDate): Boolean =
-        ShiftRequestsHelper.hasAnyEntryInWeek(context, date, buildCombinedDayMap())
-
-    internal fun buildRequestsSummaryCardView(
-        rangeStart: LocalDate,
-        rangeEnd: LocalDate,
-        combinedMap: Map<LocalDate, CalendarDisplayDay>,
-        en: Boolean,
-        onRequestClick: ((LocalDate, LocalDate?) -> Unit)? = null
-    ): LinearLayout? =
-        ShiftSummaryCardsHelper.buildRequestsSummaryCardView(context, rangeStart, rangeEnd, combinedMap, en, onRequestClick)
-
     internal fun openTargetFromRequest(
         reqStart: LocalDate,
         reqEnd: LocalDate?,
@@ -1039,7 +1032,7 @@ class NativeShiftsView(
         fun resolveDetailsMeta(dayMap: Map<LocalDate, CalendarDisplayDay>): Pair<Long?, DayBalanceInfo?> {
             val restMins = if (showShortRest) computeShortRestMinutes(reqStart, dayMap) else null
             val balInfo = if (PeriodBalanceManager.isEnabled(context) && !DemoModeHelper.isDemoEnabled(context)) {
-                val period = resolvePeriodRange(reqStart, resolvePeriodAnchorMonday())
+                val period = resolvePeriodRange(reqStart, ShiftDomainUtils.resolvePeriodAnchorMonday(context))
                 val availMonths = dayMap.keys.mapTo(LinkedHashSet()) { YearMonth.from(it).toString() }
                 PeriodBalanceManager.computePeriodBalance(
                     context = context,
@@ -1068,8 +1061,8 @@ class NativeShiftsView(
         }
         scope.launch {
             val (loadedDay, restMins, balInfo) = withContext(Dispatchers.IO) {
-                val loaded = NumeronApiClient.loadMonthDisplayCache(context, targetYm.year, targetYm.monthValue)?.also { m ->
-                    val savedAt = NumeronApiClient.getMonthCacheSavedAtMs(context, targetYm.year, targetYm.monthValue)
+                val loaded = NumeronCacheStore.loadMonthDisplayCache(context, targetYm.year, targetYm.monthValue)?.also { m ->
+                    val savedAt = NumeronCacheStore.getMonthCacheSavedAtMs(context, targetYm.year, targetYm.monthValue)
                     storeMemoryMonth(targetYm, m, savedAt)
                 }
                 val freshCombined = buildCombinedDayMap()

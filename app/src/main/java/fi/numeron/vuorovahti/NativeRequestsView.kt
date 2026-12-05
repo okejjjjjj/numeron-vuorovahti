@@ -222,7 +222,7 @@ class NativeRequestsView(
     }
 
     private fun updateLocalizedLabels() {
-        txtTitle.text = DemoModeHelper.str(context, R.string.ui_0aa3a460)
+        txtTitle.text = DemoModeHelper.str(context, R.string.nav_requests)
         btnAdd.text = DemoModeHelper.str(context, R.string.ui_fb0e4405)
         btnFilterActive.text = DemoModeHelper.str(context, R.string.ui_42ba9a75)
         btnFilterOld.text = DemoModeHelper.str(context, R.string.ui_257e3942)
@@ -379,8 +379,8 @@ class NativeRequestsView(
 
             if (cached == null) {
                 val diskRes = withContext(Dispatchers.IO) {
-                    val items = NumeronApiClient.loadCachedRequests(context, filter)
-                    val savedMs = NumeronApiClient.getRequestsCacheSavedAtMs(context, filter)
+                    val items = NumeronCacheStore.loadCachedRequests(context, filter)
+                    val savedMs = NumeronCacheStore.getRequestsCacheSavedAtMs(context, filter)
                     items to savedMs
                 }
                 if (filter != currentFilter) return@launch
@@ -400,7 +400,7 @@ class NativeRequestsView(
                 DemoModeHelper.str(context, R.string.ui_d241e9fb)
             }
 
-            val result = NumeronApiClient.fetchRequests(context, filter)
+            val result = NumeronRequestsApi.fetchRequests(context, filter)
             if (filter != currentFilter) return@launch
             swipeRefresh.isRefreshing = false
             topLoadingBar.visibility = View.INVISIBLE
@@ -413,7 +413,7 @@ class NativeRequestsView(
                 renderRequestsIfChanged(result.items)
                 val tsMs = if (result.fromCache) {
                     if (cachedAtMs > 0L) cachedAtMs else withContext(Dispatchers.IO) {
-                        NumeronApiClient.getRequestsCacheSavedAtMs(context, filter)
+                        NumeronCacheStore.getRequestsCacheSavedAtMs(context, filter)
                     }
                 } else {
                     nowMs

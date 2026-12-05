@@ -376,7 +376,7 @@ class ShiftReminderReceiver : BroadcastReceiver() {
                 return false
             }
 
-            val cached = NumeronApiClient.loadCachedStampingState(appCtx) ?: return false
+            val cached = NumeronCacheStore.loadCachedStampingState(appCtx) ?: return false
             if (!cached.nextDirection.equals("IN", ignoreCase = true)) {
                 return false
             }
@@ -402,7 +402,7 @@ class ShiftReminderReceiver : BroadcastReceiver() {
                 return prefs.getBoolean("demo_stamped_in", false)
             }
 
-            val cached = NumeronApiClient.loadCachedStampingState(appCtx) ?: return false
+            val cached = NumeronCacheStore.loadCachedStampingState(appCtx) ?: return false
             if (!cached.nextDirection.equals("OUT", ignoreCase = true)) {
                 return false
             }
@@ -1023,7 +1023,7 @@ class ShiftReminderReceiver : BroadcastReceiver() {
         suspend fun syncRequestsAndNotify(context: Context, baseUrl: String): Int {
             if (baseUrl.isBlank()) return 0
             val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            val result = NumeronApiClient.fetchRequests(context, "active")
+            val result = NumeronRequestsApi.fetchRequests(context, "active")
             val items = result.items
             if (items == null || result.fromCache) {
                 prefs.edit()
@@ -1151,7 +1151,7 @@ class BackgroundSyncWorker(
             val lastBulMs = prefs.getLong("last_bg_bulletins_sync_ms", 0L)
             if (lastBulMs <= 0L || (nowBulMs - lastBulMs) >= 12L * 60L * 60L * 1000L) {
                 try {
-                    val fetchedBuls = NumeronApiClient.fetchBulletins(appContext)
+                    val fetchedBuls = NumeronBulletinsApi.fetchBulletins(appContext)
                     if (fetchedBuls != null) {
                         prefs.edit().putLong("last_bg_bulletins_sync_ms", nowBulMs).apply()
                     }

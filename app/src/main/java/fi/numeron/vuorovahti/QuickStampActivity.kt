@@ -985,7 +985,7 @@ class QuickStampActivity : AppCompatActivity() {
                     ShiftReminderReceiver.recordLocalStampCompleted(appCtx, stampedIn = wantIn)
                     AppCoroutines.launchIo {
                         SessionCookieStore.importFromWebViewCookieManager(appCtx, baseUrl)
-                        NumeronApiClient.updateCachedNextDirection(appCtx, stampedIn = wantIn)
+                        NumeronCacheStore.updateCachedNextDirection(appCtx, stampedIn = wantIn)
                         ShiftWidgetProvider.updateAllWidgets(appCtx)
                         QuickStampTileService.requestTileUpdate(appCtx)
                     }

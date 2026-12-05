@@ -166,7 +166,7 @@ internal fun NativeShiftsView.showPeriodSummaryDialog(
         setPadding(dp(20), dp(4), dp(20), dp(6))
     }
 
-    val pNum = resolvePeriodNumbering(periodStart, periodEnd, resolvePeriodAnchorMonday())
+    val pNum = resolvePeriodNumbering(periodStart, periodEnd, ShiftDomainUtils.resolvePeriodAnchorMonday(context))
     val fullRange = "${periodStart.format(FMT_DATE_SINGLE)} – ${periodEnd.format(FMT_DATE_SINGLE)}"
     val cardTitleText = if (en) {
         "List ${pNum.number}/${pNum.year} ($fullRange)"
@@ -501,7 +501,7 @@ internal fun NativeShiftsView.showPeriodSummaryDialog(
     // SOTE-TES haittatyölisäerittely 3 viikon jaksolta
     val periodAllow = ShiftAllowanceHelper.computeRangeAllowances(periodStart, periodEnd, combinedMap)
     if (periodAllow.shiftCount > 0) {
-        val allowBox = buildAllowanceCardView(periodAllow, en)
+        val allowBox = ShiftSummaryCardsHelper.buildAllowanceCardView(context, periodAllow, en)
         root.addView(
             allowBox,
             LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
@@ -524,7 +524,8 @@ internal fun NativeShiftsView.showPeriodSummaryDialog(
         }
     }
 
-    val periodReqBox = buildRequestsSummaryCardView(
+    val periodReqBox = ShiftSummaryCardsHelper.buildRequestsSummaryCardView(
+            context = context,
         rangeStart = periodStart,
         rangeEnd = periodEnd,
         combinedMap = combinedMap,
@@ -1310,7 +1311,7 @@ internal fun NativeShiftsView.showDayDetailsDialog(
                         commentTv.visibility = View.GONE
                     }
 
-                    val showOtherRequests = !date.isBefore(LocalDate.now()) && !hasAnyEntryInWeek(date)
+                    val showOtherRequests = !date.isBefore(LocalDate.now()) && !ShiftRequestsHelper.hasAnyEntryInWeek(context, date, buildCombinedDayMap())
                     if (showOtherRequests && details.otherRequests.isNotEmpty()) {
                         otherRequestsBox.removeAllViews()
                         val headerLabel = details.otherDepartmentTitle.ifEmpty {

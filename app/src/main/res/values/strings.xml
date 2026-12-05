@@ -163,7 +163,6 @@
     <string name="ui_cd7d34c7">Evening</string>
     <string name="ui_98f9b672">Night</string>
     <string name="ui_e4be8b72">Leaves</string>
-    <string name="ui_0aa3a460">Requests</string>
     <string name="ui_fb0e4405">Add</string>
     <string name="ui_42ba9a75">Active</string>
     <string name="ui_257e3942">All / Old</string>
@@ -204,7 +203,6 @@
     <string name="ui_7d97999e">Compares worked hours against the published schedule. Automatic tracking starts from the next new schedule.</string>
     <string name="ui_617d1ac6">Highlights shifts outside your main unit in the calendar and list</string>
     <string name="ui_c93a358a">Automatic login paused after a rejected password. Please verify your credentials and save.</string>
-    <string name="ui_99161c33">Settings</string>
     <string name="ui_08228954">Vuorovahti</string>
     <string name="ui_d501ad75">General</string>
     <string name="ui_872a78e9">Calendar</string>
@@ -250,7 +248,6 @@
     <string name="ui_d56c95b7">Fetch and update shifts now</string>
     <string name="ui_91c04807">Manage calendar changes</string>
     <string name="ui_1db049a2">Shift colors &amp; style</string>
-    <string name="ui_32f7cd47">Morning shift</string>
     <string name="ui_1ccb808d">Evening shift</string>
     <string name="ui_452c6e5d">Night shift</string>
     <string name="ui_89637cd7">Soft tinted shift badges</string>
@@ -439,8 +436,23 @@
     <string name="ui_47a43d2d">NEXT SHIFT</string>
     <string name="ui_5e794dcb">Tomorrow</string>
     <string name="ui_bf3bc037">Yesterday</string>
-    <string name="ui_36b5b81e">No upcoming shifts</string>
     <string name="ui_b3124d45">Tap to open Vuorovahti</string>
     <string name="ui_f29239cb">OUT</string>
-    <string name="ui_d1a888b8">IN</string>
+    <string name="ui_e910d5f3">&lt;p&gt;If you forget to clock in or out, you can add a missing stamp directly from the Stamping tab.&lt;/p&gt;</string>
+    <string name="ui_1caa24d7">&lt;p&gt;Short maintenance break on Sunday between 02:00 and 03:00.&lt;/p&gt;</string>
+    <string name="ui_8ea76a21">Work Shift</string>
+    <string name="ui_f50d4143">Evening • Nurse</string>
+    <string name="ui_86486bfe">Night • Nurse</string>
+    <string name="ui_7682b2ff">Annual Leave (Demo)</string>
+    <string name="ui_6f95e6ef">Sick Leave (Demo)</string>
+    <string name="ui_0b6cfdee">Past sick leave</string>
+    <string name="ui_4274953f">Partial shift • Nurse</string>
+    <string name="ui_db9d273d">Annual leave</string>
+    <string name="ui_165e7136">Day off</string>
+    <string name="ui_552d6a06">Family event</string>
+    <string name="ui_01bf96af">Approved</string>
+    <string name="ui_7c52c084">Pending</string>
+    <string name="ui_bf7c0a81">Shift requests for upcoming period</string>
+    <string name="ui_e97111fd">Updated time stamping instructions</string>
+    <string name="ui_6b731233">Planned maintenance window</string>
 </resources>

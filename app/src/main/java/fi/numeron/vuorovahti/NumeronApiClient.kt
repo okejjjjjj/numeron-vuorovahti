@@ -231,7 +231,7 @@ object NumeronApiClient {
             ?: return@withContext null
         extractAndSaveMaxSessionTime(context, html)
         val parsed = parseStampingHtml(html) ?: return@withContext null
-        saveCachedStampingState(context, parsed)
+        NumeronCacheStore.saveCachedStampingState(context, parsed)
         parsed
     }
 
@@ -421,7 +421,7 @@ object NumeronApiClient {
                     hasMoreStamps = newHasMore,
                     fromCache = false
                 )
-                saveCachedStampingState(context, merged)
+                NumeronCacheStore.saveCachedStampingState(context, merged)
                 context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
                     .edit()
                     .putLong("last_valid_session_ms", System.currentTimeMillis())
@@ -932,46 +932,6 @@ object NumeronApiClient {
     }
 
     // =========================================================================
-    // TOIVELOMAKKEEN NATIIVI HAKU JA LÄHETYS (/PersonRequests/Edit)
-    // =========================================================================
-
-    suspend fun fetchRequestFormState(
-        context: Context,
-        requestId: Int? = null,
-        preselectedDate: LocalDate? = null,
-        preselectedTypeId: Int? = null
-    ): RequestFormState? = NumeronRequestsApi.fetchRequestFormState(
-        context = context,
-        requestId = requestId,
-        preselectedDate = preselectedDate,
-        preselectedTypeId = preselectedTypeId
-    )
-
-    suspend fun submitRequestForm(
-        context: Context,
-        formState: RequestFormState,
-        selectedTypeId: Int,
-        isFullDay: Boolean,
-        dateFromText: String,
-        timeFromText: String,
-        dateToText: String,
-        timeToText: String,
-        infoText: String,
-        isDelete: Boolean = false
-    ): RequestSubmitResult = NumeronRequestsApi.submitRequestForm(
-        context = context,
-        formState = formState,
-        selectedTypeId = selectedTypeId,
-        isFullDay = isFullDay,
-        dateFromText = dateFromText,
-        timeFromText = timeFromText,
-        dateToText = dateToText,
-        timeToText = timeToText,
-        infoText = infoText,
-        isDelete = isDelete
-    )
-
-    // =========================================================================
     // KALENTERI JA TOIVEET (Vaiheet 1–3)
     // =========================================================================
 
@@ -984,9 +944,9 @@ object NumeronApiClient {
         val byDate = LinkedHashMap<LocalDate, DayListEntry>()
         val monthsToCheck = listOf(YearMonth.from(weekMonday), YearMonth.from(weekSunday)).distinct()
         for (ym in monthsToCheck) {
-            val monthData = loadMonthDisplayCache(context, ym.year, ym.monthValue)
+            val monthData = NumeronCacheStore.loadMonthDisplayCache(context, ym.year, ym.monthValue)
                 ?: CalendarSyncHelper.loadCachedShifts(context)?.let {
-                    buildMonthDisplayFromCachedShifts(it, ym.year, ym.monthValue)
+                    NumeronCacheStore.buildMonthDisplayFromCachedShifts(it, ym.year, ym.monthValue)
                 }
             if (monthData != null) {
                 for ((d, day) in monthData.days) {
@@ -1072,7 +1032,7 @@ object NumeronApiClient {
     fun loadCachedBulletins(context: Context): List<BulletinItem>? =
         NumeronCacheStore.loadCachedBulletins(context)
 
-    fun saveCachedStampingState(context: Context, state: StampingPageState) =
+    fun NumeronCacheStore.saveCachedStampingState(context: Context, state: StampingPageState) =
         NumeronCacheStore.saveCachedStampingState(context, state)
 
     fun loadCachedStampingState(context: Context): StampingPageState? =
@@ -1087,10 +1047,10 @@ object NumeronApiClient {
     fun saveMonthDisplayCache(context: Context, data: MonthDisplayData) =
         NumeronCacheStore.saveMonthDisplayCache(context, data)
 
-    fun loadMonthDisplayCache(context: Context, year: Int, month: Int): MonthDisplayData? =
+    fun NumeronCacheStore.loadMonthDisplayCache(context: Context, year: Int, month: Int): MonthDisplayData? =
         NumeronCacheStore.loadMonthDisplayCache(context, year, month)
 
-    fun buildMonthDisplayFromCachedShifts(
+    fun NumeronCacheStore.buildMonthDisplayFromCachedShifts(
         shifts: List<WorkShift>,
         year: Int,
         month: Int
