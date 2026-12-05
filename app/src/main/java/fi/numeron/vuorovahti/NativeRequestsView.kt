@@ -46,6 +46,7 @@ class NativeRequestsView(
         private val FMT_DATE: DateTimeFormatter = DateTimeFormatter.ofPattern("dd.MM.yyyy")
         private val FMT_SHORT_DATE: DateTimeFormatter = DateTimeFormatter.ofPattern("dd.MM.")
         private val FMT_DATE_TIME: DateTimeFormatter = DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm")
+        private val FMT_TIME: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
     }
 
     private var currentFilter: String = "active"
@@ -744,12 +745,12 @@ class NativeRequestsView(
             var selectedTypeId = activeState.selectedTypeId
             var isFullDay = activeState.isFullDay
             var dateFrom = try {
-                LocalDate.parse(activeState.dateFromText, DateTimeFormatter.ofPattern("dd.MM.yyyy"))
+                LocalDate.parse(activeState.dateFromText, FMT_DATE)
             } catch (_: Exception) {
                 preselectedDate ?: LocalDate.now()
             }
             var dateTo = try {
-                LocalDate.parse(activeState.dateToText, DateTimeFormatter.ofPattern("dd.MM.yyyy"))
+                LocalDate.parse(activeState.dateToText, FMT_DATE)
             } catch (_: Exception) {
                 dateFrom
             }
@@ -959,8 +960,8 @@ class NativeRequestsView(
             }
 
             // Alkaa (päivä + kellonaika)
-            val fmtDmy = DateTimeFormatter.ofPattern("dd.MM.yyyy")
-            val fmtHm = DateTimeFormatter.ofPattern("HH:mm")
+            val fmtDmy = FMT_DATE
+            val fmtHm = FMT_TIME
 
             val startRow = LinearLayout(context).apply { orientation = HORIZONTAL }
             val dateFromBox = LinearLayout(context).apply { orientation = VERTICAL }
@@ -1175,8 +1176,29 @@ class NativeRequestsView(
             }
 
             btnSave.setOnClickListener {
+                val effectiveEnd = if (activeState.isOneDayOnly) dateFrom else dateTo
+                if (effectiveEnd.isBefore(dateFrom)) {
+                    val orderErr = if (en) "End date cannot be before start date" else "Loppupäivä ei voi olla ennen alkupäivää"
+                    UiStyleHelper.performStampErrorHaptic(context)
+                    txtErr.text = orderErr
+                    txtErr.visibility = View.VISIBLE
+                    return@setOnClickListener
+                }
                 if (!isEdit) {
-                    val blockMsg = getNewRequestBlockReason(dateFrom, en)
+                    var blockMsg = getNewRequestBlockReason(dateFrom, en)
+                    if (blockMsg == null && effectiveEnd.isAfter(dateFrom)) {
+                        var cursor = dateFrom.plusDays(1)
+                        var guardDays = 0
+                        while (!cursor.isAfter(effectiveEnd) && guardDays < 366) {
+                            blockMsg = getNewRequestBlockReason(cursor, en)
+                            if (blockMsg != null) break
+                            cursor = cursor.plusDays(1)
+                            guardDays++
+                        }
+                        if (blockMsg == null) {
+                            blockMsg = getNewRequestBlockReason(effectiveEnd, en)
+                        }
+                    }
                     if (blockMsg != null) {
                         Toast.makeText(context, blockMsg, Toast.LENGTH_SHORT).show()
                         return@setOnClickListener

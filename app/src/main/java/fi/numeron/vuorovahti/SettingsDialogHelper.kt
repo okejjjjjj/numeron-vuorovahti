@@ -2010,11 +2010,16 @@ object SettingsDialogHelper {
                 if (initialSyncCalendar && !newSyncCalendar) {
                     val appCtx = context.applicationContext
                     AppCoroutines.launchIo {
-                        val targetCalId = selectedCal?.id ?: CalendarSyncHelper.getTargetCalendarId(appCtx)
-                        val futureCount = if (targetCalId != null) {
-                            CalendarSyncHelper.countFutureSyncedEvents(appCtx, targetCalId)
-                        } else {
-                            0
+                        val (targetCalId, futureCount) = try {
+                            val calId = selectedCal?.id ?: CalendarSyncHelper.getTargetCalendarId(appCtx)
+                            val count = if (calId != null) {
+                                CalendarSyncHelper.countFutureSyncedEvents(appCtx, calId)
+                            } else {
+                                0
+                            }
+                            calId to count
+                        } catch (_: Exception) {
+                            null to 0
                         }
                         withContext(Dispatchers.Main) {
                             val act = context as? Activity
@@ -2032,10 +2037,13 @@ object SettingsDialogHelper {
                                     positiveDanger = true,
                                     onPositive = {
                                         AppCoroutines.launchIo {
-                                            CalendarSyncHelper.deleteFutureSyncedEvents(appCtx, targetCalId)
+                                            try {
+                                                CalendarSyncHelper.deleteFutureSyncedEvents(appCtx, targetCalId)
+                                            } catch (_: Exception) {
+                                            }
                                             withContext(Dispatchers.Main) {
                                                 val curAct = context as? Activity
-                                                if (curAct == null || (!curAct.isFinishing && !curAct.isDestroyed)) {
+                                                if (!isDialogDismissed && (curAct == null || (!curAct.isFinishing && !curAct.isDestroyed))) {
                                                     finishSave(forceSync = missingCacheForReminders)
                                                 }
                                             }

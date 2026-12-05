@@ -44,6 +44,7 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.concurrent.TimeUnit
 import kotlin.random.Random
+import android.os.Looper
 
 class ShiftReminderReceiver : BroadcastReceiver() {
 
@@ -156,19 +157,30 @@ class ShiftReminderReceiver : BroadcastReceiver() {
             }
 
             val targetTimeMs = if (isEnding) shiftEndMs else shiftStartMs
-            showReminderNotificationInternal(context, title, timeStr, isEnding, targetTimeMs = targetTimeMs)
+            showReminderNotificationInternal(
+                context = context,
+                shiftTitle = title,
+                timeStr = timeStr,
+                isEnding = isEnding,
+                rescheduleNext = false,
+                targetTimeMs = targetTimeMs
+            )
 
             val appCtx = context.applicationContext
-            if (!DemoModeHelper.isDemoEnabled(appCtx)) {
-                val pendingResult = goAsync()
-                AppCoroutines.launchIo {
+            val pendingResult = goAsync()
+            AppCoroutines.launchIo {
+                try {
                     try {
+                        CalendarSyncHelper.scheduleShiftReminders(appCtx)
+                    } catch (_: Exception) {
+                    }
+                    if (!DemoModeHelper.isDemoEnabled(appCtx)) {
                         withTimeoutOrNull(7_000L) {
                             BackgroundAuthHelper.ensureAuthenticatedSession(appCtx)
                         }
-                    } finally {
-                        pendingResult.finish()
                     }
+                } finally {
+                    pendingResult.finish()
                 }
             }
         }
@@ -499,6 +511,23 @@ class ShiftReminderReceiver : BroadcastReceiver() {
             }
         }
 
+        private fun rescheduleRemindersAsyncSafe(context: Context) {
+            val appCtx = context.applicationContext
+            if (Looper.myLooper() == Looper.getMainLooper()) {
+                AppCoroutines.launchIo {
+                    try {
+                        CalendarSyncHelper.scheduleShiftReminders(appCtx)
+                    } catch (_: Exception) {
+                    }
+                }
+            } else {
+                try {
+                    CalendarSyncHelper.scheduleShiftReminders(appCtx)
+                } catch (_: Exception) {
+                }
+            }
+        }
+
         private fun showReminderNotificationInternal(
             context: Context,
             shiftTitle: String,
@@ -510,7 +539,7 @@ class ShiftReminderReceiver : BroadcastReceiver() {
         ) {
             if (!canPostNotifications(context)) {
                 if (!isTest && rescheduleNext) {
-                    CalendarSyncHelper.scheduleShiftReminders(context)
+                    rescheduleRemindersAsyncSafe(context)
                 }
                 return
             }
@@ -553,10 +582,6 @@ class ShiftReminderReceiver : BroadcastReceiver() {
                 .putString("last_reminder_sent_label", "$dirTag – $shiftTitle$testSuffix")
                 .apply()
 
-            if (!isTest && rescheduleNext) {
-                CalendarSyncHelper.scheduleShiftReminders(context)
-            }
-
             val fallbackChipText = if (en) {
                 if (isEnding) "Out" else "In"
             } else {
@@ -576,6 +601,10 @@ class ShiftReminderReceiver : BroadcastReceiver() {
                 isTest = isTest,
                 targetTimeMs = targetTimeMs
             )
+
+            if (!isTest && rescheduleNext) {
+                rescheduleRemindersAsyncSafe(context)
+            }
         }
 
         private fun showForgottenStampGuardNotificationInternal(
@@ -940,6 +969,17 @@ class BackgroundSyncWorker(
         // käynnistyy heti samassa synkronointiajossa.
         if (trackRequests) {
             ShiftReminderReceiver.syncRequestsAndNotify(appContext, baseUrl)
+            val nowBulMs = System.currentTimeMillis()
+            val lastBulMs = prefs.getLong("last_bg_bulletins_sync_ms", 0L)
+            if (lastBulMs <= 0L || (nowBulMs - lastBulMs) >= 12L * 60L * 60L * 1000L) {
+                try {
+                    val fetchedBuls = NumeronApiClient.fetchBulletins(appContext)
+                    if (fetchedBuls != null) {
+                        prefs.edit().putLong("last_bg_bulletins_sync_ms", nowBulMs).apply()
+                    }
+                } catch (_: Exception) {
+                }
+            }
         }
 
         val syncResult: ShiftSyncCoordinator.SyncResult? = if (needShifts) {

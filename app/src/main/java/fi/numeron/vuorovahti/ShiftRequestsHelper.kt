@@ -10,21 +10,37 @@ import java.time.LocalDate
  */
 object ShiftRequestsHelper {
 
+    private val distinctCacheLock = Any()
+    @Volatile
+    private var cachedDistinctVersion: Long = Long.MIN_VALUE
+    @Volatile
+    private var cachedDistinctTimestamp: Long = Long.MIN_VALUE
+    @Volatile
+    private var cachedDistinctList: List<PersonRequestItem>? = null
+
     fun preload(context: Context) {
         if (DemoModeHelper.isDemoEnabled(context)) return
-        try {
-            NumeronApiClient.loadCachedRequests(context, "active")
-            NumeronApiClient.loadCachedRequests(context, "old")
-        } catch (_: Exception) {
-        }
+        loadDistinctUserRequests(context)
     }
 
     fun loadDistinctUserRequests(context: Context): List<PersonRequestItem> {
         if (DemoModeHelper.isDemoEnabled(context)) return DemoModeHelper.generateDemoRequests(context)
         return try {
-            (NumeronApiClient.loadCachedRequests(context, "active").orEmpty() +
+            val ver = NumeronCacheStore.requestsCacheVersion
+            val ts = getRequestsCacheTimestamp(context)
+            val mem = cachedDistinctList
+            if (mem != null && ver == cachedDistinctVersion && ts == cachedDistinctTimestamp) {
+                return mem
+            }
+            val built = (NumeronApiClient.loadCachedRequests(context, "active").orEmpty() +
                 NumeronApiClient.loadCachedRequests(context, "old").orEmpty())
                 .distinctBy { it.id.toString().trim() }
+            synchronized(distinctCacheLock) {
+                cachedDistinctList = built
+                cachedDistinctVersion = ver
+                cachedDistinctTimestamp = ts
+            }
+            built
         } catch (_: Exception) {
             emptyList()
         }

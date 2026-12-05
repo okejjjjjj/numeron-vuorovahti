@@ -706,6 +706,7 @@ class QuickStampActivity : AppCompatActivity() {
     @SuppressLint("SetJavaScriptEnabled")
     private fun startHiddenStampingWebView(baseUrl: String, wantIn: Boolean, targetText: String) {
         destroyHiddenWebView()
+        scheduleTimeout(25_000L)
         val en = DemoModeHelper.isEnglish(this)
 
         val wv = WebView(this).apply {

@@ -24,6 +24,7 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.core.text.HtmlCompat
 import org.jsoup.Jsoup
+import java.security.MessageDigest
 
 /**
  * Tiedotteiden lukukortti, kaikkien tiedotteiden listakortti ja tiedotekohtainen piilotus.
@@ -59,12 +60,32 @@ internal object NativeBulletinsSheet {
         }
     }
 
-    fun bulletinFingerprint(item: BulletinItem): String {
+    private fun legacyBulletinFingerprint(item: BulletinItem): String {
         val d = item.dateText.trim()
         val t = item.title.trim()
         val b = item.htmlBody.trim()
         if (d.isEmpty() && t.isEmpty() && b.isEmpty()) return ""
         return "$d|$t|${b.hashCode()}"
+    }
+
+    fun bulletinFingerprint(item: BulletinItem): String {
+        val d = item.dateText.trim()
+        val t = item.title.trim()
+        val b = formatBulletinPreview(item.htmlBody)
+        if (d.isEmpty() && t.isEmpty() && b.isEmpty()) return ""
+        return try {
+            val digest = MessageDigest.getInstance("SHA-256")
+                .digest("$d\n$t\n$b".toByteArray(Charsets.UTF_8))
+            val sb = StringBuilder(19).append("v2:")
+            for (i in 0 until 8) {
+                val v = digest[i].toInt() and 0xFF
+                sb.append("0123456789abcdef"[v ushr 4])
+                sb.append("0123456789abcdef"[v and 0x0F])
+            }
+            sb.toString()
+        } catch (_: Exception) {
+            legacyBulletinFingerprint(item)
+        }
     }
 
     private fun getHiddenFingerprints(context: Context): Set<String> {
@@ -86,7 +107,8 @@ internal object NativeBulletinsSheet {
         if (hidden.isEmpty()) return items
         return items.filterNot { item ->
             val fp = bulletinFingerprint(item)
-            fp.isNotEmpty() && fp in hidden
+            val legacy = legacyBulletinFingerprint(item)
+            (fp.isNotEmpty() && fp in hidden) || (legacy.isNotEmpty() && legacy in hidden)
         }
     }
 
@@ -114,7 +136,13 @@ internal object NativeBulletinsSheet {
      */
     fun pruneHiddenBulletins(context: Context, liveItems: List<BulletinItem>) {
         if (DemoModeHelper.isDemoEnabled(context)) return
-        val activeFps = liveItems.mapTo(HashSet()) { bulletinFingerprint(it) }
+        val activeFps = HashSet<String>(liveItems.size * 2)
+        for (item in liveItems) {
+            val fp = bulletinFingerprint(item)
+            if (fp.isNotEmpty()) activeFps.add(fp)
+            val legacy = legacyBulletinFingerprint(item)
+            if (legacy.isNotEmpty()) activeFps.add(legacy)
+        }
         synchronized(hiddenLock) {
             val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             val current = prefs.getStringSet(PREF_HIDDEN_BULLETINS, null) ?: return
@@ -154,7 +182,8 @@ internal object NativeBulletinsSheet {
                 .getString(PREF_LAST_SEEN_BULLETIN, "")
                 .orEmpty()
         }
-        return seen != fp
+        val legacy = legacyBulletinFingerprint(item)
+        return seen != fp && (legacy.isEmpty() || seen != legacy)
     }
 
     fun markBulletinSeen(context: Context, item: BulletinItem) {

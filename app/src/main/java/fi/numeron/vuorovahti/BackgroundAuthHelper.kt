@@ -341,7 +341,10 @@ object BackgroundAuthHelper {
         }
     }
 
-    suspend fun fetchAuthenticatedPages(context: Context, urls: List<String>): List<String>? = withContext(Dispatchers.IO) {
+    suspend fun fetchAuthenticatedPagesAllowPartial(
+        context: Context,
+        urls: List<String>
+    ): List<String?>? = withContext(Dispatchers.IO) {
         if (urls.isEmpty()) return@withContext emptyList()
         if (DemoModeHelper.isDemoEnabled(context)) return@withContext null
         val baseUrl = UrlNormalizer.getSavedBaseUrl(context)
@@ -405,13 +408,19 @@ object BackgroundAuthHelper {
             responses = fetchAllParallel(cookies)
         }
 
-        val bodies = ArrayList<String>(responses.size)
+        val bodies = ArrayList<String?>(responses.size)
+        var okCount = 0
         for (res in responses) {
-            if (res == null || res.statusCode !in 200..299 || isUnauthenticatedResponse(res)) {
-                return@withContext null
+            if (res != null && res.statusCode in 200..299 && !isUnauthenticatedResponse(res)) {
+                NumeronApiClient.extractAndSaveMaxSessionTime(context, res.body)
+                bodies.add(res.body)
+                okCount++
+            } else {
+                bodies.add(null)
             }
-            NumeronApiClient.extractAndSaveMaxSessionTime(context, res.body)
-            bodies.add(res.body)
+        }
+        if (okCount == 0) {
+            return@withContext null
         }
 
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -420,5 +429,11 @@ object BackgroundAuthHelper {
             .apply()
 
         bodies
+    }
+
+    suspend fun fetchAuthenticatedPages(context: Context, urls: List<String>): List<String>? {
+        val partial = fetchAuthenticatedPagesAllowPartial(context, urls) ?: return null
+        if (partial.any { it == null }) return null
+        return partial.filterNotNull()
     }
 }

@@ -60,21 +60,34 @@ internal object ShiftSyncCoordinator {
         val targetMonths = (0..monthsAhead).map { nowYm.plusMonths(it.toLong()) }
         val urls = targetMonths.map { buildMonthUrl(baseUrl, it) }
 
-        val pages = BackgroundAuthHelper.fetchAuthenticatedPages(context, urls)
+        val pages = BackgroundAuthHelper.fetchAuthenticatedPagesAllowPartial(context, urls)
         if (pages == null || pages.size < targetMonths.size) {
             return@withContext null
         }
 
-        val fetchedMonths = LinkedHashSet<YearMonth>(targetMonths)
+        val fetchedMonths = LinkedHashSet<YearMonth>(targetMonths.size)
         val circleDates = mutableSetOf<LocalDate>()
         val rawShifts = mutableListOf<WorkShift>()
+        var allExtendedSucceeded = includeExtendedLeaves
 
         for (i in targetMonths.indices) {
-            val doc = Jsoup.parse(pages[i])
+            val isNearMonth = i <= NORMAL_MONTHS_AHEAD
+            val pageHtml = pages[i]
+            if (pageHtml == null) {
+                if (isNearMonth) return@withContext null
+                allExtendedSucceeded = false
+                continue
+            }
+            val doc = Jsoup.parse(pageHtml)
+            val parsed = NumeronParser.parseCalendarDoc(doc)
+            if (parsed == null) {
+                if (isNearMonth) return@withContext null
+                allExtendedSucceeded = false
+                continue
+            }
             val displayData = NumeronParser.parseMonthForDisplayDoc(doc)
             if (displayData != null) {
                 NumeronApiClient.saveMonthDisplayCache(context, displayData)
-                val isNearMonth = i <= NORMAL_MONTHS_AHEAD
                 if (isNearMonth || displayData.days.values.any { it.shifts.isNotEmpty() }) {
                     PeriodBalanceManager.recordMonthSnapshot(context, displayData)
                 }
@@ -85,13 +98,15 @@ internal object ShiftSyncCoordinator {
                 circleDates.addAll(NumeronParser.extractCircleDatesFromDoc(doc))
             }
 
-            val parsed = NumeronParser.parseCalendarDoc(doc) ?: return@withContext null
+            fetchedMonths.add(targetMonths[i])
             rawShifts.addAll(parsed)
         }
 
+        if (fetchedMonths.isEmpty()) return@withContext null
+
         // Jos viimeisimmän haetun kuukauden lopussa on koko päivän loma, haetaan +1 lisäkuukausi
         // jotta kuukausirajan ylittävä loma tallentuu kalenteriin kerralla täytenä.
-        val lastYm = targetMonths.last()
+        val lastYm = fetchedMonths.last()
         if (hasBoundaryCrossingLeave(rawShifts, lastYm)) {
             val extraYm = lastYm.plusMonths(1)
             val extraPages = BackgroundAuthHelper.fetchAuthenticatedPages(
@@ -130,7 +145,7 @@ internal object ShiftSyncCoordinator {
         )
         val merged = NumeronParser.mergeConsecutiveLeaves(enriched)
 
-        if (includeExtendedLeaves) {
+        if (includeExtendedLeaves && allExtendedSucceeded) {
             context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
                 .edit()
                 .putLong(PREF_LAST_EXTENDED_LEAVE_SYNC_MS, System.currentTimeMillis())
@@ -140,7 +155,7 @@ internal object ShiftSyncCoordinator {
         SyncResult(
             shifts = merged,
             fetchedMonths = fetchedMonths,
-            extendedIncluded = includeExtendedLeaves
+            extendedIncluded = allExtendedSucceeded
         )
     }
 }

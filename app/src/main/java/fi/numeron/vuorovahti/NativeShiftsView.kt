@@ -128,7 +128,9 @@ class NativeShiftsView(
     private var swipeDownX: Float = 0f
     private var swipeDownY: Float = 0f
     private var lastMonthAllowance: ShiftAllowanceSummary? = null
+    @Volatile
     private var isSyncingCalendarFromShifts: Boolean = false
+    private var calendarSyncJob: Job? = null
     private var lastShownChangesFingerprint: String = ""
 
     private val topLoadingBar: ProgressBar
@@ -714,7 +716,7 @@ class NativeShiftsView(
                         !isSyncingCalendarFromShifts
                     ) {
                         isSyncingCalendarFromShifts = true
-                        scope.launch(Dispatchers.IO) {
+                        calendarSyncJob = scope.launch(Dispatchers.IO) {
                             try {
                                 val parsedWorkShifts = NumeronParser.parseCalendarDoc(doc)
                                 if (parsedWorkShifts != null) {

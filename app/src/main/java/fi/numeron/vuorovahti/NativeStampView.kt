@@ -1315,9 +1315,9 @@ class NativeStampView(
                 if (en) "Loading…" else "Ladataan…"
             }
 
-            loadBulletinsAsync(forceNetwork = forceNetwork, epoch = epoch)
             val fresh = NumeronApiClient.fetchStampingState(context, forceRefreshSession = false)
             if (SessionCookieStore.sessionEpoch != epoch) return@launch
+            loadBulletinsAsync(forceNetwork = forceNetwork, epoch = epoch)
 
             swipeRefresh.isRefreshing = false
             topLoadingBar.visibility = View.INVISIBLE

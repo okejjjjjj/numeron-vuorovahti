@@ -646,12 +646,18 @@ object CalendarSyncHelper {
         updateWidgets: Boolean = true
     ): List<WorkShift> {
         val existingCached = loadCachedShifts(context).orEmpty()
+        val newWorkKeys = HashSet<String>(newShifts.size)
+        for (sh in newShifts) {
+            if (!sh.isAllDayLeave) {
+                newWorkKeys.add("${sh.start}|${sh.end}|${sh.title}")
+            }
+        }
         val kept = mutableListOf<WorkShift>()
         for (sh in existingCached) {
             if (!sh.isAllDayLeave) {
-                val touchesFetched = YearMonth.from(sh.start) in fetchedMonths ||
-                    YearMonth.from(sh.end) in fetchedMonths
-                if (!touchesFetched) kept.add(sh)
+                val startsInFetched = YearMonth.from(sh.start) in fetchedMonths
+                val dupInNew = "${sh.start}|${sh.end}|${sh.title}" in newWorkKeys
+                if (!startsInFetched && !dupInNew) kept.add(sh)
             } else {
                 val startDate = sh.start.toLocalDate()
                 val endExcl = sh.end.toLocalDate()
@@ -849,6 +855,10 @@ object CalendarSyncHelper {
             synchronized(cacheLock) {
                 cachedShiftsRawJson = raw
                 cachedShiftsList = parsed
+                if (loadedModMs > 0L) {
+                    cachedShiftsModMs = loadedModMs
+                    cachedShiftsFileLen = loadedFileLen
+                }
             }
         }
         return parsed

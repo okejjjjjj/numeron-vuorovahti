@@ -39,6 +39,9 @@ internal object NumeronCacheStore {
     @Volatile
     var requestDeadlinesVersion: Long = 0L
         private set
+    @Volatile
+    var requestsCacheVersion: Long = 0L
+        private set
 
     fun clearMemoryCaches() {
         cachedStampingState = null
@@ -53,6 +56,7 @@ internal object NumeronCacheStore {
         }
         synchronized(requestsMemLock) {
             cachedRequestsByFilter.clear()
+            requestsCacheVersion++
         }
     }
 
@@ -231,6 +235,7 @@ internal object NumeronCacheStore {
             } else {
                 cachedRequestsByFilter.remove(safe)
             }
+            requestsCacheVersion++
         }
     }
 
