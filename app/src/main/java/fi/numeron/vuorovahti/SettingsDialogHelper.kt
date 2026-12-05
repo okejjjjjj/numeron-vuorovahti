@@ -766,6 +766,7 @@ object SettingsDialogHelper {
         var availableCalendars: List<CalendarOption> = emptyList()
         var selectedCalendarOption: CalendarOption? = null
         val btnCalendarPicker = Button(context).apply {
+            val pickerBtn = this
             text = if (en) "Loading calendars…" else "Haetaan kalentereita…"
             isAllCaps = false
             gravity = Gravity.START or Gravity.CENTER_VERTICAL
@@ -817,8 +818,8 @@ object SettingsDialogHelper {
                         setOnClickListener {
                             UiStyleHelper.performTickHaptic(it)
                             selectedCalendarOption = opt
-                            btnCalendarPicker.text = opt.toString()
-                            btnCalendarPicker.setTextColor(primaryTextColor)
+                            pickerBtn.text = opt.toString()
+                            pickerBtn.setTextColor(primaryTextColor)
                             calSheet.dismiss()
                         }
                     }
