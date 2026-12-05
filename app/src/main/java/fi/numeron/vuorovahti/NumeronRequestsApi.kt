@@ -16,6 +16,8 @@ import java.util.Locale
  */
 internal object NumeronRequestsApi {
 
+    private const val PREFS_NAME = "NumeronPrefs"
+
     private val DOTNET_DATE_REGEX = Regex("/Date\\((-?\\d+)\\)/")
     private val ISO_DATE_PREFIX_REGEX = Regex("^(\\d{4}-\\d{2}-\\d{2})")
 
@@ -343,7 +345,7 @@ internal object NumeronRequestsApi {
             }
 
             if (json == null) {
-                val cached = loadCachedRequests(context, filter)
+                val cached = NumeronCacheStore.loadCachedRequests(context, filter)
                 return@withContext if (cached != null) {
                     RequestsFetchResult(
                         cached,
