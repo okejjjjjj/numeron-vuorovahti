@@ -247,14 +247,18 @@ internal object ShiftDomainUtils {
             }
         }
 
-        return if (targetIdx == currentIdx + 1L) {
-            if (en) {
+        return when (targetIdx) {
+            currentIdx + 1L -> if (en) {
                 "You cannot submit requests for the next list"
             } else {
                 "Et voi esittää toiveita seuraavalle listalle"
             }
-        } else {
-            null
+            currentIdx + 2L -> if (en) {
+                "You cannot submit requests for the next two lists"
+            } else {
+                "Et voi esittää toiveita kahdelle seuraavalle listalle"
+            }
+            else -> null
         }
     }
 
