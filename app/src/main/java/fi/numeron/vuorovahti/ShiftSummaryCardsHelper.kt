@@ -100,12 +100,48 @@ object ShiftSummaryCardsHelper {
             )
         }
 
+        if (summary.dstAdjustmentMinutes != 0) {
+            val dstDeltaStr = PeriodBalanceManager.formatSignedExact(summary.dstAdjustmentMinutes, en)
+            val dstSeasonLabel = if (summary.dstAdjustmentMinutes > 0) {
+                if (en) "winter time" else "talviaika"
+            } else {
+                if (en) "summer time" else "kesäaika"
+            }
+            val (iBg, iBd, iFg) = UiStyleHelper.infoColors(context)
+            box.addView(
+                TextView(context).apply {
+                    text = if (en) {
+                        "DST change included: $dstDeltaStr ($dstSeasonLabel)"
+                    } else {
+                        "Kellojen siirto huomioitu: $dstDeltaStr ($dstSeasonLabel)"
+                    }
+                    setTextColor(Color.parseColor(iFg))
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                    setTypeface(null, Typeface.BOLD)
+                    background = UiStyleHelper.hairlineBg(context, iBg, 8f, iBd)
+                    setPadding(
+                        UiStyleHelper.dp(context, 10),
+                        UiStyleHelper.dp(context, 5),
+                        UiStyleHelper.dp(context, 10),
+                        UiStyleHelper.dp(context, 5)
+                    )
+                    UiStyleHelper.applyTabularNums(this)
+                },
+                LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply {
+                    topMargin = UiStyleHelper.dp(context, 6)
+                }
+            )
+        }
+
         box.addView(
             TextView(context).apply {
                 text = if (en) {
-                    "Calculated from scheduled/worked times without unpaid break deductions."
+                    "Calculated from calendar times (DST changes included; excludes unpaid breaks)."
                 } else {
-                    "Laskettu kalenterin kellonajoista (ei sisällä mahdollisia palkattomia ruokataukoja)."
+                    "Laskettu kalenterin kellonajoista (kellojen siirto huomioitu, ei sisällä palkattomia ruokataukoja)."
                 }
                 setTextColor(Color.parseColor(UiStyleHelper.textMutedHex(context)))
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)

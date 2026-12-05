@@ -5,6 +5,8 @@ import java.time.LocalDate
 import java.time.temporal.TemporalAdjusters
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
+import java.time.Duration
+import java.time.ZoneId
 
 data class ShiftAllowanceSummary(
     val shiftCount: Int,
@@ -12,7 +14,8 @@ data class ShiftAllowanceSummary(
     val eveningMinutes: Int,
     val nightMinutes: Int,
     val saturdayMinutes: Int,
-    val sundayMinutes: Int
+    val sundayMinutes: Int,
+    val dstAdjustmentMinutes: Int = 0
 )
 
 /**
@@ -69,7 +72,8 @@ object ShiftAllowanceHelper {
     fun computeRangeAllowances(
         startDate: LocalDate,
         endDate: LocalDate,
-        dayMap: Map<LocalDate, CalendarDisplayDay>
+        dayMap: Map<LocalDate, CalendarDisplayDay>,
+        zone: ZoneId = ZoneId.systemDefault()
     ): ShiftAllowanceSummary {
         var shiftCount = 0
         var totalMin = 0
@@ -77,27 +81,52 @@ object ShiftAllowanceHelper {
         var nightMin = 0
         var saturdayMin = 0
         var sundayMin = 0
+        var dstAdjMin = 0
+        val zoneRules = zone.rules
 
         var d = startDate
         while (!d.isAfter(endDate)) {
             val shifts = dayMap[d]?.shifts.orEmpty()
             for (shift in shifts) {
-                val dur = if (shift.endMinutes >= shift.startMinutes) {
-                    shift.endMinutes - shift.startMinutes
-                } else {
-                    (24 * 60 - shift.startMinutes) + shift.endMinutes
-                }
+                val wallDur = ShiftDomainUtils.shiftDurationMinutes(shift.startMinutes, shift.endMinutes)
+                val (startZdt, endZdt) = ShiftDomainUtils.resolveShiftZonedBounds(
+                    d,
+                    shift.startMinutes,
+                    shift.endMinutes,
+                    zone
+                )
+                val dur = Duration.between(startZdt, endZdt).toMinutes().toInt()
                 if (dur <= 0) continue
                 shiftCount++
                 totalMin += dur
+                if (wallDur > 0 && dur != wallDur) {
+                    dstAdjMin += (dur - wallDur)
+                }
 
-                var curDate = d
-                var curMin = shift.startMinutes.coerceIn(0, 24 * 60 - 1)
-                var remaining = dur
-                while (remaining > 0) {
-                    val minsInThisDay = minOf(remaining, 24 * 60 - curMin)
-                    val segStart = curMin
-                    val segEnd = curMin + minsInThisDay
+                // Käydään vuoro läpi todellisina aikaväleinä pilkkoen keskiyön ja kellojen siirron rajoilta,
+                // jolloin jokaisen välin sisällä kellonaika etenee 1:1 todellisen työajan kanssa.
+                var cur = startZdt
+                while (cur.isBefore(endZdt)) {
+                    val curDate = cur.toLocalDate()
+                    val nextMidnight = curDate.plusDays(1).atStartOfDay(zone)
+                    var segEndZdt = if (nextMidnight.isAfter(cur) && nextMidnight.isBefore(endZdt)) {
+                        nextMidnight
+                    } else {
+                        endZdt
+                    }
+                    val nextTrans = zoneRules.nextTransition(cur.toInstant())
+                    if (nextTrans != null) {
+                        val transZdt = nextTrans.instant.atZone(zone)
+                        if (transZdt.isAfter(cur) && transZdt.isBefore(segEndZdt)) {
+                            segEndZdt = transZdt
+                        }
+                    }
+
+                    val minsInSeg = Duration.between(cur, segEndZdt).toMinutes().toInt()
+                    if (minsInSeg <= 0) break
+
+                    val segStart = cur.hour * 60 + cur.minute
+                    val segEnd = (segStart + minsInSeg).coerceAtMost(24 * 60)
 
                     // Iltatyö 18:00–22:00
                     eveningMin += overlap(segStart, segEnd, 18 * 60, 22 * 60)
@@ -108,7 +137,7 @@ object ShiftAllowanceHelper {
 
                     // Sunnuntai / pyhä / aatto vs. lauantai
                     if (isSundayOrOfficialHoliday(curDate)) {
-                        sundayMin += minsInThisDay
+                        sundayMin += minsInSeg
                     } else {
                         if (isEveOfSundayOrHoliday(curDate)) {
                             sundayMin += overlap(segStart, segEnd, 18 * 60, 24 * 60)
@@ -118,9 +147,7 @@ object ShiftAllowanceHelper {
                         }
                     }
 
-                    remaining -= minsInThisDay
-                    curDate = curDate.plusDays(1)
-                    curMin = 0
+                    cur = segEndZdt
                 }
             }
             d = d.plusDays(1)
@@ -132,7 +159,8 @@ object ShiftAllowanceHelper {
             eveningMinutes = eveningMin,
             nightMinutes = nightMin,
             saturdayMinutes = saturdayMin,
-            sundayMinutes = sundayMin
+            sundayMinutes = sundayMin,
+            dstAdjustmentMinutes = dstAdjMin
         )
     }
 

@@ -5,6 +5,11 @@ import java.io.File
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
+import java.time.Duration
+import java.time.LocalDateTime
+import java.time.LocalTime
+import java.time.ZoneId
+import java.time.ZonedDateTime
 
 /**
  * Keskitetty domain-logiikka vuorojen kestoille ja luokittelulle, kotiosastotarkistukselle,
@@ -72,6 +77,42 @@ internal object ShiftDomainUtils {
 
     fun shiftDurationMinutes(shift: CalendarDisplayShift): Int =
         shiftDurationMinutes(shift.startMinutes, shift.endMinutes)
+
+    fun resolveShiftZonedBounds(
+        date: LocalDate,
+        startMinutes: Int,
+        endMinutes: Int,
+        zone: ZoneId = ZoneId.systemDefault()
+    ): Pair<ZonedDateTime, ZonedDateTime> {
+        val safeStart = startMinutes.coerceIn(0, 24 * 60 - 1)
+        val safeEnd = endMinutes.coerceIn(0, 24 * 60)
+        val startDt = LocalDateTime.of(date, LocalTime.of(safeStart / 60, safeStart % 60))
+        val endDate = if (safeEnd < safeStart || safeEnd == 24 * 60) date.plusDays(1) else date
+        val endTime = if (safeEnd == 24 * 60) LocalTime.MIDNIGHT else LocalTime.of(safeEnd / 60, safeEnd % 60)
+        val endDt = LocalDateTime.of(endDate, endTime)
+        val startZdt = startDt.atZone(zone)
+        var endZdt = endDt.atZone(zone)
+        if (!endZdt.isAfter(startZdt) && endDt.isAfter(startDt)) {
+            endZdt = endZdt.withLaterOffsetAtOverlap()
+        }
+        return startZdt to endZdt
+    }
+
+    fun shiftDurationMinutes(
+        date: LocalDate,
+        startMinutes: Int,
+        endMinutes: Int,
+        zone: ZoneId = ZoneId.systemDefault()
+    ): Int {
+        val (startZdt, endZdt) = resolveShiftZonedBounds(date, startMinutes, endMinutes, zone)
+        return Duration.between(startZdt, endZdt).toMinutes().toInt().coerceAtLeast(0)
+    }
+
+    fun shiftDurationMinutes(
+        date: LocalDate,
+        shift: CalendarDisplayShift,
+        zone: ZoneId = ZoneId.systemDefault()
+    ): Int = shiftDurationMinutes(date, shift.startMinutes, shift.endMinutes, zone)
 
     fun normalizeUnitToken(raw: String): String {
         val noLeadingNums = raw.replace(LEADING_NUMS_REGEX, " ")

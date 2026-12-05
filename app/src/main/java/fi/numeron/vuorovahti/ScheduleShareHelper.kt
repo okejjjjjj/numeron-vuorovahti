@@ -37,7 +37,7 @@ object ScheduleShareHelper {
     private val FMT_SHORT_DATE: DateTimeFormatter = DateTimeFormatter.ofPattern("d.M.")
     private val FMT_FULL_DATE: DateTimeFormatter = DateTimeFormatter.ofPattern("d.M.yyyy")
 
-    private fun shiftDurationMinutes(shift: CalendarDisplayShift): Int = ShiftDomainUtils.shiftDurationMinutes(shift)
+    private fun shiftDurationMinutes(date: LocalDate, shift: CalendarDisplayShift): Int = ShiftDomainUtils.shiftDurationMinutes(date, shift)
 
     private fun buildPeriodTitle(periodStart: LocalDate, periodEnd: LocalDate, en: Boolean): Pair<String, String> {
         val label = "${periodStart.format(FMT_SHORT_DATE)}–${periodEnd.format(FMT_SHORT_DATE)}"
@@ -210,7 +210,7 @@ object ScheduleShareHelper {
 
                 day?.shifts?.forEach { s ->
                     shiftCount++
-                    totalMin += shiftDurationMinutes(s)
+                    totalMin += shiftDurationMinutes(d, s)
                     val loc = s.location.takeIf { it.isNotBlank() }?.let { " ($it)" }.orEmpty()
                     items.add("${s.startText}–${s.endText}$loc")
                 }
@@ -487,7 +487,7 @@ object ScheduleShareHelper {
                 // 1. Työvuorot: lasketaan kaikki päivän vuorot koosteeseen ja piirretään enintään 2 soluun
                 dayData?.shifts?.forEachIndexed { idx, shift ->
                     shiftCount++
-                    totalMinutes += shiftDurationMinutes(shift)
+                    totalMinutes += shiftDurationMinutes(date, shift)
                     val bgRgb = when (ShiftDomainUtils.classifyShift(shift)) {
                         ShiftDomainUtils.ShiftCategory.NIGHT -> {
                             nightCount++

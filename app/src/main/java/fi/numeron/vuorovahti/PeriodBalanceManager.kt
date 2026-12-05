@@ -312,11 +312,12 @@ object PeriodBalanceManager {
         }
     }
 
-    private fun shiftDurationMinutes(shift: CalendarDisplayShift): Int = ShiftDomainUtils.shiftDurationMinutes(shift)
+    private fun shiftDurationMinutes(date: LocalDate, shift: CalendarDisplayShift): Int =
+        ShiftDomainUtils.shiftDurationMinutes(date, shift)
 
-    private fun summarizeDayShifts(shifts: List<CalendarDisplayShift>): PlannedDayBaseline? {
+    private fun summarizeDayShifts(date: LocalDate, shifts: List<CalendarDisplayShift>): PlannedDayBaseline? {
         if (shifts.isEmpty()) return null
-        val total = shifts.sumOf { shiftDurationMinutes(it) }
+        val total = shifts.sumOf { shiftDurationMinutes(date, it) }
         if (total <= 0) return null
         val first = shifts.minByOrNull { it.startMinutes } ?: shifts.first()
         val last = shifts.maxByOrNull { s ->
@@ -393,7 +394,7 @@ object PeriodBalanceManager {
                 while (!d.isAfter(rangeEnd)) {
                     val day = monthData.days[d]
                     if (day != null && day.shifts.isNotEmpty()) {
-                        summarizeDayShifts(day.shifts)?.let { monthPlanned[d] = it }
+                        summarizeDayShifts(d, day.shifts)?.let { monthPlanned[d] = it }
                     }
                     d = d.plusDays(1)
                 }
@@ -446,7 +447,7 @@ object PeriodBalanceManager {
         while (!d.isAfter(periodEnd)) {
             val day = combinedDayMap[d]
             if (day != null && day.shifts.isNotEmpty()) {
-                summarizeDayShifts(day.shifts)?.let { planned[d] = it }
+                summarizeDayShifts(d, day.shifts)?.let { planned[d] = it }
             }
             d = d.plusDays(1)
         }
@@ -565,7 +566,7 @@ object PeriodBalanceManager {
             val plannedMin = plannedEntry?.minutes ?: 0
             val currentDay = combinedDayMap[d]
             val shifts = currentDay?.shifts.orEmpty()
-            val actualMin = shifts.sumOf { shiftDurationMinutes(it) }
+            val actualMin = shifts.sumOf { shiftDurationMinutes(d, it) }
             val hasSick = currentDay?.absences?.any { it.kind == "sick" } == true
             val hasOtherAbsence = currentDay?.absences?.any { it.kind != "sick" } == true
 

@@ -32,8 +32,6 @@ import kotlinx.coroutines.withContext
 import java.time.DayOfWeek
 import java.time.Duration
 import java.time.LocalDate
-import java.time.LocalDateTime
-import java.time.LocalTime
 import java.time.YearMonth
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -47,6 +45,7 @@ import android.app.Activity
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.LayerDrawable
 import android.graphics.Paint
+import java.time.ZonedDateTime
 
 class NativeShiftsView(
     context: Context,
@@ -831,7 +830,7 @@ class NativeShiftsView(
         ShiftDomainUtils.ShiftCategory.MORNING -> ShiftKind.MORNING
     }
 
-    private fun shiftDurationMinutes(shift: CalendarDisplayShift): Int = ShiftDomainUtils.shiftDurationMinutes(shift)
+    private fun shiftDurationMinutes(date: LocalDate, shift: CalendarDisplayShift): Int = ShiftDomainUtils.shiftDurationMinutes(date, shift)
 
     internal fun formatShiftBreakdown(morning: Int, evening: Int, night: Int, en: Boolean): String {
         val parts = mutableListOf<String>()
@@ -867,7 +866,7 @@ class NativeShiftsView(
             if (day != null) {
                 for (shift in day.shifts) {
                     count++
-                    mins += shiftDurationMinutes(shift)
+                    mins += shiftDurationMinutes(d, shift)
                     when (classifyShift(shift)) {
                         ShiftKind.NIGHT -> night++
                         ShiftKind.EVENING -> evening++
@@ -887,27 +886,31 @@ class NativeShiftsView(
         val todayShifts = combinedMap[date]?.shifts.orEmpty()
         if (todayShifts.isEmpty()) return null
 
+        val zone = ZoneId.systemDefault()
         val firstToday = todayShifts.minByOrNull { it.startMinutes } ?: return null
-        val firstStartDt = LocalDateTime.of(
+        val firstStartZdt = ShiftDomainUtils.resolveShiftZonedBounds(
             date,
-            LocalTime.of((firstToday.startMinutes / 60).coerceIn(0, 23), (firstToday.startMinutes % 60).coerceIn(0, 59))
-        )
+            firstToday.startMinutes,
+            firstToday.endMinutes,
+            zone
+        ).first
 
-        var latestPrevEnd: LocalDateTime? = null
+        var latestPrevEnd: ZonedDateTime? = null
         val prevDate = date.minusDays(1)
         combinedMap[prevDate]?.shifts?.forEach { prevShift ->
-            val endDate = if (prevShift.endMinutes < prevShift.startMinutes) date else prevDate
-            val endDt = LocalDateTime.of(
-                endDate,
-                LocalTime.of((prevShift.endMinutes / 60).coerceIn(0, 23), (prevShift.endMinutes % 60).coerceIn(0, 59))
-            )
-            if (!endDt.isAfter(firstStartDt) && (latestPrevEnd == null || endDt.isAfter(latestPrevEnd))) {
-                latestPrevEnd = endDt
+            val prevEndZdt = ShiftDomainUtils.resolveShiftZonedBounds(
+                prevDate,
+                prevShift.startMinutes,
+                prevShift.endMinutes,
+                zone
+            ).second
+            if (!prevEndZdt.isAfter(firstStartZdt) && (latestPrevEnd == null || prevEndZdt.isAfter(latestPrevEnd))) {
+                latestPrevEnd = prevEndZdt
             }
         }
 
         val prevEnd = latestPrevEnd ?: return null
-        val restMins = Duration.between(prevEnd, firstStartDt).toMinutes()
+        val restMins = Duration.between(prevEnd, firstStartZdt).toMinutes()
         return if (restMins in 0L..659L) restMins else null
     }
 
@@ -1407,7 +1410,7 @@ class NativeShiftsView(
                 if (isCurrentMonth && dayData != null) {
                     for (shift in dayData.shifts) {
                         shiftCount++
-                        totalMinutes += shiftDurationMinutes(shift)
+                        totalMinutes += shiftDurationMinutes(date, shift)
                         when (classifyShift(shift)) {
                             ShiftKind.NIGHT -> nightCount++
                             ShiftKind.EVENING -> eveningCount++
