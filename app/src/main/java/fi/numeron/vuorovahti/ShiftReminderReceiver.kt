@@ -45,6 +45,7 @@ import java.time.format.DateTimeFormatter
 import java.util.concurrent.TimeUnit
 import kotlin.random.Random
 import android.os.Looper
+import kotlin.math.abs
 
 class ShiftReminderReceiver : BroadcastReceiver() {
 
@@ -75,6 +76,12 @@ class ShiftReminderReceiver : BroadcastReceiver() {
                 if (nid > 0) {
                     val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
                     nm.cancel(nid)
+                }
+                val dismissEnding = intent.getBooleanExtra("IS_ENDING", nid == NOTIF_ID_REMINDER_OUT)
+                val dismissStartMs = intent.getLongExtra("SHIFT_START_MS", 0L)
+                val dismissEndMs = intent.getLongExtra("SHIFT_END_MS", 0L)
+                if (dismissStartMs > 0L || dismissEndMs > 0L) {
+                    markShiftReminderNotified(context.applicationContext, dismissEnding, dismissStartMs, dismissEndMs)
                 }
                 return
             }
@@ -138,46 +145,73 @@ class ShiftReminderReceiver : BroadcastReceiver() {
 
             if (action != ACTION_SHIFT_REMINDER) return
 
-            val title = intent.getStringExtra("SHIFT_TITLE") ?: if (DemoModeHelper.isEnglish(context)) "Work Shift" else "Työvuoro"
+            val appCtx = context.applicationContext
+            val title = intent.getStringExtra("SHIFT_TITLE") ?: if (DemoModeHelper.isEnglish(appCtx)) "Work Shift" else "Työvuoro"
             val timeStr = intent.getStringExtra("SHIFT_TIME") ?: ""
             val isEnding = intent.getBooleanExtra("IS_ENDING", false)
             val shiftStartMs = intent.getLongExtra("SHIFT_START_MS", 0L)
             val shiftEndMs = intent.getLongExtra("SHIFT_END_MS", 0L)
 
-            if (!isEnding && shiftStartMs > 0L) {
-                context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-                    .edit()
-                    .putLong("notified_ongoing_start_ms", shiftStartMs)
-                    .apply()
-            } else if (isEnding && shiftEndMs > 0L) {
-                context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-                    .edit()
-                    .putLong("notified_ongoing_end_ms", shiftEndMs)
-                    .apply()
+            markShiftReminderNotified(appCtx, isEnding, shiftStartMs, shiftEndMs)
+
+            val alreadyDoneLocally = if (isEnding) {
+                isShiftAlreadyClockedOut(appCtx, shiftStartMs, shiftEndMs)
+            } else {
+                isShiftAlreadyClockedIn(appCtx, shiftStartMs, shiftEndMs)
+            }
+            if (alreadyDoneLocally) {
+                val pendingResult = goAsync()
+                AppCoroutines.launchIo {
+                    try {
+                        try {
+                            CalendarSyncHelper.scheduleShiftReminders(appCtx)
+                        } catch (_: Exception) {
+                        }
+                    } finally {
+                        pendingResult.finish()
+                    }
+                }
+                return
             }
 
             val targetTimeMs = if (isEnding) shiftEndMs else shiftStartMs
-            showReminderNotificationInternal(
-                context = context,
-                shiftTitle = title,
-                timeStr = timeStr,
-                isEnding = isEnding,
-                rescheduleNext = false,
-                targetTimeMs = targetTimeMs
-            )
-
-            val appCtx = context.applicationContext
             val pendingResult = goAsync()
             AppCoroutines.launchIo {
                 try {
+                    var shouldNotify = true
+                    if (!DemoModeHelper.isDemoEnabled(appCtx) && !BackgroundAuthHelper.isCredentialBlocked(appCtx)) {
+                        val freshState = withTimeoutOrNull(5_000L) {
+                            NumeronApiClient.fetchStampingState(appCtx, forceRefreshSession = false)
+                        }
+                        if (freshState != null) {
+                            ShiftWidgetProvider.updateAllWidgets(appCtx)
+                            QuickStampTileService.requestTileUpdate(appCtx)
+                            if (isEnding && freshState.nextDirection.equals("IN", ignoreCase = true)) {
+                                recordLocalStampCompleted(appCtx, stampedIn = false, reschedule = false)
+                                shouldNotify = false
+                            } else if (!isEnding && freshState.nextDirection.equals("OUT", ignoreCase = true)) {
+                                recordLocalStampCompleted(appCtx, stampedIn = true, reschedule = false)
+                                shouldNotify = false
+                            }
+                        } else {
+                            withTimeoutOrNull(5_000L) {
+                                BackgroundAuthHelper.ensureAuthenticatedSession(appCtx)
+                            }
+                        }
+                    }
+                    if (shouldNotify) {
+                        showReminderNotificationInternal(
+                            context = appCtx,
+                            shiftTitle = title,
+                            timeStr = timeStr,
+                            isEnding = isEnding,
+                            rescheduleNext = false,
+                            targetTimeMs = targetTimeMs
+                        )
+                    }
                     try {
                         CalendarSyncHelper.scheduleShiftReminders(appCtx)
                     } catch (_: Exception) {
-                    }
-                    if (!DemoModeHelper.isDemoEnabled(appCtx)) {
-                        withTimeoutOrNull(7_000L) {
-                            BackgroundAuthHelper.ensureAuthenticatedSession(appCtx)
-                        }
                     }
                 } finally {
                     pendingResult.finish()
@@ -233,6 +267,14 @@ class ShiftReminderReceiver : BroadcastReceiver() {
             }
         }
 
+        private val STAMP_TIME_REGEX = Regex("(\\d{1,2}):(\\d{2})")
+        private val STAMP_DATE_DMY_REGEX = Regex("(\\d{1,2})\\.(\\d{1,2})\\.(\\d{4})")
+        private const val PREF_LAST_CLOCK_IN_MS = "last_clock_in_ms"
+        private const val PREF_LAST_CLOCK_OUT_MS = "last_clock_out_ms"
+        private const val PREF_NOTIFIED_START_MS = "notified_ongoing_start_ms"
+        private const val PREF_NOTIFIED_END_MS = "notified_ongoing_end_ms"
+        private const val PREF_NOTIFIED_END_SHIFT_START_MS = "notified_ongoing_end_shift_start_ms"
+
         fun cancelActiveStampNotifications(context: Context) {
             try {
                 val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
@@ -242,6 +284,155 @@ class ShiftReminderReceiver : BroadcastReceiver() {
                 nm.cancel(NOTIF_ID_FORGOTTEN_GUARD_OUT)
             } catch (_: Exception) {
             }
+        }
+
+        fun recordLocalStampCompleted(
+            context: Context,
+            stampedIn: Boolean,
+            stampTimeMs: Long = System.currentTimeMillis(),
+            reschedule: Boolean = true
+        ) {
+            val appCtx = context.applicationContext
+            cancelActiveStampNotifications(appCtx)
+            try {
+                val key = if (stampedIn) PREF_LAST_CLOCK_IN_MS else PREF_LAST_CLOCK_OUT_MS
+                appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                    .edit()
+                    .putLong(key, stampTimeMs)
+                    .apply()
+            } catch (_: Exception) {
+            }
+            if (reschedule) {
+                rescheduleRemindersAsyncSafe(appCtx)
+            }
+        }
+
+        fun markShiftReminderNotified(
+            context: Context,
+            isEnding: Boolean,
+            shiftStartMs: Long,
+            shiftEndMs: Long
+        ) {
+            try {
+                val editor = context.applicationContext
+                    .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                    .edit()
+                if (!isEnding) {
+                    if (shiftStartMs > 0L) editor.putLong(PREF_NOTIFIED_START_MS, shiftStartMs)
+                } else {
+                    if (shiftEndMs > 0L) editor.putLong(PREF_NOTIFIED_END_MS, shiftEndMs)
+                    if (shiftStartMs > 0L) editor.putLong(PREF_NOTIFIED_END_SHIFT_START_MS, shiftStartMs)
+                }
+                editor.apply()
+            } catch (_: Exception) {
+            }
+        }
+
+        fun isShiftReminderAlreadyNotified(
+            context: Context,
+            isEnding: Boolean,
+            shiftStartMs: Long,
+            shiftEndMs: Long
+        ): Boolean {
+            val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            return if (!isEnding) {
+                val prevStart = prefs.getLong(PREF_NOTIFIED_START_MS, 0L)
+                shiftStartMs > 0L && (prevStart == shiftStartMs || (prevStart > 0L && abs(prevStart - shiftStartMs) <= 2L * 60L * 60_000L))
+            } else {
+                val prevEnd = prefs.getLong(PREF_NOTIFIED_END_MS, 0L)
+                val prevEndShiftStart = prefs.getLong(PREF_NOTIFIED_END_SHIFT_START_MS, 0L)
+                val sameByShiftStart = shiftStartMs > 0L && prevEndShiftStart > 0L &&
+                    abs(prevEndShiftStart - shiftStartMs) <= 2L * 60L * 60_000L
+                val sameByEndWindow = shiftEndMs > 0L && prevEnd > 0L &&
+                    (prevEnd == shiftEndMs || abs(prevEnd - shiftEndMs) <= 6L * 60L * 60_000L)
+                sameByShiftStart || sameByEndWindow
+            }
+        }
+
+        private fun parseStampRowEpochMs(row: StampHistoryRow): Long? {
+            val timeMatch = STAMP_TIME_REGEX.find(row.timeText.trim()) ?: return null
+            val hh = timeMatch.groupValues[1].toIntOrNull() ?: return null
+            val mm = timeMatch.groupValues[2].toIntOrNull() ?: return null
+            val time = try { LocalTime.of(hh, mm) } catch (_: Exception) { return null }
+            val dayClean = row.dayText.trim().lowercase()
+            val today = LocalDate.now()
+            val date = when {
+                dayClean == "tänään" || dayClean == "today" || dayClean == "idag" -> today
+                dayClean == "eilen" || dayClean == "yesterday" || dayClean == "igår" -> today.minusDays(1)
+                else -> {
+                    val m = STAMP_DATE_DMY_REGEX.find(dayClean)
+                    if (m != null) {
+                        try {
+                            LocalDate.of(m.groupValues[3].toInt(), m.groupValues[2].toInt(), m.groupValues[1].toInt())
+                        } catch (_: Exception) {
+                            null
+                        }
+                    } else {
+                        null
+                    }
+                }
+            } ?: return null
+            return LocalDateTime.of(date, time).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+        }
+
+        fun isShiftAlreadyClockedOut(context: Context, shiftStartMs: Long, shiftEndMs: Long): Boolean {
+            val appCtx = context.applicationContext
+            val prefs = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            val windowStart = when {
+                shiftStartMs > 0L -> shiftStartMs - 2L * 60L * 60_000L
+                shiftEndMs > 0L -> shiftEndMs - 16L * 60L * 60_000L
+                else -> return false
+            }
+            val windowEnd = if (shiftEndMs > 0L) shiftEndMs + 2L * 60L * 60_000L else System.currentTimeMillis() + 2L * 60L * 60_000L
+
+            val lastInMs = prefs.getLong(PREF_LAST_CLOCK_IN_MS, 0L)
+            val lastOutMs = prefs.getLong(PREF_LAST_CLOCK_OUT_MS, 0L)
+            if (lastOutMs in windowStart..windowEnd && lastOutMs >= lastInMs) {
+                return true
+            }
+
+            if (DemoModeHelper.isDemoEnabled(appCtx)) {
+                return false
+            }
+
+            val cached = NumeronApiClient.loadCachedStampingState(appCtx) ?: return false
+            if (!cached.nextDirection.equals("IN", ignoreCase = true)) {
+                return false
+            }
+            val latestRow = cached.latestStamps.firstOrNull() ?: return false
+            if (latestRow.isIn) return false
+            val rowMs = parseStampRowEpochMs(latestRow) ?: return false
+            return rowMs in windowStart..windowEnd && rowMs >= lastInMs - 60_000L
+        }
+
+        fun isShiftAlreadyClockedIn(context: Context, shiftStartMs: Long, shiftEndMs: Long): Boolean {
+            val appCtx = context.applicationContext
+            val prefs = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            val windowStart = if (shiftStartMs > 0L) shiftStartMs - 3L * 60L * 60_000L else return false
+            val windowEnd = if (shiftEndMs > 0L) shiftEndMs else shiftStartMs + 16L * 60L * 60_000L
+
+            val lastInMs = prefs.getLong(PREF_LAST_CLOCK_IN_MS, 0L)
+            val lastOutMs = prefs.getLong(PREF_LAST_CLOCK_OUT_MS, 0L)
+            if (lastInMs in windowStart..windowEnd && lastInMs >= lastOutMs) {
+                return true
+            }
+
+            if (DemoModeHelper.isDemoEnabled(appCtx)) {
+                return prefs.getBoolean("demo_stamped_in", false)
+            }
+
+            val cached = NumeronApiClient.loadCachedStampingState(appCtx) ?: return false
+            if (!cached.nextDirection.equals("OUT", ignoreCase = true)) {
+                return false
+            }
+            val latestRow = cached.latestStamps.firstOrNull()
+            if (latestRow != null && latestRow.isIn) {
+                val rowMs = parseStampRowEpochMs(latestRow)
+                if (rowMs != null && rowMs in windowStart..windowEnd) {
+                    return true
+                }
+            }
+            return false
         }
 
         private fun ensureNotificationChannel(nm: NotificationManager, en: Boolean = false) {
@@ -363,6 +554,12 @@ class ShiftReminderReceiver : BroadcastReceiver() {
             val dismissIntent = Intent(context, InternalReceiver::class.java).apply {
                 action = ACTION_DISMISS_STAMP_NOTIF
                 putExtra("NOTIF_ID", notifId)
+                putExtra("IS_ENDING", isEnding)
+                if (isEnding && targetTimeMs > 0L) {
+                    putExtra("SHIFT_END_MS", targetTimeMs)
+                } else if (!isEnding && targetTimeMs > 0L) {
+                    putExtra("SHIFT_START_MS", targetTimeMs)
+                }
             }
             val dismissPi = PendingIntent.getBroadcast(
                 context,

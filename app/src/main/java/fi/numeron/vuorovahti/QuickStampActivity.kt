@@ -622,7 +622,7 @@ class QuickStampActivity : AppCompatActivity() {
 
             when (result) {
                 is StampSubmitResult.Success -> {
-                    ShiftReminderReceiver.cancelActiveStampNotifications(this@QuickStampActivity)
+                    ShiftReminderReceiver.recordLocalStampCompleted(this@QuickStampActivity, stampedIn = wantIn)
                     ShiftWidgetProvider.updateAllWidgets(this@QuickStampActivity)
                     QuickStampTileService.requestTileUpdate(this@QuickStampActivity)
                     val nowTime = LocalTime.now().format(FMT_TIME)
@@ -634,7 +634,7 @@ class QuickStampActivity : AppCompatActivity() {
                     )
                 }
                 is StampSubmitResult.AlreadyInDirection -> {
-                    ShiftReminderReceiver.cancelActiveStampNotifications(this@QuickStampActivity)
+                    ShiftReminderReceiver.recordLocalStampCompleted(this@QuickStampActivity, stampedIn = wantIn)
                     showFinalState(
                         title = if (en) "Not stamped" else "Ei leimattu",
                         subtitle = if (en) "Already clocked $targetText" else "Olet jo leimannut tilaan: $targetText",
@@ -682,7 +682,7 @@ class QuickStampActivity : AppCompatActivity() {
             if (wantIn != currentlyIn) {
                 val nowTime = DemoModeHelper.recordDemoStamp(this@QuickStampActivity, wantIn)
 
-                ShiftReminderReceiver.cancelActiveStampNotifications(this@QuickStampActivity)
+                ShiftReminderReceiver.recordLocalStampCompleted(this@QuickStampActivity, stampedIn = wantIn)
                 ShiftWidgetProvider.updateAllWidgets(this@QuickStampActivity)
                 QuickStampTileService.requestTileUpdate(this@QuickStampActivity)
 
@@ -985,7 +985,7 @@ class QuickStampActivity : AppCompatActivity() {
                 ) {
                     CookieManager.getInstance().flush()
                     val appCtx = applicationContext
-                    ShiftReminderReceiver.cancelActiveStampNotifications(appCtx)
+                    ShiftReminderReceiver.recordLocalStampCompleted(appCtx, stampedIn = wantIn)
                     AppCoroutines.launchIo {
                         SessionCookieStore.importFromWebViewCookieManager(appCtx, baseUrl)
                         NumeronApiClient.updateCachedNextDirection(appCtx, stampedIn = wantIn)

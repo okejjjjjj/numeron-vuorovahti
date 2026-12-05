@@ -934,7 +934,7 @@ class NativeStampView(
             if (wantIn != currentlyIn) {
                 recordDemoStamp(wantIn)
                 UiStyleHelper.performStampSuccessHaptic(context)
-                ShiftReminderReceiver.cancelActiveStampNotifications(context)
+                ShiftReminderReceiver.recordLocalStampCompleted(context, stampedIn = wantIn)
                 ShiftWidgetProvider.updateAllWidgets(context)
                 QuickStampTileService.requestTileUpdate(context)
                 Toast.makeText(
@@ -980,7 +980,7 @@ class NativeStampView(
                         selectedReasonCodeId = it.defaultReasonCode
                         renderStateIfChanged(it, forceRender = true)
                     }
-                    ShiftReminderReceiver.cancelActiveStampNotifications(context)
+                    ShiftReminderReceiver.recordLocalStampCompleted(context, stampedIn = wantIn)
                     ShiftWidgetProvider.updateAllWidgets(context)
                     QuickStampTileService.requestTileUpdate(context)
                     Toast.makeText(
@@ -992,7 +992,7 @@ class NativeStampView(
                 }
                 is StampSubmitResult.AlreadyInDirection -> {
                     UiStyleHelper.performStampInfoHaptic(context)
-                    ShiftReminderReceiver.cancelActiveStampNotifications(context)
+                    ShiftReminderReceiver.recordLocalStampCompleted(context, stampedIn = wantIn)
                     Toast.makeText(
                         context,
                         if (en) "Already clocked $dirLabel" else "Olet jo leimannut tilaan: $dirLabel",
@@ -2139,7 +2139,7 @@ class NativeStampView(
             recordDemoStamp(wantIn)
             UiStyleHelper.performStampSuccessHaptic(context)
             editComment.setText("")
-            ShiftReminderReceiver.cancelActiveStampNotifications(context)
+            ShiftReminderReceiver.recordLocalStampCompleted(context, stampedIn = wantIn)
             ShiftWidgetProvider.updateAllWidgets(context)
             QuickStampTileService.requestTileUpdate(context)
             val dirLabel = if (en) (if (wantIn) "In" else "Out") else (if (wantIn) "Sisään" else "Ulos")
@@ -2186,7 +2186,10 @@ class NativeStampView(
                         txtStatus.text = UiStyleHelper.formatUpdatedLabel(context, lastSuccessfulStampMs, isCache = false)
                         renderStateIfChanged(it, forceRender = true)
                     }
-                    ShiftReminderReceiver.cancelActiveStampNotifications(context)
+                    ShiftReminderReceiver.recordLocalStampCompleted(
+                        context,
+                        stampedIn = result.directionUsed.equals("IN", ignoreCase = true)
+                    )
                     ShiftWidgetProvider.updateAllWidgets(context)
                     QuickStampTileService.requestTileUpdate(context)
                     Toast.makeText(
@@ -2197,7 +2200,10 @@ class NativeStampView(
                 }
                 is StampSubmitResult.AlreadyInDirection -> {
                     UiStyleHelper.performStampInfoHaptic(context)
-                    ShiftReminderReceiver.cancelActiveStampNotifications(context)
+                    ShiftReminderReceiver.recordLocalStampCompleted(
+                        context,
+                        stampedIn = result.nextDirection.equals("OUT", ignoreCase = true)
+                    )
                     loadState(forceNetwork = true, fromSwipe = false)
                 }
                 is StampSubmitResult.ValidationRejected -> {
