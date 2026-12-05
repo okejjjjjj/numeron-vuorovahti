@@ -1,21 +1,15 @@
 #!/usr/bin/env python3
-# Numeron Vuorovahti - Idempotentti päivitys toiveiden takarajan käsittelyyn (patch.py)
-# - NumeronCacheStore.kt:
-#   * Poistaa toivetakarajojen pysyvän tallennuksen (bulletin_request_deadlines_json) SharedPreferencesista
-#   * Poistaa mahdollisen vanhan bulletin_request_deadlines_json-avaimen kertaluonteisesti
-#   * Parsii aktiiviset takarajat suoraan muistissa olevista tiedotteista (getCurrentBulletinDeadlines)
+# Numeron Vuorovahti - Idempotentti päivitys uuden toiveen oletuspäivään ja päivävalitsimen alarajaan (patch.py)
 # - ShiftDomainUtils.kt:
-#   * Näyttää päättyneen takarajan ja suljettujen tulevien listojen (+1/+2) estoviestinä vain
-#     "Toiveiden jättöaika on päättynyt" (en: "Request deadline has ended") ilman päivämäärää
-#   * findRequestDeadlineForDate() palauttaa vain voimassa olevan takarajan (tänään <= takaraja)
-#   * Poistaa tarpeettomaksi jääneen FMT_DEADLINE_FULL-vakion ja DateTimeFormatter-importin
-# - NativeShiftsView.kt & NativeShiftsDialogs.kt:
-#   * Näyttää jakso-otsikossa ja jakson yhteenvedossa vain voimassa olevan takarajan (ei päättynyttä päivämäärää)
-# - NumeronApiClient.kt & MainActivity.kt:
-#   * Poistaa tarpeettoman loadKnownRequestDeadlines()-kutsun ja wrapperin
+#   * Lisää resolveFirstAllowedNewRequestDate(context): hakee ensimmäisen tulevan päivän,
+#     jolle uusia työvuorotoiveita voi esittää (noudattaa tiedotteen aktiivista takarajaa ja varasääntöä)
+# - NativeRequestsView.kt:
+#   * Uutta toivetta avattaessa laskee alarajapäivän taustasäikeessä (Dispatchers.IO), välittää sen
+#     oletuspäiväksi lomakehakuun (/PersonRequests/Edit) ja rajaa alkupäivän vähintään siihen
+#   * Asettaa DatePickerDialog.datePicker.minDate -alarajan sekä Alkaa- että Päättyy-valitsimille,
+#     jolloin taaksepäin selaus ja aiempien päivien valinta ennen sallittua alarajaa estyy
 # - Huom: app/build.gradle.kts-versiota ei koroteta, koska .github/workflows/build.yml hoitaa sen.
 
-import re
 import sys
 from pathlib import Path
 
@@ -46,475 +40,289 @@ def write_text_keep_nl(path: Path, content: str, nl: str) -> None:
     path.write_bytes(out.encode("utf-8"))
 
 
-# 1. NumeronCacheStore.kt
-def patch_numeron_cache_store(path: Path) -> bool:
-    text, nl = read_text_keep_nl(path)
-    orig = text
-
-    old_fields_a = """    private const val PREFS_NAME = "NumeronPrefs"
-    private const val KEY_BULLETIN_DEADLINES = "bulletin_request_deadlines_json"
-    private val deadlinesLock = Any()
-    @Volatile
-    private var cachedBulletinsModMs: Long = -1L
-    @Volatile
-    private var cachedBulletinsFileLen: Long = -1L
-    @Volatile
-    private var cachedBulletinsList: List<BulletinItem>? = null
-    @Volatile
-    private var deadlinesLoaded: Boolean = false
-    @Volatile
-    private var cachedDeadlinesList: List<PeriodRequestDeadline> = emptyList()
-    @Volatile
-    var requestDeadlinesVersion: Long = 0L
-        private set"""
-
-    new_fields = """    private const val PREFS_NAME = "NumeronPrefs"
-    private const val LEGACY_KEY_BULLETIN_DEADLINES = "bulletin_request_deadlines_json"
-    private val deadlinesLock = Any()
-    @Volatile
-    private var legacyDeadlinesCleaned: Boolean = false
-    @Volatile
-    private var cachedBulletinsModMs: Long = -1L
-    @Volatile
-    private var cachedBulletinsFileLen: Long = -1L
-    @Volatile
-    private var cachedBulletinsList: List<BulletinItem>? = null
-    @Volatile
-    private var cachedDeadlinesSource: List<BulletinItem>? = null
-    @Volatile
-    private var cachedDeadlinesList: List<PeriodRequestDeadline> = emptyList()
-    @Volatile
-    var requestDeadlinesVersion: Long = 0L
-        private set"""
-
-    if "LEGACY_KEY_BULLETIN_DEADLINES" not in text and old_fields_a in text:
-        text = text.replace(old_fields_a, new_fields, 1)
-
-    old_clear = """        synchronized(deadlinesLock) {
-            deadlinesLoaded = false
-            cachedDeadlinesList = emptyList()
-            requestDeadlinesVersion++
-        }"""
-    new_clear = """        synchronized(deadlinesLock) {
-            cachedDeadlinesSource = null
-            cachedDeadlinesList = emptyList()
-            requestDeadlinesVersion++
-        }"""
-    if "cachedDeadlinesSource = null" not in text and old_clear in text:
-        text = text.replace(old_clear, new_clear, 1)
-
-    # Korvaa parseDeadlinesPrefsJson .. loadKnownRequestDeadlines -> cleanupLegacyDeadlinesPref + getCurrentBulletinDeadlines
-    start_marker = "    private fun parseDeadlinesPrefsJson(raw: String): List<PeriodRequestDeadline> {"
-    end_marker = "    fun saveCachedBulletins(context: Context, items: List<BulletinItem>) {"
-    if start_marker in text and end_marker in text:
-        s_idx = text.index(start_marker)
-        e_idx = text.index(end_marker)
-        replacement = """    private fun cleanupLegacyDeadlinesPrefIfNeeded(context: Context) {
-        if (legacyDeadlinesCleaned) return
-        legacyDeadlinesCleaned = true
-        try {
-            val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            if (prefs.contains(LEGACY_KEY_BULLETIN_DEADLINES)) {
-                prefs.edit().remove(LEGACY_KEY_BULLETIN_DEADLINES).apply()
-            }
-        } catch (_: Exception) {
-        }
-    }
-
-    fun getCurrentBulletinDeadlines(context: Context): List<PeriodRequestDeadline> {
-        cleanupLegacyDeadlinesPrefIfNeeded(context)
-        val bulletins = loadCachedBulletins(context) ?: return emptyList()
-        synchronized(deadlinesLock) {
-            if (cachedDeadlinesSource === bulletins) {
-                return cachedDeadlinesList
-            }
-            val parsed = ShiftDomainUtils.parseRequestDeadlinesFromBulletins(bulletins)
-            cachedDeadlinesSource = bulletins
-            cachedDeadlinesList = parsed
-            return parsed
-        }
-    }
-
-"""
-        text = text[:s_idx] + replacement + text[e_idx:]
-
-    old_save_call = """            cachedBulletinsList = items.toList()
-            cachedBulletinsModMs = file.lastModified()
-            cachedBulletinsFileLen = file.length()
-            mergeAndSaveRequestDeadlines(
-                context,
-                ShiftDomainUtils.parseRequestDeadlinesFromBulletins(items)
-            )"""
-    new_save_call = """            val snapshot = items.toList()
-            cachedBulletinsList = snapshot
-            cachedBulletinsModMs = file.lastModified()
-            cachedBulletinsFileLen = file.length()
-            cleanupLegacyDeadlinesPrefIfNeeded(context)
-            val parsedDeadlines = ShiftDomainUtils.parseRequestDeadlinesFromBulletins(snapshot)
-            synchronized(deadlinesLock) {
-                cachedDeadlinesSource = snapshot
-                cachedDeadlinesList = parsedDeadlines
-                requestDeadlinesVersion++
-            }"""
-    if "cachedDeadlinesSource = snapshot" not in text and old_save_call in text:
-        text = text.replace(old_save_call, new_save_call, 1)
-
-    old_load_end = """            cachedBulletinsList = list
-            cachedBulletinsModMs = modMs
-            cachedBulletinsFileLen = fileLen
-            list"""
-    new_load_end = """            cachedBulletinsList = list
-            cachedBulletinsModMs = modMs
-            cachedBulletinsFileLen = fileLen
-            synchronized(deadlinesLock) {
-                cachedDeadlinesSource = null
-                requestDeadlinesVersion++
-            }
-            list"""
-    if "cachedBulletinsFileLen = fileLen\n            synchronized(deadlinesLock)" not in text and old_load_end in text:
-        text = text.replace(old_load_end, new_load_end, 1)
-
-    if text != orig:
-        write_text_keep_nl(path, text, nl)
-        print("  [PÄIVITETTY] NumeronCacheStore.kt: poistettu takarajojen levytallennus ja siirrytty muistipohjaiseen lukuun")
-        return True
-    print("  [OK - jo sovellettu] NumeronCacheStore.kt")
-    return False
-
-
-# 2. ShiftDomainUtils.kt
+# 1. ShiftDomainUtils.kt
 def patch_shift_domain_utils(path: Path) -> bool:
     text, nl = read_text_keep_nl(path)
     orig = text
 
-    text = text.replace("import java.time.format.DateTimeFormatter\n", "")
-    text = text.replace('    private val FMT_DEADLINE_FULL: DateTimeFormatter = DateTimeFormatter.ofPattern("d.M.yyyy")\n', "")
+    old_anchor = """    fun isNewRequestBlockedForPeriod(context: Context, targetDate: LocalDate): Boolean =
+        getNewRequestBlockReason(context, targetDate, en = false) != null"""
 
-    old_block = """    fun findRequestDeadlineForDate(context: Context, targetDate: LocalDate): PeriodRequestDeadline? {
-        val deadlines = if (DemoModeHelper.isDemoEnabled(context)) {
-            parseRequestDeadlinesFromBulletins(DemoModeHelper.generateDemoBulletins(context))
-        } else {
-            NumeronCacheStore.loadKnownRequestDeadlines(context)
-        }
-        return deadlines.firstOrNull { d ->
-            !targetDate.isBefore(d.periodStart) && !targetDate.isAfter(d.periodEnd)
-        }
-    }
+    new_block = """    fun isNewRequestBlockedForPeriod(context: Context, targetDate: LocalDate): Boolean =
+        getNewRequestBlockReason(context, targetDate, en = false) != null
 
-    fun getNewRequestBlockReason(context: Context, targetDate: LocalDate, en: Boolean): String? {
+    fun resolveFirstAllowedNewRequestDate(context: Context): LocalDate {
         val today = LocalDate.now()
         val anchorMonday = resolvePeriodAnchorMonday(context)
-        val targetIdx = resolvePeriodRange(targetDate, anchorMonday).index
-        val currentIdx = resolvePeriodRange(today, anchorMonday).index
-        if (targetIdx < currentIdx) {
-            return if (en) {
-                "You cannot submit requests for a past list"
-            } else {
-                "Et voi esittää toiveita menneelle listalle"
-            }
+        val currentRange = resolvePeriodRange(today, anchorMonday)
+        var candidate = currentRange.end.plusDays(1L)
+        if (!candidate.isAfter(today)) {
+            candidate = today.plusDays(1L)
         }
-        if (targetIdx == currentIdx) {
-            return if (en) {
-                "You cannot submit requests for the current list"
-            } else {
-                "Et voi esittää toiveita meneillään olevalle listalle"
+        for (i in 0 until 366) {
+            if (!isNewRequestBlockedForPeriod(context, candidate)) {
+                return candidate
             }
+            candidate = candidate.plusDays(1L)
         }
-
-        val bulletinDeadline = findRequestDeadlineForDate(context, targetDate)
-        if (bulletinDeadline != null) {
-            return if (today.isAfter(bulletinDeadline.deadlineDate)) {
-                val dlStr = bulletinDeadline.deadlineDate.format(FMT_DEADLINE_FULL)
-                val lbl = bulletinDeadline.periodLabel
-                if (en) {
-                    if (lbl.isNotEmpty()) "Request deadline for period $lbl ended on $dlStr"
-                    else "Request deadline for this period ended on $dlStr"
-                } else {
-                    if (lbl.isNotEmpty()) "Jakson $lbl toiveiden jättöaika päättyi $dlStr"
-                    else "Toiveiden jättöaika tälle jaksolle päättyi $dlStr"
-                }
-            } else {
-                null
-            }
-        }
-
-        return when (targetIdx) {
-            currentIdx + 1L -> if (en) {
-                "You cannot submit requests for the next list"
-            } else {
-                "Et voi esittää toiveita seuraavalle listalle"
-            }
-            currentIdx + 2L -> if (en) {
-                "You cannot submit requests for the next two lists"
-            } else {
-                "Et voi esittää toiveita kahdelle seuraavalle listalle"
-            }
-            else -> null
-        }
+        return currentRange.start.plusDays(3L * PERIOD_DAYS)
     }"""
 
-    new_block = """    private fun findRawBulletinDeadlineForDate(context: Context, targetDate: LocalDate): PeriodRequestDeadline? {
-        val deadlines = if (DemoModeHelper.isDemoEnabled(context)) {
-            parseRequestDeadlinesFromBulletins(DemoModeHelper.generateDemoBulletins(context))
-        } else {
-            NumeronCacheStore.getCurrentBulletinDeadlines(context)
-        }
-        return deadlines.firstOrNull { d ->
-            !targetDate.isBefore(d.periodStart) && !targetDate.isAfter(d.periodEnd)
-        }
-    }
-
-    fun findRequestDeadlineForDate(context: Context, targetDate: LocalDate): PeriodRequestDeadline? {
-        val today = LocalDate.now()
-        return findRawBulletinDeadlineForDate(context, targetDate)
-            ?.takeIf { !today.isAfter(it.deadlineDate) }
-    }
-
-    fun getNewRequestBlockReason(context: Context, targetDate: LocalDate, en: Boolean): String? {
-        val today = LocalDate.now()
-        val anchorMonday = resolvePeriodAnchorMonday(context)
-        val targetIdx = resolvePeriodRange(targetDate, anchorMonday).index
-        val currentIdx = resolvePeriodRange(today, anchorMonday).index
-        if (targetIdx < currentIdx) {
-            return if (en) {
-                "You cannot submit requests for a past list"
-            } else {
-                "Et voi esittää toiveita menneelle listalle"
-            }
-        }
-        if (targetIdx == currentIdx) {
-            return if (en) {
-                "You cannot submit requests for the current list"
-            } else {
-                "Et voi esittää toiveita meneillään olevalle listalle"
-            }
-        }
-
-        val bulletinDeadline = findRawBulletinDeadlineForDate(context, targetDate)
-        if (bulletinDeadline != null) {
-            return if (today.isAfter(bulletinDeadline.deadlineDate)) {
-                if (en) "Request deadline has ended" else "Toiveiden jättöaika on päättynyt"
-            } else {
-                null
-            }
-        }
-
-        return if (targetIdx == currentIdx + 1L || targetIdx == currentIdx + 2L) {
-            if (en) "Request deadline has ended" else "Toiveiden jättöaika on päättynyt"
-        } else {
-            null
-        }
-    }"""
-
-    if "private fun findRawBulletinDeadlineForDate(" not in text and old_block in text:
-        text = text.replace(old_block, new_block, 1)
+    if "fun resolveFirstAllowedNewRequestDate(" not in text and old_anchor in text:
+        text = text.replace(old_anchor, new_block, 1)
 
     if text != orig:
         write_text_keep_nl(path, text, nl)
-        print("  [PÄIVITETTY] ShiftDomainUtils.kt: pelkistetty 'Toiveiden jättöaika on päättynyt' ja vain aktiiviset takarajat")
+        print("  [PÄIVITETTY] ShiftDomainUtils.kt: lisätty resolveFirstAllowedNewRequestDate()")
         return True
     print("  [OK - jo sovellettu] ShiftDomainUtils.kt")
     return False
 
 
-# 3. NativeShiftsView.kt
-def patch_native_shifts_view(path: Path) -> bool:
+# 2. NativeRequestsView.kt
+def patch_native_requests_view(path: Path) -> bool:
     text, nl = read_text_keep_nl(path)
     orig = text
 
-    old_hdr = """                    val periodDeadline = ShiftDomainUtils.findRequestDeadlineForDate(context, periodStart)
-                    if (periodDeadline != null) {
-                        val dlShort = periodDeadline.deadlineDate.format(FMT_SHORT_DATE)
-                        val isClosed = today.isAfter(periodDeadline.deadlineDate)
-                        val daysLeft = ChronoUnit.DAYS.between(today, periodDeadline.deadlineDate)
-                        val dlLabel = if (isClosed) {
-                            if (en) "Requests closed $dlShort" else "Toiveet suljettu $dlShort"
-                        } else {
-                            if (en) "Requests by $dlShort" else "Toiveet $dlShort asti"
-                        }
-                        val dlColor = when {
-                            isClosed -> textMutedColor
-                            daysLeft <= 3L -> Color.parseColor(UiStyleHelper.warningIconHex(context))
-                            else -> periodAccentColor
-                        }
-                        val dlTv = TextView(context).apply {
-                            text = dlLabel
-                            gravity = Gravity.END
-                            setTextColor(dlColor)
-                            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
-                            setTypeface(null, if (isClosed) Typeface.NORMAL else Typeface.BOLD)
-                            maxLines = 1
-                            ellipsize = TextUtils.TruncateAt.END
-                            UiStyleHelper.applyTabularNums(this)
-                        }
-                        topLine.addView(
-                            dlTv,
-                            LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply {
-                                marginStart = dp(6)
-                            }
-                        )
-                    }"""
+    # 2a. populateForm-signatuuri + oletuspäivän rajaus minAllowedDate-alarajaan
+    old_pop_a = """        fun populateForm(initialState: RequestFormState) {
+            if (!dialog.isShowing) return
+            loadingBox.visibility = View.GONE
+            formBox.removeAllViews()
+            formBox.visibility = View.VISIBLE
 
-    new_hdr = """                    val periodDeadline = ShiftDomainUtils.findRequestDeadlineForDate(context, periodStart)
-                    if (periodDeadline != null && !today.isAfter(periodDeadline.deadlineDate)) {
-                        val dlShort = periodDeadline.deadlineDate.format(FMT_SHORT_DATE)
-                        val daysLeft = ChronoUnit.DAYS.between(today, periodDeadline.deadlineDate)
-                        val dlLabel = if (en) "Requests by $dlShort" else "Toiveet $dlShort asti"
-                        val dlColor = if (daysLeft <= 3L) {
-                            Color.parseColor(UiStyleHelper.warningIconHex(context))
-                        } else {
-                            periodAccentColor
-                        }
-                        val dlTv = TextView(context).apply {
-                            text = dlLabel
-                            gravity = Gravity.END
-                            setTextColor(dlColor)
-                            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
-                            setTypeface(null, Typeface.BOLD)
-                            maxLines = 1
-                            ellipsize = TextUtils.TruncateAt.END
-                            UiStyleHelper.applyTabularNums(this)
-                        }
-                        topLine.addView(
-                            dlTv,
-                            LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply {
-                                marginStart = dp(6)
-                            }
-                        )
-                    }"""
-
-    if old_hdr in text:
-        text = text.replace(old_hdr, new_hdr, 1)
-
-    if text != orig:
-        write_text_keep_nl(path, text, nl)
-        print("  [PÄIVITETTY] NativeShiftsView.kt: jakso-otsikko näyttää vain voimassa olevan takarajan")
-        return True
-    print("  [OK - jo sovellettu] NativeShiftsView.kt")
-    return False
-
-
-# 4. NativeShiftsDialogs.kt
-def patch_native_shifts_dialogs(path: Path) -> bool:
-    text, nl = read_text_keep_nl(path)
-    orig = text
-
-    old_sum = """    val periodDeadline = ShiftDomainUtils.findRequestDeadlineForDate(context, periodStart)
-    if (periodDeadline != null) {
-        val today = LocalDate.now()
-        val dlDateStr = periodDeadline.deadlineDate.format(FMT_DATE_SINGLE)
-        val isClosed = today.isAfter(periodDeadline.deadlineDate)
-        val daysLeft = ChronoUnit.DAYS.between(today, periodDeadline.deadlineDate)
-        val dlText = when {
-            isClosed -> if (en) {
-                "Request deadline ended on $dlDateStr"
-            } else {
-                "Toiveiden jättöaika päättyi $dlDateStr"
+            var activeState = initialState
+            var selectedTypeId = activeState.selectedTypeId
+            var isFullDay = activeState.isFullDay
+            var dateFrom = try {
+                LocalDate.parse(activeState.dateFromText, DateTimeFormatter.ofPattern("dd.MM.yyyy"))
+            } catch (_: Exception) {
+                preselectedDate ?: LocalDate.now()
             }
-            daysLeft == 0L -> if (en) {
-                "Request deadline: today ($dlDateStr)"
-            } else {
-                "Toiveiden jättöaika: tänään ($dlDateStr)"
-            }
-            else -> if (en) {
-                "Request deadline: $dlDateStr ($daysLeft d left)"
-            } else {
-                "Toiveiden jättöaika: $dlDateStr mennessä ($daysLeft pv jäljellä)"
-            }
-        }
-        val dlColorHex = when {
-            isClosed -> UiStyleHelper.textMutedHex(context)
-            daysLeft <= 3L -> UiStyleHelper.warningIconHex(context)
-            else -> UiStyleHelper.accentHex(context)
-        }
-        summaryBox.addView(
-            TextView(context).apply {
-                text = dlText
-                setTextColor(Color.parseColor(dlColorHex))
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-                setTypeface(null, if (isClosed) Typeface.NORMAL else Typeface.BOLD)
-                setPadding(0, dp(6), 0, 0)
-                UiStyleHelper.applyTabularNums(this)
-            }
-        )
-    }"""
+            var dateTo = try {
+                LocalDate.parse(activeState.dateToText, DateTimeFormatter.ofPattern("dd.MM.yyyy"))
+            } catch (_: Exception) {
+                dateFrom
+            }"""
 
-    new_sum = """    val periodDeadline = ShiftDomainUtils.findRequestDeadlineForDate(context, periodStart)
-    if (periodDeadline != null) {
-        val today = LocalDate.now()
-        if (!today.isAfter(periodDeadline.deadlineDate)) {
-            val dlDateStr = periodDeadline.deadlineDate.format(FMT_DATE_SINGLE)
-            val daysLeft = ChronoUnit.DAYS.between(today, periodDeadline.deadlineDate)
-            val dlText = if (daysLeft == 0L) {
-                if (en) "Request deadline: today ($dlDateStr)"
-                else "Toiveiden jättöaika: tänään ($dlDateStr)"
-            } else {
-                if (en) "Request deadline: $dlDateStr ($daysLeft d left)"
-                else "Toiveiden jättöaika: $dlDateStr mennessä ($daysLeft pv jäljellä)"
+    old_pop_b = """        fun populateForm(initialState: RequestFormState) {
+            if (!dialog.isShowing) return
+            loadingBox.visibility = View.GONE
+            formBox.removeAllViews()
+            formBox.visibility = View.VISIBLE
+
+            var activeState = initialState
+            var selectedTypeId = activeState.selectedTypeId
+            var isFullDay = activeState.isFullDay
+            var dateFrom = try {
+                LocalDate.parse(activeState.dateFromText, FMT_DATE)
+            } catch (_: Exception) {
+                preselectedDate ?: LocalDate.now()
             }
-            val dlColorHex = if (daysLeft <= 3L) {
-                UiStyleHelper.warningIconHex(context)
-            } else {
-                UiStyleHelper.accentHex(context)
+            var dateTo = try {
+                LocalDate.parse(activeState.dateToText, FMT_DATE)
+            } catch (_: Exception) {
+                dateFrom
+            }"""
+
+    new_pop = """        fun populateForm(
+            initialState: RequestFormState,
+            minAllowedDate: LocalDate? = null,
+            fallbackDate: LocalDate? = preselectedDate
+        ) {
+            if (!dialog.isShowing) return
+            loadingBox.visibility = View.GONE
+            formBox.removeAllViews()
+            formBox.visibility = View.VISIBLE
+
+            var activeState = initialState
+            var selectedTypeId = activeState.selectedTypeId
+            var isFullDay = activeState.isFullDay
+            val defaultAllowedDate = fallbackDate?.takeIf { minAllowedDate == null || !it.isBefore(minAllowedDate) }
+                ?: minAllowedDate
+                ?: LocalDate.now()
+            var dateFrom = try {
+                LocalDate.parse(activeState.dateFromText, FMT_DATE)
+            } catch (_: Exception) {
+                defaultAllowedDate
             }
-            summaryBox.addView(
-                TextView(context).apply {
-                    text = dlText
-                    setTextColor(Color.parseColor(dlColorHex))
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-                    setTypeface(null, Typeface.BOLD)
-                    setPadding(0, dp(6), 0, 0)
-                    UiStyleHelper.applyTabularNums(this)
+            if (!isEdit && minAllowedDate != null && dateFrom.isBefore(minAllowedDate)) {
+                dateFrom = defaultAllowedDate
+            }
+            var dateTo = try {
+                LocalDate.parse(activeState.dateToText, FMT_DATE)
+            } catch (_: Exception) {
+                dateFrom
+            }
+            if (dateTo.isBefore(dateFrom)) {
+                dateTo = dateFrom
+            }"""
+
+    if "minAllowedDate: LocalDate? = null" not in text:
+        if old_pop_a in text:
+            text = text.replace(old_pop_a, new_pop, 1)
+        elif old_pop_b in text:
+            text = text.replace(old_pop_b, new_pop, 1)
+
+    # 2b. Toivetyypin vaihto säilyttää minAllowedDate-alarajan ja valitun päivän
+    old_reload_call = """                                    if (reloaded != null) {
+                                        populateForm(reloaded)
+                                    } else {"""
+    new_reload_call = """                                    if (reloaded != null) {
+                                        populateForm(reloaded, minAllowedDate, dateFrom)
+                                    } else {"""
+    if "populateForm(reloaded, minAllowedDate, dateFrom)" not in text and old_reload_call in text:
+        text = text.replace(old_reload_call, new_reload_call, 1)
+
+    # 2c. DatePickerDialog minDate sekä Päättyy- että Alkaa-valitsimille
+    old_pickers = """                setOnClickListener {
+                    UiStyleHelper.performTickHaptic(it)
+                    DatePickerDialog(
+                        context,
+                        { _, y, m, d ->
+                            val picked = LocalDate.of(y, m + 1, d)
+                            dateTo = if (picked.isBefore(dateFrom)) dateFrom else picked
+                            text = dateTo.format(fmtDmy)
+                        },
+                        dateTo.year,
+                        dateTo.monthValue - 1,
+                        dateTo.dayOfMonth
+                    ).show()
                 }
+            }
+            dateToBox.addView(btnDateTo, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+
+            btnDateFrom.setOnClickListener {
+                UiStyleHelper.performTickHaptic(it)
+                DatePickerDialog(
+                    context,
+                    { _, y, m, d ->
+                        dateFrom = LocalDate.of(y, m + 1, d)
+                        btnDateFrom.text = dateFrom.format(fmtDmy)
+                        if (activeState.isOneDayOnly || dateTo.isBefore(dateFrom)) {
+                            dateTo = dateFrom
+                            btnDateTo.text = dateTo.format(fmtDmy)
+                        }
+                    },
+                    dateFrom.year,
+                    dateFrom.monthValue - 1,
+                    dateFrom.dayOfMonth
+                ).show()
+            }"""
+
+    new_pickers = """                setOnClickListener {
+                    UiStyleHelper.performTickHaptic(it)
+                    val minEndDate = if (!isEdit && minAllowedDate != null && dateFrom.isBefore(minAllowedDate)) {
+                        minAllowedDate
+                    } else {
+                        dateFrom
+                    }
+                    val initialEnd = if (dateTo.isBefore(minEndDate)) minEndDate else dateTo
+                    val picker = DatePickerDialog(
+                        context,
+                        { _, y, m, d ->
+                            val picked = LocalDate.of(y, m + 1, d)
+                            dateTo = if (picked.isBefore(minEndDate)) minEndDate else picked
+                            text = dateTo.format(fmtDmy)
+                        },
+                        initialEnd.year,
+                        initialEnd.monthValue - 1,
+                        initialEnd.dayOfMonth
+                    )
+                    picker.datePicker.minDate = minEndDate
+                        .atStartOfDay(ZoneId.systemDefault())
+                        .toInstant()
+                        .toEpochMilli()
+                    picker.show()
+                }
+            }
+            dateToBox.addView(btnDateTo, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+
+            btnDateFrom.setOnClickListener {
+                UiStyleHelper.performTickHaptic(it)
+                val initialStart = if (!isEdit && minAllowedDate != null && dateFrom.isBefore(minAllowedDate)) {
+                    minAllowedDate
+                } else {
+                    dateFrom
+                }
+                val picker = DatePickerDialog(
+                    context,
+                    { _, y, m, d ->
+                        val picked = LocalDate.of(y, m + 1, d)
+                        dateFrom = if (!isEdit && minAllowedDate != null && picked.isBefore(minAllowedDate)) {
+                            minAllowedDate
+                        } else {
+                            picked
+                        }
+                        btnDateFrom.text = dateFrom.format(fmtDmy)
+                        if (activeState.isOneDayOnly || dateTo.isBefore(dateFrom)) {
+                            dateTo = dateFrom
+                            btnDateTo.text = dateTo.format(fmtDmy)
+                        }
+                    },
+                    initialStart.year,
+                    initialStart.monthValue - 1,
+                    initialStart.dayOfMonth
+                )
+                if (!isEdit && minAllowedDate != null) {
+                    picker.datePicker.minDate = minAllowedDate
+                        .atStartOfDay(ZoneId.systemDefault())
+                        .toInstant()
+                        .toEpochMilli()
+                }
+                picker.show()
+            }"""
+
+    if "picker.datePicker.minDate =" not in text and old_pickers in text:
+        text = text.replace(old_pickers, new_pickers, 1)
+
+    # 2d. Alkulataus: laske ensimmäinen sallittu päivä IO-säikeessä ja välitä lomakehakuun
+    old_initial_load = """        scope.launch {
+            val loaded = NumeronApiClient.fetchRequestFormState(
+                context = context,
+                requestId = requestId,
+                preselectedDate = preselectedDate,
+                preselectedTypeId = preselectedTypeId
             )
-        }
-    }"""
+            if (!dialog.isShowing) return@launch
+            if (loaded != null) {
+                populateForm(loaded)
+            } else {"""
 
-    if old_sum in text:
-        text = text.replace(old_sum, new_sum, 1)
+    new_initial_load = """        scope.launch {
+            val minAllowedDate = if (!isEdit) {
+                withContext(Dispatchers.IO) {
+                    ShiftDomainUtils.resolveFirstAllowedNewRequestDate(context)
+                }
+            } else {
+                null
+            }
+            if (!dialog.isShowing) return@launch
+            val effectivePreselectedDate = when {
+                isEdit -> preselectedDate
+                preselectedDate != null && minAllowedDate != null && preselectedDate.isBefore(minAllowedDate) -> minAllowedDate
+                preselectedDate != null -> preselectedDate
+                else -> minAllowedDate
+            }
+            val loaded = NumeronApiClient.fetchRequestFormState(
+                context = context,
+                requestId = requestId,
+                preselectedDate = effectivePreselectedDate,
+                preselectedTypeId = preselectedTypeId
+            )
+            if (!dialog.isShowing) return@launch
+            if (loaded != null) {
+                populateForm(loaded, minAllowedDate, effectivePreselectedDate)
+            } else {"""
 
-    if text != orig:
-        write_text_keep_nl(path, text, nl)
-        print("  [PÄIVITETTY] NativeShiftsDialogs.kt: jakson yhteenveto näyttää vain voimassa olevan takarajan")
-        return True
-    print("  [OK - jo sovellettu] NativeShiftsDialogs.kt")
-    return False
-
-
-# 5. NumeronApiClient.kt
-def patch_numeron_api_client(path: Path) -> bool:
-    text, nl = read_text_keep_nl(path)
-    orig = text
-
-    old_wrapper = """    fun loadKnownRequestDeadlines(context: Context): List<PeriodRequestDeadline> =
-        NumeronCacheStore.loadKnownRequestDeadlines(context)
-
-"""
-    if old_wrapper in text:
-        text = text.replace(old_wrapper, "", 1)
-
-    if text != orig:
-        write_text_keep_nl(path, text, nl)
-        print("  [PÄIVITETTY] NumeronApiClient.kt: poistettu tarpeeton loadKnownRequestDeadlines()")
-        return True
-    print("  [OK - jo sovellettu] NumeronApiClient.kt")
-    return False
-
-
-# 6. MainActivity.kt
-def patch_main_activity(path: Path) -> bool:
-    text, nl = read_text_keep_nl(path)
-    orig = text
-
-    old_line = "            NumeronApiClient.loadKnownRequestDeadlines(this@MainActivity)\n"
-    if old_line in text:
-        text = text.replace(old_line, "", 1)
+    if "ShiftDomainUtils.resolveFirstAllowedNewRequestDate(context)" not in text and old_initial_load in text:
+        text = text.replace(old_initial_load, new_initial_load, 1)
 
     if text != orig:
         write_text_keep_nl(path, text, nl)
-        print("  [PÄIVITETTY] MainActivity.kt: poistettu loadKnownRequestDeadlines()-esilataus")
+        print("  [PÄIVITETTY] NativeRequestsView.kt: uuden toiveen oletuspäivä ja päivävalitsimen minDate-alaraja")
         return True
-    print("  [OK - jo sovellettu] MainActivity.kt")
+    print("  [OK - jo sovellettu] NativeRequestsView.kt")
     return False
 
 
@@ -526,12 +334,8 @@ def main() -> int:
 
     changed = 0
     tasks = [
-        ("NumeronCacheStore.kt", patch_numeron_cache_store),
         ("ShiftDomainUtils.kt", patch_shift_domain_utils),
-        ("NativeShiftsView.kt", patch_native_shifts_view),
-        ("NativeShiftsDialogs.kt", patch_native_shifts_dialogs),
-        ("NumeronApiClient.kt", patch_numeron_api_client),
-        ("MainActivity.kt", patch_main_activity),
+        ("NativeRequestsView.kt", patch_native_requests_view),
     ]
 
     for fname, fn in tasks:
