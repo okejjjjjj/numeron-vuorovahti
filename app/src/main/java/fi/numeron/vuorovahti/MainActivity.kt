@@ -123,7 +123,6 @@ class MainActivity : AppCompatActivity() {
             PeriodBalanceManager.preload(this@MainActivity)
             ShiftRequestsHelper.preload(this@MainActivity)
             NumeronApiClient.loadCachedBulletins(this@MainActivity)
-            NumeronApiClient.loadKnownRequestDeadlines(this@MainActivity)
             delay(1500L)
             if (!isFinishing && !isDestroyed) {
                 ShiftReminderReceiver.ensureBackgroundSyncScheduled(this@MainActivity)

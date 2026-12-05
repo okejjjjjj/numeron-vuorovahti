@@ -1677,9 +1677,6 @@ object NumeronApiClient {
     fun loadCachedBulletins(context: Context): List<BulletinItem>? =
         NumeronCacheStore.loadCachedBulletins(context)
 
-    fun loadKnownRequestDeadlines(context: Context): List<PeriodRequestDeadline> =
-        NumeronCacheStore.loadKnownRequestDeadlines(context)
-
     fun saveCachedStampingState(context: Context, state: StampingPageState) =
         NumeronCacheStore.saveCachedStampingState(context, state)
 

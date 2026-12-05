@@ -5,7 +5,6 @@ import java.io.File
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
-import java.time.format.DateTimeFormatter
 
 /**
  * Keskitetty domain-logiikka vuorojen kestoille ja luokittelulle, kotiosastotarkistukselle,
@@ -37,7 +36,6 @@ internal object ShiftDomainUtils {
     private val BULLETIN_PERIOD_LABEL_REGEX = Regex("(?:jakso\\w*|lista\\w*|period)\\s+(\\d{1,2}/\\d{4})", RegexOption.IGNORE_CASE)
     private val BULLETIN_DEADLINE_BEFORE_REGEX = Regex("(\\d{1,2})\\.(\\d{1,2})\\.(?:(\\d{4}))?(?:\\s*(?:klo\\s*\\d{1,2}[:.]\\d{2}))?\\s*mennessä", RegexOption.IGNORE_CASE)
     private val BULLETIN_DEADLINE_AFTER_REGEX = Regex("(?:viimeistään|päättyy|sulkeutuu|by|deadline|until)\\s+(?:[a-zäöå]+\\s+)?(\\d{1,2})\\.(\\d{1,2})\\.(?:(\\d{4}))?", RegexOption.IGNORE_CASE)
-    private val FMT_DEADLINE_FULL: DateTimeFormatter = DateTimeFormatter.ofPattern("d.M.yyyy")
     private val fileIoLock = Any()
 
     fun normalizeRequestFilter(filter: String): String = when (filter) {
@@ -199,15 +197,21 @@ internal object ShiftDomainUtils {
         return byStart.values.sortedBy { it.periodStart }
     }
 
-    fun findRequestDeadlineForDate(context: Context, targetDate: LocalDate): PeriodRequestDeadline? {
+    private fun findRawBulletinDeadlineForDate(context: Context, targetDate: LocalDate): PeriodRequestDeadline? {
         val deadlines = if (DemoModeHelper.isDemoEnabled(context)) {
             parseRequestDeadlinesFromBulletins(DemoModeHelper.generateDemoBulletins(context))
         } else {
-            NumeronCacheStore.loadKnownRequestDeadlines(context)
+            NumeronCacheStore.getCurrentBulletinDeadlines(context)
         }
         return deadlines.firstOrNull { d ->
             !targetDate.isBefore(d.periodStart) && !targetDate.isAfter(d.periodEnd)
         }
+    }
+
+    fun findRequestDeadlineForDate(context: Context, targetDate: LocalDate): PeriodRequestDeadline? {
+        val today = LocalDate.now()
+        return findRawBulletinDeadlineForDate(context, targetDate)
+            ?.takeIf { !today.isAfter(it.deadlineDate) }
     }
 
     fun getNewRequestBlockReason(context: Context, targetDate: LocalDate, en: Boolean): String? {
@@ -230,35 +234,19 @@ internal object ShiftDomainUtils {
             }
         }
 
-        val bulletinDeadline = findRequestDeadlineForDate(context, targetDate)
+        val bulletinDeadline = findRawBulletinDeadlineForDate(context, targetDate)
         if (bulletinDeadline != null) {
             return if (today.isAfter(bulletinDeadline.deadlineDate)) {
-                val dlStr = bulletinDeadline.deadlineDate.format(FMT_DEADLINE_FULL)
-                val lbl = bulletinDeadline.periodLabel
-                if (en) {
-                    if (lbl.isNotEmpty()) "Request deadline for period $lbl ended on $dlStr"
-                    else "Request deadline for this period ended on $dlStr"
-                } else {
-                    if (lbl.isNotEmpty()) "Jakson $lbl toiveiden jättöaika päättyi $dlStr"
-                    else "Toiveiden jättöaika tälle jaksolle päättyi $dlStr"
-                }
+                if (en) "Request deadline has ended" else "Toiveiden jättöaika on päättynyt"
             } else {
                 null
             }
         }
 
-        return when (targetIdx) {
-            currentIdx + 1L -> if (en) {
-                "You cannot submit requests for the next list"
-            } else {
-                "Et voi esittää toiveita seuraavalle listalle"
-            }
-            currentIdx + 2L -> if (en) {
-                "You cannot submit requests for the next two lists"
-            } else {
-                "Et voi esittää toiveita kahdelle seuraavalle listalle"
-            }
-            else -> null
+        return if (targetIdx == currentIdx + 1L || targetIdx == currentIdx + 2L) {
+            if (en) "Request deadline has ended" else "Toiveiden jättöaika on päättynyt"
+        } else {
+            null
         }
     }
 

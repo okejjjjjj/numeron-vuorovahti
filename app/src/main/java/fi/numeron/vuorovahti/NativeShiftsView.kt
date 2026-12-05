@@ -1174,26 +1174,21 @@ class NativeShiftsView(
                     )
                 } else {
                     val periodDeadline = ShiftDomainUtils.findRequestDeadlineForDate(context, periodStart)
-                    if (periodDeadline != null) {
+                    if (periodDeadline != null && !today.isAfter(periodDeadline.deadlineDate)) {
                         val dlShort = periodDeadline.deadlineDate.format(FMT_SHORT_DATE)
-                        val isClosed = today.isAfter(periodDeadline.deadlineDate)
                         val daysLeft = ChronoUnit.DAYS.between(today, periodDeadline.deadlineDate)
-                        val dlLabel = if (isClosed) {
-                            if (en) "Requests closed $dlShort" else "Toiveet suljettu $dlShort"
+                        val dlLabel = if (en) "Requests by $dlShort" else "Toiveet $dlShort asti"
+                        val dlColor = if (daysLeft <= 3L) {
+                            Color.parseColor(UiStyleHelper.warningIconHex(context))
                         } else {
-                            if (en) "Requests by $dlShort" else "Toiveet $dlShort asti"
-                        }
-                        val dlColor = when {
-                            isClosed -> textMutedColor
-                            daysLeft <= 3L -> Color.parseColor(UiStyleHelper.warningIconHex(context))
-                            else -> periodAccentColor
+                            periodAccentColor
                         }
                         val dlTv = TextView(context).apply {
                             text = dlLabel
                             gravity = Gravity.END
                             setTextColor(dlColor)
                             setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
-                            setTypeface(null, if (isClosed) Typeface.NORMAL else Typeface.BOLD)
+                            setTypeface(null, Typeface.BOLD)
                             maxLines = 1
                             ellipsize = TextUtils.TruncateAt.END
                             UiStyleHelper.applyTabularNums(this)

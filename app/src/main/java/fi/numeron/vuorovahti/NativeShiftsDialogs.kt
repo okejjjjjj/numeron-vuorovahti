@@ -238,41 +238,32 @@ internal fun NativeShiftsView.showPeriodSummaryDialog(
     val periodDeadline = ShiftDomainUtils.findRequestDeadlineForDate(context, periodStart)
     if (periodDeadline != null) {
         val today = LocalDate.now()
-        val dlDateStr = periodDeadline.deadlineDate.format(FMT_DATE_SINGLE)
-        val isClosed = today.isAfter(periodDeadline.deadlineDate)
-        val daysLeft = ChronoUnit.DAYS.between(today, periodDeadline.deadlineDate)
-        val dlText = when {
-            isClosed -> if (en) {
-                "Request deadline ended on $dlDateStr"
+        if (!today.isAfter(periodDeadline.deadlineDate)) {
+            val dlDateStr = periodDeadline.deadlineDate.format(FMT_DATE_SINGLE)
+            val daysLeft = ChronoUnit.DAYS.between(today, periodDeadline.deadlineDate)
+            val dlText = if (daysLeft == 0L) {
+                if (en) "Request deadline: today ($dlDateStr)"
+                else "Toiveiden jättöaika: tänään ($dlDateStr)"
             } else {
-                "Toiveiden jättöaika päättyi $dlDateStr"
+                if (en) "Request deadline: $dlDateStr ($daysLeft d left)"
+                else "Toiveiden jättöaika: $dlDateStr mennessä ($daysLeft pv jäljellä)"
             }
-            daysLeft == 0L -> if (en) {
-                "Request deadline: today ($dlDateStr)"
+            val dlColorHex = if (daysLeft <= 3L) {
+                UiStyleHelper.warningIconHex(context)
             } else {
-                "Toiveiden jättöaika: tänään ($dlDateStr)"
+                UiStyleHelper.accentHex(context)
             }
-            else -> if (en) {
-                "Request deadline: $dlDateStr ($daysLeft d left)"
-            } else {
-                "Toiveiden jättöaika: $dlDateStr mennessä ($daysLeft pv jäljellä)"
-            }
+            summaryBox.addView(
+                TextView(context).apply {
+                    text = dlText
+                    setTextColor(Color.parseColor(dlColorHex))
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                    setTypeface(null, Typeface.BOLD)
+                    setPadding(0, dp(6), 0, 0)
+                    UiStyleHelper.applyTabularNums(this)
+                }
+            )
         }
-        val dlColorHex = when {
-            isClosed -> UiStyleHelper.textMutedHex(context)
-            daysLeft <= 3L -> UiStyleHelper.warningIconHex(context)
-            else -> UiStyleHelper.accentHex(context)
-        }
-        summaryBox.addView(
-            TextView(context).apply {
-                text = dlText
-                setTextColor(Color.parseColor(dlColorHex))
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-                setTypeface(null, if (isClosed) Typeface.NORMAL else Typeface.BOLD)
-                setPadding(0, dp(6), 0, 0)
-                UiStyleHelper.applyTabularNums(this)
-            }
-        )
     }
     root.addView(
         summaryBox,
