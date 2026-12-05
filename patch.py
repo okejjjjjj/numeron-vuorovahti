@@ -1,20 +1,24 @@
 #!/usr/bin/env python3
-# Numeron Vuorovahti - Tiedotteet-kortti, 4 viimeisintä leimausta & toiveiden takarajat tiedotteista (patch.py)
+# Numeron Vuorovahti - Tiedotteet-kortti, poistonappi, 4 viimeisintä leimausta & toiveiden takarajat (patch.py)
 # - NumeronApiModels.kt: lisää BulletinItem- ja PeriodRequestDeadline-tietomallit
-# - NativeBulletinsSheet.kt (uusi): tiedotteen lukukortti ja "Kaikki tiedotteet" -listakortti
+# - NativeBulletinsSheet.kt (uusi):
+#   * Tiedotteen lukukortti ja "Kaikki tiedotteet" -listakortti
+#   * Poistonappi piilottaa tiedotteen näkymästä (hidden_bulletin_fps) niin kauan kuin se on verkkosivulla
+#   * pruneHiddenBulletins() siivoaa piilotukset automaattisesti, kun tiedote poistuu verkkosivulta
 # - ShiftDomainUtils.kt:
-#   * Parsii tiedotteista jaksojen toiveiden jättöaikojen takarajat (esim. "Jakson 2/2027 (18.1.-7.2.2027) ... 20.12.2026 mennessä")
+#   * Parsii tiedotteista jaksojen toiveiden jättöaikojen takarajat (säilyy vaikka tiedote piilotettaisiin)
 #   * Käyttää tarkkaa tiedotteen takarajaa getNewRequestBlockReason- ja isNewRequestBlockedForPeriod-tarkistuksissa
 # - NumeronCacheStore.kt:
 #   * Tiedotteiden tiedosto- ja muistivälimuisti (vv_bulletins.json)
 #   * Tiedotteista luettujen toivetakarajojen pysyvä välimuisti (bulletin_request_deadlines_json) + requestDeadlinesVersion
 # - NumeronApiClient.kt: dynaaminen WidgetId-haku (/InfraDashboardNew.aspx) + POST /Widget/GetBulletinsData
-# - BackgroundAuthHelper.kt: tyhjentää tiedotewidget- ja takarajavälimuistit kirjautumisen vaihtuessa
-# - DemoModeHelper.kt: esimerkkidata demotilan tiedotekortille (sis. oikean 3 vko jakson toivetakarajan)
+#   * Kutsuu pruneHiddenBulletins() jokaisen onnistuneen verkkohaun jälkeen
+# - BackgroundAuthHelper.kt: tyhjentää tiedotewidget-, piilotus- ja takarajavälimuistit kirjautumisen vaihtuessa
+# - DemoModeHelper.kt: esimerkkidata demotilan tiedotekortille ja demotilan piilotusten nollaus
 # - MainActivity.kt: esilataa tiedotteet ja toivetakarajat onCreate-IO-lohkossa
 # - NativeStampView.kt:
 #   * Näyttää oletuksena 4 viimeisintä leimausta ja lisää pyydettäessä ("Näytä lisää")
-#   * Lisää viimeisimpien leimausten alle Tiedotteet-kortin (uusimman otsikko + "Näytä kaikki")
+#   * Lisää viimeisimpien leimausten alle Tiedotteet-kortin (uusimman otsikko, poistonappi + "Näytä kaikki")
 # - NativeShiftsView.kt & NativeShiftsDialogs.kt:
 #   * Näyttää tiedotteesta luetun toiveiden takarajan kalenterin jakso-otsikossa, jakson yhteenvedossa ja päiväkortissa
 # - Huom: app/build.gradle.kts-versiota ei koroteta, koska .github/workflows/build.yml hoitaa sen.
@@ -40,26 +44,31 @@ import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.widget.Button
+import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.LinearLayout.HORIZONTAL
 import android.widget.LinearLayout.LayoutParams
 import android.widget.LinearLayout.VERTICAL
 import android.widget.TextView
+import android.widget.Toast
 import androidx.core.text.HtmlCompat
 import org.jsoup.Jsoup
 
 /**
- * Tiedotteiden lukukortti ja kaikkien tiedotteiden listakortti leimausnäkymälle.
+ * Tiedotteiden lukukortti, kaikkien tiedotteiden listakortti ja tiedotekohtainen piilotus.
  */
 internal object NativeBulletinsSheet {
 
     private const val PREFS_NAME = "NumeronPrefs"
     private const val PREF_LAST_SEEN_BULLETIN = "last_seen_bulletin_fp"
+    private const val PREF_HIDDEN_BULLETINS = "hidden_bulletin_fps"
     private val WHITESPACE_REGEX = Regex("\\\\s+")
+    private val hiddenLock = Any()
 
     @Volatile
     private var demoSeenFingerprint: String = ""
+    private val demoHiddenFingerprints = HashSet<String>()
 
     private class SafeUrlSpan(private val resolvedUrl: String) : URLSpan(resolvedUrl) {
         override fun onClick(widget: View) {
@@ -80,12 +89,94 @@ internal object NativeBulletinsSheet {
         }
     }
 
-    fun bulletinFingerprint(item: BulletinItem): String =
-        "${item.dateText.trim()}|${item.title.trim()}"
+    fun bulletinFingerprint(item: BulletinItem): String {
+        val d = item.dateText.trim()
+        val t = item.title.trim()
+        val b = item.htmlBody.trim()
+        if (d.isEmpty() && t.isEmpty() && b.isEmpty()) return ""
+        return "$d|$t|${b.hashCode()}"
+    }
+
+    private fun getHiddenFingerprints(context: Context): Set<String> {
+        if (DemoModeHelper.isDemoEnabled(context)) {
+            return synchronized(hiddenLock) { demoHiddenFingerprints.toSet() }
+        }
+        return synchronized(hiddenLock) {
+            context.applicationContext
+                .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .getStringSet(PREF_HIDDEN_BULLETINS, null)
+                ?.toSet()
+                .orEmpty()
+        }
+    }
+
+    fun filterVisibleBulletins(context: Context, items: List<BulletinItem>): List<BulletinItem> {
+        if (items.isEmpty()) return emptyList()
+        val hidden = getHiddenFingerprints(context)
+        if (hidden.isEmpty()) return items
+        return items.filterNot { item ->
+            val fp = bulletinFingerprint(item)
+            fp.isNotEmpty() && fp in hidden
+        }
+    }
+
+    fun hideBulletin(context: Context, item: BulletinItem) {
+        val fp = bulletinFingerprint(item)
+        if (fp.isEmpty()) return
+        if (DemoModeHelper.isDemoEnabled(context)) {
+            synchronized(hiddenLock) {
+                demoHiddenFingerprints.add(fp)
+            }
+            return
+        }
+        synchronized(hiddenLock) {
+            val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            val updated = HashSet<String>(prefs.getStringSet(PREF_HIDDEN_BULLETINS, null).orEmpty())
+            if (updated.add(fp)) {
+                prefs.edit().putStringSet(PREF_HIDDEN_BULLETINS, updated).apply()
+            }
+        }
+    }
+
+    /**
+     * Poistaa piilotuslistalta ne tiedotteet, joita ei enää ole verkkosivulla.
+     * Kutsutaan vain onnistuneen verkkohaun jälkeen.
+     */
+    fun pruneHiddenBulletins(context: Context, liveItems: List<BulletinItem>) {
+        if (DemoModeHelper.isDemoEnabled(context)) return
+        val activeFps = liveItems.mapTo(HashSet()) { bulletinFingerprint(it) }
+        synchronized(hiddenLock) {
+            val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            val current = prefs.getStringSet(PREF_HIDDEN_BULLETINS, null) ?: return
+            if (current.isEmpty()) return
+            val retained = HashSet<String>()
+            for (fp in current) {
+                if (fp in activeFps) {
+                    retained.add(fp)
+                }
+            }
+            if (retained.size != current.size) {
+                val editor = prefs.edit()
+                if (retained.isEmpty()) {
+                    editor.remove(PREF_HIDDEN_BULLETINS)
+                } else {
+                    editor.putStringSet(PREF_HIDDEN_BULLETINS, retained)
+                }
+                editor.apply()
+            }
+        }
+    }
+
+    fun clearDemoState() {
+        demoSeenFingerprint = ""
+        synchronized(hiddenLock) {
+            demoHiddenFingerprints.clear()
+        }
+    }
 
     fun isLatestBulletinUnread(context: Context, item: BulletinItem): Boolean {
         val fp = bulletinFingerprint(item)
-        if (fp == "|") return false
+        if (fp.isEmpty()) return false
         val seen = if (DemoModeHelper.isDemoEnabled(context)) {
             demoSeenFingerprint
         } else {
@@ -98,7 +189,7 @@ internal object NativeBulletinsSheet {
 
     fun markBulletinSeen(context: Context, item: BulletinItem) {
         val fp = bulletinFingerprint(item)
-        if (fp == "|") return
+        if (fp.isEmpty()) return
         if (DemoModeHelper.isDemoEnabled(context)) {
             demoSeenFingerprint = fp
         } else {
@@ -195,6 +286,7 @@ internal object NativeBulletinsSheet {
         val mutedColor = Color.parseColor(UiStyleHelper.textMutedHex(context))
         val cardAltHex = UiStyleHelper.cardAltHex(context)
         val btnBgHex = UiStyleHelper.headerCellHex(context)
+        val (negBg, negBd, negFg) = UiStyleHelper.negativeColors(context)
 
         markBulletinSeen(context, item)
         onSeenChanged?.invoke()
@@ -278,9 +370,31 @@ internal object NativeBulletinsSheet {
             }
         }
 
+        val actionRow = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+        }
+        val btnHide = Button(context).apply {
+            text = if (en) "Hide" else "Poista"
+            isAllCaps = false
+            setTextColor(Color.parseColor(negFg))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            setTypeface(null, Typeface.BOLD)
+            background = UiStyleHelper.rippleHairlineBg(context, negBg, 12f, "#33F87171", negBd)
+            setOnClickListener {
+                UiStyleHelper.performTickHaptic(it)
+                hideBulletin(context, item)
+                onSeenChanged?.invoke()
+                Toast.makeText(
+                    context,
+                    if (en) "Bulletin hidden" else "Tiedote piilotettu",
+                    Toast.LENGTH_SHORT
+                ).show()
+                dialog.dismiss()
+            }
+        }
         val btnClose = Button(context).apply {
             text = if (onDismissReturn != null) {
-                if (en) "Back to bulletins" else "Takaisin tiedotteisiin"
+                if (en) "Back" else "Takaisin"
             } else {
                 if (en) "Close" else "Sulje"
             }
@@ -294,7 +408,9 @@ internal object NativeBulletinsSheet {
                 dialog.dismiss()
             }
         }
-        root.addView(btnClose, LayoutParams(LayoutParams.MATCH_PARENT, dp(44)))
+        actionRow.addView(btnHide, LayoutParams(0, dp(44), 1f).apply { marginEnd = dp(8) })
+        actionRow.addView(btnClose, LayoutParams(0, dp(44), 1.35f))
+        root.addView(actionRow, LayoutParams(LayoutParams.MATCH_PARENT, dp(44)))
 
         dialog.show()
     }
@@ -304,7 +420,9 @@ internal object NativeBulletinsSheet {
         items: List<BulletinItem>,
         onSeenChanged: (() -> Unit)? = null
     ) {
-        if (items.isEmpty()) return
+        val initialVisible = filterVisibleBulletins(context, items)
+        if (initialVisible.isEmpty()) return
+
         val en = DemoModeHelper.isEnglish(context)
         val dp = { v: Int -> UiStyleHelper.dp(context, v) }
         val accentHex = UiStyleHelper.accentHex(context)
@@ -321,98 +439,134 @@ internal object NativeBulletinsSheet {
             setPadding(dp(20), dp(4), dp(20), dp(8))
         }
 
-        root.addView(
-            TextView(context).apply {
-                text = if (en) "BULLETINS (${items.size})" else "TIEDOTTEET (${items.size})"
-                setTextColor(accentColor)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-                setTypeface(null, Typeface.BOLD)
-                letterSpacing = 0.08f
-                setPadding(0, 0, 0, dp(10))
-            },
-            LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
-        )
+        val headerTv = TextView(context).apply {
+            setTextColor(accentColor)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            setTypeface(null, Typeface.BOLD)
+            letterSpacing = 0.08f
+            setPadding(0, 0, 0, dp(10))
+        }
+        root.addView(headerTv, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+
+        val listHost = LinearLayout(context).apply {
+            orientation = VERTICAL
+        }
+        root.addView(listHost, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
 
         val dialog = UiStyleHelper.createBottomSheetDialog(context, root, accentHex = accentHex)
 
-        for (i in items.indices) {
-            val item = items[i]
-            val preview = formatBulletinPreview(item.htmlBody)
-            val row = LinearLayout(context).apply {
-                orientation = HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                background = UiStyleHelper.rippleHairlineBg(context, cardAltHex, 12f)
-                setPadding(dp(14), dp(11), dp(10), dp(11))
-                setOnClickListener {
-                    UiStyleHelper.performTickHaptic(it)
-                    dialog.dismiss()
-                    showBulletinDetailSheet(
-                        context = context,
-                        item = item,
-                        onDismissReturn = { showAllBulletinsSheet(context, items, onSeenChanged) },
-                        onSeenChanged = onSeenChanged
-                    )
-                }
+        fun renderList() {
+            val visible = filterVisibleBulletins(context, items)
+            if (visible.isEmpty()) {
+                if (dialog.isShowing) dialog.dismiss()
+                return
             }
+            headerTv.text = if (en) "BULLETINS (${visible.size})" else "TIEDOTTEET (${visible.size})"
+            listHost.removeAllViews()
 
-            val textCol = LinearLayout(context).apply {
-                orientation = VERTICAL
-            }
-            textCol.addView(
-                TextView(context).apply {
-                    text = item.title.ifBlank { if (en) "Bulletin" else "Tiedote" }
-                    setTextColor(strongColor)
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
-                    setTypeface(null, Typeface.BOLD)
-                    maxLines = 2
-                    ellipsize = TextUtils.TruncateAt.END
-                },
-                LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
-            )
-            if (item.dateText.isNotBlank()) {
+            for (i in visible.indices) {
+                val item = visible[i]
+                val preview = formatBulletinPreview(item.htmlBody)
+                val row = LinearLayout(context).apply {
+                    orientation = HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    background = UiStyleHelper.rippleHairlineBg(context, cardAltHex, 12f)
+                    setPadding(dp(14), dp(11), dp(6), dp(11))
+                    setOnClickListener {
+                        UiStyleHelper.performTickHaptic(it)
+                        dialog.dismiss()
+                        showBulletinDetailSheet(
+                            context = context,
+                            item = item,
+                            onDismissReturn = { showAllBulletinsSheet(context, items, onSeenChanged) },
+                            onSeenChanged = onSeenChanged
+                        )
+                    }
+                }
+
+                val textCol = LinearLayout(context).apply {
+                    orientation = VERTICAL
+                }
                 textCol.addView(
                     TextView(context).apply {
-                        text = item.dateText
-                        setTextColor(mutedColor)
-                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-                        setPadding(0, dp(2), 0, 0)
-                        UiStyleHelper.applyTabularNums(this)
-                    },
-                    LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
-                )
-            }
-            if (preview.isNotEmpty()) {
-                textCol.addView(
-                    TextView(context).apply {
-                        text = preview
-                        setTextColor(secondaryColor)
-                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                        text = item.title.ifBlank { if (en) "Bulletin" else "Tiedote" }
+                        setTextColor(strongColor)
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
+                        setTypeface(null, Typeface.BOLD)
                         maxLines = 2
                         ellipsize = TextUtils.TruncateAt.END
-                        setPadding(0, dp(4), 0, 0)
                     },
                     LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
                 )
+                if (item.dateText.isNotBlank()) {
+                    textCol.addView(
+                        TextView(context).apply {
+                            text = item.dateText
+                            setTextColor(mutedColor)
+                            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                            setPadding(0, dp(2), 0, 0)
+                            UiStyleHelper.applyTabularNums(this)
+                        },
+                        LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
+                    )
+                }
+                if (preview.isNotEmpty()) {
+                    textCol.addView(
+                        TextView(context).apply {
+                            text = preview
+                            setTextColor(secondaryColor)
+                            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                            maxLines = 2
+                            ellipsize = TextUtils.TruncateAt.END
+                            setPadding(0, dp(4), 0, 0)
+                        },
+                        LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
+                    )
+                }
+
+                row.addView(textCol, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+                row.addView(
+                    ImageView(context).apply {
+                        setImageDrawable(UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_chevron_small, mutedHex))
+                        scaleType = ImageView.ScaleType.CENTER_INSIDE
+                    },
+                    LayoutParams(dp(18), dp(18)).apply {
+                        marginStart = dp(6)
+                    }
+                )
+                row.addView(
+                    ImageButton(context).apply {
+                        setImageDrawable(UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_nav_close, mutedHex, 15))
+                        background = UiStyleHelper.rippleTransparentBg(context, 99f)
+                        scaleType = ImageView.ScaleType.CENTER_INSIDE
+                        contentDescription = if (en) "Hide bulletin" else "Piilota tiedote"
+                        setOnClickListener {
+                            UiStyleHelper.performTickHaptic(it)
+                            hideBulletin(context, item)
+                            onSeenChanged?.invoke()
+                            Toast.makeText(
+                                context,
+                                if (en) "Bulletin hidden" else "Tiedote piilotettu",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                            renderList()
+                        }
+                    },
+                    LayoutParams(dp(34), dp(34)).apply {
+                        marginStart = dp(4)
+                    }
+                )
+
+                listHost.addView(
+                    row,
+                    LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                        bottomMargin = if (i < visible.lastIndex) dp(8) else dp(12)
+                    }
+                )
             }
-
-            row.addView(textCol, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
-            row.addView(
-                ImageView(context).apply {
-                    setImageDrawable(UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_chevron_small, mutedHex))
-                    scaleType = ImageView.ScaleType.CENTER_INSIDE
-                },
-                LayoutParams(dp(18), dp(18)).apply {
-                    marginStart = dp(8)
-                }
-            )
-
-            root.addView(
-                row,
-                LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
-                    bottomMargin = if (i < items.lastIndex) dp(8) else dp(12)
-                }
-            )
         }
+
+        renderList()
 
         val btnClose = Button(context).apply {
             text = if (en) "Close" else "Sulje"
@@ -747,8 +901,28 @@ def patch_cache_store(path: Path) -> bool:
             cachedDeadlinesList = emptyList()
             requestDeadlinesVersion++
         }"""
-    if "cachedBulletinsList = null" not in text and old_clear_mem in text:
-        text = text.replace(old_clear_mem, new_clear_mem, 1)
+    if "fun clearMemoryCaches()" in text:
+        if "cachedBulletinsList = null" not in text and old_clear_mem in text:
+            text = text.replace(old_clear_mem, new_clear_mem, 1)
+    else:
+        add_clear_anchor = "        private set\n"
+        fallback_clear = """        private set
+
+    fun clearMemoryCaches() {
+        cachedStampingState = null
+        cachedStampingModMs = -1L
+        cachedBulletinsList = null
+        cachedBulletinsModMs = -1L
+        cachedBulletinsFileLen = -1L
+        synchronized(deadlinesLock) {
+            deadlinesLoaded = false
+            cachedDeadlinesList = emptyList()
+            requestDeadlinesVersion++
+        }
+    }
+"""
+        if add_clear_anchor in text:
+            text = text.replace(add_clear_anchor, fallback_clear, 1)
 
     old_anchor = "    fun getStampingCacheSavedAtMs(context: Context): Long {"
     bulletins_io = """    private fun bulletinsCacheFile(context: Context): File =
@@ -1060,6 +1234,7 @@ def patch_api_client(path: Path) -> bool:
             rediscovered = true
             if (widgetId == -1) {
                 NumeronCacheStore.saveCachedBulletins(context, emptyList())
+                NativeBulletinsSheet.pruneHiddenBulletins(context, emptyList())
                 return@withContext emptyList()
             }
         }
@@ -1092,6 +1267,7 @@ def patch_api_client(path: Path) -> bool:
             if (found != null) {
                 if (found.first == -1) {
                     NumeronCacheStore.saveCachedBulletins(context, emptyList())
+                    NativeBulletinsSheet.pruneHiddenBulletins(context, emptyList())
                     return@withContext emptyList()
                 }
                 if (found.first > 0) {
@@ -1105,6 +1281,7 @@ def patch_api_client(path: Path) -> bool:
 
         if (parsed != null) {
             NumeronCacheStore.saveCachedBulletins(context, parsed)
+            NativeBulletinsSheet.pruneHiddenBulletins(context, parsed)
         }
         parsed
     }
@@ -1118,10 +1295,45 @@ def patch_api_client(path: Path) -> bool:
 """
     if "suspend fun fetchBulletins(" not in text and old_cache_anchor in text:
         text = text.replace(old_cache_anchor, bulletins_api + old_cache_anchor, 1)
+    elif "NativeBulletinsSheet.pruneHiddenBulletins(" not in text:
+        text = text.replace(
+            "            if (widgetId == -1) {\n"
+            "                NumeronCacheStore.saveCachedBulletins(context, emptyList())\n"
+            "                return@withContext emptyList()\n"
+            "            }",
+            "            if (widgetId == -1) {\n"
+            "                NumeronCacheStore.saveCachedBulletins(context, emptyList())\n"
+            "                NativeBulletinsSheet.pruneHiddenBulletins(context, emptyList())\n"
+            "                return@withContext emptyList()\n"
+            "            }",
+            1,
+        )
+        text = text.replace(
+            "                if (found.first == -1) {\n"
+            "                    NumeronCacheStore.saveCachedBulletins(context, emptyList())\n"
+            "                    return@withContext emptyList()\n"
+            "                }",
+            "                if (found.first == -1) {\n"
+            "                    NumeronCacheStore.saveCachedBulletins(context, emptyList())\n"
+            "                    NativeBulletinsSheet.pruneHiddenBulletins(context, emptyList())\n"
+            "                    return@withContext emptyList()\n"
+            "                }",
+            1,
+        )
+        text = text.replace(
+            "        if (parsed != null) {\n"
+            "            NumeronCacheStore.saveCachedBulletins(context, parsed)\n"
+            "        }",
+            "        if (parsed != null) {\n"
+            "            NumeronCacheStore.saveCachedBulletins(context, parsed)\n"
+            "            NativeBulletinsSheet.pruneHiddenBulletins(context, parsed)\n"
+            "        }",
+            1,
+        )
 
     if text != orig:
         write_text_keep_nl(path, text, nl)
-        print("  [PÄIVITETTY] NumeronApiClient.kt: fetchBulletins() + dynaaminen WidgetId-tunnistus")
+        print("  [PÄIVITETTY] NumeronApiClient.kt: fetchBulletins() + dynaaminen WidgetId + piilotusten siivous")
         return True
     print("  [OK - jo sovellettu] NumeronApiClient.kt")
     return False
@@ -1132,26 +1344,45 @@ def patch_background_auth(path: Path) -> bool:
     text, nl = read_text_keep_nl(path)
     orig = text
 
-    old_clear = """                .remove("failed_auth_fingerprint")
+    old_clear_orig = """                .remove("failed_auth_fingerprint")
                 .remove("failed_auth_message")
                 .apply()
             SessionCookieStore.clear(context)"""
-    new_clear = """                .remove("failed_auth_fingerprint")
+    new_clear_full = """                .remove("failed_auth_fingerprint")
                 .remove("failed_auth_message")
                 .remove("bulletins_widget_base_url")
                 .remove("bulletins_widget_id")
                 .remove("bulletins_widget_url")
                 .remove("bulletins_widget_checked_ms")
                 .remove("bulletin_request_deadlines_json")
+                .remove("hidden_bulletin_fps")
+                .remove("last_seen_bulletin_fp")
+                .apply()
+            SessionCookieStore.clear(context)
+            NumeronCacheStore.clearMemoryCaches()
+            NativeBulletinsSheet.clearDemoState()"""
+
+    old_clear_v1 = """                .remove("bulletin_request_deadlines_json")
                 .apply()
             SessionCookieStore.clear(context)
             NumeronCacheStore.clearMemoryCaches()"""
-    if '"bulletin_request_deadlines_json"' not in text and old_clear in text:
-        text = text.replace(old_clear, new_clear, 1)
+    new_clear_v1 = """                .remove("bulletin_request_deadlines_json")
+                .remove("hidden_bulletin_fps")
+                .remove("last_seen_bulletin_fp")
+                .apply()
+            SessionCookieStore.clear(context)
+            NumeronCacheStore.clearMemoryCaches()
+            NativeBulletinsSheet.clearDemoState()"""
+
+    if '"hidden_bulletin_fps"' not in text:
+        if old_clear_orig in text:
+            text = text.replace(old_clear_orig, new_clear_full, 1)
+        elif old_clear_v1 in text:
+            text = text.replace(old_clear_v1, new_clear_v1, 1)
 
     if text != orig:
         write_text_keep_nl(path, text, nl)
-        print("  [PÄIVITETTY] BackgroundAuthHelper.kt: nollaa tiedotewidget- ja takarajavälimuistit")
+        print("  [PÄIVITETTY] BackgroundAuthHelper.kt: nollaa tiedotewidget-, piilotus- ja takarajavälimuistit")
         return True
     print("  [OK - jo sovellettu] BackgroundAuthHelper.kt")
     return False
@@ -1215,6 +1446,14 @@ def patch_demo_mode(path: Path) -> bool:
     if '"bulletin_request_deadlines_json"' not in text and old_demo_remove in text:
         text = text.replace(old_demo_remove, new_demo_remove, 1)
 
+    old_demo_exit_cal = "        CalendarSyncHelper.clearCachedShifts(appCtx)"
+    new_demo_exit_cal = (
+        "        CalendarSyncHelper.clearCachedShifts(appCtx)\n"
+        "        NativeBulletinsSheet.clearDemoState()"
+    )
+    if "NativeBulletinsSheet.clearDemoState()" not in text and old_demo_exit_cal in text:
+        text = text.replace(old_demo_exit_cal, new_demo_exit_cal, 1)
+
     if text != orig:
         write_text_keep_nl(path, text, nl)
         print("  [PÄIVITETTY] DemoModeHelper.kt: generateDemoBulletins() ja demosiivous")
@@ -1228,14 +1467,23 @@ def patch_main_activity(path: Path) -> bool:
     text, nl = read_text_keep_nl(path)
     orig = text
 
-    old_preload = "            ShiftRequestsHelper.preload(this@MainActivity)"
-    new_preload = (
-        "            ShiftRequestsHelper.preload(this@MainActivity)\n"
-        "            NumeronApiClient.loadCachedBulletins(this@MainActivity)\n"
-        "            NumeronApiClient.loadKnownRequestDeadlines(this@MainActivity)"
-    )
-    if "NumeronApiClient.loadKnownRequestDeadlines(this@MainActivity)" not in text and old_preload in text:
-        text = text.replace(old_preload, new_preload, 1)
+    if "NumeronApiClient.loadKnownRequestDeadlines(this@MainActivity)" not in text:
+        if "            ShiftRequestsHelper.preload(this@MainActivity)" in text:
+            text = text.replace(
+                "            ShiftRequestsHelper.preload(this@MainActivity)",
+                "            ShiftRequestsHelper.preload(this@MainActivity)\n"
+                "            NumeronApiClient.loadCachedBulletins(this@MainActivity)\n"
+                "            NumeronApiClient.loadKnownRequestDeadlines(this@MainActivity)",
+                1,
+            )
+        elif "            PeriodBalanceManager.preload(this@MainActivity)" in text:
+            text = text.replace(
+                "            PeriodBalanceManager.preload(this@MainActivity)",
+                "            PeriodBalanceManager.preload(this@MainActivity)\n"
+                "            NumeronApiClient.loadCachedBulletins(this@MainActivity)\n"
+                "            NumeronApiClient.loadKnownRequestDeadlines(this@MainActivity)",
+                1,
+            )
 
     if text != orig:
         write_text_keep_nl(path, text, nl)
@@ -1245,7 +1493,7 @@ def patch_main_activity(path: Path) -> bool:
     return False
 
 
-# 8. NativeStampView.kt: 4 viimeisintä leimausta + Tiedotteet-kortti
+# 8. NativeStampView.kt: 4 viimeisintä leimausta + Tiedotteet-kortti + poistonappi
 def patch_native_stamp_view(path: Path) -> bool:
     text, nl = read_text_keep_nl(path)
     orig = text
@@ -1283,9 +1531,16 @@ def patch_native_stamp_view(path: Path) -> bool:
     private val bulletinLatestRow: LinearLayout
     private val txtBulletinLatestTitle: TextView
     private val txtBulletinLatestMeta: TextView
-    private val imgBulletinChevron: ImageView"""
+    private val imgBulletinChevron: ImageView
+    private val btnDismissLatestBulletin: ImageButton"""
     if "private val bulletinsCard: LinearLayout" not in text and old_cards in text:
         text = text.replace(old_cards, new_cards, 1)
+    elif "private val btnDismissLatestBulletin: ImageButton" not in text:
+        text = text.replace(
+            "    private val imgBulletinChevron: ImageView",
+            "    private val imgBulletinChevron: ImageView\n    private val btnDismissLatestBulletin: ImageButton",
+            1,
+        )
 
     old_add_history = """        content.addView(historyCard, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         scroll.addView(content, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))"""
@@ -1339,7 +1594,8 @@ def patch_native_stamp_view(path: Path) -> bool:
             minWidth = 0
             minimumWidth = 0
             setOnClickListener {
-                if (currentBulletins.isEmpty()) return@setOnClickListener
+                val visible = NativeBulletinsSheet.filterVisibleBulletins(context, currentBulletins)
+                if (visible.isEmpty()) return@setOnClickListener
                 UiStyleHelper.performTickHaptic(it)
                 NativeBulletinsSheet.showAllBulletinsSheet(context, currentBulletins) {
                     renderBulletinsCard()
@@ -1353,9 +1609,10 @@ def patch_native_stamp_view(path: Path) -> bool:
             orientation = HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             background = UiStyleHelper.rippleTransparentBg(context, 10f)
-            setPadding(dp(4), dp(8), dp(2), dp(6))
+            setPadding(dp(4), dp(8), dp(0), dp(6))
             setOnClickListener {
-                val latest = currentBulletins.firstOrNull() ?: return@setOnClickListener
+                val latest = NativeBulletinsSheet.filterVisibleBulletins(context, currentBulletins).firstOrNull()
+                    ?: return@setOnClickListener
                 UiStyleHelper.performTickHaptic(it)
                 NativeBulletinsSheet.showBulletinDetailSheet(
                     context = context,
@@ -1391,7 +1648,30 @@ def patch_native_stamp_view(path: Path) -> bool:
         bulletinLatestRow.addView(
             imgBulletinChevron,
             LayoutParams(dp(18), dp(18)).apply {
-                marginStart = dp(8)
+                marginStart = dp(6)
+            }
+        )
+
+        btnDismissLatestBulletin = ImageButton(context).apply {
+            scaleType = ImageView.ScaleType.CENTER_INSIDE
+            setOnClickListener {
+                val latest = NativeBulletinsSheet.filterVisibleBulletins(context, currentBulletins).firstOrNull()
+                    ?: return@setOnClickListener
+                val en = DemoModeHelper.isEnglish(context)
+                UiStyleHelper.performTickHaptic(it)
+                NativeBulletinsSheet.hideBulletin(context, latest)
+                renderBulletinsCard()
+                Toast.makeText(
+                    context,
+                    if (en) "Bulletin hidden" else "Tiedote piilotettu",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+        }
+        bulletinLatestRow.addView(
+            btnDismissLatestBulletin,
+            LayoutParams(dp(34), dp(34)).apply {
+                marginStart = dp(4)
             }
         )
         bulletinsCard.addView(bulletinLatestRow, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
@@ -1401,6 +1681,87 @@ def patch_native_stamp_view(path: Path) -> bool:
 
     if "// === KORTTI 4: TIEDOTTEET ===" not in text and old_add_history in text:
         text = text.replace(old_add_history, new_add_history, 1)
+    elif "btnDismissLatestBulletin = ImageButton(context)" not in text:
+        text = text.replace(
+            """            setOnClickListener {
+                if (currentBulletins.isEmpty()) return@setOnClickListener
+                UiStyleHelper.performTickHaptic(it)
+                NativeBulletinsSheet.showAllBulletinsSheet(context, currentBulletins) {
+                    renderBulletinsCard()
+                }
+            }""",
+            """            setOnClickListener {
+                val visible = NativeBulletinsSheet.filterVisibleBulletins(context, currentBulletins)
+                if (visible.isEmpty()) return@setOnClickListener
+                UiStyleHelper.performTickHaptic(it)
+                NativeBulletinsSheet.showAllBulletinsSheet(context, currentBulletins) {
+                    renderBulletinsCard()
+                }
+            }""",
+            1,
+        )
+        text = text.replace(
+            """            setOnClickListener {
+                val latest = currentBulletins.firstOrNull() ?: return@setOnClickListener
+                UiStyleHelper.performTickHaptic(it)
+                NativeBulletinsSheet.showBulletinDetailSheet(
+                    context = context,
+                    item = latest,
+                    onSeenChanged = { renderBulletinsCard() }
+                )
+            }""",
+            """            setOnClickListener {
+                val latest = NativeBulletinsSheet.filterVisibleBulletins(context, currentBulletins).firstOrNull()
+                    ?: return@setOnClickListener
+                UiStyleHelper.performTickHaptic(it)
+                NativeBulletinsSheet.showBulletinDetailSheet(
+                    context = context,
+                    item = latest,
+                    onSeenChanged = { renderBulletinsCard() }
+                )
+            }""",
+            1,
+        )
+        text = text.replace(
+            """        bulletinLatestRow.addView(
+            imgBulletinChevron,
+            LayoutParams(dp(18), dp(18)).apply {
+                marginStart = dp(8)
+            }
+        )
+        bulletinsCard.addView(bulletinLatestRow, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))""",
+            """        bulletinLatestRow.addView(
+            imgBulletinChevron,
+            LayoutParams(dp(18), dp(18)).apply {
+                marginStart = dp(6)
+            }
+        )
+
+        btnDismissLatestBulletin = ImageButton(context).apply {
+            scaleType = ImageView.ScaleType.CENTER_INSIDE
+            setOnClickListener {
+                val latest = NativeBulletinsSheet.filterVisibleBulletins(context, currentBulletins).firstOrNull()
+                    ?: return@setOnClickListener
+                val en = DemoModeHelper.isEnglish(context)
+                UiStyleHelper.performTickHaptic(it)
+                NativeBulletinsSheet.hideBulletin(context, latest)
+                renderBulletinsCard()
+                Toast.makeText(
+                    context,
+                    if (en) "Bulletin hidden" else "Tiedote piilotettu",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+        }
+        bulletinLatestRow.addView(
+            btnDismissLatestBulletin,
+            LayoutParams(dp(34), dp(34)).apply {
+                marginStart = dp(4)
+            }
+        )
+        bulletinsCard.addView(bulletinLatestRow, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))""",
+            1,
+        )
 
     old_theme_history = """        historyCard.background = UiStyleHelper.cardCornerAccentBg(
             context = context,
@@ -1440,9 +1801,27 @@ def patch_native_stamp_view(path: Path) -> bool:
         }
         imgBulletinChevron.setImageDrawable(
             UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_chevron_small, UiStyleHelper.textMutedHex(context))
-        )"""
+        )
+        btnDismissLatestBulletin.setImageDrawable(
+            UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_nav_close, UiStyleHelper.textMutedHex(context), 15)
+        )
+        btnDismissLatestBulletin.background = UiStyleHelper.rippleTransparentBg(context, 99f)"""
     if "txtBulletinsCaption.setTextColor(mutedColor)" not in text and old_theme_latest in text:
         text = text.replace(old_theme_latest, new_theme_latest, 1)
+    elif "btnDismissLatestBulletin.setImageDrawable(" not in text:
+        text = text.replace(
+            """        imgBulletinChevron.setImageDrawable(
+            UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_chevron_small, UiStyleHelper.textMutedHex(context))
+        )""",
+            """        imgBulletinChevron.setImageDrawable(
+            UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_chevron_small, UiStyleHelper.textMutedHex(context))
+        )
+        btnDismissLatestBulletin.setImageDrawable(
+            UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_nav_close, UiStyleHelper.textMutedHex(context), 15)
+        )
+        btnDismissLatestBulletin.background = UiStyleHelper.rippleTransparentBg(context, 99f)""",
+            1,
+        )
 
     old_detach = """        loadJob?.cancel()
         moreStampsJob?.cancel()
@@ -1470,10 +1849,17 @@ def patch_native_stamp_view(path: Path) -> bool:
     new_loc = """        txtLatestCaption.text = if (en) "LATEST STAMPS" else "VIIMEISIMMÄT LEIMAUKSET"
         btnShowMore.text = if (en) "Show more" else "Näytä lisää"
         txtBulletinsCaption.text = if (en) "BULLETINS" else "TIEDOTTEET"
+        btnDismissLatestBulletin.contentDescription = if (en) "Hide bulletin" else "Piilota tiedote"
         renderBulletinsCard()
         updateOptionsToggleText()"""
     if "txtBulletinsCaption.text =" not in text and old_loc in text:
         text = text.replace(old_loc, new_loc, 1)
+    elif "btnDismissLatestBulletin.contentDescription =" not in text:
+        text = text.replace(
+            '        txtBulletinsCaption.text = if (en) "BULLETINS" else "TIEDOTTEET"\n        renderBulletinsCard()',
+            '        txtBulletinsCaption.text = if (en) "BULLETINS" else "TIEDOTTEET"\n        btnDismissLatestBulletin.contentDescription = if (en) "Hide bulletin" else "Piilota tiedote"\n        renderBulletinsCard()',
+            1,
+        )
 
     old_render_check = """            lastRenderedCompletedKey == compKey &&
             lastRenderedClockInReady == clockInReady
@@ -1610,7 +1996,7 @@ def patch_native_stamp_view(path: Path) -> bool:
         val nextTake = state.currentTake + 6"""
 
     new_load_more = """    private fun renderBulletinsCard() {
-        val items = currentBulletins
+        val items = NativeBulletinsSheet.filterVisibleBulletins(context, currentBulletins)
         if (items.isEmpty()) {
             bulletinsCard.visibility = View.GONE
             return
@@ -1671,16 +2057,22 @@ def patch_native_stamp_view(path: Path) -> bool:
 
     if "private fun renderBulletinsCard()" not in text and old_load_more in text:
         text = text.replace(old_load_more, new_load_more, 1)
+    elif "val items = NativeBulletinsSheet.filterVisibleBulletins(context, currentBulletins)" not in text:
+        text = text.replace(
+            "    private fun renderBulletinsCard() {\n        val items = currentBulletins",
+            "    private fun renderBulletinsCard() {\n        val items = NativeBulletinsSheet.filterVisibleBulletins(context, currentBulletins)",
+            1,
+        )
 
     if text != orig:
         write_text_keep_nl(path, text, nl)
-        print("  [PÄIVITETTY] NativeStampView.kt: 4 viimeisintä leimausta + Tiedotteet-kortti")
+        print("  [PÄIVITETTY] NativeStampView.kt: 4 viimeisintä leimausta + Tiedotteet-kortti + poistonappi")
         return True
     print("  [OK - jo sovellettu] NativeStampView.kt")
     return False
 
 
-# 9. NativeShiftsView.kt: näytä tiedotteesta luettu toiveiden takaraja jakso-otsikkopalkissa + buildRenderKey
+# 9. NativeShiftsView.kt
 def patch_native_shifts_view(path: Path) -> bool:
     text, nl = read_text_keep_nl(path)
     orig = text
@@ -1752,7 +2144,7 @@ def patch_native_shifts_view(path: Path) -> bool:
     return False
 
 
-# 10. NativeShiftsDialogs.kt: näytä tiedotteesta luettu toiveiden takaraja jakson yhteenvedossa ja päiväkortissa
+# 10. NativeShiftsDialogs.kt
 def patch_native_shifts_dialogs(path: Path) -> bool:
     text, nl = read_text_keep_nl(path)
     orig = text
