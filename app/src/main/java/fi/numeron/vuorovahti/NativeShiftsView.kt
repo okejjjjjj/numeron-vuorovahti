@@ -46,6 +46,7 @@ import kotlin.math.abs
 import android.app.Activity
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.LayerDrawable
+import android.graphics.Paint
 
 class NativeShiftsView(
     context: Context,
@@ -962,6 +963,7 @@ class NativeShiftsView(
         val pastCellHex = UiStyleHelper.pastCellHex(context)
         val weekendCellHex = UiStyleHelper.weekendCellHex(context)
         val cardHex = UiStyleHelper.cardHex(context)
+        val cardAltHex = UiStyleHelper.cardAltHex(context)
         val (reqBg, reqBd, reqFgHex) = UiStyleHelper.requestColors(context)
 
         val dividerColor = Color.parseColor(UiStyleHelper.gridDividerHex(context))
@@ -1515,11 +1517,15 @@ class NativeShiftsView(
                     val bgRgb = pickShiftRgb(shift, morningRgb, eveningRgb, nightRgb)
                     val fgColor = UiStyleHelper.shiftBadgeTextColor(context, bgRgb)
                     val isOtherLoc = highlightOther && isOtherLocationShift(shift, homeUnit)
-                    val isModifiedShift = date in movedOrModifiedDates
+                    val isAddedFromPlan = dayBalance?.changeKind == DayShiftChangeKind.ADDED
+                    val isModifiedShift = dayBalance?.changeKind == DayShiftChangeKind.CHANGED ||
+                        date in movedOrModifiedDates
                     val timeLines = "${shift.startText}\n${shift.endText}"
                     val label = when {
+                        isOtherLoc && isAddedFromPlan -> "↗ + $timeLines"
                         isOtherLoc && isModifiedShift -> "↗ ~ $timeLines"
                         isOtherLoc -> "↗ $timeLines"
+                        isAddedFromPlan -> "+ $timeLines"
                         isModifiedShift -> "~ $timeLines"
                         else -> timeLines
                     }
@@ -1540,6 +1546,35 @@ class NativeShiftsView(
                     }
                     cell.addView(
                         badge,
+                        LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                            bottomMargin = dp(2)
+                        }
+                    )
+                }
+
+                // 1b. ALKUPERÄISESTÄ LISTASTA POISTUNUT / SIIRTYNYT VUORO (haalea yliviivattu alkuperäinen aika)
+                if (dayData?.shifts.isNullOrEmpty() &&
+                    dayData?.absences.isNullOrEmpty() &&
+                    dayBalance?.changeKind == DayShiftChangeKind.REMOVED &&
+                    dayBalance.plannedStartText.isNotEmpty()
+                ) {
+                    val removedBadge = TextView(context).apply {
+                        text = "${dayBalance.plannedStartText}\n${dayBalance.plannedEndText}"
+                        setTextColor(textMutedColor)
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f)
+                        setTypeface(null, Typeface.NORMAL)
+                        paintFlags = paintFlags or Paint.STRIKE_THRU_TEXT_FLAG
+                        gravity = Gravity.CENTER
+                        maxLines = 2
+                        includeFontPadding = false
+                        setLineSpacing(dp(1).toFloat(), 1f)
+                        UiStyleHelper.applyTabularNums(this)
+                        background = UiStyleHelper.hairlineBg(context, cardAltHex, 6f)
+                        setPadding(dp(2), dp(3), dp(2), dp(3))
+                        alpha = contentAlpha * 0.78f
+                    }
+                    cell.addView(
+                        removedBadge,
                         LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
                             bottomMargin = dp(2)
                         }

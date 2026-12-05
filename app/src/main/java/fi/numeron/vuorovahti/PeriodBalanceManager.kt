@@ -12,6 +12,7 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.abs
 import android.os.Looper
+import java.time.temporal.ChronoUnit
 
 data class PlannedDayBaseline(
     val minutes: Int,
@@ -54,6 +55,13 @@ data class PeriodBaseline(
     }
 }
 
+enum class DayShiftChangeKind {
+    NONE,
+    CHANGED,
+    REMOVED,
+    ADDED
+}
+
 data class DayBalanceInfo(
     val date: LocalDate,
     val plannedMinutes: Int,
@@ -63,7 +71,12 @@ data class DayBalanceInfo(
     val effectiveMinutes: Int,
     val diffMinutes: Int,
     val isCreditedSick: Boolean,
-    val isCreditedOtherAbsence: Boolean
+    val isCreditedOtherAbsence: Boolean,
+    val changeKind: DayShiftChangeKind = DayShiftChangeKind.NONE,
+    val actualStartText: String = "",
+    val actualEndText: String = "",
+    val relatedMoveDate: LocalDate? = null,
+    val relatedMoveTimes: String = ""
 )
 
 data class PeriodBalanceResult(
@@ -581,6 +594,18 @@ object PeriodBalanceManager {
             totalPlanned += plannedMin
             totalEffective += effectiveMin
 
+            val actualStartText = shifts.firstOrNull()?.startText.orEmpty()
+            val actualEndText = shifts.lastOrNull()?.endText.orEmpty()
+            val hasAnyAbsence = hasSick || hasOtherAbsence
+            val changeKind = when {
+                isCreditedSick || isCreditedOther -> DayShiftChangeKind.NONE
+                plannedMin > 0 && actualMin == 0 && !hasAnyAbsence -> DayShiftChangeKind.REMOVED
+                plannedMin == 0 && actualMin > 0 -> DayShiftChangeKind.ADDED
+                plannedMin > 0 && actualMin > 0 && plannedEntry != null &&
+                    isSignificantShiftChange(plannedEntry, shifts, actualMin) -> DayShiftChangeKind.CHANGED
+                else -> DayShiftChangeKind.NONE
+            }
+
             if (plannedMin > 0 || actualMin > 0 || isCreditedSick || isCreditedOther) {
                 dayDetails[d] = DayBalanceInfo(
                     date = d,
@@ -591,11 +616,16 @@ object PeriodBalanceManager {
                     effectiveMinutes = effectiveMin,
                     diffMinutes = diff,
                     isCreditedSick = isCreditedSick,
-                    isCreditedOtherAbsence = isCreditedOther
+                    isCreditedOtherAbsence = isCreditedOther,
+                    changeKind = changeKind,
+                    actualStartText = actualStartText,
+                    actualEndText = actualEndText
                 )
             }
             d = d.plusDays(1)
         }
+
+        pairPossibleMovedShifts(dayDetails)
 
         val totalDiff = totalEffective - totalPlanned
         if (periodEnd.isBefore(today)) {
@@ -646,6 +676,100 @@ object PeriodBalanceManager {
             }
         }
         return computePeriodBalance(context, pStart, pEnd, combined, availableMonths)
+    }
+
+    private fun parseTimeMinutes(raw: String): Int? {
+        val clean = raw.trim().replace('.', ':')
+        if (clean.isEmpty()) return null
+        return try {
+            val t = LocalTime.parse(clean, FMT_TIME_H_MM)
+            t.hour * 60 + t.minute
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun circularMinuteDiff(a: Int, b: Int): Int {
+        val raw = abs(a - b)
+        return minOf(raw, 24 * 60 - raw)
+    }
+
+    private fun isSignificantShiftChange(
+        plannedEntry: PlannedDayBaseline,
+        shifts: List<CalendarDisplayShift>,
+        actualMin: Int
+    ): Boolean {
+        if (shifts.isEmpty()) return false
+        if (abs(actualMin - plannedEntry.minutes) >= 30) return true
+        val pStart = parseTimeMinutes(plannedEntry.startText) ?: return false
+        val pEnd = parseTimeMinutes(plannedEntry.endText) ?: return false
+        val aStart = shifts.first().startMinutes
+        val aEnd = shifts.last().endMinutes
+        val pCat = ShiftDomainUtils.classifyShift(pStart, pEnd)
+        val aCat = ShiftDomainUtils.classifyShift(aStart, aEnd)
+        if (pCat != aCat) return true
+        return circularMinuteDiff(pStart, aStart) >= 30 || circularMinuteDiff(pEnd, aEnd) >= 30
+    }
+
+    private fun pairPossibleMovedShifts(dayDetails: MutableMap<LocalDate, DayBalanceInfo>) {
+        val removed = dayDetails.values.filter { it.changeKind == DayShiftChangeKind.REMOVED }
+        val added = dayDetails.values.filter { it.changeKind == DayShiftChangeKind.ADDED }
+        if (removed.isEmpty() || added.isEmpty()) return
+
+        data class MoveCandidate(
+            val removedDate: LocalDate,
+            val addedDate: LocalDate,
+            val priority: Int,
+            val dayDistance: Int
+        )
+
+        val candidates = mutableListOf<MoveCandidate>()
+        for (r in removed) {
+            for (a in added) {
+                val dist = abs(ChronoUnit.DAYS.between(r.date, a.date)).toInt()
+                val exactTimes = r.plannedStartText.isNotEmpty() &&
+                    r.plannedStartText == a.actualStartText &&
+                    r.plannedEndText == a.actualEndText
+                val sameDuration = abs(r.plannedMinutes - a.actualMinutes) <= 15
+                val priority = when {
+                    exactTimes -> 0
+                    sameDuration && dist <= 7 -> 1
+                    removed.size == 1 && added.size == 1 -> 2
+                    else -> continue
+                }
+                candidates.add(MoveCandidate(r.date, a.date, priority, dist))
+            }
+        }
+        if (candidates.isEmpty()) return
+
+        candidates.sortWith(compareBy<MoveCandidate> { it.priority }.thenBy { it.dayDistance })
+        val usedRemoved = HashSet<LocalDate>()
+        val usedAdded = HashSet<LocalDate>()
+        for (cand in candidates) {
+            if (cand.removedDate in usedRemoved || cand.addedDate in usedAdded) continue
+            val rInfo = dayDetails[cand.removedDate] ?: continue
+            val aInfo = dayDetails[cand.addedDate] ?: continue
+            val addedTimes = if (aInfo.actualStartText.isNotEmpty() && aInfo.actualEndText.isNotEmpty()) {
+                "${aInfo.actualStartText}–${aInfo.actualEndText}"
+            } else {
+                ""
+            }
+            val removedTimes = if (rInfo.plannedStartText.isNotEmpty() && rInfo.plannedEndText.isNotEmpty()) {
+                "${rInfo.plannedStartText}–${rInfo.plannedEndText}"
+            } else {
+                ""
+            }
+            dayDetails[cand.removedDate] = rInfo.copy(
+                relatedMoveDate = cand.addedDate,
+                relatedMoveTimes = addedTimes
+            )
+            dayDetails[cand.addedDate] = aInfo.copy(
+                relatedMoveDate = cand.removedDate,
+                relatedMoveTimes = removedTimes
+            )
+            usedRemoved.add(cand.removedDate)
+            usedAdded.add(cand.addedDate)
+        }
     }
 
     private fun parsePlannedEndDateTime(date: LocalDate, entry: PlannedDayBaseline?): LocalDateTime? {

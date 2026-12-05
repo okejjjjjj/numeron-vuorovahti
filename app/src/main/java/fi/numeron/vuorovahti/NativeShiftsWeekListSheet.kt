@@ -222,6 +222,10 @@ internal fun NativeShiftsView.showSurroundingDaysListSheet(initialDate: LocalDat
         val weekHasWorkOrAbsence = entries.any { it.shifts.isNotEmpty() || it.absences.isNotEmpty() }
         val combinedMap = buildCombinedDayMap()
         val cachedUserRequests = ShiftRequestsHelper.loadDistinctUserRequests(context)
+        val anchorMonday = resolvePeriodAnchorMonday()
+        val balanceEnabled = PeriodBalanceManager.isEnabled(context) && !DemoModeHelper.isDemoEnabled(context)
+        val availableMonths = combinedMap.keys.mapTo(LinkedHashSet()) { YearMonth.from(it).toString() }
+        val periodBalanceCache = HashMap<LocalDate, PeriodBalanceResult?>()
 
         for (entry in entries) {
             val isSelectedDay = entry.date == focusDate
@@ -308,6 +312,21 @@ internal fun NativeShiftsView.showSurroundingDaysListSheet(initialDate: LocalDat
             }
             dayCard.addView(dayHeaderRow)
 
+            val entryPeriod = resolvePeriodRange(entry.date, anchorMonday)
+            val entryDayBalance = if (balanceEnabled) {
+                periodBalanceCache.getOrPut(entryPeriod.start) {
+                    PeriodBalanceManager.computePeriodBalance(
+                        context = context,
+                        periodStart = entryPeriod.start,
+                        periodEnd = entryPeriod.end,
+                        combinedDayMap = combinedMap,
+                        availableMonths = availableMonths
+                    )
+                }?.dayDetails?.get(entry.date)
+            } else {
+                null
+            }
+
             var dayHasContent = false
             for (sh in entry.shifts) {
                 dayHasContent = true
@@ -340,6 +359,55 @@ internal fun NativeShiftsView.showSurroundingDaysListSheet(initialDate: LocalDat
                     },
                     LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6) }
                 )
+            }
+
+            if (entryDayBalance != null &&
+                !entryDayBalance.isCreditedSick &&
+                entryDayBalance.changeKind != DayShiftChangeKind.NONE
+            ) {
+                val relDate = entryDayBalance.relatedMoveDate
+                val relLabel = if (relDate != null) {
+                    val relDow = (if (en) EN_WEEKDAYS else FI_WEEKDAYS)[relDate.dayOfWeek.value - 1]
+                    "$relDow ${relDate.format(FMT_SHORT_DATE)}"
+                } else {
+                    ""
+                }
+                val chNote = when (entryDayBalance.changeKind) {
+                    DayShiftChangeKind.CHANGED -> if (en) {
+                        "Changed from original: ${entryDayBalance.plannedStartText}–${entryDayBalance.plannedEndText}"
+                    } else {
+                        "Muuttunut alkuperäisestä: ${entryDayBalance.plannedStartText}–${entryDayBalance.plannedEndText}"
+                    }
+                    DayShiftChangeKind.REMOVED -> {
+                        val base = if (en) {
+                            "Original shift removed (${entryDayBalance.plannedStartText}–${entryDayBalance.plannedEndText})"
+                        } else {
+                            "Alkuperäinen vuoro poistunut (${entryDayBalance.plannedStartText}–${entryDayBalance.plannedEndText})"
+                        }
+                        if (relLabel.isNotEmpty()) "$base • → $relLabel" else base
+                    }
+                    DayShiftChangeKind.ADDED -> {
+                        val base = if (en) "Added shift (originally off)" else "Lisätty vuoro (alkup. vapaa)"
+                        if (relLabel.isNotEmpty()) "$base • ← $relLabel" else base
+                    }
+                    DayShiftChangeKind.NONE -> ""
+                }
+                if (chNote.isNotEmpty()) {
+                    dayHasContent = true
+                    val (iBg, iBd, iFg) = UiStyleHelper.infoColors(context)
+                    dayCard.addView(
+                        TextView(context).apply {
+                            text = chNote
+                            setTextColor(Color.parseColor(iFg))
+                            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                            setTypeface(null, Typeface.BOLD)
+                            background = UiStyleHelper.hairlineBg(context, iBg, 8f, iBd)
+                            setPadding(dp(10), dp(5), dp(10), dp(5))
+                            UiStyleHelper.applyTabularNums(this)
+                        },
+                        LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6) }
+                    )
+                }
             }
 
             for (absItem in entry.absences) {

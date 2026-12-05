@@ -31,6 +31,7 @@ import java.time.YearMonth
 import java.time.ZoneId
 import java.time.ZoneOffset
 import java.time.temporal.ChronoUnit
+import fi.numeron.vuorovahti.NativeShiftsView.Companion.FMT_SHORT_DATE
 
 internal fun NativeShiftsView.showMoreActionsSheet() {
     val en = DemoModeHelper.isEnglish(context)
@@ -701,32 +702,101 @@ internal fun NativeShiftsView.showDayDetailsDialog(
                     bottomMargin = dp(8)
                 }
             )
-        } else if (dayBalance.diffMinutes != 0) {
-            val diffStr = PeriodBalanceManager.formatSignedExact(dayBalance.diffMinutes, en)
-            val planInfo = if (dayBalance.plannedMinutes > 0 && dayBalance.plannedStartText.isNotEmpty()) {
-                if (en) " (plan ${dayBalance.plannedStartText}–${dayBalance.plannedEndText})"
-                else " (alkup. ${dayBalance.plannedStartText}–${dayBalance.plannedEndText})"
-            } else if (dayBalance.plannedMinutes == 0) {
-                if (en) " (added shift)" else " (lisävuoro)"
-            } else {
-                ""
-            }
-            val isPos = dayBalance.diffMinutes > 0
-            contentBox.addView(
-                TextView(context).apply {
-                    val (bBg, bBd, bFg) = if (isPos) UiStyleHelper.positiveColors(context) else UiStyleHelper.negativeColors(context)
-                    text = (if (en) "Balance impact: " else "Saldovaikutus: ") + diffStr + planInfo
-                    setTextColor(Color.parseColor(bFg))
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
-                    setTypeface(null, Typeface.BOLD)
-                    background = UiStyleHelper.hairlineBg(context, bBg, 12f, bBd)
-                    setPadding(dp(12), dp(9), dp(12), dp(9))
-                    UiStyleHelper.applyTabularNums(this)
-                },
-                LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
-                    bottomMargin = dp(8)
+        } else {
+            val hasScheduleChangeBanner = dayBalance.changeKind != DayShiftChangeKind.NONE
+            if (hasScheduleChangeBanner) {
+                val relDate = dayBalance.relatedMoveDate
+                val relDateLabel = if (relDate != null) {
+                    val relDow = (if (en) EN_WEEKDAYS else FI_WEEKDAYS)[relDate.dayOfWeek.value - 1]
+                    val relDayStr = relDate.format(FMT_SHORT_DATE)
+                    val relTimesPart = if (dayBalance.relatedMoveTimes.isNotEmpty()) " (${dayBalance.relatedMoveTimes})" else ""
+                    "$relDow $relDayStr$relTimesPart"
+                } else {
+                    ""
                 }
-            )
+                val changeMsg = when (dayBalance.changeKind) {
+                    DayShiftChangeKind.CHANGED -> {
+                        if (dayBalance.plannedStartText.isNotEmpty() && dayBalance.actualStartText.isNotEmpty()) {
+                            val oldRange = "${dayBalance.plannedStartText}–${dayBalance.plannedEndText}"
+                            val newRange = "${dayBalance.actualStartText}–${dayBalance.actualEndText}"
+                            if (en) "Changed from original: $oldRange → $newRange"
+                            else "Muuttunut alkuperäisestä: $oldRange → $newRange"
+                        } else {
+                            if (en) "Shift changed from original schedule" else "Vuoro muuttunut alkuperäisestä listasta"
+                        }
+                    }
+                    DayShiftChangeKind.REMOVED -> {
+                        val oldRange = if (dayBalance.plannedStartText.isNotEmpty()) {
+                            " (${dayBalance.plannedStartText}–${dayBalance.plannedEndText})"
+                        } else {
+                            ""
+                        }
+                        val mainLine = if (en) "Original shift removed$oldRange" else "Alkuperäinen vuoro poistunut$oldRange"
+                        if (relDateLabel.isNotEmpty()) {
+                            val hintLine = if (en) "Possibly moved → $relDateLabel" else "Mahdollisesti siirtynyt → $relDateLabel"
+                            "$mainLine\n$hintLine"
+                        } else {
+                            mainLine
+                        }
+                    }
+                    DayShiftChangeKind.ADDED -> {
+                        val mainLine = if (en) "Added shift (originally off)" else "Lisätty vuoro (alkup. vapaa)"
+                        if (relDateLabel.isNotEmpty()) {
+                            val hintLine = if (en) "Possibly moved ← $relDateLabel" else "Mahdollisesti siirtynyt ← $relDateLabel"
+                            "$mainLine\n$hintLine"
+                        } else {
+                            mainLine
+                        }
+                    }
+                    DayShiftChangeKind.NONE -> ""
+                }
+                if (changeMsg.isNotEmpty()) {
+                    val (iBg, iBd, iFg) = UiStyleHelper.infoColors(context)
+                    contentBox.addView(
+                        TextView(context).apply {
+                            text = changeMsg
+                            setTextColor(Color.parseColor(iFg))
+                            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                            setTypeface(null, Typeface.BOLD)
+                            background = UiStyleHelper.hairlineBg(context, iBg, 12f, iBd)
+                            setPadding(dp(12), dp(9), dp(12), dp(9))
+                            UiStyleHelper.applyTabularNums(this)
+                        },
+                        LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                            bottomMargin = dp(8)
+                        }
+                    )
+                }
+            }
+            if (dayBalance.diffMinutes != 0) {
+                val diffStr = PeriodBalanceManager.formatSignedExact(dayBalance.diffMinutes, en)
+                val planInfo = if (hasScheduleChangeBanner) {
+                    ""
+                } else if (dayBalance.plannedMinutes > 0 && dayBalance.plannedStartText.isNotEmpty()) {
+                    if (en) " (plan ${dayBalance.plannedStartText}–${dayBalance.plannedEndText})"
+                    else " (alkup. ${dayBalance.plannedStartText}–${dayBalance.plannedEndText})"
+                } else if (dayBalance.plannedMinutes == 0) {
+                    if (en) " (added shift)" else " (lisävuoro)"
+                } else {
+                    ""
+                }
+                val isPos = dayBalance.diffMinutes > 0
+                contentBox.addView(
+                    TextView(context).apply {
+                        val (bBg, bBd, bFg) = if (isPos) UiStyleHelper.positiveColors(context) else UiStyleHelper.negativeColors(context)
+                        text = (if (en) "Balance impact: " else "Saldovaikutus: ") + diffStr + planInfo
+                        setTextColor(Color.parseColor(bFg))
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                        setTypeface(null, Typeface.BOLD)
+                        background = UiStyleHelper.hairlineBg(context, bBg, 12f, bBd)
+                        setPadding(dp(12), dp(9), dp(12), dp(9))
+                        UiStyleHelper.applyTabularNums(this)
+                    },
+                    LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                        bottomMargin = dp(8)
+                    }
+                )
+            }
         }
     }
 
