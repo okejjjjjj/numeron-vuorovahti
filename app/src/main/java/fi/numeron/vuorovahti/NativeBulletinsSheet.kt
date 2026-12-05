@@ -14,26 +14,31 @@ import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.widget.Button
+import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.LinearLayout.HORIZONTAL
 import android.widget.LinearLayout.LayoutParams
 import android.widget.LinearLayout.VERTICAL
 import android.widget.TextView
+import android.widget.Toast
 import androidx.core.text.HtmlCompat
 import org.jsoup.Jsoup
 
 /**
- * Tiedotteiden lukukortti ja kaikkien tiedotteiden listakortti leimausnäkymälle.
+ * Tiedotteiden lukukortti, kaikkien tiedotteiden listakortti ja tiedotekohtainen piilotus.
  */
 internal object NativeBulletinsSheet {
 
     private const val PREFS_NAME = "NumeronPrefs"
     private const val PREF_LAST_SEEN_BULLETIN = "last_seen_bulletin_fp"
+    private const val PREF_HIDDEN_BULLETINS = "hidden_bulletin_fps"
     private val WHITESPACE_REGEX = Regex("\\s+")
+    private val hiddenLock = Any()
 
     @Volatile
     private var demoSeenFingerprint: String = ""
+    private val demoHiddenFingerprints = HashSet<String>()
 
     private class SafeUrlSpan(private val resolvedUrl: String) : URLSpan(resolvedUrl) {
         override fun onClick(widget: View) {
@@ -54,12 +59,94 @@ internal object NativeBulletinsSheet {
         }
     }
 
-    fun bulletinFingerprint(item: BulletinItem): String =
-        "${item.dateText.trim()}|${item.title.trim()}"
+    fun bulletinFingerprint(item: BulletinItem): String {
+        val d = item.dateText.trim()
+        val t = item.title.trim()
+        val b = item.htmlBody.trim()
+        if (d.isEmpty() && t.isEmpty() && b.isEmpty()) return ""
+        return "$d|$t|${b.hashCode()}"
+    }
+
+    private fun getHiddenFingerprints(context: Context): Set<String> {
+        if (DemoModeHelper.isDemoEnabled(context)) {
+            return synchronized(hiddenLock) { demoHiddenFingerprints.toSet() }
+        }
+        return synchronized(hiddenLock) {
+            context.applicationContext
+                .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .getStringSet(PREF_HIDDEN_BULLETINS, null)
+                ?.toSet()
+                .orEmpty()
+        }
+    }
+
+    fun filterVisibleBulletins(context: Context, items: List<BulletinItem>): List<BulletinItem> {
+        if (items.isEmpty()) return emptyList()
+        val hidden = getHiddenFingerprints(context)
+        if (hidden.isEmpty()) return items
+        return items.filterNot { item ->
+            val fp = bulletinFingerprint(item)
+            fp.isNotEmpty() && fp in hidden
+        }
+    }
+
+    fun hideBulletin(context: Context, item: BulletinItem) {
+        val fp = bulletinFingerprint(item)
+        if (fp.isEmpty()) return
+        if (DemoModeHelper.isDemoEnabled(context)) {
+            synchronized(hiddenLock) {
+                demoHiddenFingerprints.add(fp)
+            }
+            return
+        }
+        synchronized(hiddenLock) {
+            val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            val updated = HashSet<String>(prefs.getStringSet(PREF_HIDDEN_BULLETINS, null).orEmpty())
+            if (updated.add(fp)) {
+                prefs.edit().putStringSet(PREF_HIDDEN_BULLETINS, updated).apply()
+            }
+        }
+    }
+
+    /**
+     * Poistaa piilotuslistalta ne tiedotteet, joita ei enää ole verkkosivulla.
+     * Kutsutaan vain onnistuneen verkkohaun jälkeen.
+     */
+    fun pruneHiddenBulletins(context: Context, liveItems: List<BulletinItem>) {
+        if (DemoModeHelper.isDemoEnabled(context)) return
+        val activeFps = liveItems.mapTo(HashSet()) { bulletinFingerprint(it) }
+        synchronized(hiddenLock) {
+            val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            val current = prefs.getStringSet(PREF_HIDDEN_BULLETINS, null) ?: return
+            if (current.isEmpty()) return
+            val retained = HashSet<String>()
+            for (fp in current) {
+                if (fp in activeFps) {
+                    retained.add(fp)
+                }
+            }
+            if (retained.size != current.size) {
+                val editor = prefs.edit()
+                if (retained.isEmpty()) {
+                    editor.remove(PREF_HIDDEN_BULLETINS)
+                } else {
+                    editor.putStringSet(PREF_HIDDEN_BULLETINS, retained)
+                }
+                editor.apply()
+            }
+        }
+    }
+
+    fun clearDemoState() {
+        demoSeenFingerprint = ""
+        synchronized(hiddenLock) {
+            demoHiddenFingerprints.clear()
+        }
+    }
 
     fun isLatestBulletinUnread(context: Context, item: BulletinItem): Boolean {
         val fp = bulletinFingerprint(item)
-        if (fp == "|") return false
+        if (fp.isEmpty()) return false
         val seen = if (DemoModeHelper.isDemoEnabled(context)) {
             demoSeenFingerprint
         } else {
@@ -72,7 +159,7 @@ internal object NativeBulletinsSheet {
 
     fun markBulletinSeen(context: Context, item: BulletinItem) {
         val fp = bulletinFingerprint(item)
-        if (fp == "|") return
+        if (fp.isEmpty()) return
         if (DemoModeHelper.isDemoEnabled(context)) {
             demoSeenFingerprint = fp
         } else {
@@ -169,6 +256,7 @@ internal object NativeBulletinsSheet {
         val mutedColor = Color.parseColor(UiStyleHelper.textMutedHex(context))
         val cardAltHex = UiStyleHelper.cardAltHex(context)
         val btnBgHex = UiStyleHelper.headerCellHex(context)
+        val (negBg, negBd, negFg) = UiStyleHelper.negativeColors(context)
 
         markBulletinSeen(context, item)
         onSeenChanged?.invoke()
@@ -252,9 +340,31 @@ internal object NativeBulletinsSheet {
             }
         }
 
+        val actionRow = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+        }
+        val btnHide = Button(context).apply {
+            text = if (en) "Hide" else "Poista"
+            isAllCaps = false
+            setTextColor(Color.parseColor(negFg))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            setTypeface(null, Typeface.BOLD)
+            background = UiStyleHelper.rippleHairlineBg(context, negBg, 12f, "#33F87171", negBd)
+            setOnClickListener {
+                UiStyleHelper.performTickHaptic(it)
+                hideBulletin(context, item)
+                onSeenChanged?.invoke()
+                Toast.makeText(
+                    context,
+                    if (en) "Bulletin hidden" else "Tiedote piilotettu",
+                    Toast.LENGTH_SHORT
+                ).show()
+                dialog.dismiss()
+            }
+        }
         val btnClose = Button(context).apply {
             text = if (onDismissReturn != null) {
-                if (en) "Back to bulletins" else "Takaisin tiedotteisiin"
+                if (en) "Back" else "Takaisin"
             } else {
                 if (en) "Close" else "Sulje"
             }
@@ -268,7 +378,9 @@ internal object NativeBulletinsSheet {
                 dialog.dismiss()
             }
         }
-        root.addView(btnClose, LayoutParams(LayoutParams.MATCH_PARENT, dp(44)))
+        actionRow.addView(btnHide, LayoutParams(0, dp(44), 1f).apply { marginEnd = dp(8) })
+        actionRow.addView(btnClose, LayoutParams(0, dp(44), 1.35f))
+        root.addView(actionRow, LayoutParams(LayoutParams.MATCH_PARENT, dp(44)))
 
         dialog.show()
     }
@@ -278,7 +390,9 @@ internal object NativeBulletinsSheet {
         items: List<BulletinItem>,
         onSeenChanged: (() -> Unit)? = null
     ) {
-        if (items.isEmpty()) return
+        val initialVisible = filterVisibleBulletins(context, items)
+        if (initialVisible.isEmpty()) return
+
         val en = DemoModeHelper.isEnglish(context)
         val dp = { v: Int -> UiStyleHelper.dp(context, v) }
         val accentHex = UiStyleHelper.accentHex(context)
@@ -295,98 +409,134 @@ internal object NativeBulletinsSheet {
             setPadding(dp(20), dp(4), dp(20), dp(8))
         }
 
-        root.addView(
-            TextView(context).apply {
-                text = if (en) "BULLETINS (${items.size})" else "TIEDOTTEET (${items.size})"
-                setTextColor(accentColor)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-                setTypeface(null, Typeface.BOLD)
-                letterSpacing = 0.08f
-                setPadding(0, 0, 0, dp(10))
-            },
-            LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
-        )
+        val headerTv = TextView(context).apply {
+            setTextColor(accentColor)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            setTypeface(null, Typeface.BOLD)
+            letterSpacing = 0.08f
+            setPadding(0, 0, 0, dp(10))
+        }
+        root.addView(headerTv, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+
+        val listHost = LinearLayout(context).apply {
+            orientation = VERTICAL
+        }
+        root.addView(listHost, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
 
         val dialog = UiStyleHelper.createBottomSheetDialog(context, root, accentHex = accentHex)
 
-        for (i in items.indices) {
-            val item = items[i]
-            val preview = formatBulletinPreview(item.htmlBody)
-            val row = LinearLayout(context).apply {
-                orientation = HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                background = UiStyleHelper.rippleHairlineBg(context, cardAltHex, 12f)
-                setPadding(dp(14), dp(11), dp(10), dp(11))
-                setOnClickListener {
-                    UiStyleHelper.performTickHaptic(it)
-                    dialog.dismiss()
-                    showBulletinDetailSheet(
-                        context = context,
-                        item = item,
-                        onDismissReturn = { showAllBulletinsSheet(context, items, onSeenChanged) },
-                        onSeenChanged = onSeenChanged
-                    )
-                }
+        fun renderList() {
+            val visible = filterVisibleBulletins(context, items)
+            if (visible.isEmpty()) {
+                if (dialog.isShowing) dialog.dismiss()
+                return
             }
+            headerTv.text = if (en) "BULLETINS (${visible.size})" else "TIEDOTTEET (${visible.size})"
+            listHost.removeAllViews()
 
-            val textCol = LinearLayout(context).apply {
-                orientation = VERTICAL
-            }
-            textCol.addView(
-                TextView(context).apply {
-                    text = item.title.ifBlank { if (en) "Bulletin" else "Tiedote" }
-                    setTextColor(strongColor)
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
-                    setTypeface(null, Typeface.BOLD)
-                    maxLines = 2
-                    ellipsize = TextUtils.TruncateAt.END
-                },
-                LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
-            )
-            if (item.dateText.isNotBlank()) {
+            for (i in visible.indices) {
+                val item = visible[i]
+                val preview = formatBulletinPreview(item.htmlBody)
+                val row = LinearLayout(context).apply {
+                    orientation = HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    background = UiStyleHelper.rippleHairlineBg(context, cardAltHex, 12f)
+                    setPadding(dp(14), dp(11), dp(6), dp(11))
+                    setOnClickListener {
+                        UiStyleHelper.performTickHaptic(it)
+                        dialog.dismiss()
+                        showBulletinDetailSheet(
+                            context = context,
+                            item = item,
+                            onDismissReturn = { showAllBulletinsSheet(context, items, onSeenChanged) },
+                            onSeenChanged = onSeenChanged
+                        )
+                    }
+                }
+
+                val textCol = LinearLayout(context).apply {
+                    orientation = VERTICAL
+                }
                 textCol.addView(
                     TextView(context).apply {
-                        text = item.dateText
-                        setTextColor(mutedColor)
-                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-                        setPadding(0, dp(2), 0, 0)
-                        UiStyleHelper.applyTabularNums(this)
-                    },
-                    LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
-                )
-            }
-            if (preview.isNotEmpty()) {
-                textCol.addView(
-                    TextView(context).apply {
-                        text = preview
-                        setTextColor(secondaryColor)
-                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                        text = item.title.ifBlank { if (en) "Bulletin" else "Tiedote" }
+                        setTextColor(strongColor)
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
+                        setTypeface(null, Typeface.BOLD)
                         maxLines = 2
                         ellipsize = TextUtils.TruncateAt.END
-                        setPadding(0, dp(4), 0, 0)
                     },
                     LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
                 )
+                if (item.dateText.isNotBlank()) {
+                    textCol.addView(
+                        TextView(context).apply {
+                            text = item.dateText
+                            setTextColor(mutedColor)
+                            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                            setPadding(0, dp(2), 0, 0)
+                            UiStyleHelper.applyTabularNums(this)
+                        },
+                        LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
+                    )
+                }
+                if (preview.isNotEmpty()) {
+                    textCol.addView(
+                        TextView(context).apply {
+                            text = preview
+                            setTextColor(secondaryColor)
+                            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                            maxLines = 2
+                            ellipsize = TextUtils.TruncateAt.END
+                            setPadding(0, dp(4), 0, 0)
+                        },
+                        LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
+                    )
+                }
+
+                row.addView(textCol, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+                row.addView(
+                    ImageView(context).apply {
+                        setImageDrawable(UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_chevron_small, mutedHex))
+                        scaleType = ImageView.ScaleType.CENTER_INSIDE
+                    },
+                    LayoutParams(dp(18), dp(18)).apply {
+                        marginStart = dp(6)
+                    }
+                )
+                row.addView(
+                    ImageButton(context).apply {
+                        setImageDrawable(UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_nav_close, mutedHex, 15))
+                        background = UiStyleHelper.rippleTransparentBg(context, 99f)
+                        scaleType = ImageView.ScaleType.CENTER_INSIDE
+                        contentDescription = if (en) "Hide bulletin" else "Piilota tiedote"
+                        setOnClickListener {
+                            UiStyleHelper.performTickHaptic(it)
+                            hideBulletin(context, item)
+                            onSeenChanged?.invoke()
+                            Toast.makeText(
+                                context,
+                                if (en) "Bulletin hidden" else "Tiedote piilotettu",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                            renderList()
+                        }
+                    },
+                    LayoutParams(dp(34), dp(34)).apply {
+                        marginStart = dp(4)
+                    }
+                )
+
+                listHost.addView(
+                    row,
+                    LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                        bottomMargin = if (i < visible.lastIndex) dp(8) else dp(12)
+                    }
+                )
             }
-
-            row.addView(textCol, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
-            row.addView(
-                ImageView(context).apply {
-                    setImageDrawable(UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_chevron_small, mutedHex))
-                    scaleType = ImageView.ScaleType.CENTER_INSIDE
-                },
-                LayoutParams(dp(18), dp(18)).apply {
-                    marginStart = dp(8)
-                }
-            )
-
-            root.addView(
-                row,
-                LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
-                    bottomMargin = if (i < items.lastIndex) dp(8) else dp(12)
-                }
-            )
         }
+
+        renderList()
 
         val btnClose = Button(context).apply {
             text = if (en) "Close" else "Sulje"

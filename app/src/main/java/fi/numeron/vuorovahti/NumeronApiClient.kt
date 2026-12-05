@@ -1622,6 +1622,7 @@ object NumeronApiClient {
             rediscovered = true
             if (widgetId == -1) {
                 NumeronCacheStore.saveCachedBulletins(context, emptyList())
+                NativeBulletinsSheet.pruneHiddenBulletins(context, emptyList())
                 return@withContext emptyList()
             }
         }
@@ -1654,6 +1655,7 @@ object NumeronApiClient {
             if (found != null) {
                 if (found.first == -1) {
                     NumeronCacheStore.saveCachedBulletins(context, emptyList())
+                    NativeBulletinsSheet.pruneHiddenBulletins(context, emptyList())
                     return@withContext emptyList()
                 }
                 if (found.first > 0) {
@@ -1667,6 +1669,7 @@ object NumeronApiClient {
 
         if (parsed != null) {
             NumeronCacheStore.saveCachedBulletins(context, parsed)
+            NativeBulletinsSheet.pruneHiddenBulletins(context, parsed)
         }
         parsed
     }

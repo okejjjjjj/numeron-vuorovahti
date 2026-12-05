@@ -103,9 +103,12 @@ object BackgroundAuthHelper {
                 .remove("bulletins_widget_url")
                 .remove("bulletins_widget_checked_ms")
                 .remove("bulletin_request_deadlines_json")
+                .remove("hidden_bulletin_fps")
+                .remove("last_seen_bulletin_fp")
                 .apply()
             SessionCookieStore.clear(context)
             NumeronCacheStore.clearMemoryCaches()
+            NativeBulletinsSheet.clearDemoState()
         }
     }
 

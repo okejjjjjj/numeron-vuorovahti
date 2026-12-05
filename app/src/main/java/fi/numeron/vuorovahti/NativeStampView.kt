@@ -136,6 +136,7 @@ class NativeStampView(
     private val txtBulletinLatestTitle: TextView
     private val txtBulletinLatestMeta: TextView
     private val imgBulletinChevron: ImageView
+    private val btnDismissLatestBulletin: ImageButton
 
     private val txtTodayCaption: TextView
     private val btnRefresh: ImageButton
@@ -568,7 +569,8 @@ class NativeStampView(
             minWidth = 0
             minimumWidth = 0
             setOnClickListener {
-                if (currentBulletins.isEmpty()) return@setOnClickListener
+                val visible = NativeBulletinsSheet.filterVisibleBulletins(context, currentBulletins)
+                if (visible.isEmpty()) return@setOnClickListener
                 UiStyleHelper.performTickHaptic(it)
                 NativeBulletinsSheet.showAllBulletinsSheet(context, currentBulletins) {
                     renderBulletinsCard()
@@ -584,7 +586,8 @@ class NativeStampView(
             background = UiStyleHelper.rippleTransparentBg(context, 10f)
             setPadding(dp(4), dp(8), dp(2), dp(6))
             setOnClickListener {
-                val latest = currentBulletins.firstOrNull() ?: return@setOnClickListener
+                val latest = NativeBulletinsSheet.filterVisibleBulletins(context, currentBulletins).firstOrNull()
+                    ?: return@setOnClickListener
                 UiStyleHelper.performTickHaptic(it)
                 NativeBulletinsSheet.showBulletinDetailSheet(
                     context = context,
@@ -620,7 +623,30 @@ class NativeStampView(
         bulletinLatestRow.addView(
             imgBulletinChevron,
             LayoutParams(dp(18), dp(18)).apply {
-                marginStart = dp(8)
+                marginStart = dp(6)
+            }
+        )
+
+        btnDismissLatestBulletin = ImageButton(context).apply {
+            scaleType = ImageView.ScaleType.CENTER_INSIDE
+            setOnClickListener {
+                val latest = NativeBulletinsSheet.filterVisibleBulletins(context, currentBulletins).firstOrNull()
+                    ?: return@setOnClickListener
+                val en = DemoModeHelper.isEnglish(context)
+                UiStyleHelper.performTickHaptic(it)
+                NativeBulletinsSheet.hideBulletin(context, latest)
+                renderBulletinsCard()
+                Toast.makeText(
+                    context,
+                    if (en) "Bulletin hidden" else "Tiedote piilotettu",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+        }
+        bulletinLatestRow.addView(
+            btnDismissLatestBulletin,
+            LayoutParams(dp(34), dp(34)).apply {
+                marginStart = dp(4)
             }
         )
         bulletinsCard.addView(bulletinLatestRow, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
@@ -714,6 +740,10 @@ class NativeStampView(
         imgBulletinChevron.setImageDrawable(
             UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_chevron_small, UiStyleHelper.textMutedHex(context))
         )
+        btnDismissLatestBulletin.setImageDrawable(
+            UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_nav_close, UiStyleHelper.textMutedHex(context), 15)
+        )
+        btnDismissLatestBulletin.background = UiStyleHelper.rippleTransparentBg(context, 99f)
 
         btnRefresh.setImageDrawable(UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_refresh, accent))
         btnRefresh.background = UiStyleHelper.rippleHairlineBg(context, headerBtn, 99f, strokeHex = null)
@@ -996,6 +1026,7 @@ class NativeStampView(
         txtLatestCaption.text = if (en) "LATEST STAMPS" else "VIIMEISIMMÄT LEIMAUKSET"
         btnShowMore.text = if (en) "Show more" else "Näytä lisää"
         txtBulletinsCaption.text = if (en) "BULLETINS" else "TIEDOTTEET"
+        btnDismissLatestBulletin.contentDescription = if (en) "Hide bulletin" else "Piilota tiedote"
         renderBulletinsCard()
         updateOptionsToggleText()
     }
@@ -2216,7 +2247,7 @@ class NativeStampView(
     }
 
     private fun renderBulletinsCard() {
-        val items = currentBulletins
+        val items = NativeBulletinsSheet.filterVisibleBulletins(context, currentBulletins)
         if (items.isEmpty()) {
             bulletinsCard.visibility = View.GONE
             return
