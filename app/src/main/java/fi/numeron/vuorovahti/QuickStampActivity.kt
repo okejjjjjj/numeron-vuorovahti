@@ -772,7 +772,10 @@ class QuickStampActivity : AppCompatActivity() {
 
                 CookieManager.getInstance().flush()
                 if (!url.contains("/Login/", ignoreCase = true)) {
-                    SessionCookieStore.importFromWebViewCookieManager(this@QuickStampActivity, baseUrl)
+                    val appCtx = applicationContext
+                    AppCoroutines.launchIo {
+                        SessionCookieStore.importFromWebViewCookieManager(appCtx, baseUrl)
+                    }
                     getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
                         .edit()
                         .putLong("last_valid_session_ms", System.currentTimeMillis())
@@ -825,29 +828,37 @@ class QuickStampActivity : AppCompatActivity() {
 
     private fun submitAutoLogin(view: WebView?, attempt: Int = 0) {
         if (view == null || isCompleted) return
-        val userJson = JSONObject.quote(SecureCredentialManager.getUsername(this) ?: "")
-        val passJson = JSONObject.quote(SecureCredentialManager.getPassword(this) ?: "")
+        val appCtx = applicationContext
+        scope.launch {
+            val (userRaw, passRaw) = withContext(Dispatchers.IO) {
+                (SecureCredentialManager.getUsername(appCtx) ?: "") to
+                    (SecureCredentialManager.getPassword(appCtx) ?: "")
+            }
+            if (isCompleted || hiddenWebView !== view) return@launch
+            val userJson = JSONObject.quote(userRaw)
+            val passJson = JSONObject.quote(passRaw)
 
-        val js = """
-            (function() {
-                var u = document.getElementById('Username');
-                var p = document.getElementById('Password');
-                var f = document.getElementById('LoginForm');
-                if (u && p && f) {
-                    u.value = $userJson;
-                    p.value = $passJson;
-                    u.dispatchEvent(new Event('input', { bubbles: true }));
-                    p.dispatchEvent(new Event('input', { bubbles: true }));
-                    f.submit();
-                    return 'SUBMITTED';
+            val js = """
+                (function() {
+                    var u = document.getElementById('Username');
+                    var p = document.getElementById('Password');
+                    var f = document.getElementById('LoginForm');
+                    if (u && p && f) {
+                        u.value = $userJson;
+                        p.value = $passJson;
+                        u.dispatchEvent(new Event('input', { bubbles: true }));
+                        p.dispatchEvent(new Event('input', { bubbles: true }));
+                        f.submit();
+                        return 'SUBMITTED';
+                    }
+                    return 'WAITING';
+                })();
+            """.trimIndent()
+
+            view.evaluateJavascript(js) { res ->
+                if (res?.contains("WAITING") == true && attempt < 10 && !isCompleted) {
+                    mainHandler.postDelayed({ submitAutoLogin(view, attempt + 1) }, 250L)
                 }
-                return 'WAITING';
-            })();
-        """.trimIndent()
-
-        view.evaluateJavascript(js) { res ->
-            if (res?.contains("WAITING") == true && attempt < 10 && !isCompleted) {
-                mainHandler.postDelayed({ submitAutoLogin(view, attempt + 1) }, 250L)
             }
         }
     }

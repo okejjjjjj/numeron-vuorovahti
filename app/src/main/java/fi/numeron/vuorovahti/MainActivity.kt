@@ -127,6 +127,9 @@ class MainActivity : AppCompatActivity() {
             if (!isFinishing && !isDestroyed) {
                 ShiftReminderReceiver.ensureBackgroundSyncScheduled(this@MainActivity)
                 CalendarSyncHelper.scheduleShiftReminders(this@MainActivity)
+                if (!DemoModeHelper.isDemoEnabled(this@MainActivity)) {
+                    SupportBillingHelper.consumeUnfinishedPurchasesInBackground(this@MainActivity)
+                }
             }
         }
     }

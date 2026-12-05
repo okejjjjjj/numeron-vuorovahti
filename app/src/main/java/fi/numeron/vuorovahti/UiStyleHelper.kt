@@ -51,6 +51,8 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import kotlin.math.abs
 import kotlin.math.ceil
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 
 object UiStyleHelper {
 
@@ -919,6 +921,14 @@ object UiStyleHelper {
             background = sheetBg
             setPadding(0, 0, 0, dp(context, 12))
         }
+        val baseBottomPad = dp(context, 12)
+        ViewCompat.setOnApplyWindowInsetsListener(sheetRoot) { v, windowInsets ->
+            val insets = windowInsets.getInsets(
+                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.ime()
+            )
+            v.setPadding(insets.left, 0, insets.right, baseBottomPad + insets.bottom)
+            windowInsets
+        }
 
         val handleZone = FrameLayout(context).apply {
             setPadding(0, dp(context, 11), 0, dp(context, 9))
@@ -991,6 +1001,7 @@ object UiStyleHelper {
         }
 
         dialog.setOnShowListener {
+            ViewCompat.requestApplyInsets(sheetRoot)
             sheetRoot.translationY = dp(context, 56).toFloat()
             sheetRoot.alpha = 0.75f
             sheetRoot.animate()

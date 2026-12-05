@@ -26,6 +26,7 @@ import java.time.LocalDate
 import java.time.LocalTime
 import android.app.DatePickerDialog
 import android.app.TimePickerDialog
+import kotlinx.coroutines.Job
 
 internal fun NativeStampView.showReasonCodeDialog() {
     val codes = currentState?.reasonCodes.orEmpty()
@@ -196,13 +197,18 @@ internal fun NativeStampView.showStampFormSheet(stampId: Long?) {
     root.addView(formBox)
 
     val dialog = UiStyleHelper.createBottomSheetDialog(context, root, accentHex = sheetAccentHex)
+    var activeStampSheetJob: Job? = null
+    dialog.setOnDismissListener {
+        activeStampSheetJob?.cancel()
+        activeStampSheetJob = null
+    }
     root.addView(
         createSheetCloseButton(en) { dialog.dismiss() },
         LayoutParams(LayoutParams.MATCH_PARENT, dp(40)).apply { topMargin = dp(6) }
     )
     dialog.show()
 
-    scope.launch {
+    activeStampSheetJob = scope.launch {
         val panelState = NumeronApiClient.fetchStampEditPanelState(context, targetId)
         if (!dialog.isShowing) return@launch
         loadingBox.visibility = View.GONE
@@ -601,7 +607,8 @@ internal fun NativeStampView.showStampFormSheet(stampId: Long?) {
             }
             txtSheetError.visibility = View.GONE
             setSheetBusy(true)
-            scope.launch saveStampJob@{
+            activeStampSheetJob?.cancel()
+            activeStampSheetJob = scope.launch saveStampJob@{
                 val res = NumeronApiClient.saveEditedOrMissingStamp(
                     context = context,
                     stampId = panelState.stampId,
@@ -695,7 +702,8 @@ internal fun NativeStampView.showStampFormSheet(stampId: Long?) {
                     confirmSheet.dismiss()
                     txtSheetError.visibility = View.GONE
                     setSheetBusy(true)
-                    scope.launch deleteStampJob@{
+                    activeStampSheetJob?.cancel()
+                    activeStampSheetJob = scope.launch deleteStampJob@{
                         val delRes = NumeronApiClient.deleteStamp(context, panelState.stampId, note)
                         if (!dialog.isShowing) return@deleteStampJob
                         setSheetBusy(false)

@@ -19,6 +19,7 @@ import java.io.File
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import androidx.work.WorkManager
 
 data class CalendarOption(
     val id: Long,
@@ -182,8 +183,17 @@ internal object SettingsSystemHelper {
     }
 
     fun wipeLocalAppData(appCtx: Context) {
+        try {
+            CalendarSyncHelper.cancelAllShiftReminders(appCtx)
+        } catch (_: Exception) {
+        }
+        try {
+            WorkManager.getInstance(appCtx).cancelAllWork()
+        } catch (_: Exception) {
+        }
         SecureCredentialManager.clearCredentials(appCtx)
-        SessionCookieStore.clear(appCtx)
+        BackgroundAuthHelper.clearSessionCache(appCtx)
+        NativeBulletinsSheet.clearDemoState()
         PeriodBalanceManager.clearAllBaselines(appCtx)
         CalendarSyncHelper.clearCachedShifts(appCtx)
         CalendarChangeTracker.clearChanges(appCtx)

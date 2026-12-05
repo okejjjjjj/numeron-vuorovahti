@@ -9,7 +9,6 @@ import java.io.OutputStreamWriter
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
-import java.time.Instant
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.LocalTime
@@ -17,35 +16,25 @@ import java.time.YearMonth
 import java.time.ZoneId
 import java.util.Locale
 import java.time.LocalDateTime
-import org.json.JSONArray
-
 object NumeronApiClient {
 
     private const val PREFS_NAME = "NumeronPrefs"
 
     private val MAX_SESSION_REGEX = Regex("maxSessionTimeInMilliseconds\\s*=\\s*(\\d+)")
-    private val DOTNET_DATE_REGEX = Regex("/Date\\((-?\\d+)\\)/")
-    private val ISO_DATE_PREFIX_REGEX = Regex("^(\\d{4}-\\d{2}-\\d{2})")
     private val WHITESPACE_REGEX = Regex("\\s+")
     private val WORD_OUT_REGEX = Regex("\\bout\\b")
     private val WORD_IN_REGEX = Regex("\\bin\\b")
-    private val BULLETINS_WIDGET_BLOCK_REGEX = Regex(
-        "\\{\\s*\"Model\"\\s*:\\s*\\{[^}]*\"WidgetName\"\\s*:\\s*\"Bulletins\"[^}]*\\}[^}]*\\}",
-        RegexOption.IGNORE_CASE
-    )
-    private val WIDGET_ID_IN_BLOCK_REGEX = Regex("\"WidgetId\"\\s*:\\s*(\\d+)", RegexOption.IGNORE_CASE)
-    private val WIDGET_URL_IN_BLOCK_REGEX = Regex("\"url\"\\s*:\\s*\"([^\"]+)\"", RegexOption.IGNORE_CASE)
 
-    private data class SimpleHttpResponse(
+    internal data class SimpleHttpResponse(
         val statusCode: Int,
         val body: String,
         val location: String = ""
     )
 
-    private fun normalizeSpaces(text: String?): String =
+    internal fun normalizeSpaces(text: String?): String =
         text?.replace(WHITESPACE_REGEX, " ")?.trim().orEmpty()
 
-    private fun optCleanString(obj: JSONObject, key: String, fallback: String = ""): String {
+    internal fun optCleanString(obj: JSONObject, key: String, fallback: String = ""): String {
         if (obj.isNull(key)) return fallback
         val v = obj.optString(key, fallback).trim()
         return if (v.equals("null", ignoreCase = true)) fallback else v
@@ -87,7 +76,7 @@ object NumeronApiClient {
         return lastSessionMs > 0L && (nowMs - lastSessionMs) <= maxAgeMs
     }
 
-    private fun resolveAbsoluteUrl(baseUrl: String, pathOrUrl: String): String {
+    internal fun resolveAbsoluteUrl(baseUrl: String, pathOrUrl: String): String {
         val clean = pathOrUrl.trim()
         if (clean.startsWith("http://", ignoreCase = true) || clean.startsWith("https://", ignoreCase = true)) {
             return clean
@@ -95,7 +84,7 @@ object NumeronApiClient {
         return baseUrl.trimEnd('/') + if (clean.startsWith("/")) clean else "/$clean"
     }
 
-    private fun formEncode(params: List<Pair<String, String>>): String {
+    internal fun formEncode(params: List<Pair<String, String>>): String {
         return params.joinToString("&") { (k, v) ->
             "${URLEncoder.encode(k, "UTF-8")}=${URLEncoder.encode(v, "UTF-8")}"
         }
@@ -169,7 +158,7 @@ object NumeronApiClient {
         }
     }
 
-    private fun executeAjaxPost(
+    internal fun executeAjaxPost(
         context: Context,
         baseUrl: String,
         urlString: String,
@@ -186,7 +175,7 @@ object NumeronApiClient {
         refererPath = refererPath
     )
 
-    private fun executeAjaxGet(
+    internal fun executeAjaxGet(
         context: Context,
         baseUrl: String,
         urlString: String,
@@ -201,7 +190,7 @@ object NumeronApiClient {
         refererPath = refererPath
     )
 
-    private fun isSessionExpiredResponse(resp: SimpleHttpResponse?): Boolean {
+    internal fun isSessionExpiredResponse(resp: SimpleHttpResponse?): Boolean {
         if (resp == null) return false
         if (resp.statusCode == 401 || resp.statusCode == 403) return true
         if (resp.statusCode in 300..399 && resp.location.contains("/Login", ignoreCase = true)) return true
@@ -949,151 +938,17 @@ object NumeronApiClient {
     // TOIVELOMAKKEEN NATIIVI HAKU JA LÄHETYS (/PersonRequests/Edit)
     // =========================================================================
 
-    private fun parseRequestFormHtml(html: String, fallbackUrl: String): RequestFormState? {
-        val doc = Jsoup.parse(html)
-        if (doc.selectFirst("#LoginForm") != null) return null
-        val form = doc.selectFirst("form[action*=/PersonRequests/Edit], form") ?: return null
-
-        val actionUrl = form.attr("action").trim().ifEmpty { fallbackUrl }
-        val hiddenFields = LinkedHashMap<String, String>()
-        form.select("input[type=hidden]").forEach { inp ->
-            val name = inp.attr("name").trim()
-            if (name.isNotEmpty()) {
-                hiddenFields[name] = inp.attr("value")
-            }
-        }
-
-        val rowId = hiddenFields["RowId"]?.toIntOrNull() ?: 0
-        val statusCode = hiddenFields["Status"]?.toIntOrNull() ?: 10
-
-        val statusPrimary = normalizeSpaces(doc.selectFirst(".status-panel .status-primary-content")?.text())
-        val statusSecondary = normalizeSpaces(doc.selectFirst(".status-panel .status-secondary-content")?.text())
-        val statusText = listOf(statusPrimary, statusSecondary).filter { it.isNotEmpty() }.joinToString(" • ")
-
-        val typeSelect = form.selectFirst("#PersonRequestTypeId")
-        val isTypeReadOnly = typeSelect?.hasAttr("readonly") == true || typeSelect?.hasAttr("disabled") == true
-        val requestTypes = mutableListOf<RequestTypeOption>()
-        var selectedTypeId = 0
-        typeSelect?.select("option")?.forEach { opt ->
-            val id = opt.attr("value").trim().toIntOrNull() ?: 0
-            val label = normalizeSpaces(opt.text())
-            if (id > 0 && label.isNotEmpty()) {
-                requestTypes.add(RequestTypeOption(id, label))
-                if (opt.hasAttr("selected")) {
-                    selectedTypeId = id
-                }
-            }
-        }
-        if (selectedTypeId == 0) {
-            selectedTypeId = doc.selectFirst("script[id='PersonRequestData.js']")?.attr("data-type-rowid")?.toIntOrNull()
-                ?: requestTypes.firstOrNull()?.id
-                ?: 0
-        }
-
-        val dataScript = doc.selectFirst("script[id='PersonRequestData.js']")
-        val isFullDayOnly = dataScript?.attr("data-type-fulldayonly")?.equals("True", ignoreCase = true) == true
-        val isOneDayOnly = dataScript?.attr("data-type-onedayonly")?.equals("True", ignoreCase = true) == true
-        val setupFullDayOn = dataScript?.attr("data-setup-fulldayswitchbuttonon")?.equals("True", ignoreCase = true) == true
-        val setupFullDayCss = dataScript?.attr("data-setup-fulldayswitchbuttoncssclass").orEmpty()
-        val setupTimeFromRo = dataScript?.attr("data-setup-timefromreadonly")?.equals("True", ignoreCase = true) == true
-        val setupDateToRo = dataScript?.attr("data-setup-datetoreadonly")?.equals("True", ignoreCase = true) == true
-        val setupTimeToRo = dataScript?.attr("data-setup-timetoreadonly")?.equals("True", ignoreCase = true) == true
-        val setupMessage = normalizeSpaces(dataScript?.attr("data-setup-message"))
-        val paymentLockMessage = normalizeSpaces(dataScript?.attr("data-payment-lockmessage"))
-
-        val fullDayContainerHidden = form.selectFirst("#FullDaySwitchContainer")?.hasClass("hidden") == true
-        val fullDaySwitchEl = form.selectFirst("#FullDaySwitch")
-        val isFullDay = isFullDayOnly ||
-            setupFullDayOn ||
-            hiddenFields["FullDayStatusInView"]?.equals("True", ignoreCase = true) == true ||
-            fullDaySwitchEl?.hasClass("active") == true
-
-        val showFullDaySwitch = !isFullDayOnly &&
-            !fullDayContainerHidden &&
-            !setupFullDayCss.contains("hidden", ignoreCase = true)
-
-        val dateFromInput = form.selectFirst("#DateFromInput")
-        val timeFromInput = form.selectFirst("#TimeFromInput")
-        val dateToInput = form.selectFirst("#DateToInput")
-        val timeToInput = form.selectFirst("#TimeToInput")
-        val infoArea = form.selectFirst("#InfoTextArea")
-
-        val dateFromText = dateFromInput?.attr("value")?.trim().orEmpty()
-        val rawTimeFrom = timeFromInput?.attr("value")?.trim().orEmpty()
-        val dateToText = dateToInput?.attr("value")?.trim().orEmpty()
-        val rawTimeTo = timeToInput?.attr("value")?.trim().orEmpty()
-
-        fun trimSeconds(t: String): String {
-            val parts = t.split(":")
-            return if (parts.size >= 2) "${parts[0].padStart(2, '0')}:${parts[1].padStart(2, '0')}" else t
-        }
-
-        val isDateToReadOnly = isOneDayOnly || setupDateToRo || dateToInput?.hasAttr("readonly") == true
-        val isTimeFromReadOnly = setupTimeFromRo || timeFromInput?.hasAttr("readonly") == true
-        val isTimeToReadOnly = setupTimeToRo || timeToInput?.hasAttr("readonly") == true
-
-        val saveBtn = form.selectFirst("#SaveSingleRequestBtn")
-        val removeBtn = form.selectFirst("#RemoveSingleRequestBtn")
-        val canSave = saveBtn != null && !saveBtn.hasClass("disabled") && !isTypeReadOnly
-        val canDelete = rowId > 0 && removeBtn != null && !removeBtn.hasClass("hidden") && !removeBtn.hasClass("disabled")
-
-        return RequestFormState(
-            actionUrl = actionUrl,
-            hiddenFields = hiddenFields,
-            rowId = rowId,
-            statusCode = statusCode,
-            statusText = statusText,
-            requestTypes = requestTypes,
-            selectedTypeId = selectedTypeId,
-            isTypeReadOnly = isTypeReadOnly,
-            isFullDay = isFullDay,
-            showFullDaySwitch = showFullDaySwitch,
-            isFullDayOnly = isFullDayOnly,
-            isOneDayOnly = isOneDayOnly,
-            isDateToReadOnly = isDateToReadOnly,
-            isTimeFromReadOnly = isTimeFromReadOnly,
-            isTimeToReadOnly = isTimeToReadOnly,
-            dateFromText = dateFromText,
-            timeFromText = trimSeconds(rawTimeFrom).ifEmpty { "08:00" },
-            dateToText = dateToText.ifEmpty { dateFromText },
-            timeToText = trimSeconds(rawTimeTo).ifEmpty { "16:00" },
-            infoText = infoArea?.text().orEmpty(),
-            setupMessage = setupMessage,
-            paymentLockMessage = paymentLockMessage,
-            canSave = canSave,
-            canDelete = canDelete
-        )
-    }
-
     suspend fun fetchRequestFormState(
         context: Context,
         requestId: Int? = null,
         preselectedDate: LocalDate? = null,
         preselectedTypeId: Int? = null
-    ): RequestFormState? = withContext(Dispatchers.IO) {
-        if (DemoModeHelper.isDemoEnabled(context)) return@withContext null
-        val baseUrl = UrlNormalizer.getSavedBaseUrl(context)
-        if (baseUrl.isBlank() || BackgroundAuthHelper.isCredentialBlocked(context)) return@withContext null
-
-        val targetUrl = if (requestId != null && requestId > 0) {
-            "$baseUrl/PersonRequests/Edit/$requestId"
-        } else {
-            val params = mutableListOf<String>()
-            if (preselectedDate != null) {
-                params.add("calendarView=Month")
-                params.add("returnValue=$preselectedDate")
-            }
-            if (preselectedTypeId != null && preselectedTypeId > 0) {
-                params.add("requestTypeId=$preselectedTypeId")
-            }
-            if (params.isEmpty()) "$baseUrl/PersonRequests/Edit"
-            else "$baseUrl/PersonRequests/Edit?${params.joinToString("&")}"
-        }
-
-        val html = BackgroundAuthHelper.fetchAuthenticatedPages(context, listOf(targetUrl))?.firstOrNull()
-            ?: return@withContext null
-        parseRequestFormHtml(html, targetUrl)
-    }
+    ): RequestFormState? = NumeronRequestsApi.fetchRequestFormState(
+        context = context,
+        requestId = requestId,
+        preselectedDate = preselectedDate,
+        preselectedTypeId = preselectedTypeId
+    )
 
     suspend fun submitRequestForm(
         context: Context,
@@ -1106,142 +961,18 @@ object NumeronApiClient {
         timeToText: String,
         infoText: String,
         isDelete: Boolean = false
-    ): RequestSubmitResult = withContext(Dispatchers.IO) {
-        val en = DemoModeHelper.isEnglish(context)
-        val baseUrl = UrlNormalizer.getSavedBaseUrl(context)
-        if (baseUrl.isBlank()) {
-            return@withContext RequestSubmitResult.Failed(if (en) "Organization not configured" else "Organisaatiotunnus puuttuu")
-        }
-
-        fun ensureSeconds(hhmm: String, fallback: String): String {
-            val clean = hhmm.trim().ifEmpty { fallback }
-            val parts = clean.split(":")
-            return when {
-                parts.size >= 3 -> clean
-                parts.size == 2 -> "${parts[0].padStart(2, '0')}:${parts[1].padStart(2, '0')}:00"
-                else -> "$fallback:00"
-            }
-        }
-
-        val effectiveDateTo = if (formState.isOneDayOnly) dateFromText else dateToText
-        val fullDayBoolStr = if (isFullDay) "true" else "false"
-        val fullDayCapStr = if (isFullDay) "True" else "False"
-
-        val params = mutableListOf<Pair<String, String>>()
-        for ((k, v) in formState.hiddenFields) {
-            if (k == "FullDayStatusInView") {
-                params.add(k to fullDayCapStr)
-            } else {
-                params.add(k to v)
-            }
-        }
-
-        params.add("PersonRequestTypeId" to selectedTypeId.toString())
-        params.add("VacationYearId" to "0")
-        params.add("SeriesRequest" to "false")
-        params.add("SeriesDateFrom" to (formState.hiddenFields["SeriesDateFrom"] ?: "01.01.0001"))
-        params.add("SeriesDateTo" to (formState.hiddenFields["SeriesDateTo"] ?: "02.01.0001"))
-        params.add("Monday" to "false")
-        params.add("Tuesday" to "false")
-        params.add("Wednesday" to "false")
-        params.add("Thursday" to "false")
-        params.add("Friday" to "false")
-        params.add("Saturday" to "false")
-        params.add("Sunday" to "false")
-        params.add("SeriesWeekRecurrence" to "0")
-        params.add("FullDay" to fullDayBoolStr)
-        params.add("DateFrom" to dateFromText)
-        params.add("TimeFrom" to if (isFullDay) "00:00:00" else ensureSeconds(timeFromText, "08:00"))
-        params.add("DateTo" to effectiveDateTo)
-        params.add("TimeTo" to if (isFullDay) "00:00:00" else ensureSeconds(timeToText, "16:00"))
-        params.add("Info" to infoText)
-        if (isDelete) {
-            params.add("action:Remove" to "Poista")
-        } else {
-            params.add("action:Edit" to "Tallenna")
-        }
-
-        val postUrl = resolveAbsoluteUrl(baseUrl, formState.actionUrl)
-        val encoded = formEncode(params)
-
-        var resp = executeAjaxPost(
-            context = context,
-            baseUrl = baseUrl,
-            urlString = postUrl,
-            body = encoded,
-            accept = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-            refererPath = formState.actionUrl
-        )
-        if (isSessionExpiredResponse(resp)) {
-            val reauthed = BackgroundAuthHelper.ensureAuthenticatedSession(context, forceRefresh = true)
-            if (!reauthed) {
-                return@withContext RequestSubmitResult.Failed(if (en) "Session expired" else "Istunto vanhentunut")
-            }
-            val refreshedForm = fetchRequestFormState(
-                context = context,
-                requestId = formState.rowId.takeIf { it > 0 }
-            )
-            val freshToken = refreshedForm?.hiddenFields?.get("__RequestVerificationToken")
-            if (freshToken.isNullOrBlank()) {
-                return@withContext RequestSubmitResult.Failed(if (en) "Session expired" else "Istunto vanhentunut")
-            }
-            val retriedParams = params.map { (k, v) ->
-                if (k == "__RequestVerificationToken") k to freshToken else k to v
-            }
-            resp = executeAjaxPost(
-                context = context,
-                baseUrl = baseUrl,
-                urlString = postUrl,
-                body = formEncode(retriedParams),
-                accept = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-                refererPath = formState.actionUrl
-            )
-        }
-
-        if (resp == null) {
-            return@withContext RequestSubmitResult.Failed(if (en) "Network error" else "Verkkovirhe")
-        }
-
-        if (isSessionExpiredResponse(resp)) {
-            return@withContext RequestSubmitResult.Failed(if (en) "Session expired" else "Istunto vanhentunut")
-        }
-
-        if (resp.statusCode in 300..399 && !resp.location.contains("/Login", ignoreCase = true)) {
-            return@withContext RequestSubmitResult.Success()
-        }
-
-        if (resp.statusCode in 200..299) {
-            val doc = Jsoup.parse(resp.body)
-            if (doc.selectFirst("#PersonRequestTypeId") == null) {
-                return@withContext RequestSubmitResult.Success()
-            }
-            val errSelectors = listOf(
-                ".alert-danger",
-                "#ValidatorForStartEndMessageDiv",
-                "#OrgLockMessageDiv",
-                "#PublishedPeriodsMessageDiv",
-                "#PaymentLockMessageDiv",
-                "#ValidatorForPersonRequestTypeDiv",
-                ".validation-summary-errors",
-                ".field-validation-error"
-            )
-            val errors = mutableListOf<String>()
-            for (sel in errSelectors) {
-                doc.select(sel).forEach { el ->
-                    el.select("button.close").remove()
-                    val t = normalizeSpaces(el.text())
-                    if (t.isNotEmpty() && t != "Pakollinen kenttä)" && t !in errors) {
-                        errors.add(t)
-                    }
-                }
-            }
-            val errMsg = errors.joinToString("\n")
-                .ifEmpty { if (en) "Could not save request. Check dates and type." else "Toivetta ei voitu tallentaa. Tarkista päivät ja toivetyyppi." }
-            return@withContext RequestSubmitResult.Rejected(errMsg)
-        }
-
-        RequestSubmitResult.Failed(if (en) "Server error (${resp.statusCode})" else "Palvelinvirhe (${resp.statusCode})")
-    }
+    ): RequestSubmitResult = NumeronRequestsApi.submitRequestForm(
+        context = context,
+        formState = formState,
+        selectedTypeId = selectedTypeId,
+        isFullDay = isFullDay,
+        dateFromText = dateFromText,
+        timeFromText = timeFromText,
+        dateToText = dateToText,
+        timeToText = timeToText,
+        infoText = infoText,
+        isDelete = isDelete
+    )
 
     // =========================================================================
     // KALENTERI JA TOIVEET (Vaiheet 1–3)
@@ -1326,353 +1057,20 @@ object NumeronApiClient {
         }
 
     suspend fun fetchRequests(context: Context, filter: String = "active"): RequestsFetchResult =
-        withContext(Dispatchers.IO) {
-            val en = DemoModeHelper.isEnglish(context)
-            val baseUrl = UrlNormalizer.getSavedBaseUrl(context)
-            if (baseUrl.isBlank()) {
-                return@withContext RequestsFetchResult(
-                    null,
-                    errorMessage = if (en) "Organization not configured" else "Organisaatio puuttuu"
-                )
-            }
-            if (BackgroundAuthHelper.isCredentialBlocked(context)) {
-                return@withContext RequestsFetchResult(
-                    null,
-                    errorMessage = if (en) "Check credentials in Settings" else "Tarkista tunnukset asetuksista"
-                )
-            }
+        NumeronRequestsApi.fetchRequests(context, filter)
 
-            if (!isSessionLikelyValid(context, baseUrl, isAutoStamping = false)) {
-                BackgroundAuthHelper.ensureAuthenticatedSession(context)
-            }
-
-            var json = executeRequestsPost(context, baseUrl, filter)
-            if (json == null) {
-                val reauthed = BackgroundAuthHelper.ensureAuthenticatedSession(context, forceRefresh = true)
-                if (reauthed) {
-                    json = executeRequestsPost(context, baseUrl, filter)
-                }
-            }
-
-            if (json == null) {
-                val cached = loadCachedRequests(context, filter)
-                return@withContext if (cached != null) {
-                    RequestsFetchResult(
-                        cached,
-                        fromCache = true,
-                        errorMessage = if (en) "Showing cached data" else "Näytetään välimuisti"
-                    )
-                } else {
-                    RequestsFetchResult(
-                        null,
-                        errorMessage = if (en) "Failed to load requests" else "Toiveiden haku epäonnistui"
-                    )
-                }
-            }
-
-            val parsed = parseRequestsJson(context, json)
-            if (parsed != null) {
-                NumeronCacheStore.saveCachedRequestsJson(context, filter, json, parsed)
-                context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-                    .edit()
-                    .putLong("last_valid_session_ms", System.currentTimeMillis())
-                    .apply()
-                RequestsFetchResult(parsed, fromCache = false)
-            } else {
-                RequestsFetchResult(
-                    null,
-                    errorMessage = if (en) "Failed to parse response" else "Vastauksen lukeminen epäonnistui"
-                )
-            }
-        }
-
-    private fun executeRequestsPost(context: Context, baseUrl: String, filter: String): String? {
-        val safeFilter = ShiftDomainUtils.normalizeRequestFilter(filter)
-        val resp = executeAjaxPost(
-            context = context,
-            baseUrl = baseUrl,
-            urlString = "$baseUrl/PersonRequests/Read",
-            body = "sort=&page=1&pageSize=100&group=&filter=&selectedFilter=$safeFilter",
-            accept = "application/json, text/javascript, */*; q=0.01",
-            refererPath = "/PersonRequests/List"
-        ) ?: return null
-        if (resp.statusCode != 200) return null
-        return if (resp.body.trim().startsWith("{")) resp.body else null
-    }
-
-    fun parseRequestsJson(context: Context, jsonStr: String): List<PersonRequestItem>? {
-        return try {
-            val root = JSONObject(jsonStr)
-            val dataArray = root.optJSONArray("data") ?: root.optJSONArray("Data") ?: return emptyList()
-            val en = DemoModeHelper.isEnglish(context)
-            val list = ArrayList<PersonRequestItem>(dataArray.length())
-
-            for (i in 0 until dataArray.length()) {
-                val item = dataArray.optJSONObject(i) ?: continue
-                val id = item.optInt("Id", -1).let { if (it > 0) it else item.optInt("RowId", -1) }
-                if (id <= 0) continue
-
-                val rawStatus = optCleanString(item, "Status").toIntOrNull()
-                    ?: optCleanString(item, "StatusId").toIntOrNull()
-                    ?: item.optInt("Status", -1).let { if (it > 0) it else item.optInt("StatusId", -1) }
-                val rawDesc = optCleanString(item, "StatusDescription")
-                val statusCode = resolveStatusCode(rawStatus, rawDesc)
-                val statusDesc = rawDesc.ifEmpty { fallbackStatusLabel(statusCode, en) }
-
-                val type = optCleanString(item, "Type", if (en) "Request" else "Toive")
-                val dateFrom = parseLocalDate(optCleanString(item, "DateFrom"))
-                val dateTo = parseLocalDate(optCleanString(item, "DateTo"))
-                val timeFromText = parseTimeSpan(item.optJSONObject("TimeFromTimeSpan"))
-                val timeToText = parseTimeSpan(item.optJSONObject("TimeToTimeSpan"))
-                val info = optCleanString(item, "Info")
-                val belongsToSeries = item.optBoolean("BelongsToSeries", false)
-                val approvedBy = optCleanString(item, "ApprovedBy")
-                val approvedDateMs = parseDotNetDateMs(optCleanString(item, "ApprovedDate"))
-
-                list.add(
-                    PersonRequestItem(
-                        id = id,
-                        type = type,
-                        dateFrom = dateFrom,
-                        dateTo = dateTo,
-                        timeFromText = timeFromText,
-                        timeToText = timeToText,
-                        info = info,
-                        statusCode = statusCode,
-                        statusDescription = statusDesc,
-                        belongsToSeries = belongsToSeries,
-                        approvedBy = approvedBy,
-                        approvedDateMs = approvedDateMs
-                    )
-                )
-            }
-            list
-        } catch (_: Exception) {
-            null
-        }
-    }
-
-    private fun resolveStatusCode(rawStatus: Int, statusDesc: String): Int {
-        if (rawStatus == 10 || rawStatus == 40 || rawStatus == 50 || rawStatus == 80) return rawStatus
-        val lower = statusDesc.trim().lowercase()
-        if (lower.isEmpty()) return rawStatus
-        return when {
-            lower.contains("odottaa") || lower.contains("pending") || lower.contains("waiting") || lower.contains("väntar") -> 10
-            lower.contains("osittain") || lower.contains("partial") || lower.contains("delvis") -> 40
-            lower.contains("hylätty") || lower.contains("reject") || lower.contains("denied") || lower.contains("avslag") -> 80
-            lower.contains("hyväksytty") || lower.contains("approved") || lower.contains("godkänd") -> 50
-            else -> rawStatus
-        }
-    }
-
-    private fun fallbackStatusLabel(statusId: Int, en: Boolean): String = when (statusId) {
-        10 -> if (en) "Pending" else "Odottaa käsittelyä"
-        40 -> if (en) "Partially approved" else "Osittain hyväksytty"
-        50 -> if (en) "Approved" else "Hyväksytty"
-        80 -> if (en) "Rejected" else "Hylätty"
-        else -> ""
-    }
-
-    private fun parseDotNetDateMs(raw: String): Long? {
-        val match = DOTNET_DATE_REGEX.find(raw.trim()) ?: return null
-        return match.groupValues[1].toLongOrNull()
-    }
-
-    private fun parseLocalDate(raw: String): LocalDate? {
-        val trimmed = raw.trim()
-        if (trimmed.isEmpty() || trimmed.equals("null", ignoreCase = true)) return null
-        val ms = parseDotNetDateMs(trimmed)
-        if (ms != null) {
-            return Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault()).toLocalDate()
-        }
-        val iso = ISO_DATE_PREFIX_REGEX.find(trimmed)?.groupValues?.get(1)
-        if (iso != null) {
-            return try {
-                LocalDate.parse(iso)
-            } catch (_: Exception) {
-                null
-            }
-        }
-        return null
-    }
-
-    private fun parseTimeSpan(obj: JSONObject?): String {
-        if (obj == null) return ""
-        val hours = obj.optInt("Hours", 0)
-        val minutes = obj.optInt("Minutes", 0)
-        if (hours == 0 && minutes == 0) return ""
-        return String.format(Locale.US, "%02d:%02d", hours, minutes)
-    }
-
+    fun parseRequestsJson(context: Context, jsonStr: String): List<PersonRequestItem>? =
+        NumeronRequestsApi.parseRequestsJson(context, jsonStr)
 
     // =========================================================================
     // ETUSIVUN TIEDOTTEET (/Widget/GetBulletinsData)
     // =========================================================================
 
-    fun parseBulletinsJson(jsonStr: String): List<BulletinItem>? {
-        val trimmed = jsonStr.trim()
-        if (trimmed.isEmpty()) return null
-        return try {
-            val arr: JSONArray = when {
-                trimmed.startsWith("[") -> JSONArray(trimmed)
-                trimmed.startsWith("{") -> {
-                    val root = JSONObject(trimmed)
-                    root.optJSONArray("Data")
-                        ?: root.optJSONArray("data")
-                        ?: root.optJSONArray("Bulletins")
-                        ?: root.optJSONArray("bulletins")
-                        ?: root.optJSONArray("items")
-                        ?: return null
-                }
-                else -> return null
-            }
-            val result = ArrayList<BulletinItem>(arr.length())
-            for (i in 0 until arr.length()) {
-                val obj = arr.optJSONObject(i) ?: continue
-                val title = optCleanString(obj, "Name")
-                    .ifEmpty { optCleanString(obj, "Title") }
-                    .ifEmpty { optCleanString(obj, "name") }
-                    .ifEmpty { optCleanString(obj, "title") }
-                val dateText = optCleanString(obj, "Date")
-                    .ifEmpty { optCleanString(obj, "date") }
-                val htmlBody = optCleanString(obj, "Comment")
-                    .ifEmpty { optCleanString(obj, "Description") }
-                    .ifEmpty { optCleanString(obj, "Body") }
-                    .ifEmpty { optCleanString(obj, "comment") }
-                if (title.isNotEmpty() || htmlBody.isNotEmpty()) {
-                    result.add(
-                        BulletinItem(
-                            title = title,
-                            dateText = dateText,
-                            htmlBody = htmlBody
-                        )
-                    )
-                }
-            }
-            result
-        } catch (_: Exception) {
-            null
-        }
-    }
+    fun parseBulletinsJson(jsonStr: String): List<BulletinItem>? =
+        NumeronBulletinsApi.parseBulletinsJson(jsonStr)
 
-    private suspend fun discoverBulletinsWidget(context: Context, baseUrl: String): Pair<Int, String>? {
-        val dashUrl = "$baseUrl/InfraDashboardNew.aspx"
-        val dashHtml = BackgroundAuthHelper.fetchAuthenticatedPages(context, listOf(dashUrl))?.firstOrNull()
-            ?: return null
-        extractAndSaveMaxSessionTime(context, dashHtml)
-
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val block = BULLETINS_WIDGET_BLOCK_REGEX.find(dashHtml)?.value
-        if (block != null) {
-            val widgetId = WIDGET_ID_IN_BLOCK_REGEX.find(block)?.groupValues?.getOrNull(1)?.toIntOrNull()
-            val widgetUrl = WIDGET_URL_IN_BLOCK_REGEX.find(block)?.groupValues?.getOrNull(1)
-                ?.ifBlank { "/Widget/GetBulletinsData" }
-                ?: "/Widget/GetBulletinsData"
-            if (widgetId != null && widgetId > 0) {
-                prefs.edit()
-                    .putString("bulletins_widget_base_url", baseUrl)
-                    .putInt("bulletins_widget_id", widgetId)
-                    .putString("bulletins_widget_url", widgetUrl)
-                    .putLong("bulletins_widget_checked_ms", System.currentTimeMillis())
-                    .apply()
-                return widgetId to widgetUrl
-            }
-        }
-
-        val validDashboard = dashHtml.contains("InfraDashboardNew", ignoreCase = true) ||
-            dashHtml.contains("ReactDOM.render", ignoreCase = true) ||
-            dashHtml.contains("navbar-brand", ignoreCase = true)
-        if (validDashboard) {
-            prefs.edit()
-                .putString("bulletins_widget_base_url", baseUrl)
-                .putInt("bulletins_widget_id", -1)
-                .putLong("bulletins_widget_checked_ms", System.currentTimeMillis())
-                .apply()
-            return -1 to "/Widget/GetBulletinsData"
-        }
-        return null
-    }
-
-    suspend fun fetchBulletins(context: Context): List<BulletinItem>? = withContext(Dispatchers.IO) {
-        if (DemoModeHelper.isDemoEnabled(context)) return@withContext null
-        val baseUrl = UrlNormalizer.getSavedBaseUrl(context)
-        if (baseUrl.isBlank() || BackgroundAuthHelper.isCredentialBlocked(context)) return@withContext null
-
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val cachedBase = prefs.getString("bulletins_widget_base_url", "").orEmpty()
-        var widgetId = if (cachedBase == baseUrl) prefs.getInt("bulletins_widget_id", 0) else 0
-        var widgetUrl = if (cachedBase == baseUrl) {
-            prefs.getString("bulletins_widget_url", "/Widget/GetBulletinsData").orEmpty()
-                .ifBlank { "/Widget/GetBulletinsData" }
-        } else {
-            "/Widget/GetBulletinsData"
-        }
-        val checkedMs = if (cachedBase == baseUrl) prefs.getLong("bulletins_widget_checked_ms", 0L) else 0L
-        val nowMs = System.currentTimeMillis()
-
-        if (widgetId == -1 && (nowMs - checkedMs) < 24L * 60L * 60L * 1000L) {
-            return@withContext emptyList()
-        }
-
-        var rediscovered = false
-        if (widgetId <= 0) {
-            val found = discoverBulletinsWidget(context, baseUrl) ?: return@withContext null
-            widgetId = found.first
-            widgetUrl = found.second
-            rediscovered = true
-            if (widgetId == -1) {
-                NumeronCacheStore.saveCachedBulletins(context, emptyList())
-                NativeBulletinsSheet.pruneHiddenBulletins(context, emptyList())
-                return@withContext emptyList()
-            }
-        }
-
-        if (!isSessionLikelyValid(context, baseUrl, isAutoStamping = false)) {
-            BackgroundAuthHelper.ensureAuthenticatedSession(context)
-        }
-
-        fun postBulletins(id: Int, path: String): SimpleHttpResponse? {
-            return executeAjaxPost(
-                context = context,
-                baseUrl = baseUrl,
-                urlString = resolveAbsoluteUrl(baseUrl, path),
-                body = "widgetId=$id",
-                accept = "application/json, text/javascript, */*; q=0.01",
-                refererPath = "/InfraDashboardNew.aspx"
-            )
-        }
-
-        var resp = postBulletins(widgetId, widgetUrl)
-        if (isSessionExpiredResponse(resp)) {
-            if (BackgroundAuthHelper.ensureAuthenticatedSession(context, forceRefresh = true)) {
-                resp = postBulletins(widgetId, widgetUrl)
-            }
-        }
-
-        var parsed = if (resp != null && resp.statusCode == 200) parseBulletinsJson(resp.body) else null
-        if (parsed == null && !rediscovered) {
-            val found = discoverBulletinsWidget(context, baseUrl)
-            if (found != null) {
-                if (found.first == -1) {
-                    NumeronCacheStore.saveCachedBulletins(context, emptyList())
-                    NativeBulletinsSheet.pruneHiddenBulletins(context, emptyList())
-                    return@withContext emptyList()
-                }
-                if (found.first > 0) {
-                    val retryResp = postBulletins(found.first, found.second)
-                    if (retryResp != null && retryResp.statusCode == 200) {
-                        parsed = parseBulletinsJson(retryResp.body)
-                    }
-                }
-            }
-        }
-
-        if (parsed != null) {
-            NumeronCacheStore.saveCachedBulletins(context, parsed)
-            NativeBulletinsSheet.pruneHiddenBulletins(context, parsed)
-        }
-        parsed
-    }
+    suspend fun fetchBulletins(context: Context): List<BulletinItem>? =
+        NumeronBulletinsApi.fetchBulletins(context)
 
     fun loadCachedBulletins(context: Context): List<BulletinItem>? =
         NumeronCacheStore.loadCachedBulletins(context)

@@ -35,9 +35,10 @@ object UrlNormalizer {
         // Jos käyttäjä syötti oman custom-domainin protokollalla, säilytetään polun kirjainkoko
         if ((lower.startsWith("http://") || lower.startsWith("https://")) && !isNumeronHost) {
             val cleanCustom = trimmed.substringBefore("?").substringBefore("#").trimEnd('/')
-            val hostPart = cleanCustom.substringAfter("://").substringBefore("/")
+            val afterScheme = cleanCustom.substringAfter("://")
+            val hostPart = afterScheme.substringBefore("/")
             if (hostPart.isBlank() || !hostPart.contains(".")) return ""
-            return cleanCustom
+            return "https://$afterScheme"
         }
 
         // Jos käyttäjä syötti oman domainin ilman protokollaa (esim. wfm.yritys.fi)

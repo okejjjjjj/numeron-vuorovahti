@@ -18,6 +18,7 @@ import com.android.billingclient.api.QueryProductDetailsParams
 import com.android.billingclient.api.QueryPurchasesParams
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicBoolean
 
 class SupportBillingHelper(
     private val context: Context,
@@ -32,6 +33,78 @@ class SupportBillingHelper(
             "vuorovahti_tip_medium",
             "vuorovahti_tip_large"
         )
+
+        private val bgConsumeInProgress = AtomicBoolean(false)
+
+        fun consumeUnfinishedPurchasesInBackground(context: Context) {
+            if (!bgConsumeInProgress.compareAndSet(false, true)) return
+            val appCtx = context.applicationContext
+            var clientRef: BillingClient? = null
+            fun finishClient() {
+                try {
+                    clientRef?.let { c ->
+                        if (c.connectionState != BillingClient.ConnectionState.CLOSED) {
+                            c.endConnection()
+                        }
+                    }
+                } catch (_: Exception) {
+                } finally {
+                    bgConsumeInProgress.set(false)
+                }
+            }
+            try {
+                val client = BillingClient.newBuilder(appCtx)
+                    .setListener { _, _ -> }
+                    .enablePendingPurchases(
+                        PendingPurchasesParams.newBuilder()
+                            .enableOneTimeProducts()
+                            .build()
+                    )
+                    .build()
+                clientRef = client
+                client.startConnection(object : BillingClientStateListener {
+                    override fun onBillingSetupFinished(billingResult: BillingResult) {
+                        if (billingResult.responseCode != BillingClient.BillingResponseCode.OK) {
+                            finishClient()
+                            return
+                        }
+                        val params = QueryPurchasesParams.newBuilder()
+                            .setProductType(BillingClient.ProductType.INAPP)
+                            .build()
+                        client.queryPurchasesAsync(params) { queryRes, purchases ->
+                            if (queryRes.responseCode != BillingClient.BillingResponseCode.OK) {
+                                finishClient()
+                                return@queryPurchasesAsync
+                            }
+                            val toConsume = purchases.filter {
+                                it.purchaseState == Purchase.PurchaseState.PURCHASED
+                            }
+                            if (toConsume.isEmpty()) {
+                                finishClient()
+                                return@queryPurchasesAsync
+                            }
+                            val remaining = AtomicInteger(toConsume.size)
+                            for (purchase in toConsume) {
+                                val consumeParams = ConsumeParams.newBuilder()
+                                    .setPurchaseToken(purchase.purchaseToken)
+                                    .build()
+                                client.consumeAsync(consumeParams) { _, _ ->
+                                    if (remaining.decrementAndGet() <= 0) {
+                                        finishClient()
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    override fun onBillingServiceDisconnected() {
+                        finishClient()
+                    }
+                })
+            } catch (_: Exception) {
+                finishClient()
+            }
+        }
     }
 
     private val appContext: Context = context.applicationContext

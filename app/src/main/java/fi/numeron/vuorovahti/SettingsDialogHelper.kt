@@ -1,15 +1,11 @@
 package fi.numeron.vuorovahti
 
 import android.Manifest
-import android.animation.Animator
-import android.animation.AnimatorListenerAdapter
-import android.animation.ValueAnimator
 import android.app.Activity
 import android.app.Dialog
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Typeface
@@ -29,7 +25,6 @@ import android.view.ViewGroup
 import android.view.ViewTreeObserver
 import android.view.Window
 import android.view.WindowManager
-import android.view.animation.DecelerateInterpolator
 import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.EditText
@@ -44,8 +39,6 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.pm.PackageInfoCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.work.WorkManager
-import com.google.android.play.core.appupdate.AppUpdateManagerFactory
-import com.google.android.play.core.install.model.UpdateAvailability
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -53,6 +46,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
 import android.view.KeyEvent
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 
 object SettingsDialogHelper {
 
@@ -90,47 +85,43 @@ object SettingsDialogHelper {
         val en = DemoModeHelper.isEnglish(context)
         val isDemoActive = DemoModeHelper.isDemoEnabled(context)
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        fun dp(v: Int): Int = UiStyleHelper.dp(context, v)
+        val ui = SettingsUiKit(context)
+        fun dp(v: Int): Int = ui.dp(v)
 
-        val isLight = UiStyleHelper.isLight(context)
-        val themeBgHex = UiStyleHelper.bgHex(context)
-        val themeCardHex = UiStyleHelper.cardHex(context)
-        val themeCardAltHex = UiStyleHelper.cardAltHex(context)
-        val themeBtnHex = UiStyleHelper.headerCellHex(context)
-        val themeBorderHex = UiStyleHelper.hairlineHex(context)
-        val themeTextPrimary = UiStyleHelper.textPrimaryHex(context)
-        val themeTextSoft = UiStyleHelper.textSoftHex(context)
-        val themeTextSecondary = UiStyleHelper.textSecondaryHex(context)
-        val themeTextMuted = UiStyleHelper.textMutedHex(context)
-        val themeTextHint = UiStyleHelper.textHintHex(context)
-        val themeAccent = UiStyleHelper.accentHex(context)
-        val themePosText = UiStyleHelper.positiveTextHex(context)
-        val themeNegText = UiStyleHelper.negativeTextHex(context)
-        val themeWarnIcon = UiStyleHelper.warningIconHex(context)
-        val (themeInfoBg, themeInfoBd, themeInfoFg) = UiStyleHelper.infoColors(context)
-        val (themeWarnBg, _, themeWarnFg) = UiStyleHelper.warningColors(context)
-        val (themeNegBg, themeNegBd, themeNegFg) = UiStyleHelper.negativeColors(context)
+        val isLight = ui.isLight
+        val themeBgHex = ui.themeBgHex
+        val themeCardHex = ui.themeCardHex
+        val themeCardAltHex = ui.themeCardAltHex
+        val themeBtnHex = ui.themeBtnHex
+        val themeBorderHex = ui.themeBorderHex
+        val themeTextPrimary = ui.themeTextPrimary
+        val themeTextSoft = ui.themeTextSoft
+        val themeTextSecondary = ui.themeTextSecondary
+        val themeTextMuted = ui.themeTextMuted
+        val themeTextHint = ui.themeTextHint
+        val themeAccent = ui.themeAccent
+        val themePosText = ui.themePosText
+        val themeNegText = ui.themeNegText
+        val themeWarnIcon = ui.themeWarnIcon
+        val (themeInfoBg, themeInfoBd, themeInfoFg) = ui.infoColors
+        val (themeWarnBg, _, themeWarnFg) = ui.warningColors
+        val (themeNegBg, themeNegBd, themeNegFg) = ui.negativeColors
 
-        val bgColor = Color.parseColor(themeBgHex)
-        val cardColor = Color.parseColor(themeCardHex)
-        val borderColor = Color.parseColor(themeBorderHex)
-        val primaryTextColor = Color.parseColor(themeTextPrimary)
-        val softTextColor = Color.parseColor(themeTextSoft)
-        val secondaryTextColor = Color.parseColor(themeTextSecondary)
-        val mutedTextColor = Color.parseColor(themeTextMuted)
-        val hintTextColor = Color.parseColor(themeTextHint)
-        val accentColor = Color.parseColor(themeAccent)
-        val posTextColor = Color.parseColor(themePosText)
-        val negTextColor = Color.parseColor(themeNegText)
-        val warnIconColor = Color.parseColor(themeWarnIcon)
+        val bgColor = ui.bgColor
+        val cardColor = ui.cardColor
+        val borderColor = ui.borderColor
+        val primaryTextColor = ui.primaryTextColor
+        val softTextColor = ui.softTextColor
+        val secondaryTextColor = ui.secondaryTextColor
+        val mutedTextColor = ui.mutedTextColor
+        val hintTextColor = ui.hintTextColor
+        val accentColor = ui.accentColor
+        val posTextColor = ui.posTextColor
+        val negTextColor = ui.negTextColor
+        val warnIconColor = ui.warnIconColor
 
-        fun makeCardBg(fillHex: String = themeCardHex, strokeHex: String = themeBorderHex, radiusDp: Int = 14): GradientDrawable {
-            return GradientDrawable().apply {
-                setColor(Color.parseColor(fillHex))
-                setStroke(1, Color.parseColor(strokeHex))
-                cornerRadius = dp(radiusDp).toFloat()
-            }
-        }
+        fun makeCardBg(fillHex: String = themeCardHex, strokeHex: String = themeBorderHex, radiusDp: Int = 14): GradientDrawable =
+            ui.makeCardBg(fillHex, strokeHex, radiusDp)
 
         val rootContainer = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
@@ -364,316 +355,29 @@ object SettingsDialogHelper {
             tabBar.addSegmentButton(btn, heightDp = 34)
         }
 
-        val collapsibleAnimators = HashMap<View, ValueAnimator>()
-
-        fun animateCollapsibleSection(container: View, expand: Boolean) {
-            collapsibleAnimators.remove(container)?.cancel()
-            val lp = container.layoutParams ?: return
-            if (expand) {
-                if (container.visibility == View.VISIBLE && lp.height == ViewGroup.LayoutParams.WRAP_CONTENT) {
-                    container.alpha = 1f
-                    return
-                }
-                val parentView = container.parent as? View
-                val availW = if (parentView != null && parentView.width > 0) {
-                    (parentView.width - parentView.paddingLeft - parentView.paddingRight).coerceAtLeast(1)
-                } else {
-                    0
-                }
-                if (availW <= 0) {
-                    lp.height = ViewGroup.LayoutParams.WRAP_CONTENT
-                    container.layoutParams = lp
-                    container.alpha = 1f
-                    container.visibility = View.VISIBLE
-                    return
-                }
-                val startH = if (container.visibility == View.VISIBLE) container.height.coerceAtLeast(0) else 0
-                val startAlpha = if (container.visibility == View.VISIBLE) container.alpha else 0f
-                container.measure(
-                    View.MeasureSpec.makeMeasureSpec(availW, View.MeasureSpec.EXACTLY),
-                    View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
-                )
-                val targetH = container.measuredHeight.coerceAtLeast(1)
-                lp.height = startH
-                container.layoutParams = lp
-                container.alpha = startAlpha
-                container.visibility = View.VISIBLE
-
-                var cancelled = false
-                val anim = ValueAnimator.ofInt(startH, targetH).apply {
-                    duration = 210L
-                    interpolator = DecelerateInterpolator()
-                    addUpdateListener { va ->
-                        lp.height = va.animatedValue as Int
-                        container.layoutParams = lp
-                        container.alpha = startAlpha + (1f - startAlpha) * va.animatedFraction
-                    }
-                    addListener(object : AnimatorListenerAdapter() {
-                        override fun onAnimationCancel(animation: Animator) {
-                            cancelled = true
-                        }
-                        override fun onAnimationEnd(animation: Animator) {
-                            collapsibleAnimators.remove(container)
-                            if (!cancelled) {
-                                lp.height = ViewGroup.LayoutParams.WRAP_CONTENT
-                                container.layoutParams = lp
-                                container.alpha = 1f
-                            }
-                        }
-                    })
-                }
-                collapsibleAnimators[container] = anim
-                anim.start()
-            } else {
-                container.clearFocus()
-                if (container.visibility == View.GONE) return
-                val startH = container.height
-                if (startH <= 0) {
-                    container.visibility = View.GONE
-                    lp.height = ViewGroup.LayoutParams.WRAP_CONTENT
-                    container.layoutParams = lp
-                    container.alpha = 1f
-                    return
-                }
-                val startAlpha = container.alpha
-                var cancelled = false
-                val anim = ValueAnimator.ofInt(startH, 0).apply {
-                    duration = 190L
-                    interpolator = DecelerateInterpolator()
-                    addUpdateListener { va ->
-                        lp.height = va.animatedValue as Int
-                        container.layoutParams = lp
-                        container.alpha = startAlpha * (1f - va.animatedFraction)
-                    }
-                    addListener(object : AnimatorListenerAdapter() {
-                        override fun onAnimationCancel(animation: Animator) {
-                            cancelled = true
-                        }
-                        override fun onAnimationEnd(animation: Animator) {
-                            collapsibleAnimators.remove(container)
-                            if (!cancelled) {
-                                container.visibility = View.GONE
-                                lp.height = ViewGroup.LayoutParams.WRAP_CONTENT
-                                container.layoutParams = lp
-                                container.alpha = 1f
-                            }
-                        }
-                    })
-                }
-                collapsibleAnimators[container] = anim
-                anim.start()
-            }
-        }
-
-        fun createCollapsibleContainer(initialVisible: Boolean): LinearLayout =
-            LinearLayout(context).apply {
-                orientation = LinearLayout.VERTICAL
-                clipChildren = true
-                clipToPadding = true
-                visibility = if (initialVisible) View.VISIBLE else View.GONE
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT
-                )
-            }
-
+        fun animateCollapsibleSection(container: View, expand: Boolean) = ui.animateCollapsibleSection(container, expand)
+        fun createCollapsibleContainer(initialVisible: Boolean): LinearLayout = ui.createCollapsibleContainer(initialVisible)
         fun createSectionCard(
             parentSection: LinearLayout,
             title: String,
             cardAccentHex: String = themeAccent,
             strongAccent: Boolean = false
-        ): LinearLayout {
-            val card = LinearLayout(context).apply {
-                orientation = LinearLayout.VERTICAL
-                background = UiStyleHelper.cardCornerAccentBg(
-                    context = context,
-                    fillHex = themeCardHex,
-                    radiusDp = 16f,
-                    accentHex = cardAccentHex,
-                    strong = strongAccent
-                )
-                setPadding(dp(16), dp(14), dp(16), dp(16))
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply {
-                    bottomMargin = dp(12)
-                }
-            }
-            val sectionHeader = TextView(context).apply {
-                text = title.uppercase()
-                textSize = 11f
-                letterSpacing = 0.06f
-                setTypeface(null, Typeface.BOLD)
-                setTextColor(accentColor)
-                setPadding(0, 0, 0, dp(8))
-            }
-            card.addView(sectionHeader)
-            parentSection.addView(card)
-            return card
-        }
-
-        fun createLabel(text: String): TextView = TextView(context).apply {
-            this.text = text
-            textSize = 12.5f
-            setTextColor(secondaryTextColor)
-            setPadding(dp(2), dp(10), 0, dp(5))
-        }
-
-        fun styleEditText(et: EditText) {
-            et.background = makeCardBg(themeCardAltHex, themeBorderHex, 12)
-            et.setTextColor(primaryTextColor)
-            et.setHintTextColor(hintTextColor)
-            et.setPadding(dp(12), dp(10), dp(12), dp(10))
-            et.textSize = 14f
-        }
-
-        fun styleButton(btn: Button, bgHex: String = themeBtnHex, strokeHex: String = themeBorderHex, textHex: String = themeTextPrimary) {
-            btn.background = UiStyleHelper.rippleHairlineBg(context, bgHex, 12f, strokeHex = strokeHex)
-            btn.setTextColor(Color.parseColor(textHex))
-            btn.isAllCaps = false
-            btn.textSize = 14f
-            btn.setTypeface(null, Typeface.BOLD)
-            btn.setPadding(dp(14), dp(11), dp(14), dp(11))
-            btn.layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply {
-                topMargin = dp(10)
-            }
-        }
-
-        fun styleSpinner(spinner: Spinner) {
-            spinner.background = makeCardBg(themeCardAltHex, themeBorderHex, 12)
-            spinner.setPadding(dp(8), dp(6), dp(8), dp(6))
-        }
-
+        ): LinearLayout = ui.createSectionCard(parentSection, title, cardAccentHex, strongAccent)
+        fun createLabel(text: String): TextView = ui.createLabel(text)
+        fun styleEditText(et: EditText) = ui.styleEditText(et)
+        fun styleButton(btn: Button, bgHex: String = themeBtnHex, strokeHex: String = themeBorderHex, textHex: String = themeTextPrimary) =
+            ui.styleButton(btn, bgHex, strokeHex, textHex)
+        fun styleSpinner(spinner: Spinner) = ui.styleSpinner(spinner)
         fun createToggleRow(
             parent: LinearLayout,
             title: String,
             subtitle: String,
             initialChecked: Boolean,
             onToggle: ((Boolean) -> Unit)? = null
-        ): Switch {
-            val row = LinearLayout(context).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                background = makeCardBg(themeCardAltHex, themeBorderHex, 12)
-                setPadding(dp(12), dp(10), dp(12), dp(10))
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply {
-                    topMargin = dp(6)
-                    bottomMargin = dp(4)
-                }
-            }
-
-            val textCol = LinearLayout(context).apply {
-                orientation = LinearLayout.VERTICAL
-                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                    marginEnd = dp(10)
-                }
-            }
-            textCol.addView(TextView(context).apply {
-                text = title
-                textSize = 14f
-                setTypeface(null, Typeface.BOLD)
-                setTextColor(primaryTextColor)
-            })
-            textCol.addView(TextView(context).apply {
-                text = subtitle
-                textSize = 12f
-                setTextColor(mutedTextColor)
-                setPadding(0, dp(2), 0, 0)
-            })
-
-            val sw = Switch(context).apply {
-                isChecked = initialChecked
-                thumbTintList = ColorStateList(
-                    arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
-                    intArrayOf(
-                        accentColor,
-                        Color.parseColor(if (isLight) "#FFFFFF" else "#94A3B8")
-                    )
-                )
-                trackTintList = ColorStateList(
-                    arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
-                    intArrayOf(
-                        Color.parseColor(if (isLight) "#BAE6FD" else "#1E3A5F"),
-                        Color.parseColor(if (isLight) "#CBD5E1" else "#233040")
-                    )
-                )
-                setOnCheckedChangeListener { swView, checked ->
-                    UiStyleHelper.performTickHaptic(swView)
-                    onToggle?.invoke(checked)
-                }
-            }
-
-            row.setOnClickListener { sw.isChecked = !sw.isChecked }
-            row.addView(textCol)
-            row.addView(sw)
-            parent.addView(row)
-            return sw
-        }
-
-        fun createDarkAdapter(items: List<Any>): ArrayAdapter<Any> {
-            return object : ArrayAdapter<Any>(context, android.R.layout.simple_spinner_item, items) {
-                override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
-                    val tv = super.getView(position, convertView, parent) as TextView
-                    tv.setTextColor(primaryTextColor)
-                    tv.textSize = 14f
-                    return tv
-                }
-
-                override fun getDropDownView(position: Int, convertView: View?, parent: ViewGroup): View {
-                    val tv = super.getDropDownView(position, convertView, parent) as TextView
-                    tv.setBackgroundColor(cardColor)
-                    tv.setTextColor(primaryTextColor)
-                    tv.setPadding(dp(14), dp(12), dp(14), dp(12))
-                    tv.textSize = 14f
-                    return tv
-                }
-            }
-        }
-
-        fun addStatusRow(parent: LinearLayout, title: String, value: String, subValue: String? = null): Pair<TextView, TextView> {
-            val box = LinearLayout(context).apply {
-                orientation = LinearLayout.VERTICAL
-                background = makeCardBg(themeCardAltHex, themeBorderHex, 12)
-                setPadding(dp(12), dp(9), dp(12), dp(9))
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply {
-                    bottomMargin = dp(8)
-                }
-            }
-            box.addView(TextView(context).apply {
-                text = title
-                textSize = 11f
-                setTextColor(mutedTextColor)
-            })
-            val valueTv = TextView(context).apply {
-                text = value
-                textSize = 14f
-                setTypeface(null, Typeface.BOLD)
-                setTextColor(primaryTextColor)
-                setPadding(0, dp(2), 0, 0)
-                UiStyleHelper.applyTabularNums(this)
-            }
-            box.addView(valueTv)
-            val subTv = TextView(context).apply {
-                text = subValue ?: ""
-                textSize = 12f
-                setTextColor(accentColor)
-                setPadding(0, dp(2), 0, 0)
-                visibility = if (!subValue.isNullOrEmpty()) View.VISIBLE else View.GONE
-            }
-            box.addView(subTv)
-            parent.addView(box)
-            return Pair(valueTv, subTv)
-        }
+        ): Switch = ui.createToggleRow(parent, title, subtitle, initialChecked, onToggle)
+        fun createDarkAdapter(items: List<Any>): ArrayAdapter<Any> = ui.createDarkAdapter(items)
+        fun addStatusRow(parent: LinearLayout, title: String, value: String, subValue: String? = null): Pair<TextView, TextView> =
+            ui.addStatusRow(parent, title, value, subValue)
 
         // Päivitysbanneri ylimmäksi (näkyy välilehdestä riippumatta jos Play-kaupassa on uudempi versio)
         val updateBanner = LinearLayout(context).apply {
@@ -911,14 +615,28 @@ object SettingsDialogHelper {
                     true,
                     {
                         val appCtx = context.applicationContext
-                        val targetCalId = CalendarSyncHelper.getTargetCalendarId(appCtx)
                         AppCoroutines.launchIo {
-                            SettingsSystemHelper.wipeLocalAppData(appCtx)
-                            val futureCount = if (targetCalId != null) {
-                                CalendarSyncHelper.countFutureSyncedEvents(appCtx, targetCalId)
-                            } else {
-                                0
+                            val savedUserTag = try {
+                                CalendarSyncHelper.getUserTag(appCtx)
+                            } catch (_: Exception) {
+                                ""
                             }
+                            val (targetCalId, futureCount) = try {
+                                val calId = CalendarSyncHelper.getTargetCalendarId(appCtx)
+                                val cnt = if (calId != null) {
+                                    CalendarSyncHelper.countFutureSyncedEvents(
+                                        appCtx,
+                                        calId,
+                                        userTagOverride = savedUserTag
+                                    )
+                                } else {
+                                    0
+                                }
+                                calId to cnt
+                            } catch (_: Exception) {
+                                null to 0
+                            }
+                            SettingsSystemHelper.wipeLocalAppData(appCtx)
                             withContext(Dispatchers.Main) {
                                 val act = context as? Activity
                                 if (act != null && (act.isFinishing || act.isDestroyed)) return@withContext
@@ -948,7 +666,14 @@ object SettingsDialogHelper {
                                         true,
                                         {
                                             AppCoroutines.launchIo {
-                                                CalendarSyncHelper.deleteFutureSyncedEvents(appCtx, targetCalId)
+                                                try {
+                                                    CalendarSyncHelper.deleteFutureSyncedEvents(
+                                                        appCtx,
+                                                        targetCalId,
+                                                        userTagOverride = savedUserTag
+                                                    )
+                                                } catch (_: Exception) {
+                                                }
                                                 withContext(Dispatchers.Main) {
                                                     finishWipe(deletedCalEvents = true)
                                                 }
@@ -1080,95 +805,9 @@ object SettingsDialogHelper {
         var selectedEveningRgb = initialEveningRgb
         var selectedNightRgb = initialNightRgb
 
-        val dotActiveStrokeColor = if (isLight) Color.parseColor("#0F172A") else Color.WHITE
-        val dotIdleStrokeColor = Color.parseColor(if (isLight) "#330F172A" else "#33FFFFFF")
-
-        fun addColorDotPicker(
-            parent: LinearLayout,
-            titlePrefix: String,
-            initialRgb: Int,
-            onPicked: (Int) -> Unit
-        ) {
-            var currentRgb = initialRgb
-            val nameOf: (Int) -> String = { rgb ->
-                localizedColors.firstOrNull { it.rgb == rgb }?.toString() ?: ""
-            }
-            val lbl = TextView(context).apply {
-                text = "$titlePrefix  •  ${nameOf(currentRgb)}"
-                textSize = 12.5f
-                setTextColor(secondaryTextColor)
-                setPadding(dp(2), dp(8), 0, dp(6))
-            }
-            parent.addView(lbl)
-
-            val row = LinearLayout(context).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                setPadding(dp(2), dp(2), dp(2), dp(4))
-            }
-            val dotViews = mutableListOf<Pair<Int, View>>()
-
-            fun refreshDots(animate: Boolean = false) {
-                lbl.text = "$titlePrefix  •  ${nameOf(currentRgb)}"
-                for ((rgb, v) in dotViews) {
-                    val active = (rgb == currentRgb)
-                    v.background = GradientDrawable().apply {
-                        shape = GradientDrawable.OVAL
-                        setColor(rgb)
-                        if (active) {
-                            setStroke(dp(3), dotActiveStrokeColor)
-                        } else {
-                            setStroke(1, dotIdleStrokeColor)
-                        }
-                    }
-                    val targetScale = if (active) 1.12f else 1f
-                    if (animate) {
-                        v.animate().cancel()
-                        v.animate()
-                            .scaleX(targetScale)
-                            .scaleY(targetScale)
-                            .setDuration(135L)
-                            .setInterpolator(DecelerateInterpolator())
-                            .start()
-                    } else {
-                        v.scaleX = targetScale
-                        v.scaleY = targetScale
-                    }
-                }
-            }
-
-            for (choice in localizedColors) {
-                val dot = View(context).apply {
-                    contentDescription = choice.toString()
-                    setOnClickListener {
-                        if (currentRgb != choice.rgb) {
-                            UiStyleHelper.performTickHaptic(it)
-                            currentRgb = choice.rgb
-                            onPicked(choice.rgb)
-                            refreshDots(animate = true)
-                        }
-                    }
-                }
-                dotViews.add(choice.rgb to dot)
-                row.addView(
-                    dot,
-                    LinearLayout.LayoutParams(dp(30), dp(30)).apply {
-                        marginEnd = dp(9)
-                    }
-                )
-            }
-            refreshDots(animate = false)
-
-            val hScroll = HorizontalScrollView(context).apply {
-                isHorizontalScrollBarEnabled = false
-                addView(row)
-            }
-            parent.addView(hScroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        }
-
-        addColorDotPicker(colorsCard, if (en) "Morning shift" else "Aamuvuoro", selectedMorningRgb) { selectedMorningRgb = it }
-        addColorDotPicker(colorsCard, if (en) "Evening shift" else "Iltavuoro", selectedEveningRgb) { selectedEveningRgb = it }
-        addColorDotPicker(colorsCard, if (en) "Night shift" else "Yövuoro", selectedNightRgb) { selectedNightRgb = it }
+        ui.addColorDotPicker(colorsCard, if (en) "Morning shift" else "Aamuvuoro", localizedColors, selectedMorningRgb) { selectedMorningRgb = it }
+        ui.addColorDotPicker(colorsCard, if (en) "Evening shift" else "Iltavuoro", localizedColors, selectedEveningRgb) { selectedEveningRgb = it }
+        ui.addColorDotPicker(colorsCard, if (en) "Night shift" else "Yövuoro", localizedColors, selectedNightRgb) { selectedNightRgb = it }
 
         val initialTintedShifts = prefs.getBoolean(UiStyleHelper.PREF_TINTED_SHIFTS, false)
         val switchTintedShifts = createToggleRow(
@@ -1541,6 +1180,32 @@ object SettingsDialogHelper {
         // Kokoruudun dialogi
         val dialog = Dialog(context)
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
+        val headerBaseTop = dp(16)
+        val headerBaseStart = dp(18)
+        val headerBaseEnd = dp(16)
+        val headerBaseBottom = dp(12)
+        val footerBaseStart = dp(16)
+        val footerBaseTop = dp(10)
+        val footerBaseEnd = dp(16)
+        val footerBaseBottom = dp(12)
+        ViewCompat.setOnApplyWindowInsetsListener(rootContainer) { _, windowInsets ->
+            val sysInsets = windowInsets.getInsets(WindowInsetsCompat.Type.systemBars())
+            val imeInsets = windowInsets.getInsets(WindowInsetsCompat.Type.ime())
+            val bottomInset = maxOf(sysInsets.bottom, imeInsets.bottom)
+            headerBar.setPadding(
+                headerBaseStart + sysInsets.left,
+                headerBaseTop + sysInsets.top,
+                headerBaseEnd + sysInsets.right,
+                headerBaseBottom
+            )
+            footerBar.setPadding(
+                footerBaseStart + sysInsets.left,
+                footerBaseTop,
+                footerBaseEnd + sysInsets.right,
+                footerBaseBottom + bottomInset
+            )
+            windowInsets
+        }
         dialog.setContentView(rootContainer)
         dialog.window?.apply {
             setBackgroundDrawable(ColorDrawable(bgColor))
@@ -1615,77 +1280,19 @@ object SettingsDialogHelper {
             if (unsavedConfirmShowing) return
             unsavedConfirmShowing = true
 
-            val sheetContent = LinearLayout(context).apply {
-                orientation = LinearLayout.VERTICAL
-                setPadding(dp(20), dp(4), dp(20), dp(6))
-            }
-            sheetContent.addView(TextView(context).apply {
-                text = if (en) "UNSAVED CHANGES" else "TALLENTAMATTOMAT MUUTOKSET"
-                setTextColor(warnIconColor)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-                setTypeface(null, Typeface.BOLD)
-                letterSpacing = 0.06f
-            })
-            sheetContent.addView(TextView(context).apply {
-                text = if (en) {
-                    "You have unsaved settings changes. Do you want to save them before closing?"
-                } else {
-                    "Olet muuttanut asetuksia. Haluatko tallentaa muutokset ennen sulkemista?"
-                }
-                setTextColor(softTextColor)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-                setPadding(0, dp(8), 0, dp(16))
-            })
-
-            val sheet = UiStyleHelper.createBottomSheetDialog(context, sheetContent)
-            sheet.setOnDismissListener { unsavedConfirmShowing = false }
-
-            val row = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
-            val bDiscard = Button(context).apply {
-                text = if (en) "Discard" else "Hylkää"
-                isAllCaps = false
-                setTextColor(negTextColor)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
-                setTypeface(null, Typeface.BOLD)
-                background = UiStyleHelper.rippleHairlineBg(context, themeNegBg, 12f, "#33F87171", themeNegBd)
-                setOnClickListener {
-                    sheet.dismiss()
+            ui.showUnsavedChangesSheet(
+                en = en,
+                onDiscard = {
                     dialog.dismiss()
                     afterClose?.invoke()
-                }
-            }
-            val bSaveNow = Button(context).apply {
-                text = if (en) "Save" else "Tallenna"
-                isAllCaps = false
-                setTextColor(Color.WHITE)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
-                setTypeface(null, Typeface.BOLD)
-                background = UiStyleHelper.rippleGradientRoundedBg(context, "#16A34A", "#15803D", 12f)
-                UiStyleHelper.attachPressScale(this)
-                setOnClickListener {
+                },
+                onSaveNow = {
                     pendingAfterSaveAction = afterClose
                     pendingAfterSaveIsManualSync = suppressAutoSyncOnSave
-                    sheet.dismiss()
                     btnSave.performClick()
-                }
-            }
-            row.addView(bDiscard, LinearLayout.LayoutParams(0, dp(44), 1f).apply { marginEnd = dp(8) })
-            row.addView(bSaveNow, LinearLayout.LayoutParams(0, dp(44), 1f))
-            sheetContent.addView(row)
-
-            val bKeepEditing = Button(context).apply {
-                text = if (en) "Keep editing" else "Jatka muokkausta"
-                isAllCaps = false
-                setTextColor(mutedTextColor)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-                background = UiStyleHelper.rippleTransparentBg(context, 12f)
-                setOnClickListener { sheet.dismiss() }
-            }
-            sheetContent.addView(
-                bKeepEditing,
-                LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(40)).apply { topMargin = dp(4) }
+                },
+                onDismiss = { unsavedConfirmShowing = false }
             )
-            sheet.show()
         }
 
         dialog.setCancelable(false)
@@ -1755,48 +1362,14 @@ object SettingsDialogHelper {
             btnChanges.text = if (pendingChangesCount > 0) "$baseLabel ($pendingChangesCount)" else baseLabel
         }
 
-        fun checkForAppUpdate() {
-            try {
-                val appUpdateManager = AppUpdateManagerFactory.create(context.applicationContext)
-                appUpdateManager.appUpdateInfo
-                    .addOnSuccessListener { info ->
-                        val act = context as? Activity
-                        if (isDialogDismissed || (act != null && (act.isFinishing || act.isDestroyed))) return@addOnSuccessListener
-                        val availability = info.updateAvailability()
-                        val updateAvailable =
-                            availability == UpdateAvailability.UPDATE_AVAILABLE ||
-                                availability == UpdateAvailability.DEVELOPER_TRIGGERED_UPDATE_IN_PROGRESS
-                        if (updateAvailable) {
-                            val availCode = info.availableVersionCode()
-                            updateBanner.visibility = View.VISIBLE
-                            updateBannerSubTv.text = if (en) {
-                                "A newer version (build $availCode) is available on Google Play. Please update for the latest fixes."
-                            } else {
-                                "Uudempi versio (koontiversio $availCode) on saatavilla Google Playssa. Päivitä sovellus saadaksesi uusimmat korjaukset."
-                            }
-                            versionSubTv.text = if (en) "Outdated – update available (build $availCode)" else "Vanhentunut – uusi versio saatavilla (koontiversio $availCode)"
-                            versionSubTv.setTextColor(warnIconColor)
-                            versionSubTv.visibility = View.VISIBLE
-                            btnUpdateApp.visibility = View.VISIBLE
-                        } else {
-                            versionSubTv.text = if (en) "Up to date" else "Sovellus on ajan tasalla"
-                            versionSubTv.setTextColor(posTextColor)
-                            versionSubTv.visibility = View.VISIBLE
-                        }
-                    }
-                    .addOnFailureListener {
-                        val act = context as? Activity
-                        if (isDialogDismissed || (act != null && (act.isFinishing || act.isDestroyed))) return@addOnFailureListener
-                        versionSubTv.text = if (en) "Tap to check Google Play for updates" else "Napauta tarkistaaksesi päivitykset Google Playsta"
-                        versionSubTv.setTextColor(mutedTextColor)
-                        versionSubTv.visibility = View.VISIBLE
-                    }
-            } catch (_: Exception) {
-                versionSubTv.text = if (en) "Tap to check Google Play for updates" else "Napauta tarkistaaksesi päivitykset Google Playsta"
-                versionSubTv.setTextColor(mutedTextColor)
-                versionSubTv.visibility = View.VISIBLE
-            }
-        }
+        fun checkForAppUpdate() = ui.checkForAppUpdate(
+            en = en,
+            isDialogDismissedProvider = { isDialogDismissed },
+            updateBanner = updateBanner,
+            updateBannerSubTv = updateBannerSubTv,
+            versionSubTv = versionSubTv,
+            btnUpdateApp = btnUpdateApp
+        )
 
         fun showConfirmSheet(
             header: String,
@@ -1806,61 +1379,8 @@ object SettingsDialogHelper {
             positiveDanger: Boolean,
             onPositive: () -> Unit,
             onNegative: () -> Unit
-        ) {
-            val sheetContent = LinearLayout(context).apply {
-                orientation = LinearLayout.VERTICAL
-                setPadding(dp(20), dp(4), dp(20), dp(8))
-            }
-            sheetContent.addView(TextView(context).apply {
-                text = header.uppercase()
-                setTextColor(if (positiveDanger) warnIconColor else accentColor)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-                setTypeface(null, Typeface.BOLD)
-                letterSpacing = 0.06f
-            })
-            sheetContent.addView(TextView(context).apply {
-                text = message
-                setTextColor(softTextColor)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-                setPadding(0, dp(8), 0, dp(16))
-            })
-            val sheet = UiStyleHelper.createBottomSheetDialog(context, sheetContent)
-            sheet.setCancelable(false)
-            sheet.setCanceledOnTouchOutside(false)
-            val row = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
-            val bNeg = Button(context).apply {
-                text = negativeLabel
-                isAllCaps = false
-                setTextColor(secondaryTextColor)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
-                background = UiStyleHelper.rippleHairlineBg(context, themeBtnHex, 12f)
-                setOnClickListener {
-                    sheet.dismiss()
-                    onNegative()
-                }
-            }
-            val bPos = Button(context).apply {
-                text = positiveLabel
-                isAllCaps = false
-                setTextColor(Color.WHITE)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
-                setTypeface(null, Typeface.BOLD)
-                background = if (positiveDanger) {
-                    UiStyleHelper.rippleGradientRoundedBg(context, "#DC2626", "#B91C1C", 12f)
-                } else {
-                    UiStyleHelper.rippleGradientRoundedBg(context, "#2090D8", "#1675B5", 12f)
-                }
-                UiStyleHelper.attachPressScale(this)
-                setOnClickListener {
-                    sheet.dismiss()
-                    onPositive()
-                }
-            }
-            row.addView(bNeg, LinearLayout.LayoutParams(0, dp(44), 1f).apply { marginEnd = dp(8) })
-            row.addView(bPos, LinearLayout.LayoutParams(0, dp(44), 1f))
-            sheetContent.addView(row)
-            sheet.show()
-        }
+        ) = ui.showConfirmSheet(header, message, positiveLabel, negativeLabel, positiveDanger, onPositive, onNegative)
+
         openConfirmSheetFn = { h, m, posL, negL, danger, onPos, onNeg ->
             showConfirmSheet(h, m, posL, negL, danger, onPos, onNeg)
         }
@@ -2143,14 +1663,14 @@ object SettingsDialogHelper {
             isDialogDismissed = true
             pendingAfterSaveAction = null
             pendingAfterSaveIsManualSync = false
-            collapsibleAnimators.values.toList().forEach { it.cancel() }
-            collapsibleAnimators.clear()
+            ui.cancelAllAnimations()
             testCredentialsJob?.cancel()
             asyncInitJob.cancel()
             rootContainer.viewTreeObserver.removeOnWindowFocusChangeListener(focusListener)
             billingHelper.destroy()
         }
         dialog.show()
+        ViewCompat.requestApplyInsets(rootContainer)
         checkForAppUpdate()
     }
 
