@@ -500,10 +500,10 @@ internal fun NativeShiftsView.showPeriodSummaryDialog(
         rangeStart = periodStart,
         rangeEnd = periodEnd,
         combinedMap = combinedMap,
-        onRequestClick = { reqStart, reqEnd ->
+        onRequestClick = { reqStart, _ ->
             navigatingToChild = true
             dialog.dismiss()
-            openTargetFromRequest(reqStart, reqEnd, combinedMap) {
+            openTargetFromRequest(reqStart) {
                 showPeriodSummaryDialog(periodStart, periodEnd, stats, periodBalance, combinedMap, onDismissReturn)
             }
         }

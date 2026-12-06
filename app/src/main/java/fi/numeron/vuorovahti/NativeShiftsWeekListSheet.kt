@@ -29,6 +29,12 @@ import android.view.KeyEvent
 import java.time.temporal.WeekFields
 import android.widget.Toast
 
+private val GENERIC_SHIFT_NAMES = setOf(
+    "aamu", "aamuvuoro", "ilta", "iltavuoro", "yö", "yövuoro",
+    "päivä", "päivävuoro", "väli", "välivuoro",
+    "morning", "evening", "night", "day", "work shift", "työvuoro"
+)
+
 internal fun NativeShiftsView.buildDemoWeekEntries(wkMon: LocalDate): List<DayListEntry> {
     val demoShifts = DemoModeHelper.generateDemoWorkShifts(context)
     val weekLabel = "${wkMon.format(FMT_SHORT_DATE)}–${wkMon.plusDays(6).format(FMT_DATE_SINGLE)}"
@@ -391,16 +397,11 @@ internal fun NativeShiftsView.showSurroundingDaysListSheet(initialDate: LocalDat
                 } else {
                     locClean
                 }
-                val genericShiftNames = setOf(
-                    "aamu", "aamuvuoro", "ilta", "iltavuoro", "yö", "yövuoro",
-                    "päivä", "päivävuoro", "väli", "välivuoro",
-                    "morning", "evening", "night", "day", "work shift", "työvuoro"
-                )
                 val cleanShiftName = sh.shiftName.trim()
                 val cleanRole = sh.role.trim()
                 val specialTag = when {
                     cleanRole.equals("k-vuoro", ignoreCase = true) -> cleanRole
-                    cleanShiftName.isNotEmpty() && cleanShiftName.lowercase() !in genericShiftNames -> cleanShiftName
+                    cleanShiftName.isNotEmpty() && cleanShiftName.lowercase() !in GENERIC_SHIFT_NAMES -> cleanShiftName
                     locWithTag.isBlank() -> cleanShiftName.ifBlank { cleanRole }
                     else -> ""
                 }

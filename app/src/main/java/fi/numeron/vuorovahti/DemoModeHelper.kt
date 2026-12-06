@@ -57,19 +57,24 @@ object DemoModeHelper {
         return demo
     }
 
+    @Volatile
+    private var cachedAppLanguage: String? = null
+
+    fun invalidateLanguageCache() {
+        cachedAppLanguage = null
+    }
+
     fun getAppLanguage(context: Context): String {
+        cachedAppLanguage?.let { return it }
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val saved = prefs.getString(PREF_APP_LANGUAGE, null)?.trim()?.lowercase()
-        if (saved == LANG_SYSTEM || saved == LANG_FI || saved == LANG_EN) {
-            return saved
+        val resolved = if (saved == LANG_SYSTEM || saved == LANG_FI || saved == LANG_EN) {
+            saved
+        } else {
+            LANG_SYSTEM
         }
-        if (isDemoEnabled(context)) {
-            val legacyDemo = prefs.getString("demo_language", null)?.trim()?.lowercase()
-            if (legacyDemo == LANG_FI || legacyDemo == LANG_EN) {
-                return legacyDemo
-            }
-        }
-        return LANG_SYSTEM
+        cachedAppLanguage = resolved
+        return resolved
     }
 
     fun setAppLanguage(context: Context, lang: String) {
@@ -78,10 +83,10 @@ object DemoModeHelper {
             LANG_FI -> LANG_FI
             else -> LANG_SYSTEM
         }
+        cachedAppLanguage = normalized
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit()
             .putString(PREF_APP_LANGUAGE, normalized)
-            .remove("demo_language")
             .apply()
     }
 
@@ -328,7 +333,6 @@ object DemoModeHelper {
             .remove("next_reminder_label")
             .remove("demo_stamped_in")
             .remove("demo_stamp_history")
-            .remove("demo_language")
             .remove("demo_shift_variant")
             .remove("bulletin_request_deadlines_json")
             .apply()

@@ -33,6 +33,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Tiedotteiden lukukortti, kaikkien tiedotteiden listakortti ja tiedotekohtainen piilotus.
@@ -44,6 +45,10 @@ internal object NativeBulletinsSheet {
     private const val PREF_HIDDEN_BULLETINS = "hidden_bulletin_fps"
     private val WHITESPACE_REGEX = ShiftDomainUtils.MULTI_SPACE_REGEX
     private val hiddenLock = Any()
+
+    private const val MAX_BULLETIN_CACHE_SIZE = 64
+    private val previewCache = ConcurrentHashMap<String, String>()
+    private val fingerprintCache = ConcurrentHashMap<String, String>()
 
     @Volatile
     private var demoSeenFingerprint: String = ""
@@ -77,11 +82,13 @@ internal object NativeBulletinsSheet {
     }
 
     fun bulletinFingerprint(item: BulletinItem): String {
+        val cacheKey = "${item.dateText}\u0000${item.title}\u0000${item.htmlBody}"
+        fingerprintCache[cacheKey]?.let { return it }
         val d = item.dateText.trim()
         val t = item.title.trim()
         val b = formatBulletinPreview(item.htmlBody)
         if (d.isEmpty() && t.isEmpty() && b.isEmpty()) return ""
-        return try {
+        val computed = try {
             val digest = MessageDigest.getInstance("SHA-256")
                 .digest("$d\n$t\n$b".toByteArray(Charsets.UTF_8))
             val sb = StringBuilder(19).append("v2:")
@@ -94,6 +101,11 @@ internal object NativeBulletinsSheet {
         } catch (_: Exception) {
             legacyBulletinFingerprint(item)
         }
+        if (fingerprintCache.size >= MAX_BULLETIN_CACHE_SIZE) {
+            fingerprintCache.clear()
+        }
+        fingerprintCache[cacheKey] = computed
+        return computed
     }
 
     private fun getHiddenFingerprints(context: Context): Set<String> {
@@ -283,7 +295,8 @@ internal object NativeBulletinsSheet {
 
     fun formatBulletinPreview(rawHtml: String): String {
         if (rawHtml.isBlank()) return ""
-        return try {
+        previewCache[rawHtml]?.let { return it }
+        val formatted = try {
             Jsoup.parseBodyFragment(rawHtml)
                 .text()
                 .replace(WHITESPACE_REGEX, " ")
@@ -291,6 +304,11 @@ internal object NativeBulletinsSheet {
         } catch (_: Exception) {
             rawHtml.replace(WHITESPACE_REGEX, " ").trim()
         }
+        if (previewCache.size >= MAX_BULLETIN_CACHE_SIZE) {
+            previewCache.clear()
+        }
+        previewCache[rawHtml] = formatted
+        return formatted
     }
 
     private fun sanitizeBulletinHtml(rawHtml: String): String {

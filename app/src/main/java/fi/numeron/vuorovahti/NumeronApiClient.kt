@@ -1200,7 +1200,7 @@ object NumeronApiClient {
             return@withContext StampSubmitResult.ValidationRejected(alertMsg.orEmpty())
         }
 
-        StampSubmitResult.Success(updated, direction, alertMsg.orEmpty())
+        StampSubmitResult.Success(updated, direction)
     }
 
     suspend fun deleteStamp(
@@ -1328,7 +1328,7 @@ object NumeronApiClient {
         if (isErrorAlertMessage(alertMsg)) {
             return@withContext StampSubmitResult.ValidationRejected(alertMsg.orEmpty())
         }
-        StampSubmitResult.Success(updated, "", alertMsg.orEmpty())
+        StampSubmitResult.Success(updated, "")
     }
 
     // =========================================================================

@@ -75,6 +75,7 @@ class MainActivity : AppCompatActivity() {
     private var lastActiveNavBtn: Button? = null
     private var lastAppliedThemeKey: String = ""
     private var appliedLightTheme: Boolean = false
+    private var appliedLangEn: Boolean = false
 
     enum class Action {
         NONE, STAMP_IN, STAMP_OUT
@@ -86,6 +87,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         appliedLightTheme = UiStyleHelper.isLight(this)
+        appliedLangEn = DemoModeHelper.isEnglish(this)
         setTheme(
             if (appliedLightTheme) androidx.appcompat.R.style.Theme_AppCompat_Light_NoActionBar
             else androidx.appcompat.R.style.Theme_AppCompat_NoActionBar
@@ -269,7 +271,8 @@ class MainActivity : AppCompatActivity() {
 
     private fun applyAppThemeColors(): Boolean {
         val isLight = UiStyleHelper.isLight(this)
-        if (lastAppliedThemeKey.isNotEmpty() && isLight != appliedLightTheme) {
+        val isLangEn = DemoModeHelper.isEnglish(this)
+        if (lastAppliedThemeKey.isNotEmpty() && (isLight != appliedLightTheme || isLangEn != appliedLangEn)) {
             recreate()
             return true
         }
@@ -848,7 +851,8 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         val curThemeKey = UiStyleHelper.themeCacheKey(this)
-        if (lastAppliedThemeKey.isNotEmpty() && curThemeKey != lastAppliedThemeKey) {
+        val curLangEn = DemoModeHelper.isEnglish(this)
+        if (lastAppliedThemeKey.isNotEmpty() && (curThemeKey != lastAppliedThemeKey || curLangEn != appliedLangEn)) {
             applyAppThemeColors()
         }
     }

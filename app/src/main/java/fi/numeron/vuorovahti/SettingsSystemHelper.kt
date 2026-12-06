@@ -26,7 +26,6 @@ data class CalendarOption(
     val name: String,
     val accountName: String,
     val accountType: String,
-    val isEnglish: Boolean = false,
     val color: Int = 0,
     val localTag: String = "Local"
 ) {
@@ -38,11 +37,9 @@ data class CalendarOption(
 
 data class ShiftColorChoice(
     val name: String,
-    val rgb: Int,
-    val enName: String = name,
-    val isEnglish: Boolean = false
+    val rgb: Int
 ) {
-    override fun toString(): String = if (isEnglish) enName else name
+    override fun toString(): String = name
 }
 
 internal object SettingsSystemHelper {
@@ -52,7 +49,6 @@ internal object SettingsSystemHelper {
     private val FMT_TS_EN: DateTimeFormatter = DateTimeFormatter.ofPattern("dd.MM.yyyy 'at' HH:mm")
 
     fun getAvailableCalendars(context: Context): List<CalendarOption> {
-        val en = DemoModeHelper.isEnglish(context)
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CALENDAR) != PackageManager.PERMISSION_GRANTED) {
             return emptyList()
         }
@@ -82,7 +78,7 @@ internal object SettingsSystemHelper {
                 val accountType = cursor.getString(3) ?: ""
                 val isPrimary = cursor.getInt(4) == 1
                 val calColor = if (!cursor.isNull(5)) cursor.getInt(5) else 0
-                list.add(CalendarOption(id, name, account, accountType, en, calColor, DemoModeHelper.str(context, R.string.cal_type_local)) to isPrimary)
+                list.add(CalendarOption(id, name, account, accountType, calColor, DemoModeHelper.str(context, R.string.cal_type_local)) to isPrimary)
             }
         }
         return list
@@ -215,6 +211,7 @@ internal object SettingsSystemHelper {
             .edit()
             .clear()
             .apply()
+        DemoModeHelper.invalidateLanguageCache()
         ShiftWidgetProvider.updateAllWidgets(appCtx)
         QuickStampTileService.requestTileUpdate(appCtx)
     }

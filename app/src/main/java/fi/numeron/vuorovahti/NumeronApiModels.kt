@@ -58,8 +58,7 @@ data class StampingPageState(
 sealed class StampSubmitResult {
     data class Success(
         val updatedState: StampingPageState?,
-        val directionUsed: String,
-        val serverMessage: String = ""
+        val directionUsed: String
     ) : StampSubmitResult()
 
     data class AlreadyInDirection(val nextDirection: String) : StampSubmitResult()

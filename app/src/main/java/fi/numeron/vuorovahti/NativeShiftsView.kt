@@ -939,8 +939,8 @@ class NativeShiftsView(
             rangeStart = monthStart,
             rangeEnd = monthEnd,
             combinedMap = combinedMap,
-            onRequestClick = { reqStart, reqEnd ->
-                openTargetFromRequest(reqStart, reqEnd, combinedMap) {
+            onRequestClick = { reqStart, _ ->
+                openTargetFromRequest(reqStart) {
                     showAllowanceBottomSheet(periodTitle, summary, onDismissReturn)
                 }
             },
@@ -981,8 +981,6 @@ class NativeShiftsView(
 
     internal fun openTargetFromRequest(
         reqStart: LocalDate,
-        @Suppress("UNUSED_PARAMETER") reqEnd: LocalDate?,
-        @Suppress("UNUSED_PARAMETER") combinedMap: Map<LocalDate, CalendarDisplayDay>,
         onReturnToParent: () -> Unit
     ) {
         val targetYm = YearMonth.from(reqStart)

@@ -61,17 +61,17 @@ object SettingsDialogHelper {
     const val PRIVACY_POLICY_URL = "https://github.com/okejjjjjj/numeron-vuorovahti/blob/main/privacy.md"
 
 
-    val SHIFT_COLOR_CHOICES = listOf(
-        ShiftColorChoice("Havunvihreä", Color.rgb(22, 101, 74), "Pine Green"),
-        ShiftColorChoice("Salvia", Color.rgb(62, 138, 110), "Sage"),
-        ShiftColorChoice("Meren sininen", Color.rgb(32, 98, 148), "Marine Blue"),
-        ShiftColorChoice("Teräksensininen", Color.rgb(58, 92, 138), "Steel Blue"),
-        ShiftColorChoice("Luumu", Color.rgb(106, 58, 128), "Plum"),
-        ShiftColorChoice("Kanerva", Color.rgb(138, 78, 124), "Heather"),
-        ShiftColorChoice("Kupari", Color.rgb(166, 86, 46), "Copper"),
-        ShiftColorChoice("Okra", Color.rgb(168, 124, 38), "Ochre"),
-        ShiftColorChoice("Ruosteenpunainen", Color.rgb(156, 58, 58), "Rust Red"),
-        ShiftColorChoice("Liuskekivi", Color.rgb(82, 92, 108), "Slate")
+    private val SHIFT_COLOR_RGBS = listOf(
+        Color.rgb(22, 101, 74),
+        Color.rgb(62, 138, 110),
+        Color.rgb(32, 98, 148),
+        Color.rgb(58, 92, 138),
+        Color.rgb(106, 58, 128),
+        Color.rgb(138, 78, 124),
+        Color.rgb(166, 86, 46),
+        Color.rgb(168, 124, 38),
+        Color.rgb(156, 58, 58),
+        Color.rgb(82, 92, 108)
     )
 
     val DEFAULT_MORNING_RGB = Color.rgb(22, 101, 74)
@@ -670,6 +670,7 @@ object SettingsDialogHelper {
                     true,
                     {
                         val appCtx = context.applicationContext
+                        val wipeLangEn = DemoModeHelper.isEnglish(context)
                         AppCoroutines.launchIo {
                             val savedUserTag = try {
                                 CalendarSyncHelper.getUserTag(appCtx)
@@ -699,18 +700,19 @@ object SettingsDialogHelper {
                                     isDialogDismissed = true
                                     try { dialogRef?.dismiss() } catch (_: Exception) {}
                                     onSaved()
-                                    val msg = DemoModeHelper.str(
+                                    val msg = DemoModeHelper.strByLang(
                                         appCtx,
+                                        wipeLangEn,
                                         if (deletedCalEvents) R.string.settings_wipe_done_all else R.string.settings_wipe_done_local
                                     )
                                     Toast.makeText(appCtx, msg, Toast.LENGTH_SHORT).show()
                                 }
                                 if (targetCalId != null && futureCount > 0) {
                                     openConfirmSheetFn?.invoke(
-                                        DemoModeHelper.str(context, R.string.ui_e707b642),
-                                        DemoModeHelper.str(context, R.string.settings_wipe_cal_confirm_msg, futureCount),
-                                        DemoModeHelper.str(context, R.string.ui_66f0683e),
-                                        DemoModeHelper.str(context, R.string.ui_26417e4f),
+                                        DemoModeHelper.strByLang(context, wipeLangEn, R.string.ui_e707b642),
+                                        DemoModeHelper.strByLang(context, wipeLangEn, R.string.settings_wipe_cal_confirm_msg, futureCount),
+                                        DemoModeHelper.strByLang(context, wipeLangEn, R.string.ui_66f0683e),
+                                        DemoModeHelper.strByLang(context, wipeLangEn, R.string.ui_26417e4f),
                                         true,
                                         {
                                             AppCoroutines.launchIo {
@@ -1035,9 +1037,8 @@ object SettingsDialogHelper {
         // Väripallovalitsimet (näkyvät aina, koska värit vaikuttavat myös natiivikalenteriin ja widgettiin!)
         val colorsCard = ui.createSectionCard(secCal, DemoModeHelper.str(context, R.string.ui_1db049a2))
         val colorNames = DemoModeHelper.strArray(context, R.array.shift_color_names)
-        val localizedColors = SHIFT_COLOR_CHOICES.mapIndexed { idx, c ->
-            val locName = colorNames.getOrNull(idx) ?: c.name
-            c.copy(name = locName, enName = locName, isEnglish = false)
+        val localizedColors = SHIFT_COLOR_RGBS.mapIndexed { idx, rgb ->
+            ShiftColorChoice(colorNames.getOrElse(idx) { "" }, rgb)
         }
 
         val initialMorningRgb = prefs.getInt("color_morning_rgb", DEFAULT_MORNING_RGB)
@@ -1727,8 +1728,6 @@ object SettingsDialogHelper {
                     .putString("home_unit_name", newHomeUnit)
                     .putBoolean(UiStyleHelper.PREF_TINTED_SHIFTS, newTintedShifts)
                     .putString(UiStyleHelper.PREF_THEME_MODE, selectedThemeMode)
-                    .putString(DemoModeHelper.PREF_APP_LANGUAGE, selectedAppLanguage)
-                    .remove("demo_language")
                     .putBoolean("amoled_black_theme", newAmoledTheme)
                     .putBoolean("forgotten_stamp_guard_enabled", newGuardEnabled)
                     .putInt("forgotten_stamp_guard_minutes", guardMins)
@@ -1740,6 +1739,7 @@ object SettingsDialogHelper {
                     .also { if (newLivePillChecked != null) it.putBoolean(ShiftReminderReceiver.PREF_LIVE_PILL_ENABLED, newLivePillChecked) }
                     .also { if (selectedCal != null) it.putLong("calendar_id", selectedCal.id) }
                     .apply()
+                DemoModeHelper.setAppLanguage(appCtxForSave, selectedAppLanguage)
 
                 val turnedOnSync = !initialSyncCalendar && newSyncCalendar
                 val calTargetChanged = (initialSelectedCalId != null && selectedCal != null && selectedCal.id != initialSelectedCalId)
