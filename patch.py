@@ -1,25 +1,22 @@
 #!/usr/bin/env python3
-# Numeron Vuorovahti - Vaihe A: Bugien ja elinkaariongelmien korjaukset (patch.py)
+# Numeron Vuorovahti - Vaihe B: Turhan ja ylimääräisen koodin poisto (patch.py)
 #
-# 1. SettingsDialogHelper.kt:
-#    - Korvaa erilliset ad-hoc CoroutineScope-luonnit yhdellä dialogScope-instanssilla,
-#      joka perutaan dialog.setOnDismissListener()-käsittelijässä (poistaa vuodon focusListenerissä)
-# 2. NativeStampShiftLogic.kt & NativeStampView.kt:
-#    - Erottaa seuraavan vuoron levyhaun (IO-säikeessä -> NextShiftDisplayModel) ja muotoilun
-#      (pääsäikeessä pelkästä muistista -> formatNextUpcomingShiftText()), jolloin renderState()
-#      ei koskaan tee synkronista levy-I/O:ta ja kielenvaihto päivittää "Seuraava vuoro" -rivin heti
-# 3. NativeShiftsView.kt:
-#    - Vaihtaa isSyncingCalendarFromShifts-lipun säieturvalliseksi AtomicBoolean-olioksi
-#    - Ajaa taustalla tapahtuvan kalenterisynkronoinnin AppCoroutines.launchIo()-säikeessä
-#      (ei katkea Activityn tuhoutuessa kesken kirjoituksen) ja poistaa käyttämättömän calendarSyncJob-kentän
-# 4. ShiftReminderReceiver.kt:
-#    - Laskee Live-ilmoituksen oletusalkuhetken (windowStartMs) reminder_minutes-asetuksesta
-#      (targetTimeMs - reminderMins * 60_000L; testi-ilmoituksessa nowMs)
-#    - Tekee cancelLivePillUpdateAlarm()-metodista sisäisesti näkyvän (internal)
-# 5. MainActivity.kt:
-#    - Peruu myös Live-pillerin päivityshälytyksen (cancelLivePillUpdateAlarm), kun ilmoitus
-#      avataan ja perutaan handleIncomingIntent()-metodissa
-#    - Lisää manualSyncJob-vartijan startCalendarSync()-metodiin estämään päällekkäiset ajot
+# 1. Kuolleet funktiot & käyttämätön import:
+#    - DemoModeHelper.kt: poistaa käyttämättömän setDemoLanguage()-funktion
+#    - ShiftRequestsHelper.kt: poistaa käyttämättömän hasAnyEntryInWeek()-funktion & sen käyttämättömät importit
+#    - NativeShiftsDialogs.kt: poistaa käyttämättömän FMT_SHORT_DATE-importin
+# 2. Käyttämättömät `en: Boolean` -parametrit & `@Suppress("UNUSED_PARAMETER")`-jäänteet:
+#    - Poistaa käyttämättömän `en`-parametrin ja päivittää kutsupaikat metodeissa:
+#      ShiftDomainUtils.getNewRequestBlockReason, NativeRequestsView.formatStatusLine /
+#      formatDateWithDow / getNewRequestBlockReason, NativeShiftsDialogs.getNewRequestBlockReason,
+#      NativeShiftsView.formatShiftBreakdown / createDialogCloseButton,
+#      NativeStampFormSheet.createSheetCloseButton, NativeStampShiftLogic.formatDurationCompact,
+#      SettingsDialogComponents.showUnsavedChangesSheet / checkForAppUpdate
+# 3. Käyttämättömät `val en = DemoModeHelper.isEnglish(...)` -muuttujat:
+#    - Poistaa kaikki tarpeettomiksi jääneet paikalliset `val en`-rivit (säästää turhat SharedPreferences-haut)
+# 4. 22 täsmälleen duplikaatin `strings.xml`-avainparin yhdistäminen:
+#    - Ohjaa kaikki Kotlin- ja XML-viittaukset selkeään semanttiseen avaimeen ja poistaa
+#      22 ylimääräistä duplikaattiavainta molemmista strings.xml-tiedostoista
 #
 # Huom: app/build.gradle.kts-versiota ei koroteta, koska .github/workflows/build.yml hoitaa versionkorotuksen.
 
@@ -53,660 +50,435 @@ def write_text_keep_nl(path: Path, content: str, nl: str) -> None:
     path.write_bytes(out.encode("utf-8"))
 
 
-def ensure_import_exact(text: str, import_line: str) -> str:
-    if re.search(r"^" + re.escape(import_line) + r"\s*$", text, flags=re.MULTILINE):
-        return text
-    matches = list(re.finditer(r"^import [^\n]+$", text, flags=re.MULTILINE))
-    if matches:
-        last = matches[-1]
-        return text[: last.end()] + "\n" + import_line + text[last.end() :]
-    return import_line + "\n" + text
+def strip_comments_keep_tpl(code: str) -> str:
+    out = []
+    i = 0
+    n = len(code)
+    in_s = in_t = in_lc = in_bc = False
+    while i < n:
+        if in_lc:
+            if code[i] == "\n":
+                in_lc = False
+                out.append("\n")
+            i += 1
+            continue
+        if in_bc:
+            if code[i : i + 2] == "*/":
+                in_bc = False
+                i += 2
+                continue
+            if code[i] == "\n":
+                out.append("\n")
+            i += 1
+            continue
+        if in_t:
+            if code[i : i + 3] == '"""':
+                in_t = False
+                i += 3
+                out.append(" ")
+                continue
+            if code[i] == "$":
+                if i + 1 < n and code[i + 1] == "{":
+                    depth = 1
+                    j = i + 2
+                    while j < n and depth > 0:
+                        if code[j] == "{":
+                            depth += 1
+                        elif code[j] == "}":
+                            depth -= 1
+                        j += 1
+                    out.append(" " + code[i + 2 : j - 1] + " ")
+                    i = j
+                    continue
+                m = re.match(r"\$([A-Za-z_][A-Za-z0-9_]*)", code[i:])
+                if m:
+                    out.append(" " + m.group(1) + " ")
+                    i += len(m.group(0))
+                    continue
+            if code[i] == "\n":
+                out.append("\n")
+            i += 1
+            continue
+        if in_s:
+            if code[i] == "\\" and i + 1 < n:
+                i += 2
+                continue
+            if code[i] == '"':
+                in_s = False
+                i += 1
+                out.append(" ")
+                continue
+            if code[i] == "$":
+                if i + 1 < n and code[i + 1] == "{":
+                    depth = 1
+                    j = i + 2
+                    while j < n and depth > 0:
+                        if code[j] == "{":
+                            depth += 1
+                        elif code[j] == "}":
+                            depth -= 1
+                        j += 1
+                    out.append(" " + code[i + 2 : j - 1] + " ")
+                    i = j
+                    continue
+                m = re.match(r"\$([A-Za-z_][A-Za-z0-9_]*)", code[i:])
+                if m:
+                    out.append(" " + m.group(1) + " ")
+                    i += len(m.group(0))
+                    continue
+            i += 1
+            continue
+        if code[i : i + 2] == "//":
+            in_lc = True
+            i += 2
+            continue
+        if code[i : i + 2] == "/*":
+            in_bc = True
+            i += 2
+            continue
+        if code[i : i + 3] == '"""':
+            in_t = True
+            i += 3
+            continue
+        if code[i] == '"':
+            in_s = True
+            i += 1
+            continue
+        out.append(code[i])
+        i += 1
+    return "".join(out)
 
 
-# 1. SettingsDialogHelper.kt (yksi dialogScope + peruminen sulkiessa)
-def patch_settings_dialog_helper(path: Path) -> bool:
-    text, nl = read_text_keep_nl(path)
-    orig = text
-
-    text = ensure_import_exact(text, "import kotlinx.coroutines.cancel")
-
-    old_init = "        val asyncInitJob = CoroutineScope(SupervisorJob() + Dispatchers.Main).launch {"
-    new_init = (
-        "        val dialogScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)\n"
-        "        dialogScope.launch {"
-    )
-    if "val dialogScope =" not in text and old_init in text:
-        text = text.replace(old_init, new_init, 1)
-
-    old_focus_launch = """                if (!lastCalPermAllowed && nowCalPerm) {
-                    CoroutineScope(SupervisorJob() + Dispatchers.Main).launch {"""
-    new_focus_launch = """                if (!lastCalPermAllowed && nowCalPerm) {
-                    dialogScope.launch {"""
-    if old_focus_launch in text:
-        text = text.replace(old_focus_launch, new_focus_launch, 1)
-
-    old_dismiss = """            testCredentialsJob?.cancel()
-            asyncInitJob.cancel()"""
-    new_dismiss = """            testCredentialsJob?.cancel()
-            dialogScope.cancel()"""
-    if old_dismiss in text:
-        text = text.replace(old_dismiss, new_dismiss, 1)
-
-    if text != orig:
-        write_text_keep_nl(path, text, nl)
-        print("  [PÄIVITETTY] SettingsDialogHelper.kt: yhdistetty dialogScope & korjattu focusListenerin coroutine-vuoto")
-        return True
-    print("  [OK - jo sovellettu] SettingsDialogHelper.kt")
-    return False
-
-
-# 2a. NativeStampShiftLogic.kt (erota IO-haku ja muistimuotoilu)
-def patch_native_stamp_shift_logic(path: Path) -> bool:
-    text, nl = read_text_keep_nl(path)
-    orig = text
-
-    old_fn = """internal fun NativeStampView.findNextUpcomingShiftText(preloadedShifts: List<WorkShift>? = null): String? {
-    val en = DemoModeHelper.isEnglish(context)
-    val now = LocalDateTime.now()
-    val shifts = preloadedShifts ?: if (DemoModeHelper.isDemoEnabled(context)) {
-        DemoModeHelper.generateDemoWorkShifts(context)
-    } else {
-        CalendarSyncHelper.loadCachedShifts(context)
-    }
-
-    val nextFromShifts = shifts
-        ?.filter { !it.isAllDayLeave && it.start.isAfter(now) }
-        ?.minByOrNull { it.start }
-
-    if (nextFromShifts != null) {
-        val dow = ShiftDomainUtils.getWeekdaysShort(context)[nextFromShifts.start.dayOfWeek.value - 1]
-        val datePart = nextFromShifts.start.format(NativeStampView.FMT_SHORT_DATE)
-        val timePart = "${nextFromShifts.start.format(NativeStampView.FMT_TIME)}–${nextFromShifts.end.format(NativeStampView.FMT_TIME)}"
-        val locPart = nextFromShifts.location.takeIf { it.isNotBlank() }?.let { " • $it" }.orEmpty()
-        return DemoModeHelper.str(context, R.string.stamp_next_shift, dow, datePart, timePart, locPart)
-    }
-
-    if (!DemoModeHelper.isDemoEnabled(context)) {
-        val today = now.toLocalDate()
-        val months = listOf(YearMonth.from(today), YearMonth.from(today).plusMonths(1))
-        var bestDt: LocalDateTime? = null
-        var bestLabel = ""
-        for (ym in months) {
-            val monthCache = NumeronCacheStore.loadMonthDisplayCache(context, ym.year, ym.monthValue) ?: continue
-            for ((d, day) in monthCache.days) {
-                if (d.isBefore(today)) continue
-                for (sh in day.shifts) {
-                    val sTime = try {
-                        val parts = sh.startText.split(":")
-                        LocalTime.of(parts[0].toInt(), parts[1].toInt())
-                    } catch (_: Exception) {
-                        null
-                    } ?: continue
-                    val eTime = try {
-                        val parts = sh.endText.split(":")
-                        LocalTime.of(parts[0].toInt(), parts[1].toInt())
-                    } catch (_: Exception) {
-                        null
-                    }
-                    val dt = LocalDateTime.of(d, sTime)
-                    if (dt.isAfter(now) && (bestDt == null || dt.isBefore(bestDt))) {
-                        bestDt = dt
-                        val dow = ShiftDomainUtils.getWeekdaysShort(context)[d.dayOfWeek.value - 1]
-                        val datePart = d.format(NativeStampView.FMT_SHORT_DATE)
-                        val endStr = eTime?.format(NativeStampView.FMT_TIME) ?: sh.endText
-                        val timePart = "${sTime.format(NativeStampView.FMT_TIME)}–$endStr"
-                        val locPart = sh.location.takeIf { it.isNotBlank() }?.let { " • $it" }.orEmpty()
-                        bestLabel = DemoModeHelper.str(context, R.string.stamp_next_shift, dow, datePart, timePart, locPart)
-                    }
-                }
-            }
-        }
-        if (bestDt != null && bestLabel.isNotEmpty()) {
-            return bestLabel
-        }
-    }
-    return null
-}"""
-
-    new_fn = """internal data class NextShiftDisplayModel(
-    val startDate: LocalDate,
-    val startTime: LocalTime,
-    val endTimeText: String,
-    val location: String
-)
-
-internal fun NativeStampView.formatNextUpcomingShiftText(model: NextShiftDisplayModel?): String? {
-    if (model == null) return null
-    val dow = ShiftDomainUtils.getWeekdaysShort(context)[model.startDate.dayOfWeek.value - 1]
-    val datePart = model.startDate.format(NativeStampView.FMT_SHORT_DATE)
-    val timePart = "${model.startTime.format(NativeStampView.FMT_TIME)}–${model.endTimeText}"
-    val locPart = model.location.takeIf { it.isNotBlank() }?.let { " • $it" }.orEmpty()
-    return DemoModeHelper.str(context, R.string.stamp_next_shift, dow, datePart, timePart, locPart)
-}
-
-internal fun NativeStampView.findNextUpcomingShiftModel(
-    preloadedShifts: List<WorkShift>? = null,
-    allowDiskFallback: Boolean = true
-): NextShiftDisplayModel? {
-    val now = LocalDateTime.now()
-    val shifts = preloadedShifts ?: if (allowDiskFallback) {
-        if (DemoModeHelper.isDemoEnabled(context)) {
-            DemoModeHelper.generateDemoWorkShifts(context)
-        } else {
-            CalendarSyncHelper.loadCachedShifts(context)
-        }
-    } else {
-        null
-    }
-
-    val nextFromShifts = shifts
-        ?.filter { !it.isAllDayLeave && it.start.isAfter(now) }
-        ?.minByOrNull { it.start }
-
-    if (nextFromShifts != null) {
-        return NextShiftDisplayModel(
-            startDate = nextFromShifts.start.toLocalDate(),
-            startTime = nextFromShifts.start.toLocalTime(),
-            endTimeText = nextFromShifts.end.format(NativeStampView.FMT_TIME),
-            location = nextFromShifts.location
+def remove_unused_imports_in_text(text: str) -> str:
+    body = strip_comments_keep_tpl(
+        "\n".join(
+            l for l in text.splitlines()
+            if not l.strip().startswith(("import ", "package "))
         )
-    }
-
-    if (allowDiskFallback && !DemoModeHelper.isDemoEnabled(context)) {
-        val today = now.toLocalDate()
-        val months = listOf(YearMonth.from(today), YearMonth.from(today).plusMonths(1))
-        var bestDt: LocalDateTime? = null
-        var bestModel: NextShiftDisplayModel? = null
-        for (ym in months) {
-            val monthCache = NumeronCacheStore.loadMonthDisplayCache(context, ym.year, ym.monthValue) ?: continue
-            for ((d, day) in monthCache.days) {
-                if (d.isBefore(today)) continue
-                for (sh in day.shifts) {
-                    val sTime = try {
-                        val parts = sh.startText.split(":")
-                        LocalTime.of(parts[0].toInt(), parts[1].toInt())
-                    } catch (_: Exception) {
-                        null
-                    } ?: continue
-                    val eTime = try {
-                        val parts = sh.endText.split(":")
-                        LocalTime.of(parts[0].toInt(), parts[1].toInt())
-                    } catch (_: Exception) {
-                        null
-                    }
-                    val dt = LocalDateTime.of(d, sTime)
-                    if (dt.isAfter(now) && (bestDt == null || dt.isBefore(bestDt))) {
-                        bestDt = dt
-                        bestModel = NextShiftDisplayModel(
-                            startDate = d,
-                            startTime = sTime,
-                            endTimeText = eTime?.format(NativeStampView.FMT_TIME) ?: sh.endText,
-                            location = sh.location
-                        )
-                    }
-                }
-            }
-        }
-        if (bestModel != null) {
-            return bestModel
-        }
-    }
-    return null
-}"""
-
-    if "internal data class NextShiftDisplayModel(" not in text and old_fn in text:
-        text = text.replace(old_fn, new_fn, 1)
-
-    if text != orig:
-        write_text_keep_nl(path, text, nl)
-        print("  [PÄIVITETTY] NativeStampShiftLogic.kt: erotettu NextShiftDisplayModel-haku ja muotoilu")
-        return True
-    print("  [OK - jo sovellettu] NativeStampShiftLogic.kt")
-    return False
-
-
-# 2b. NativeStampView.kt (poista pääsäikeen levy-I/O ja päivitä seuraavan vuoron kieli dynaamisesti)
-def patch_native_stamp_view(path: Path) -> bool:
-    text, nl = read_text_keep_nl(path)
-    orig = text
-
-    old_field = "    private var cachedNextShiftText: String? = null"
-    new_field = "    private var cachedNextShiftModel: NextShiftDisplayModel? = null"
-    if "cachedNextShiftModel" not in text and old_field in text:
-        text = text.replace(old_field, new_field, 1)
-
-    old_render_guard = """        val clockInReady = isDemo || !state.nextDirection.equals("IN", ignoreCase = true) || isClockInReadyWindow(state)
-        if (!forceRender &&
-            isSameVisualState(lastRenderedState, state) &&
-            lastRenderedNextShift == cachedNextShiftText &&
-            lastRenderedLangEn == en &&
-            lastRenderedDemo == isDemo &&
-            lastRenderedThemeKey == themeKey &&
-            lastRenderedBalanceKey == balKey &&
-            lastRenderedCompletedKey == compKey &&
-            lastRenderedClockInReady == clockInReady &&
-            lastRenderedVisibleLimit == visibleStampsLimit
-        ) {
-            updateWorkingStatusPill(comp)
-            updateOptionsToggleText()
-            return
-        }
-        lastRenderedState = state
-        lastRenderedNextShift = cachedNextShiftText
-        lastRenderedLangEn = en
-        lastRenderedDemo = isDemo
-        lastRenderedThemeKey = themeKey
-        lastRenderedBalanceKey = balKey
-        lastRenderedCompletedKey = compKey
-        lastRenderedClockInReady = clockInReady
-        lastRenderedVisibleLimit = visibleStampsLimit
-        renderState(state, comp)"""
-
-    new_render_guard = """        val nextShiftText = resolveNextShiftTextFromMemory()
-        val clockInReady = isDemo || !state.nextDirection.equals("IN", ignoreCase = true) || isClockInReadyWindow(state)
-        if (!forceRender &&
-            isSameVisualState(lastRenderedState, state) &&
-            lastRenderedNextShift == nextShiftText &&
-            lastRenderedLangEn == en &&
-            lastRenderedDemo == isDemo &&
-            lastRenderedThemeKey == themeKey &&
-            lastRenderedBalanceKey == balKey &&
-            lastRenderedCompletedKey == compKey &&
-            lastRenderedClockInReady == clockInReady &&
-            lastRenderedVisibleLimit == visibleStampsLimit
-        ) {
-            updateWorkingStatusPill(comp)
-            updateOptionsToggleText()
-            return
-        }
-        lastRenderedState = state
-        lastRenderedNextShift = nextShiftText
-        lastRenderedLangEn = en
-        lastRenderedDemo = isDemo
-        lastRenderedThemeKey = themeKey
-        lastRenderedBalanceKey = balKey
-        lastRenderedCompletedKey = compKey
-        lastRenderedClockInReady = clockInReady
-        lastRenderedVisibleLimit = visibleStampsLimit
-        renderState(state, comp, nextShiftText)"""
-
-    if "resolveNextShiftTextFromMemory()" not in text and old_render_guard in text:
-        text = text.replace(old_render_guard, new_render_guard, 1)
-
-    old_reset = "            cachedNextShiftText = null"
-    new_reset = "            cachedNextShiftModel = null"
-    if old_reset in text:
-        text = text.replace(old_reset, new_reset, 1)
-
-    old_demo = "            cachedNextShiftText = findNextUpcomingShiftText(demoShifts)"
-    new_demo = "            cachedNextShiftModel = findNextUpcomingShiftModel(demoShifts, allowDiskFallback = false)"
-    if old_demo in text:
-        text = text.replace(old_demo, new_demo, 1)
-
-    old_fastpath = """            loadJob = scope.launch {
-                val bal = withContext(Dispatchers.IO) { PeriodBalanceManager.computeCurrentPeriodBalance(context) }
-                if (SessionCookieStore.sessionEpoch != epoch) return@launch
-                cachedPeriodBalance = bal
-                renderStateIfChanged(existing)
-            }"""
-    new_fastpath = """            loadJob = scope.launch {
-                val (bal, nextModel) = withContext(Dispatchers.IO) {
-                    val b = PeriodBalanceManager.computeCurrentPeriodBalance(context)
-                    val nm = cachedNextShiftModel ?: findNextUpcomingShiftModel(cachedWorkShifts, allowDiskFallback = true)
-                    b to nm
-                }
-                if (SessionCookieStore.sessionEpoch != epoch) return@launch
-                cachedPeriodBalance = bal
-                if (cachedNextShiftModel == null && nextModel != null) {
-                    cachedNextShiftModel = nextModel
-                }
-                renderStateIfChanged(existing)
-            }"""
-    if old_fastpath in text:
-        text = text.replace(old_fastpath, new_fastpath, 1)
-
-    old_disk = """                val nextShift = findNextUpcomingShiftText(shifts)
-                val bal = PeriodBalanceManager.computeCurrentPeriodBalance(context)
-                val cachedBuls = if (currentBulletins.isEmpty()) {
-                    NumeronCacheStore.loadCachedBulletins(context)
-                } else {
-                    currentBulletins
-                }
-                arrayOf<Any?>(diskState, diskMs, nextShift, bal, shifts, cachedBuls)
-            }
-            if (SessionCookieStore.sessionEpoch != epoch) return@launch
-
-            cached = diskResult[0] as? StampingPageState
-            cachedAtMs = (diskResult[1] as? Long) ?: 0L
-            cachedNextShiftText = diskResult[2] as? String"""
-
-    new_disk = """                val nextShift = findNextUpcomingShiftModel(shifts, allowDiskFallback = true)
-                val bal = PeriodBalanceManager.computeCurrentPeriodBalance(context)
-                val cachedBuls = if (currentBulletins.isEmpty()) {
-                    NumeronCacheStore.loadCachedBulletins(context)
-                } else {
-                    currentBulletins
-                }
-                arrayOf<Any?>(diskState, diskMs, nextShift, bal, shifts, cachedBuls)
-            }
-            if (SessionCookieStore.sessionEpoch != epoch) return@launch
-
-            cached = diskResult[0] as? StampingPageState
-            cachedAtMs = (diskResult[1] as? Long) ?: 0L
-            cachedNextShiftModel = diskResult[2] as? NextShiftDisplayModel"""
-
-    if old_disk in text:
-        text = text.replace(old_disk, new_disk, 1)
-
-    old_fresh_next = """                if (cachedWorkShifts == null) {
-                    val loadedShifts = withContext(Dispatchers.IO) { CalendarSyncHelper.loadCachedShifts(context) }
-                    cachedWorkShifts = loadedShifts
-                    cachedNextShiftText = findNextUpcomingShiftText(loadedShifts)
-                } else {
-                    cachedNextShiftText = findNextUpcomingShiftText(cachedWorkShifts)
-                }"""
-
-    new_fresh_next = """                val (loadedShifts, nextShiftModel) = withContext(Dispatchers.IO) {
-                    val shifts = cachedWorkShifts ?: CalendarSyncHelper.loadCachedShifts(context)
-                    shifts to findNextUpcomingShiftModel(shifts, allowDiskFallback = true)
-                }
-                if (SessionCookieStore.sessionEpoch != epoch) return@launch
-                cachedWorkShifts = loadedShifts
-                cachedNextShiftModel = nextShiftModel"""
-
-    if old_fresh_next in text:
-        text = text.replace(old_fresh_next, new_fresh_next, 1)
-
-    old_render_sig = """    private fun renderState(state: StampingPageState, completed: CompletedShiftInfo? = detectCompletedShiftToday(state)) {"""
-    new_render_sig = """    private fun resolveNextShiftTextFromMemory(): String? {
-        val now = LocalDateTime.now()
-        val fromShifts = findNextUpcomingShiftModel(cachedWorkShifts, allowDiskFallback = false)
-        val model = fromShifts ?: cachedNextShiftModel?.takeIf {
-            LocalDateTime.of(it.startDate, it.startTime).isAfter(now)
-        }
-        return formatNextUpcomingShiftText(model)
-    }
-
-    private fun renderState(
-        state: StampingPageState,
-        completed: CompletedShiftInfo? = detectCompletedShiftToday(state),
-        nextShiftText: String? = resolveNextShiftTextFromMemory()
-    ) {"""
-    if "private fun resolveNextShiftTextFromMemory(" not in text and old_render_sig in text:
-        text = text.replace(old_render_sig, new_render_sig, 1)
-
-    old_render_next = """        val showNextShift = state.shiftTimes.isEmpty() || dimDisplayedShift
-        if (showNextShift) {
-            val nextInfo = findNextUpcomingShiftText(cachedWorkShifts) ?: cachedNextShiftText
-            if (nextInfo != null) {
-                txtNextShift.text = nextInfo"""
-    new_render_next = """        val showNextShift = state.shiftTimes.isEmpty() || dimDisplayedShift
-        if (showNextShift) {
-            if (nextShiftText != null) {
-                txtNextShift.text = nextShiftText"""
-    if old_render_next in text:
-        text = text.replace(old_render_next, new_render_next, 1)
-
-    if text != orig:
-        write_text_keep_nl(path, text, nl)
-        print("  [PÄIVITETTY] NativeStampView.kt: poistettu pääsäikeen levy-I/O & korjattu seuraavan vuoron kielipäivitys")
-        return True
-    print("  [OK - jo sovellettu] NativeStampView.kt")
-    return False
-
-
-# 3. NativeShiftsView.kt (AtomicBoolean + AppCoroutines.launchIo)
-def patch_native_shifts_view(path: Path) -> bool:
-    text, nl = read_text_keep_nl(path)
-    orig = text
-
-    text = ensure_import_exact(text, "import java.util.concurrent.atomic.AtomicBoolean")
-
-    old_fields = """    @Volatile
-    private var isSyncingCalendarFromShifts: Boolean = false
-    private var calendarSyncJob: Job? = null"""
-    new_fields = """    private val isSyncingCalendarFromShifts = AtomicBoolean(false)"""
-    if old_fields in text:
-        text = text.replace(old_fields, new_fields, 1)
-
-    old_sync = """                    if (!DemoModeHelper.isDemoEnabled(context) &&
-                        syncEnabled &&
-                        baseUrlForSync.isNotBlank() &&
-                        !isSyncingCalendarFromShifts
-                    ) {
-                        isSyncingCalendarFromShifts = true
-                        calendarSyncJob = scope.launch(Dispatchers.IO) {
-                            try {
-                                val parsedWorkShifts = NumeronParser.parseCalendarDoc(doc)
-                                if (parsedWorkShifts != null) {
-                                    val cookies = SessionCookieStore.getCookieHeader(context, baseUrlForSync)
-                                    val circleDates = mutableSetOf<LocalDate>().apply {
-                                        parsed.days.values.forEach { day ->
-                                            if (day.hasCommentCircle) add(day.date)
-                                        }
-                                    }
-                                    val enriched = NumeronParser.enrichShiftsWithListCommentsFromCircleDates(
-                                        baseUrl = baseUrlForSync,
-                                        cookieHeader = cookies,
-                                        circleDates = circleDates,
-                                        shifts = parsedWorkShifts
-                                    )
-                                    val monthYearMonth = YearMonth.of(ym.year, ym.monthValue)
-                                    val fetchedMonthSet = setOf(monthYearMonth)
-                                    val allShifts = CalendarSyncHelper.mergeAndSaveCachedShifts(context, fetchedMonthSet, enriched)
-                                    val calId = CalendarSyncHelper.getTargetCalendarId(context)
-                                    val detected = if (calId != null) {
-                                        CalendarSyncHelper.syncShiftsToCalendar(context, calId, allShifts, syncedMonths = fetchedMonthSet)
-                                    } else {
-                                        emptyList()
-                                    }
-                                    CalendarSyncHelper.scheduleShiftReminders(context, calId)
-                                    if (detected.isNotEmpty()) {
-                                        withContext(Dispatchers.Main) {
-                                            val hostAct = context as? Activity
-                                            if (!isAttachedToWindow || (hostAct != null && (hostAct.isFinishing || hostAct.isDestroyed))) {
-                                                return@withContext
-                                            }
-                                            renderCalendarGridIfChanged(forceRender = true)
-                                            val fp = detected.joinToString("|") {
-                                                "${it.type.name}:${it.title}:${it.startMs}:${it.endMs}"
-                                            }
-                                            if (fp != lastShownChangesFingerprint) {
-                                                lastShownChangesFingerprint = fp
-                                                val sum = CalendarChangeTracker.formatSummary(context, detected)
-                                                Toast.makeText(
-                                                    context,
-                                                    DemoModeHelper.str(context, R.string.sync_cal_updated_summary, sum),
-                                                    Toast.LENGTH_SHORT
-                                                ).show()
-                                                CalendarChangeTracker.showManageChangesDialog(context) {
-                                                    renderCalendarGridIfChanged(forceRender = true)
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            } catch (_: Exception) {
-                            } finally {
-                                isSyncingCalendarFromShifts = false
-                            }
-                        }
-                    }"""
-
-    new_sync = """                    if (!DemoModeHelper.isDemoEnabled(context) &&
-                        syncEnabled &&
-                        baseUrlForSync.isNotBlank() &&
-                        isSyncingCalendarFromShifts.compareAndSet(false, true)
-                    ) {
-                        val appCtx = context.applicationContext
-                        AppCoroutines.launchIo {
-                            try {
-                                val parsedWorkShifts = NumeronParser.parseCalendarDoc(doc)
-                                if (parsedWorkShifts != null) {
-                                    val cookies = SessionCookieStore.getCookieHeader(appCtx, baseUrlForSync)
-                                    val circleDates = mutableSetOf<LocalDate>().apply {
-                                        parsed.days.values.forEach { day ->
-                                            if (day.hasCommentCircle) add(day.date)
-                                        }
-                                    }
-                                    val enriched = NumeronParser.enrichShiftsWithListCommentsFromCircleDates(
-                                        baseUrl = baseUrlForSync,
-                                        cookieHeader = cookies,
-                                        circleDates = circleDates,
-                                        shifts = parsedWorkShifts
-                                    )
-                                    val monthYearMonth = YearMonth.of(ym.year, ym.monthValue)
-                                    val fetchedMonthSet = setOf(monthYearMonth)
-                                    val allShifts = CalendarSyncHelper.mergeAndSaveCachedShifts(appCtx, fetchedMonthSet, enriched)
-                                    val calId = CalendarSyncHelper.getTargetCalendarId(appCtx)
-                                    val detected = if (calId != null) {
-                                        CalendarSyncHelper.syncShiftsToCalendar(appCtx, calId, allShifts, syncedMonths = fetchedMonthSet)
-                                    } else {
-                                        emptyList()
-                                    }
-                                    CalendarSyncHelper.scheduleShiftReminders(appCtx, calId)
-                                    if (detected.isNotEmpty()) {
-                                        withContext(Dispatchers.Main) {
-                                            val hostAct = context as? Activity
-                                            if (!isAttachedToWindow || (hostAct != null && (hostAct.isFinishing || hostAct.isDestroyed))) {
-                                                return@withContext
-                                            }
-                                            renderCalendarGridIfChanged(forceRender = true)
-                                            val fp = detected.joinToString("|") {
-                                                "${it.type.name}:${it.title}:${it.startMs}:${it.endMs}"
-                                            }
-                                            if (fp != lastShownChangesFingerprint) {
-                                                lastShownChangesFingerprint = fp
-                                                val sum = CalendarChangeTracker.formatSummary(context, detected)
-                                                Toast.makeText(
-                                                    context,
-                                                    DemoModeHelper.str(context, R.string.sync_cal_updated_summary, sum),
-                                                    Toast.LENGTH_SHORT
-                                                ).show()
-                                                CalendarChangeTracker.showManageChangesDialog(context) {
-                                                    renderCalendarGridIfChanged(forceRender = true)
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            } catch (_: Exception) {
-                            } finally {
-                                isSyncingCalendarFromShifts.set(false)
-                            }
-                        }
-                    }"""
-
-    if old_sync in text:
-        text = text.replace(old_sync, new_sync, 1)
-
-    if text != orig:
-        write_text_keep_nl(path, text, nl)
-        print("  [PÄIVITETTY] NativeShiftsView.kt: AtomicBoolean & AppCoroutines.launchIo kalenterisynkronointiin")
-        return True
-    print("  [OK - jo sovellettu] NativeShiftsView.kt")
-    return False
-
-
-# 4. ShiftReminderReceiver.kt (windowStartMs reminder_minutes-asetuksesta & internal cancelLivePillUpdateAlarm)
-def patch_shift_reminder_receiver(path: Path) -> bool:
-    text, nl = read_text_keep_nl(path)
-    orig = text
-
-    old_cancel_vis = "        private fun cancelLivePillUpdateAlarm(context: Context, notifId: Int) {"
-    new_cancel_vis = "        internal fun cancelLivePillUpdateAlarm(context: Context, notifId: Int) {"
-    if old_cancel_vis in text:
-        text = text.replace(old_cancel_vis, new_cancel_vis, 1)
-
-    old_win = "            val effectiveWindowStartMs = if (windowStartMs in 1L until targetTimeMs) windowStartMs else nowMs"
-    new_win = """            val defaultWindowStartMs = if (isTest || !hasTargetTime) {
-                nowMs
-            } else {
-                val reminderMins = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-                    .getInt("reminder_minutes", 15)
-                    .coerceIn(1, 240)
-                targetTimeMs - reminderMins * 60_000L
-            }
-            val effectiveWindowStartMs = when {
-                windowStartMs in 1L until targetTimeMs -> windowStartMs
-                defaultWindowStartMs in 1L until targetTimeMs -> defaultWindowStartMs
-                else -> nowMs
-            }"""
-    if "val defaultWindowStartMs =" not in text and old_win in text:
-        text = text.replace(old_win, new_win, 1)
-
-    if text != orig:
-        write_text_keep_nl(path, text, nl)
-        print("  [PÄIVITETTY] ShiftReminderReceiver.kt: windowStartMs reminder_minutes-asetuksesta & internal cancelLivePillUpdateAlarm()")
-        return True
-    print("  [OK - jo sovellettu] ShiftReminderReceiver.kt")
-    return False
-
-
-# 5. MainActivity.kt (cancelLivePillUpdateAlarm + manualSyncJob-vartija)
-def patch_main_activity(path: Path) -> bool:
-    text, nl = read_text_keep_nl(path)
-    orig = text
-
-    text = ensure_import_exact(text, "import kotlinx.coroutines.Job")
-
-    old_scope_field = "    private val scope = CoroutineScope(Dispatchers.Main + SupervisorJob())"
-    new_scope_field = (
-        "    private val scope = CoroutineScope(Dispatchers.Main + SupervisorJob())\n"
-        "    private var manualSyncJob: Job? = null"
     )
-    if "private var manualSyncJob:" not in text and old_scope_field in text:
-        text = text.replace(old_scope_field, new_scope_field, 1)
+    out_lines = []
+    for l in text.splitlines(keepends=True):
+        ls = l.strip()
+        if ls.startswith("import ") and not ls.endswith(".*"):
+            sym = ls.split(".")[-1].strip()
+            if " as " in sym:
+                sym = sym.split(" as ")[-1].strip()
+            if not re.search(r"\b" + re.escape(sym) + r"\b", body):
+                continue
+        out_lines.append(l)
+    return "".join(out_lines)
 
-    old_sync_start = """    private fun startCalendarSync(allowPermissionPrompt: Boolean = true) {
-        val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)"""
-    new_sync_start = """    private fun startCalendarSync(allowPermissionPrompt: Boolean = true) {
-        if (manualSyncJob?.isActive == true) {
-            Toast.makeText(
-                this,
-                DemoModeHelper.str(this@MainActivity, R.string.ui_c126832a),
-                Toast.LENGTH_SHORT
-            ).show()
-            return
+
+def remove_unused_val_en_lines(text: str) -> tuple[str, int]:
+    """Poistaa turhat `val en = DemoModeHelper.isEnglish(...)` -rivit sulkusyvyyden perusteella."""
+    lines = text.splitlines(keepends=True)
+    stripped_code = strip_comments_keep_tpl(text)
+    stripped_lines = stripped_code.splitlines()
+    assert len(stripped_lines) == len(lines)
+
+    val_en_re = re.compile(r"^\s*val\s+en\s*=\s*DemoModeHelper\.isEnglish\([^)]*\)\s*$")
+    to_remove: set[int] = set()
+
+    for idx, raw_line in enumerate(lines):
+        if not val_en_re.match(raw_line.rstrip("\n")):
+            continue
+        # Etsi ympäröivän lohkon loppu laskemalla aaltosulut rivin jälkeen
+        depth = 0
+        used = False
+        for j in range(idx + 1, len(lines)):
+            sl = stripped_lines[j]
+            # Jos kohdataan uusi paikallinen `val en =`, älä katso sitä pidemmälle samalla syvyydellä
+            if depth == 0 and re.match(r"^\s*val\s+en\s*=", sl):
+                break
+            # Käy merkit järjestyksessä: jos depth putoaa < 0, lohko loppui
+            pos = 0
+            line_end = len(sl)
+            broke = False
+            while pos < len(sl):
+                ch = sl[pos]
+                if ch == "{":
+                    depth += 1
+                elif ch == "}":
+                    depth -= 1
+                    if depth < 0:
+                        line_end = pos
+                        broke = True
+                        break
+                pos += 1
+            segment = sl[:line_end]
+            # Etsi `en`-tunnisteet, jotka eivät ole nimetyn parametrin nimi (`en =`) tai pisteen perässä (`.en`)
+            for m in re.finditer(r"(?<!\.)\ben\b", segment):
+                after = segment[m.end() :].lstrip()
+                if after.startswith("=") and not after.startswith("=="):
+                    continue
+                used = True
+                break
+            if used or broke:
+                break
+        if not used:
+            to_remove.add(idx)
+
+    if not to_remove:
+        return text, 0
+    new_lines = [l for i, l in enumerate(lines) if i not in to_remove]
+    return "".join(new_lines), len(to_remove)
+
+
+# ==============================================================================
+# 1. Kuolleet funktiot & käyttämättömät `en: Boolean` -parametrit
+# ==============================================================================
+CODE_REPLACEMENTS: list[tuple[str, list[tuple[str, str]]]] = [
+    (
+        "DemoModeHelper.kt",
+        [
+            ("\n    fun setDemoLanguage(context: Context, lang: String) = setAppLanguage(context, lang)\n", "\n"),
+        ],
+    ),
+    (
+        "ShiftRequestsHelper.kt",
+        [
+            (
+                """
+    fun hasAnyEntryInWeek(
+        context: Context,
+        date: LocalDate,
+        combinedMap: Map<LocalDate, CalendarDisplayDay>
+    ): Boolean {
+        val monday = date.with(DayOfWeek.MONDAY)
+        val sunday = monday.plusDays(6)
+        for (off in 0..6) {
+            val d = monday.plusDays(off.toLong())
+            val day = combinedMap[d]
+            if (day != null && (day.shifts.isNotEmpty() || day.absences.isNotEmpty() || day.requests.isNotEmpty())) {
+                return true
+            }
         }
-        val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)"""
-    if "if (manualSyncJob?.isActive == true)" not in text and old_sync_start in text:
-        text = text.replace(old_sync_start, new_sync_start, 1)
+        val cachedReqs = loadDistinctUserRequests(context)
+        return cachedReqs.any { item ->
+            val fromD = item.dateFrom ?: return@any false
+            val toD = item.dateTo ?: fromD
+            !toD.isBefore(monday) && !fromD.isAfter(sunday)
+        }
+    }
+""",
+                "",
+            ),
+        ],
+    ),
+    (
+        "ShiftDomainUtils.kt",
+        [
+            (
+                '    fun getNewRequestBlockReason(context: Context, targetDate: LocalDate, @Suppress("UNUSED_PARAMETER") en: Boolean = false): String? {',
+                "    fun getNewRequestBlockReason(context: Context, targetDate: LocalDate): String? {",
+            ),
+            (
+                "        getNewRequestBlockReason(context, targetDate, en = false) != null",
+                "        getNewRequestBlockReason(context, targetDate) != null",
+            ),
+        ],
+    ),
+    (
+        "NativeRequestsView.kt",
+        [
+            (
+                "    private fun formatStatusLine(count: Int, timestampMs: Long, isCache: Boolean, en: Boolean): String {",
+                "    private fun formatStatusLine(count: Int, timestampMs: Long, isCache: Boolean): String {",
+            ),
+            (
+                "txtStatus.text = formatStatusLine(mem.first.size, mem.second, isCache = false, en = en)",
+                "txtStatus.text = formatStatusLine(mem.first.size, mem.second, isCache = false)",
+            ),
+            (
+                "txtStatus.text = formatStatusLine(result.items.size, tsMs, isCache = result.fromCache, en = en)",
+                "txtStatus.text = formatStatusLine(result.items.size, tsMs, isCache = result.fromCache)",
+            ),
+            (
+                "    private fun formatDateWithDow(date: LocalDate, en: Boolean, includeYear: Boolean = true): String {",
+                "    private fun formatDateWithDow(date: LocalDate, includeYear: Boolean = true): String {",
+            ),
+            (
+                "append(formatDateWithDow(item.dateFrom, en, includeYear = !sameYear))",
+                "append(formatDateWithDow(item.dateFrom, includeYear = !sameYear))",
+            ),
+            (
+                "append(formatDateWithDow(item.dateTo, en, includeYear = true))",
+                "append(formatDateWithDow(item.dateTo, includeYear = true))",
+            ),
+            (
+                "append(formatDateWithDow(item.dateFrom, en, includeYear = true))",
+                "append(formatDateWithDow(item.dateFrom, includeYear = true))",
+            ),
+            (
+                """    internal fun getNewRequestBlockReason(targetDate: LocalDate, en: Boolean): String? =
+        ShiftDomainUtils.getNewRequestBlockReason(context, targetDate, en)""",
+                """    internal fun getNewRequestBlockReason(targetDate: LocalDate): String? =
+        ShiftDomainUtils.getNewRequestBlockReason(context, targetDate)""",
+            ),
+        ],
+    ),
+    (
+        "NativeRequestsFormSheet.kt",
+        [
+            ("var blockMsg = getNewRequestBlockReason(dateFrom, en)", "var blockMsg = getNewRequestBlockReason(dateFrom)"),
+            ("blockMsg = getNewRequestBlockReason(cursor, en)", "blockMsg = getNewRequestBlockReason(cursor)"),
+            ("blockMsg = getNewRequestBlockReason(effectiveEnd, en)", "blockMsg = getNewRequestBlockReason(effectiveEnd)"),
+        ],
+    ),
+    (
+        "NativeShiftsView.kt",
+        [
+            (
+                '    internal fun formatShiftBreakdown(morning: Int, evening: Int, night: Int, @Suppress("UNUSED_PARAMETER") en: Boolean = false): String {',
+                "    internal fun formatShiftBreakdown(morning: Int, evening: Int, night: Int): String {",
+            ),
+            (
+                "    internal fun createDialogCloseButton(en: Boolean, onClick: () -> Unit): Button =",
+                "    internal fun createDialogCloseButton(onClick: () -> Unit): Button =",
+            ),
+        ],
+    ),
+    (
+        "NativeShiftsDialogs.kt",
+        [
+            ("createDialogCloseButton(en) { dialog.dismiss() },", "createDialogCloseButton { dialog.dismiss() },"),
+            (
+                "val breakdown = formatShiftBreakdown(stats.morningCount, stats.eveningCount, stats.nightCount, en)",
+                "val breakdown = formatShiftBreakdown(stats.morningCount, stats.eveningCount, stats.nightCount)",
+            ),
+            ("createDialogCloseButton(en) {", "createDialogCloseButton {"),
+            (
+                """internal fun NativeShiftsView.getNewRequestBlockReason(targetDate: LocalDate, en: Boolean): String? =
+    ShiftDomainUtils.getNewRequestBlockReason(context, targetDate, en)""",
+                """internal fun NativeShiftsView.getNewRequestBlockReason(targetDate: LocalDate): String? =
+    ShiftDomainUtils.getNewRequestBlockReason(context, targetDate)""",
+            ),
+        ],
+    ),
+    (
+        "NativeShiftsGridRenderer.kt",
+        [
+            (
+                "val pBreakdown = formatShiftBreakdown(pStats.morningCount, pStats.eveningCount, pStats.nightCount, en)",
+                "val pBreakdown = formatShiftBreakdown(pStats.morningCount, pStats.eveningCount, pStats.nightCount)",
+            ),
+            (
+                "val breakdown = formatShiftBreakdown(morningCount, eveningCount, nightCount, en)",
+                "val breakdown = formatShiftBreakdown(morningCount, eveningCount, nightCount)",
+            ),
+        ],
+    ),
+    (
+        "NativeShiftsSearchSheet.kt",
+        [
+            ("createDialogCloseButton(en) { dialog.dismiss() },", "createDialogCloseButton { dialog.dismiss() },"),
+        ],
+    ),
+    (
+        "NativeShiftsWeekListSheet.kt",
+        [
+            ("createDialogCloseButton(en) {", "createDialogCloseButton {"),
+            ("val blockReason = getNewRequestBlockReason(entry.date, en)", "val blockReason = getNewRequestBlockReason(entry.date)"),
+        ],
+    ),
+    (
+        "NativeStampFormSheet.kt",
+        [
+            ("createSheetCloseButton(en) { dialog.dismiss() },", "createSheetCloseButton { dialog.dismiss() },"),
+            (
+                "internal fun NativeStampView.createSheetCloseButton(en: Boolean, onClick: () -> Unit): Button =",
+                "internal fun NativeStampView.createSheetCloseButton(onClick: () -> Unit): Button =",
+            ),
+        ],
+    ),
+    (
+        "NativeStampShiftLogic.kt",
+        [
+            ("val dur = formatDurationCompact(remainingMins, en)", "val dur = formatDurationCompact(remainingMins)"),
+            ("val over = formatDurationCompact(-remainingMins, en)", "val over = formatDurationCompact(-remainingMins)"),
+            (
+                'internal fun NativeStampView.formatDurationCompact(mins: Long, @Suppress("UNUSED_PARAMETER") en: Boolean = false): String {',
+                "internal fun NativeStampView.formatDurationCompact(mins: Long): String {",
+            ),
+            ("val durStr = formatDurationCompact(completed.actualMinutes, en)", "val durStr = formatDurationCompact(completed.actualMinutes)"),
+            ("val dStr = formatDurationCompact(abs(d), en)", "val dStr = formatDurationCompact(abs(d))"),
+            ("val durStr = formatDurationCompact(mins, en)", "val durStr = formatDurationCompact(mins)"),
+        ],
+    ),
+    (
+        "NativeStampView.kt",
+        [
+            ("val remStr = formatDurationCompact(remMins, en)", "val remStr = formatDurationCompact(remMins)"),
+        ],
+    ),
+    (
+        "SettingsDialogComponents.kt",
+        [
+            (
+                """    fun showUnsavedChangesSheet(
+        en: Boolean,
+        onDiscard: () -> Unit,""",
+                """    fun showUnsavedChangesSheet(
+        onDiscard: () -> Unit,""",
+            ),
+            (
+                """    fun checkForAppUpdate(
+        @Suppress("UNUSED_PARAMETER") en: Boolean,
+        isDialogDismissedProvider: () -> Boolean,""",
+                """    fun checkForAppUpdate(
+        isDialogDismissedProvider: () -> Boolean,""",
+            ),
+        ],
+    ),
+    (
+        "SettingsDialogHelper.kt",
+        [
+            (
+                """            ui.showUnsavedChangesSheet(
+                en = en,
+                onDiscard = {""",
+                """            ui.showUnsavedChangesSheet(
+                onDiscard = {""",
+            ),
+            (
+                """        ui.checkForAppUpdate(
+            en = en,
+            isDialogDismissedProvider = { isDialogDismissed },""",
+                """        ui.checkForAppUpdate(
+            isDialogDismissedProvider = { isDialogDismissed },""",
+            ),
+        ],
+    ),
+]
 
-    old_demo_launch = """        if (DemoModeHelper.isDemoEnabled(this)) {
-            scope.launch(Dispatchers.IO) {"""
-    new_demo_launch = """        if (DemoModeHelper.isDemoEnabled(this)) {
-            manualSyncJob = scope.launch(Dispatchers.IO) {"""
-    if old_demo_launch in text:
-        text = text.replace(old_demo_launch, new_demo_launch, 1)
 
-    old_real_launch = """        scope.launch {
-            val syncResult = ShiftSyncCoordinator.fetchAndParseMonths("""
-    new_real_launch = """        manualSyncJob = scope.launch {
-            val syncResult = ShiftSyncCoordinator.fetchAndParseMonths("""
-    if old_real_launch in text:
-        text = text.replace(old_real_launch, new_real_launch, 1)
-
-    old_notif_cancel = """        if (notifId > 0) {
-            intent?.removeExtra("NOTIF_ID")
-            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            nm.cancel(notifId)
-        }"""
-    new_notif_cancel = """        if (notifId > 0) {
-            intent?.removeExtra("NOTIF_ID")
-            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            nm.cancel(notifId)
-            ShiftReminderReceiver.cancelLivePillUpdateAlarm(this, notifId)
-        }"""
-    if "ShiftReminderReceiver.cancelLivePillUpdateAlarm(this, notifId)" not in text and old_notif_cancel in text:
-        text = text.replace(old_notif_cancel, new_notif_cancel, 1)
-
-    if text != orig:
-        write_text_keep_nl(path, text, nl)
-        print("  [PÄIVITETTY] MainActivity.kt: manualSyncJob-vartija & Live-hälytyksen peruminen")
-        return True
-    print("  [OK - jo sovellettu] MainActivity.kt")
-    return False
+# ==============================================================================
+# 2. 22 duplikaatin strings.xml-avaimen yhdistäminen (drop_key -> keep_key)
+# ==============================================================================
+DUPLICATE_STRING_REDIRECTS: list[tuple[str, str]] = [
+    ("ui_08228954", "app_name"),
+    ("ui_b60ddba9", "cd_more_actions"),
+    ("ui_032082a9", "cd_week_list"),
+    ("ui_8ea76a21", "notif_default_shift_title"),
+    ("notif_stamp_in_full", "stamp_btn_in_caps"),
+    ("qs_tile_clock_in", "stamp_btn_clock_in"),
+    ("qs_tile_clock_out", "stamp_btn_clock_out"),
+    ("ui_85b128a8", "qs_title_preview"),
+    ("ui_89ca911b", "req_err_session_expired"),
+    ("ui_01bf96af", "req_status_approved"),
+    ("ui_7c52c084", "req_status_pending"),
+    ("ui_c3f4907d", "settings_lang_auto"),
+    ("ui_e5b88172", "settings_org_preview_demo"),
+    ("ui_67e0a561", "stamp_dir_in"),
+    ("ui_f026cd11", "stamp_dir_out"),
+    ("ui_01dc99f0", "stamp_err_save_failed"),
+    ("ui_59700ac3", "stamp_err_token_missing"),
+    ("ui_ead027e5", "stamp_err_validate_failed"),
+    ("widget_stamp_in_short", "stamp_short_in_caps"),
+    ("ui_f29239cb", "stamp_short_out_caps"),
+    ("ui_d30daf95", "stamp_status_refreshing_session"),
+    ("ui_963e71f9", "ui_07970f68"),
+]
 
 
 def main() -> int:
@@ -716,25 +488,85 @@ def main() -> int:
         return 1
 
     pkg = root / "app/src/main/java/fi/numeron/vuorovahti"
-    changed = 0
+    res = root / "app/src/main/res"
+    changed_files: set[Path] = set()
 
-    for fname, fn in [
-        ("SettingsDialogHelper.kt", patch_settings_dialog_helper),
-        ("NativeStampShiftLogic.kt", patch_native_stamp_shift_logic),
-        ("NativeStampView.kt", patch_native_stamp_view),
-        ("NativeShiftsView.kt", patch_native_shifts_view),
-        ("ShiftReminderReceiver.kt", patch_shift_reminder_receiver),
-        ("MainActivity.kt", patch_main_activity),
-    ]:
+    # Vaihe 1: Kuolleet funktiot & käyttämättömät `en`-parametrit
+    for fname, pairs in CODE_REPLACEMENTS:
         p = pkg / fname
         if not p.exists():
-            print(f"  [VIRHE] Tiedostoa ei löytynyt: {fname}")
+            print(f"[VIRHE] Tiedostoa ei löytynyt: {fname}")
             return 1
-        print(f"Käsitellään: {p.relative_to(root)}")
-        if fn(p):
-            changed += 1
+        text, nl = read_text_keep_nl(p)
+        orig = text
+        for old_s, new_s in pairs:
+            if old_s in text:
+                text = text.replace(old_s, new_s)
+        if text != orig:
+            write_text_keep_nl(p, text, nl)
+            changed_files.add(p)
 
-    print(f"\nValmis! Muokattuja tiedostoja: {changed}.")
+    # Vaihe 2: Duplikaattien strings.xml-viittausten uudelleenohjaus (.kt ja layout/manifest .xml)
+    for kt_file in sorted(pkg.glob("*.kt")):
+        text, nl = read_text_keep_nl(kt_file)
+        orig = text
+        for drop_k, keep_k in DUPLICATE_STRING_REDIRECTS:
+            text = re.sub(rf"\bR\.string\.{re.escape(drop_k)}\b", f"R.string.{keep_k}", text)
+        if text != orig:
+            write_text_keep_nl(kt_file, text, nl)
+            changed_files.add(kt_file)
+
+    for xml_file in sorted((root / "app/src/main").rglob("*.xml")):
+        if xml_file.name == "strings.xml":
+            continue
+        text, nl = read_text_keep_nl(xml_file)
+        orig = text
+        for drop_k, keep_k in DUPLICATE_STRING_REDIRECTS:
+            text = text.replace(f"@string/{drop_k}", f"@string/{keep_k}")
+        if text != orig:
+            write_text_keep_nl(xml_file, text, nl)
+            changed_files.add(xml_file)
+
+    # Poista 22 duplikaattiavainta molemmista strings.xml-tiedostoista
+    removed_str_keys = 0
+    for rel in ["values/strings.xml", "values-fi/strings.xml"]:
+        sp = res / rel
+        if not sp.exists():
+            continue
+        text, nl = read_text_keep_nl(sp)
+        orig = text
+        for drop_k, _ in DUPLICATE_STRING_REDIRECTS:
+            new_t = re.sub(
+                rf'^\s*<string\s+name="{re.escape(drop_k)}"[^>]*>.*?</string>\s*\n',
+                "",
+                text,
+                flags=re.MULTILINE,
+            )
+            if new_t != text:
+                if rel == "values/strings.xml":
+                    removed_str_keys += 1
+                text = new_t
+        if text != orig:
+            write_text_keep_nl(sp, text, nl)
+            changed_files.add(sp)
+
+    # Vaihe 3: Poista kaikki käyttämättömät `val en = DemoModeHelper.isEnglish(...)` -rivit & käyttämättömät importit
+    total_en_removed = 0
+    for kt_file in sorted(pkg.glob("*.kt")):
+        text, nl = read_text_keep_nl(kt_file)
+        orig = text
+        text, n_en = remove_unused_val_en_lines(text)
+        total_en_removed += n_en
+        text = remove_unused_imports_in_text(text)
+        if text != orig:
+            write_text_keep_nl(kt_file, text, nl)
+            changed_files.add(kt_file)
+
+    for p in sorted(changed_files):
+        print(f"  [PÄIVITETTY] {p.relative_to(root)}")
+
+    print(f"\nValmis! Muokattuja tiedostoja: {len(changed_files)}.")
+    print(f"Poistettuja käyttämättömiä `val en` -rivejä: {total_en_removed}, yhdistettyjä duplikaattiavaimia: {removed_str_keys}.")
     print("Huom: app/build.gradle.kts-versiota ei korotettu, koska build.yml hoitaa versionkorotuksen.")
     return 0
 
