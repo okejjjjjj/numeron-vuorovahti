@@ -80,13 +80,41 @@ object UiStyleHelper {
 
     private enum class SurfaceStyle { LIGHT, AMOLED, DARK }
 
+    @Volatile
+    private var cachedThemeMode: String? = null
+
+    fun invalidateThemeCache() {
+        cachedThemeMode = null
+    }
+
+    fun setThemeMode(context: Context, mode: String) {
+        val normalized = when (mode.trim()) {
+            THEME_LIGHT -> THEME_LIGHT
+            THEME_DARK -> THEME_DARK
+            THEME_AMOLED -> THEME_AMOLED
+            else -> THEME_SYSTEM
+        }
+        cachedThemeMode = normalized
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putString(PREF_THEME_MODE, normalized)
+            .putBoolean("amoled_black_theme", normalized == THEME_AMOLED)
+            .apply()
+    }
+
     fun getThemeMode(context: Context): String {
+        cachedThemeMode?.let { return it }
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val saved = prefs.getString(PREF_THEME_MODE, null)?.trim()
-        if (saved == THEME_SYSTEM || saved == THEME_LIGHT || saved == THEME_DARK || saved == THEME_AMOLED) {
-            return saved
+        val resolved = if (saved == THEME_SYSTEM || saved == THEME_LIGHT || saved == THEME_DARK || saved == THEME_AMOLED) {
+            saved
+        } else if (prefs.getBoolean("amoled_black_theme", false)) {
+            THEME_AMOLED
+        } else {
+            THEME_SYSTEM
         }
-        return if (prefs.getBoolean("amoled_black_theme", false)) THEME_AMOLED else THEME_SYSTEM
+        cachedThemeMode = resolved
+        return resolved
     }
 
     fun isSystemDarkMode(context: Context): Boolean {

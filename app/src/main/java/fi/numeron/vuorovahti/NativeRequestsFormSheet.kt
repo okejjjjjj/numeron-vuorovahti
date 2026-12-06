@@ -662,19 +662,18 @@ internal fun NativeRequestsView.openRequestFormSheetInternal(
                 return@setOnClickListener
             }
             if (!isEdit) {
-                var blockMsg = getNewRequestBlockReason(dateFrom)
-                if (blockMsg == null && effectiveEnd.isAfter(dateFrom)) {
-                    var cursor = dateFrom.plusDays(1)
-                    var guardDays = 0
-                    while (!cursor.isAfter(effectiveEnd) && guardDays < 366) {
-                        blockMsg = getNewRequestBlockReason(cursor)
-                        if (blockMsg != null) break
-                        cursor = cursor.plusDays(1)
-                        guardDays++
-                    }
-                    if (blockMsg == null) {
-                        blockMsg = getNewRequestBlockReason(effectiveEnd)
-                    }
+                val anchorMonday = ShiftDomainUtils.resolvePeriodAnchorMonday(context)
+                var blockMsg: String? = null
+                var cursor = dateFrom
+                var guardPeriods = 0
+                while (!cursor.isAfter(effectiveEnd) && guardPeriods < 24) {
+                    blockMsg = getNewRequestBlockReason(cursor)
+                    if (blockMsg != null) break
+                    cursor = ShiftDomainUtils.resolvePeriodRange(cursor, anchorMonday).end.plusDays(1)
+                    guardPeriods++
+                }
+                if (blockMsg == null) {
+                    blockMsg = getNewRequestBlockReason(effectiveEnd)
                 }
                 if (blockMsg != null) {
                     Toast.makeText(context, blockMsg, Toast.LENGTH_SHORT).show()

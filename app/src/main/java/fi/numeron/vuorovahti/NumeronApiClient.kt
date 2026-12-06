@@ -1353,7 +1353,6 @@ object NumeronApiClient {
                     if (!d.isBefore(weekMonday) && !d.isAfter(weekSunday)) {
                         byDate[d] = DayListEntry(
                             date = d,
-                            weekLabel = "",
                             shifts = day.shifts,
                             absences = day.absences,
                             comments = emptyList(),
@@ -1387,7 +1386,6 @@ object NumeronApiClient {
             result.add(
                 byDate[cur] ?: DayListEntry(
                     date = cur,
-                    weekLabel = "",
                     shifts = emptyList(),
                     absences = emptyList(),
                     comments = emptyList(),

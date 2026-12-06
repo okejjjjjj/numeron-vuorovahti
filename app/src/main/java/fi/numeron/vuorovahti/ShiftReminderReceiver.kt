@@ -1443,7 +1443,7 @@ class BackgroundSyncWorker(
             )
         } else {
             if (BackgroundAuthHelper.ensureAuthenticatedSession(appContext)) {
-                ShiftSyncCoordinator.SyncResult(emptyList(), emptySet(), extendedIncluded = false)
+                ShiftSyncCoordinator.SyncResult(emptyList(), emptySet())
             } else {
                 null
             }

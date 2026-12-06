@@ -772,7 +772,6 @@ object SettingsDialogHelper {
             val newHighlightOther = switchHighlightOther.isChecked
             val newHomeUnit = editHomeUnit.text.toString().trim()
             val newTintedShifts = shiftStylePicker.isTinted()
-            val newAmoledTheme = (selectedThemeMode == UiStyleHelper.THEME_AMOLED)
             val newGuardEnabled = switchForgottenGuard.isChecked
             val guardMins = guardSlider.getValue()
             val newLivePillChecked = switchLivePill?.isChecked
@@ -832,8 +831,6 @@ object SettingsDialogHelper {
                     .putBoolean("highlight_other_location_shifts", newHighlightOther)
                     .putString("home_unit_name", newHomeUnit)
                     .putBoolean(UiStyleHelper.PREF_TINTED_SHIFTS, newTintedShifts)
-                    .putString(UiStyleHelper.PREF_THEME_MODE, selectedThemeMode)
-                    .putBoolean("amoled_black_theme", newAmoledTheme)
                     .putBoolean("forgotten_stamp_guard_enabled", newGuardEnabled)
                     .putInt("forgotten_stamp_guard_minutes", guardMins)
                     .putString("calendar_user_tag", userTag)
@@ -844,6 +841,7 @@ object SettingsDialogHelper {
                     .also { if (newLivePillChecked != null) it.putBoolean(ShiftReminderReceiver.PREF_LIVE_PILL_ENABLED, newLivePillChecked) }
                     .also { if (selectedCal != null) it.putLong("calendar_id", selectedCal.id) }
                     .apply()
+                UiStyleHelper.setThemeMode(appCtxForSave, selectedThemeMode)
                 DemoModeHelper.setAppLanguage(appCtxForSave, selectedAppLanguage)
 
                 val turnedOnSync = !initialSyncCalendar && newSyncCalendar

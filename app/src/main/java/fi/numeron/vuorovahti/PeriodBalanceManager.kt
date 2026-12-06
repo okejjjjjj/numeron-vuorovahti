@@ -75,14 +75,12 @@ data class DayBalanceInfo(
     val changeKind: DayShiftChangeKind = DayShiftChangeKind.NONE,
     val actualStartText: String = "",
     val actualEndText: String = "",
-    val relatedMoveDate: LocalDate? = null,
-    val relatedMoveTimes: String = ""
+    val relatedMoveDate: LocalDate? = null
 )
 
 data class PeriodBalanceResult(
     val periodStart: LocalDate,
     val periodEnd: LocalDate,
-    val baseline: PeriodBaseline,
     val plannedMinutes: Int,
     val effectiveMinutes: Int,
     val diffMinutes: Int,
@@ -338,7 +336,6 @@ object PeriodBalanceManager {
         return PeriodBalanceResult(
             periodStart = periodStart,
             periodEnd = periodEnd,
-            baseline = baseline,
             plannedMinutes = baseline.totalPlannedMinutes(),
             effectiveMinutes = eff,
             diffMinutes = diff,
@@ -468,7 +465,7 @@ object PeriodBalanceManager {
                 frozenPlannedMinutes = 0
             )
             version++
-            persistLocked(context)
+            schedulePersistLocked(context)
         }
         return true
     }
@@ -478,8 +475,21 @@ object PeriodBalanceManager {
             ensureLoadedLocked(context)
             if (baselines.remove(periodStart) != null) {
                 version++
-                persistLocked(context)
+                schedulePersistLocked(context)
             }
+        }
+    }
+
+    private fun schedulePersistLocked(context: Context) {
+        val appCtx = context.applicationContext
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            AppCoroutines.launchIo {
+                synchronized(lock) {
+                    persistLocked(appCtx)
+                }
+            }
+        } else {
+            persistLocked(appCtx)
         }
     }
 
@@ -513,16 +523,7 @@ object PeriodBalanceManager {
                     lastCreditedSickMinutes = creditedSickMinutes
                 )
                 if (shouldFreezeNow) version++
-                val appCtx = context.applicationContext
-                if (Looper.myLooper() == Looper.getMainLooper()) {
-                    AppCoroutines.launchIo {
-                        synchronized(lock) {
-                            persistLocked(appCtx)
-                        }
-                    }
-                } else {
-                    persistLocked(appCtx)
-                }
+                schedulePersistLocked(context)
             }
         }
     }
@@ -646,7 +647,6 @@ object PeriodBalanceManager {
         return PeriodBalanceResult(
             periodStart = periodStart,
             periodEnd = periodEnd,
-            baseline = baseline,
             plannedMinutes = totalPlanned,
             effectiveMinutes = totalEffective,
             diffMinutes = totalDiff,
@@ -756,24 +756,8 @@ object PeriodBalanceManager {
             if (cand.removedDate in usedRemoved || cand.addedDate in usedAdded) continue
             val rInfo = dayDetails[cand.removedDate] ?: continue
             val aInfo = dayDetails[cand.addedDate] ?: continue
-            val addedTimes = if (aInfo.actualStartText.isNotEmpty() && aInfo.actualEndText.isNotEmpty()) {
-                "${aInfo.actualStartText}–${aInfo.actualEndText}"
-            } else {
-                ""
-            }
-            val removedTimes = if (rInfo.plannedStartText.isNotEmpty() && rInfo.plannedEndText.isNotEmpty()) {
-                "${rInfo.plannedStartText}–${rInfo.plannedEndText}"
-            } else {
-                ""
-            }
-            dayDetails[cand.removedDate] = rInfo.copy(
-                relatedMoveDate = cand.addedDate,
-                relatedMoveTimes = addedTimes
-            )
-            dayDetails[cand.addedDate] = aInfo.copy(
-                relatedMoveDate = cand.removedDate,
-                relatedMoveTimes = removedTimes
-            )
+            dayDetails[cand.removedDate] = rInfo.copy(relatedMoveDate = cand.addedDate)
+            dayDetails[cand.addedDate] = aInfo.copy(relatedMoveDate = cand.removedDate)
             usedRemoved.add(cand.removedDate)
             usedAdded.add(cand.addedDate)
         }

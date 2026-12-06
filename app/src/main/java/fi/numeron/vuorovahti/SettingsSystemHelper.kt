@@ -212,6 +212,7 @@ internal object SettingsSystemHelper {
             .clear()
             .apply()
         DemoModeHelper.invalidateLanguageCache()
+        UiStyleHelper.invalidateThemeCache()
         ShiftWidgetProvider.updateAllWidgets(appCtx)
         QuickStampTileService.requestTileUpdate(appCtx)
     }

@@ -63,7 +63,6 @@ data class OtherEmployeeRequestCount(
 
 data class DayListEntry(
     val date: LocalDate,
-    val weekLabel: String,
     val shifts: List<CalendarDisplayShift>,
     val absences: List<CalendarDisplayAbsence>,
     val comments: List<String>,
@@ -644,17 +643,8 @@ object NumeronParser {
     fun parseDayListRangeHtml(listHtml: String): List<DayListEntry> {
         val doc = Jsoup.parse(listHtml)
         val entries = mutableListOf<DayListEntry>()
-        var currentWeekLabel = ""
 
-        for (el in doc.select(".schedule-week-separator, div.schedule-day-container[date]")) {
-            if (el.hasClass("schedule-week-separator")) {
-                currentWeekLabel = el.selectFirst(".schedule-week-separator-text")
-                    ?.text()
-                    ?.replace(WHITESPACE_REGEX, " ")
-                    ?.trim()
-                    .orEmpty()
-                continue
-            }
+        for (el in doc.select("div.schedule-day-container[date]")) {
 
             val dateAttr = el.attr("date").trim()
             val dateParts = dateAttr.split("-")
@@ -785,7 +775,6 @@ object NumeronParser {
             entries.add(
                 DayListEntry(
                     date = date,
-                    weekLabel = currentWeekLabel,
                     shifts = shifts,
                     absences = absences,
                     comments = comments,

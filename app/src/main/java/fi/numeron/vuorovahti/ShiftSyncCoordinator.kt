@@ -18,8 +18,7 @@ internal object ShiftSyncCoordinator {
 
     data class SyncResult(
         val shifts: List<WorkShift>,
-        val fetchedMonths: Set<YearMonth>,
-        val extendedIncluded: Boolean
+        val fetchedMonths: Set<YearMonth>
     )
 
     fun isExtendedLeaveSyncDue(context: Context, nowMs: Long = System.currentTimeMillis()): Boolean {
@@ -153,8 +152,7 @@ internal object ShiftSyncCoordinator {
 
         SyncResult(
             shifts = merged,
-            fetchedMonths = fetchedMonths,
-            extendedIncluded = allExtendedSucceeded
+            fetchedMonths = fetchedMonths
         )
     }
 }

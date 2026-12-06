@@ -39,7 +39,6 @@ private val GENERIC_SHIFT_NAMES = setOf(
 
 internal fun NativeShiftsView.buildDemoWeekEntries(wkMon: LocalDate): List<DayListEntry> {
     val demoShifts = DemoModeHelper.generateDemoWorkShifts(context)
-    val weekLabel = "${wkMon.format(FMT_SHORT_DATE)}–${wkMon.plusDays(6).format(FMT_DATE_SINGLE)}"
     val monthCache = HashMap<YearMonth, MonthDisplayData?>()
     val entries = ArrayList<DayListEntry>(7)
     for (off in 0L..6L) {
@@ -57,7 +56,6 @@ internal fun NativeShiftsView.buildDemoWeekEntries(wkMon: LocalDate): List<DayLi
         entries.add(
             DayListEntry(
                 date = d,
-                weekLabel = weekLabel,
                 shifts = dayData?.shifts.orEmpty(),
                 absences = dayData?.absences.orEmpty(),
                 comments = comments,
