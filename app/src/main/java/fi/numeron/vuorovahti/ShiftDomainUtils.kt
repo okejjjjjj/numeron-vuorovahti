@@ -31,8 +31,8 @@ internal object ShiftDomainUtils {
     const val MOBILE_UA =
         "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36"
 
-    val FI_WEEKDAYS = arrayOf("Ma", "Ti", "Ke", "To", "Pe", "La", "Su")
-    val EN_WEEKDAYS = arrayOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+    fun getWeekdaysShort(context: Context): Array<String> =
+        DemoModeHelper.strArray(context, R.array.weekdays_short)
 
     val FMT_TIME: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
     val FMT_TIME_H_MM: DateTimeFormatter = DateTimeFormatter.ofPattern("H:mm")
@@ -270,15 +270,11 @@ internal object ShiftDomainUtils {
         )
     }
 
-    fun formatCompactRequestBulletinHeadline(item: BulletinItem, en: Boolean): String? {
+    fun formatCompactRequestBulletinHeadline(context: Context, item: BulletinItem): String? {
         val dl = parseRequestDeadlineFromBulletin(item)
         if (dl != null && dl.periodLabel.isNotBlank()) {
             val ddmm = dl.deadlineDate.format(FMT_DAY_MONTH_PADDED)
-            return if (en) {
-                "Requests for period ${dl.periodLabel} by $ddmm"
-            } else {
-                "Toiveet jaksolle ${dl.periodLabel} $ddmm mennessä"
-            }
+            return DemoModeHelper.str(context, R.string.req_deadline_compact, dl.periodLabel, ddmm)
         }
 
         // Varapolku: tiedotteessa on toive-maininta, jaksonumero ja jättöpäivä, mutta ei suluissa olevaa aikaväliä
@@ -310,11 +306,7 @@ internal object ShiftDomainUtils {
         if (dDay !in 1..31 || dMonth !in 1..12) return null
 
         val ddmm = "${dDay.toString().padStart(2, '0')}.${dMonth.toString().padStart(2, '0')}."
-        return if (en) {
-            "Requests for period $periodLabel by $ddmm"
-        } else {
-            "Toiveet jaksolle $periodLabel $ddmm mennessä"
-        }
+        return DemoModeHelper.str(context, R.string.req_deadline_compact, periodLabel, ddmm)
     }
 
     fun parseRequestDeadlinesFromBulletins(items: List<BulletinItem>): List<PeriodRequestDeadline> {
@@ -345,37 +337,29 @@ internal object ShiftDomainUtils {
             ?.takeIf { !today.isAfter(it.deadlineDate) }
     }
 
-    fun getNewRequestBlockReason(context: Context, targetDate: LocalDate, en: Boolean): String? {
+    fun getNewRequestBlockReason(context: Context, targetDate: LocalDate, @Suppress("UNUSED_PARAMETER") en: Boolean = false): String? {
         val today = LocalDate.now()
         val anchorMonday = resolvePeriodAnchorMonday(context)
         val targetIdx = resolvePeriodRange(targetDate, anchorMonday).index
         val currentIdx = resolvePeriodRange(today, anchorMonday).index
         if (targetIdx < currentIdx) {
-            return if (en) {
-                "You cannot submit requests for a past list"
-            } else {
-                "Et voi esittää toiveita menneelle listalle"
-            }
+            return DemoModeHelper.str(context, R.string.req_block_past_list)
         }
         if (targetIdx == currentIdx) {
-            return if (en) {
-                "You cannot submit requests for the current list"
-            } else {
-                "Et voi esittää toiveita meneillään olevalle listalle"
-            }
+            return DemoModeHelper.str(context, R.string.req_block_current_list)
         }
 
         val bulletinDeadline = findRawBulletinDeadlineForDate(context, targetDate)
         if (bulletinDeadline != null) {
             return if (today.isAfter(bulletinDeadline.deadlineDate)) {
-                if (en) "Request deadline has ended" else "Toiveiden jättöaika on päättynyt"
+                DemoModeHelper.str(context, R.string.req_block_deadline_ended)
             } else {
                 null
             }
         }
 
         return if (targetIdx == currentIdx + 1L || targetIdx == currentIdx + 2L) {
-            if (en) "Request deadline has ended" else "Toiveiden jättöaika on päättynyt"
+            DemoModeHelper.str(context, R.string.req_block_deadline_ended)
         } else {
             null
         }

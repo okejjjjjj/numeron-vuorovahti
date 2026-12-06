@@ -592,7 +592,7 @@ object NumeronApiClient {
             val token = activeState.verificationToken
             if (token.isBlank()) {
                 return StampSubmitResult.Failed(
-                    if (en) "Security token missing" else "Turvatunniste puuttuu",
+                    DemoModeHelper.str(context, R.string.stamp_err_token_missing),
                     fallbackToWebView = true
                 ) to false
             }
@@ -620,7 +620,7 @@ object NumeronApiClient {
             }
             if (valResp == null || valResp.statusCode != 200) {
                 return StampSubmitResult.Failed(
-                    if (en) "Stamp validation failed" else "Leimauksen tarkistus epäonnistui",
+                    DemoModeHelper.str(context, R.string.stamp_err_validate_failed),
                     fallbackToWebView = true
                 ) to false
             }
@@ -631,7 +631,7 @@ object NumeronApiClient {
                     val obj = JSONObject(trimmedVal)
                     if (obj.has("success") && !obj.optBoolean("success", true)) {
                         val msg = optCleanString(obj, "message")
-                            .ifEmpty { if (en) "Stamping is not allowed right now." else "Leimaus ei ole juuri nyt sallittu." }
+                            .ifEmpty { DemoModeHelper.str(context, R.string.stamp_err_not_allowed) }
                         return StampSubmitResult.ValidationRejected(msg) to false
                     }
                 } catch (_: Exception) {
@@ -639,12 +639,8 @@ object NumeronApiClient {
             }
 
             // 2. SaveStamp
-            val dirLabel = if (en) {
-                if (eventType == "IN") "In" else "Out"
-            } else {
-                if (eventType == "IN") "Sisään" else "Ulos"
-            }
-            onStatusUpdate?.invoke(if (en) "Sending stamp ($dirLabel)…" else "Lähetetään leimaus ($dirLabel)…")
+            val dirLabel = DemoModeHelper.str(context, if (eventType == "IN") R.string.stamp_dir_in else R.string.stamp_dir_out)
+            onStatusUpdate?.invoke(DemoModeHelper.str(context, R.string.stamp_status_sending, dirLabel))
 
             val saveBody = formEncode(
                 listOf(
@@ -666,7 +662,7 @@ object NumeronApiClient {
             }
             if (saveResp == null || saveResp.statusCode != 200 || saveResp.body.isBlank()) {
                 return StampSubmitResult.Failed(
-                    if (en) "Could not save stamp" else "Leimauksen tallennus epäonnistui",
+                    DemoModeHelper.str(context, R.string.stamp_err_save_failed),
                     fallbackToWebView = true
                 ) to false
             }
@@ -723,7 +719,7 @@ object NumeronApiClient {
             }
 
             return StampSubmitResult.Failed(
-                if (en) "Could not confirm stamp automatically" else "Leimausta ei voitu vahvistaa automaattisesti",
+                DemoModeHelper.str(context, R.string.stamp_err_confirm_auto),
                 fallbackToWebView = false
             ) to false
         }
@@ -732,7 +728,7 @@ object NumeronApiClient {
         if (firstResult != null) return@withContext firstResult
 
         if (needsReauth) {
-            onStatusUpdate?.invoke(if (en) "Refreshing session…" else "Uusitaan istuntoa…")
+            onStatusUpdate?.invoke(DemoModeHelper.str(context, R.string.stamp_status_refreshing_session))
             val freshState = fetchStampingState(context, forceRefreshSession = true)
             if (freshState != null) {
                 if (expectedDirection != null && !freshState.nextDirection.equals(expectedDirection, ignoreCase = true)) {
@@ -744,7 +740,7 @@ object NumeronApiClient {
         }
 
         StampSubmitResult.Failed(
-            if (en) "Session expired – please try again" else "Istunto vanhentunut – kokeile uudelleen",
+            DemoModeHelper.str(context, R.string.stamp_err_session_retry),
             fallbackToWebView = true
         )
     }

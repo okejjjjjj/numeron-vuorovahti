@@ -16,8 +16,6 @@ import android.widget.LinearLayout.VERTICAL
 import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
-import fi.numeron.vuorovahti.NativeShiftsView.Companion.EN_WEEKDAYS
-import fi.numeron.vuorovahti.NativeShiftsView.Companion.FI_WEEKDAYS
 import fi.numeron.vuorovahti.NativeShiftsView.Companion.FMT_DATE_PADDED
 import fi.numeron.vuorovahti.NativeShiftsView.Companion.FMT_DATE_SINGLE
 import fi.numeron.vuorovahti.NativeShiftsView.Companion.FMT_SHORT_DATE
@@ -247,8 +245,8 @@ internal fun NativeShiftsView.showSurroundingDaysListSheet(initialDate: LocalDat
                 targetView = dayCard
             }
 
-            val dow = (if (en) EN_WEEKDAYS else FI_WEEKDAYS)[entry.date.dayOfWeek.value - 1]
-            val holiday = if (showHolidays) FinnishHolidays.getHolidayName(entry.date, en) else null
+            val dow = ShiftDomainUtils.getWeekdaysShort(context)[entry.date.dayOfWeek.value - 1]
+            val holiday = if (showHolidays) FinnishHolidays.getHolidayName(context, entry.date) else null
 
             val dayHeaderRow = LinearLayout(context).apply {
                 orientation = HORIZONTAL
@@ -298,8 +296,7 @@ internal fun NativeShiftsView.showSurroundingDaysListSheet(initialDate: LocalDat
                         onOpenRequestSheet(
                             entry.date,
                             null,
-                            if (en) "New request (${entry.date.format(FMT_DATE_PADDED)})"
-                            else "Uusi toive (${entry.date.format(FMT_DATE_PADDED)})"
+                            DemoModeHelper.str(context, R.string.req_new_for_date, entry.date.format(FMT_DATE_PADDED))
                         )
                     }
                 }
@@ -333,19 +330,15 @@ internal fun NativeShiftsView.showSurroundingDaysListSheet(initialDate: LocalDat
                 dayHasContent = true
                 val rh = entryShortRestMins / 60L
                 val rm = entryShortRestMins % 60L
-                val durStr = if (en) {
-                    if (rm > 0L) "${rh}h ${rm}m" else "${rh}h"
+                val durStr = if (rm > 0L) {
+                    DemoModeHelper.str(context, R.string.dur_hm, rh, rm)
                 } else {
-                    if (rm > 0L) "$rh h $rm min" else "$rh h"
+                    DemoModeHelper.str(context, R.string.dur_h, rh)
                 }
                 val (wBg, wBd, wFg) = UiStyleHelper.warningColors(context)
                 dayCard.addView(
                     TextView(context).apply {
-                        text = if (en) {
-                            "Short rest: $durStr since previous shift"
-                        } else {
-                            "Lyhyt lepoaika: $durStr edellisestä vuorosta"
-                        }
+                        text = DemoModeHelper.str(context, R.string.short_rest_banner, durStr)
                         setTextColor(UiStyleHelper.parseColorCached(wFg))
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
                         setTypeface(null, Typeface.BOLD)
@@ -375,11 +368,7 @@ internal fun NativeShiftsView.showSurroundingDaysListSheet(initialDate: LocalDat
                 val (nBg, nBd, nFg) = UiStyleHelper.negativeColors(context)
                 dayCard.addView(
                     TextView(context).apply {
-                        text = if (en) {
-                            "Credited sick leave:$timesPart ($credH h) — no negative balance"
-                        } else {
-                            "Hyvitetty sairausloma:$timesPart ($credH h) — ei kerrytä miinussaldoa"
-                        }
+                        text = DemoModeHelper.str(context, R.string.credited_sick_banner, timesPart, credH)
                         setTextColor(UiStyleHelper.parseColorCached(nFg))
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
                         setTypeface(null, Typeface.BOLD)
@@ -428,9 +417,9 @@ internal fun NativeShiftsView.showSurroundingDaysListSheet(initialDate: LocalDat
             if (showPastWeekComparison && entryDayBalance != null) {
                 dayHasContent = true
                 val diffMin = entryDayBalance.actualMinutes - entryDayBalance.plannedMinutes
-                val diffStr = PeriodBalanceManager.formatSignedExact(diffMin, en)
-                val plannedDur = formatShiftDurationExact(entryDayBalance.plannedMinutes, en)
-                val actualDur = formatShiftDurationExact(entryDayBalance.actualMinutes, en)
+                val diffStr = PeriodBalanceManager.formatSignedExact(context, diffMin)
+                val plannedDur = formatShiftDurationExact(context, entryDayBalance.plannedMinutes)
+                val actualDur = formatShiftDurationExact(context, entryDayBalance.actualMinutes)
                 val (cBg, cBd, cFg) = when {
                     diffMin > 0 -> UiStyleHelper.positiveColors(context)
                     diffMin < 0 -> UiStyleHelper.negativeColors(context)
@@ -443,11 +432,7 @@ internal fun NativeShiftsView.showSurroundingDaysListSheet(initialDate: LocalDat
                 }
                 cmpBox.addView(
                     TextView(context).apply {
-                        text = if (en) {
-                            "Planned: ${entryDayBalance.plannedStartText}–${entryDayBalance.plannedEndText} ($plannedDur)"
-                        } else {
-                            "Suunniteltu: ${entryDayBalance.plannedStartText}–${entryDayBalance.plannedEndText} ($plannedDur)"
-                        }
+                        text = DemoModeHelper.str(context, R.string.week_planned_line, entryDayBalance.plannedStartText, entryDayBalance.plannedEndText, plannedDur)
                         setTextColor(mutedColor)
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
                         UiStyleHelper.applyTabularNums(this)
@@ -455,11 +440,7 @@ internal fun NativeShiftsView.showSurroundingDaysListSheet(initialDate: LocalDat
                 )
                 cmpBox.addView(
                     TextView(context).apply {
-                        text = if (en) {
-                            "Actual: ${entry.shifts.first().startText}–${entry.shifts.last().endText} ($actualDur) • $diffStr"
-                        } else {
-                            "Toteutunut: ${entry.shifts.first().startText}–${entry.shifts.last().endText} ($actualDur) • $diffStr"
-                        }
+                        text = DemoModeHelper.str(context, R.string.week_actual_line, entry.shifts.first().startText, entry.shifts.last().endText, actualDur, diffStr)
                         setTextColor(UiStyleHelper.parseColorCached(cFg))
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
                         setTypeface(null, Typeface.BOLD)
@@ -480,23 +461,15 @@ internal fun NativeShiftsView.showSurroundingDaysListSheet(initialDate: LocalDat
             ) {
                 val relDate = entryDayBalance.relatedMoveDate
                 val relLabel = if (relDate != null) {
-                    val relDow = (if (en) EN_WEEKDAYS else FI_WEEKDAYS)[relDate.dayOfWeek.value - 1]
+                    val relDow = ShiftDomainUtils.getWeekdaysShort(context)[relDate.dayOfWeek.value - 1]
                     "$relDow ${relDate.format(FMT_SHORT_DATE)}"
                 } else {
                     ""
                 }
                 val chNote = when (entryDayBalance.changeKind) {
-                    DayShiftChangeKind.CHANGED -> if (en) {
-                        "Changed from original: ${entryDayBalance.plannedStartText}–${entryDayBalance.plannedEndText}"
-                    } else {
-                        "Muuttunut alkuperäisestä: ${entryDayBalance.plannedStartText}–${entryDayBalance.plannedEndText}"
-                    }
+                    DayShiftChangeKind.CHANGED -> DemoModeHelper.str(context, R.string.week_changed_from_orig, entryDayBalance.plannedStartText, entryDayBalance.plannedEndText)
                     DayShiftChangeKind.REMOVED -> {
-                        val base = if (en) {
-                            "Original shift removed (${entryDayBalance.plannedStartText}–${entryDayBalance.plannedEndText})"
-                        } else {
-                            "Alkuperäinen vuoro poistunut (${entryDayBalance.plannedStartText}–${entryDayBalance.plannedEndText})"
-                        }
+                        val base = DemoModeHelper.str(context, R.string.week_orig_removed, entryDayBalance.plannedStartText, entryDayBalance.plannedEndText)
                         if (relLabel.isNotEmpty()) "$base • → $relLabel" else base
                     }
                     DayShiftChangeKind.ADDED -> {
@@ -569,7 +542,7 @@ internal fun NativeShiftsView.showSurroundingDaysListSheet(initialDate: LocalDat
             )
             mergedDayRequests.forEach { (reqTitle, matchedReq) ->
                 dayHasContent = true
-                val statusText = ShiftRequestsHelper.resolveStatusLabel(matchedReq, en)
+                val statusText = ShiftRequestsHelper.resolveStatusLabel(context, matchedReq)
                 val timeRangeText = ShiftRequestsHelper.formatTimeRange(matchedReq)
                 val prefix = DemoModeHelper.str(context, R.string.ui_08f75b9d)
                 val displayText = if (statusText.isNotEmpty()) {
@@ -701,7 +674,7 @@ internal fun NativeShiftsView.showSurroundingDaysListSheet(initialDate: LocalDat
         val wkMon = targetAnchor.with(DayOfWeek.MONDAY)
         val wkSun = wkMon.plusDays(6)
         val wkNum = wkMon.get(weekFields.weekOfWeekBasedYear())
-        val wkPrefix = if (en) "Wk $wkNum" else "Vk $wkNum"
+        val wkPrefix = DemoModeHelper.str(context, R.string.week_prefix_short, wkNum)
         headerTitleTv.text = "$wkPrefix • ${wkMon.format(FMT_SHORT_DATE)}–${wkSun.format(FMT_DATE_SINGLE)}"
 
         itemsHost.removeAllViews()

@@ -212,23 +212,23 @@ object CalendarChangeTracker {
             .apply()
     }
 
-    fun formatSummary(changes: List<CalendarChangeItem>, en: Boolean = false): String {
-        if (changes.isEmpty()) return if (en) "No changes" else "Ei muutoksia"
+    fun formatSummary(context: Context, changes: List<CalendarChangeItem>): String {
+        if (changes.isEmpty()) return DemoModeHelper.str(context, R.string.cal_chg_none)
         val added = changes.count { it.type == ChangeType.ADDED }
         val modified = changes.count { it.type == ChangeType.MODIFIED }
         val removed = changes.count { it.type == ChangeType.REMOVED }
         val parts = mutableListOf<String>()
-        if (added > 0) parts.add(if (en) "$added added" else "$added lisätty")
-        if (modified > 0) parts.add(if (en) "$modified modified" else "$modified muokattu")
-        if (removed > 0) parts.add(if (en) "$removed removed" else "$removed poistettu")
+        if (added > 0) parts.add(DemoModeHelper.str(context, R.string.cal_chg_added_count, added))
+        if (modified > 0) parts.add(DemoModeHelper.str(context, R.string.cal_chg_modified_count, modified))
+        if (removed > 0) parts.add(DemoModeHelper.str(context, R.string.cal_chg_removed_count, removed))
         return parts.joinToString(", ")
     }
 
-    private fun formatRange(startMs: Long, endMs: Long, isAllDay: Boolean, en: Boolean = false): String {
+    private fun formatRange(context: Context, startMs: Long, endMs: Long, isAllDay: Boolean): String {
         return if (isAllDay) {
             val sDate = Instant.ofEpochMilli(startMs).atZone(ZoneOffset.UTC).toLocalDate()
             val eDate = Instant.ofEpochMilli(endMs).atZone(ZoneOffset.UTC).toLocalDate().minusDays(1)
-            val allDaySuffix = if (en) "(all day)" else "(koko päivä)"
+            val allDaySuffix = DemoModeHelper.str(context, R.string.cal_chg_all_day_suffix)
             if (eDate.isAfter(sDate)) {
                 "${sDate.format(FMT_DATE)} – ${eDate.format(FMT_DATE)} $allDaySuffix"
             } else {
@@ -239,17 +239,9 @@ object CalendarChangeTracker {
             val sDt = Instant.ofEpochMilli(startMs).atZone(zone).toLocalDateTime()
             val eDt = Instant.ofEpochMilli(endMs).atZone(zone).toLocalDateTime()
             if (sDt.toLocalDate() == eDt.toLocalDate()) {
-                if (en) {
-                    "${sDt.format(FMT_DATE)} ${sDt.format(FMT_TIME)}–${eDt.format(FMT_TIME)}"
-                } else {
-                    "${sDt.format(FMT_DATE)} klo ${sDt.format(FMT_TIME)}–${eDt.format(FMT_TIME)}"
-                }
+                DemoModeHelper.str(context, R.string.cal_chg_range_same_day, sDt.format(FMT_DATE), sDt.format(FMT_TIME), eDt.format(FMT_TIME))
             } else {
-                if (en) {
-                    "${sDt.format(FMT_DATE)} ${sDt.format(FMT_TIME)} – ${eDt.format(FMT_DATE)} ${eDt.format(FMT_TIME)}"
-                } else {
-                    "${sDt.format(FMT_DATE)} klo ${sDt.format(FMT_TIME)} – ${eDt.format(FMT_DATE)} klo ${eDt.format(FMT_TIME)}"
-                }
+                DemoModeHelper.str(context, R.string.cal_chg_range_multi_day, sDt.format(FMT_DATE), sDt.format(FMT_TIME), eDt.format(FMT_DATE), eDt.format(FMT_TIME))
             }
         }
     }
@@ -258,14 +250,14 @@ object CalendarChangeTracker {
         return desc.substringBefore(CalendarSyncHelper.EVENT_DESCRIPTION_TAG).trim()
     }
 
-    fun buildModificationDiffLines(item: CalendarChangeItem, en: Boolean = false): List<String> {
+    fun buildModificationDiffLines(context: Context, item: CalendarChangeItem): List<String> {
         if (item.type != ChangeType.MODIFIED) return emptyList()
         val diffs = mutableListOf<String>()
-        val emptyLabel = if (en) "(empty)" else "(tyhjä)"
+        val emptyLabel = DemoModeHelper.str(context, R.string.cal_chg_empty)
 
         val oldTitle = item.prevTitle?.trim()
         if (!oldTitle.isNullOrEmpty() && oldTitle != item.title.trim()) {
-            val lbl = if (en) "Title" else "Otsikko"
+            val lbl = DemoModeHelper.str(context, R.string.cal_chg_lbl_title)
             diffs.add("$lbl: $oldTitle → ${item.title}")
         }
 
@@ -292,25 +284,27 @@ object CalendarChangeTracker {
                 if (oldStartDt.toLocalDate() == newStartDt.toLocalDate() &&
                     oldEndDt.toLocalDate() == newEndDt.toLocalDate()
                 ) {
-                    if (en) {
-                        val oldTime = "${oldStartDt.format(FMT_TIME)}–${oldEndDt.format(FMT_TIME)}"
-                        val newTime = "${newStartDt.format(FMT_TIME)}–${newEndDt.format(FMT_TIME)}"
-                        diffs.add("Time (${newStartDt.format(FMT_DATE)}): $oldTime → $newTime")
-                    } else {
-                        val oldTime = "klo ${oldStartDt.format(FMT_TIME)}–${oldEndDt.format(FMT_TIME)}"
-                        val newTime = "klo ${newStartDt.format(FMT_TIME)}–${newEndDt.format(FMT_TIME)}"
-                        diffs.add("Kellonaika (${newStartDt.format(FMT_DATE)}): $oldTime → $newTime")
-                    }
+                    diffs.add(
+                        DemoModeHelper.str(
+                            context,
+                            R.string.cal_chg_diff_time,
+                            newStartDt.format(FMT_DATE),
+                            oldStartDt.format(FMT_TIME),
+                            oldEndDt.format(FMT_TIME),
+                            newStartDt.format(FMT_TIME),
+                            newEndDt.format(FMT_TIME)
+                        )
+                    )
                 } else {
-                    val oldFull = formatRange(prevStart, prevEnd, false, en)
-                    val newFull = formatRange(item.startMs, item.endMs, false, en)
-                    val lbl = if (en) "Schedule" else "Ajankohta"
+                    val oldFull = formatRange(context, prevStart, prevEnd, false)
+                    val newFull = formatRange(context, item.startMs, item.endMs, false)
+                    val lbl = DemoModeHelper.str(context, R.string.cal_chg_lbl_schedule)
                     diffs.add("$lbl: $oldFull → $newFull")
                 }
             } else {
-                val oldFull = formatRange(prevStart, prevEnd, item.prevIsAllDay, en)
-                val newFull = formatRange(item.startMs, item.endMs, item.isAllDay, en)
-                val lbl = if (en) "Schedule" else "Ajankohta"
+                val oldFull = formatRange(context, prevStart, prevEnd, item.prevIsAllDay)
+                val newFull = formatRange(context, item.startMs, item.endMs, item.isAllDay)
+                val lbl = DemoModeHelper.str(context, R.string.cal_chg_lbl_schedule)
                 diffs.add("$lbl: $oldFull → $newFull")
             }
         }
@@ -320,7 +314,7 @@ object CalendarChangeTracker {
         if (oldLoc != null && oldLoc != newLoc) {
             val fromStr = oldLoc.ifEmpty { emptyLabel }
             val toStr = newLoc.ifEmpty { emptyLabel }
-            val lbl = if (en) "Location" else "Sijainti"
+            val lbl = DemoModeHelper.str(context, R.string.cal_chg_lbl_location)
             diffs.add("$lbl: $fromStr → $toStr")
         }
 
@@ -331,7 +325,7 @@ object CalendarChangeTracker {
             if (oldNote != newNote) {
                 val fromStr = oldNote.ifEmpty { emptyLabel }
                 val toStr = newNote.ifEmpty { emptyLabel }
-                val lbl = if (en) "Details" else "Lisätiedot"
+                val lbl = DemoModeHelper.str(context, R.string.cal_chg_lbl_details)
                 diffs.add("$lbl: $fromStr → $toStr")
             }
         }
@@ -339,13 +333,13 @@ object CalendarChangeTracker {
         return diffs
     }
 
-    fun formatNotificationLine(item: CalendarChangeItem, en: Boolean = false): String {
-        val whenStr = formatRange(item.startMs, item.endMs, item.isAllDay, en)
+    fun formatNotificationLine(context: Context, item: CalendarChangeItem): String {
+        val whenStr = formatRange(context, item.startMs, item.endMs, item.isAllDay)
         return when (item.type) {
             ChangeType.ADDED -> "+ ${item.title} ($whenStr)"
             ChangeType.REMOVED -> "- ${item.title} ($whenStr)"
             ChangeType.MODIFIED -> {
-                val diffs = buildModificationDiffLines(item, en)
+                val diffs = buildModificationDiffLines(context, item)
                 if (diffs.isNotEmpty()) {
                     "~ ${item.title}: ${diffs.joinToString("; ")}"
                 } else {
@@ -355,15 +349,15 @@ object CalendarChangeTracker {
         }
     }
 
-    fun formatChangeDisplay(item: CalendarChangeItem, en: Boolean = false): String {
+    fun formatChangeDisplay(context: Context, item: CalendarChangeItem): String {
         val tag = when (item.type) {
-            ChangeType.ADDED -> if (en) "[ADDED]" else "[LISÄTTY]"
-            ChangeType.MODIFIED -> if (en) "[MODIFIED]" else "[MUOKATTU]"
-            ChangeType.REMOVED -> if (en) "[REMOVED]" else "[POISTETTU]"
+            ChangeType.ADDED -> DemoModeHelper.str(context, R.string.cal_chg_tag_added)
+            ChangeType.MODIFIED -> DemoModeHelper.str(context, R.string.cal_chg_tag_modified)
+            ChangeType.REMOVED -> DemoModeHelper.str(context, R.string.cal_chg_tag_removed)
         }
-        val whenStr = formatRange(item.startMs, item.endMs, item.isAllDay, en)
+        val whenStr = formatRange(context, item.startMs, item.endMs, item.isAllDay)
         if (item.type == ChangeType.MODIFIED) {
-            val diffs = buildModificationDiffLines(item, en)
+            val diffs = buildModificationDiffLines(context, item)
             if (diffs.isNotEmpty()) {
                 return "$tag ${item.title}\n$whenStr\n${diffs.joinToString("\n")}"
             }
@@ -592,7 +586,7 @@ object CalendarChangeTracker {
             text = if (changes.isEmpty()) {
                 DemoModeHelper.str(context, R.string.ui_110af0c0)
             } else {
-                if (en) "Summary: ${formatSummary(changes, true)}" else "Yhteenveto: ${formatSummary(changes, false)}"
+                DemoModeHelper.str(context, R.string.cal_chg_summary_line, formatSummary(context, changes))
             }
             textSize = 16.5f
             setTypeface(null, Typeface.BOLD)
@@ -660,7 +654,7 @@ object CalendarChangeTracker {
                     setPadding(0, 0, 0, dp(4))
                 })
 
-                val bodyLines = formatChangeDisplay(item, en).substringAfter("] ").trim()
+                val bodyLines = formatChangeDisplay(context, item).substringAfter("] ").trim()
                 card.addView(TextView(context).apply {
                     text = bodyLines
                     setTextColor(textPrimaryColor)
@@ -725,7 +719,7 @@ object CalendarChangeTracker {
                             if (ok) {
                                 Toast.makeText(
                                     appCtx,
-                                    if (en) "Change reverted: ${item.title}" else "Muutos peruttu: ${item.title}",
+                                    DemoModeHelper.str(appCtx, R.string.cal_chg_reverted_single, item.title),
                                     Toast.LENGTH_SHORT
                                 ).show()
                                 if (dialogRef?.isShowing == true) {
@@ -754,7 +748,7 @@ object CalendarChangeTracker {
 
         if (changes.isNotEmpty()) {
             val btnRevertAll = Button(context).apply {
-                text = if (en) "Revert all (${changes.size})" else "Peru kaikki (${changes.size})"
+                text = DemoModeHelper.str(context, R.string.cal_chg_revert_all_btn, changes.size)
                 isAllCaps = false
                 textSize = 13f
                 setTypeface(null, Typeface.BOLD)
@@ -769,7 +763,7 @@ object CalendarChangeTracker {
                         onResult = { reverted ->
                             Toast.makeText(
                                 context.applicationContext,
-                                if (en) "Reverted $reverted calendar changes" else "Peruttu $reverted kalenterimuutosta",
+                                DemoModeHelper.str(context.applicationContext, R.string.cal_chg_reverted_count, reverted),
                                 Toast.LENGTH_LONG
                             ).show()
                             if (dialogRef?.isShowing == true) {

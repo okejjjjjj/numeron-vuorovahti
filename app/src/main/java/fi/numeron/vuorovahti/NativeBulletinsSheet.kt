@@ -561,7 +561,7 @@ internal object NativeBulletinsSheet {
                 if (dialog.isShowing) dialog.dismiss()
                 return
             }
-            headerTv.text = if (en) "BULLETINS (${visible.size})" else "TIEDOTTEET (${visible.size})"
+            headerTv.text = DemoModeHelper.str(context, R.string.bulletins_header_count, visible.size)
             listHost.removeAllViews()
 
             for (i in visible.indices) {

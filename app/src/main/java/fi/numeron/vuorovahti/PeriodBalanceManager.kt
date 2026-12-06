@@ -783,28 +783,29 @@ object PeriodBalanceManager {
         }
     }
 
-    fun formatSignedHours(diffMinutes: Int, en: Boolean): String {
+    fun formatSignedHours(context: Context, diffMinutes: Int): String {
+        val en = DemoModeHelper.isEnglish(context)
         val sep = if (en) "." else ","
         if (diffMinutes == 0) return "±0${sep}0 h"
         val sign = if (diffMinutes > 0) "+" else "−"
         val absMin = abs(diffMinutes)
         if (absMin < 60 && absMin % 6 != 0) {
-            return if (en) "${sign}${absMin}m" else "${sign}${absMin} min"
+            return DemoModeHelper.str(context, R.string.dur_signed_m, sign, absMin)
         }
         val hoursStr = String.format(Locale.US, "%.1f", absMin / 60.0).replace(".", sep)
         return "$sign$hoursStr h"
     }
 
-    fun formatSignedExact(diffMinutes: Int, en: Boolean): String {
-        if (diffMinutes == 0) return if (en) "±0m" else "±0 min"
+    fun formatSignedExact(context: Context, diffMinutes: Int): String {
+        if (diffMinutes == 0) return DemoModeHelper.str(context, R.string.dur_signed_zero)
         val sign = if (diffMinutes > 0) "+" else "−"
         val absMin = abs(diffMinutes)
         val h = absMin / 60
         val m = absMin % 60
         return when {
-            h > 0 && m > 0 -> if (en) "${sign}${h}h ${m}m" else "${sign}${h} h ${m} min"
-            h > 0 -> if (en) "${sign}${h}h" else "${sign}${h} h"
-            else -> if (en) "${sign}${m}m" else "${sign}${m} min"
+            h > 0 && m > 0 -> DemoModeHelper.str(context, R.string.dur_signed_hm, sign, h, m)
+            h > 0 -> DemoModeHelper.str(context, R.string.dur_signed_h, sign, h)
+            else -> DemoModeHelper.str(context, R.string.dur_signed_m, sign, m)
         }
     }
 

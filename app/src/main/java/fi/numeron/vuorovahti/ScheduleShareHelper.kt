@@ -39,9 +39,9 @@ object ScheduleShareHelper {
 
     private fun shiftDurationMinutes(date: LocalDate, shift: CalendarDisplayShift): Int = ShiftDomainUtils.shiftDurationMinutes(date, shift)
 
-    private fun buildPeriodTitle(periodStart: LocalDate, periodEnd: LocalDate, en: Boolean): Pair<String, String> {
+    private fun buildPeriodTitle(context: Context, periodStart: LocalDate, periodEnd: LocalDate): Pair<String, String> {
         val label = "${periodStart.format(FMT_SHORT_DATE)}–${periodEnd.format(FMT_SHORT_DATE)}"
-        val title = if (en) "Shift period $label" else "Työvuorolista $label"
+        val title = DemoModeHelper.str(context, R.string.share_period_title, label)
         return label to title
     }
 
@@ -74,7 +74,7 @@ object ScheduleShareHelper {
             }
         )
 
-        val (periodLabel, periodTitle) = buildPeriodTitle(periodStart, periodEnd, en)
+        val (periodLabel, periodTitle) = buildPeriodTitle(context, periodStart, periodEnd)
         val monthStart = ym.atDay(1)
         val monthEnd = ym.atEndOfMonth()
 
@@ -117,14 +117,14 @@ object ScheduleShareHelper {
 
         if (showShiftPeriods) {
             addOptionButton(
-                if (en) "Share 3-week period as image ($periodLabel)" else "Jaa 3 vko työvuorolista kuvana ($periodLabel)",
+                DemoModeHelper.str(context, R.string.share_period_img, periodLabel),
                 primary = true
             ) {
                 shareAsPng(context, periodTitle, periodStart, periodEnd, allDayMap)
             }
 
             addOptionButton(
-                if (en) "Share 3-week period as text ($periodLabel)" else "Jaa 3 vko työvuorolista tekstinä ($periodLabel)",
+                DemoModeHelper.str(context, R.string.share_period_text, periodLabel),
                 primary = false
             ) {
                 shareAsText(context, periodTitle, periodStart, periodEnd, allDayMap)
@@ -132,14 +132,14 @@ object ScheduleShareHelper {
         }
 
         addOptionButton(
-            if (en) "Share month as image ($monthTitle)" else "Jaa kuukausi kuvana ($monthTitle)",
+            DemoModeHelper.str(context, R.string.share_month_img, monthTitle),
             primary = !showShiftPeriods
         ) {
             shareAsPng(context, monthTitle, monthStart, monthEnd, allDayMap)
         }
 
         addOptionButton(
-            if (en) "Share month as text ($monthTitle)" else "Jaa kuukausi tekstinä ($monthTitle)",
+            DemoModeHelper.str(context, R.string.share_month_text, monthTitle),
             primary = false
         ) {
             shareAsText(context, monthTitle, monthStart, monthEnd, allDayMap)
@@ -174,7 +174,7 @@ object ScheduleShareHelper {
         asImage: Boolean
     ) {
         val en = DemoModeHelper.isEnglish(context)
-        val (_, title) = buildPeriodTitle(periodStart, periodEnd, en)
+        val (_, title) = buildPeriodTitle(context, periodStart, periodEnd)
         if (asImage) {
             shareAsPng(context, title, periodStart, periodEnd, allDayMap)
         } else {
@@ -194,7 +194,7 @@ object ScheduleShareHelper {
         val showHolidays = prefs.getBoolean("show_finnish_holidays", true)
         val highlightOther = prefs.getBoolean("highlight_other_location_shifts", false)
         val homeUnit = prefs.getString("home_unit_name", "").orEmpty()
-        val dows = if (en) ShiftDomainUtils.EN_WEEKDAYS else ShiftDomainUtils.FI_WEEKDAYS
+        val dows = ShiftDomainUtils.getWeekdaysShort(context)
 
         val sb = StringBuilder()
         sb.append(title).append("\n")
@@ -206,7 +206,7 @@ object ScheduleShareHelper {
         var d = startDate
         while (!d.isAfter(endDate)) {
             val day = allDayMap[d]
-            val holiday = if (showHolidays) FinnishHolidays.getHolidayName(d, en) else null
+            val holiday = if (showHolidays) FinnishHolidays.getHolidayName(context, d) else null
             val hasShifts = day != null && day.shifts.isNotEmpty()
             val hasAbs = day != null && day.absences.isNotEmpty()
 
@@ -237,9 +237,9 @@ object ScheduleShareHelper {
 
         if (shiftCount > 0) {
             val hoursStr = formatHours(totalMin, en)
-            val word = if (en) (if (shiftCount == 1) "shift" else "shifts") else (if (shiftCount == 1) "vuoro" else "vuoroa")
+            val word = DemoModeHelper.str(context, if (shiftCount == 1) R.string.shift_word_one else R.string.shift_word_many)
             sb.append("────────────────────\n")
-            sb.append(if (en) "Total: $shiftCount $word • $hoursStr h" else "Yhteensä: $shiftCount $word • $hoursStr h")
+            sb.append(DemoModeHelper.str(context, R.string.share_total_line, shiftCount, word, hoursStr))
         } else {
             sb.append(DemoModeHelper.str(context, R.string.ui_93f56589))
         }
@@ -449,7 +449,7 @@ object ScheduleShareHelper {
         var y = (pad + headerH).toFloat()
 
         // Viikonpäiväotsikot
-        val dows = if (en) ShiftDomainUtils.EN_WEEKDAYS else ShiftDomainUtils.FI_WEEKDAYS
+        val dows = ShiftDomainUtils.getWeekdaysShort(context)
         for (c in 0..6) {
             val x = tableLeft + c * colW
             val rect = RectF(x, y, x + colW, y + dowH)
@@ -472,7 +472,7 @@ object ScheduleShareHelper {
                 val date = cursor.plusDays(c.toLong())
                 val inRange = !date.isBefore(startDate) && !date.isAfter(endDate)
                 val isWeekend = (c == 5 || c == 6)
-                val holidayName = if (showHolidays && inRange) FinnishHolidays.getHolidayName(date, en) else null
+                val holidayName = if (showHolidays && inRange) FinnishHolidays.getHolidayName(context, date) else null
                 val dayData = if (inRange) allDayMap[date] else null
 
                 val x = tableLeft + c * colW
@@ -595,11 +595,11 @@ object ScheduleShareHelper {
         }
         val summaryText = if (shiftCount > 0) {
             val hoursStr = formatHours(totalMinutes, en)
-            val word = if (en) (if (shiftCount == 1) "shift" else "shifts") else (if (shiftCount == 1) "vuoro" else "vuoroa")
+            val word = DemoModeHelper.str(context, if (shiftCount == 1) R.string.shift_word_one else R.string.shift_word_many)
             val parts = mutableListOf<String>()
-            if (morningCount > 0) parts.add(if (en) "$morningCount morn" else "$morningCount aamu")
-            if (eveningCount > 0) parts.add(if (en) "$eveningCount eve" else "$eveningCount ilta")
-            if (nightCount > 0) parts.add(if (en) "$nightCount night" else "$nightCount yö")
+            if (morningCount > 0) parts.add(DemoModeHelper.str(context, R.string.breakdown_morn, morningCount))
+            if (eveningCount > 0) parts.add(DemoModeHelper.str(context, R.string.breakdown_eve, eveningCount))
+            if (nightCount > 0) parts.add(DemoModeHelper.str(context, R.string.breakdown_night, nightCount))
             val breakdown = if (parts.isNotEmpty()) "  •  ${parts.joinToString(" / ")}" else ""
             "$shiftCount $word • $hoursStr h$breakdown"
         } else {

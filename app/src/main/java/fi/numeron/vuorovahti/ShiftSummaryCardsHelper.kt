@@ -74,7 +74,7 @@ object ShiftSummaryCardsHelper {
             )
             r.addView(
                 TextView(context).apply {
-                    text = ShiftAllowanceHelper.formatMinutesAsHoursAndMins(mins, en)
+                    text = ShiftAllowanceHelper.formatMinutesAsHoursAndMins(context, mins)
                     setTextColor(Color.parseColor(UiStyleHelper.textPrimaryHex(context)))
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
                     setTypeface(null, Typeface.BOLD)
@@ -101,7 +101,7 @@ object ShiftSummaryCardsHelper {
         }
 
         if (summary.dstAdjustmentMinutes != 0) {
-            val dstDeltaStr = PeriodBalanceManager.formatSignedExact(summary.dstAdjustmentMinutes, en)
+            val dstDeltaStr = PeriodBalanceManager.formatSignedExact(context, summary.dstAdjustmentMinutes)
             val dstSeasonLabel = if (summary.dstAdjustmentMinutes > 0) {
                 DemoModeHelper.str(context, R.string.ui_125a56dc)
             } else {
@@ -110,11 +110,7 @@ object ShiftSummaryCardsHelper {
             val (iBg, iBd, iFg) = UiStyleHelper.infoColors(context)
             box.addView(
                 TextView(context).apply {
-                    text = if (en) {
-                        "DST change included: $dstDeltaStr ($dstSeasonLabel)"
-                    } else {
-                        "Kellojen siirto huomioitu: $dstDeltaStr ($dstSeasonLabel)"
-                    }
+                    text = DemoModeHelper.str(context, R.string.dst_change_included, dstDeltaStr, dstSeasonLabel)
                     setTextColor(Color.parseColor(iFg))
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
                     setTypeface(null, Typeface.BOLD)
@@ -185,7 +181,7 @@ object ShiftSummaryCardsHelper {
                 "${clampedStart.format(FMT_SHORT_DATE)}–${clampedEnd.format(FMT_SHORT_DATE)}"
             }
             val timeStr = ShiftRequestsHelper.formatTimeRange(item)
-            val statusStr = ShiftRequestsHelper.resolveStatusLabel(item, en)
+            val statusStr = ShiftRequestsHelper.resolveStatusLabel(context, item)
             val detailParts = mutableListOf<String>()
             if (timeStr.isNotEmpty()) detailParts.add(timeStr.trim())
             if (statusStr.isNotEmpty()) detailParts.add(statusStr)
@@ -356,7 +352,7 @@ object ShiftSummaryCardsHelper {
             }
         )
         val hoursStr = ScheduleShareHelper.formatHours(summary.totalMinutes, en)
-        val word = if (en) (if (summary.shiftCount == 1) "shift" else "shifts") else (if (summary.shiftCount == 1) "vuoro" else "vuoroa")
+        val word = DemoModeHelper.str(context, if (summary.shiftCount == 1) R.string.shift_word_one else R.string.shift_word_many)
         root.addView(
             TextView(context).apply {
                 text = "$periodTitle  •  ${summary.shiftCount} $word ($hoursStr h)"

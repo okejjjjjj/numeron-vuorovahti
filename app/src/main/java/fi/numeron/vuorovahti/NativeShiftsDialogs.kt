@@ -14,10 +14,6 @@ import android.widget.LinearLayout.LayoutParams
 import android.widget.LinearLayout.VERTICAL
 import android.widget.TextView
 import android.widget.Toast
-import fi.numeron.vuorovahti.NativeShiftsView.Companion.EN_SHORT_MONTHS
-import fi.numeron.vuorovahti.NativeShiftsView.Companion.EN_WEEKDAYS
-import fi.numeron.vuorovahti.NativeShiftsView.Companion.FI_SHORT_MONTHS
-import fi.numeron.vuorovahti.NativeShiftsView.Companion.FI_WEEKDAYS
 import fi.numeron.vuorovahti.NativeShiftsView.Companion.FMT_DATE_SINGLE
 import fi.numeron.vuorovahti.NativeShiftsView.PeriodStats
 import java.time.LocalDate
@@ -160,11 +156,7 @@ internal fun NativeShiftsView.showPeriodSummaryDialog(
 
     val pNum = resolvePeriodNumbering(periodStart, periodEnd, ShiftDomainUtils.resolvePeriodAnchorMonday(context))
     val fullRange = "${periodStart.format(FMT_DATE_SINGLE)} – ${periodEnd.format(FMT_DATE_SINGLE)}"
-    val cardTitleText = if (en) {
-        "List ${pNum.number}/${pNum.year} ($fullRange)"
-    } else {
-        "Lista ${pNum.number}/${pNum.year} ($fullRange)"
-    }
+    val cardTitleText = DemoModeHelper.str(context, R.string.list_period_header, pNum.number, pNum.year, fullRange)
     root.addView(
         TextView(context).apply {
             text = DemoModeHelper.str(context, R.string.ui_8e6557bb)
@@ -193,11 +185,7 @@ internal fun NativeShiftsView.showPeriodSummaryDialog(
 
     if (stats.shiftCount > 0) {
         val hoursStr = ScheduleShareHelper.formatHours(stats.totalMinutes, en)
-        val word = if (en) {
-            if (stats.shiftCount == 1) "shift" else "shifts"
-        } else {
-            if (stats.shiftCount == 1) "vuoro" else "vuoroa"
-        }
+        val word = DemoModeHelper.str(context, if (stats.shiftCount == 1) R.string.shift_word_one else R.string.shift_word_many)
         summaryBox.addView(
             TextView(context).apply {
                 text = "${stats.shiftCount} $word  •  $hoursStr h"
@@ -235,11 +223,9 @@ internal fun NativeShiftsView.showPeriodSummaryDialog(
             val dlDateStr = periodDeadline.deadlineDate.format(FMT_DATE_SINGLE)
             val daysLeft = ChronoUnit.DAYS.between(today, periodDeadline.deadlineDate)
             val dlText = if (daysLeft == 0L) {
-                if (en) "Request deadline: today ($dlDateStr)"
-                else "Toiveiden jättöaika: tänään ($dlDateStr)"
+                DemoModeHelper.str(context, R.string.req_deadline_today, dlDateStr)
             } else {
-                if (en) "Request deadline: $dlDateStr ($daysLeft d left)"
-                else "Toiveiden jättöaika: $dlDateStr mennessä ($daysLeft pv jäljellä)"
+                DemoModeHelper.str(context, R.string.req_deadline_days_left, dlDateStr, daysLeft)
             }
             val dlColorHex = if (daysLeft <= 3L) {
                 UiStyleHelper.warningIconHex(context)
@@ -277,7 +263,7 @@ internal fun NativeShiftsView.showPeriodSummaryDialog(
         if (periodBalance != null) {
             val planH = PeriodBalanceManager.formatHoursDecimal(periodBalance.plannedMinutes, en)
             val effH = PeriodBalanceManager.formatHoursDecimal(periodBalance.effectiveMinutes, en)
-            val diffExact = PeriodBalanceManager.formatSignedExact(periodBalance.diffMinutes, en)
+            val diffExact = PeriodBalanceManager.formatSignedExact(context, periodBalance.diffMinutes)
             val diffColor = when {
                 periodBalance.diffMinutes > 0 -> UiStyleHelper.positiveTextHex(context)
                 periodBalance.diffMinutes < 0 -> UiStyleHelper.negativeTextHex(context)
@@ -287,7 +273,7 @@ internal fun NativeShiftsView.showPeriodSummaryDialog(
             balBox.addView(
                 TextView(context).apply {
                     val frozenTag = if (periodBalance.isFrozenSummary) (DemoModeHelper.str(context, R.string.ui_8bc33fe1)) else ""
-                    text = (if (en) "Period balance: $diffExact" else "Jakson saldo: $diffExact") + frozenTag
+                    text = DemoModeHelper.str(context, R.string.period_balance_title, diffExact) + frozenTag
                     setTextColor(Color.parseColor(diffColor))
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.5f)
                     setTypeface(null, Typeface.BOLD)
@@ -296,18 +282,13 @@ internal fun NativeShiftsView.showPeriodSummaryDialog(
             )
             val sickNote = if (periodBalance.creditedSickDays > 0) {
                 val sickH = PeriodBalanceManager.formatHoursDecimal(periodBalance.creditedSickMinutes, en)
-                if (en) " (incl. ${periodBalance.creditedSickDays} sick leave credited: $sickH h)"
-                else " (sis. ${periodBalance.creditedSickDays} hyvitetty SL: $sickH h)"
+                DemoModeHelper.str(context, R.string.period_balance_sick_note, periodBalance.creditedSickDays, sickH)
             } else {
                 ""
             }
             balBox.addView(
                 TextView(context).apply {
-                    text = if (en) {
-                        "Published plan: $planH h  •  Credited total: $effH h$sickNote"
-                    } else {
-                        "Julkaistu lista: $planH h  •  Hyväksiluettu: $effH h$sickNote"
-                    }
+                    text = DemoModeHelper.str(context, R.string.period_balance_detail, planH, effH, sickNote)
                     setTextColor(Color.parseColor(UiStyleHelper.textSecondaryHex(context)))
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
                     setPadding(0, dp(4), 0, 0)
@@ -598,14 +579,14 @@ internal fun normalizeShiftCompareTime(raw: String): String {
     }
 }
 
-internal fun formatShiftDurationExact(minutes: Int, en: Boolean): String {
+internal fun formatShiftDurationExact(context: android.content.Context, minutes: Int): String {
     val safe = minutes.coerceAtLeast(0)
     val h = safe / 60
     val m = safe % 60
     return when {
-        h > 0 && m > 0 -> if (en) "${h}h ${m}m" else "$h h $m min"
-        h > 0 -> if (en) "${h}h" else "$h h"
-        else -> if (en) "${m}m" else "$m min"
+        h > 0 && m > 0 -> DemoModeHelper.str(context, R.string.dur_hm, h, m)
+        h > 0 -> DemoModeHelper.str(context, R.string.dur_h, h)
+        else -> DemoModeHelper.str(context, R.string.dur_m, m)
     }
 }
 
@@ -627,7 +608,7 @@ internal fun hasPastPlannedVsActualDiff(
 
 internal fun NativeShiftsView.showMonthJumpDialog() {
     val en = DemoModeHelper.isEnglish(context)
-    val shortNames = if (en) EN_SHORT_MONTHS else FI_SHORT_MONTHS
+    val shortNames = NativeShiftsView.getMonthsShort(context)
     var selectedYear = displayedMonth.year
     val realNow = YearMonth.now()
     val altBg = UiStyleHelper.cardAltHex(context)

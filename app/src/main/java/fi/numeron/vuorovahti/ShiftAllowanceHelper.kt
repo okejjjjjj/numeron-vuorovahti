@@ -170,13 +170,14 @@ object ShiftAllowanceHelper {
         return (e - s).coerceAtLeast(0)
     }
 
-    fun formatMinutesAsHoursAndMins(minutes: Int, en: Boolean): String {
+    fun formatMinutesAsHoursAndMins(context: android.content.Context, minutes: Int): String {
+        val en = DemoModeHelper.isEnglish(context)
         val safeMin = minutes.coerceAtLeast(0)
         val h = safeMin / 60
         val m = safeMin % 60
-        if (m == 0) return "$h h"
+        if (m == 0) return DemoModeHelper.str(context, R.string.dur_h, h)
         val dec = String.format(Locale.US, "%.1f", safeMin / 60.0).replace(".", if (en) "." else ",")
-        return if (en) "${h}h ${m}m ($dec h)" else "$h h $m min ($dec h)"
+        return DemoModeHelper.str(context, R.string.dur_hm_dec, h, m, dec)
     }
 
 }

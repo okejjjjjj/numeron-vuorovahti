@@ -382,7 +382,7 @@ class MainActivity : AppCompatActivity() {
             ensureNativeStampView().refreshFromNetwork()
             Toast.makeText(
                 this,
-                if (DemoModeHelper.isEnglish(this)) "Refreshing stamping state…" else "Päivitetään leimaustilaa…",
+                DemoModeHelper.str(this, R.string.toast_refreshing_stamp),
                 Toast.LENGTH_SHORT
             ).show()
             true
@@ -400,7 +400,7 @@ class MainActivity : AppCompatActivity() {
             ensureNativeRequestsView().refreshAfterWebEdit()
             Toast.makeText(
                 this,
-                if (DemoModeHelper.isEnglish(this)) "Refreshing requests…" else "Päivitetään toiveita…",
+                DemoModeHelper.str(this, R.string.toast_refreshing_requests),
                 Toast.LENGTH_SHORT
             ).show()
             true
@@ -418,7 +418,7 @@ class MainActivity : AppCompatActivity() {
             ensureNativeShiftsView().jumpToCurrentMonth()
             Toast.makeText(
                 this,
-                if (DemoModeHelper.isEnglish(this)) "Jumped to current month" else "Siirrytty kuluvaan kuukauteen",
+                DemoModeHelper.str(this, R.string.toast_jumped_current_month),
                 Toast.LENGTH_SHORT
             ).show()
             true
@@ -547,16 +547,16 @@ class MainActivity : AppCompatActivity() {
                 val msg = if (isDemo) {
                     DemoModeHelper.str(this@MainActivity, R.string.ui_6086bacd)
                 } else {
-                    if (en) "Shifts fetched ($shiftCount), but no calendar is selected" else "Vuorot haettu ($shiftCount kpl), mutta kalenteria ei ole valittu"
+                    DemoModeHelper.str(this@MainActivity, R.string.sync_no_cal_selected, shiftCount)
                 }
                 Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
             }
             changes.isNotEmpty() -> {
-                val summary = CalendarChangeTracker.formatSummary(changes, en)
+                val summary = CalendarChangeTracker.formatSummary(this, changes)
                 val msg = if (isDemo) {
-                    if (en) "Calendar changes: $summary" else "Kalenterimuutokset: $summary"
+                    DemoModeHelper.str(this@MainActivity, R.string.sync_demo_changes, summary)
                 } else {
-                    if (en) "Calendar updated: $summary" else "Kalenteria päivitetty: $summary"
+                    DemoModeHelper.str(this@MainActivity, R.string.sync_cal_updated_summary, summary)
                 }
                 Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
                 CalendarChangeTracker.showManageChangesDialog(this)
@@ -564,9 +564,9 @@ class MainActivity : AppCompatActivity() {
             else -> {
                 val msg = when {
                     isDemo && syncCalendar -> DemoModeHelper.str(this@MainActivity, R.string.ui_7456e508)
-                    isDemo -> if (en) "Demo shifts and reminders updated ($shiftCount shifts)" else "Demovuorot ja muistutukset päivitetty ($shiftCount vuoroa)"
-                    syncCalendar -> if (en) "Calendar is up to date ($shiftCount shifts)" else "Kalenteri on ajan tasalla ($shiftCount vuoroa)"
-                    else -> if (en) "Shifts and reminders updated ($shiftCount shifts)" else "Työvuorot ja muistutukset päivitetty ($shiftCount vuoroa)"
+                    isDemo -> DemoModeHelper.str(this@MainActivity, R.string.sync_demo_shifts_updated, shiftCount)
+                    syncCalendar -> DemoModeHelper.str(this@MainActivity, R.string.sync_cal_up_to_date, shiftCount)
+                    else -> DemoModeHelper.str(this@MainActivity, R.string.sync_shifts_updated, shiftCount)
                 }
                 Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
             }
@@ -684,14 +684,14 @@ class MainActivity : AppCompatActivity() {
 
             if (isTest) {
                 val en = DemoModeHelper.isEnglish(this)
-                val dir = if (en) (if (isEnding) "Out" else "In") else (if (isEnding) "Ulos" else "Sisään")
-                val msg = if (en) "Test notification ($dir): No real stamp was performed" else "Testi-ilmoitus ($dir): Oikeaa leimausta ei suoritettu"
+                val dir = DemoModeHelper.str(this, if (isEnding) R.string.stamp_dir_out else R.string.stamp_dir_in)
+                val msg = DemoModeHelper.str(this, R.string.test_notif_no_real_stamp, dir)
                 Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
                 return
             }
 
             pendingAction = if (isEnding) Action.STAMP_OUT else Action.STAMP_IN
-            val autoMsg = if (DemoModeHelper.isEnglish(this)) "Performing automatic stamp..." else "Suoritetaan automaattinen leimaus..."
+            val autoMsg = DemoModeHelper.str(this, R.string.auto_stamp_in_progress)
             Toast.makeText(this, autoMsg, Toast.LENGTH_SHORT).show()
         }
     }

@@ -82,24 +82,12 @@ class NativeShiftsView(
         internal val FMT_DATE_PADDED: DateTimeFormatter = ShiftDomainUtils.FMT_DATE_PADDED
         internal val FMT_TIME: DateTimeFormatter = ShiftDomainUtils.FMT_TIME
 
-        private val FI_MONTHS = arrayOf(
-            "Tammikuu", "Helmikuu", "Maaliskuu", "Huhtikuu", "Toukokuu", "Kesäkuu",
-            "Heinäkuu", "Elokuu", "Syyskuu", "Lokakuu", "Marraskuu", "Joulukuu"
-        )
-        private val EN_MONTHS = arrayOf(
-            "January", "February", "March", "April", "May", "June",
-            "July", "August", "September", "October", "November", "December"
-        )
-        internal val FI_SHORT_MONTHS = arrayOf(
-            "Tammi", "Helmi", "Maalis", "Huhti", "Touko", "Kesä",
-            "Heinä", "Elo", "Syys", "Loka", "Marras", "Joulu"
-        )
-        internal val EN_SHORT_MONTHS = arrayOf(
-            "Jan", "Feb", "Mar", "Apr", "May", "Jun",
-            "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"
-        )
-        internal val FI_WEEKDAYS get() = ShiftDomainUtils.FI_WEEKDAYS
-        internal val EN_WEEKDAYS get() = ShiftDomainUtils.EN_WEEKDAYS
+        internal fun getMonthsFull(context: Context): Array<String> =
+            DemoModeHelper.strArray(context, R.array.months_full)
+        internal fun getMonthsShort(context: Context): Array<String> =
+            DemoModeHelper.strArray(context, R.array.months_short)
+        internal fun getWeekdaysShort(context: Context): Array<String> =
+            ShiftDomainUtils.getWeekdaysShort(context)
         internal val LEADING_NUMS_REGEX = ShiftDomainUtils.LEADING_NUMS_REGEX
         internal val MULTI_SPACE_REGEX = ShiftDomainUtils.MULTI_SPACE_REGEX
         internal val ABSENCE_TIME_PREFIX_REGEX = Regex("^\\d{1,2}:\\d{2}\\s*[–-]\\s*\\d{1,2}:\\d{2}\\s+")
@@ -289,7 +277,7 @@ class NativeShiftsView(
         monthSummaryCard.setOnClickListener {
             val summary = lastMonthAllowance ?: return@setOnClickListener
             val en = DemoModeHelper.isEnglish(context)
-            val mName = (if (en) EN_MONTHS else FI_MONTHS)[displayedMonth.monthValue - 1]
+            val mName = getMonthsFull(context)[displayedMonth.monthValue - 1]
             showAllowanceBottomSheet("$mName ${displayedMonth.year}", summary)
         }
 
@@ -417,7 +405,7 @@ class NativeShiftsView(
 
     private fun updateLocalizedLabels() {
         val en = DemoModeHelper.isEnglish(context)
-        val monthName = (if (en) EN_MONTHS else FI_MONTHS)[displayedMonth.monthValue - 1]
+        val monthName = getMonthsFull(context)[displayedMonth.monthValue - 1]
         txtMonthTitle.text = "$monthName ${displayedMonth.year}"
         txtSummaryHint.text = DemoModeHelper.str(context, R.string.ui_56d5a02a)
         btnList.contentDescription = DemoModeHelper.str(context, R.string.ui_032082a9)
@@ -761,10 +749,10 @@ class NativeShiftsView(
                                             }
                                             if (fp != lastShownChangesFingerprint) {
                                                 lastShownChangesFingerprint = fp
-                                                val sum = CalendarChangeTracker.formatSummary(detected, en)
+                                                val sum = CalendarChangeTracker.formatSummary(context, detected)
                                                 Toast.makeText(
                                                     context,
-                                                    if (en) "Calendar updated: $sum" else "Kalenteria päivitetty: $sum",
+                                                    DemoModeHelper.str(context, R.string.sync_cal_updated_summary, sum),
                                                     Toast.LENGTH_SHORT
                                                 ).show()
                                                 CalendarChangeTracker.showManageChangesDialog(context) {
@@ -834,11 +822,11 @@ class NativeShiftsView(
         ShiftDomainUtils.ShiftCategory.MORNING -> ShiftKind.MORNING
     }
 
-    internal fun formatShiftBreakdown(morning: Int, evening: Int, night: Int, en: Boolean): String {
+    internal fun formatShiftBreakdown(morning: Int, evening: Int, night: Int, @Suppress("UNUSED_PARAMETER") en: Boolean = false): String {
         val parts = mutableListOf<String>()
-        if (morning > 0) parts.add(if (en) "$morning morn" else "$morning aamu")
-        if (evening > 0) parts.add(if (en) "$evening eve" else "$evening ilta")
-        if (night > 0) parts.add(if (en) "$night night" else "$night yö")
+        if (morning > 0) parts.add(DemoModeHelper.str(context, R.string.breakdown_morn, morning))
+        if (evening > 0) parts.add(DemoModeHelper.str(context, R.string.breakdown_eve, evening))
+        if (night > 0) parts.add(DemoModeHelper.str(context, R.string.breakdown_night, night))
         return parts.joinToString(" / ")
     }
 
@@ -919,7 +907,7 @@ class NativeShiftsView(
     internal fun openShareMenu() {
         val en = DemoModeHelper.isEnglish(context)
         val ym = displayedMonth
-        val monthName = (if (en) EN_MONTHS else FI_MONTHS)[ym.monthValue - 1]
+        val monthName = getMonthsFull(context)[ym.monthValue - 1]
         val monthTitle = "$monthName ${ym.year}"
         val anchorMonday = ShiftDomainUtils.resolvePeriodAnchorMonday(context)
         val refDate = if (YearMonth.now() == ym) LocalDate.now() else ym.atDay(1)

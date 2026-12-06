@@ -304,10 +304,10 @@ class NativeRequestsView(
     }
 
     private fun formatStatusLine(count: Int, timestampMs: Long, isCache: Boolean, en: Boolean): String {
-        val countPart = if (en) {
-            if (count == 1) "1 request" else "$count requests"
+        val countPart = if (count == 1) {
+            DemoModeHelper.str(context, R.string.req_count_one)
         } else {
-            if (count == 1) "1 toive" else "$count toivetta"
+            DemoModeHelper.str(context, R.string.req_count_many, count)
         }
         val timePart = UiStyleHelper.formatUpdatedLabel(context, timestampMs, isCache = isCache)
         return if (timePart.isNotEmpty()) "$countPart • $timePart" else countPart
@@ -433,7 +433,7 @@ class NativeRequestsView(
     }
 
     private fun formatDateWithDow(date: LocalDate, en: Boolean, includeYear: Boolean = true): String {
-        val dow = (if (en) ShiftDomainUtils.EN_WEEKDAYS else ShiftDomainUtils.FI_WEEKDAYS)[date.dayOfWeek.value - 1]
+        val dow = ShiftDomainUtils.getWeekdaysShort(context)[date.dayOfWeek.value - 1]
         val dStr = date.format(if (includeYear) FMT_DATE else FMT_SHORT_DATE)
         return "$dow $dStr"
     }

@@ -515,4 +515,416 @@
     <string name="settings_wipe_cal_confirm_msg">Do you also want to delete the upcoming shifts added to Google Calendar by this app (%1$d events)?</string>
     <string name="settings_wipe_done_all">All app data and synced calendar events deleted</string>
     <string name="settings_wipe_done_local">All local app data deleted</string>
+    <string name="stamp_btn_clock_in">Clock In</string>
+    <string name="stamp_btn_clock_out">Clock Out</string>
+    <string name="stamp_btn_in_caps">CLOCK IN</string>
+    <string name="stamp_btn_out_caps">CLOCK OUT</string>
+    <string name="stamp_btn_in_now_caps">CLOCK IN NOW</string>
+    <string name="stamp_btn_out_now_caps">CLOCK OUT NOW</string>
+    <string name="stamp_short_in_caps">IN</string>
+    <string name="stamp_short_out_caps">OUT</string>
+    <string name="shift_word_one">shift</string>
+    <string name="shift_word_many">shifts</string>
+    <string name="breakdown_morn">%1$d morn</string>
+    <string name="breakdown_eve">%1$d eve</string>
+    <string name="breakdown_night">%1$d night</string>
+    <string name="dur_hm">%1$dh %2$dm</string>
+    <string name="dur_h">%1$dh</string>
+    <string name="dur_m">%1$dm</string>
+    <string name="dur_hm_dec">%1$dh %2$dm (%3$s h)</string>
+    <string name="dur_signed_zero">±0m</string>
+    <string name="dur_signed_hm">%1$s%2$dh %3$dm</string>
+    <string name="dur_signed_h">%1$s%2$dh</string>
+    <string name="dur_signed_m">%1$s%2$dm</string>
+    <string name="cal_wk_header">Wk</string>
+    <string name="week_prefix_short">Wk %1$d</string>
+    <string name="list_period_header">List %1$d/%2$d (%3$s)</string>
+    <string name="req_status_pending">Pending</string>
+    <string name="req_status_partial">Partially approved</string>
+    <string name="req_status_approved">Approved</string>
+    <string name="req_status_rejected">Rejected</string>
+    <string name="req_count_one">1 request</string>
+    <string name="req_count_many">%1$d requests</string>
+    <string name="req_new_for_date">New request (%1$s)</string>
+    <string name="req_block_past_list">You cannot submit requests for a past list</string>
+    <string name="req_block_current_list">You cannot submit requests for the current list</string>
+    <string name="req_block_deadline_ended">Request deadline has ended</string>
+    <string name="req_deadline_compact">Requests for period %1$s by %2$s</string>
+    <string name="req_deadline_by_short">Requests by %1$s</string>
+    <string name="req_deadline_today">Request deadline: today (%1$s)</string>
+    <string name="req_deadline_days_left">Request deadline: %1$s (%2$d d left)</string>
+    <string name="req_err_session_expired">Session expired</string>
+    <string name="req_err_network">Network error</string>
+    <string name="req_err_save_check">Could not save request. Check dates and type.</string>
+    <string name="req_err_server_code">Server error (%1$d)</string>
+    <string name="stamp_err_token_missing">Security token missing</string>
+    <string name="stamp_err_validate_failed">Stamp validation failed</string>
+    <string name="stamp_err_not_allowed">Stamping is not allowed right now.</string>
+    <string name="stamp_status_sending">Sending stamp (%1$s)…</string>
+    <string name="stamp_err_save_failed">Could not save stamp</string>
+    <string name="stamp_err_confirm_auto">Could not confirm stamp automatically</string>
+    <string name="stamp_status_refreshing_session">Refreshing session…</string>
+    <string name="stamp_err_session_retry">Session expired – please try again</string>
+    <string name="cal_chg_none">No changes</string>
+    <string name="cal_chg_added_count">%1$d added</string>
+    <string name="cal_chg_modified_count">%1$d modified</string>
+    <string name="cal_chg_removed_count">%1$d removed</string>
+    <string name="cal_chg_all_day_suffix">(all day)</string>
+    <string name="cal_chg_range_same_day">%1$s %2$s–%3$s</string>
+    <string name="cal_chg_range_multi_day">%1$s %2$s – %3$s %4$s</string>
+    <string name="cal_chg_empty">(empty)</string>
+    <string name="cal_chg_lbl_title">Title</string>
+    <string name="cal_chg_diff_time">Time (%1$s): %2$s–%3$s → %4$s–%5$s</string>
+    <string name="cal_chg_lbl_schedule">Schedule</string>
+    <string name="cal_chg_lbl_location">Location</string>
+    <string name="cal_chg_lbl_details">Details</string>
+    <string name="cal_chg_tag_added">[ADDED]</string>
+    <string name="cal_chg_tag_modified">[MODIFIED]</string>
+    <string name="cal_chg_tag_removed">[REMOVED]</string>
+    <string name="cal_chg_summary_line">Summary: %1$s</string>
+    <string name="cal_chg_reverted_single">Change reverted: %1$s</string>
+    <string name="cal_chg_revert_all_btn">Revert all (%1$d)</string>
+    <string name="cal_chg_reverted_count">Reverted %1$d calendar changes</string>
+    <string name="toast_refreshing_stamp">Refreshing stamping state…</string>
+    <string name="toast_refreshing_requests">Refreshing requests…</string>
+    <string name="toast_jumped_current_month">Jumped to current month</string>
+    <string name="sync_no_cal_selected">Shifts fetched (%1$d), but no calendar is selected</string>
+    <string name="sync_demo_changes">Calendar changes: %1$s</string>
+    <string name="sync_cal_updated_summary">Calendar updated: %1$s</string>
+    <string name="sync_demo_shifts_updated">Demo shifts and reminders updated (%1$d shifts)</string>
+    <string name="sync_cal_up_to_date">Calendar is up to date (%1$d shifts)</string>
+    <string name="sync_shifts_updated">Shifts and reminders updated (%1$d shifts)</string>
+    <string name="test_notif_no_real_stamp">Test notification (%1$s): No real stamp was performed</string>
+    <string name="auto_stamp_in_progress">Performing automatic stamp…</string>
+    <string name="bulletins_header_count">BULLETINS (%1$d)</string>
+    <string name="bulletins_show_all_count">Show all (%1$d)</string>
+    <string name="demo_bulletin_req_html">&lt;p&gt;Shift requests for period (%1$s) must be submitted by &lt;b&gt;%2$s&lt;/b&gt;.&lt;/p&gt;&lt;p&gt;Remember to add notes for any training or partial-day requests.&lt;/p&gt;</string>
+    <string name="period_balance_title">Period balance: %1$s</string>
+    <string name="period_balance_sick_note"> (incl. %1$d sick leave credited: %2$s h)</string>
+    <string name="period_balance_detail">Published plan: %1$s h  •  Credited total: %2$s h%3$s</string>
+    <string name="grid_sick_credited_tag"> • %1$d SL credited</string>
+    <string name="grid_plan_hours">Plan %1$s h</string>
+    <string name="grid_balance_short">Bal %1$s</string>
+    <string name="search_wk_note">Wk %1$d • %2$s</string>
+    <string name="search_wk_free_weekend">Wk %1$d • Sat &amp; Sun off</string>
+    <string name="short_rest_banner">Short rest: %1$s since previous shift</string>
+    <string name="credited_sick_banner">Credited sick leave:%1$s (%2$s h) — no negative balance</string>
+    <string name="week_planned_line">Planned: %1$s–%2$s (%3$s)</string>
+    <string name="week_actual_line">Actual: %1$s–%2$s (%3$s) • %4$s</string>
+    <string name="week_changed_from_orig">Changed from original: %1$s–%2$s</string>
+    <string name="week_orig_removed">Original shift removed (%1$s–%2$s)</string>
+    <string name="stamp_remaining_pct">Remaining %1$s • %2$d%%</string>
+    <string name="stamp_overtime_dur">Overtime +%1$s</string>
+    <string name="stamp_pill_clocked_in">Clocked in • %1$s • %2$s</string>
+    <string name="stamp_next_shift">Next shift: %1$s %2$s %3$s%4$s</string>
+    <string name="stamp_demo_clocked">Demo mode: Clocked %1$s</string>
+    <string name="stamp_demo_already">Demo mode: Already clocked %1$s</string>
+    <string name="stamp_demo_recorded">Demo stamp recorded (%1$s)</string>
+    <string name="stamp_status_stamping">Stamping (%1$s)…</string>
+    <string name="stamp_confirmed_dir">Stamp confirmed (%1$s)</string>
+    <string name="stamp_already_dir">Already clocked %1$s</string>
+    <string name="stamp_confirm_recent">You recorded a stamp just a moment ago (%1$s). Do you want to stamp again?</string>
+    <string name="stamp_confirm_completed_today">You already clocked out today at %1$s. Are you sure you want to clock in again?</string>
+    <string name="stamp_confirm_early_out">Your shift does not end until %1$s (%2$s remaining). Are you sure you want to clock out now?</string>
+    <string name="stamp_confirm_early_in">Your shift does not start until %1$s (more than 1.5h away). Clock in now?</string>
+    <string name="qs_title_preview">Recording stamp</string>
+    <string name="qs_title_clocking_in">Clocking in</string>
+    <string name="qs_title_clocking_out">Clocking out</string>
+    <string name="qs_sub_preview_done">%1$s • at %2$s (Test – not saved)</string>
+    <string name="qs_status_test_running">Test notification (%1$s)…</string>
+    <string name="qs_title_test_done">Test notification (%1$s)</string>
+    <string name="qs_sub_time_done">%1$s • at %2$s</string>
+    <string name="qs_sub_demo_already">Demo mode: Already clocked %1$s</string>
+    <string name="share_period_title">Shift period %1$s</string>
+    <string name="share_period_img">Share 3-week period as image (%1$s)</string>
+    <string name="share_period_text">Share 3-week period as text (%1$s)</string>
+    <string name="share_month_img">Share month as image (%1$s)</string>
+    <string name="share_month_text">Share month as text (%1$s)</string>
+    <string name="share_total_line">Total: %1$d %2$s • %3$s h</string>
+    <string name="update_banner_sub">A newer version (build %1$d) is available on Google Play. Please update for the latest fixes.</string>
+    <string name="update_version_outdated">Outdated – update available (build %1$d)</string>
+    <string name="notif_default_shift_title">Work Shift</string>
+    <string name="notif_channel_main">Shift and calendar notifications</string>
+    <string name="notif_channel_live_pill">Shift countdown pill (Live)</string>
+    <string name="notif_shift_starts_at">Shift starts at %1$s</string>
+    <string name="notif_shift_ends_at">Shift ends at %1$s</string>
+    <string name="notif_guard_title_in">⚠ Forgot to clock in? (%1$s)</string>
+    <string name="notif_guard_title_out">⚠ Forgot to clock out? (%1$s)</string>
+    <string name="notif_guard_sub_in">Not clocked in yet • %1$s</string>
+    <string name="notif_guard_sub_out">Still clocked in • %1$s</string>
+    <string name="notif_cal_more_changes">...and %1$d more changes</string>
+    <string name="notif_cal_updated_title">Google Calendar updated (%1$s)</string>
+    <string name="notif_req_processed_title">Request processed: %1$s</string>
+    <string name="dst_change_included">DST change included: %1$s (%2$s)</string>
+    <string name="widget_clocked_in_left">● CLOCKED IN • %1$s left</string>
+    <string name="widget_clocked_in_over">● CLOCKED IN • +%1$s</string>
+    <string name="status_cached_at">Cached %1$s</string>
+    <string name="status_updated_at">Updated %1$s</string>
+    <string-array name="weekdays_short">
+        <item>Mon</item>
+        <item>Tue</item>
+        <item>Wed</item>
+        <item>Thu</item>
+        <item>Fri</item>
+        <item>Sat</item>
+        <item>Sun</item>
+    </string-array>
+    <string-array name="months_full">
+        <item>January</item>
+        <item>February</item>
+        <item>March</item>
+        <item>April</item>
+        <item>May</item>
+        <item>June</item>
+        <item>July</item>
+        <item>August</item>
+        <item>September</item>
+        <item>October</item>
+        <item>November</item>
+        <item>December</item>
+    </string-array>
+    <string-array name="months_short">
+        <item>Jan</item>
+        <item>Feb</item>
+        <item>Mar</item>
+        <item>Apr</item>
+        <item>May</item>
+        <item>Jun</item>
+        <item>Jul</item>
+        <item>Aug</item>
+        <item>Sep</item>
+        <item>Oct</item>
+        <item>Nov</item>
+        <item>Dec</item>
+    </string-array>
+    <string-array name="shift_color_names">
+        <item>Pine Green</item>
+        <item>Sage</item>
+        <item>Marine Blue</item>
+        <item>Steel Blue</item>
+        <item>Plum</item>
+        <item>Heather</item>
+        <item>Copper</item>
+        <item>Ochre</item>
+        <item>Rust Red</item>
+        <item>Slate</item>
+    </string-array>
+    <string-array name="finnish_holidays">
+        <item>New Year</item>
+        <item>Epiphany</item>
+        <item>Good Fri</item>
+        <item>Easter Sun</item>
+        <item>Easter Mon</item>
+        <item>May Day</item>
+        <item>Ascension</item>
+        <item>Pentecost</item>
+        <item>Midsum. Eve</item>
+        <item>Midsummer</item>
+        <item>All Saints</item>
+        <item>Indep. Day</item>
+        <item>Xmas Eve</item>
+        <item>Xmas Day</item>
+        <item>Boxing Day</item>
+    </string-array>
+    <string-array name="greeting_in_open_morning">
+        <item>Good morning!</item>
+        <item>Morning!</item>
+        <item>Fresh start!</item>
+        <item>Ready for the morning!</item>
+    </string-array>
+    <string-array name="greeting_in_open_midday">
+        <item>Good day!</item>
+        <item>Have a great day!</item>
+        <item>Midday shift ahead!</item>
+        <item>Let\'s get rolling!</item>
+    </string-array>
+    <string-array name="greeting_in_open_afternoon">
+        <item>Good afternoon!</item>
+        <item>Afternoon!</item>
+        <item>Evening shift ahead!</item>
+        <item>Ready for the afternoon!</item>
+    </string-array>
+    <string-array name="greeting_in_open_evening">
+        <item>Good evening!</item>
+        <item>Peaceful evening!</item>
+        <item>Evening shift time!</item>
+        <item>Here we go!</item>
+    </string-array>
+    <string-array name="greeting_in_open_night">
+        <item>Good night!</item>
+        <item>Calm night ahead!</item>
+        <item>Night shift time!</item>
+        <item>Steady night ahead!</item>
+    </string-array>
+    <string-array name="greeting_vac_open">
+        <item>Shift complete!</item>
+        <item>Thanks for your shift!</item>
+        <item>Work is done for now!</item>
+        <item>Time to switch off!</item>
+    </string-array>
+    <string-array name="greeting_vac_close">
+        <item>Have a wonderful, relaxing holiday!</item>
+        <item>Enjoy your well-earned time off!</item>
+        <item>Wishing you a refreshing vacation!</item>
+        <item>Holiday mode starts now — enjoy every day!</item>
+    </string-array>
+    <string-array name="greeting_long_break_open">
+        <item>Great job!</item>
+        <item>Thanks for your shift!</item>
+        <item>Shift wrapped up!</item>
+        <item>Work all done!</item>
+    </string-array>
+    <string-array name="greeting_long_break_close">
+        <item>Enjoy your well-deserved stretch of days off!</item>
+        <item>Plenty of free days ahead — take it easy!</item>
+        <item>Have a restful extended break!</item>
+        <item>Time to recharge over the next few days!</item>
+    </string-array>
+    <string-array name="greeting_free_wknd_open">
+        <item>Shift wrapped up!</item>
+        <item>Thanks for your work this week!</item>
+        <item>All done!</item>
+        <item>Great effort!</item>
+    </string-array>
+    <string-array name="greeting_free_wknd_close">
+        <item>Have a relaxing free weekend!</item>
+        <item>Enjoy your weekend off!</item>
+        <item>Wishing you a peaceful weekend!</item>
+        <item>Time to unwind this weekend!</item>
+    </string-array>
+    <string-array name="greeting_xmas_open">
+        <item>Shift complete!</item>
+        <item>Thanks for your shift!</item>
+    </string-array>
+    <string-array name="greeting_xmas_close">
+        <item>Wishing you a peaceful and warm Christmas!</item>
+        <item>Enjoy a relaxing Christmas holiday!</item>
+    </string-array>
+    <string-array name="greeting_midsummer_open">
+        <item>Shift complete!</item>
+        <item>Thanks for your shift!</item>
+    </string-array>
+    <string-array name="greeting_midsummer_close">
+        <item>Have a wonderful and relaxing Midsummer!</item>
+        <item>Enjoy a bright Midsummer holiday!</item>
+    </string-array>
+    <string-array name="greeting_holiday_open">
+        <item>Shift complete!</item>
+        <item>Thanks for your shift!</item>
+        <item>Work wrapped up!</item>
+    </string-array>
+    <string-array name="greeting_holiday_close">
+        <item>Enjoy your holiday off%1$s!</item>
+        <item>Have a peaceful public holiday!</item>
+        <item>Relax and enjoy the holiday!</item>
+    </string-array>
+    <string-array name="greeting_dayoff_open_afternoon">
+        <item>Thanks for your shift!</item>
+        <item>Shift wrapped up!</item>
+        <item>Good afternoon!</item>
+    </string-array>
+    <string-array name="greeting_dayoff_open_evening">
+        <item>Good evening!</item>
+        <item>Thanks for your shift!</item>
+        <item>Evening shift done!</item>
+    </string-array>
+    <string-array name="greeting_dayoff_open_night">
+        <item>Good night!</item>
+        <item>Thanks for your shift!</item>
+        <item>All done for today!</item>
+    </string-array>
+    <string-array name="greeting_dayoff_close">
+        <item>Enjoy your day off tomorrow!</item>
+        <item>Take it easy — tomorrow is yours to rest!</item>
+        <item>Have a relaxing day off ahead!</item>
+        <item>Rest well and enjoy tomorrow off!</item>
+    </string-array>
+    <string-array name="greeting_night_end_open">
+        <item>Good morning!</item>
+        <item>Morning has arrived!</item>
+        <item>Thanks for the night shift!</item>
+        <item>Night shift complete!</item>
+    </string-array>
+    <string-array name="greeting_night_end_close">
+        <item>Get some well-earned sleep and rest!</item>
+        <item>Have a peaceful, restful day ahead.</item>
+        <item>Sleep well and recharge.</item>
+        <item>Time for some much-deserved rest!</item>
+    </string-array>
+    <string-array name="greeting_out_open_afternoon">
+        <item>Thanks for your shift!</item>
+        <item>Shift wrapped up!</item>
+        <item>Work done for now!</item>
+        <item>Good afternoon!</item>
+    </string-array>
+    <string-array name="greeting_out_close_afternoon">
+        <item>Enjoy the rest of your day!</item>
+        <item>Have a great, relaxing afternoon!</item>
+        <item>Take it easy for the rest of the day.</item>
+        <item>Wishing you a pleasant afternoon!</item>
+    </string-array>
+    <string-array name="greeting_out_open_evening">
+        <item>Good evening!</item>
+        <item>Evening shift done!</item>
+        <item>Thanks for today\'s shift!</item>
+        <item>Shift complete!</item>
+    </string-array>
+    <string-array name="greeting_out_close_evening">
+        <item>Have a calm and relaxing evening!</item>
+        <item>Enjoy your evening off.</item>
+        <item>Unwind and have a lovely evening!</item>
+        <item>Wishing you a restful evening!</item>
+    </string-array>
+    <string-array name="greeting_out_open_night">
+        <item>Good night!</item>
+        <item>Thanks for the late shift!</item>
+        <item>Shift complete!</item>
+        <item>All wrapped up!</item>
+    </string-array>
+    <string-array name="greeting_out_close_night">
+        <item>Sleep well and have a peaceful night!</item>
+        <item>Rest up and recharge overnight.</item>
+        <item>Wishing you a quiet, restful night!</item>
+        <item>Get some good rest!</item>
+    </string-array>
+    <string-array name="greeting_last_vac_close">
+        <item>Last shift before holiday — you\'ve got this!</item>
+        <item>Just this shift left before vacation!</item>
+        <item>Have a great final shift before your time off!</item>
+    </string-array>
+    <string-array name="greeting_last_wknd_close">
+        <item>Free weekend waiting right after this shift!</item>
+        <item>Have a smooth shift — weekend off ahead!</item>
+        <item>Great shift ahead, then enjoy your weekend off!</item>
+    </string-array>
+    <string-array name="greeting_in_close_morning">
+        <item>Wishing you a smooth and steady morning shift.</item>
+        <item>Have a pleasant and productive shift!</item>
+        <item>Great energy for the morning ahead!</item>
+        <item>Have a calm and easy morning shift.</item>
+    </string-array>
+    <string-array name="greeting_in_close_midday">
+        <item>Have a smooth and steady day shift.</item>
+        <item>Wishing you a productive shift today!</item>
+        <item>Great energy for the day ahead!</item>
+        <item>Have a pleasant shift today!</item>
+    </string-array>
+    <string-array name="greeting_in_close_afternoon">
+        <item>Wishing you a smooth evening shift!</item>
+        <item>Have a pleasant afternoon and evening shift.</item>
+        <item>Steady pace and great focus ahead!</item>
+        <item>Have a great shift today!</item>
+    </string-array>
+    <string-array name="greeting_in_close_evening">
+        <item>Wishing you a calm and steady evening.</item>
+        <item>Have a great shift tonight!</item>
+        <item>Smooth sailing for the shift ahead!</item>
+        <item>Have a pleasant evening shift.</item>
+    </string-array>
+    <string-array name="greeting_in_close_night">
+        <item>Wishing you a calm and steady night shift!</item>
+        <item>Have a smooth night shift ahead.</item>
+        <item>Steady pace and peaceful hours tonight!</item>
+        <item>Have a great night shift!</item>
+    </string-array>
 </resources>

@@ -82,14 +82,14 @@ internal fun NativeStampView.updateShiftProgressBar(state: StampingPageState, in
     val statusLabel = when {
         remainingMins > 0L -> {
             val dur = formatDurationCompact(remainingMins, en)
-            if (en) "Remaining $dur • $pct%" else "Jäljellä $dur • $pct %"
+            DemoModeHelper.str(context, R.string.stamp_remaining_pct, dur, pct)
         }
         remainingMins == 0L -> {
             DemoModeHelper.str(context, R.string.ui_e5cff796)
         }
         else -> {
             val over = formatDurationCompact(-remainingMins, en)
-            if (en) "Overtime +$over" else "Ylitöillä +$over"
+            DemoModeHelper.str(context, R.string.stamp_overtime_dur, over)
         }
     }
     txtShiftRemaining.text = statusLabel
@@ -173,13 +173,13 @@ internal fun NativeStampView.detectCompletedShiftToday(state: StampingPageState)
     )
 }
 
-internal fun NativeStampView.formatDurationCompact(mins: Long, en: Boolean): String {
+internal fun NativeStampView.formatDurationCompact(mins: Long, @Suppress("UNUSED_PARAMETER") en: Boolean = false): String {
     val h = mins / 60L
     val m = mins % 60L
-    return if (en) {
-        if (h > 0L && m > 0L) "${h}h ${m}m" else if (h > 0L) "${h}h" else "${m}m"
-    } else {
-        if (h > 0L && m > 0L) "$h h $m min" else if (h > 0L) "$h h" else "$m min"
+    return when {
+        h > 0L && m > 0L -> DemoModeHelper.str(context, R.string.dur_hm, h, m)
+        h > 0L -> DemoModeHelper.str(context, R.string.dur_h, h)
+        else -> DemoModeHelper.str(context, R.string.dur_m, m)
     }
 }
 
@@ -244,11 +244,7 @@ internal fun NativeStampView.updateWorkingStatusPill(completedOverride: Complete
         if (mins <= 20L * 60L) {
             val timeStr = inDt.format(NativeStampView.FMT_TIME)
             val durStr = formatDurationCompact(mins, en)
-            txtWorkingPill.text = if (en) {
-                "Clocked in • $timeStr • $durStr"
-            } else {
-                "Töissä • sisään klo $timeStr • $durStr"
-            }
+            txtWorkingPill.text = DemoModeHelper.str(context, R.string.stamp_pill_clocked_in, timeStr, durStr)
             workingPillBox.visibility = View.VISIBLE
             startWorkingDotPulse()
             return
@@ -274,15 +270,11 @@ internal fun NativeStampView.findNextUpcomingShiftText(preloadedShifts: List<Wor
         ?.minByOrNull { it.start }
 
     if (nextFromShifts != null) {
-        val dow = (if (en) ShiftDomainUtils.EN_WEEKDAYS else ShiftDomainUtils.FI_WEEKDAYS)[nextFromShifts.start.dayOfWeek.value - 1]
+        val dow = ShiftDomainUtils.getWeekdaysShort(context)[nextFromShifts.start.dayOfWeek.value - 1]
         val datePart = nextFromShifts.start.format(NativeStampView.FMT_SHORT_DATE)
         val timePart = "${nextFromShifts.start.format(NativeStampView.FMT_TIME)}–${nextFromShifts.end.format(NativeStampView.FMT_TIME)}"
         val locPart = nextFromShifts.location.takeIf { it.isNotBlank() }?.let { " • $it" }.orEmpty()
-        return if (en) {
-            "Next shift: $dow $datePart $timePart$locPart"
-        } else {
-            "Seuraava vuoro: $dow $datePart klo $timePart$locPart"
-        }
+        return DemoModeHelper.str(context, R.string.stamp_next_shift, dow, datePart, timePart, locPart)
     }
 
     if (!DemoModeHelper.isDemoEnabled(context)) {
@@ -310,16 +302,12 @@ internal fun NativeStampView.findNextUpcomingShiftText(preloadedShifts: List<Wor
                     val dt = LocalDateTime.of(d, sTime)
                     if (dt.isAfter(now) && (bestDt == null || dt.isBefore(bestDt))) {
                         bestDt = dt
-                        val dow = (if (en) ShiftDomainUtils.EN_WEEKDAYS else ShiftDomainUtils.FI_WEEKDAYS)[d.dayOfWeek.value - 1]
+                        val dow = ShiftDomainUtils.getWeekdaysShort(context)[d.dayOfWeek.value - 1]
                         val datePart = d.format(NativeStampView.FMT_SHORT_DATE)
                         val endStr = eTime?.format(NativeStampView.FMT_TIME) ?: sh.endText
                         val timePart = "${sTime.format(NativeStampView.FMT_TIME)}–$endStr"
                         val locPart = sh.location.takeIf { it.isNotBlank() }?.let { " • $it" }.orEmpty()
-                        bestLabel = if (en) {
-                            "Next shift: $dow $datePart $timePart$locPart"
-                        } else {
-                            "Seuraava vuoro: $dow $datePart klo $timePart$locPart"
-                        }
+                        bestLabel = DemoModeHelper.str(context, R.string.stamp_next_shift, dow, datePart, timePart, locPart)
                     }
                 }
             }

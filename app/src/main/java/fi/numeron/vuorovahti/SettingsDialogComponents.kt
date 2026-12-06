@@ -1035,12 +1035,8 @@ internal class SettingsUiKit(private val context: Context) {
                     if (updateAvailable) {
                         val availCode = info.availableVersionCode()
                         updateBanner.visibility = View.VISIBLE
-                        updateBannerSubTv.text = if (en) {
-                            "A newer version (build $availCode) is available on Google Play. Please update for the latest fixes."
-                        } else {
-                            "Uudempi versio (koontiversio $availCode) on saatavilla Google Playssa. Päivitä sovellus saadaksesi uusimmat korjaukset."
-                        }
-                        versionSubTv.text = if (en) "Outdated – update available (build $availCode)" else "Vanhentunut – uusi versio saatavilla (koontiversio $availCode)"
+                        updateBannerSubTv.text = DemoModeHelper.str(context, R.string.update_banner_sub, availCode)
+                        versionSubTv.text = DemoModeHelper.str(context, R.string.update_version_outdated, availCode)
                         versionSubTv.setTextColor(warnIconColor)
                         versionSubTv.visibility = View.VISIBLE
                         btnUpdateApp.visibility = View.VISIBLE

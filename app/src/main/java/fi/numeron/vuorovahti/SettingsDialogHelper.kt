@@ -1040,7 +1040,11 @@ object SettingsDialogHelper {
 
         // Väripallovalitsimet (näkyvät aina, koska värit vaikuttavat myös natiivikalenteriin ja widgettiin!)
         val colorsCard = ui.createSectionCard(secCal, DemoModeHelper.str(context, R.string.ui_1db049a2))
-        val localizedColors = SHIFT_COLOR_CHOICES.map { it.copy(isEnglish = en) }
+        val colorNames = DemoModeHelper.strArray(context, R.array.shift_color_names)
+        val localizedColors = SHIFT_COLOR_CHOICES.mapIndexed { idx, c ->
+            val locName = colorNames.getOrNull(idx) ?: c.name
+            c.copy(name = locName, enName = locName, isEnglish = false)
+        }
 
         val initialMorningRgb = prefs.getInt("color_morning_rgb", DEFAULT_MORNING_RGB)
         val initialEveningRgb = prefs.getInt("color_evening_rgb", DEFAULT_EVENING_RGB)

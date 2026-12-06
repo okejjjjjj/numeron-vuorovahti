@@ -602,7 +602,7 @@ internal object NumeronRequestsApi {
             if (isExpiredResp) {
                 val reauthed = BackgroundAuthHelper.ensureAuthenticatedSession(context, forceRefresh = true)
                 if (!reauthed) {
-                    return@withContext RequestSubmitResult.Failed(if (en) "Session expired" else "Istunto vanhentunut")
+                    return@withContext RequestSubmitResult.Failed(DemoModeHelper.str(context, R.string.req_err_session_expired))
                 }
             }
             val refreshedForm = fetchRequestFormState(
@@ -613,7 +613,7 @@ internal object NumeronRequestsApi {
             val freshToken = refreshedForm?.hiddenFields?.get("__RequestVerificationToken")
             if (freshToken.isNullOrBlank()) {
                 if (isExpiredResp) {
-                    return@withContext RequestSubmitResult.Failed(if (en) "Session expired" else "Istunto vanhentunut")
+                    return@withContext RequestSubmitResult.Failed(DemoModeHelper.str(context, R.string.req_err_session_expired))
                 }
             } else {
                 var replacedToken = false
@@ -640,11 +640,11 @@ internal object NumeronRequestsApi {
         }
 
         if (resp == null) {
-            return@withContext RequestSubmitResult.Failed(if (en) "Network error" else "Verkkovirhe")
+            return@withContext RequestSubmitResult.Failed(DemoModeHelper.str(context, R.string.req_err_network))
         }
 
         if (NumeronApiClient.isSessionExpiredResponse(resp)) {
-            return@withContext RequestSubmitResult.Failed(if (en) "Session expired" else "Istunto vanhentunut")
+            return@withContext RequestSubmitResult.Failed(DemoModeHelper.str(context, R.string.req_err_session_expired))
         }
 
         if (resp.statusCode in 300..399 && !resp.location.contains("/Login", ignoreCase = true)) {
@@ -677,11 +677,11 @@ internal object NumeronRequestsApi {
                 }
             }
             val errMsg = errors.joinToString("\n")
-                .ifEmpty { if (en) "Could not save request. Check dates and type." else "Toivetta ei voitu tallentaa. Tarkista päivät ja toivetyyppi." }
+                .ifEmpty { DemoModeHelper.str(context, R.string.req_err_save_check) }
             return@withContext RequestSubmitResult.Rejected(errMsg)
         }
 
-        RequestSubmitResult.Failed(if (en) "Server error (${resp.statusCode})" else "Palvelinvirhe (${resp.statusCode})")
+        RequestSubmitResult.Failed(DemoModeHelper.str(context, R.string.req_err_server_code, resp.statusCode))
     }
 
     suspend fun fetchRequests(context: Context, filter: String = "active"): RequestsFetchResult =
@@ -775,7 +775,7 @@ internal object NumeronRequestsApi {
                     ?: item.optInt("Status", -1).let { if (it > 0) it else item.optInt("StatusId", -1) }
                 val rawDesc = NumeronApiClient.optCleanString(item, "StatusDescription")
                 val statusCode = resolveStatusCode(rawStatus, rawDesc)
-                val statusDesc = rawDesc.ifEmpty { fallbackStatusLabel(statusCode, en) }
+                val statusDesc = rawDesc.ifEmpty { fallbackStatusLabel(context, statusCode) }
 
                 val type = NumeronApiClient.optCleanString(item, "Type", DemoModeHelper.str(context, R.string.ui_2b9745b6))
                 val dateFrom = parseLocalDate(NumeronApiClient.optCleanString(item, "DateFrom"))
@@ -823,11 +823,11 @@ internal object NumeronRequestsApi {
         }
     }
 
-    private fun fallbackStatusLabel(statusId: Int, en: Boolean): String = when (statusId) {
-        10 -> if (en) "Pending" else "Odottaa käsittelyä"
-        40 -> if (en) "Partially approved" else "Osittain hyväksytty"
-        50 -> if (en) "Approved" else "Hyväksytty"
-        80 -> if (en) "Rejected" else "Hylätty"
+    private fun fallbackStatusLabel(context: Context, statusId: Int): String = when (statusId) {
+        10 -> DemoModeHelper.str(context, R.string.req_status_pending)
+        40 -> DemoModeHelper.str(context, R.string.req_status_partial)
+        50 -> DemoModeHelper.str(context, R.string.req_status_approved)
+        80 -> DemoModeHelper.str(context, R.string.req_status_rejected)
         else -> ""
     }
 

@@ -56,15 +56,15 @@ object ShiftRequestsHelper {
         }
     }
 
-    fun resolveStatusLabel(item: PersonRequestItem?, en: Boolean): String {
+    fun resolveStatusLabel(context: Context, item: PersonRequestItem?): String {
         if (item == null) return ""
         val raw = item.statusDescription.toString().trim()
         if (raw.isNotEmpty() && raw != "null") return raw
         return when (item.statusCode) {
-            50 -> if (en) "Approved" else "Hyväksytty"
-            40 -> if (en) "Partially approved" else "Osittain hyväksytty"
-            80 -> if (en) "Rejected" else "Hylätty"
-            10 -> if (en) "Pending" else "Odottaa käsittelyä"
+            50 -> DemoModeHelper.str(context, R.string.req_status_approved)
+            40 -> DemoModeHelper.str(context, R.string.req_status_partial)
+            80 -> DemoModeHelper.str(context, R.string.req_status_rejected)
+            10 -> DemoModeHelper.str(context, R.string.req_status_pending)
             else -> ""
         }
     }

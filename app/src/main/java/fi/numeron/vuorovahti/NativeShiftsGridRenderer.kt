@@ -96,11 +96,7 @@ internal fun NativeShiftsView.renderCalendarGridInternal() {
         orientation = HORIZONTAL
         setPadding(0, dp(4), 0, dp(6))
     }
-    val dayHeaders = if (en) {
-        arrayOf("Wk", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
-    } else {
-        arrayOf("Vko", "Ma", "Ti", "Ke", "To", "Pe", "La", "Su")
-    }
+    val dayHeaders = arrayOf(DemoModeHelper.str(context, R.string.cal_wk_header)) + ShiftDomainUtils.getWeekdaysShort(context)
     for (i in dayHeaders.indices) {
         val isWeekendHeader = (i == 6 || i == 7)
         val tv = TextView(context).apply {
@@ -241,11 +237,7 @@ internal fun NativeShiftsView.renderCalendarGridInternal() {
             }
             val pNum = resolvePeriodNumbering(periodStart, periodEnd, anchorMonday)
             val shortRange = "${periodStart.format(NativeShiftsView.FMT_SHORT_DATE)}–${periodEnd.format(NativeShiftsView.FMT_SHORT_DATE)}"
-            val listHeaderText = if (en) {
-                "List ${pNum.number}/${pNum.year} ($shortRange)"
-            } else {
-                "Lista ${pNum.number}/${pNum.year} ($shortRange)"
-            }
+            val listHeaderText = DemoModeHelper.str(context, R.string.list_period_header, pNum.number, pNum.year, shortRange)
             val pTv = TextView(context).apply {
                 text = listHeaderText
                 setTextColor(if (isPeriodStartRow) periodAccentColor else textMutedColor)
@@ -283,7 +275,7 @@ internal fun NativeShiftsView.renderCalendarGridInternal() {
                 if (periodDeadline != null && !today.isAfter(periodDeadline.deadlineDate)) {
                     val dlShort = periodDeadline.deadlineDate.format(NativeShiftsView.FMT_SHORT_DATE)
                     val daysLeft = ChronoUnit.DAYS.between(today, periodDeadline.deadlineDate)
-                    val dlLabel = if (en) "Requests by $dlShort" else "Toiveet $dlShort asti"
+                    val dlLabel = DemoModeHelper.str(context, R.string.req_deadline_by_short, dlShort)
                     val dlColor = if (daysLeft <= 3L) {
                         UiStyleHelper.parseColorCached(UiStyleHelper.warningIconHex(context))
                     } else {
@@ -317,12 +309,12 @@ internal fun NativeShiftsView.renderCalendarGridInternal() {
                 }
                 val planH = PeriodBalanceManager.formatHoursDecimal(periodBalance.plannedMinutes, en)
                 val sickTag = if (periodBalance.creditedSickDays > 0) {
-                    if (en) " • ${periodBalance.creditedSickDays} SL credited" else " • ${periodBalance.creditedSickDays} SL hyvitetty"
+                    DemoModeHelper.str(context, R.string.grid_sick_credited_tag, periodBalance.creditedSickDays)
                 } else {
                     ""
                 }
                 val origTv = TextView(context).apply {
-                    text = (if (en) "Plan $planH h" else "Alkup. $planH h") + sickTag
+                    text = DemoModeHelper.str(context, R.string.grid_plan_hours, planH) + sickTag
                     setTextColor(textMutedColor)
                     UiStyleHelper.applyCappedTextSize(this, 9.5f)
                     maxLines = 1
@@ -333,14 +325,14 @@ internal fun NativeShiftsView.renderCalendarGridInternal() {
                     marginEnd = dp(6)
                 })
 
-                val signedStr = PeriodBalanceManager.formatSignedHours(periodBalance.diffMinutes, en)
+                val signedStr = PeriodBalanceManager.formatSignedHours(context, periodBalance.diffMinutes)
                 val balColor = when {
                     periodBalance.diffMinutes > 0 -> positiveTextColor
                     periodBalance.diffMinutes < 0 -> negativeTextColor
                     else -> textMutedColor
                 }
                 val balTv = TextView(context).apply {
-                    text = if (en) "Bal $signedStr" else "Saldo $signedStr"
+                    text = DemoModeHelper.str(context, R.string.grid_balance_short, signedStr)
                     setTextColor(balColor)
                     UiStyleHelper.applyCappedTextSize(this, 10f)
                     setTypeface(null, Typeface.BOLD)
@@ -503,7 +495,7 @@ internal fun NativeShiftsView.renderCalendarGridInternal() {
             val isToday = (date == today)
             val isPast = date.isBefore(today)
             val isWeekend = (offset == 5 || offset == 6)
-            val holidayName = if (showHolidays) FinnishHolidays.getHolidayName(date, en) else null
+            val holidayName = if (showHolidays) FinnishHolidays.getHolidayName(context, date) else null
             val dayData = weekDayData[offset]
             val dayBalance = weekDayBalances[offset]
             val shortRestMins = if (showShortRest) computeShortRestMinutes(date, combinedMap) else null
@@ -995,11 +987,7 @@ internal fun NativeShiftsView.renderCalendarGridInternal() {
         val hoursStr = ScheduleShareHelper.formatHours(totalMinutes, en)
         val breakdown = formatShiftBreakdown(morningCount, eveningCount, nightCount, en)
 
-        val shiftWord = if (en) {
-            if (shiftCount == 1) "shift" else "shifts"
-        } else {
-            if (shiftCount == 1) "vuoro" else "vuoroa"
-        }
+        val shiftWord = DemoModeHelper.str(context, if (shiftCount == 1) R.string.shift_word_one else R.string.shift_word_many)
         txtSummaryMain.text = "$shiftCount $shiftWord  •  $hoursStr h"
         if (breakdown.isNotEmpty()) {
             txtSummarySub.text = breakdown

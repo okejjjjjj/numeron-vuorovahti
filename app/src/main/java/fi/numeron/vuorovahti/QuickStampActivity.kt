@@ -478,16 +478,15 @@ class QuickStampActivity : AppCompatActivity() {
         val isEnding = incoming?.getBooleanExtra("IS_ENDING", false) ?: false
         val isTest = incoming?.getBooleanExtra("IS_TEST", false) ?: false
         val isPreviewOverlay = incoming?.getBooleanExtra("IS_PREVIEW_OVERLAY", false) ?: false
-        val targetText = if (en) {
-            if (isEnding) "Out" else "In"
-        } else {
-            if (isEnding) "Ulos" else "Sisään"
-        }
-        val actionTitle = if (en) {
-            if (isPreviewOverlay) "Recording stamp" else if (isEnding) "Clocking out" else "Clocking in"
-        } else {
-            if (isPreviewOverlay) "Suoritetaan leimausta" else if (isEnding) "Leimataan ulos" else "Leimataan sisään"
-        }
+        val targetText = DemoModeHelper.str(this, if (isEnding) R.string.stamp_dir_out else R.string.stamp_dir_in)
+        val actionTitle = DemoModeHelper.str(
+            this,
+            when {
+                isPreviewOverlay -> R.string.qs_title_preview
+                isEnding -> R.string.qs_title_clocking_out
+                else -> R.string.qs_title_clocking_in
+            }
+        )
 
         val loadingAccentColor = Color.parseColor(UiStyleHelper.accentHex(this))
         cardContainer.setAccentColorImmediate(loadingAccentColor)
@@ -518,7 +517,7 @@ class QuickStampActivity : AppCompatActivity() {
                 applyGreetingPayload(finalGreeting, forceNeutralWhileLoading = false)
                 showFinalState(
                     title = DemoModeHelper.str(this@QuickStampActivity, R.string.ui_6b3c392c),
-                    subtitle = if (en) "$targetText • at $nowTime (Test – not saved)" else "$targetText • klo $nowTime (Testi – ei tallennettu)",
+                    subtitle = DemoModeHelper.str(this@QuickStampActivity, R.string.qs_sub_preview_done, targetText, nowTime),
                     style = ResultStyle.SUCCESS,
                     closeDelayMs = 2600L
                 )
@@ -542,11 +541,11 @@ class QuickStampActivity : AppCompatActivity() {
         }
 
         if (isTest) {
-            statusText.text = if (en) "Test notification ($targetText)…" else "Testi-ilmoitus ($targetText)…"
+            statusText.text = DemoModeHelper.str(this@QuickStampActivity, R.string.qs_status_test_running, targetText)
             activeJob = scope.launch {
                 delay(750L)
                 showFinalState(
-                    title = if (en) "Test notification ($targetText)" else "Testi-ilmoitus ($targetText)",
+                    title = DemoModeHelper.str(this@QuickStampActivity, R.string.qs_title_test_done, targetText),
                     subtitle = DemoModeHelper.str(this@QuickStampActivity, R.string.ui_31c5bf9f),
                     style = ResultStyle.SUCCESS,
                     closeDelayMs = EXTENDED_SUCCESS_CLOSE_MS
@@ -626,7 +625,7 @@ class QuickStampActivity : AppCompatActivity() {
                     val nowTime = LocalTime.now().format(FMT_TIME)
                     showFinalState(
                         title = DemoModeHelper.str(this@QuickStampActivity, R.string.ui_6b3c392c),
-                        subtitle = if (en) "$targetText • at $nowTime" else "$targetText • klo $nowTime",
+                        subtitle = DemoModeHelper.str(this@QuickStampActivity, R.string.qs_sub_time_done, targetText, nowTime),
                         style = ResultStyle.SUCCESS,
                         closeDelayMs = successCloseDelayMs()
                     )
@@ -635,7 +634,7 @@ class QuickStampActivity : AppCompatActivity() {
                     ShiftReminderReceiver.recordLocalStampCompleted(this@QuickStampActivity, stampedIn = wantIn)
                     showFinalState(
                         title = DemoModeHelper.str(this@QuickStampActivity, R.string.ui_4ffcb887),
-                        subtitle = if (en) "Already clocked $targetText" else "Olet jo leimannut tilaan: $targetText",
+                        subtitle = DemoModeHelper.str(this@QuickStampActivity, R.string.stamp_already_dir, targetText),
                         style = ResultStyle.INFO,
                         closeDelayMs = 1650L
                     )
@@ -686,14 +685,14 @@ class QuickStampActivity : AppCompatActivity() {
 
                 showFinalState(
                     title = DemoModeHelper.str(this@QuickStampActivity, R.string.ui_13953f39),
-                    subtitle = if (en) "$targetText • at $nowTime" else "$targetText • klo $nowTime",
+                    subtitle = DemoModeHelper.str(this@QuickStampActivity, R.string.qs_sub_time_done, targetText, nowTime),
                     style = ResultStyle.SUCCESS,
                     closeDelayMs = successCloseDelayMs()
                 )
             } else {
                 showFinalState(
                     title = DemoModeHelper.str(this@QuickStampActivity, R.string.ui_4ffcb887),
-                    subtitle = if (en) "Demo mode: Already clocked $targetText" else "Demotila: Olet jo tilassa $targetText",
+                    subtitle = DemoModeHelper.str(this@QuickStampActivity, R.string.qs_sub_demo_already, targetText),
                     style = ResultStyle.INFO,
                     closeDelayMs = 1650L
                 )
@@ -883,14 +882,14 @@ class QuickStampActivity : AppCompatActivity() {
                     val beforeBtn = obj?.optString("btn", "") ?: ""
                     val beforeRow = obj?.optString("row", "") ?: ""
                     val beforeRowId = obj?.optString("rowId", "") ?: ""
-                    statusText.text = if (en) "Sending stamp ($targetText)…" else "Lähetetään leimaus ($targetText)…"
+                    statusText.text = DemoModeHelper.str(this@QuickStampActivity, R.string.stamp_status_sending, targetText)
                     verifyStampResult(view, baseUrl, wantIn, targetText, beforeDir, beforeBtn, beforeRow, beforeRowId, 0)
                 }
 
                 status == "WRONG_DIRECTION" -> {
                     showFinalState(
                         title = DemoModeHelper.str(this@QuickStampActivity, R.string.ui_4ffcb887),
-                        subtitle = if (en) "Already clocked $targetText" else "Olet jo leimannut tilaan: $targetText",
+                        subtitle = DemoModeHelper.str(this@QuickStampActivity, R.string.stamp_already_dir, targetText),
                         style = ResultStyle.INFO,
                         closeDelayMs = 1650L
                     )
@@ -992,7 +991,7 @@ class QuickStampActivity : AppCompatActivity() {
                     val nowTime = LocalTime.now().format(FMT_TIME)
                     showFinalState(
                         title = DemoModeHelper.str(this@QuickStampActivity, R.string.ui_6b3c392c),
-                        subtitle = if (en) "$targetText • at $nowTime" else "$targetText • klo $nowTime",
+                        subtitle = DemoModeHelper.str(this@QuickStampActivity, R.string.qs_sub_time_done, targetText, nowTime),
                         style = ResultStyle.SUCCESS,
                         closeDelayMs = successCloseDelayMs()
                     )

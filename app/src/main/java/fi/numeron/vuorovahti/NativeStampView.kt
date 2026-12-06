@@ -926,7 +926,7 @@ class NativeStampView(
         if (DemoModeHelper.isDemoEnabled(context)) {
             val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             val currentlyIn = prefs.getBoolean("demo_stamped_in", false)
-            val dirLabel = if (en) (if (wantIn) "In" else "Out") else (if (wantIn) "Sisään" else "Ulos")
+            val dirLabel = DemoModeHelper.str(context, if (wantIn) R.string.stamp_dir_in else R.string.stamp_dir_out)
             if (wantIn != currentlyIn) {
                 DemoModeHelper.recordDemoStamp(context, wantIn)
                 UiStyleHelper.performStampSuccessHaptic(context)
@@ -935,14 +935,14 @@ class NativeStampView(
                 QuickStampTileService.requestTileUpdate(context)
                 Toast.makeText(
                     context,
-                    if (en) "Demo mode: Clocked $dirLabel" else "Demotila: Leimattu ($dirLabel)",
+                    DemoModeHelper.str(context, R.string.stamp_demo_clocked, dirLabel),
                     Toast.LENGTH_SHORT
                 ).show()
             } else {
                 UiStyleHelper.performStampInfoHaptic(context)
                 Toast.makeText(
                     context,
-                    if (en) "Demo mode: Already clocked $dirLabel" else "Demotila: Olet jo leimannut tilaan $dirLabel",
+                    DemoModeHelper.str(context, R.string.stamp_demo_already, dirLabel),
                     Toast.LENGTH_SHORT
                 ).show()
             }
@@ -952,8 +952,8 @@ class NativeStampView(
         }
 
         val expectedDir = if (wantIn) "IN" else "OUT"
-        val dirLabel = if (en) (if (wantIn) "In" else "Out") else (if (wantIn) "Sisään" else "Ulos")
-        setControlsBusy(true, if (en) "Stamping ($dirLabel)…" else "Leimataan ($dirLabel)…")
+        val dirLabel = DemoModeHelper.str(context, if (wantIn) R.string.stamp_dir_in else R.string.stamp_dir_out)
+        setControlsBusy(true, DemoModeHelper.str(context, R.string.stamp_status_stamping, dirLabel))
 
         scope.launch {
             val res = NumeronApiClient.performDirectStamp(
@@ -981,7 +981,7 @@ class NativeStampView(
                     QuickStampTileService.requestTileUpdate(context)
                     Toast.makeText(
                         context,
-                        if (en) "Stamp confirmed ($dirLabel)" else "Leimaus vahvistettu ($dirLabel)",
+                        DemoModeHelper.str(context, R.string.stamp_confirmed_dir, dirLabel),
                         Toast.LENGTH_SHORT
                     ).show()
                     scheduleAutoFinish(1200L, onFinished)
@@ -991,7 +991,7 @@ class NativeStampView(
                     ShiftReminderReceiver.recordLocalStampCompleted(context, stampedIn = wantIn)
                     Toast.makeText(
                         context,
-                        if (en) "Already clocked $dirLabel" else "Olet jo leimannut tilaan: $dirLabel",
+                        DemoModeHelper.str(context, R.string.stamp_already_dir, dirLabel),
                         Toast.LENGTH_LONG
                     ).show()
                     loadState(forceNetwork = true, fromSwipe = false)
@@ -1087,7 +1087,7 @@ class NativeStampView(
             return
         }
         val rangeStr = "${bal.periodStart.format(FMT_SHORT_DATE)}–${bal.periodEnd.format(FMT_SHORT_DATE)}"
-        val diffStr = PeriodBalanceManager.formatSignedExact(bal.diffMinutes, en)
+        val diffStr = PeriodBalanceManager.formatSignedExact(context, bal.diffMinutes)
         val planH = PeriodBalanceManager.formatHoursDecimal(bal.plannedMinutes, en)
         val effH = PeriodBalanceManager.formatHoursDecimal(bal.effectiveMinutes, en)
         val prefix = DemoModeHelper.str(context, R.string.ui_83c99d11)
@@ -1406,11 +1406,7 @@ class NativeStampView(
         val isOutNext = state.nextDirection.equals("OUT", ignoreCase = true)
         btnPunch.isEnabled = !isSubmitting && (state.nextDirection == "IN" || state.nextDirection == "OUT")
         btnPunch.text = state.punchButtonText.ifEmpty {
-            if (en) {
-                if (isOutNext) "Clock Out" else "Clock In"
-            } else {
-                if (isOutNext) "Leimaa Ulos" else "Leimaa Sisään"
-            }
+            DemoModeHelper.str(context, if (isOutNext) R.string.stamp_btn_clock_out else R.string.stamp_btn_clock_in)
         }
         val isLightTheme = UiStyleHelper.isLight(context)
         val stampCardHex = UiStyleHelper.cardHex(context)
@@ -1546,24 +1542,20 @@ class NativeStampView(
             val outTimeStr = completedToday?.outDt?.format(FMT_TIME).orEmpty()
             val bodyTxt = when {
                 recentTime != null -> {
-                    if (en) "You recorded a stamp just a moment ago ($recentTime). Do you want to stamp again?"
-                    else "Teit leimauksen juuri äsken (klo $recentTime). Haluatko varmasti leimata uudelleen?"
+                    DemoModeHelper.str(context, R.string.stamp_confirm_recent, recentTime)
                 }
                 completedToday != null -> {
-                    if (en) "You already clocked out today at $outTimeStr. Are you sure you want to clock in again?"
-                    else "Olet jo leimannut ulos tänään klo $outTimeStr. Haluatko varmasti leimata sisään uudelleen?"
+                    DemoModeHelper.str(context, R.string.stamp_confirm_completed_today, outTimeStr)
                 }
                 earlyClockOut != null -> {
                     val (remMins, endDt) = earlyClockOut
                     val endStr = endDt.format(FMT_TIME)
                     val remStr = formatDurationCompact(remMins, en)
-                    if (en) "Your shift does not end until $endStr ($remStr remaining). Are you sure you want to clock out now?"
-                    else "Työvuorosi päättyy vasta klo $endStr (jäljellä $remStr). Haluatko varmasti leimata ulos nyt?"
+                    DemoModeHelper.str(context, R.string.stamp_confirm_early_out, endStr, remStr)
                 }
                 upcomingShiftStart != null -> {
                     val startStr = upcomingShiftStart.format(FMT_TIME)
-                    if (en) "Your shift does not start until $startStr (more than 1.5h away). Clock in now?"
-                    else "Työvuorosi alkaa vasta klo $startStr (yli 1,5 h päässä). Leimataanko sisään nyt?"
+                    DemoModeHelper.str(context, R.string.stamp_confirm_early_in, startStr)
                 }
                 else -> {
                     DemoModeHelper.str(context, R.string.ui_49e624ac)
@@ -1633,10 +1625,10 @@ class NativeStampView(
             ShiftReminderReceiver.recordLocalStampCompleted(context, stampedIn = wantIn)
             ShiftWidgetProvider.updateAllWidgets(context)
             QuickStampTileService.requestTileUpdate(context)
-            val dirLabel = if (en) (if (wantIn) "In" else "Out") else (if (wantIn) "Sisään" else "Ulos")
+            val dirLabel = DemoModeHelper.str(context, if (wantIn) R.string.stamp_dir_in else R.string.stamp_dir_out)
             Toast.makeText(
                 context,
-                if (en) "Demo stamp recorded ($dirLabel)" else "Demoleimaus tallennettu ($dirLabel)",
+                DemoModeHelper.str(context, R.string.stamp_demo_recorded, dirLabel),
                 Toast.LENGTH_SHORT
             ).show()
             loadState(forceNetwork = false, fromSwipe = false)
@@ -1666,11 +1658,7 @@ class NativeStampView(
                     editComment.setText("")
                     isOptionsExpanded = false
                     optionsContainer.visibility = View.GONE
-                    val dirLabel = if (en) {
-                        if (result.directionUsed == "IN") "In" else "Out"
-                    } else {
-                        if (result.directionUsed == "IN") "Sisään" else "Ulos"
-                    }
+                    val dirLabel = DemoModeHelper.str(context, if (result.directionUsed == "IN") R.string.stamp_dir_in else R.string.stamp_dir_out)
                     result.updatedState?.let {
                         currentState = it
                         selectedReasonCodeId = it.defaultReasonCode
@@ -1685,7 +1673,7 @@ class NativeStampView(
                     QuickStampTileService.requestTileUpdate(context)
                     Toast.makeText(
                         context,
-                        if (en) "Stamp confirmed ($dirLabel)" else "Leimaus vahvistettu ($dirLabel)",
+                        DemoModeHelper.str(context, R.string.stamp_confirmed_dir, dirLabel),
                         Toast.LENGTH_SHORT
                     ).show()
                 }
@@ -1773,12 +1761,12 @@ class NativeStampView(
         val unread = NativeBulletinsSheet.isLatestBulletinUnread(context, latest)
         bulletinUnreadDot.visibility = if (unread) View.VISIBLE else View.GONE
         if (items.size > 1) {
-            btnAllBulletins.text = if (en) "Show all (${items.size})" else "Näytä kaikki (${items.size})"
+            btnAllBulletins.text = DemoModeHelper.str(context, R.string.bulletins_show_all_count, items.size)
             btnAllBulletins.visibility = View.VISIBLE
         } else {
             btnAllBulletins.visibility = View.GONE
         }
-        val compactRequestHeadline = ShiftDomainUtils.formatCompactRequestBulletinHeadline(latest, en)
+        val compactRequestHeadline = ShiftDomainUtils.formatCompactRequestBulletinHeadline(context, latest)
         txtBulletinLatestTitle.text = compactRequestHeadline
             ?: latest.title.ifBlank { DemoModeHelper.str(context, R.string.ui_37bb6ee3) }
         val parsedDeadline = if (compactRequestHeadline != null) {
@@ -1902,7 +1890,7 @@ class NativeStampView(
                 if (parts.size < 3) return@mapNotNull null
                 val dayDisplay = if (parts[0] == todayStr) (DemoModeHelper.str(context, R.string.ui_0f2d125f)) else parts[0]
                 val isRowIn = parts[2].equals("Sisään", true) || parts[2].equals("In", true)
-                val dirLabel = if (en) (if (isRowIn) "In" else "Out") else (if (isRowIn) "Sisään" else "Ulos")
+                val dirLabel = DemoModeHelper.str(context, if (isRowIn) R.string.stamp_dir_in else R.string.stamp_dir_out)
                 StampHistoryRow("", dayDisplay, parts[1], dirLabel, isRowIn, "")
             }
             .toList()
@@ -1924,11 +1912,7 @@ class NativeStampView(
             shiftWorkplace = workplaceText,
             shiftDetails = detailsText,
             nextDirection = if (isIn) "OUT" else "IN",
-            punchButtonText = if (en) {
-                if (isIn) "Clock Out" else "Clock In"
-            } else {
-                if (isIn) "Leimaa Ulos" else "Leimaa Sisään"
-            },
+            punchButtonText = DemoModeHelper.str(context, if (isIn) R.string.stamp_btn_clock_out else R.string.stamp_btn_clock_in),
             defaultReasonCode = 0,
             reasonCodes = listOf(
                 StampReasonCode(0, DemoModeHelper.str(context, R.string.ui_079a731b)),

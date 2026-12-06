@@ -99,13 +99,13 @@ class ShiftWidgetProvider : AppWidgetProvider() {
             return ShiftDomainUtils.isOtherLocation(context, shift.location, shift.title)
         }
 
-        private fun formatDurationShort(mins: Long, en: Boolean): String {
+        private fun formatDurationShort(context: Context, mins: Long): String {
             val h = mins / 60L
             val m = mins % 60L
-            return if (en) {
-                if (h > 0L && m > 0L) "${h}h ${m}m" else if (h > 0L) "${h}h" else "${m}m"
-            } else {
-                if (h > 0L && m > 0L) "$h h $m min" else if (h > 0L) "$h h" else "$m min"
+            return when {
+                h > 0L && m > 0L -> DemoModeHelper.str(context, R.string.dur_hm, h, m)
+                h > 0L -> DemoModeHelper.str(context, R.string.dur_h, h)
+                else -> DemoModeHelper.str(context, R.string.dur_m, m)
             }
         }
 
@@ -144,13 +144,13 @@ class ShiftWidgetProvider : AppWidgetProvider() {
                 isClockedIn && ongoingShift != null -> {
                     val remMins = Duration.between(now, ongoingShift.end).toMinutes()
                     if (remMins > 0L) {
-                        val remStr = formatDurationShort(remMins, en)
-                        if (en) "● CLOCKED IN • $remStr left" else "● TÖISSÄ • Jäljellä $remStr"
+                        val remStr = formatDurationShort(context, remMins)
+                        DemoModeHelper.str(context, R.string.widget_clocked_in_left, remStr)
                     } else if (remMins == 0L) {
                         DemoModeHelper.str(context, R.string.ui_6544d5d8)
                     } else {
-                        val overStr = formatDurationShort(-remMins, en)
-                        if (en) "● CLOCKED IN • +$overStr" else "● TÖISSÄ • Ylitöillä +$overStr"
+                        val overStr = formatDurationShort(context, -remMins)
+                        DemoModeHelper.str(context, R.string.widget_clocked_in_over, overStr)
                     }
                 }
                 isClockedIn -> DemoModeHelper.str(context, R.string.ui_81494dcb)
@@ -172,7 +172,7 @@ class ShiftWidgetProvider : AppWidgetProvider() {
                     today.plusDays(1) -> DemoModeHelper.str(context, R.string.ui_5e794dcb)
                     today.minusDays(1) -> DemoModeHelper.str(context, R.string.ui_bf3bc037)
                     else -> {
-                        val dow = (if (en) ShiftDomainUtils.EN_WEEKDAYS else ShiftDomainUtils.FI_WEEKDAYS)[displayShift.start.dayOfWeek.value - 1]
+                        val dow = ShiftDomainUtils.getWeekdaysShort(context)[displayShift.start.dayOfWeek.value - 1]
                         "$dow ${displayShift.start.format(FMT_DATE)}"
                     }
                 }

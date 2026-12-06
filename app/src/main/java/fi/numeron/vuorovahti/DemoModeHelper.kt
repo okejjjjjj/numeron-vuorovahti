@@ -291,7 +291,6 @@ object DemoModeHelper {
     }
 
     fun generateDemoBulletins(context: Context): List<BulletinItem> {
-        val en = isEnglish(context)
         val today = LocalDate.now()
         val futureRange = ShiftDomainUtils.resolvePeriodRange(context, today.plusDays(42))
         val deadlineDate = today.plusDays(5)
@@ -301,13 +300,7 @@ object DemoModeHelper {
             BulletinItem(
                 title = str(context, R.string.ui_bf7c0a81),
                 dateText = today.minusDays(1).format(FMT_FULL_DATE),
-                htmlBody = if (en) {
-                    "<p>Shift requests for period ($rangeStr) must be submitted by <b>$dlStr</b>.</p>" +
-                        "<p>Remember to add notes for any training or partial-day requests.</p>"
-                } else {
-                    "<p>Jakson ($rangeStr) työvuorotoiveet tulee jättää <b>$dlStr</b> mennessä.</p>" +
-                        "<p>Lisääthän selitteen koulutuspäiviin ja osapäivätoiveisiin.</p>"
-                }
+                htmlBody = str(context, R.string.demo_bulletin_req_html, rangeStr, dlStr)
             ),
             BulletinItem(
                 title = str(context, R.string.ui_e97111fd),

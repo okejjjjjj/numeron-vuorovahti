@@ -515,4 +515,416 @@
     <string name="settings_wipe_cal_confirm_msg">Poistetaanko myös tämän sovelluksen Google-kalenteriin lisäämät tulevat työvuorot (%1$d kpl)?</string>
     <string name="settings_wipe_done_all">Kaikki sovellustiedot ja kalenterimerkinnät poistettu</string>
     <string name="settings_wipe_done_local">Kaikki sovelluksen paikalliset tiedot poistettu</string>
+    <string name="stamp_btn_clock_in">Leimaa Sisään</string>
+    <string name="stamp_btn_clock_out">Leimaa Ulos</string>
+    <string name="stamp_btn_in_caps">LEIMAA SISÄÄN</string>
+    <string name="stamp_btn_out_caps">LEIMAA ULOS</string>
+    <string name="stamp_btn_in_now_caps">LEIMAA SISÄÄN NYT</string>
+    <string name="stamp_btn_out_now_caps">LEIMAA ULOS NYT</string>
+    <string name="stamp_short_in_caps">SISÄÄN</string>
+    <string name="stamp_short_out_caps">ULOS</string>
+    <string name="shift_word_one">vuoro</string>
+    <string name="shift_word_many">vuoroa</string>
+    <string name="breakdown_morn">%1$d aamu</string>
+    <string name="breakdown_eve">%1$d ilta</string>
+    <string name="breakdown_night">%1$d yö</string>
+    <string name="dur_hm">%1$d h %2$d min</string>
+    <string name="dur_h">%1$d h</string>
+    <string name="dur_m">%1$d min</string>
+    <string name="dur_hm_dec">%1$d h %2$d min (%3$s h)</string>
+    <string name="dur_signed_zero">±0 min</string>
+    <string name="dur_signed_hm">%1$s%2$d h %3$d min</string>
+    <string name="dur_signed_h">%1$s%2$d h</string>
+    <string name="dur_signed_m">%1$s%2$d min</string>
+    <string name="cal_wk_header">Vko</string>
+    <string name="week_prefix_short">Vk %1$d</string>
+    <string name="list_period_header">Lista %1$d/%2$d (%3$s)</string>
+    <string name="req_status_pending">Odottaa käsittelyä</string>
+    <string name="req_status_partial">Osittain hyväksytty</string>
+    <string name="req_status_approved">Hyväksytty</string>
+    <string name="req_status_rejected">Hylätty</string>
+    <string name="req_count_one">1 toive</string>
+    <string name="req_count_many">%1$d toivetta</string>
+    <string name="req_new_for_date">Uusi toive (%1$s)</string>
+    <string name="req_block_past_list">Et voi esittää toiveita menneelle listalle</string>
+    <string name="req_block_current_list">Et voi esittää toiveita meneillään olevalle listalle</string>
+    <string name="req_block_deadline_ended">Toiveiden jättöaika on päättynyt</string>
+    <string name="req_deadline_compact">Toiveet jaksolle %1$s %2$s mennessä</string>
+    <string name="req_deadline_by_short">Toiveet %1$s asti</string>
+    <string name="req_deadline_today">Toiveiden jättöaika: tänään (%1$s)</string>
+    <string name="req_deadline_days_left">Toiveiden jättöaika: %1$s mennessä (%2$d pv jäljellä)</string>
+    <string name="req_err_session_expired">Istunto vanhentunut</string>
+    <string name="req_err_network">Verkkovirhe</string>
+    <string name="req_err_save_check">Toivetta ei voitu tallentaa. Tarkista päivät ja toivetyyppi.</string>
+    <string name="req_err_server_code">Palvelinvirhe (%1$d)</string>
+    <string name="stamp_err_token_missing">Turvatunniste puuttuu</string>
+    <string name="stamp_err_validate_failed">Leimauksen tarkistus epäonnistui</string>
+    <string name="stamp_err_not_allowed">Leimaus ei ole juuri nyt sallittu.</string>
+    <string name="stamp_status_sending">Lähetetään leimaus (%1$s)…</string>
+    <string name="stamp_err_save_failed">Leimauksen tallennus epäonnistui</string>
+    <string name="stamp_err_confirm_auto">Leimausta ei voitu vahvistaa automaattisesti</string>
+    <string name="stamp_status_refreshing_session">Uusitaan istuntoa…</string>
+    <string name="stamp_err_session_retry">Istunto vanhentunut – kokeile uudelleen</string>
+    <string name="cal_chg_none">Ei muutoksia</string>
+    <string name="cal_chg_added_count">%1$d lisätty</string>
+    <string name="cal_chg_modified_count">%1$d muokattu</string>
+    <string name="cal_chg_removed_count">%1$d poistettu</string>
+    <string name="cal_chg_all_day_suffix">(koko päivä)</string>
+    <string name="cal_chg_range_same_day">%1$s klo %2$s–%3$s</string>
+    <string name="cal_chg_range_multi_day">%1$s klo %2$s – %3$s klo %4$s</string>
+    <string name="cal_chg_empty">(tyhjä)</string>
+    <string name="cal_chg_lbl_title">Otsikko</string>
+    <string name="cal_chg_diff_time">Kellonaika (%1$s): klo %2$s–%3$s → klo %4$s–%5$s</string>
+    <string name="cal_chg_lbl_schedule">Ajankohta</string>
+    <string name="cal_chg_lbl_location">Sijainti</string>
+    <string name="cal_chg_lbl_details">Lisätiedot</string>
+    <string name="cal_chg_tag_added">[LISÄTTY]</string>
+    <string name="cal_chg_tag_modified">[MUOKATTU]</string>
+    <string name="cal_chg_tag_removed">[POISTETTU]</string>
+    <string name="cal_chg_summary_line">Yhteenveto: %1$s</string>
+    <string name="cal_chg_reverted_single">Muutos peruttu: %1$s</string>
+    <string name="cal_chg_revert_all_btn">Peru kaikki (%1$d)</string>
+    <string name="cal_chg_reverted_count">Peruttu %1$d kalenterimuutosta</string>
+    <string name="toast_refreshing_stamp">Päivitetään leimaustilaa…</string>
+    <string name="toast_refreshing_requests">Päivitetään toiveita…</string>
+    <string name="toast_jumped_current_month">Siirrytty kuluvaan kuukauteen</string>
+    <string name="sync_no_cal_selected">Vuorot haettu (%1$d kpl), mutta kalenteria ei ole valittu</string>
+    <string name="sync_demo_changes">Kalenterimuutokset: %1$s</string>
+    <string name="sync_cal_updated_summary">Kalenteria päivitetty: %1$s</string>
+    <string name="sync_demo_shifts_updated">Demovuorot ja muistutukset päivitetty (%1$d vuoroa)</string>
+    <string name="sync_cal_up_to_date">Kalenteri on ajan tasalla (%1$d vuoroa)</string>
+    <string name="sync_shifts_updated">Työvuorot ja muistutukset päivitetty (%1$d vuoroa)</string>
+    <string name="test_notif_no_real_stamp">Testi-ilmoitus (%1$s): Oikeaa leimausta ei suoritettu</string>
+    <string name="auto_stamp_in_progress">Suoritetaan automaattinen leimaus…</string>
+    <string name="bulletins_header_count">TIEDOTTEET (%1$d)</string>
+    <string name="bulletins_show_all_count">Näytä kaikki (%1$d)</string>
+    <string name="demo_bulletin_req_html">&lt;p&gt;Jakson (%1$s) työvuorotoiveet tulee jättää &lt;b&gt;%2$s&lt;/b&gt; mennessä.&lt;/p&gt;&lt;p&gt;Lisääthän selitteen koulutuspäiviin ja osapäivätoiveisiin.&lt;/p&gt;</string>
+    <string name="period_balance_title">Jakson saldo: %1$s</string>
+    <string name="period_balance_sick_note"> (sis. %1$d hyvitetty SL: %2$s h)</string>
+    <string name="period_balance_detail">Julkaistu lista: %1$s h  •  Hyväksiluettu: %2$s h%3$s</string>
+    <string name="grid_sick_credited_tag"> • %1$d SL hyvitetty</string>
+    <string name="grid_plan_hours">Alkup. %1$s h</string>
+    <string name="grid_balance_short">Saldo %1$s</string>
+    <string name="search_wk_note">Vko %1$d • %2$s</string>
+    <string name="search_wk_free_weekend">Vko %1$d • La &amp; Su vapaana</string>
+    <string name="short_rest_banner">Lyhyt lepoaika: %1$s edellisestä vuorosta</string>
+    <string name="credited_sick_banner">Hyvitetty sairausloma:%1$s (%2$s h) — ei kerrytä miinussaldoa</string>
+    <string name="week_planned_line">Suunniteltu: %1$s–%2$s (%3$s)</string>
+    <string name="week_actual_line">Toteutunut: %1$s–%2$s (%3$s) • %4$s</string>
+    <string name="week_changed_from_orig">Muuttunut alkuperäisestä: %1$s–%2$s</string>
+    <string name="week_orig_removed">Alkuperäinen vuoro poistunut (%1$s–%2$s)</string>
+    <string name="stamp_remaining_pct">Jäljellä %1$s • %2$d %%</string>
+    <string name="stamp_overtime_dur">Ylitöillä +%1$s</string>
+    <string name="stamp_pill_clocked_in">Töissä • sisään klo %1$s • %2$s</string>
+    <string name="stamp_next_shift">Seuraava vuoro: %1$s %2$s klo %3$s%4$s</string>
+    <string name="stamp_demo_clocked">Demotila: Leimattu (%1$s)</string>
+    <string name="stamp_demo_already">Demotila: Olet jo leimannut tilaan %1$s</string>
+    <string name="stamp_demo_recorded">Demoleimaus tallennettu (%1$s)</string>
+    <string name="stamp_status_stamping">Leimataan (%1$s)…</string>
+    <string name="stamp_confirmed_dir">Leimaus vahvistettu (%1$s)</string>
+    <string name="stamp_already_dir">Olet jo leimannut tilaan: %1$s</string>
+    <string name="stamp_confirm_recent">Teit leimauksen juuri äsken (klo %1$s). Haluatko varmasti leimata uudelleen?</string>
+    <string name="stamp_confirm_completed_today">Olet jo leimannut ulos tänään klo %1$s. Haluatko varmasti leimata sisään uudelleen?</string>
+    <string name="stamp_confirm_early_out">Työvuorosi päättyy vasta klo %1$s (jäljellä %2$s). Haluatko varmasti leimata ulos nyt?</string>
+    <string name="stamp_confirm_early_in">Työvuorosi alkaa vasta klo %1$s (yli 1,5 h päässä). Leimataanko sisään nyt?</string>
+    <string name="qs_title_preview">Suoritetaan leimausta</string>
+    <string name="qs_title_clocking_in">Leimataan sisään</string>
+    <string name="qs_title_clocking_out">Leimataan ulos</string>
+    <string name="qs_sub_preview_done">%1$s • klo %2$s (Testi – ei tallennettu)</string>
+    <string name="qs_status_test_running">Testi-ilmoitus (%1$s)…</string>
+    <string name="qs_title_test_done">Testi-ilmoitus (%1$s)</string>
+    <string name="qs_sub_time_done">%1$s • klo %2$s</string>
+    <string name="qs_sub_demo_already">Demotila: Olet jo tilassa %1$s</string>
+    <string name="share_period_title">Työvuorolista %1$s</string>
+    <string name="share_period_img">Jaa 3 vko työvuorolista kuvana (%1$s)</string>
+    <string name="share_period_text">Jaa 3 vko työvuorolista tekstinä (%1$s)</string>
+    <string name="share_month_img">Jaa kuukausi kuvana (%1$s)</string>
+    <string name="share_month_text">Jaa kuukausi tekstinä (%1$s)</string>
+    <string name="share_total_line">Yhteensä: %1$d %2$s • %3$s h</string>
+    <string name="update_banner_sub">Uudempi versio (koontiversio %1$d) on saatavilla Google Playssa. Päivitä sovellus saadaksesi uusimmat korjaukset.</string>
+    <string name="update_version_outdated">Vanhentunut – uusi versio saatavilla (koontiversio %1$d)</string>
+    <string name="notif_default_shift_title">Työvuoro</string>
+    <string name="notif_channel_main">Työvuoro- ja kalenteri-ilmoitukset</string>
+    <string name="notif_channel_live_pill">Työvuoron lähtölaskentapilleri (Live)</string>
+    <string name="notif_shift_starts_at">Vuoro alkaa klo %1$s</string>
+    <string name="notif_shift_ends_at">Vuoro päättyy klo %1$s</string>
+    <string name="notif_guard_title_in">⚠ Unohditko leimata sisään? (%1$s)</string>
+    <string name="notif_guard_title_out">⚠ Unohditko leimata ulos? (%1$s)</string>
+    <string name="notif_guard_sub_in">Sisäänleimaus puuttuu • %1$s</string>
+    <string name="notif_guard_sub_out">Olet yhä leimattuna sisään • %1$s</string>
+    <string name="notif_cal_more_changes">...ja %1$d muuta muutosta</string>
+    <string name="notif_cal_updated_title">Google-kalenteria päivitetty (%1$s)</string>
+    <string name="notif_req_processed_title">Toive käsitelty: %1$s</string>
+    <string name="dst_change_included">Kellojen siirto huomioitu: %1$s (%2$s)</string>
+    <string name="widget_clocked_in_left">● TÖISSÄ • Jäljellä %1$s</string>
+    <string name="widget_clocked_in_over">● TÖISSÄ • Ylitöillä +%1$s</string>
+    <string name="status_cached_at">Välimuisti %1$s</string>
+    <string name="status_updated_at">Päivitetty %1$s</string>
+    <string-array name="weekdays_short">
+        <item>Ma</item>
+        <item>Ti</item>
+        <item>Ke</item>
+        <item>To</item>
+        <item>Pe</item>
+        <item>La</item>
+        <item>Su</item>
+    </string-array>
+    <string-array name="months_full">
+        <item>Tammikuu</item>
+        <item>Helmikuu</item>
+        <item>Maaliskuu</item>
+        <item>Huhtikuu</item>
+        <item>Toukokuu</item>
+        <item>Kesäkuu</item>
+        <item>Heinäkuu</item>
+        <item>Elokuu</item>
+        <item>Syyskuu</item>
+        <item>Lokakuu</item>
+        <item>Marraskuu</item>
+        <item>Joulukuu</item>
+    </string-array>
+    <string-array name="months_short">
+        <item>Tammi</item>
+        <item>Helmi</item>
+        <item>Maalis</item>
+        <item>Huhti</item>
+        <item>Touko</item>
+        <item>Kesä</item>
+        <item>Heinä</item>
+        <item>Elo</item>
+        <item>Syys</item>
+        <item>Loka</item>
+        <item>Marras</item>
+        <item>Joulu</item>
+    </string-array>
+    <string-array name="shift_color_names">
+        <item>Havunvihreä</item>
+        <item>Salvia</item>
+        <item>Meren sininen</item>
+        <item>Teräksensininen</item>
+        <item>Luumu</item>
+        <item>Kanerva</item>
+        <item>Kupari</item>
+        <item>Okra</item>
+        <item>Ruosteenpunainen</item>
+        <item>Liuskekivi</item>
+    </string-array>
+    <string-array name="finnish_holidays">
+        <item>Uusivuosi</item>
+        <item>Loppiainen</item>
+        <item>Pitkäpe</item>
+        <item>Pääsiäisp.</item>
+        <item>2. pääsiäisp.</item>
+        <item>Vappu</item>
+        <item>Helato</item>
+        <item>Helluntai</item>
+        <item>Juhannusaatto</item>
+        <item>Juhannusp.</item>
+        <item>Pyhäinpäivä</item>
+        <item>Itsenäisyysp.</item>
+        <item>Jouluaatto</item>
+        <item>Joulupäivä</item>
+        <item>Tapaninp.</item>
+    </string-array>
+    <string-array name="greeting_in_open_morning">
+        <item>Hyvää huomenta!</item>
+        <item>Huomenta!</item>
+        <item>Pirteää aamua!</item>
+        <item>Uusi päivä käyntiin!</item>
+    </string-array>
+    <string-array name="greeting_in_open_midday">
+        <item>Hyvää päivää!</item>
+        <item>Mukavaa päivää!</item>
+        <item>Hyvää keskipäivää!</item>
+        <item>Hommat rullaamaan!</item>
+    </string-array>
+    <string-array name="greeting_in_open_afternoon">
+        <item>Hyvää iltapäivää!</item>
+        <item>Mukavaa iltapäivää!</item>
+        <item>Hyvää alkuiltaa!</item>
+        <item>Tästä iltavuoroon!</item>
+    </string-array>
+    <string-array name="greeting_in_open_evening">
+        <item>Hyvää iltaa!</item>
+        <item>Rauhallista iltaa!</item>
+        <item>Ilta käyntiin!</item>
+        <item>Tsemppiä vuoroon!</item>
+    </string-array>
+    <string-array name="greeting_in_open_night">
+        <item>Hyvää yötä!</item>
+        <item>Rauhallista yötä!</item>
+        <item>Tsemppiä yöhön!</item>
+        <item>Yövuoroon!</item>
+    </string-array>
+    <string-array name="greeting_vac_open">
+        <item>Vuoro paketissa!</item>
+        <item>Kiitos työvuorosta!</item>
+        <item>Työt tehty tältä erää!</item>
+        <item>Nyt saa hengähtää!</item>
+    </string-array>
+    <string-array name="greeting_vac_close">
+        <item>Ihanaa ja rentouttavaa lomaa!</item>
+        <item>Nauti ansaitusta lomasta täysillä!</item>
+        <item>Hyvää lomaa ja akkujen latausta!</item>
+        <item>Loma alkaa nyt — nauti joka päivästä!</item>
+    </string-array>
+    <string-array name="greeting_long_break_open">
+        <item>Hieno puristus!</item>
+        <item>Kiitos työvuorosta!</item>
+        <item>Vuoro hoidettu!</item>
+        <item>Työt taputeltu!</item>
+    </string-array>
+    <string-array name="greeting_long_break_close">
+        <item>Nauti useamman päivän vapaaputkesta!</item>
+        <item>Edessä reilusti vapaata — ota rennosti!</item>
+        <item>Hyvää pitkää vapaata ja lepoa!</item>
+        <item>Nyt ehtii kunnolla palautua vapailla!</item>
+    </string-array>
+    <string-array name="greeting_free_wknd_open">
+        <item>Vuoro pulkassa!</item>
+        <item>Kiitos tästä viikosta!</item>
+        <item>Työt tehty!</item>
+        <item>Hienoa työtä!</item>
+    </string-array>
+    <string-array name="greeting_free_wknd_close">
+        <item>Rentouttavaa viikonloppuvapaata!</item>
+        <item>Nauti vapaasta viikonlopusta!</item>
+        <item>Mukavaa ja leppoisaa viikonloppua!</item>
+        <item>Hyvää vapaaviikonloppua!</item>
+    </string-array>
+    <string-array name="greeting_xmas_open">
+        <item>Vuoro hoidettu!</item>
+        <item>Kiitos työvuorosta!</item>
+    </string-array>
+    <string-array name="greeting_xmas_close">
+        <item>Rauhallista ja tunnelmallista joulun aikaa!</item>
+        <item>Ihanaa ja leppoisaa joulua!</item>
+    </string-array>
+    <string-array name="greeting_midsummer_open">
+        <item>Vuoro paketissa!</item>
+        <item>Kiitos työvuorosta!</item>
+    </string-array>
+    <string-array name="greeting_midsummer_close">
+        <item>Hyvää ja rentouttavaa juhannusta!</item>
+        <item>Nauti kesäisestä juhannusvapaasta!</item>
+    </string-array>
+    <string-array name="greeting_holiday_open">
+        <item>Vuoro hoidettu!</item>
+        <item>Kiitos työvuorosta!</item>
+        <item>Työt tehty!</item>
+    </string-array>
+    <string-array name="greeting_holiday_close">
+        <item>Hyvää vapaata pyhäpäivää%1$s!</item>
+        <item>Nauti vapaasta pyhäpäivästä!</item>
+        <item>Rauhallista pyhäpäivän jatkoa!</item>
+    </string-array>
+    <string-array name="greeting_dayoff_open_afternoon">
+        <item>Kiitos työvuorosta!</item>
+        <item>Vuoro paketissa!</item>
+        <item>Hyvää iltapäivää!</item>
+    </string-array>
+    <string-array name="greeting_dayoff_open_evening">
+        <item>Hyvää iltaa!</item>
+        <item>Kiitos työvuorosta!</item>
+        <item>Iltavuoro takana!</item>
+    </string-array>
+    <string-array name="greeting_dayoff_open_night">
+        <item>Hyvää yötä!</item>
+        <item>Kiitos työvuorosta!</item>
+        <item>Työpäivä taputeltu!</item>
+    </string-array>
+    <string-array name="greeting_dayoff_close">
+        <item>Nauti huomisen vapaapäivästä!</item>
+        <item>Mukavaa vapaapäivää huomiselle!</item>
+        <item>Ota rennosti — huomenna saa levätä!</item>
+        <item>Hyvää palautumista vapaapäivään!</item>
+    </string-array>
+    <string-array name="greeting_night_end_open">
+        <item>Hyvää huomenta!</item>
+        <item>Aamu valkenee!</item>
+        <item>Kiitos yövuorosta!</item>
+        <item>Yövuoro takana!</item>
+    </string-array>
+    <string-array name="greeting_night_end_close">
+        <item>Nyt ansaituille unille ja hyvää lepoa.</item>
+        <item>Rentouttavaa vapaata yövuoron päälle!</item>
+        <item>Nuku hyvin ja palaudu rauhassa.</item>
+        <item>Kiitos yön uurastuksesta — hyviä unia!</item>
+    </string-array>
+    <string-array name="greeting_out_open_afternoon">
+        <item>Kiitos työvuorosta!</item>
+        <item>Vuoro paketissa!</item>
+        <item>Työt tehty tältä erää!</item>
+        <item>Hyvää iltapäivää!</item>
+    </string-array>
+    <string-array name="greeting_out_close_afternoon">
+        <item>Mukavaa ja rentoa loppupäivää!</item>
+        <item>Nauti loppupäivästä!</item>
+        <item>Hyvää palautumista iltapäivään.</item>
+        <item>Ota loppupäivä rennosti!</item>
+    </string-array>
+    <string-array name="greeting_out_open_evening">
+        <item>Hyvää iltaa!</item>
+        <item>Iltavuoro takana!</item>
+        <item>Kiitos tästä vuorosta!</item>
+        <item>Vuoro pulkassa!</item>
+    </string-array>
+    <string-array name="greeting_out_close_evening">
+        <item>Mukavaa ja rauhallista iltaa!</item>
+        <item>Rentouttavaa iltaa sinulle.</item>
+        <item>Nauti rauhallisesta illasta!</item>
+        <item>Hyvää lepoa illan päälle.</item>
+    </string-array>
+    <string-array name="greeting_out_open_night">
+        <item>Hyvää yötä!</item>
+        <item>Kiitos myöhäisestä vuorosta!</item>
+        <item>Työpäivä taputeltu!</item>
+        <item>Vuoro paketissa!</item>
+    </string-array>
+    <string-array name="greeting_out_close_night">
+        <item>Rauhallista yötä ja hyviä unia!</item>
+        <item>Mukavaa palautumista ja hyvää yötä.</item>
+        <item>Nuku hyvin!</item>
+        <item>Leppoisaa yötä sinulle.</item>
+    </string-array>
+    <string-array name="greeting_last_vac_close">
+        <item>Viimeinen vuoro ennen lomaa — tsemppiä!</item>
+        <item>Enää tämä vuoro, sitten alkaa loma!</item>
+        <item>Hyvää työvirettä viimeiseen vuoroon ennen lomaa!</item>
+    </string-array>
+    <string-array name="greeting_last_wknd_close">
+        <item>Tämän jälkeen kohti vapaata viikonloppua!</item>
+        <item>Hyvää työvirettä — viikonloppuvapaa häämöttää!</item>
+        <item>Sujuvaa vuoroa ja sitten viikonlopun viettoon!</item>
+    </string-array>
+    <string-array name="greeting_in_close_morning">
+        <item>Virkeää mieltä ja sujuvaa aamuvuoroa.</item>
+        <item>Mukavaa ja tasaista työvuoroa!</item>
+        <item>Hyvää työvirettä päivään!</item>
+        <item>Sujuvaa ja mukavaa aamuvuoroa.</item>
+    </string-array>
+    <string-array name="greeting_in_close_midday">
+        <item>Sujuvaa ja mukavaa työvuoroa.</item>
+        <item>Tsemppiä päivän vuoroon!</item>
+        <item>Hyvää työvirettä ja rauhallista tahtia.</item>
+        <item>Mukavaa ja sujuvaa vuoroa!</item>
+    </string-array>
+    <string-array name="greeting_in_close_afternoon">
+        <item>Tsemppiä iltavuoroon ja hyvää työvirettä!</item>
+        <item>Sujuvaa ja mukavaa iltavuoroa.</item>
+        <item>Rauhallista ja tasaista iltavuoroa!</item>
+        <item>Hyvää virettä loppupäivän vuoroon.</item>
+    </string-array>
+    <string-array name="greeting_in_close_evening">
+        <item>Sujuvaa ja rauhallista vuoroa.</item>
+        <item>Hyvää virettä alkavaan vuoroon!</item>
+        <item>Tasaista ja mukavaa iltavuoroa.</item>
+        <item>Sujuvaa työtä iltaan!</item>
+    </string-array>
+    <string-array name="greeting_in_close_night">
+        <item>Rauhallista yövuoroa ja hyvää virettä!</item>
+        <item>Sujuvaa ja tasaista yötä töihin.</item>
+        <item>Kyllä se siitä rullaa — mukavaa yövuoroa!</item>
+        <item>Tasaista ja leppoisaa yövuoroa.</item>
+    </string-array>
 </resources>

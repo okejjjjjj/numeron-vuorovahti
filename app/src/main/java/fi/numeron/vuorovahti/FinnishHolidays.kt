@@ -1,5 +1,6 @@
 package fi.numeron.vuorovahti
 
+import android.content.Context
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.temporal.TemporalAdjusters
@@ -33,7 +34,8 @@ object FinnishHolidays {
         return LocalDate.of(year, month, day)
     }
 
-    fun getHolidaysForYear(year: Int, en: Boolean = false): Map<LocalDate, String> {
+    fun getHolidaysForYear(context: Context, year: Int): Map<LocalDate, String> {
+        val en = DemoModeHelper.isEnglish(context)
         val targetCache = if (en) cacheEn else cacheFi
         targetCache[year]?.let { return it }
 
@@ -41,6 +43,7 @@ object FinnishHolidays {
             targetCache.clear()
         }
 
+        val names = DemoModeHelper.strArrayByLang(context, en, R.array.finnish_holidays)
         return targetCache.getOrPut(year) {
             val easter = easterSunday(year)
             val midsummerDay = LocalDate.of(year, 6, 20)
@@ -50,31 +53,32 @@ object FinnishHolidays {
                 .with(TemporalAdjusters.nextOrSame(DayOfWeek.SATURDAY))
 
             val map = LinkedHashMap<LocalDate, String>(16)
-            fun addHoliday(date: LocalDate, name: String) {
+            fun addHoliday(date: LocalDate, idx: Int) {
+                val name = names.getOrNull(idx) ?: return
                 val existing = map[date]
                 map[date] = if (existing == null) name else "$existing / $name"
             }
 
-            addHoliday(LocalDate.of(year, 1, 1), if (en) "New Year" else "Uusivuosi")
-            addHoliday(LocalDate.of(year, 1, 6), if (en) "Epiphany" else "Loppiainen")
-            addHoliday(easter.minusDays(2), if (en) "Good Fri" else "Pitkäpe")
-            addHoliday(easter, if (en) "Easter Sun" else "Pääsiäisp.")
-            addHoliday(easter.plusDays(1), if (en) "Easter Mon" else "2. pääsiäisp.")
-            addHoliday(LocalDate.of(year, 5, 1), if (en) "May Day" else "Vappu")
-            addHoliday(easter.plusDays(39), if (en) "Ascension" else "Helato")
-            addHoliday(easter.plusDays(49), if (en) "Pentecost" else "Helluntai")
-            addHoliday(midsummerEve, if (en) "Midsum. Eve" else "Juhannusaatto")
-            addHoliday(midsummerDay, if (en) "Midsummer" else "Juhannusp.")
-            addHoliday(allSaintsDay, if (en) "All Saints" else "Pyhäinpäivä")
-            addHoliday(LocalDate.of(year, 12, 6), if (en) "Indep. Day" else "Itsenäisyysp.")
-            addHoliday(LocalDate.of(year, 12, 24), if (en) "Xmas Eve" else "Jouluaatto")
-            addHoliday(LocalDate.of(year, 12, 25), if (en) "Xmas Day" else "Joulupäivä")
-            addHoliday(LocalDate.of(year, 12, 26), if (en) "Boxing Day" else "Tapaninp.")
+            addHoliday(LocalDate.of(year, 1, 1), 0)
+            addHoliday(LocalDate.of(year, 1, 6), 1)
+            addHoliday(easter.minusDays(2), 2)
+            addHoliday(easter, 3)
+            addHoliday(easter.plusDays(1), 4)
+            addHoliday(LocalDate.of(year, 5, 1), 5)
+            addHoliday(easter.plusDays(39), 6)
+            addHoliday(easter.plusDays(49), 7)
+            addHoliday(midsummerEve, 8)
+            addHoliday(midsummerDay, 9)
+            addHoliday(allSaintsDay, 10)
+            addHoliday(LocalDate.of(year, 12, 6), 11)
+            addHoliday(LocalDate.of(year, 12, 24), 12)
+            addHoliday(LocalDate.of(year, 12, 25), 13)
+            addHoliday(LocalDate.of(year, 12, 26), 14)
             map
         }
     }
 
-    fun getHolidayName(date: LocalDate, en: Boolean = false): String? {
-        return getHolidaysForYear(date.year, en)[date]
+    fun getHolidayName(context: Context, date: LocalDate): String? {
+        return getHolidaysForYear(context, date.year)[date]
     }
 }

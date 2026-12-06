@@ -15,8 +15,6 @@ import android.widget.LinearLayout.HORIZONTAL
 import android.widget.LinearLayout.LayoutParams
 import android.widget.LinearLayout.VERTICAL
 import android.widget.TextView
-import fi.numeron.vuorovahti.NativeShiftsView.Companion.EN_WEEKDAYS
-import fi.numeron.vuorovahti.NativeShiftsView.Companion.FI_WEEKDAYS
 import fi.numeron.vuorovahti.NativeShiftsView.Companion.FMT_DATE_SINGLE
 import fi.numeron.vuorovahti.NativeShiftsView.Companion.FMT_SHORT_DATE
 import kotlinx.coroutines.Dispatchers
@@ -173,9 +171,9 @@ internal fun NativeShiftsView.showShiftSearchSheet() {
                             .distinct()
                             .joinToString(", ")
                         val sub = if (absNote.isNotEmpty()) {
-                            (if (en) "Wk $wk • $absNote" else "Vko $wk • $absNote")
+                            DemoModeHelper.str(context, R.string.search_wk_note, wk, absNote)
                         } else {
-                            if (en) "Wk $wk • Sat & Sun off" else "Vko $wk • La & Su vapaana"
+                            DemoModeHelper.str(context, R.string.search_wk_free_weekend, wk)
                         }
                         rows.add(SearchRow(sat, "${sat.format(FMT_SHORT_DATE)}–${sun.format(FMT_DATE_SINGLE)}", sub, "#22C55E"))
                     }
@@ -218,8 +216,8 @@ internal fun NativeShiftsView.showShiftSearchSheet() {
             spans.sortBy { it.first }
             for ((sDate, eDate, info) in spans.take(14)) {
                 val (displayTitle, kind) = info
-                val dowStart = (if (en) EN_WEEKDAYS else FI_WEEKDAYS)[sDate.dayOfWeek.value - 1]
-                val dowEnd = (if (en) EN_WEEKDAYS else FI_WEEKDAYS)[eDate.dayOfWeek.value - 1]
+                val dowStart = ShiftDomainUtils.getWeekdaysShort(context)[sDate.dayOfWeek.value - 1]
+                val dowEnd = ShiftDomainUtils.getWeekdaysShort(context)[eDate.dayOfWeek.value - 1]
                 val rangeTitle = if (sDate == eDate) {
                     "$dowStart ${sDate.format(FMT_DATE_SINGLE)}"
                 } else {
@@ -246,7 +244,7 @@ internal fun NativeShiftsView.showShiftSearchSheet() {
             for (d in sortedDates) {
                 if (rows.size >= 14) break
                 val day = loadedDaysMap[d] ?: continue
-                val dow = (if (en) EN_WEEKDAYS else FI_WEEKDAYS)[d.dayOfWeek.value - 1]
+                val dow = ShiftDomainUtils.getWeekdaysShort(context)[d.dayOfWeek.value - 1]
                 for (s in day.shifts) {
                     val kind = classifyShift(s)
                     if (kind.name == selectedFilter) {

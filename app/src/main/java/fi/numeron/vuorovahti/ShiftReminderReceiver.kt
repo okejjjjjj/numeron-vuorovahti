@@ -146,7 +146,7 @@ class ShiftReminderReceiver : BroadcastReceiver() {
                         val count = CalendarChangeTracker.revertAllChanges(appCtx)
                         val en = DemoModeHelper.isEnglish(appCtx)
                         withContext(Dispatchers.Main) {
-                            val msg = if (en) "Reverted $count calendar changes" else "Peruttu $count kalenterimuutosta"
+                            val msg = DemoModeHelper.str(appCtx, R.string.cal_chg_reverted_count, count)
                             Toast.makeText(appCtx, msg, Toast.LENGTH_LONG).show()
                         }
                     } finally {
@@ -162,7 +162,7 @@ class ShiftReminderReceiver : BroadcastReceiver() {
                 if (!prefs.getBoolean("forgotten_stamp_guard_enabled", true) || DemoModeHelper.isDemoEnabled(appCtx)) {
                     return
                 }
-                val title = intent.getStringExtra("SHIFT_TITLE") ?: if (DemoModeHelper.isEnglish(appCtx)) "Work Shift" else "Työvuoro"
+                val title = intent.getStringExtra("SHIFT_TITLE") ?: DemoModeHelper.str(appCtx, R.string.notif_default_shift_title)
                 val timeStr = intent.getStringExtra("SHIFT_TIME") ?: ""
                 val isEnding = intent.getBooleanExtra("IS_ENDING", false)
                 val shiftStartMs = intent.getLongExtra("SHIFT_START_MS", 0L)
@@ -244,7 +244,7 @@ class ShiftReminderReceiver : BroadcastReceiver() {
                 return
             }
 
-            val title = intent.getStringExtra("SHIFT_TITLE") ?: if (DemoModeHelper.isEnglish(appCtx)) "Work Shift" else "Työvuoro"
+            val title = intent.getStringExtra("SHIFT_TITLE") ?: DemoModeHelper.str(appCtx, R.string.notif_default_shift_title)
             val timeStr = intent.getStringExtra("SHIFT_TIME") ?: ""
             val isEnding = intent.getBooleanExtra("IS_ENDING", false)
             val shiftStartMs = intent.getLongExtra("SHIFT_START_MS", 0L)
@@ -585,21 +585,21 @@ class ShiftReminderReceiver : BroadcastReceiver() {
             return false
         }
 
-        private fun ensureNotificationChannel(nm: NotificationManager, en: Boolean = false) {
+        private fun ensureNotificationChannel(context: Context, nm: NotificationManager) {
             nm.createNotificationChannel(
                 NotificationChannel(
                     CHANNEL_ID,
-                    if (en) "Shift and calendar notifications" else "Työvuoro- ja kalenteri-ilmoitukset",
+                    DemoModeHelper.str(context, R.string.notif_channel_main),
                     NotificationManager.IMPORTANCE_HIGH
                 )
             )
         }
 
-        private fun ensureLivePillNotificationChannel(nm: NotificationManager, en: Boolean) {
+        private fun ensureLivePillNotificationChannel(context: Context, nm: NotificationManager) {
             nm.createNotificationChannel(
                 NotificationChannel(
                     CHANNEL_ID_LIVE_PILL,
-                    if (en) "Shift countdown pill (Live)" else "Työvuoron lähtölaskentapilleri (Live)",
+                    DemoModeHelper.str(context, R.string.notif_channel_live_pill),
                     NotificationManager.IMPORTANCE_DEFAULT
                 )
             )
@@ -763,7 +763,7 @@ class ShiftReminderReceiver : BroadcastReceiver() {
         ) {
             val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             val en = DemoModeHelper.isEnglish(context)
-            ensureLivePillNotificationChannel(nm, en)
+            ensureLivePillNotificationChannel(context, nm)
 
             val stampPi = createStampPendingIntent(context, notifId, isEnding, isTest)
             val openAppPi = createOpenAppPendingIntent(context, notifId)
@@ -895,7 +895,7 @@ class ShiftReminderReceiver : BroadcastReceiver() {
             isTest: Boolean
         ) {
             val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            ensureNotificationChannel(nm, DemoModeHelper.isEnglish(context))
+            ensureNotificationChannel(context, nm)
 
             val btnBgRes = if (isEnding) R.drawable.bg_notif_btn_out else R.drawable.bg_notif_btn_in
             val stampPi = createStampPendingIntent(context, notifId, isEnding, isTest)
@@ -1020,29 +1020,21 @@ class ShiftReminderReceiver : BroadcastReceiver() {
             }
             val fullButtonLabel = if (isTest) {
                 DemoModeHelper.str(context, R.string.ui_c9e0d372)
-            } else if (en) {
-                if (isEnding) "CLOCK OUT" else "CLOCK IN"
             } else {
-                if (isEnding) "LEIMAA ULOS" else "LEIMAA SISÄÄN"
+                DemoModeHelper.str(context, if (isEnding) R.string.stamp_btn_out_caps else R.string.stamp_btn_in_caps)
             }
             val shortButtonLabel = if (isTest) {
                 DemoModeHelper.str(context, R.string.ui_0f646037)
-            } else if (en) {
-                if (isEnding) "OUT" else "IN"
             } else {
-                if (isEnding) "ULOS" else "SISÄÄN"
+                DemoModeHelper.str(context, if (isEnding) R.string.stamp_short_out_caps else R.string.stamp_short_in_caps)
             }
-            val contentTitle = if (en) {
-                if (isEnding) "Shift ends at $timeStr" else "Shift starts at $timeStr"
-            } else {
-                if (isEnding) "Vuoro päättyy klo $timeStr" else "Vuoro alkaa klo $timeStr"
-            }
+            val contentTitle = DemoModeHelper.str(
+                context,
+                if (isEnding) R.string.notif_shift_ends_at else R.string.notif_shift_starts_at,
+                timeStr
+            )
 
-            val dirTag = if (en) {
-                if (isEnding) "Out" else "In"
-            } else {
-                if (isEnding) "Ulos" else "Sisään"
-            }
+            val dirTag = DemoModeHelper.str(context, if (isEnding) R.string.stamp_dir_out else R.string.stamp_dir_in)
             val testSuffix = if (isTest) (DemoModeHelper.str(context, R.string.ui_572210b5)) else ""
             context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
                 .edit()
@@ -1050,11 +1042,7 @@ class ShiftReminderReceiver : BroadcastReceiver() {
                 .putString("last_reminder_sent_label", "$dirTag – $shiftTitle$testSuffix")
                 .apply()
 
-            val fallbackChipText = if (en) {
-                if (isEnding) "Out" else "In"
-            } else {
-                if (isEnding) "Ulos" else "Sisään"
-            }
+            val fallbackChipText = dirTag
 
             postStampNotification(
                 context = context,
@@ -1086,26 +1074,24 @@ class ShiftReminderReceiver : BroadcastReceiver() {
 
             val en = DemoModeHelper.isEnglish(context)
             val notifId = if (isEnding) NOTIF_ID_FORGOTTEN_GUARD_OUT else NOTIF_ID_FORGOTTEN_GUARD_IN
-            val contentTitle = if (en) {
-                if (isEnding) "⚠ Forgot to clock out? ($timeStr)" else "⚠ Forgot to clock in? ($timeStr)"
-            } else {
-                if (isEnding) "⚠ Unohditko leimata ulos? ($timeStr)" else "⚠ Unohditko leimata sisään? ($timeStr)"
-            }
-            val subtitleText = if (en) {
-                if (isEnding) "Still clocked in • $shiftTitle" else "Not clocked in yet • $shiftTitle"
-            } else {
-                if (isEnding) "Olet yhä leimattuna sisään • $shiftTitle" else "Sisäänleimaus puuttuu • $shiftTitle"
-            }
-            val fullButtonLabel = if (en) {
-                if (isEnding) "CLOCK OUT NOW" else "CLOCK IN NOW"
-            } else {
-                if (isEnding) "LEIMAA ULOS NYT" else "LEIMAA SISÄÄN NYT"
-            }
-            val shortButtonLabel = if (en) {
-                if (isEnding) "OUT" else "IN"
-            } else {
-                if (isEnding) "ULOS" else "SISÄÄN"
-            }
+            val contentTitle = DemoModeHelper.str(
+                context,
+                if (isEnding) R.string.notif_guard_title_out else R.string.notif_guard_title_in,
+                timeStr
+            )
+            val subtitleText = DemoModeHelper.str(
+                context,
+                if (isEnding) R.string.notif_guard_sub_out else R.string.notif_guard_sub_in,
+                shiftTitle
+            )
+            val fullButtonLabel = DemoModeHelper.str(
+                context,
+                if (isEnding) R.string.stamp_btn_out_now_caps else R.string.stamp_btn_in_now_caps
+            )
+            val shortButtonLabel = DemoModeHelper.str(
+                context,
+                if (isEnding) R.string.stamp_short_out_caps else R.string.stamp_short_in_caps
+            )
             val fallbackChipText = DemoModeHelper.str(context, R.string.ui_3494e577)
 
             postStampNotification(
@@ -1136,13 +1122,13 @@ class ShiftReminderReceiver : BroadcastReceiver() {
             if (changes.isEmpty() || !canPostNotifications(context)) return
             val en = DemoModeHelper.isEnglish(context)
             val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            ensureNotificationChannel(nm, en)
+            ensureNotificationChannel(context, nm)
 
-            val summary = CalendarChangeTracker.formatSummary(changes, en)
-            val shownItems = changes.take(6).map { CalendarChangeTracker.formatNotificationLine(it, en) }.toMutableList()
+            val summary = CalendarChangeTracker.formatSummary(context, changes)
+            val shownItems = changes.take(6).map { CalendarChangeTracker.formatNotificationLine(context, it) }.toMutableList()
             if (changes.size > 6) {
                 shownItems.add(
-                    if (en) "...and ${changes.size - 6} more changes" else "...ja ${changes.size - 6} muuta muutosta"
+                    DemoModeHelper.str(context, R.string.notif_cal_more_changes, changes.size - 6)
                 )
             }
             val detailsLines = shownItems.joinToString("\n")
@@ -1175,7 +1161,7 @@ class ShiftReminderReceiver : BroadcastReceiver() {
             val notification = NotificationCompat.Builder(context, CHANNEL_ID)
                 .setSmallIcon(android.R.drawable.ic_menu_my_calendar)
                 .setContentTitle(
-                    if (en) "Google Calendar updated ($summary)" else "Google-kalenteria päivitetty ($summary)"
+                    DemoModeHelper.str(context, R.string.notif_cal_updated_title, summary)
                 )
                 .setContentText(collapsedText)
                 .setStyle(NotificationCompat.BigTextStyle().bigText(detailsLines))
@@ -1291,7 +1277,7 @@ class ShiftReminderReceiver : BroadcastReceiver() {
         fun showRequestDecisionNotification(context: Context, title: String, body: String, id: Int) {
             if (!canPostNotifications(context)) return
             val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            ensureNotificationChannel(nm, DemoModeHelper.isEnglish(context))
+            ensureNotificationChannel(context, nm)
 
             val openIntent = Intent(context, MainActivity::class.java).apply {
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
@@ -1356,7 +1342,7 @@ class ShiftReminderReceiver : BroadcastReceiver() {
                                 val bodyText = if (dateStr.isNotEmpty()) "${item.type} ($dateStr)" else item.type
                                 showRequestDecisionNotification(
                                     context,
-                                    if (en) "Request processed: ${item.statusDescription}" else "Toive käsitelty: ${item.statusDescription}",
+                                    DemoModeHelper.str(context, R.string.notif_req_processed_title, item.statusDescription),
                                     bodyText,
                                     item.id
                                 )

@@ -1074,10 +1074,10 @@ object UiStyleHelper {
         } else {
             dt.format(FMT_DATE_TIME)
         }
-        return if (isCache) {
-            if (en) "Cached $timePart" else "Välimuisti $timePart"
-        } else {
-            if (en) "Updated $timePart" else "Päivitetty $timePart"
-        }
+        return DemoModeHelper.str(
+            context,
+            if (isCache) R.string.status_cached_at else R.string.status_updated_at,
+            timePart
+        )
     }
 }
