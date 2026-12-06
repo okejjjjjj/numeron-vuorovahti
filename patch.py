@@ -1,22 +1,19 @@
 #!/usr/bin/env python3
-# Numeron Vuorovahti - Vaihe B: Turhan ja ylimääräisen koodin poisto (patch.py)
+# Numeron Vuorovahti - Vaihe C: Suorituskyvyn ja rakenteen optimointi (patch.py)
 #
-# 1. Kuolleet funktiot & käyttämätön import:
-#    - DemoModeHelper.kt: poistaa käyttämättömän setDemoLanguage()-funktion
-#    - ShiftRequestsHelper.kt: poistaa käyttämättömän hasAnyEntryInWeek()-funktion & sen käyttämättömät importit
-#    - NativeShiftsDialogs.kt: poistaa käyttämättömän FMT_SHORT_DATE-importin
-# 2. Käyttämättömät `en: Boolean` -parametrit & `@Suppress("UNUSED_PARAMETER")`-jäänteet:
-#    - Poistaa käyttämättömän `en`-parametrin ja päivittää kutsupaikat metodeissa:
-#      ShiftDomainUtils.getNewRequestBlockReason, NativeRequestsView.formatStatusLine /
-#      formatDateWithDow / getNewRequestBlockReason, NativeShiftsDialogs.getNewRequestBlockReason,
-#      NativeShiftsView.formatShiftBreakdown / createDialogCloseButton,
-#      NativeStampFormSheet.createSheetCloseButton, NativeStampShiftLogic.formatDurationCompact,
-#      SettingsDialogComponents.showUnsavedChangesSheet / checkForAppUpdate
-# 3. Käyttämättömät `val en = DemoModeHelper.isEnglish(...)` -muuttujat:
-#    - Poistaa kaikki tarpeettomiksi jääneet paikalliset `val en`-rivit (säästää turhat SharedPreferences-haut)
-# 4. 22 täsmälleen duplikaatin `strings.xml`-avainparin yhdistäminen:
-#    - Ohjaa kaikki Kotlin- ja XML-viittaukset selkeään semanttiseen avaimeen ja poistaa
-#      22 ylimääräistä duplikaattiavainta molemmista strings.xml-tiedostoista
+# 1. Väriarvojen jäsentäminen välimuistin kautta (kaikki .kt-tiedostot):
+#    - Korvaa kaikki suorat Color.parseColor(...)-kutsut (226 kpl) välimuistitetulla
+#      UiStyleHelper.parseColorCached(...)-kutsulla (UiStyleHelper.kt:n sisällä parseColorCached(...))
+#    - Säilyttää ainoastaan yhden Color.parseColor(hex)-kutsun parseColorCached()-metodin sisällä
+#    - Siivoaa käyttämättömäksi jääneet import android.graphics.Color -rivit
+# 2. PeriodBalanceManager.preload(context) taustasäikeeseen (NativeShiftsView.kt):
+#    - Esilataa saldovertailut IO-säikeessä loadMonth()-latauksen yhteydessä ennen ruudukon piirtoa,
+#      jolloin kylmäkäynnistyksessä pääsäie ei lue filesDir-JSON-tiedostoa
+# 3. DateTimeFormatter-keskitys (ShiftDomainUtils.kt & NativeRequestsView.kt):
+#    - Avaa ShiftDomainUtils.FMT_DAY_MONTH_PADDED-muotoilijan ja käyttää sitä myös NativeRequestsView.kt:ssä
+# 4. SettingsNotifTabBuilder.kt-eriyttäminen (SettingsDialogHelper.kt -> SettingsNotifTabBuilder.kt):
+#    - Erottaa Asetusten Osio 3:n (Ilmoitukset & toiminnot) omaan SettingsNotifTabBuilder.kt-tiedostoon
+#      vastaavalla mallilla kuin SettingsAboutTabBuilder.kt
 #
 # Huom: app/build.gradle.kts-versiota ei koroteta, koska .github/workflows/build.yml hoitaa versionkorotuksen.
 
@@ -169,316 +166,395 @@ def remove_unused_imports_in_text(text: str) -> str:
     return "".join(out_lines)
 
 
-def remove_unused_val_en_lines(text: str) -> tuple[str, int]:
-    """Poistaa turhat `val en = DemoModeHelper.isEnglish(...)` -rivit sulkusyvyyden perusteella."""
-    lines = text.splitlines(keepends=True)
-    stripped_code = strip_comments_keep_tpl(text)
-    stripped_lines = stripped_code.splitlines()
-    assert len(stripped_lines) == len(lines)
+# 1. SettingsNotifTabBuilder.kt-sisältö (Osio 3: Ilmoitukset & toiminnot)
+SETTINGS_NOTIF_TAB_BUILDER_KT = """package fi.numeron.vuorovahti
 
-    val_en_re = re.compile(r"^\s*val\s+en\s*=\s*DemoModeHelper\.isEnglish\([^)]*\)\s*$")
-    to_remove: set[int] = set()
+import android.content.Context
+import android.content.SharedPreferences
+import android.os.Build
+import android.view.View
+import android.widget.Button
+import android.widget.LinearLayout
+import android.widget.Switch
+import android.widget.TextView
 
-    for idx, raw_line in enumerate(lines):
-        if not val_en_re.match(raw_line.rstrip("\n")):
-            continue
-        # Etsi ympäröivän lohkon loppu laskemalla aaltosulut rivin jälkeen
-        depth = 0
-        used = False
-        for j in range(idx + 1, len(lines)):
-            sl = stripped_lines[j]
-            # Jos kohdataan uusi paikallinen `val en =`, älä katso sitä pidemmälle samalla syvyydellä
-            if depth == 0 and re.match(r"^\s*val\s+en\s*=", sl):
-                break
-            # Käy merkit järjestyksessä: jos depth putoaa < 0, lohko loppui
-            pos = 0
-            line_end = len(sl)
-            broke = False
-            while pos < len(sl):
-                ch = sl[pos]
-                if ch == "{":
-                    depth += 1
-                elif ch == "}":
-                    depth -= 1
-                    if depth < 0:
-                        line_end = pos
-                        broke = True
-                        break
-                pos += 1
-            segment = sl[:line_end]
-            # Etsi `en`-tunnisteet, jotka eivät ole nimetyn parametrin nimi (`en =`) tai pisteen perässä (`.en`)
-            for m in re.finditer(r"(?<!\.)\ben\b", segment):
-                after = segment[m.end() :].lstrip()
-                if after.startswith("=") and not after.startswith("=="):
-                    continue
-                used = True
-                break
-            if used or broke:
-                break
-        if not used:
-            to_remove.add(idx)
+internal data class SettingsNotifTabResult(
+    val switchShiftReminders: Switch,
+    val reminderSlider: MinutesControlHandle,
+    val switchForgottenGuard: Switch,
+    val guardSlider: MinutesControlHandle,
+    val switchLivePill: Switch?,
+    val updateLivePillPermCtaVisibility: (Boolean) -> Unit,
+    val switchTrackRequests: Switch,
+    val btnTestNotif: Button,
+    val btnTestQuickStamp: Button,
+    val exactAlarmValueTv: TextView,
+    val exactAlarmSubTv: TextView,
+    val notifPermValueTv: TextView,
+    val notifPermSubTv: TextView,
+    val livePillStatusPair: Pair<TextView, TextView>?
+)
 
-    if not to_remove:
-        return text, 0
-    new_lines = [l for i, l in enumerate(lines) if i not in to_remove]
-    return "".join(new_lines), len(to_remove)
+/**
+ * Asetusten Osio 3: Ilmoitukset, muistutukset, turvavahti ja järjestelmälupien tila.
+ * Erotettu SettingsDialogHelper.kt-tiedostosta.
+ */
+internal object SettingsNotifTabBuilder {
 
-
-# ==============================================================================
-# 1. Kuolleet funktiot & käyttämättömät `en: Boolean` -parametrit
-# ==============================================================================
-CODE_REPLACEMENTS: list[tuple[str, list[tuple[str, str]]]] = [
-    (
-        "DemoModeHelper.kt",
-        [
-            ("\n    fun setDemoLanguage(context: Context, lang: String) = setAppLanguage(context, lang)\n", "\n"),
-        ],
-    ),
-    (
-        "ShiftRequestsHelper.kt",
-        [
-            (
-                """
-    fun hasAnyEntryInWeek(
+    fun build(
         context: Context,
-        date: LocalDate,
-        combinedMap: Map<LocalDate, CalendarDisplayDay>
-    ): Boolean {
-        val monday = date.with(DayOfWeek.MONDAY)
-        val sunday = monday.plusDays(6)
-        for (off in 0..6) {
-            val d = monday.plusDays(off.toLong())
-            val day = combinedMap[d]
-            if (day != null && (day.shifts.isNotEmpty() || day.absences.isNotEmpty() || day.requests.isNotEmpty())) {
-                return true
-            }
-        }
-        val cachedReqs = loadDistinctUserRequests(context)
-        return cachedReqs.any { item ->
-            val fromD = item.dateFrom ?: return@any false
-            val toD = item.dateTo ?: fromD
-            !toD.isBefore(monday) && !fromD.isAfter(sunday)
-        }
-    }
-""",
-                "",
-            ),
-        ],
-    ),
-    (
-        "ShiftDomainUtils.kt",
-        [
-            (
-                '    fun getNewRequestBlockReason(context: Context, targetDate: LocalDate, @Suppress("UNUSED_PARAMETER") en: Boolean = false): String? {',
-                "    fun getNewRequestBlockReason(context: Context, targetDate: LocalDate): String? {",
-            ),
-            (
-                "        getNewRequestBlockReason(context, targetDate, en = false) != null",
-                "        getNewRequestBlockReason(context, targetDate) != null",
-            ),
-        ],
-    ),
-    (
-        "NativeRequestsView.kt",
-        [
-            (
-                "    private fun formatStatusLine(count: Int, timestampMs: Long, isCache: Boolean, en: Boolean): String {",
-                "    private fun formatStatusLine(count: Int, timestampMs: Long, isCache: Boolean): String {",
-            ),
-            (
-                "txtStatus.text = formatStatusLine(mem.first.size, mem.second, isCache = false, en = en)",
-                "txtStatus.text = formatStatusLine(mem.first.size, mem.second, isCache = false)",
-            ),
-            (
-                "txtStatus.text = formatStatusLine(result.items.size, tsMs, isCache = result.fromCache, en = en)",
-                "txtStatus.text = formatStatusLine(result.items.size, tsMs, isCache = result.fromCache)",
-            ),
-            (
-                "    private fun formatDateWithDow(date: LocalDate, en: Boolean, includeYear: Boolean = true): String {",
-                "    private fun formatDateWithDow(date: LocalDate, includeYear: Boolean = true): String {",
-            ),
-            (
-                "append(formatDateWithDow(item.dateFrom, en, includeYear = !sameYear))",
-                "append(formatDateWithDow(item.dateFrom, includeYear = !sameYear))",
-            ),
-            (
-                "append(formatDateWithDow(item.dateTo, en, includeYear = true))",
-                "append(formatDateWithDow(item.dateTo, includeYear = true))",
-            ),
-            (
-                "append(formatDateWithDow(item.dateFrom, en, includeYear = true))",
-                "append(formatDateWithDow(item.dateFrom, includeYear = true))",
-            ),
-            (
-                """    internal fun getNewRequestBlockReason(targetDate: LocalDate, en: Boolean): String? =
-        ShiftDomainUtils.getNewRequestBlockReason(context, targetDate, en)""",
-                """    internal fun getNewRequestBlockReason(targetDate: LocalDate): String? =
-        ShiftDomainUtils.getNewRequestBlockReason(context, targetDate)""",
-            ),
-        ],
-    ),
-    (
-        "NativeRequestsFormSheet.kt",
-        [
-            ("var blockMsg = getNewRequestBlockReason(dateFrom, en)", "var blockMsg = getNewRequestBlockReason(dateFrom)"),
-            ("blockMsg = getNewRequestBlockReason(cursor, en)", "blockMsg = getNewRequestBlockReason(cursor)"),
-            ("blockMsg = getNewRequestBlockReason(effectiveEnd, en)", "blockMsg = getNewRequestBlockReason(effectiveEnd)"),
-        ],
-    ),
-    (
-        "NativeShiftsView.kt",
-        [
-            (
-                '    internal fun formatShiftBreakdown(morning: Int, evening: Int, night: Int, @Suppress("UNUSED_PARAMETER") en: Boolean = false): String {',
-                "    internal fun formatShiftBreakdown(morning: Int, evening: Int, night: Int): String {",
-            ),
-            (
-                "    internal fun createDialogCloseButton(en: Boolean, onClick: () -> Unit): Button =",
-                "    internal fun createDialogCloseButton(onClick: () -> Unit): Button =",
-            ),
-        ],
-    ),
-    (
-        "NativeShiftsDialogs.kt",
-        [
-            ("createDialogCloseButton(en) { dialog.dismiss() },", "createDialogCloseButton { dialog.dismiss() },"),
-            (
-                "val breakdown = formatShiftBreakdown(stats.morningCount, stats.eveningCount, stats.nightCount, en)",
-                "val breakdown = formatShiftBreakdown(stats.morningCount, stats.eveningCount, stats.nightCount)",
-            ),
-            ("createDialogCloseButton(en) {", "createDialogCloseButton {"),
-            (
-                """internal fun NativeShiftsView.getNewRequestBlockReason(targetDate: LocalDate, en: Boolean): String? =
-    ShiftDomainUtils.getNewRequestBlockReason(context, targetDate, en)""",
-                """internal fun NativeShiftsView.getNewRequestBlockReason(targetDate: LocalDate): String? =
-    ShiftDomainUtils.getNewRequestBlockReason(context, targetDate)""",
-            ),
-        ],
-    ),
-    (
-        "NativeShiftsGridRenderer.kt",
-        [
-            (
-                "val pBreakdown = formatShiftBreakdown(pStats.morningCount, pStats.eveningCount, pStats.nightCount, en)",
-                "val pBreakdown = formatShiftBreakdown(pStats.morningCount, pStats.eveningCount, pStats.nightCount)",
-            ),
-            (
-                "val breakdown = formatShiftBreakdown(morningCount, eveningCount, nightCount, en)",
-                "val breakdown = formatShiftBreakdown(morningCount, eveningCount, nightCount)",
-            ),
-        ],
-    ),
-    (
-        "NativeShiftsSearchSheet.kt",
-        [
-            ("createDialogCloseButton(en) { dialog.dismiss() },", "createDialogCloseButton { dialog.dismiss() },"),
-        ],
-    ),
-    (
-        "NativeShiftsWeekListSheet.kt",
-        [
-            ("createDialogCloseButton(en) {", "createDialogCloseButton {"),
-            ("val blockReason = getNewRequestBlockReason(entry.date, en)", "val blockReason = getNewRequestBlockReason(entry.date)"),
-        ],
-    ),
-    (
-        "NativeStampFormSheet.kt",
-        [
-            ("createSheetCloseButton(en) { dialog.dismiss() },", "createSheetCloseButton { dialog.dismiss() },"),
-            (
-                "internal fun NativeStampView.createSheetCloseButton(en: Boolean, onClick: () -> Unit): Button =",
-                "internal fun NativeStampView.createSheetCloseButton(onClick: () -> Unit): Button =",
-            ),
-        ],
-    ),
-    (
-        "NativeStampShiftLogic.kt",
-        [
-            ("val dur = formatDurationCompact(remainingMins, en)", "val dur = formatDurationCompact(remainingMins)"),
-            ("val over = formatDurationCompact(-remainingMins, en)", "val over = formatDurationCompact(-remainingMins)"),
-            (
-                'internal fun NativeStampView.formatDurationCompact(mins: Long, @Suppress("UNUSED_PARAMETER") en: Boolean = false): String {',
-                "internal fun NativeStampView.formatDurationCompact(mins: Long): String {",
-            ),
-            ("val durStr = formatDurationCompact(completed.actualMinutes, en)", "val durStr = formatDurationCompact(completed.actualMinutes)"),
-            ("val dStr = formatDurationCompact(abs(d), en)", "val dStr = formatDurationCompact(abs(d))"),
-            ("val durStr = formatDurationCompact(mins, en)", "val durStr = formatDurationCompact(mins)"),
-        ],
-    ),
-    (
-        "NativeStampView.kt",
-        [
-            ("val remStr = formatDurationCompact(remMins, en)", "val remStr = formatDurationCompact(remMins)"),
-        ],
-    ),
-    (
-        "SettingsDialogComponents.kt",
-        [
-            (
-                """    fun showUnsavedChangesSheet(
+        secNotif: LinearLayout,
+        ui: SettingsUiKit,
+        prefs: SharedPreferences,
         en: Boolean,
-        onDiscard: () -> Unit,""",
-                """    fun showUnsavedChangesSheet(
-        onDiscard: () -> Unit,""",
-            ),
-            (
-                """    fun checkForAppUpdate(
-        @Suppress("UNUSED_PARAMETER") en: Boolean,
-        isDialogDismissedProvider: () -> Boolean,""",
-                """    fun checkForAppUpdate(
-        isDialogDismissedProvider: () -> Boolean,""",
-            ),
-        ],
-    ),
-    (
-        "SettingsDialogHelper.kt",
-        [
-            (
-                """            ui.showUnsavedChangesSheet(
-                en = en,
-                onDiscard = {""",
-                """            ui.showUnsavedChangesSheet(
-                onDiscard = {""",
-            ),
-            (
-                """        ui.checkForAppUpdate(
+        initialShiftReminders: Boolean,
+        initialGuardEnabled: Boolean,
+        initialTrackRequests: Boolean
+    ): SettingsNotifTabResult {
+        val (themeInfoBg, themeInfoBd, themeInfoFg) = ui.infoColors
+        val (themeWarnBg, _, themeWarnFg) = ui.warningColors
+
+        val actionCard = ui.createSectionCard(secNotif, DemoModeHelper.str(context, R.string.ui_9de8ef69))
+
+        val reminderDetailsContainer = ui.createCollapsibleContainer(initialShiftReminders)
+
+        val livePillContainer = if (Build.VERSION.SDK_INT >= 36) {
+            ui.createCollapsibleContainer(initialShiftReminders || initialGuardEnabled)
+        } else {
+            null
+        }
+        var currentRemindersOn = initialShiftReminders
+        var currentGuardOn = initialGuardEnabled
+        fun syncLivePillVisibility() {
+            livePillContainer?.let { ui.animateCollapsibleSection(it, currentRemindersOn || currentGuardOn) }
+        }
+
+        val switchShiftReminders = ui.createToggleRow(
+            parent = actionCard,
+            title = DemoModeHelper.str(context, R.string.ui_fb1acf52),
+            subtitle = DemoModeHelper.str(context, R.string.ui_f92cc78b),
+            initialChecked = initialShiftReminders
+        ) { enabled ->
+            currentRemindersOn = enabled
+            ui.animateCollapsibleSection(reminderDetailsContainer, enabled)
+            syncLivePillVisibility()
+        }
+
+        val reminderSlider = ui.createMinutesSliderControl(
+            parent = reminderDetailsContainer,
+            title = DemoModeHelper.str(context, R.string.ui_1ec9e937),
+            initialMinutes = prefs.getInt("reminder_minutes", 15).coerceIn(1, 240),
+            presets = listOf(5, 10, 15, 30, 45, 60),
+            allowCustom = true,
+            minVal = 1,
+            maxVal = 240
+        )
+        actionCard.addView(reminderDetailsContainer)
+
+        val guardDetailsContainer = ui.createCollapsibleContainer(initialGuardEnabled)
+        val switchForgottenGuard = ui.createToggleRow(
+            parent = actionCard,
+            title = DemoModeHelper.str(context, R.string.ui_f4190378),
+            subtitle = DemoModeHelper.str(context, R.string.ui_e5c4f8d9),
+            initialChecked = initialGuardEnabled
+        ) { enabled ->
+            currentGuardOn = enabled
+            ui.animateCollapsibleSection(guardDetailsContainer, enabled)
+            syncLivePillVisibility()
+        }
+        val guardSlider = ui.createMinutesSliderControl(
+            parent = guardDetailsContainer,
+            title = DemoModeHelper.str(context, R.string.ui_5e7f8755),
+            initialMinutes = prefs.getInt("forgotten_stamp_guard_minutes", 15).coerceIn(5, 60),
+            presets = listOf(5, 10, 15, 20, 30, 45, 60),
+            allowCustom = false,
+            minVal = 5,
+            maxVal = 60
+        )
+        actionCard.addView(guardDetailsContainer)
+
+        var btnLivePillPermCta: Button? = null
+        val updateLivePillPermCtaVisibility: (Boolean) -> Unit = { checked ->
+            btnLivePillPermCta?.visibility = if (
+                Build.VERSION.SDK_INT >= 36 &&
+                checked &&
+                !ShiftReminderReceiver.canPostPromotedNotifications(context)
+            ) View.VISIBLE else View.GONE
+        }
+        val switchLivePill = if (livePillContainer != null) {
+            ui.createToggleRow(
+                parent = livePillContainer,
+                title = DemoModeHelper.str(context, R.string.ui_d9e98247),
+                subtitle = DemoModeHelper.str(context, R.string.ui_e8a198c1),
+                initialChecked = ShiftReminderReceiver.isLivePillEnabled(context)
+            ) { checked ->
+                updateLivePillPermCtaVisibility(checked)
+            }.also { sw ->
+                val cta = Button(context).apply {
+                    text = DemoModeHelper.str(context, R.string.settings_live_pill_perm_cta)
+                    ui.styleButton(this, themeWarnBg, ui.themeWarnIcon, themeWarnFg)
+                    textSize = 12.5f
+                    (layoutParams as? LinearLayout.LayoutParams)?.apply {
+                        topMargin = ui.dp(4)
+                        bottomMargin = ui.dp(4)
+                    }
+                    setOnClickListener {
+                        UiStyleHelper.performTickHaptic(it)
+                        SettingsSystemHelper.openLiveUpdatesSettings(context)
+                    }
+                }
+                btnLivePillPermCta = cta
+                livePillContainer.addView(cta)
+                updateLivePillPermCtaVisibility(sw.isChecked)
+                actionCard.addView(livePillContainer)
+            }
+        } else {
+            null
+        }
+
+        val switchTrackRequests = ui.createToggleRow(
+            parent = actionCard,
+            title = DemoModeHelper.str(context, R.string.ui_7e45b109),
+            subtitle = DemoModeHelper.str(context, R.string.ui_b2fed4a5),
+            initialChecked = initialTrackRequests
+        )
+
+        val btnTestNotif = Button(context).apply {
+            text = DemoModeHelper.str(context, R.string.ui_fc160e5e)
+            ui.styleButton(this, ui.themeBtnHex, ui.themeBorderHex, ui.themeTextPrimary)
+        }
+        actionCard.addView(btnTestNotif)
+
+        val btnTestQuickStamp = Button(context).apply {
+            text = DemoModeHelper.str(context, R.string.ui_1b29ad65)
+            ui.styleButton(this, themeInfoBg, themeInfoBd, themeInfoFg)
+        }
+        actionCard.addView(btnTestQuickStamp)
+
+        val notifStatusCard = ui.createSectionCard(secNotif, DemoModeHelper.str(context, R.string.ui_9435060a))
+        val lastNotifMs = prefs.getLong("last_reminder_sent_ms", 0L)
+        val lastNotifLabel = prefs.getString("last_reminder_sent_label", "") ?: ""
+        val nextNotifMs = prefs.getLong("next_reminder_ms", 0L)
+        val nextNotifLabel = prefs.getString("next_reminder_label", "") ?: ""
+
+        ui.addStatusRow(
+            notifStatusCard,
+            DemoModeHelper.str(context, R.string.ui_69e2f68d),
+            SettingsSystemHelper.formatTimestamp(lastNotifMs, DemoModeHelper.str(context, R.string.ui_e7e9b9dc), en),
+            if (lastNotifMs > 0L) lastNotifLabel else null
+        )
+        ui.addStatusRow(
+            notifStatusCard,
+            DemoModeHelper.str(context, R.string.ui_15247d11),
+            when {
+                !initialShiftReminders -> DemoModeHelper.str(context, R.string.ui_9f86198f)
+                nextNotifMs > System.currentTimeMillis() -> SettingsSystemHelper.formatTimestamp(nextNotifMs, "", en)
+                else -> DemoModeHelper.str(context, R.string.ui_1a7f80cc)
+            },
+            if (initialShiftReminders && nextNotifMs > System.currentTimeMillis()) nextNotifLabel else null
+        )
+
+        val (exactAlarmValueTv, exactAlarmSubTv) = ui.addStatusRow(
+            notifStatusCard,
+            DemoModeHelper.str(context, R.string.ui_d2cd119a),
+            "",
+            ""
+        )
+        notifStatusCard.getChildAt(notifStatusCard.childCount - 1).setOnClickListener {
+            SettingsSystemHelper.openExactAlarmSettings(context)
+        }
+
+        val (notifPermValueTv, notifPermSubTv) = ui.addStatusRow(
+            notifStatusCard,
+            DemoModeHelper.str(context, R.string.ui_11273b07),
+            "",
+            ""
+        )
+        notifStatusCard.getChildAt(notifStatusCard.childCount - 1).setOnClickListener {
+            SettingsSystemHelper.openNotificationSettings(context)
+        }
+
+        val livePillStatusPair = if (Build.VERSION.SDK_INT >= 36) {
+            ui.addStatusRow(
+                notifStatusCard,
+                DemoModeHelper.str(context, R.string.ui_11fc582a),
+                "",
+                ""
+            ).also {
+                notifStatusCard.getChildAt(notifStatusCard.childCount - 1).setOnClickListener {
+                    SettingsSystemHelper.openLiveUpdatesSettings(context)
+                }
+            }
+        } else {
+            null
+        }
+
+        return SettingsNotifTabResult(
+            switchShiftReminders = switchShiftReminders,
+            reminderSlider = reminderSlider,
+            switchForgottenGuard = switchForgottenGuard,
+            guardSlider = guardSlider,
+            switchLivePill = switchLivePill,
+            updateLivePillPermCtaVisibility = updateLivePillPermCtaVisibility,
+            switchTrackRequests = switchTrackRequests,
+            btnTestNotif = btnTestNotif,
+            btnTestQuickStamp = btnTestQuickStamp,
+            exactAlarmValueTv = exactAlarmValueTv,
+            exactAlarmSubTv = exactAlarmSubTv,
+            notifPermValueTv = notifPermValueTv,
+            notifPermSubTv = notifPermSubTv,
+            livePillStatusPair = livePillStatusPair
+        )
+    }
+}
+"""
+
+
+def patch_extract_notif_tab(pkg: Path) -> list[Path]:
+    touched: list[Path] = []
+    builder_path = pkg / "SettingsNotifTabBuilder.kt"
+    sdh_path = pkg / "SettingsDialogHelper.kt"
+
+    if not builder_path.exists() or builder_path.read_text(encoding="utf-8") != SETTINGS_NOTIF_TAB_BUILDER_KT:
+        builder_path.write_bytes(SETTINGS_NOTIF_TAB_BUILDER_KT.encode("utf-8"))
+        touched.append(builder_path)
+
+    text, nl = read_text_keep_nl(sdh_path)
+    orig = text
+
+    start_marker = "        // =====================================================================\n        // OSIO 3: ILMOITUKSET & TOIMINNOT (secNotif)\n        // =====================================================================\n"
+    end_marker = "\n        // =====================================================================\n        // OSIO 4: TIETOJA & TUKI (secAbout) -> SettingsAboutTabBuilder.kt"
+
+    replacement = """        // =====================================================================
+        // OSIO 3: ILMOITUKSET & TOIMINNOT (secNotif) -> SettingsNotifTabBuilder.kt
+        // =====================================================================
+        val notifTab = SettingsNotifTabBuilder.build(
+            context = context,
+            secNotif = secNotif,
+            ui = ui,
+            prefs = prefs,
             en = en,
-            isDialogDismissedProvider = { isDialogDismissed },""",
-                """        ui.checkForAppUpdate(
-            isDialogDismissedProvider = { isDialogDismissed },""",
-            ),
-        ],
-    ),
-]
+            initialShiftReminders = initialShiftReminders,
+            initialGuardEnabled = initialGuardEnabled,
+            initialTrackRequests = initialTrackRequests
+        )
+        val switchShiftReminders = notifTab.switchShiftReminders
+        val reminderSlider = notifTab.reminderSlider
+        val switchForgottenGuard = notifTab.switchForgottenGuard
+        val guardSlider = notifTab.guardSlider
+        val switchLivePill = notifTab.switchLivePill
+        val updateLivePillPermCtaVisibility = notifTab.updateLivePillPermCtaVisibility
+        val switchTrackRequests = notifTab.switchTrackRequests
+        val btnTestNotif = notifTab.btnTestNotif
+        val btnTestQuickStamp = notifTab.btnTestQuickStamp
+        val exactAlarmValueTv = notifTab.exactAlarmValueTv
+        val exactAlarmSubTv = notifTab.exactAlarmSubTv
+        val notifPermValueTv = notifTab.notifPermValueTv
+        val notifPermSubTv = notifTab.notifPermSubTv
+        val livePillStatusPair = notifTab.livePillStatusPair
+"""
+
+    if "SettingsNotifTabBuilder.build(" not in text and start_marker in text and end_marker in text:
+        s_idx = text.index(start_marker)
+        e_idx = text.index(end_marker)
+        text = text[:s_idx] + replacement + text[e_idx:]
+
+    if text != orig:
+        write_text_keep_nl(sdh_path, text, nl)
+        touched.append(sdh_path)
+
+    return touched
 
 
-# ==============================================================================
-# 2. 22 duplikaatin strings.xml-avaimen yhdistäminen (drop_key -> keep_key)
-# ==============================================================================
-DUPLICATE_STRING_REDIRECTS: list[tuple[str, str]] = [
-    ("ui_08228954", "app_name"),
-    ("ui_b60ddba9", "cd_more_actions"),
-    ("ui_032082a9", "cd_week_list"),
-    ("ui_8ea76a21", "notif_default_shift_title"),
-    ("notif_stamp_in_full", "stamp_btn_in_caps"),
-    ("qs_tile_clock_in", "stamp_btn_clock_in"),
-    ("qs_tile_clock_out", "stamp_btn_clock_out"),
-    ("ui_85b128a8", "qs_title_preview"),
-    ("ui_89ca911b", "req_err_session_expired"),
-    ("ui_01bf96af", "req_status_approved"),
-    ("ui_7c52c084", "req_status_pending"),
-    ("ui_c3f4907d", "settings_lang_auto"),
-    ("ui_e5b88172", "settings_org_preview_demo"),
-    ("ui_67e0a561", "stamp_dir_in"),
-    ("ui_f026cd11", "stamp_dir_out"),
-    ("ui_01dc99f0", "stamp_err_save_failed"),
-    ("ui_59700ac3", "stamp_err_token_missing"),
-    ("ui_ead027e5", "stamp_err_validate_failed"),
-    ("widget_stamp_in_short", "stamp_short_in_caps"),
-    ("ui_f29239cb", "stamp_short_out_caps"),
-    ("ui_d30daf95", "stamp_status_refreshing_session"),
-    ("ui_963e71f9", "ui_07970f68"),
-]
+# 2. PeriodBalanceManager.preload(context) IO-säikeeseen NativeShiftsView.kt:ssä
+def patch_native_shifts_preload(path: Path) -> bool:
+    text, nl = read_text_keep_nl(path)
+    orig = text
+
+    old_mem_io = "                    val adjPair = withContext(Dispatchers.IO) { loadAdjacentMonthsCacheSync(ym) }"
+    new_mem_io = """                    val adjPair = withContext(Dispatchers.IO) {
+                        PeriodBalanceManager.preload(context)
+                        loadAdjacentMonthsCacheSync(ym)
+                    }"""
+    if old_mem_io in text:
+        text = text.replace(old_mem_io, new_mem_io, 1)
+
+    old_disk_io = """            val diskLoad = withContext(Dispatchers.IO) {
+                val adjPair = loadAdjacentMonthsCacheSync(ym)"""
+    new_disk_io = """            val diskLoad = withContext(Dispatchers.IO) {
+                PeriodBalanceManager.preload(context)
+                val adjPair = loadAdjacentMonthsCacheSync(ym)"""
+    if old_disk_io in text:
+        text = text.replace(old_disk_io, new_disk_io, 1)
+
+    if text != orig:
+        write_text_keep_nl(path, text, nl)
+        return True
+    return False
+
+
+# 3. DateTimeFormatter-jako: ShiftDomainUtils.FMT_DAY_MONTH_PADDED -> NativeRequestsView.kt
+def patch_date_formatters(pkg: Path) -> list[Path]:
+    touched: list[Path] = []
+
+    sdu = pkg / "ShiftDomainUtils.kt"
+    text, nl = read_text_keep_nl(sdu)
+    orig = text
+    old_f = '    private val FMT_DAY_MONTH_PADDED: DateTimeFormatter = DateTimeFormatter.ofPattern("dd.MM.")'
+    new_f = '    val FMT_DAY_MONTH_PADDED: DateTimeFormatter = DateTimeFormatter.ofPattern("dd.MM.")'
+    if old_f in text:
+        text = text.replace(old_f, new_f, 1)
+    if text != orig:
+        write_text_keep_nl(sdu, text, nl)
+        touched.append(sdu)
+
+    nrv = pkg / "NativeRequestsView.kt"
+    text, nl = read_text_keep_nl(nrv)
+    orig = text
+    old_nrv = '        private val FMT_SHORT_DATE: DateTimeFormatter = DateTimeFormatter.ofPattern("dd.MM.")'
+    new_nrv = "        private val FMT_SHORT_DATE: DateTimeFormatter = ShiftDomainUtils.FMT_DAY_MONTH_PADDED"
+    if old_nrv in text:
+        text = text.replace(old_nrv, new_nrv, 1)
+    if text != orig:
+        write_text_keep_nl(nrv, text, nl)
+        touched.append(nrv)
+
+    return touched
+
+
+# 4. Color.parseColor(...) -> UiStyleHelper.parseColorCached(...) kaikissa .kt-tiedostoissa
+def patch_color_parse_cached(pkg: Path) -> tuple[list[Path], int]:
+    touched: list[Path] = []
+    total_replaced = 0
+
+    for kt_file in sorted(pkg.glob("*.kt")):
+        text, nl = read_text_keep_nl(kt_file)
+        if "Color.parseColor(" not in text:
+            continue
+        orig = text
+
+        if kt_file.name == "UiStyleHelper.kt":
+            # Säilytetään ainoastaan parseColorCached()-metodin sisäinen fallback-kutsu
+            sentinel = "__KEEP_PARSE_COLOR_FALLBACK__"
+            fallback_line = "colorParseCache[hex] ?: Color.parseColor(hex).also {"
+            assert fallback_line in text, "UiStyleHelper.parseColorCached fallback not found!"
+            text = text.replace(fallback_line, sentinel, 1)
+            cnt = text.count("Color.parseColor(")
+            text = text.replace("Color.parseColor(", "parseColorCached(")
+            text = text.replace(sentinel, fallback_line, 1)
+            total_replaced += cnt
+        else:
+            cnt = text.count("Color.parseColor(")
+            text = text.replace("Color.parseColor(", "UiStyleHelper.parseColorCached(")
+            total_replaced += cnt
+
+        text = remove_unused_imports_in_text(text)
+
+        if text != orig:
+            write_text_keep_nl(kt_file, text, nl)
+            touched.append(kt_file)
+
+    return touched, total_replaced
 
 
 def main() -> int:
@@ -488,85 +564,36 @@ def main() -> int:
         return 1
 
     pkg = root / "app/src/main/java/fi/numeron/vuorovahti"
-    res = root / "app/src/main/res"
     changed_files: set[Path] = set()
 
-    # Vaihe 1: Kuolleet funktiot & käyttämättömät `en`-parametrit
-    for fname, pairs in CODE_REPLACEMENTS:
-        p = pkg / fname
-        if not p.exists():
-            print(f"[VIRHE] Tiedostoa ei löytynyt: {fname}")
-            return 1
-        text, nl = read_text_keep_nl(p)
-        orig = text
-        for old_s, new_s in pairs:
-            if old_s in text:
-                text = text.replace(old_s, new_s)
-        if text != orig:
-            write_text_keep_nl(p, text, nl)
-            changed_files.add(p)
+    for p in patch_extract_notif_tab(pkg):
+        changed_files.add(p)
 
-    # Vaihe 2: Duplikaattien strings.xml-viittausten uudelleenohjaus (.kt ja layout/manifest .xml)
-    for kt_file in sorted(pkg.glob("*.kt")):
-        text, nl = read_text_keep_nl(kt_file)
-        orig = text
-        for drop_k, keep_k in DUPLICATE_STRING_REDIRECTS:
-            text = re.sub(rf"\bR\.string\.{re.escape(drop_k)}\b", f"R.string.{keep_k}", text)
-        if text != orig:
-            write_text_keep_nl(kt_file, text, nl)
-            changed_files.add(kt_file)
+    nsv = pkg / "NativeShiftsView.kt"
+    if nsv.exists() and patch_native_shifts_preload(nsv):
+        changed_files.add(nsv)
 
-    for xml_file in sorted((root / "app/src/main").rglob("*.xml")):
-        if xml_file.name == "strings.xml":
-            continue
-        text, nl = read_text_keep_nl(xml_file)
-        orig = text
-        for drop_k, keep_k in DUPLICATE_STRING_REDIRECTS:
-            text = text.replace(f"@string/{drop_k}", f"@string/{keep_k}")
-        if text != orig:
-            write_text_keep_nl(xml_file, text, nl)
-            changed_files.add(xml_file)
+    for p in patch_date_formatters(pkg):
+        changed_files.add(p)
 
-    # Poista 22 duplikaattiavainta molemmista strings.xml-tiedostoista
-    removed_str_keys = 0
-    for rel in ["values/strings.xml", "values-fi/strings.xml"]:
-        sp = res / rel
-        if not sp.exists():
-            continue
-        text, nl = read_text_keep_nl(sp)
-        orig = text
-        for drop_k, _ in DUPLICATE_STRING_REDIRECTS:
-            new_t = re.sub(
-                rf'^\s*<string\s+name="{re.escape(drop_k)}"[^>]*>.*?</string>\s*\n',
-                "",
-                text,
-                flags=re.MULTILINE,
-            )
-            if new_t != text:
-                if rel == "values/strings.xml":
-                    removed_str_keys += 1
-                text = new_t
-        if text != orig:
-            write_text_keep_nl(sp, text, nl)
-            changed_files.add(sp)
+    color_touched, color_count = patch_color_parse_cached(pkg)
+    for p in color_touched:
+        changed_files.add(p)
 
-    # Vaihe 3: Poista kaikki käyttämättömät `val en = DemoModeHelper.isEnglish(...)` -rivit & käyttämättömät importit
-    total_en_removed = 0
-    for kt_file in sorted(pkg.glob("*.kt")):
-        text, nl = read_text_keep_nl(kt_file)
-        orig = text
-        text, n_en = remove_unused_val_en_lines(text)
-        total_en_removed += n_en
-        text = remove_unused_imports_in_text(text)
-        if text != orig:
-            write_text_keep_nl(kt_file, text, nl)
-            changed_files.add(kt_file)
+    # Siivoa mahdolliset käyttämättömät importit SettingsDialogHelper.kt:stä
+    sdh = pkg / "SettingsDialogHelper.kt"
+    if sdh.exists():
+        text, nl = read_text_keep_nl(sdh)
+        cleaned = remove_unused_imports_in_text(text)
+        if cleaned != text:
+            write_text_keep_nl(sdh, cleaned, nl)
+            changed_files.add(sdh)
 
     for p in sorted(changed_files):
         print(f"  [PÄIVITETTY] {p.relative_to(root)}")
 
-    print(f"\nValmis! Muokattuja tiedostoja: {len(changed_files)}.")
-    print(f"Poistettuja käyttämättömiä `val en` -rivejä: {total_en_removed}, yhdistettyjä duplikaattiavaimia: {removed_str_keys}.")
+    print(f"\nValmis! Muokattuja/luotuja tiedostoja: {len(changed_files)}.")
+    print(f"Välimuistitettuja Color.parseColor()-kutsuja: {color_count}.")
     print("Huom: app/build.gradle.kts-versiota ei korotettu, koska build.yml hoitaa versionkorotuksen.")
     return 0
 
