@@ -1,9 +1,17 @@
 #!/usr/bin/env python3
-# Numeron Vuorovahti - Korjaus QuickStampGreetingHelper.kt:n Kotlin-merkkijonointerpolaatioon (patch.py)
-# - Muuttaa closeRaw.contains("%1$s") -> closeRaw.contains("%1\$s"), jottei Kotlin tulkitse
-#   $s-kohtaa muuttujaviittaukseksi ("Unresolved reference: s").
-# - Huom: app/build.gradle.kts-versiota ei koroteta, koska .github/workflows/build.yml hoitaa sen.
+# Numeron Vuorovahti - Live-ilmoituksen tekstitoiston poisto & yhteneväiset leimauskuvakkeet (patch.py)
+#
+# 1. ShiftReminderReceiver.kt:
+#    - Poistaa duplikaattisen .setSubText(subtitleText) -rivin postLiveUpdateStampNotification()-metodista
+#      (tekstin "Työvuoro (Aamu · Hoitaja)" toisto katoaa ilman ylimääräisiä kellonaikoja)
+#    - Muuttaa createColoredStampBadgeBitmap()-metodin piirtämään saman vektorikuvakkeen
+#      (ic_notif_stamp_in / ic_notif_stamp_out) kuin ilmoituksen pieni kuvake, jolloin molemmat
+#      kuvakkeet osoittavat aina täsmälleen samaan suuntaan (Sisään: ->], Ulos: [->)
+#    - Poistaa käyttämättömäksi jääneen import android.graphics.Path -rivin
+#
+# Huom: app/build.gradle.kts-versiota ei koroteta, koska .github/workflows/build.yml hoitaa versionkorotuksen.
 
+import re
 import sys
 from pathlib import Path
 
@@ -35,31 +43,123 @@ def write_text_keep_nl(path: Path, content: str, nl: str) -> None:
     path.write_bytes(out.encode("utf-8"))
 
 
-def patch_quick_stamp_greeting_helper(path: Path) -> bool:
+def patch_shift_reminder_receiver(path: Path) -> bool:
     text, nl = read_text_keep_nl(path)
     orig = text
 
-    old_expr = 'closeRaw.contains("%1$s")'
-    new_expr = 'closeRaw.contains("%1\\$s")'
-    if old_expr in text:
-        text = text.replace(old_expr, new_expr)
+    old_badge_fn = """        private fun createColoredStampBadgeBitmap(accentColor: Int, isEnding: Boolean): Bitmap {
+            val size = 96
+            val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(bmp)
+            val cx = size / 2f
+            val cy = size / 2f
+
+            val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.FILL
+                color = accentColor
+            }
+            canvas.drawCircle(cx, cy, size * 0.46f, bgPaint)
+
+            val iconPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.STROKE
+                color = Color.WHITE
+                strokeWidth = 7.5f
+                strokeCap = Paint.Cap.ROUND
+                strokeJoin = Paint.Join.ROUND
+            }
+            // Piirretään selkeä sisään- (oikealle) tai ulos- (vasemmalle) nuoli + kehysviiva
+            val doorX = if (isEnding) size * 0.30f else size * 0.70f
+            val doorBack = if (isEnding) size * 0.42f else size * 0.58f
+            val doorPath = Path().apply {
+                moveTo(doorBack, size * 0.28f)
+                lineTo(doorX, size * 0.28f)
+                lineTo(doorX, size * 0.72f)
+                lineTo(doorBack, size * 0.72f)
+            }
+            canvas.drawPath(doorPath, iconPaint)
+
+            val shaftStartX = if (isEnding) size * 0.72f else size * 0.28f
+            val tipX = if (isEnding) size * 0.44f else size * 0.56f
+            val headOffset = if (isEnding) 11f else -11f
+            canvas.drawLine(shaftStartX, cy, tipX, cy, iconPaint)
+            val headPath = Path().apply {
+                moveTo(tipX + headOffset, cy - 11f)
+                lineTo(tipX, cy)
+                lineTo(tipX + headOffset, cy + 11f)
+            }
+            canvas.drawPath(headPath, iconPaint)
+            return bmp
+        }"""
+
+    new_badge_fn = """        private fun createColoredStampBadgeBitmap(context: Context, accentColor: Int, isEnding: Boolean): Bitmap {
+            val size = 96
+            val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(bmp)
+            val cx = size / 2f
+            val cy = size / 2f
+
+            val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.FILL
+                color = accentColor
+            }
+            canvas.drawCircle(cx, cy, size * 0.46f, bgPaint)
+
+            val iconRes = if (isEnding) R.drawable.ic_notif_stamp_out else R.drawable.ic_notif_stamp_in
+            val drawable = ContextCompat.getDrawable(context, iconRes)?.mutate()
+            if (drawable != null) {
+                val pad = (size * 0.22f).toInt()
+                drawable.setTint(Color.WHITE)
+                drawable.setBounds(pad, pad, size - pad, size - pad)
+                drawable.draw(canvas)
+            }
+            return bmp
+        }"""
+
+    if old_badge_fn in text:
+        text = text.replace(old_badge_fn, new_badge_fn, 1)
+
+    old_live_builder = """            val badgeBitmap = createColoredStampBadgeBitmap(accentColor, isEnding)
+            val builder = Notification.Builder(context, CHANNEL_ID_LIVE_PILL)
+                .setSmallIcon(smallIconRes)
+                .setLargeIcon(badgeBitmap)
+                .setContentTitle(contentTitle)
+                .setContentText(subtitleText)
+                .setSubText(subtitleText)"""
+
+    new_live_builder = """            val badgeBitmap = createColoredStampBadgeBitmap(context, accentColor, isEnding)
+            val builder = Notification.Builder(context, CHANNEL_ID_LIVE_PILL)
+                .setSmallIcon(smallIconRes)
+                .setLargeIcon(badgeBitmap)
+                .setContentTitle(contentTitle)
+                .setContentText(subtitleText)"""
+
+    if old_live_builder in text:
+        text = text.replace(old_live_builder, new_live_builder, 1)
+
+    # Poista käyttämätön android.graphics.Path -import
+    body_no_imports = "\n".join(
+        l for l in text.splitlines() if not l.strip().startswith(("import ", "package "))
+    )
+    if not re.search(r"\bPath\b", body_no_imports):
+        text = re.sub(r"^import android\.graphics\.Path\s*\n", "", text, flags=re.MULTILINE)
 
     if text != orig:
         write_text_keep_nl(path, text, nl)
-        print("  [PÄIVITETTY] QuickStampGreetingHelper.kt: escapoitu %1\\$s")
+        print("  [PÄIVITETTY] ShiftReminderReceiver.kt: poistettu setSubText-toisto & yhtenäistetty leimauskuvakkeet")
         return True
-    print("  [OK - jo sovellettu] QuickStampGreetingHelper.kt")
+    print("  [OK - jo sovellettu] ShiftReminderReceiver.kt")
     return False
 
 
 def main() -> int:
-    p = find_file("QuickStampGreetingHelper.kt")
+    p = find_file("ShiftReminderReceiver.kt")
     if p is None:
-        print("[VIRHE] QuickStampGreetingHelper.kt ei löytynyt.")
+        print("[VIRHE] ShiftReminderReceiver.kt ei löytynyt.")
         return 1
     print(f"Käsitellään: {p}")
-    changed = 1 if patch_quick_stamp_greeting_helper(p) else 0
+    changed = 1 if patch_shift_reminder_receiver(p) else 0
     print(f"\nValmis! Muokattuja tiedostoja: {changed}.")
+    print("Huom: app/build.gradle.kts-versiota ei korotettu, koska build.yml hoitaa versionkorotuksen.")
     return 0
 
 
