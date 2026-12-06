@@ -21,6 +21,7 @@ internal object ShiftReminderScheduler {
 
     private const val PREFS_NAME = "NumeronPrefs"
     private val FMT_TIME: DateTimeFormatter = ShiftDomainUtils.FMT_TIME
+    private val scheduleLock = Any()
 
     private data class ReminderEventItem(
         val displayTitle: String,
@@ -60,7 +61,7 @@ internal object ShiftReminderScheduler {
         }
     }
 
-    fun cancelAllShiftReminders(context: Context) {
+    fun cancelAllShiftReminders(context: Context) = synchronized(scheduleLock) {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
         cancelAlarmCodes(
@@ -83,13 +84,13 @@ internal object ShiftReminderScheduler {
             .apply()
     }
 
-    fun scheduleShiftReminders(context: Context, calendarId: Long? = CalendarSyncHelper.getTargetCalendarId(context)) {
+    fun scheduleShiftReminders(context: Context, calendarId: Long? = CalendarSyncHelper.getTargetCalendarId(context)) = synchronized(scheduleLock) {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val remindersEnabled = prefs.getBoolean("shift_reminders_enabled", true)
         val guardEnabled = prefs.getBoolean("forgotten_stamp_guard_enabled", true)
         if (!remindersEnabled && !guardEnabled) {
             cancelAllShiftReminders(context)
-            return
+            return@synchronized
         }
 
         val minutesBefore = prefs.getInt("reminder_minutes", 30)
@@ -132,7 +133,7 @@ internal object ShiftReminderScheduler {
                 "${CalendarContract.Events.DTEND} > ? AND " +
                 "${CalendarContract.Events.DTSTART} < ? AND " +
                 "${CalendarContract.Events.DELETED} = 0"
-            val selectionArgs = arrayOf(calendarId.toString(), "%$CalendarSyncHelper.EVENT_DESCRIPTION_TAG%", minEndMs.toString(), twoWeeksAhead.toString())
+            val selectionArgs = arrayOf(calendarId.toString(), "%${CalendarSyncHelper.EVENT_DESCRIPTION_TAG}%", minEndMs.toString(), twoWeeksAhead.toString())
 
             context.contentResolver.query(
                 CalendarContract.Events.CONTENT_URI,

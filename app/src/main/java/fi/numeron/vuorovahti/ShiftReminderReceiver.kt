@@ -192,11 +192,47 @@ class ShiftReminderReceiver : BroadcastReceiver() {
             if (action != ACTION_SHIFT_REMINDER) return
 
             val appCtx = context.applicationContext
+            val prefs = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            if (!prefs.getBoolean("shift_reminders_enabled", true)) {
+                val pendingResult = goAsync()
+                AppCoroutines.launchIo {
+                    try {
+                        try {
+                            CalendarSyncHelper.scheduleShiftReminders(appCtx)
+                        } catch (_: Exception) {
+                        }
+                    } finally {
+                        pendingResult.finish()
+                    }
+                }
+                return
+            }
+
             val title = intent.getStringExtra("SHIFT_TITLE") ?: if (DemoModeHelper.isEnglish(appCtx)) "Work Shift" else "Työvuoro"
             val timeStr = intent.getStringExtra("SHIFT_TIME") ?: ""
             val isEnding = intent.getBooleanExtra("IS_ENDING", false)
             val shiftStartMs = intent.getLongExtra("SHIFT_START_MS", 0L)
             val shiftEndMs = intent.getLongExtra("SHIFT_END_MS", 0L)
+            val targetTimeMs = if (isEnding) shiftEndMs else shiftStartMs
+
+            // Hylätään vanhan reminder_minutes-asetuksen mukaiset liian aikaiset hälytykset
+            // (esim. vanha 30 min hälytys kun asetukseksi on vaihdettu 15 min) merkitsemättä vuoroa ilmoitetuksi.
+            val currentReminderMins = prefs.getInt("reminder_minutes", 30).coerceIn(1, 240)
+            val maxAllowedLeadMs = (currentReminderMins + 2L) * 60_000L
+            if (targetTimeMs > 0L && (targetTimeMs - System.currentTimeMillis()) > maxAllowedLeadMs) {
+                val pendingResult = goAsync()
+                AppCoroutines.launchIo {
+                    try {
+                        try {
+                            CalendarSyncHelper.scheduleShiftReminders(appCtx)
+                        } catch (_: Exception) {
+                        }
+                    } finally {
+                        pendingResult.finish()
+                    }
+                }
+                return
+            }
 
             markShiftReminderNotified(appCtx, isEnding, shiftStartMs, shiftEndMs)
 
@@ -219,8 +255,6 @@ class ShiftReminderReceiver : BroadcastReceiver() {
                 }
                 return
             }
-
-            val targetTimeMs = if (isEnding) shiftEndMs else shiftStartMs
             val pendingResult = goAsync()
             AppCoroutines.launchIo {
                 try {
