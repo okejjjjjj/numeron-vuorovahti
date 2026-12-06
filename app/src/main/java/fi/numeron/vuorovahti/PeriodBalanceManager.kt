@@ -582,7 +582,7 @@ object PeriodBalanceManager {
             } else if (hasOtherAbsence && plannedMin > 0 && actualMin < plannedMin) {
                 effectiveMin = plannedMin
                 isCreditedOther = true
-            } else if (d == today && plannedMin > 0 && actualMin < plannedMin) {
+            } else if (d == today && plannedMin > 0 && actualMin in 1 until plannedMin) {
                 val plannedEnd = parsePlannedEndDateTime(d, plannedEntry)
                 effectiveMin = if (plannedEnd == null || now.isBefore(plannedEnd)) plannedMin else actualMin
             } else {
@@ -593,8 +593,12 @@ object PeriodBalanceManager {
             totalPlanned += plannedMin
             totalEffective += effectiveMin
 
-            val actualStartText = shifts.firstOrNull()?.startText.orEmpty()
-            val actualEndText = shifts.lastOrNull()?.endText.orEmpty()
+            val firstActual = shifts.minByOrNull { it.startMinutes }
+            val lastActual = shifts.maxByOrNull { s ->
+                if (s.endMinutes < s.startMinutes) s.endMinutes + 24 * 60 else s.endMinutes
+            }
+            val actualStartText = firstActual?.startText.orEmpty()
+            val actualEndText = lastActual?.endText.orEmpty()
             val hasAnyAbsence = hasSick || hasOtherAbsence
             val changeKind = when {
                 isCreditedSick || isCreditedOther -> DayShiftChangeKind.NONE
@@ -702,8 +706,12 @@ object PeriodBalanceManager {
         if (abs(actualMin - plannedEntry.minutes) >= 30) return true
         val pStart = parseTimeMinutes(plannedEntry.startText) ?: return false
         val pEnd = parseTimeMinutes(plannedEntry.endText) ?: return false
-        val aStart = shifts.first().startMinutes
-        val aEnd = shifts.last().endMinutes
+        val firstActual = shifts.minByOrNull { it.startMinutes } ?: shifts.first()
+        val lastActual = shifts.maxByOrNull { s ->
+            if (s.endMinutes < s.startMinutes) s.endMinutes + 24 * 60 else s.endMinutes
+        } ?: shifts.last()
+        val aStart = firstActual.startMinutes
+        val aEnd = lastActual.endMinutes
         val pCat = ShiftDomainUtils.classifyShift(pStart, pEnd)
         val aCat = ShiftDomainUtils.classifyShift(aStart, aEnd)
         if (pCat != aCat) return true

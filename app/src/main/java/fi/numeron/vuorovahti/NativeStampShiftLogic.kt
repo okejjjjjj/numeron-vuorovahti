@@ -66,14 +66,17 @@ internal fun NativeStampView.updateShiftProgressBar(state: StampingPageState, in
         return
     }
     val (shiftStart, shiftEnd) = bounds
-    val totalMins = Duration.between(shiftStart, shiftEnd).toMinutes()
+    val zone = ZoneId.systemDefault()
+    val shiftStartZdt = shiftStart.atZone(zone)
+    val shiftEndZdt = shiftEnd.atZone(zone)
+    val totalMins = Duration.between(shiftStartZdt, shiftEndZdt).toMinutes()
     if (totalMins <= 0L) {
         shiftProgressContainer.visibility = View.GONE
         return
     }
-    val now = LocalDateTime.now()
-    val elapsedMins = Duration.between(shiftStart, now).toMinutes()
-    val remainingMins = Duration.between(now, shiftEnd).toMinutes()
+    val nowZdt = Instant.now().atZone(zone)
+    val elapsedMins = Duration.between(shiftStartZdt, nowZdt).toMinutes()
+    val remainingMins = Duration.between(nowZdt, shiftEndZdt).toMinutes()
     val ratio = (elapsedMins.toFloat() / totalMins.toFloat()).coerceIn(0f, 1f)
     val pct = (ratio * 100f).toInt().coerceIn(0, 100)
 
@@ -115,12 +118,15 @@ internal fun NativeStampView.detectCompletedShiftToday(state: StampingPageState)
 
     val outDt = parseStampRowDateTime(latest) ?: return null
     val inDt = parseStampRowDateTime(prev) ?: return null
+    val zone = ZoneId.systemDefault()
     val now = LocalDateTime.now()
+    val inZdt = inDt.atZone(zone)
+    val outZdt = outDt.atZone(zone)
 
     if (outDt.toLocalDate() != now.toLocalDate() || outDt.isAfter(now.plusMinutes(5))) {
         return null
     }
-    val actualMins = Duration.between(inDt, outDt).toMinutes()
+    val actualMins = Duration.between(inZdt, outZdt).toMinutes()
     if (actualMins !in 15L..(20L * 60L)) return null
 
     val displayedBounds = if (state.shiftTimes.isNotBlank()) parseShiftBounds(state.shiftTimes, null) else null
@@ -149,12 +155,12 @@ internal fun NativeStampView.detectCompletedShiftToday(state: StampingPageState)
         .minByOrNull { it.second }
         ?.first
     if (matchedCached != null) {
-        val dur = Duration.between(matchedCached.start, matchedCached.end).toMinutes()
+        val dur = Duration.between(matchedCached.start.atZone(zone), matchedCached.end.atZone(zone)).toMinutes()
         if (dur > 0L) plannedMins = dur
     } else if (state.shiftTimes.isNotBlank() && !displayedIsUpcomingLater) {
         val fb = parseShiftBounds(state.shiftTimes, inDt)
-        if (fb != null && abs(Duration.between(fb.first, inDt).toMinutes()) <= 4L * 60L) {
-            val dur = Duration.between(fb.first, fb.second).toMinutes()
+        if (fb != null && abs(Duration.between(fb.first.atZone(zone), inZdt).toMinutes()) <= 4L * 60L) {
+            val dur = Duration.between(fb.first.atZone(zone), fb.second.atZone(zone)).toMinutes()
             if (dur > 0L) plannedMins = dur
         }
     }
@@ -237,7 +243,8 @@ internal fun NativeStampView.updateWorkingStatusPill(completedOverride: Complete
     workingPulseDot.visibility = View.VISIBLE
 
     if (inDt != null && !inDt.isAfter(now.plusMinutes(2))) {
-        val mins = Duration.between(inDt, now).toMinutes().coerceAtLeast(0L)
+        val zone = ZoneId.systemDefault()
+        val mins = Duration.between(inDt.atZone(zone), Instant.now().atZone(zone)).toMinutes().coerceAtLeast(0L)
         if (mins <= 20L * 60L) {
             val timeStr = inDt.format(NativeStampView.FMT_TIME)
             val durStr = formatDurationCompact(mins)
@@ -496,7 +503,8 @@ internal fun NativeStampView.detectEarlyClockOut(state: StampingPageState): Pair
         }
     }
     val (_, shiftEnd) = bounds ?: return null
-    val remainingMins = Duration.between(now, shiftEnd).toMinutes()
+    val zone = ZoneId.systemDefault()
+    val remainingMins = Duration.between(Instant.now().atZone(zone), shiftEnd.atZone(zone)).toMinutes()
     return if (remainingMins in 30L..(16L * 60L)) {
         remainingMins to shiftEnd
     } else {

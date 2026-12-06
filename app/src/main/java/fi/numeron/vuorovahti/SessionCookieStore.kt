@@ -4,6 +4,9 @@ import android.content.Context
 import android.webkit.CookieManager
 import org.json.JSONObject
 import java.net.URL
+import java.time.Instant
+import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
 
 /**
  * Kevyt natiivi evästevarasto HTTP-kutsuille ilman Chromium/WebView CookieManagerin käynnistystä.
@@ -126,11 +129,29 @@ object SessionCookieStore {
         }
     }
 
+    private val COOKIE_EXPIRES_DASH_REGEX = Regex("(\\d{1,2})-([A-Za-z]{3})-(\\d{2,4})")
+
+    private fun isCookieExpiredByExpires(rawExpiresValue: String, now: Instant): Boolean {
+        val clean = rawExpiresValue.trim()
+        if (clean.isEmpty()) return false
+        val normalized = COOKIE_EXPIRES_DASH_REGEX.replace(clean) { m ->
+            val yr = m.groupValues[3].let { if (it.length == 2) "20$it" else it }
+            "${m.groupValues[1]} ${m.groupValues[2]} $yr"
+        }.replace(Regex("\\bUTC$", RegexOption.IGNORE_CASE), "GMT")
+        return try {
+            val expiresInstant = ZonedDateTime.parse(normalized, DateTimeFormatter.RFC_1123_DATE_TIME).toInstant()
+            !expiresInstant.isAfter(now)
+        } catch (_: Exception) {
+            false
+        }
+    }
+
     fun applySetCookieHeadersToMap(
         target: MutableMap<String, String>,
         rawHeaders: Collection<String>
     ): Boolean {
         var changed = false
+        val now = Instant.now()
         for (raw in rawHeaders) {
             val pair = raw.substringBefore(";").trim()
             val eqIdx = pair.indexOf('=')
@@ -138,12 +159,17 @@ object SessionCookieStore {
             val name = pair.substring(0, eqIdx).trim()
             val value = pair.substring(eqIdx + 1).trim()
             val attrs = raw.substringAfter(";", "")
-            val expiredByMaxAge = attrs.split(";").any { attr ->
+            val isExpired = attrs.split(";").any { attr ->
                 val trimmed = attr.trim()
-                trimmed.equals("Max-Age=0", ignoreCase = true) ||
-                    trimmed.startsWith("Max-Age=-", ignoreCase = true)
+                when {
+                    trimmed.equals("Max-Age=0", ignoreCase = true) ||
+                        trimmed.startsWith("Max-Age=-", ignoreCase = true) -> true
+                    trimmed.startsWith("Expires=", ignoreCase = true) ->
+                        isCookieExpiredByExpires(trimmed.substringAfter("="), now)
+                    else -> false
+                }
             }
-            if (value.isEmpty() || expiredByMaxAge) {
+            if (value.isEmpty() || isExpired) {
                 if (target.remove(name) != null) changed = true
             } else if (target[name] != value) {
                 target[name] = value

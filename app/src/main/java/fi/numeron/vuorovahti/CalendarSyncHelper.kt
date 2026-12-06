@@ -52,8 +52,7 @@ object CalendarSyncHelper {
         val colorKey: String?,
         val startMs: Long,
         val endMs: Long,
-        val isAllDay: Boolean,
-        val isOwnedByApp: Boolean
+        val isAllDay: Boolean
     )
 
     private data class PreparedShift(
@@ -312,7 +311,7 @@ object CalendarSyncHelper {
                 }
 
                 val owned = belongsToCurrentUser(desc, title, userTag)
-                val ev = ExistingEvent(id, title, loc, desc, cKey, sMs, eMs, allDay, owned)
+                val ev = ExistingEvent(id, title, loc, desc, cKey, sMs, eMs, allDay)
                 if (owned) {
                     ownedEvents.add(ev)
                 } else {
@@ -358,7 +357,16 @@ object CalendarSyncHelper {
             )
         }
 
-        // Vaihe 1: Tarkat osumat ja kattavat koko päivän lomat pois ennen saman päivän täsmäytystä
+        fun shouldPreserveEarlierLeaveStart(existingStartMs: Long): Boolean {
+            if (existingStartMs <= todayStartUtcMs) return true
+            if (syncedMonths != null) {
+                val exStartYm = YearMonth.from(Instant.ofEpochMilli(existingStartMs).atZone(ZoneOffset.UTC).toLocalDate())
+                if (exStartYm !in syncedMonths) return true
+            }
+            return false
+        }
+
+        // Vaihe 1: Tarkat osumat ja jo alkaneet / osittaisen synkan ulkopuolelta alkavat lomat pois
         val pendingShifts = mutableListOf<PreparedShift>()
         for (prep in preparedShifts) {
             val shift = prep.shift
@@ -381,20 +389,11 @@ object CalendarSyncHelper {
                     ex.isAllDay &&
                         ex.title.equals(prep.desiredTitle, ignoreCase = true) &&
                         ex.startMs < prep.newStartMs &&
-                        ex.endMs == prep.newEndMs
+                        ex.endMs == prep.newEndMs &&
+                        shouldPreserveEarlierLeaveStart(ex.startMs)
                 }
                 if (coveringOwned != null) {
                     unmatchedOwned.remove(coveringOwned)
-                    continue
-                }
-                val coveringExternal = unmatchedExternal.firstOrNull { ex ->
-                    ex.isAllDay &&
-                        ex.title.equals(prep.desiredTitle, ignoreCase = true) &&
-                        ex.startMs < prep.newStartMs &&
-                        ex.endMs == prep.newEndMs
-                }
-                if (coveringExternal != null) {
-                    unmatchedExternal.remove(coveringExternal)
                     continue
                 }
             }
@@ -443,6 +442,13 @@ object CalendarSyncHelper {
                             looksLikeShiftOrLeave(ex.title, desiredTitle, userTag)
                     }
                     .minByOrNull { abs(it.startMs - newStartMs) }
+                    ?: unmatchedExternal.firstOrNull { ex ->
+                        shift.isAllDayLeave &&
+                            ex.isAllDay &&
+                            ex.title.equals(desiredTitle, ignoreCase = true) &&
+                            ex.startMs < newStartMs &&
+                            ex.endMs > newStartMs
+                    }
             } else {
                 null
             }
@@ -456,7 +462,10 @@ object CalendarSyncHelper {
                     unmatchedExternal.remove(sameDayExternal)
                 }
 
-                val effectiveStartMs = if (shift.isAllDayLeave && targetMatch.startMs < newStartMs) {
+                val effectiveStartMs = if (shift.isAllDayLeave &&
+                    targetMatch.startMs < newStartMs &&
+                    shouldPreserveEarlierLeaveStart(targetMatch.startMs)
+                ) {
                     targetMatch.startMs
                 } else {
                     newStartMs

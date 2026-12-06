@@ -386,7 +386,7 @@ object CalendarChangeTracker {
                         }
                     }
                     if (!removedFromCal) {
-                        val sel = "${CalendarContract.Events.CALENDAR_ID} = ? AND ${CalendarContract.Events.TITLE} = ? AND ${CalendarContract.Events.DTSTART} = ? AND ${CalendarContract.Events.DTEND} = ?"
+                        val sel = "${CalendarContract.Events.CALENDAR_ID} = ? AND ${CalendarContract.Events.TITLE} = ? AND ${CalendarContract.Events.DTSTART} = ? AND ${CalendarContract.Events.DTEND} = ? AND ${CalendarContract.Events.DELETED} = 0"
                         val args = arrayOf(
                             item.calendarId.toString(),
                             item.title,
@@ -427,11 +427,12 @@ object CalendarChangeTracker {
                             }
                         }
                         if (!restored) {
-                            val sel = "${CalendarContract.Events.CALENDAR_ID} = ? AND ${CalendarContract.Events.TITLE} = ? AND ${CalendarContract.Events.DTSTART} = ?"
+                            val sel = "${CalendarContract.Events.CALENDAR_ID} = ? AND ${CalendarContract.Events.TITLE} = ? AND ${CalendarContract.Events.DTSTART} = ? AND ${CalendarContract.Events.DTEND} = ? AND ${CalendarContract.Events.DELETED} = 0"
                             val args = arrayOf(
                                 item.calendarId.toString(),
                                 item.title,
-                                item.startMs.toString()
+                                item.startMs.toString(),
+                                item.endMs.toString()
                             )
                             restored = resolver.update(CalendarContract.Events.CONTENT_URI, values, sel, args) > 0
                         }
@@ -527,7 +528,7 @@ object CalendarChangeTracker {
                 }
             }
             if (!updatedInCal) {
-                val sel = "${CalendarContract.Events.CALENDAR_ID} = ? AND ${CalendarContract.Events.TITLE} = ? AND ${CalendarContract.Events.DTSTART} = ? AND ${CalendarContract.Events.DTEND} = ?"
+                val sel = "${CalendarContract.Events.CALENDAR_ID} = ? AND ${CalendarContract.Events.TITLE} = ? AND ${CalendarContract.Events.DTSTART} = ? AND ${CalendarContract.Events.DTEND} = ? AND ${CalendarContract.Events.DELETED} = 0"
                 val args = arrayOf(
                     item.calendarId.toString(),
                     item.title,

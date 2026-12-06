@@ -812,8 +812,11 @@ class QuickStampActivity : AppCompatActivity() {
         }
 
         SessionCookieStore.syncToWebViewCookieManager(this, baseUrl) {
+            if (isCompleted || isClosing || isFinishing || isDestroyed || hiddenWebView !== wv) {
+                return@syncToWebViewCookieManager
+            }
             wv.post {
-                if (!isCompleted && hiddenWebView === wv) {
+                if (!isCompleted && !isClosing && !isFinishing && !isDestroyed && hiddenWebView === wv) {
                     wv.loadUrl("$baseUrl/WorktimeStamping")
                 }
             }
