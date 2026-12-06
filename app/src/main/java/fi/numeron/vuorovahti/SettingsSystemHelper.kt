@@ -26,7 +26,8 @@ data class CalendarOption(
     val name: String,
     val accountName: String,
     val accountType: String,
-    val isEnglish: Boolean = false
+    val isEnglish: Boolean = false,
+    val color: Int = 0
 ) {
     override fun toString(): String {
         val typeTag = if (accountType == "com.google") "Google" else if (isEnglish) "Local" else "Paikallinen"
@@ -60,7 +61,8 @@ internal object SettingsSystemHelper {
             CalendarContract.Calendars.CALENDAR_DISPLAY_NAME,
             CalendarContract.Calendars.ACCOUNT_NAME,
             CalendarContract.Calendars.ACCOUNT_TYPE,
-            CalendarContract.Calendars.IS_PRIMARY
+            CalendarContract.Calendars.IS_PRIMARY,
+            CalendarContract.Calendars.CALENDAR_COLOR
         )
         val selection = "${CalendarContract.Calendars.CALENDAR_ACCESS_LEVEL} >= ? AND ${CalendarContract.Calendars.VISIBLE} = 1"
         val selectionArgs = arrayOf(CalendarContract.Calendars.CAL_ACCESS_CONTRIBUTOR.toString())
@@ -78,7 +80,8 @@ internal object SettingsSystemHelper {
                 val account = cursor.getString(2) ?: ""
                 val accountType = cursor.getString(3) ?: ""
                 val isPrimary = cursor.getInt(4) == 1
-                list.add(CalendarOption(id, name, account, accountType, en) to isPrimary)
+                val calColor = if (!cursor.isNull(5)) cursor.getInt(5) else 0
+                list.add(CalendarOption(id, name, account, accountType, en, calColor) to isPrimary)
             }
         }
         return list

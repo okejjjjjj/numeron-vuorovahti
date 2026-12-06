@@ -253,7 +253,7 @@ class ShiftReminderReceiver : BroadcastReceiver() {
 
             // Hylätään vanhan reminder_minutes-asetuksen mukaiset liian aikaiset hälytykset
             // (esim. vanha 30 min hälytys kun asetukseksi on vaihdettu 15 min) merkitsemättä vuoroa ilmoitetuksi.
-            val currentReminderMins = prefs.getInt("reminder_minutes", 30).coerceIn(1, 240)
+            val currentReminderMins = prefs.getInt("reminder_minutes", 15).coerceIn(1, 240)
             val maxAllowedLeadMs = (currentReminderMins + 2L) * 60_000L
             if (targetTimeMs > 0L && (targetTimeMs - System.currentTimeMillis()) > maxAllowedLeadMs) {
                 val pendingResult = goAsync()

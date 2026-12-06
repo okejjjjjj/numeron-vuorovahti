@@ -481,7 +481,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun triggerTestReminderNotification(overrideMinutes: Int? = null, overrideLivePill: Boolean? = null) {
         val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val reminderMins = (overrideMinutes ?: prefs.getInt("reminder_minutes", 30)).coerceIn(1, 240)
+        val reminderMins = (overrideMinutes ?: prefs.getInt("reminder_minutes", 15)).coerceIn(1, 240)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) {

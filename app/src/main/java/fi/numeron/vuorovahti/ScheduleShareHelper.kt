@@ -192,7 +192,7 @@ object ScheduleShareHelper {
         val en = DemoModeHelper.isEnglish(context)
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val showHolidays = prefs.getBoolean("show_finnish_holidays", true)
-        val highlightOther = prefs.getBoolean("highlight_other_location_shifts", true)
+        val highlightOther = prefs.getBoolean("highlight_other_location_shifts", false)
         val homeUnit = prefs.getString("home_unit_name", "").orEmpty()
         val dows = if (en) ShiftDomainUtils.EN_WEEKDAYS else ShiftDomainUtils.FI_WEEKDAYS
 
@@ -358,7 +358,7 @@ object ScheduleShareHelper {
         val eveningRgb = prefs.getInt("color_evening_rgb", SettingsDialogHelper.DEFAULT_EVENING_RGB)
         val nightRgb = prefs.getInt("color_night_rgb", SettingsDialogHelper.DEFAULT_NIGHT_RGB)
         val showHolidays = prefs.getBoolean("show_finnish_holidays", true)
-        val highlightOther = prefs.getBoolean("highlight_other_location_shifts", true)
+        val highlightOther = prefs.getBoolean("highlight_other_location_shifts", false)
         val homeUnit = prefs.getString("home_unit_name", "").orEmpty()
         val otherLocStrokeColor = Color.parseColor("#F59E0B")
         val tintedShifts = UiStyleHelper.isTintedShifts(context)

@@ -521,9 +521,15 @@ object UiStyleHelper {
         return wrapRipple(context, base, 7f, rippleHex)
     }
 
-    fun shiftBadgeDrawable(context: Context, rgb: Int, radiusDp: Float = 6f): Drawable {
+    fun shiftBadgeDrawable(
+        context: Context,
+        rgb: Int,
+        radiusDp: Float = 6f,
+        tintedOverride: Boolean? = null
+    ): Drawable {
         val r = dpF(context, radiusDp)
-        if (!isTintedShifts(context)) {
+        val useTinted = tintedOverride ?: isTintedShifts(context)
+        if (!useTinted) {
             return GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
                 cornerRadius = r
@@ -556,8 +562,8 @@ object UiStyleHelper {
         }
     }
 
-    fun shiftBadgeTextColor(context: Context, rgb: Int): Int {
-        if (isTintedShifts(context)) {
+    fun shiftBadgeTextColor(context: Context, rgb: Int, tintedOverride: Boolean? = null): Int {
+        if (tintedOverride ?: isTintedShifts(context)) {
             return if (isLight(context)) {
                 ColorUtils.blendARGB(rgb, Color.parseColor("#0F172A"), 0.58f)
             } else {

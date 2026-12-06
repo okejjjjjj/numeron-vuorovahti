@@ -93,7 +93,7 @@ internal object ShiftReminderScheduler {
             return@synchronized
         }
 
-        val minutesBefore = prefs.getInt("reminder_minutes", 30)
+        val minutesBefore = prefs.getInt("reminder_minutes", 15)
         val guardDelayMins = prefs.getInt("forgotten_stamp_guard_minutes", 15).coerceIn(5, 60)
         val userTag = CalendarSyncHelper.getUserTag(context)
         val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager

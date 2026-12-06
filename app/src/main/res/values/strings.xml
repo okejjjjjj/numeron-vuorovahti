@@ -203,7 +203,7 @@
     <string name="ui_d626165f">Update on Google Play</string>
     <string name="ui_a877dc2f">Appearance</string>
     <string name="ui_a82be9d0">App theme</string>
-    <string name="ui_c3f4907d">System</string>
+    <string name="ui_c3f4907d">Auto</string>
     <string name="ui_be48c6d8">Light</string>
     <string name="ui_7a977434">Dark</string>
     <string name="ui_8c4a5c47">Login and connection</string>
@@ -472,4 +472,23 @@
     <string name="settings_tag_changed_title">Delete events with previous user tag?</string>
     <string name="settings_tag_changed_msg">Calendar user tag was changed. Do you want to delete upcoming events synced with the previous tag (%1$d events) to avoid duplicates?</string>
     <string name="demo_sync_no_google_cal">Demo shifts and reminders updated (%1$d shifts) — Google Calendar is not modified in demo mode</string>
+    <string name="settings_org_preview_demo">Demo mode</string>
+    <string name="settings_pass_show">Show password</string>
+    <string name="settings_pass_hide">Hide password</string>
+    <string name="settings_grant_cal_perm">Grant calendar permission</string>
+    <string name="settings_tag_preview">Preview: %1$s (%2$s)</string>
+    <string name="settings_colors_reset">Reset defaults</string>
+    <string name="settings_style_label">Shift badge style</string>
+    <string name="settings_style_solid">Solid</string>
+    <string name="settings_style_tinted">Soft (Tinted)</string>
+    <string name="settings_reset_balance_btn">Reset balance history</string>
+    <string name="settings_reset_balance_title">Reset balance history?</string>
+    <string name="settings_reset_balance_msg">This clears saved original shift baselines used for period balance comparisons. Future schedules will be recorded automatically.</string>
+    <string name="settings_reset_balance_done">Balance history cleared</string>
+    <string name="settings_home_unit_chips_hint">Tap units found in your shifts:</string>
+    <string name="settings_custom_minutes_chip">Custom…</string>
+    <string name="settings_custom_minutes_title">Custom reminder time</string>
+    <string name="settings_custom_minutes_hint">Enter minutes before shift (1–240)</string>
+    <string name="settings_custom_apply">Set</string>
+    <string name="settings_live_pill_perm_cta">Live Updates permission missing — tap to allow →</string>
 </resources>

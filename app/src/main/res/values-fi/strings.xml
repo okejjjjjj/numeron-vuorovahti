@@ -203,7 +203,7 @@
     <string name="ui_d626165f">Päivitä Google Playsta</string>
     <string name="ui_a877dc2f">Ulkoasu</string>
     <string name="ui_a82be9d0">Sovelluksen teema</string>
-    <string name="ui_c3f4907d">Järj.</string>
+    <string name="ui_c3f4907d">Auto</string>
     <string name="ui_be48c6d8">Vaalea</string>
     <string name="ui_7a977434">Tumma</string>
     <string name="ui_8c4a5c47">Kirjautuminen ja yhteys</string>
@@ -472,4 +472,23 @@
     <string name="settings_tag_changed_title">Poistetaanko vanhan tunnisteen merkinnät?</string>
     <string name="settings_tag_changed_msg">Kalenterin käyttäjätunniste muutettiin. Haluatko poistaa vanhalla tunnisteella synkronoidut tulevat merkinnät (%1$d kpl), jotta kalenteriin ei jää tuplamerkintöjä?</string>
     <string name="demo_sync_no_google_cal">Demovuorot ja muistutukset päivitetty (%1$d vuoroa) — Google-kalenteriin ei kirjoiteta demotilassa</string>
+    <string name="settings_org_preview_demo">Demotila</string>
+    <string name="settings_pass_show">Näytä salasana</string>
+    <string name="settings_pass_hide">Piilota salasana</string>
+    <string name="settings_grant_cal_perm">Myönnä kalenterilupa</string>
+    <string name="settings_tag_preview">Esikatselu: %1$s (%2$s)</string>
+    <string name="settings_colors_reset">Palauta oletukset</string>
+    <string name="settings_style_label">Vuoropalkkien tyyli</string>
+    <string name="settings_style_solid">Täytetty</string>
+    <string name="settings_style_tinted">Pehmeä (Tinted)</string>
+    <string name="settings_reset_balance_btn">Nollaa saldohistoria</string>
+    <string name="settings_reset_balance_title">Nollataanko saldohistoria?</string>
+    <string name="settings_reset_balance_msg">Tämä poistaa saldoseurantaan tallennetut alkuperäiset vuorolistavertailut. Tulevien listojen seuranta alkaa automaattisesti uudelleen.</string>
+    <string name="settings_reset_balance_done">Saldohistoria nollattu</string>
+    <string name="settings_home_unit_chips_hint">Valitse vuoroistasi löytyneistä yksiköistä:</string>
+    <string name="settings_custom_minutes_chip">Muu…</string>
+    <string name="settings_custom_minutes_title">Oma muistutusaika</string>
+    <string name="settings_custom_minutes_hint">Syötä minuutit ennen vuoroa (1–240)</string>
+    <string name="settings_custom_apply">Aseta</string>
+    <string name="settings_live_pill_perm_cta">Live-ilmoitusten lupa puuttuu — myönnä tästä →</string>
 </resources>

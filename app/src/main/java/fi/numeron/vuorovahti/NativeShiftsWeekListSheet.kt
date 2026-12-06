@@ -83,7 +83,7 @@ internal fun NativeShiftsView.showSurroundingDaysListSheet(initialDate: LocalDat
     val nightRgb = prefs.getInt("color_night_rgb", SettingsDialogHelper.DEFAULT_NIGHT_RGB)
     val showHolidays = prefs.getBoolean("show_finnish_holidays", true)
     val showShortRest = prefs.getBoolean("show_short_rest_warning", true)
-    val highlightOther = prefs.getBoolean("highlight_other_location_shifts", true)
+    val highlightOther = prefs.getBoolean("highlight_other_location_shifts", false)
     val homeUnit = prefs.getString("home_unit_name", "").orEmpty()
 
     val screenH = resources.displayMetrics.heightPixels

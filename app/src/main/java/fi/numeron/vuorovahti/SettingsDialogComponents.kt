@@ -22,11 +22,24 @@ import android.widget.Switch
 import android.widget.TextView
 import com.google.android.play.core.appupdate.AppUpdateManagerFactory
 import com.google.android.play.core.install.model.UpdateAvailability
+import android.graphics.drawable.Drawable
+import android.text.InputType
+import android.widget.SeekBar
 
 /**
  * Asetusdialogin uudelleenkäytettävät UI-komponentit, animaatiot, vahvistuskortit ja Play-päivitystarkistus.
  * Erotettu SettingsDialogHelper.kt-tiedostosta.
  */
+internal data class MinutesControlHandle(
+    val getValue: () -> Int,
+    val setValue: (Int) -> Unit
+)
+
+internal data class ShiftStylePickerHandle(
+    val isTinted: () -> Boolean,
+    val updatePreviewColor: (Int) -> Unit
+)
+
 internal class SettingsUiKit(private val context: Context) {
 
     val isLight: Boolean = UiStyleHelper.isLight(context)
@@ -381,7 +394,7 @@ internal class SettingsUiKit(private val context: Context) {
         localizedColors: List<ShiftColorChoice>,
         initialRgb: Int,
         onPicked: (Int) -> Unit
-    ) {
+    ): (Int) -> Unit {
         val dotActiveStrokeColor = if (isLight) Color.parseColor("#0F172A") else Color.WHITE
         val dotIdleStrokeColor = Color.parseColor(if (isLight) "#330F172A" else "#33FFFFFF")
         var currentRgb = initialRgb
@@ -461,6 +474,404 @@ internal class SettingsUiKit(private val context: Context) {
         parent.addView(
             hScroll,
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        )
+        return { newRgb ->
+            if (currentRgb != newRgb) {
+                currentRgb = newRgb
+                refreshDots(animate = true)
+            }
+        }
+    }
+
+    fun createCalendarColorDotDrawable(calColor: Int, sizeDp: Int = 10): Drawable {
+        val px = dp(sizeDp)
+        val resolved = if (calColor != 0) (calColor or (0xFF shl 24)) else accentColor
+        val stroke = Color.parseColor(if (isLight) "#260F172A" else "#33FFFFFF")
+        return GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(resolved)
+            setStroke(1, stroke)
+            setSize(px, px)
+            setBounds(0, 0, px, px)
+        }
+    }
+
+    fun createShiftStylePicker(
+        parent: LinearLayout,
+        initialTinted: Boolean,
+        initialPreviewRgb: Int
+    ): ShiftStylePickerHandle {
+        var selectedTinted = initialTinted
+        var previewRgb = initialPreviewRgb
+        val (infoBg, infoBd, _) = infoColors
+
+        parent.addView(createLabel(DemoModeHelper.str(context, R.string.settings_style_label)))
+
+        val row = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                topMargin = dp(2)
+                bottomMargin = dp(4)
+            }
+        }
+
+        val sampleTime = "07:00–15:00"
+        lateinit var solidCard: LinearLayout
+        lateinit var tintedCard: LinearLayout
+        lateinit var solidBadge: TextView
+        lateinit var tintedBadge: TextView
+        lateinit var solidLbl: TextView
+        lateinit var tintedLbl: TextView
+
+        fun refreshStyleCards() {
+            solidBadge.background = UiStyleHelper.shiftBadgeDrawable(context, previewRgb, 7f, tintedOverride = false)
+            solidBadge.setTextColor(UiStyleHelper.shiftBadgeTextColor(context, previewRgb, tintedOverride = false))
+            tintedBadge.background = UiStyleHelper.shiftBadgeDrawable(context, previewRgb, 7f, tintedOverride = true)
+            tintedBadge.setTextColor(UiStyleHelper.shiftBadgeTextColor(context, previewRgb, tintedOverride = true))
+
+            solidCard.background = if (!selectedTinted) {
+                UiStyleHelper.rippleHairlineBg(context, infoBg, 12f, strokeHex = infoBd)
+            } else {
+                UiStyleHelper.rippleHairlineBg(context, themeCardAltHex, 12f, strokeHex = themeBorderHex)
+            }
+            tintedCard.background = if (selectedTinted) {
+                UiStyleHelper.rippleHairlineBg(context, infoBg, 12f, strokeHex = infoBd)
+            } else {
+                UiStyleHelper.rippleHairlineBg(context, themeCardAltHex, 12f, strokeHex = themeBorderHex)
+            }
+
+            solidLbl.setTextColor(if (!selectedTinted) primaryTextColor else mutedTextColor)
+            solidLbl.setTypeface(null, if (!selectedTinted) Typeface.BOLD else Typeface.NORMAL)
+            tintedLbl.setTextColor(if (selectedTinted) primaryTextColor else mutedTextColor)
+            tintedLbl.setTypeface(null, if (selectedTinted) Typeface.BOLD else Typeface.NORMAL)
+        }
+
+        fun makePreviewOption(tintedOption: Boolean, labelText: String): Triple<LinearLayout, TextView, TextView> {
+            val box = LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER_HORIZONTAL
+                setPadding(dp(10), dp(10), dp(10), dp(10))
+                setOnClickListener {
+                    if (selectedTinted != tintedOption) {
+                        UiStyleHelper.performTickHaptic(it)
+                        selectedTinted = tintedOption
+                        refreshStyleCards()
+                    }
+                }
+            }
+            val badge = TextView(context).apply {
+                text = sampleTime
+                gravity = Gravity.CENTER
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                setTypeface(null, Typeface.BOLD)
+                setPadding(dp(10), dp(6), dp(10), dp(6))
+                UiStyleHelper.applyTabularNums(this)
+            }
+            box.addView(
+                badge,
+                LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                )
+            )
+            val lbl = TextView(context).apply {
+                text = labelText
+                gravity = Gravity.CENTER
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                setPadding(0, dp(7), 0, 0)
+            }
+            box.addView(lbl)
+            return Triple(box, badge, lbl)
+        }
+
+        val (sCard, sBadge, sLbl) = makePreviewOption(false, DemoModeHelper.str(context, R.string.settings_style_solid))
+        val (tCard, tBadge, tLbl) = makePreviewOption(true, DemoModeHelper.str(context, R.string.settings_style_tinted))
+        solidCard = sCard
+        solidBadge = sBadge
+        solidLbl = sLbl
+        tintedCard = tCard
+        tintedBadge = tBadge
+        tintedLbl = tLbl
+
+        row.addView(
+            solidCard,
+            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(8) }
+        )
+        row.addView(
+            tintedCard,
+            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        )
+        refreshStyleCards()
+        parent.addView(row)
+
+        return ShiftStylePickerHandle(
+            isTinted = { selectedTinted },
+            updatePreviewColor = { newRgb ->
+                previewRgb = newRgb
+                refreshStyleCards()
+            }
+        )
+    }
+
+    fun createMinutesSliderControl(
+        parent: LinearLayout,
+        title: String,
+        initialMinutes: Int,
+        presets: List<Int>,
+        allowCustom: Boolean,
+        minVal: Int = 5,
+        maxVal: Int = 60,
+        onChanged: ((Int) -> Unit)? = null
+    ): MinutesControlHandle {
+        var currentMinutes = initialMinutes.coerceIn(minVal, maxVal)
+        var suppressSeek = false
+        val (infoBg, infoBd, infoFg) = infoColors
+        val infoFgColor = Color.parseColor(infoFg)
+
+        val card = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            background = makeCardBg(themeCardAltHex, themeBorderHex, 12)
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                topMargin = dp(4)
+                bottomMargin = dp(6)
+            }
+        }
+
+        val topRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        topRow.addView(
+            TextView(context).apply {
+                text = title
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                setTextColor(secondaryTextColor)
+            },
+            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(8) }
+        )
+        val valueTv = TextView(context).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(accentColor)
+            UiStyleHelper.applyTabularNums(this)
+        }
+        topRow.addView(valueTv)
+        card.addView(topRow)
+
+        val seekBar = SeekBar(context).apply {
+            max = 11 // 5..60 min, 5 min portain
+            progressTintList = ColorStateList.valueOf(accentColor)
+            thumbTintList = ColorStateList.valueOf(accentColor)
+            progressBackgroundTintList = ColorStateList.valueOf(borderColor)
+            setPadding(dp(4), dp(8), dp(4), dp(6))
+        }
+        card.addView(
+            seekBar,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+        )
+
+        val chipsRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(2), 0, dp(2))
+        }
+        val presetButtons = mutableListOf<Pair<Int, Button>>()
+        var customBtn: Button? = null
+
+        fun refreshUi(syncSeekBar: Boolean) {
+            valueTv.text = "$currentMinutes min"
+            if (syncSeekBar) {
+                suppressSeek = true
+                seekBar.progress = ((currentMinutes.coerceIn(5, 60) - 5) / 5).coerceIn(0, 11)
+                suppressSeek = false
+            }
+            for ((p, btn) in presetButtons) {
+                val active = (currentMinutes == p)
+                btn.background = if (active) {
+                    UiStyleHelper.rippleHairlineBg(context, infoBg, 99f, strokeHex = infoBd)
+                } else {
+                    UiStyleHelper.rippleHairlineBg(context, themeCardHex, 99f, strokeHex = themeBorderHex)
+                }
+                btn.setTextColor(if (active) infoFgColor else secondaryTextColor)
+                btn.setTypeface(null, if (active) Typeface.BOLD else Typeface.NORMAL)
+            }
+            customBtn?.let { cb ->
+                val isCustomActive = currentMinutes !in presets
+                cb.text = if (isCustomActive) {
+                    "$currentMinutes min ✎"
+                } else {
+                    DemoModeHelper.str(context, R.string.settings_custom_minutes_chip)
+                }
+                cb.background = if (isCustomActive) {
+                    UiStyleHelper.rippleHairlineBg(context, infoBg, 99f, strokeHex = infoBd)
+                } else {
+                    UiStyleHelper.rippleHairlineBg(context, themeCardHex, 99f, strokeHex = themeBorderHex)
+                }
+                cb.setTextColor(if (isCustomActive) infoFgColor else secondaryTextColor)
+                cb.setTypeface(null, if (isCustomActive) Typeface.BOLD else Typeface.NORMAL)
+            }
+        }
+
+        fun applyValue(newVal: Int, syncSeekBar: Boolean) {
+            val clamped = newVal.coerceIn(minVal, maxVal)
+            if (clamped != currentMinutes || syncSeekBar) {
+                currentMinutes = clamped
+                refreshUi(syncSeekBar = syncSeekBar)
+                onChanged?.invoke(currentMinutes)
+            }
+        }
+
+        seekBar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
+                if (!fromUser || suppressSeek) return
+                val snapped = (progress + 1) * 5
+                if (snapped != currentMinutes) {
+                    sb?.let { UiStyleHelper.performTickHaptic(it) }
+                    applyValue(snapped, syncSeekBar = false)
+                }
+            }
+            override fun onStartTrackingTouch(sb: SeekBar?) {}
+            override fun onStopTrackingTouch(sb: SeekBar?) {}
+        })
+
+        for (p in presets) {
+            val btn = Button(context).apply {
+                text = "$p min"
+                isAllCaps = false
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                setPadding(dp(10), dp(4), dp(10), dp(4))
+                minWidth = 0
+                minimumWidth = 0
+                minHeight = 0
+                minimumHeight = dp(30)
+                UiStyleHelper.applyTabularNums(this)
+                setOnClickListener {
+                    UiStyleHelper.performTickHaptic(it)
+                    applyValue(p, syncSeekBar = true)
+                }
+            }
+            presetButtons.add(p to btn)
+            chipsRow.addView(
+                btn,
+                LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { marginEnd = dp(6) }
+            )
+        }
+
+        if (allowCustom) {
+            val cb = Button(context).apply {
+                isAllCaps = false
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                setPadding(dp(10), dp(4), dp(10), dp(4))
+                minWidth = 0
+                minimumWidth = 0
+                minHeight = 0
+                minimumHeight = dp(30)
+                UiStyleHelper.applyTabularNums(this)
+                setOnClickListener {
+                    UiStyleHelper.performTickHaptic(it)
+                    val sheetRoot = LinearLayout(context).apply {
+                        orientation = LinearLayout.VERTICAL
+                        setPadding(dp(20), dp(6), dp(20), dp(8))
+                    }
+                    sheetRoot.addView(TextView(context).apply {
+                        text = DemoModeHelper.str(context, R.string.settings_custom_minutes_title)
+                        setTextColor(primaryTextColor)
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+                        setTypeface(null, Typeface.BOLD)
+                        setPadding(0, 0, 0, dp(4))
+                    })
+                    sheetRoot.addView(TextView(context).apply {
+                        text = DemoModeHelper.str(context, R.string.settings_custom_minutes_hint)
+                        setTextColor(mutedTextColor)
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                        setPadding(0, 0, 0, dp(10))
+                    })
+                    val customEt = EditText(context).apply {
+                        setText(currentMinutes.toString())
+                        inputType = InputType.TYPE_CLASS_NUMBER
+                        isSingleLine = true
+                        styleEditText(this)
+                        UiStyleHelper.applyTabularNums(this)
+                        setSelection(text.length)
+                    }
+                    sheetRoot.addView(
+                        customEt,
+                        LinearLayout.LayoutParams(
+                            LinearLayout.LayoutParams.MATCH_PARENT,
+                            LinearLayout.LayoutParams.WRAP_CONTENT
+                        ).apply { bottomMargin = dp(12) }
+                    )
+                    val customDlg = UiStyleHelper.createBottomSheetDialog(context, sheetRoot, accentHex = themeAccent)
+                    val btnRow = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
+                    val btnNo = Button(context).apply {
+                        text = DemoModeHelper.str(context, R.string.ui_10cb154e)
+                        isAllCaps = false
+                        setTextColor(secondaryTextColor)
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+                        background = UiStyleHelper.rippleHairlineBg(context, themeBtnHex, 12f)
+                        setOnClickListener { customDlg.dismiss() }
+                    }
+                    val btnOk = Button(context).apply {
+                        text = DemoModeHelper.str(context, R.string.settings_custom_apply)
+                        isAllCaps = false
+                        setTextColor(Color.WHITE)
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+                        setTypeface(null, Typeface.BOLD)
+                        background = UiStyleHelper.rippleGradientRoundedBg(context, "#2090D8", "#1675B5", 12f)
+                        setOnClickListener {
+                            val parsed = customEt.text.toString().trim().toIntOrNull()
+                            if (parsed != null) {
+                                applyValue(parsed, syncSeekBar = true)
+                            }
+                            customDlg.dismiss()
+                        }
+                    }
+                    btnRow.addView(btnNo, LinearLayout.LayoutParams(0, dp(42), 1f).apply { marginEnd = dp(8) })
+                    btnRow.addView(btnOk, LinearLayout.LayoutParams(0, dp(42), 1f))
+                    sheetRoot.addView(btnRow)
+                    customDlg.show()
+                }
+            }
+            customBtn = cb
+            chipsRow.addView(
+                cb,
+                LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                )
+            )
+        }
+
+        val chipsScroll = HorizontalScrollView(context).apply {
+            isHorizontalScrollBarEnabled = false
+            addView(chipsRow)
+        }
+        card.addView(
+            chipsScroll,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+        )
+        refreshUi(syncSeekBar = true)
+        parent.addView(card)
+
+        return MinutesControlHandle(
+            getValue = { currentMinutes },
+            setValue = { v -> applyValue(v, syncSeekBar = true) }
         )
     }
 

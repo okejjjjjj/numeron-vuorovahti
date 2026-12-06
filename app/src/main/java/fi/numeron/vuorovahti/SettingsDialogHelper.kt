@@ -49,6 +49,10 @@ import android.text.TextUtils
 import kotlinx.coroutines.SupervisorJob
 import android.text.Editable
 import android.text.TextWatcher
+import android.widget.FrameLayout
+import android.widget.ImageButton
+import android.widget.ImageView
+import androidx.core.app.ActivityCompat
 
 object SettingsDialogHelper {
 
@@ -474,6 +478,40 @@ object SettingsDialogHelper {
             ui.styleEditText(this)
         }
         authCard.addView(editOrg)
+        val tvOrgPreview = TextView(context).apply {
+            setTextColor(accentColor)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            setPadding(dp(4), dp(4), dp(4), dp(2))
+            visibility = View.GONE
+        }
+        fun updateOrgPreview() {
+            val raw = editOrg.text.toString().trim()
+            if (raw.isEmpty()) {
+                tvOrgPreview.visibility = View.GONE
+            } else if (UrlNormalizer.isDemoInput(raw)) {
+                tvOrgPreview.text = "→ ${DemoModeHelper.str(context, R.string.settings_org_preview_demo)}"
+                tvOrgPreview.setTextColor(mutedTextColor)
+                tvOrgPreview.visibility = View.VISIBLE
+            } else {
+                val norm = UrlNormalizer.normalizeOrgUrl(raw)
+                if (norm.isNotEmpty()) {
+                    tvOrgPreview.text = "→ $norm"
+                    tvOrgPreview.setTextColor(accentColor)
+                    tvOrgPreview.visibility = View.VISIBLE
+                } else {
+                    tvOrgPreview.visibility = View.GONE
+                }
+            }
+        }
+        updateOrgPreview()
+        editOrg.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+            override fun afterTextChanged(s: Editable?) {
+                updateOrgPreview()
+            }
+        })
+        authCard.addView(tvOrgPreview)
 
         authCard.addView(ui.createLabel(DemoModeHelper.str(context, R.string.ui_c5623e20)))
         val editUser = EditText(context).apply {
@@ -481,6 +519,8 @@ object SettingsDialogHelper {
             setText("")
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
             isSingleLine = true
+            setAutofillHints(View.AUTOFILL_HINT_USERNAME)
+            importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_YES
             ui.styleEditText(this)
         }
         authCard.addView(editUser)
@@ -492,15 +532,55 @@ object SettingsDialogHelper {
         var wasBlockedOnOpen = false
 
         authCard.addView(ui.createLabel(DemoModeHelper.str(context, R.string.ui_f8d223a3)))
+        var passwordVisible = false
         val editPass = EditText(context).apply {
             hint = DemoModeHelper.str(context, R.string.ui_f8d223a3)
             setText("")
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
             transformationMethod = PasswordTransformationMethod.getInstance()
             isSingleLine = true
+            setAutofillHints(View.AUTOFILL_HINT_PASSWORD)
+            importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_YES
             ui.styleEditText(this)
+            setPadding(dp(12), dp(10), dp(46), dp(10))
         }
-        authCard.addView(editPass)
+        val btnTogglePass = ImageButton(context).apply {
+            background = UiStyleHelper.rippleTransparentBg(context, 99f)
+            scaleType = ImageView.ScaleType.CENTER_INSIDE
+            setImageDrawable(UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_visibility, themeTextMuted, 20))
+            contentDescription = DemoModeHelper.str(context, R.string.settings_pass_show)
+            setOnClickListener {
+                UiStyleHelper.performTickHaptic(it)
+                val selStart = editPass.selectionStart.coerceAtLeast(0)
+                val selEnd = editPass.selectionEnd.coerceAtLeast(0)
+                passwordVisible = !passwordVisible
+                editPass.transformationMethod = if (passwordVisible) null else PasswordTransformationMethod.getInstance()
+                val iconRes = if (passwordVisible) R.drawable.ic_visibility_off else R.drawable.ic_visibility
+                setImageDrawable(UiStyleHelper.tintedIconDrawable(context, iconRes, themeTextMuted, 20))
+                contentDescription = DemoModeHelper.str(
+                    context,
+                    if (passwordVisible) R.string.settings_pass_hide else R.string.settings_pass_show
+                )
+                val len = editPass.text?.length ?: 0
+                editPass.setSelection(selStart.coerceAtMost(len), selEnd.coerceAtMost(len))
+            }
+        }
+        val passWrap = FrameLayout(context).apply {
+            addView(
+                editPass,
+                FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    FrameLayout.LayoutParams.WRAP_CONTENT
+                )
+            )
+            addView(
+                btnTogglePass,
+                FrameLayout.LayoutParams(dp(40), dp(40), Gravity.END or Gravity.CENTER_VERTICAL).apply {
+                    marginEnd = dp(4)
+                }
+            )
+        }
+        authCard.addView(passWrap)
 
         val tvTestStatus = TextView(context).apply {
             text = ""
@@ -756,8 +836,23 @@ object SettingsDialogHelper {
         calDetailsContainer.addView(ui.createLabel(DemoModeHelper.str(context, R.string.ui_d00a352c)))
         var availableCalendars: List<CalendarOption> = emptyList()
         var selectedCalendarOption: CalendarOption? = null
-        val btnCalendarPicker = Button(context).apply {
-            val pickerBtn = this
+        val calChevronDrawable = UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_chevron_down, UiStyleHelper.textMutedHex(context), 18)
+        lateinit var btnCalendarPicker: Button
+        fun setCalendarPickerDisplay(opt: CalendarOption?) {
+            if (opt != null) {
+                btnCalendarPicker.text = opt.toString()
+                btnCalendarPicker.setTextColor(primaryTextColor)
+                btnCalendarPicker.setCompoundDrawables(
+                    ui.createCalendarColorDotDrawable(opt.color, 10),
+                    null,
+                    calChevronDrawable,
+                    null
+                )
+            } else {
+                btnCalendarPicker.setCompoundDrawables(null, null, calChevronDrawable, null)
+            }
+        }
+        btnCalendarPicker = Button(context).apply {
             text = DemoModeHelper.str(context, R.string.ui_f1f9014b)
             isAllCaps = false
             gravity = Gravity.START or Gravity.CENTER_VERTICAL
@@ -767,13 +862,8 @@ object SettingsDialogHelper {
             textSize = 14f
             background = UiStyleHelper.rippleHairlineBg(context, themeCardAltHex, 12f, strokeHex = themeBorderHex)
             setPadding(dp(12), dp(10), dp(10), dp(10))
-            compoundDrawablePadding = dp(6)
-            setCompoundDrawables(
-                null,
-                null,
-                UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_chevron_down, UiStyleHelper.textMutedHex(context), 18),
-                null
-            )
+            compoundDrawablePadding = dp(8)
+            setCompoundDrawables(null, null, calChevronDrawable, null)
             isEnabled = false
             setOnClickListener {
                 if (availableCalendars.isEmpty()) return@setOnClickListener
@@ -806,11 +896,12 @@ object SettingsDialogHelper {
                             UiStyleHelper.rippleHairlineBg(context, themeCardAltHex, 12f, strokeHex = null)
                         }
                         setPadding(dp(14), dp(11), dp(14), dp(11))
+                        compoundDrawablePadding = dp(10)
+                        setCompoundDrawables(ui.createCalendarColorDotDrawable(opt.color, 11), null, null, null)
                         setOnClickListener {
                             UiStyleHelper.performTickHaptic(it)
                             selectedCalendarOption = opt
-                            pickerBtn.text = opt.toString()
-                            pickerBtn.setTextColor(primaryTextColor)
+                            setCalendarPickerDisplay(opt)
                             calSheet.dismiss()
                         }
                     }
@@ -833,6 +924,56 @@ object SettingsDialogHelper {
             )
         )
 
+        val btnGrantCalPerm = Button(context).apply {
+            text = DemoModeHelper.str(context, R.string.settings_grant_cal_perm)
+            ui.styleButton(this, themeInfoBg, themeInfoBd, themeInfoFg)
+            visibility = View.GONE
+            setOnClickListener {
+                UiStyleHelper.performTickHaptic(it)
+                val hostAct = context as? Activity
+                if (hostAct != null) {
+                    ActivityCompat.requestPermissions(
+                        hostAct,
+                        arrayOf(Manifest.permission.READ_CALENDAR, Manifest.permission.WRITE_CALENDAR),
+                        109
+                    )
+                } else {
+                    SettingsSystemHelper.openBatteryOptimizationSettings(context)
+                }
+            }
+        }
+        calDetailsContainer.addView(btnGrantCalPerm)
+
+        fun applyCalendarOptions(cals: List<CalendarOption>) {
+            availableCalendars = cals
+            val hasCalPerm = ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CALENDAR) == PackageManager.PERMISSION_GRANTED &&
+                ContextCompat.checkSelfPermission(context, Manifest.permission.WRITE_CALENDAR) == PackageManager.PERMISSION_GRANTED
+            btnGrantCalPerm.visibility = if (hasCalPerm) View.GONE else View.VISIBLE
+            if (cals.isNotEmpty()) {
+                val targetId = selectedCalendarOption?.id ?: prefs.getLong("calendar_id", -1L)
+                val idx = cals.indexOfFirst { it.id == targetId }
+                val targetIdx = if (idx >= 0) idx else 0
+                val chosen = cals[targetIdx]
+                if (initialSelectedCalId == null) {
+                    initialSelectedCalId = chosen.id
+                }
+                selectedCalendarOption = chosen
+                setCalendarPickerDisplay(chosen)
+                btnCalendarPicker.isEnabled = true
+            } else {
+                selectedCalendarOption = null
+                val emptyLabel = if (hasCalPerm) {
+                    DemoModeHelper.str(context, R.string.ui_b8387ecb)
+                } else {
+                    DemoModeHelper.str(context, R.string.ui_11e1e7e6)
+                }
+                setCalendarPickerDisplay(null)
+                btnCalendarPicker.text = emptyLabel
+                btnCalendarPicker.setTextColor(mutedTextColor)
+                btnCalendarPicker.isEnabled = false
+            }
+        }
+
         calDetailsContainer.addView(ui.createLabel(DemoModeHelper.str(context, R.string.ui_63968ae1)))
         val editUserTag = EditText(context).apply {
             hint = DemoModeHelper.str(context, R.string.ui_f834a166)
@@ -842,6 +983,35 @@ object SettingsDialogHelper {
             ui.styleEditText(this)
         }
         calDetailsContainer.addView(editUserTag)
+        val tvUserTagPreview = TextView(context).apply {
+            setTextColor(mutedTextColor)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            setPadding(dp(4), dp(4), dp(4), dp(2))
+            visibility = View.GONE
+        }
+        fun updateUserTagPreview() {
+            val tag = editUserTag.text.toString().trim()
+            if (tag.isNotEmpty()) {
+                tvUserTagPreview.text = DemoModeHelper.str(
+                    context,
+                    R.string.settings_tag_preview,
+                    DemoModeHelper.str(context, R.string.notif_default_subtitle),
+                    tag
+                )
+                tvUserTagPreview.visibility = View.VISIBLE
+            } else {
+                tvUserTagPreview.visibility = View.GONE
+            }
+        }
+        updateUserTagPreview()
+        editUserTag.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+            override fun afterTextChanged(s: Editable?) {
+                updateUserTagPreview()
+            }
+        })
+        calDetailsContainer.addView(tvUserTagPreview)
         calCard.addView(calDetailsContainer)
 
         val calActionsCard = ui.createSectionCard(secCal, DemoModeHelper.str(context, R.string.ui_d3ff0e17))
@@ -868,17 +1038,52 @@ object SettingsDialogHelper {
         var selectedEveningRgb = initialEveningRgb
         var selectedNightRgb = initialNightRgb
 
-        ui.addColorDotPicker(colorsCard, DemoModeHelper.str(context, R.string.notif_default_subtitle), localizedColors, selectedMorningRgb) { selectedMorningRgb = it }
-        ui.addColorDotPicker(colorsCard, DemoModeHelper.str(context, R.string.ui_1ccb808d), localizedColors, selectedEveningRgb) { selectedEveningRgb = it }
-        ui.addColorDotPicker(colorsCard, DemoModeHelper.str(context, R.string.ui_452c6e5d), localizedColors, selectedNightRgb) { selectedNightRgb = it }
+        lateinit var shiftStylePicker: ShiftStylePickerHandle
+        val setMorningDot = ui.addColorDotPicker(colorsCard, DemoModeHelper.str(context, R.string.notif_default_subtitle), localizedColors, selectedMorningRgb) {
+            selectedMorningRgb = it
+            shiftStylePicker.updatePreviewColor(it)
+        }
+        val setEveningDot = ui.addColorDotPicker(colorsCard, DemoModeHelper.str(context, R.string.ui_1ccb808d), localizedColors, selectedEveningRgb) { selectedEveningRgb = it }
+        val setNightDot = ui.addColorDotPicker(colorsCard, DemoModeHelper.str(context, R.string.ui_452c6e5d), localizedColors, selectedNightRgb) { selectedNightRgb = it }
 
         val initialTintedShifts = prefs.getBoolean(UiStyleHelper.PREF_TINTED_SHIFTS, false)
-        val switchTintedShifts = ui.createToggleRow(
+        shiftStylePicker = ui.createShiftStylePicker(
             parent = colorsCard,
-            title = DemoModeHelper.str(context, R.string.ui_89637cd7),
-            subtitle = DemoModeHelper.str(context, R.string.ui_140728a8),
-            initialChecked = initialTintedShifts
+            initialTinted = initialTintedShifts,
+            initialPreviewRgb = selectedMorningRgb
         )
+
+        val origColorsHeader = colorsCard.getChildAt(0)
+        if (origColorsHeader is TextView) {
+            colorsCard.removeViewAt(0)
+            origColorsHeader.setPadding(0, 0, 0, 0)
+            val headerRow = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(0, 0, 0, dp(8))
+            }
+            headerRow.addView(origColorsHeader, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            val btnResetColors = TextView(context).apply {
+                text = DemoModeHelper.str(context, R.string.settings_colors_reset)
+                setTextColor(accentColor)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                setTypeface(null, Typeface.BOLD)
+                background = UiStyleHelper.rippleTransparentBg(context, 8f)
+                setPadding(dp(8), dp(4), dp(6), dp(4))
+                setOnClickListener {
+                    UiStyleHelper.performTickHaptic(it)
+                    selectedMorningRgb = DEFAULT_MORNING_RGB
+                    selectedEveningRgb = DEFAULT_EVENING_RGB
+                    selectedNightRgb = DEFAULT_NIGHT_RGB
+                    setMorningDot(DEFAULT_MORNING_RGB)
+                    setEveningDot(DEFAULT_EVENING_RGB)
+                    setNightDot(DEFAULT_NIGHT_RGB)
+                    shiftStylePicker.updatePreviewColor(DEFAULT_MORNING_RGB)
+                }
+            }
+            headerRow.addView(btnResetColors)
+            colorsCard.addView(headerRow, 0)
+        }
 
         val displayCard = ui.createSectionCard(secCal, DemoModeHelper.str(context, R.string.ui_5715babd))
 
@@ -894,12 +1099,49 @@ object SettingsDialogHelper {
         }
 
         val initialPeriodBalance = prefs.getBoolean(PeriodBalanceManager.PREF_ENABLED, true)
+        val balanceResetContainer = ui.createCollapsibleContainer(initialPeriodBalance)
         val switchPeriodBalance = ui.createToggleRow(
             parent = periodBalanceContainer,
             title = DemoModeHelper.str(context, R.string.ui_e706a128),
             subtitle = DemoModeHelper.str(context, R.string.ui_7d97999e),
             initialChecked = initialPeriodBalance
-        )
+        ) { enabled ->
+            ui.animateCollapsibleSection(balanceResetContainer, enabled)
+        }
+        val btnResetBalance = Button(context).apply {
+            text = DemoModeHelper.str(context, R.string.settings_reset_balance_btn)
+            ui.styleButton(this, themeBtnHex, themeBorderHex, themeTextSecondary)
+            (layoutParams as? LinearLayout.LayoutParams)?.apply {
+                topMargin = dp(4)
+                bottomMargin = dp(4)
+            }
+            setOnClickListener {
+                UiStyleHelper.performTickHaptic(it)
+                ui.showConfirmSheet(
+                    header = DemoModeHelper.str(context, R.string.settings_reset_balance_title),
+                    message = DemoModeHelper.str(context, R.string.settings_reset_balance_msg),
+                    positiveLabel = DemoModeHelper.str(context, R.string.ui_66f0683e),
+                    negativeLabel = DemoModeHelper.str(context, R.string.ui_10cb154e),
+                    positiveDanger = true,
+                    onPositive = {
+                        val appCtx = context.applicationContext
+                        AppCoroutines.launchIo {
+                            PeriodBalanceManager.clearAllBaselines(appCtx)
+                            withContext(Dispatchers.Main) {
+                                Toast.makeText(
+                                    appCtx,
+                                    DemoModeHelper.str(appCtx, R.string.settings_reset_balance_done),
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }
+                        }
+                    },
+                    onNegative = {}
+                )
+            }
+        }
+        balanceResetContainer.addView(btnResetBalance)
+        periodBalanceContainer.addView(balanceResetContainer)
         displayCard.addView(periodBalanceContainer)
 
         val initialShowHolidays = prefs.getBoolean("show_finnish_holidays", true)
@@ -918,7 +1160,7 @@ object SettingsDialogHelper {
             initialChecked = initialShortRest
         )
 
-        val initialHighlightOther = prefs.getBoolean("highlight_other_location_shifts", true)
+        val initialHighlightOther = prefs.getBoolean("highlight_other_location_shifts", false)
         val otherDetailsContainer = ui.createCollapsibleContainer(initialHighlightOther)
         val switchHighlightOther = ui.createToggleRow(
             parent = displayCard,
@@ -958,6 +1200,110 @@ object SettingsDialogHelper {
             }
         })
         otherDetailsContainer.addView(tvHomeUnitWarn)
+        val homeUnitChipsBox = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+            setPadding(0, dp(6), 0, dp(2))
+        }
+        homeUnitChipsBox.addView(
+            TextView(context).apply {
+                text = DemoModeHelper.str(context, R.string.settings_home_unit_chips_hint)
+                setTextColor(mutedTextColor)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                setPadding(dp(2), 0, 0, dp(5))
+            }
+        )
+        val homeUnitChipsRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val homeUnitChipsScroll = HorizontalScrollView(context).apply {
+            isHorizontalScrollBarEnabled = false
+            addView(homeUnitChipsRow)
+        }
+        homeUnitChipsBox.addView(homeUnitChipsScroll)
+        val homeUnitChipButtons = mutableListOf<Pair<String, Button>>()
+        val homeUnitInfoFgColor = Color.parseColor(themeInfoFg)
+
+        fun refreshHomeUnitChipsState() {
+            val selectedNorms = editHomeUnit.text.toString()
+                .split(",", ";", "|")
+                .map { ShiftDomainUtils.normalizeUnitToken(it) }
+                .filter { it.length >= 2 }
+                .toSet()
+            for ((unitName, btn) in homeUnitChipButtons) {
+                val norm = ShiftDomainUtils.normalizeUnitToken(unitName)
+                val active = norm.isNotEmpty() && selectedNorms.contains(norm)
+                btn.background = if (active) {
+                    UiStyleHelper.rippleHairlineBg(context, themeInfoBg, 99f, strokeHex = themeInfoBd)
+                } else {
+                    UiStyleHelper.rippleHairlineBg(context, themeCardAltHex, 99f, strokeHex = themeBorderHex)
+                }
+                btn.setTextColor(if (active) homeUnitInfoFgColor else secondaryTextColor)
+                btn.setTypeface(null, if (active) Typeface.BOLD else Typeface.NORMAL)
+            }
+        }
+
+        fun populateHomeUnitChips(units: List<String>) {
+            homeUnitChipsRow.removeAllViews()
+            homeUnitChipButtons.clear()
+            if (units.isEmpty()) {
+                homeUnitChipsBox.visibility = View.GONE
+                return
+            }
+            for (uName in units) {
+                val chipBtn = Button(context).apply {
+                    text = uName
+                    isAllCaps = false
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                    setPadding(dp(10), dp(4), dp(10), dp(4))
+                    minWidth = 0
+                    minimumWidth = 0
+                    minHeight = 0
+                    minimumHeight = dp(30)
+                    setOnClickListener {
+                        UiStyleHelper.performTickHaptic(it)
+                        val normTarget = ShiftDomainUtils.normalizeUnitToken(uName)
+                        val existingParts = editHomeUnit.text.toString()
+                            .split(",")
+                            .map { p -> p.trim() }
+                            .filter { p -> p.isNotEmpty() }
+                            .toMutableList()
+                        val matchIdx = existingParts.indexOfFirst { p ->
+                            ShiftDomainUtils.normalizeUnitToken(p) == normTarget
+                        }
+                        if (matchIdx >= 0) {
+                            existingParts.removeAt(matchIdx)
+                        } else {
+                            existingParts.add(uName)
+                        }
+                        val nextText = existingParts.joinToString(", ")
+                        editHomeUnit.setText(nextText)
+                        editHomeUnit.setSelection(nextText.length)
+                        refreshHomeUnitChipsState()
+                    }
+                }
+                homeUnitChipButtons.add(uName to chipBtn)
+                homeUnitChipsRow.addView(
+                    chipBtn,
+                    LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT
+                    ).apply { marginEnd = dp(6) }
+                )
+            }
+            refreshHomeUnitChipsState()
+            homeUnitChipsBox.visibility = View.VISIBLE
+        }
+
+        editHomeUnit.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+            override fun afterTextChanged(s: Editable?) {
+                refreshHomeUnitChipsState()
+            }
+        })
+        otherDetailsContainer.addView(homeUnitChipsBox)
         displayCard.addView(otherDetailsContainer)
 
         // =====================================================================
@@ -989,15 +1335,15 @@ object SettingsDialogHelper {
             syncLivePillVisibility()
         }
 
-        reminderDetailsContainer.addView(ui.createLabel(DemoModeHelper.str(context, R.string.ui_1ec9e937)))
-        val editReminder = EditText(context).apply {
-            setText(prefs.getInt("reminder_minutes", 30).toString())
-            inputType = InputType.TYPE_CLASS_NUMBER
-            isSingleLine = true
-            ui.styleEditText(this)
-            UiStyleHelper.applyTabularNums(this)
-        }
-        reminderDetailsContainer.addView(editReminder)
+        val reminderSlider = ui.createMinutesSliderControl(
+            parent = reminderDetailsContainer,
+            title = DemoModeHelper.str(context, R.string.ui_1ec9e937),
+            initialMinutes = prefs.getInt("reminder_minutes", 15).coerceIn(1, 240),
+            presets = listOf(5, 10, 15, 30, 45, 60),
+            allowCustom = true,
+            minVal = 1,
+            maxVal = 240
+        )
         actionCard.addView(reminderDetailsContainer)
 
         val guardDetailsContainer = ui.createCollapsibleContainer(initialGuardEnabled)
@@ -1011,26 +1357,50 @@ object SettingsDialogHelper {
             ui.animateCollapsibleSection(guardDetailsContainer, enabled)
             syncLivePillVisibility()
         }
-        guardDetailsContainer.addView(
-            ui.createLabel(DemoModeHelper.str(context, R.string.ui_5e7f8755))
+        val guardSlider = ui.createMinutesSliderControl(
+            parent = guardDetailsContainer,
+            title = DemoModeHelper.str(context, R.string.ui_5e7f8755),
+            initialMinutes = prefs.getInt("forgotten_stamp_guard_minutes", 15).coerceIn(5, 60),
+            presets = listOf(5, 10, 15, 20, 30, 45, 60),
+            allowCustom = false,
+            minVal = 5,
+            maxVal = 60
         )
-        val editGuardMinutes = EditText(context).apply {
-            setText(prefs.getInt("forgotten_stamp_guard_minutes", 15).toString())
-            inputType = InputType.TYPE_CLASS_NUMBER
-            isSingleLine = true
-            ui.styleEditText(this)
-            UiStyleHelper.applyTabularNums(this)
-        }
-        guardDetailsContainer.addView(editGuardMinutes)
         actionCard.addView(guardDetailsContainer)
 
+        var btnLivePillPermCta: Button? = null
+        fun updateLivePillPermCtaVisibility(checked: Boolean) {
+            btnLivePillPermCta?.visibility = if (
+                Build.VERSION.SDK_INT >= 36 &&
+                checked &&
+                !ShiftReminderReceiver.canPostPromotedNotifications(context)
+            ) View.VISIBLE else View.GONE
+        }
         val switchLivePill = if (livePillContainer != null) {
             ui.createToggleRow(
                 parent = livePillContainer,
                 title = DemoModeHelper.str(context, R.string.ui_d9e98247),
                 subtitle = DemoModeHelper.str(context, R.string.ui_e8a198c1),
                 initialChecked = ShiftReminderReceiver.isLivePillEnabled(context)
-            ).also {
+            ) { checked ->
+                updateLivePillPermCtaVisibility(checked)
+            }.also { sw ->
+                val cta = Button(context).apply {
+                    text = DemoModeHelper.str(context, R.string.settings_live_pill_perm_cta)
+                    ui.styleButton(this, themeWarnBg, themeWarnIcon, themeWarnFg)
+                    textSize = 12.5f
+                    (layoutParams as? LinearLayout.LayoutParams)?.apply {
+                        topMargin = dp(4)
+                        bottomMargin = dp(4)
+                    }
+                    setOnClickListener {
+                        UiStyleHelper.performTickHaptic(it)
+                        SettingsSystemHelper.openLiveUpdatesSettings(context)
+                    }
+                }
+                btnLivePillPermCta = cta
+                livePillContainer.addView(cta)
+                updateLivePillPermCtaVisibility(sw.isChecked)
                 actionCard.addView(livePillContainer)
             }
         } else {
@@ -1207,7 +1577,7 @@ object SettingsDialogHelper {
 
         val initialUserTag = prefs.getString("calendar_user_tag", "").orEmpty().trim()
         val initialHomeUnit = prefs.getString("home_unit_name", "").orEmpty().trim()
-        val initialReminderMins = prefs.getInt("reminder_minutes", 30)
+        val initialReminderMins = prefs.getInt("reminder_minutes", 15)
         val initialGuardMinutes = prefs.getInt("forgotten_stamp_guard_minutes", 15)
         val initialLivePill = ShiftReminderReceiver.isLivePillEnabled(context)
 
@@ -1219,8 +1589,8 @@ object SettingsDialogHelper {
             val passChanged = typedPass.isNotEmpty()
             val selCal = if (asyncInitCompleted) selectedCalendarOption else null
             val calChanged = initialSelectedCalId != null && selCal != null && selCal.id != initialSelectedCalId
-            val remMins = (editReminder.text.toString().toIntOrNull() ?: initialReminderMins).coerceIn(1, 240)
-            val grdMins = (editGuardMinutes.text.toString().toIntOrNull() ?: initialGuardMinutes).coerceIn(5, 60)
+            val remMins = reminderSlider.getValue()
+            val grdMins = guardSlider.getValue()
 
             return rawOrg != savedOrgPref ||
                 userChanged ||
@@ -1232,7 +1602,7 @@ object SettingsDialogHelper {
                 selectedMorningRgb != initialMorningRgb ||
                 selectedEveningRgb != initialEveningRgb ||
                 selectedNightRgb != initialNightRgb ||
-                switchTintedShifts.isChecked != initialTintedShifts ||
+                shiftStylePicker.isTinted() != initialTintedShifts ||
                 switchShowShiftPeriods.isChecked != initialShowShiftPeriods ||
                 switchPeriodBalance.isChecked != initialPeriodBalance ||
                 switchShowHolidays.isChecked != initialShowHolidays ||
@@ -1325,31 +1695,32 @@ object SettingsDialogHelper {
                 tvTestStatus.setTextColor(negTextColor)
                 tvTestStatus.text = DemoModeHelper.str(context, R.string.ui_c93a358a)
             }
-            availableCalendars = cals
-            if (cals.isNotEmpty()) {
-                val savedCalId = prefs.getLong("calendar_id", -1L)
-                val idx = cals.indexOfFirst { it.id == savedCalId }
-                val targetIdx = if (idx >= 0) idx else 0
-                val chosen = cals[targetIdx]
-                initialSelectedCalId = chosen.id
-                selectedCalendarOption = chosen
-                btnCalendarPicker.text = chosen.toString()
-                btnCalendarPicker.setTextColor(primaryTextColor)
-                btnCalendarPicker.isEnabled = true
-            } else {
-                selectedCalendarOption = null
-                val hasCalPerm = ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CALENDAR) == PackageManager.PERMISSION_GRANTED
-                val emptyLabel = if (hasCalPerm) {
-                    DemoModeHelper.str(context, R.string.ui_b8387ecb)
-                } else {
-                    DemoModeHelper.str(context, R.string.ui_11e1e7e6)
-                }
-                btnCalendarPicker.text = emptyLabel
-                btnCalendarPicker.setTextColor(mutedTextColor)
-                btnCalendarPicker.isEnabled = false
-            }
+            applyCalendarOptions(cals)
             val baseLabel = DemoModeHelper.str(context, R.string.ui_91c04807)
             btnChanges.text = if (pendingChangesCount > 0) "$baseLabel ($pendingChangesCount)" else baseLabel
+            val suggestedUnits = withContext(Dispatchers.IO) {
+                val srcShifts = if (isDemoActive) {
+                    DemoModeHelper.generateDemoWorkShifts(context)
+                } else {
+                    CalendarSyncHelper.loadCachedShifts(context).orEmpty()
+                }
+                val counts = LinkedHashMap<String, Pair<String, Int>>()
+                for (sh in srcShifts) {
+                    if (sh.isAllDayLeave || sh.location.isBlank()) continue
+                    val clean = sh.location.replace(NativeShiftsView.LEADING_NUMS_REGEX, "").trim()
+                    val norm = ShiftDomainUtils.normalizeUnitToken(clean)
+                    if (clean.length < 2 || norm.length < 2) continue
+                    val prev = counts[norm]
+                    counts[norm] = if (prev == null) clean to 1 else prev.first to (prev.second + 1)
+                }
+                counts.values
+                    .sortedWith(compareByDescending<Pair<String, Int>> { it.second }.thenBy { it.first.lowercase() })
+                    .map { it.first }
+                    .take(8)
+            }
+            if (!isDialogDismissed) {
+                populateHomeUnitChips(suggestedUnits)
+            }
             @Suppress("UNCHECKED_CAST")
             val loadedBulletins = loadedData[5] as? List<BulletinItem>
             updateBulletinsButtonLabel(loadedBulletins)
@@ -1383,8 +1754,7 @@ object SettingsDialogHelper {
             handleRequestClose { onManageChanges() }
         }
         btnTestNotif.setOnClickListener {
-            val testMins = (editReminder.text.toString().toIntOrNull()
-                ?: prefs.getInt("reminder_minutes", 30)).coerceIn(1, 240)
+            val testMins = reminderSlider.getValue()
             onTestNotification(testMins, switchLivePill?.isChecked)
         }
         var nextPreviewIsEnding = true
@@ -1409,7 +1779,7 @@ object SettingsDialogHelper {
             val normalizedUrl = UrlNormalizer.normalizeOrgUrl(rawOrg)
             val selectedCal = selectedCalendarOption
             val userTag = editUserTag.text.toString().trim()
-            val reminderMins = (editReminder.text.toString().toIntOrNull() ?: initialReminderMins).coerceIn(1, 240)
+            val reminderMins = reminderSlider.getValue()
 
             val typedUser = editUser.text.toString().trim()
             val typedPass = editPass.text.toString()
@@ -1423,10 +1793,10 @@ object SettingsDialogHelper {
             val newShortRest = switchShortRest.isChecked
             val newHighlightOther = switchHighlightOther.isChecked
             val newHomeUnit = editHomeUnit.text.toString().trim()
-            val newTintedShifts = switchTintedShifts.isChecked
+            val newTintedShifts = shiftStylePicker.isTinted()
             val newAmoledTheme = (selectedThemeMode == UiStyleHelper.THEME_AMOLED)
             val newGuardEnabled = switchForgottenGuard.isChecked
-            val guardMins = (editGuardMinutes.text.toString().toIntOrNull() ?: initialGuardMinutes).coerceIn(5, 60)
+            val guardMins = guardSlider.getValue()
             val newLivePillChecked = switchLivePill?.isChecked
             val appCtxForSave = context.applicationContext
 
@@ -1684,11 +2054,14 @@ object SettingsDialogHelper {
                     liveSubTv.visibility = View.VISIBLE
                 }
             }
+            switchLivePill?.let { updateLivePillPermCtaVisibility(it.isChecked) }
         }
 
         refreshSystemPermissionStates()
 
         var lastExactAllowed = CalendarSyncHelper.canScheduleExactAlarms(context)
+        var lastCalPermAllowed = ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CALENDAR) == PackageManager.PERMISSION_GRANTED &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.WRITE_CALENDAR) == PackageManager.PERMISSION_GRANTED
         val focusListener = ViewTreeObserver.OnWindowFocusChangeListener { hasFocus ->
             if (hasFocus) {
                 refreshSystemPermissionStates()
@@ -1700,6 +2073,17 @@ object SettingsDialogHelper {
                     }
                 }
                 lastExactAllowed = nowExact
+                val nowCalPerm = ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CALENDAR) == PackageManager.PERMISSION_GRANTED &&
+                    ContextCompat.checkSelfPermission(context, Manifest.permission.WRITE_CALENDAR) == PackageManager.PERMISSION_GRANTED
+                if (!lastCalPermAllowed && nowCalPerm) {
+                    CoroutineScope(SupervisorJob() + Dispatchers.Main).launch {
+                        val reloaded = withContext(Dispatchers.IO) { getAvailableCalendars(context) }
+                        if (!isDialogDismissed) {
+                            applyCalendarOptions(reloaded)
+                        }
+                    }
+                }
+                lastCalPermAllowed = nowCalPerm
             }
         }
         rootContainer.viewTreeObserver.addOnWindowFocusChangeListener(focusListener)

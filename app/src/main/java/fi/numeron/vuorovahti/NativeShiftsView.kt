@@ -502,7 +502,7 @@ class NativeShiftsView(
         val showPeriods = prefs.getBoolean("show_shift_periods", true)
         val showHolidays = prefs.getBoolean("show_finnish_holidays", true)
         val showShortRest = prefs.getBoolean("show_short_rest_warning", true)
-        val highlightOther = prefs.getBoolean("highlight_other_location_shifts", true)
+        val highlightOther = prefs.getBoolean("highlight_other_location_shifts", false)
         val homeUnit = prefs.getString("home_unit_name", "").orEmpty()
         val balanceEnabled = PeriodBalanceManager.isEnabled(context)
         val balVer = PeriodBalanceManager.version
