@@ -1,25 +1,26 @@
 #!/usr/bin/env python3
-# Numeron Vuorovahti - Asetusten yhtenäinen käyttö kaikkialla sovelluksessa (patch.py)
+# Numeron Vuorovahti - Uuden toiveen lomakkeen välitön avaus, tyyppivälimuisti & esilataus (patch.py)
 #
-# 1. SettingsDialogHelper.kt:
-#    - Tyhjä muistutus- tai vahtiajan kenttä putoaa tallennettaessa aiemmin tallennettuun arvoon
-#      (initialReminderMins / initialGuardMinutes) kovan oletuksen (30 / 15) sijaan
-#    - Poistaa tyhjän periodDetailsContainer-säiliön ja sen turhan animaation switchShowShiftPeriods-kytkimestä
-# 2. ShiftReminderScheduler.kt & ShiftReminderReceiver.kt:
-#    - Välitetään SHIFT_START_MS & SHIFT_END_MS unohtuneen leimauksen vahtihälytykseen (ACTION_FORGOTTEN_STAMP_CHECK)
-#    - Vastaanotin tarkistaa forgotten_stamp_guard_minutes-asetuksen ennen ilmoituksen näyttämistä
-#      (hylkää ennenaikaiset vanhat hälytykset ja ajastaa uudelleen)
-#    - Live Update -pillerin aikakatkaisu tukee koko reminder_minutes-aluetta (enintään 270 min aiemman 90 min sijaan)
-# 3. NativeShiftsSearchSheet.kt:
-#    - Hakutulosten väripallot käyttävät käyttäjän valitsemia vuorovärejä (color_morning/evening/night_rgb)
-#    - Huomioi highlight_other_location_shifts & home_unit_name -asetukset (↗-etuliite)
-# 4. ScheduleShareHelper.kt:
-#    - Huomioi show_shift_periods-asetuksen jakovalikossa (3 vko jakson jakopainikkeet vain kun jaksot päällä)
-#    - Huomioi highlight_other_location_shifts & home_unit_name teksti- ja PNG-jaossa (↗ + meripihkareunus)
-# 5. NativeShiftsDialogs.kt:
-#    - Päiväkortin vuorokortit korostavat muun toimipisteen vuoron (highlight_other_location_shifts / home_unit_name)
-# 6. QuickStampGreetingHelper.kt:
-#    - Tarkistaa show_finnish_holidays-asetuksen ennen arkipyhätervehdyksen muodostamista
+# 1. NumeronRequestsApi.kt:
+#    - Muisti- ja levyvälimuisti (vv_request_form_templates.json) uuden toiveen lomakepohjille
+#      sekä tyyppikohtaisille kenttäsäännöille (requestTypeId)
+#    - CSRF-token (__RequestVerificationToken) pidetään vain muistissa (ei koskaan levylle),
+#      päivitetään hiljaisesti taustalla ja uusitaan tarvittaessa automaattisesti lähetyksessä
+#    - Lisää preloadFormTemplatesFromDisk(), getMemoryCachedNewRequestFormTemplate(),
+#      getCachedNewRequestFormTemplate(), needsFormTokenRefresh(), prefetchNewRequestFormTemplate()
+#      ja clearFormTemplateCache()
+# 2. NativeRequestsFormSheet.kt:
+#    - Uusi toive aukeaa heti muisti-/levyvälimuistista ilman latauspyörää, ja token päivitetään
+#      tarvittaessa hiljaisesti taustalla nollaamatta käyttäjän syötteitä
+#    - Toivetyypin vaihto avaa välimuistissa olevan tyypin välittömästi ja säilyttää jo kirjoitetun lisätiedon
+# 3. NativeRequestsView.kt & MainActivity.kt:
+#    - Esilataa lomakepohjat levyltä muistiin käynnistyksessä ja esihakee tuoreen pohjan taustalla
+#      käynnistyksen yhteydessä sekä Toiveet-välilehdelle siirryttäessä
+# 4. BackgroundAuthHelper.kt & DemoModeHelper.kt:
+#    - Tyhjentää lomakevälimuistin istunnon nollauksessa ja demotilasta poistuttaessa
+# 5. ShiftDomainUtils.kt:
+#    - Optimoi resolveFirstAllowedNewRequestDate() lukemaan ankkurimaanantain ja tiedote-deadlinet
+#      vain kerran ennen päiväsilmukkaa
 #
 # Huom: app/build.gradle.kts-versiota ei koroteta, koska .github/workflows/build.yml hoitaa versionkorotuksen.
 
@@ -54,534 +55,958 @@ def write_text_keep_nl(path: Path, content: str, nl: str) -> None:
     path.write_bytes(out.encode("utf-8"))
 
 
-def remove_unused_imports(text: str, candidates: list[str]) -> str:
-    body = "\n".join(
-        l for l in text.splitlines()
-        if not l.strip().startswith("import ") and not l.strip().startswith("package ")
-    )
-    for imp in candidates:
-        sym = imp.split(".")[-1].strip()
-        if not re.search(r"\b" + re.escape(sym) + r"\b", body):
-            text = re.sub(r"^" + re.escape(imp) + r"\s*\n", "", text, flags=re.MULTILINE)
-    return text
+def ensure_import_exact(text: str, import_line: str) -> str:
+    if re.search(r"^" + re.escape(import_line) + r"\s*$", text, flags=re.MULTILINE):
+        return text
+    matches = list(re.finditer(r"^import [^\n]+$", text, flags=re.MULTILINE))
+    if matches:
+        last = matches[-1]
+        return text[: last.end()] + "\n" + import_line + text[last.end() :]
+    return import_line + "\n" + text
 
 
-# 1. SettingsDialogHelper.kt
-def patch_settings_dialog_helper(path: Path) -> bool:
+# 1. NumeronRequestsApi.kt
+def patch_numeron_requests_api(path: Path) -> bool:
     text, nl = read_text_keep_nl(path)
     orig = text
 
-    old_period_block = """        val initialShowShiftPeriods = prefs.getBoolean("show_shift_periods", true)
-        val periodDetailsContainer = ui.createCollapsibleContainer(initialShowShiftPeriods)
+    text = ensure_import_exact(text, "import org.json.JSONArray")
+    text = ensure_import_exact(text, "import java.io.File")
 
-        val switchShowShiftPeriods = ui.createToggleRow(
-            parent = displayCard,
-            title = DemoModeHelper.str(context, R.string.ui_e0b683d4),
-            subtitle = DemoModeHelper.str(context, R.string.ui_cdaa07cb),
-            initialChecked = initialShowShiftPeriods
-        ) { enabled ->
-            ui.animateCollapsibleSection(periodDetailsContainer, enabled)
+    old_header = """    private const val PREFS_NAME = "NumeronPrefs"
+
+    private val DOTNET_DATE_REGEX = Regex("/Date\\\\((-?\\\\d+)\\\\)/")
+    private val ISO_DATE_PREFIX_REGEX = Regex("^(\\\\d{4}-\\\\d{2}-\\\\d{2})")"""
+
+    new_header = """    private const val PREFS_NAME = "NumeronPrefs"
+    private const val FORM_TEMPLATE_CACHE_FILE = "vv_request_form_templates.json"
+    private const val FORM_TOKEN_TTL_MS = 5L * 60_000L
+    private const val PREFETCH_COOLDOWN_MS = 10L * 60_000L
+
+    private val DOTNET_DATE_REGEX = Regex("/Date\\\\((-?\\\\d+)\\\\)/")
+    private val ISO_DATE_PREFIX_REGEX = Regex("^(\\\\d{4}-\\\\d{2}-\\\\d{2})")
+
+    private val formCacheLock = Any()
+    private var cachedFormBaseUrl: String = ""
+    private var cachedDefaultTypeId: Int = 0
+    private val cachedTemplatesByType = LinkedHashMap<Int, RequestFormState>()
+    private var cachedVerificationToken: String = ""
+    private var cachedTokenFetchedAtMs: Long = 0L
+    private var lastPrefetchMs: Long = 0L
+    private var diskTemplateLoadedForUrl: String? = null
+
+    private fun templateCacheFile(context: Context): File =
+        File(context.applicationContext.cacheDir, FORM_TEMPLATE_CACHE_FILE)
+
+    fun clearFormTemplateCache(context: Context) {
+        synchronized(formCacheLock) {
+            cachedFormBaseUrl = ""
+            cachedDefaultTypeId = 0
+            cachedTemplatesByType.clear()
+            cachedVerificationToken = ""
+            cachedTokenFetchedAtMs = 0L
+            lastPrefetchMs = 0L
+            diskTemplateLoadedForUrl = null
+        }
+        try {
+            templateCacheFile(context).delete()
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun serializeTemplatesLocked(baseUrl: String): String {
+        val root = JSONObject()
+        root.put("baseUrl", baseUrl)
+        root.put("defaultTypeId", cachedDefaultTypeId)
+        val arr = JSONArray()
+        for (tpl in cachedTemplatesByType.values) {
+            val obj = JSONObject()
+            obj.put("actionUrl", tpl.actionUrl)
+            val hfObj = JSONObject()
+            for ((k, v) in tpl.hiddenFields) {
+                if (!k.equals("__RequestVerificationToken", ignoreCase = true)) {
+                    hfObj.put(k, v)
+                }
+            }
+            obj.put("hiddenFields", hfObj)
+            val typesArr = JSONArray()
+            for (opt in tpl.requestTypes) {
+                typesArr.put(JSONObject().put("id", opt.id).put("label", opt.label))
+            }
+            obj.put("requestTypes", typesArr)
+            obj.put("selectedTypeId", tpl.selectedTypeId)
+            obj.put("isTypeReadOnly", tpl.isTypeReadOnly)
+            obj.put("isFullDay", tpl.isFullDay)
+            obj.put("showFullDaySwitch", tpl.showFullDaySwitch)
+            obj.put("isFullDayOnly", tpl.isFullDayOnly)
+            obj.put("isOneDayOnly", tpl.isOneDayOnly)
+            obj.put("isDateToReadOnly", tpl.isDateToReadOnly)
+            obj.put("isTimeFromReadOnly", tpl.isTimeFromReadOnly)
+            obj.put("isTimeToReadOnly", tpl.isTimeToReadOnly)
+            obj.put("timeFromText", tpl.timeFromText)
+            obj.put("timeToText", tpl.timeToText)
+            obj.put("setupMessage", tpl.setupMessage)
+            obj.put("paymentLockMessage", tpl.paymentLockMessage)
+            obj.put("canSave", tpl.canSave)
+            arr.put(obj)
+        }
+        root.put("templates", arr)
+        return root.toString()
+    }
+
+    private fun ensureDiskTemplatesLoadedLocked(context: Context, baseUrl: String) {
+        if (diskTemplateLoadedForUrl == baseUrl) return
+        diskTemplateLoadedForUrl = baseUrl
+        val file = templateCacheFile(context)
+        if (!file.exists()) return
+        try {
+            val raw = file.readText(Charsets.UTF_8)
+            if (raw.isBlank()) return
+            val root = JSONObject(raw)
+            if (root.optString("baseUrl") != baseUrl) return
+            val arr = root.optJSONArray("templates") ?: return
+            if (cachedFormBaseUrl != baseUrl) {
+                cachedFormBaseUrl = baseUrl
+                cachedTemplatesByType.clear()
+                cachedVerificationToken = ""
+                cachedTokenFetchedAtMs = 0L
+            }
+            val diskDefault = root.optInt("defaultTypeId", 0)
+            if (cachedDefaultTypeId == 0 && diskDefault > 0) {
+                cachedDefaultTypeId = diskDefault
+            }
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val typeId = obj.optInt("selectedTypeId", 0)
+                if (typeId <= 0 || cachedTemplatesByType.containsKey(typeId)) continue
+                val hf = LinkedHashMap<String, String>()
+                val hfObj = obj.optJSONObject("hiddenFields")
+                if (hfObj != null) {
+                    val keys = hfObj.keys()
+                    while (keys.hasNext()) {
+                        val k = keys.next()
+                        if (!k.equals("__RequestVerificationToken", ignoreCase = true)) {
+                            hf[k] = hfObj.optString(k, "")
+                        }
+                    }
+                }
+                val types = mutableListOf<RequestTypeOption>()
+                val typesArr = obj.optJSONArray("requestTypes")
+                if (typesArr != null) {
+                    for (j in 0 until typesArr.length()) {
+                        val tObj = typesArr.optJSONObject(j) ?: continue
+                        val id = tObj.optInt("id", 0)
+                        val label = tObj.optString("label", "")
+                        if (id > 0 && label.isNotEmpty()) {
+                            types.add(RequestTypeOption(id, label))
+                        }
+                    }
+                }
+                if (types.isEmpty()) continue
+                cachedTemplatesByType[typeId] = RequestFormState(
+                    actionUrl = obj.optString("actionUrl", "/PersonRequests/Edit"),
+                    hiddenFields = hf,
+                    rowId = 0,
+                    statusCode = 10,
+                    statusText = "",
+                    requestTypes = types,
+                    selectedTypeId = typeId,
+                    isTypeReadOnly = obj.optBoolean("isTypeReadOnly", false),
+                    isFullDay = obj.optBoolean("isFullDay", true),
+                    showFullDaySwitch = obj.optBoolean("showFullDaySwitch", false),
+                    isFullDayOnly = obj.optBoolean("isFullDayOnly", false),
+                    isOneDayOnly = obj.optBoolean("isOneDayOnly", false),
+                    isDateToReadOnly = obj.optBoolean("isDateToReadOnly", false),
+                    isTimeFromReadOnly = obj.optBoolean("isTimeFromReadOnly", false),
+                    isTimeToReadOnly = obj.optBoolean("isTimeToReadOnly", false),
+                    dateFromText = "",
+                    timeFromText = obj.optString("timeFromText", "08:00"),
+                    dateToText = "",
+                    timeToText = obj.optString("timeToText", "16:00"),
+                    infoText = "",
+                    setupMessage = obj.optString("setupMessage", ""),
+                    paymentLockMessage = obj.optString("paymentLockMessage", ""),
+                    canSave = obj.optBoolean("canSave", true),
+                    canDelete = false
+                )
+            }
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun saveFormTemplate(
+        context: Context,
+        baseUrl: String,
+        state: RequestFormState,
+        isDefaultType: Boolean
+    ) {
+        if (state.rowId != 0 || state.requestTypes.isEmpty() || !state.canSave) return
+        val serialized: String = synchronized(formCacheLock) {
+            if (cachedFormBaseUrl != baseUrl) {
+                cachedFormBaseUrl = baseUrl
+                cachedDefaultTypeId = 0
+                cachedTemplatesByType.clear()
+                cachedVerificationToken = ""
+                cachedTokenFetchedAtMs = 0L
+                diskTemplateLoadedForUrl = baseUrl
+            }
+            val token = state.hiddenFields["__RequestVerificationToken"].orEmpty()
+            if (token.isNotBlank()) {
+                cachedVerificationToken = token
+                cachedTokenFetchedAtMs = System.currentTimeMillis()
+            }
+            val cleanHidden = LinkedHashMap<String, String>()
+            for ((k, v) in state.hiddenFields) {
+                if (!k.equals("__RequestVerificationToken", ignoreCase = true)) {
+                    cleanHidden[k] = v
+                }
+            }
+            val template = state.copy(
+                hiddenFields = cleanHidden,
+                rowId = 0,
+                statusCode = 10,
+                statusText = "",
+                dateFromText = "",
+                dateToText = "",
+                infoText = "",
+                canDelete = false
+            )
+            if (template.selectedTypeId > 0) {
+                cachedTemplatesByType[template.selectedTypeId] = template
+                if (isDefaultType || cachedDefaultTypeId == 0) {
+                    cachedDefaultTypeId = template.selectedTypeId
+                }
+            }
+            serializeTemplatesLocked(baseUrl)
+        }
+        try {
+            ShiftDomainUtils.writeFileAtomically(templateCacheFile(context), serialized)
+        } catch (_: Exception) {
+        }
+    }
+
+    fun preloadFormTemplatesFromDisk(context: Context) {
+        if (DemoModeHelper.isDemoEnabled(context)) return
+        val baseUrl = UrlNormalizer.getSavedBaseUrl(context)
+        if (baseUrl.isBlank()) return
+        synchronized(formCacheLock) {
+            ensureDiskTemplatesLoadedLocked(context, baseUrl)
+        }
+    }
+
+    private fun buildFromTemplateLocked(
+        tpl: RequestFormState,
+        preselectedDate: LocalDate?
+    ): RequestFormState {
+        val hf = LinkedHashMap(tpl.hiddenFields)
+        if (cachedVerificationToken.isNotBlank()) {
+            hf["__RequestVerificationToken"] = cachedVerificationToken
+        }
+        val dateStr = preselectedDate?.format(ShiftDomainUtils.FMT_DATE_PADDED).orEmpty()
+        return tpl.copy(
+            hiddenFields = hf,
+            rowId = 0,
+            statusCode = 10,
+            statusText = "",
+            dateFromText = dateStr,
+            dateToText = dateStr,
+            infoText = "",
+            canDelete = false
+        )
+    }
+
+    fun getMemoryCachedNewRequestFormTemplate(
+        context: Context,
+        preselectedDate: LocalDate? = null,
+        preselectedTypeId: Int? = null
+    ): RequestFormState? {
+        if (DemoModeHelper.isDemoEnabled(context)) return null
+        val baseUrl = UrlNormalizer.getSavedBaseUrl(context)
+        if (baseUrl.isBlank() || BackgroundAuthHelper.isCredentialBlocked(context)) return null
+        return synchronized(formCacheLock) {
+            if (cachedFormBaseUrl != baseUrl || cachedTemplatesByType.isEmpty()) return@synchronized null
+            val tpl = if (preselectedTypeId != null && preselectedTypeId > 0) {
+                cachedTemplatesByType[preselectedTypeId]
+            } else {
+                cachedTemplatesByType[cachedDefaultTypeId] ?: cachedTemplatesByType.values.firstOrNull()
+            } ?: return@synchronized null
+            buildFromTemplateLocked(tpl, preselectedDate)
+        }
+    }
+
+    fun getCachedNewRequestFormTemplate(
+        context: Context,
+        preselectedDate: LocalDate? = null,
+        preselectedTypeId: Int? = null
+    ): RequestFormState? {
+        if (DemoModeHelper.isDemoEnabled(context)) return null
+        val baseUrl = UrlNormalizer.getSavedBaseUrl(context)
+        if (baseUrl.isBlank() || BackgroundAuthHelper.isCredentialBlocked(context)) return null
+        return synchronized(formCacheLock) {
+            ensureDiskTemplatesLoadedLocked(context, baseUrl)
+            if (cachedFormBaseUrl != baseUrl || cachedTemplatesByType.isEmpty()) return@synchronized null
+            val tpl = if (preselectedTypeId != null && preselectedTypeId > 0) {
+                cachedTemplatesByType[preselectedTypeId]
+            } else {
+                cachedTemplatesByType[cachedDefaultTypeId] ?: cachedTemplatesByType.values.firstOrNull()
+            } ?: return@synchronized null
+            buildFromTemplateLocked(tpl, preselectedDate)
+        }
+    }
+
+    fun needsFormTokenRefresh(context: Context): Boolean {
+        val baseUrl = UrlNormalizer.getSavedBaseUrl(context)
+        if (baseUrl.isBlank()) return false
+        return synchronized(formCacheLock) {
+            cachedFormBaseUrl != baseUrl ||
+                cachedVerificationToken.isBlank() ||
+                (System.currentTimeMillis() - cachedTokenFetchedAtMs) > FORM_TOKEN_TTL_MS
+        }
+    }
+
+    suspend fun prefetchNewRequestFormTemplate(context: Context) {
+        val appCtx = context.applicationContext
+        if (DemoModeHelper.isDemoEnabled(appCtx)) return
+        val baseUrl = UrlNormalizer.getSavedBaseUrl(appCtx)
+        if (baseUrl.isBlank() || BackgroundAuthHelper.isCredentialBlocked(appCtx)) return
+        val shouldFetch = synchronized(formCacheLock) {
+            ensureDiskTemplatesLoadedLocked(appCtx, baseUrl)
+            val now = System.currentTimeMillis()
+            val hasFresh = cachedFormBaseUrl == baseUrl &&
+                cachedTemplatesByType.isNotEmpty() &&
+                cachedVerificationToken.isNotBlank() &&
+                (now - cachedTokenFetchedAtMs) <= FORM_TOKEN_TTL_MS
+            if (hasFresh) {
+                false
+            } else if (cachedTemplatesByType.isNotEmpty() && (now - lastPrefetchMs) < PREFETCH_COOLDOWN_MS && cachedVerificationToken.isNotBlank()) {
+                false
+            } else {
+                lastPrefetchMs = now
+                true
+            }
+        }
+        if (shouldFetch) {
+            try {
+                fetchRequestFormState(
+                    context = appCtx,
+                    requestId = null,
+                    preselectedDate = null,
+                    preselectedTypeId = null
+                )
+            } catch (_: Exception) {
+            }
+        }
+    }"""
+
+    if "FORM_TEMPLATE_CACHE_FILE" not in text and old_header in text:
+        text = text.replace(old_header, new_header, 1)
+
+    old_fetch_end = """        val html = BackgroundAuthHelper.fetchAuthenticatedPages(context, listOf(targetUrl))?.firstOrNull()
+            ?: return@withContext null
+        parseRequestFormHtml(html, targetUrl)
+    }"""
+
+    new_fetch_end = """        val html = BackgroundAuthHelper.fetchAuthenticatedPages(context, listOf(targetUrl))?.firstOrNull()
+            ?: return@withContext null
+        val parsed = parseRequestFormHtml(html, targetUrl)
+        if (parsed != null && (requestId == null || requestId <= 0)) {
+            saveFormTemplate(
+                context = context,
+                baseUrl = baseUrl,
+                state = parsed,
+                isDefaultType = (preselectedTypeId == null || preselectedTypeId <= 0)
+            )
+        }
+        parsed
+    }"""
+
+    if "saveFormTemplate(" not in text.split("suspend fun fetchRequestFormState(")[-1].split("suspend fun submitRequestForm(")[0] and old_fetch_end in text:
+        text = text.replace(old_fetch_end, new_fetch_end, 1)
+
+    old_submit_params = """        val params = mutableListOf<Pair<String, String>>()
+        for ((k, v) in formState.hiddenFields) {
+            if (k == "FullDayStatusInView") {
+                params.add(k to fullDayCapStr)
+            } else {
+                params.add(k to v)
+            }
+        }"""
+
+    new_submit_params = """        val effectiveHidden = LinkedHashMap(formState.hiddenFields)
+        if (formState.rowId == 0) {
+            val freshMemToken = synchronized(formCacheLock) {
+                if (cachedFormBaseUrl == baseUrl) cachedVerificationToken else ""
+            }
+            if (freshMemToken.isNotBlank()) {
+                effectiveHidden["__RequestVerificationToken"] = freshMemToken
+            }
+        }
+        if (effectiveHidden["__RequestVerificationToken"].isNullOrBlank()) {
+            val freshForm = fetchRequestFormState(
+                context = context,
+                requestId = formState.rowId.takeIf { it > 0 },
+                preselectedTypeId = if (formState.rowId == 0) selectedTypeId else null
+            )
+            if (freshForm != null) {
+                for ((k, v) in freshForm.hiddenFields) {
+                    if (k == "__RequestVerificationToken" || !effectiveHidden.containsKey(k)) {
+                        effectiveHidden[k] = v
+                    }
+                }
+            }
         }
 
-        displayCard.addView(periodDetailsContainer)"""
+        val params = mutableListOf<Pair<String, String>>()
+        for ((k, v) in effectiveHidden) {
+            if (k == "FullDayStatusInView") {
+                params.add(k to fullDayCapStr)
+            } else {
+                params.add(k to v)
+            }
+        }"""
 
-    new_period_block = """        val initialShowShiftPeriods = prefs.getBoolean("show_shift_periods", true)
-        val switchShowShiftPeriods = ui.createToggleRow(
-            parent = displayCard,
-            title = DemoModeHelper.str(context, R.string.ui_e0b683d4),
-            subtitle = DemoModeHelper.str(context, R.string.ui_cdaa07cb),
-            initialChecked = initialShowShiftPeriods
-        )"""
+    if "val effectiveHidden = LinkedHashMap(formState.hiddenFields)" not in text and old_submit_params in text:
+        text = text.replace(old_submit_params, new_submit_params, 1)
 
-    if "periodDetailsContainer" in text and old_period_block in text:
-        text = text.replace(old_period_block, new_period_block, 1)
+    old_retry = """        if (NumeronApiClient.isSessionExpiredResponse(resp)) {
+            val reauthed = BackgroundAuthHelper.ensureAuthenticatedSession(context, forceRefresh = true)
+            if (!reauthed) {
+                return@withContext RequestSubmitResult.Failed(if (en) "Session expired" else "Istunto vanhentunut")
+            }
+            val refreshedForm = fetchRequestFormState(
+                context = context,
+                requestId = formState.rowId.takeIf { it > 0 }
+            )
+            val freshToken = refreshedForm?.hiddenFields?.get("__RequestVerificationToken")
+            if (freshToken.isNullOrBlank()) {
+                return@withContext RequestSubmitResult.Failed(if (en) "Session expired" else "Istunto vanhentunut")
+            }
+            val retriedParams = params.map { (k, v) ->
+                if (k == "__RequestVerificationToken") k to freshToken else k to v
+            }
+            resp = NumeronApiClient.executeAjaxPost(
+                context = context,
+                baseUrl = baseUrl,
+                urlString = postUrl,
+                body = NumeronApiClient.formEncode(retriedParams),
+                accept = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+                refererPath = formState.actionUrl
+            )
+        }"""
 
-    old_rem = "val reminderMins = (editReminder.text.toString().toIntOrNull() ?: 30).coerceIn(1, 240)"
-    new_rem = "val reminderMins = (editReminder.text.toString().toIntOrNull() ?: initialReminderMins).coerceIn(1, 240)"
-    if old_rem in text:
-        text = text.replace(old_rem, new_rem, 1)
+    new_retry = """        val isExpiredResp = NumeronApiClient.isSessionExpiredResponse(resp)
+        val isTokenErrorResp = resp != null && (resp.statusCode == 400 || resp.statusCode == 500)
+        if (isExpiredResp || isTokenErrorResp) {
+            if (isExpiredResp) {
+                val reauthed = BackgroundAuthHelper.ensureAuthenticatedSession(context, forceRefresh = true)
+                if (!reauthed) {
+                    return@withContext RequestSubmitResult.Failed(if (en) "Session expired" else "Istunto vanhentunut")
+                }
+            }
+            val refreshedForm = fetchRequestFormState(
+                context = context,
+                requestId = formState.rowId.takeIf { it > 0 },
+                preselectedTypeId = if (formState.rowId == 0) selectedTypeId else null
+            )
+            val freshToken = refreshedForm?.hiddenFields?.get("__RequestVerificationToken")
+            if (freshToken.isNullOrBlank()) {
+                if (isExpiredResp) {
+                    return@withContext RequestSubmitResult.Failed(if (en) "Session expired" else "Istunto vanhentunut")
+                }
+            } else {
+                var replacedToken = false
+                val retriedParams = params.mapTo(ArrayList(params.size + 1)) { (k, v) ->
+                    if (k == "__RequestVerificationToken") {
+                        replacedToken = true
+                        k to freshToken
+                    } else {
+                        k to v
+                    }
+                }
+                if (!replacedToken) {
+                    retriedParams.add("__RequestVerificationToken" to freshToken)
+                }
+                resp = NumeronApiClient.executeAjaxPost(
+                    context = context,
+                    baseUrl = baseUrl,
+                    urlString = postUrl,
+                    body = NumeronApiClient.formEncode(retriedParams),
+                    accept = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+                    refererPath = formState.actionUrl
+                )
+            }
+        }"""
 
-    old_guard = "val guardMins = (editGuardMinutes.text.toString().toIntOrNull() ?: 15).coerceIn(5, 60)"
-    new_guard = "val guardMins = (editGuardMinutes.text.toString().toIntOrNull() ?: initialGuardMinutes).coerceIn(5, 60)"
-    if old_guard in text:
-        text = text.replace(old_guard, new_guard, 1)
+    if "val isTokenErrorResp =" not in text and old_retry in text:
+        text = text.replace(old_retry, new_retry, 1)
 
     if text != orig:
         write_text_keep_nl(path, text, nl)
-        print("  [PÄIVITETTY] SettingsDialogHelper.kt: tyhjän kentän varaoletus & turha periodDetailsContainer pois")
+        print("  [PÄIVITETTY] NumeronRequestsApi.kt: lomakepohjien muisti-/levyvälimuisti, esilataus & token-uusinta")
         return True
-    print("  [OK - jo sovellettu] SettingsDialogHelper.kt")
+    print("  [OK - jo sovellettu] NumeronRequestsApi.kt")
     return False
 
 
-# 2. ShiftReminderScheduler.kt
-def patch_shift_reminder_scheduler(path: Path) -> bool:
+# 2. NativeRequestsFormSheet.kt
+def patch_native_requests_form_sheet(path: Path) -> bool:
     text, nl = read_text_keep_nl(path)
     orig = text
 
-    old_start_call = """                        val gCode = setForgottenGuardAlarmSafe(
-                            context,
-                            alarmManager,
-                            guardStartTrigger,
-                            current.displayTitle,
-                            startStr,
-                            isEnding = false
-                        )"""
-    new_start_call = """                        val gCode = setForgottenGuardAlarmSafe(
-                            context,
-                            alarmManager,
-                            guardStartTrigger,
-                            current.displayTitle,
-                            startStr,
-                            isEnding = false,
-                            shiftStartMs = current.startMs,
-                            shiftEndMs = current.endMs
-                        )"""
-    if old_start_call in text:
-        text = text.replace(old_start_call, new_start_call, 1)
+    old_show = """    val dialog = UiStyleHelper.createBottomSheetDialog(context, root, accentHex = accentHex)
+    var activeFormJob: Job? = null
+    dialog.setOnDismissListener {
+        activeFormJob?.cancel()
+        activeFormJob = null
+    }
+    val btnClose = Button(context).apply {
+        text = DemoModeHelper.str(context, R.string.ui_a4b30410)
+        isAllCaps = false
+        setTextColor(mutedColor)
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+        background = UiStyleHelper.rippleTransparentBg(context, 12f)
+        setOnClickListener { dialog.dismiss() }
+    }
+    root.addView(btnClose, LayoutParams(LayoutParams.MATCH_PARENT, dp(40)).apply { topMargin = dp(6) })
+    dialog.show()"""
 
-    old_end_call = """                        val gCode = setForgottenGuardAlarmSafe(
-                            context,
-                            alarmManager,
-                            guardEndTrigger,
-                            current.displayTitle,
-                            endStr,
-                            isEnding = true
-                        )"""
-    new_end_call = """                        val gCode = setForgottenGuardAlarmSafe(
-                            context,
-                            alarmManager,
-                            guardEndTrigger,
-                            current.displayTitle,
-                            endStr,
-                            isEnding = true,
-                            shiftStartMs = current.startMs,
-                            shiftEndMs = current.endMs
-                        )"""
-    if old_end_call in text:
-        text = text.replace(old_end_call, new_end_call, 1)
+    new_show = """    val dialog = UiStyleHelper.createBottomSheetDialog(context, root, accentHex = accentHex)
+    var activeFormJob: Job? = null
+    var silentRefreshJob: Job? = null
+    dialog.setOnDismissListener {
+        activeFormJob?.cancel()
+        activeFormJob = null
+        silentRefreshJob?.cancel()
+        silentRefreshJob = null
+    }
+    val btnClose = Button(context).apply {
+        text = DemoModeHelper.str(context, R.string.ui_a4b30410)
+        isAllCaps = false
+        setTextColor(mutedColor)
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+        background = UiStyleHelper.rippleTransparentBg(context, 12f)
+        setOnClickListener { dialog.dismiss() }
+    }
+    root.addView(btnClose, LayoutParams(LayoutParams.MATCH_PARENT, dp(40)).apply { topMargin = dp(6) })"""
 
-    old_guard_fn = """    private fun setForgottenGuardAlarmSafe(
-        context: Context,
-        alarmManager: AlarmManager,
-        triggerMs: Long,
-        title: String,
-        timeStr: String,
-        isEnding: Boolean
-    ): Int {
-        val reqCode = 500_000 + (((triggerMs / 60_000L).toInt() and 0x3FFFF) * 2) + (if (isEnding) 1 else 0)
-        val intent = Intent(context, ShiftReminderReceiver.InternalReceiver::class.java).apply {
-            action = ShiftReminderReceiver.ACTION_FORGOTTEN_STAMP_CHECK
-            putExtra("SHIFT_TITLE", title)
-            putExtra("SHIFT_TIME", timeStr)
-            putExtra("IS_ENDING", isEnding)
-        }
-        scheduleAlarmBroadcast(context, alarmManager, reqCode, intent, triggerMs)
-        return reqCode
-    }"""
+    if "var silentRefreshJob: Job? = null" not in text and old_show in text:
+        text = text.replace(old_show, new_show, 1)
 
-    new_guard_fn = """    private fun setForgottenGuardAlarmSafe(
-        context: Context,
-        alarmManager: AlarmManager,
-        triggerMs: Long,
-        title: String,
-        timeStr: String,
-        isEnding: Boolean,
-        shiftStartMs: Long = 0L,
-        shiftEndMs: Long = 0L
-    ): Int {
-        val reqCode = 500_000 + (((triggerMs / 60_000L).toInt() and 0x3FFFF) * 2) + (if (isEnding) 1 else 0)
-        val intent = Intent(context, ShiftReminderReceiver.InternalReceiver::class.java).apply {
-            action = ShiftReminderReceiver.ACTION_FORGOTTEN_STAMP_CHECK
-            putExtra("SHIFT_TITLE", title)
-            putExtra("SHIFT_TIME", timeStr)
-            putExtra("IS_ENDING", isEnding)
-            if (shiftStartMs > 0L) {
-                putExtra("SHIFT_START_MS", shiftStartMs)
-            }
-            if (shiftEndMs > 0L) {
-                putExtra("SHIFT_END_MS", shiftEndMs)
-            }
-        }
-        scheduleAlarmBroadcast(context, alarmManager, reqCode, intent, triggerMs)
-        return reqCode
-    }"""
+    old_pop_head = """        var activeState = initialState
+        var selectedTypeId = activeState.selectedTypeId
+        var isFullDay = activeState.isFullDay"""
 
-    if old_guard_fn in text:
-        text = text.replace(old_guard_fn, new_guard_fn, 1)
+    new_pop_head = """        var activeState = initialState
+        var selectedTypeId = activeState.selectedTypeId
+        var isFullDay = activeState.isFullDay
+        var editInfoRef: EditText? = null"""
 
-    if text != orig:
-        write_text_keep_nl(path, text, nl)
-        print("  [PÄIVITETTY] ShiftReminderScheduler.kt: SHIFT_START_MS/SHIFT_END_MS vahtihälytykseen")
-        return True
-    print("  [OK - jo sovellettu] ShiftReminderScheduler.kt")
-    return False
+    if "var editInfoRef: EditText? = null" not in text and old_pop_head in text:
+        text = text.replace(old_pop_head, new_pop_head, 1)
 
+    # Bind editInfoRef right after editInfo creation
+    old_edit_info_end = """        UiStyleHelper.attachCharCounter(editInfo, txtCounter, 255)"""
+    new_edit_info_end = """        editInfoRef = editInfo
+        UiStyleHelper.attachCharCounter(editInfo, txtCounter, 255)"""
+    if "editInfoRef = editInfo" not in text and old_edit_info_end in text:
+        text = text.replace(old_edit_info_end, new_edit_info_end, 1)
 
-# 3. ShiftReminderReceiver.kt
-def patch_shift_reminder_receiver(path: Path) -> bool:
-    text, nl = read_text_keep_nl(path)
-    orig = text
-
-    old_guard_block = """                val title = intent.getStringExtra("SHIFT_TITLE") ?: if (DemoModeHelper.isEnglish(appCtx)) "Work Shift" else "Työvuoro"
-                val timeStr = intent.getStringExtra("SHIFT_TIME") ?: ""
-                val isEnding = intent.getBooleanExtra("IS_ENDING", false)
-
-                val pendingResult = goAsync()"""
-
-    new_guard_block = """                val title = intent.getStringExtra("SHIFT_TITLE") ?: if (DemoModeHelper.isEnglish(appCtx)) "Work Shift" else "Työvuoro"
-                val timeStr = intent.getStringExtra("SHIFT_TIME") ?: ""
-                val isEnding = intent.getBooleanExtra("IS_ENDING", false)
-                val shiftStartMs = intent.getLongExtra("SHIFT_START_MS", 0L)
-                val shiftEndMs = intent.getLongExtra("SHIFT_END_MS", 0L)
-                val guardTargetMs = if (isEnding) shiftEndMs else shiftStartMs
-                val currentGuardMins = prefs.getInt("forgotten_stamp_guard_minutes", 15).coerceIn(5, 60)
-                val minAllowedGuardMs = (currentGuardMins - 2L).coerceAtLeast(1L) * 60_000L
-                if (guardTargetMs > 0L && (System.currentTimeMillis() - guardTargetMs) < minAllowedGuardMs) {
-                    val pendingResult = goAsync()
-                    AppCoroutines.launchIo {
-                        try {
-                            try {
-                                CalendarSyncHelper.scheduleShiftReminders(appCtx)
-                            } catch (_: Exception) {
+    # Instant type switch from cache + preserve typed info text
+    old_type_switch = """                        if (opt.id != selectedTypeId) {
+                            formBox.visibility = View.GONE
+                            loadingBox.visibility = View.VISIBLE
+                            activeFormJob?.cancel()
+                            activeFormJob = scope.launch {
+                                val reloaded = NumeronRequestsApi.fetchRequestFormState(
+                                    context = context,
+                                    requestId = null,
+                                    preselectedDate = dateFrom,
+                                    preselectedTypeId = opt.id
+                                )
+                                if (reloaded != null) {
+                                    populateForm(reloaded, minAllowedDate, dateFrom)
+                                } else {
+                                    selectedTypeId = opt.id
+                                    btnType.text = opt.label
+                                    loadingBox.visibility = View.GONE
+                                    formBox.visibility = View.VISIBLE
+                                }
                             }
-                        } finally {
-                            pendingResult.finish()
-                        }
-                    }
-                    return
-                }
+                        }"""
 
-                val pendingResult = goAsync()"""
+    new_type_switch = """                        if (opt.id != selectedTypeId) {
+                            val preservedInfo = editInfoRef?.text?.toString().orEmpty()
+                            val fmtSwitchDmy = NativeRequestsView.FMT_DATE
+                            val cachedTypeState = NumeronRequestsApi.getMemoryCachedNewRequestFormTemplate(
+                                context = context,
+                                preselectedDate = dateFrom,
+                                preselectedTypeId = opt.id
+                            )
+                            if (cachedTypeState != null) {
+                                val endStr = if (cachedTypeState.isOneDayOnly || dateTo.isBefore(dateFrom)) {
+                                    dateFrom.format(fmtSwitchDmy)
+                                } else {
+                                    dateTo.format(fmtSwitchDmy)
+                                }
+                                populateForm(
+                                    cachedTypeState.copy(
+                                        dateFromText = dateFrom.format(fmtSwitchDmy),
+                                        dateToText = endStr,
+                                        infoText = preservedInfo
+                                    ),
+                                    minAllowedDate,
+                                    dateFrom
+                                )
+                            } else {
+                                formBox.visibility = View.GONE
+                                loadingBox.visibility = View.VISIBLE
+                                activeFormJob?.cancel()
+                                activeFormJob = scope.launch {
+                                    val diskCached = withContext(Dispatchers.IO) {
+                                        NumeronRequestsApi.getCachedNewRequestFormTemplate(
+                                            context = context,
+                                            preselectedDate = dateFrom,
+                                            preselectedTypeId = opt.id
+                                        )
+                                    }
+                                    val reloaded = diskCached ?: NumeronRequestsApi.fetchRequestFormState(
+                                        context = context,
+                                        requestId = null,
+                                        preselectedDate = dateFrom,
+                                        preselectedTypeId = opt.id
+                                    )
+                                    if (!dialog.isShowing) return@launch
+                                    if (reloaded != null) {
+                                        val endStr = if (reloaded.isOneDayOnly || dateTo.isBefore(dateFrom)) {
+                                            dateFrom.format(fmtSwitchDmy)
+                                        } else {
+                                            dateTo.format(fmtSwitchDmy)
+                                        }
+                                        populateForm(
+                                            reloaded.copy(
+                                                dateFromText = dateFrom.format(fmtSwitchDmy),
+                                                dateToText = endStr,
+                                                infoText = preservedInfo
+                                            ),
+                                            minAllowedDate,
+                                            dateFrom
+                                        )
+                                    } else {
+                                        selectedTypeId = opt.id
+                                        btnType.text = opt.label
+                                        loadingBox.visibility = View.GONE
+                                        formBox.visibility = View.VISIBLE
+                                    }
+                                }
+                            }
+                        }"""
 
-    if "val minAllowedGuardMs =" not in text and old_guard_block in text:
-        text = text.replace(old_guard_block, new_guard_block, 1)
+    if "val cachedTypeState = NumeronRequestsApi.getMemoryCachedNewRequestFormTemplate(" not in text and old_type_switch in text:
+        text = text.replace(old_type_switch, new_type_switch, 1)
 
-    old_timeout = "hasFutureCountdown -> ((targetTimeMs + 30L * 60_000L) - nowMs).coerceIn(30L * 60_000L, 90L * 60_000L)"
-    new_timeout = "hasFutureCountdown -> ((targetTimeMs + 30L * 60_000L) - nowMs).coerceIn(30L * 60_000L, 270L * 60_000L)"
-    if old_timeout in text:
-        text = text.replace(old_timeout, new_timeout, 1)
-
-    if text != orig:
-        write_text_keep_nl(path, text, nl)
-        print("  [PÄIVITETTY] ShiftReminderReceiver.kt: vahtiviiveen validointi & 270 min Live Pill -aikakatkaisu")
-        return True
-    print("  [OK - jo sovellettu] ShiftReminderReceiver.kt")
-    return False
-
-
-# 4. NativeShiftsSearchSheet.kt
-def patch_native_shifts_search_sheet(path: Path) -> bool:
-    text, nl = read_text_keep_nl(path)
-    orig = text
-
-    old_search_branch = """        } else {
-            val sortedDates = loadedDaysMap.keys.filter { !it.isBefore(today) }.sorted()
-            for (d in sortedDates) {
-                if (rows.size >= 14) break
-                val day = loadedDaysMap[d] ?: continue
-                val dow = (if (en) EN_WEEKDAYS else FI_WEEKDAYS)[d.dayOfWeek.value - 1]
-                for (s in day.shifts) {
-                    val kind = classifyShift(s)
-                    if (kind.name == selectedFilter) {
-                        val col = when (kind) {
-                            ShiftKind.NIGHT -> "#A855F7"
-                            ShiftKind.EVENING -> "#F59E0B"
-                            ShiftKind.MORNING -> "#22C55E"
-                        }
-                        val loc = s.location.takeIf { it.isNotBlank() }?.let { " • $it" }.orEmpty()
-                        rows.add(SearchRow(d, "$dow ${d.format(FMT_DATE_SINGLE)}", "${s.startText}–${s.endText}$loc", col))
-                    }
-                }
+    # Instant initial open from memory/disk cache + silent background token refresh
+    old_tail_load = """    activeFormJob = scope.launch {
+        val minAllowedDate = if (!isEdit) {
+            withContext(Dispatchers.IO) {
+                ShiftDomainUtils.resolveFirstAllowedNewRequestDate(context)
             }
-        }"""
-
-    new_search_branch = """        } else {
-            val prefs = context.getSharedPreferences("NumeronPrefs", Context.MODE_PRIVATE)
-            val morningRgb = prefs.getInt("color_morning_rgb", SettingsDialogHelper.DEFAULT_MORNING_RGB)
-            val eveningRgb = prefs.getInt("color_evening_rgb", SettingsDialogHelper.DEFAULT_EVENING_RGB)
-            val nightRgb = prefs.getInt("color_night_rgb", SettingsDialogHelper.DEFAULT_NIGHT_RGB)
-            val highlightOther = prefs.getBoolean("highlight_other_location_shifts", true)
-            val homeUnit = prefs.getString("home_unit_name", "").orEmpty()
-            val sortedDates = loadedDaysMap.keys.filter { !it.isBefore(today) }.sorted()
-            for (d in sortedDates) {
-                if (rows.size >= 14) break
-                val day = loadedDaysMap[d] ?: continue
-                val dow = (if (en) EN_WEEKDAYS else FI_WEEKDAYS)[d.dayOfWeek.value - 1]
-                for (s in day.shifts) {
-                    val kind = classifyShift(s)
-                    if (kind.name == selectedFilter) {
-                        val rgb = pickShiftRgb(s, morningRgb, eveningRgb, nightRgb)
-                        val col = String.format(java.util.Locale.US, "#%06X", 0xFFFFFF and rgb)
-                        val isOtherLoc = highlightOther && isOtherLocationShift(s, homeUnit)
-                        val otherPrefix = if (isOtherLoc) "↗ " else ""
-                        val loc = s.location.takeIf { it.isNotBlank() }?.let { " • $it" }.orEmpty()
-                        rows.add(SearchRow(d, "$dow ${d.format(FMT_DATE_SINGLE)}", "$otherPrefix${s.startText}–${s.endText}$loc", col))
-                    }
-                }
-            }
-        }"""
-
-    if 'val morningRgb = prefs.getInt("color_morning_rgb"' not in text and old_search_branch in text:
-        text = text.replace(old_search_branch, new_search_branch, 1)
-
-    text = remove_unused_imports(text, ["import fi.numeron.vuorovahti.NativeShiftsView.ShiftKind"])
-
-    if text != orig:
-        write_text_keep_nl(path, text, nl)
-        print("  [PÄIVITETTY] NativeShiftsSearchSheet.kt: käyttäjän vuorovärit & muun toimipisteen korostus")
-        return True
-    print("  [OK - jo sovellettu] NativeShiftsSearchSheet.kt")
-    return False
-
-
-# 5. NativeShiftsDialogs.kt
-def patch_native_shifts_dialogs(path: Path) -> bool:
-    text, nl = read_text_keep_nl(path)
-    orig = text
-
-    old_shift_cards = """    var hasAny = false
-    dayData?.shifts?.forEach { shift ->
-        hasAny = true
-        val card = LinearLayout(context).apply {
-            orientation = VERTICAL
-            background = UiStyleHelper.cardCornerAccentBg(
-                context = context,
-                fillHex = altBg,
-                radiusDp = 14f,
-                accentHex = UiStyleHelper.accentHex(context),
-                strong = true
-            )
-            setPadding(dp(14), dp(12), dp(14), dp(12))
+        } else {
+            null
         }
-        card.addView(
-            TextView(context).apply {
-                text = "${shift.startText} – ${shift.endText}"
-                setTextColor(Color.parseColor(UiStyleHelper.accentHex(context)))
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
-                setTypeface(null, Typeface.BOLD)
-                UiStyleHelper.applyTabularNums(this)
-            }
+        if (!dialog.isShowing) return@launch
+        val effectivePreselectedDate = when {
+            isEdit -> preselectedDate
+            preselectedDate != null && minAllowedDate != null && preselectedDate.isBefore(minAllowedDate) -> minAllowedDate
+            preselectedDate != null -> preselectedDate
+            else -> minAllowedDate
+        }
+        val loaded = NumeronRequestsApi.fetchRequestFormState(
+            context = context,
+            requestId = requestId,
+            preselectedDate = effectivePreselectedDate,
+            preselectedTypeId = preselectedTypeId
         )
-        val cleanLoc = shift.location.replace(NativeShiftsView.LEADING_NUMS_REGEX, "").trim()
-        if (cleanLoc.isNotEmpty()) {
-            card.addView(
+        if (!dialog.isShowing) return@launch
+        if (loaded != null) {
+            populateForm(loaded, minAllowedDate, effectivePreselectedDate)
+        } else {
+            loadingBox.visibility = View.GONE
+            formBox.visibility = View.VISIBLE
+            val (errBg, errBd, errFg) = UiStyleHelper.negativeColors(context)
+            formBox.addView(
                 TextView(context).apply {
-                    text = cleanLoc
-                    setTextColor(Color.parseColor(UiStyleHelper.textPrimaryHex(context)))
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
+                    text = DemoModeHelper.str(context, R.string.ui_42c00669)
+                    setTextColor(Color.parseColor(errFg))
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
                     setTypeface(null, Typeface.BOLD)
-                    setPadding(0, dp(3), 0, 0)
+                    background = UiStyleHelper.hairlineBg(context, errBg, 12f, errBd)
+                    setPadding(dp(14), dp(12), dp(14), dp(12))
                 }
             )
-        }"""
-
-    new_shift_cards = """    val dialogPrefs = context.getSharedPreferences("NumeronPrefs", Context.MODE_PRIVATE)
-    val highlightOther = dialogPrefs.getBoolean("highlight_other_location_shifts", true)
-    val homeUnit = dialogPrefs.getString("home_unit_name", "").orEmpty()
-
-    var hasAny = false
-    dayData?.shifts?.forEach { shift ->
-        hasAny = true
-        val isOtherLoc = highlightOther && isOtherLocationShift(shift, homeUnit)
-        val cardAccentHex = if (isOtherLoc) UiStyleHelper.accentAltHex(context) else UiStyleHelper.accentHex(context)
-        val card = LinearLayout(context).apply {
-            orientation = VERTICAL
-            background = UiStyleHelper.cardCornerAccentBg(
-                context = context,
-                fillHex = altBg,
-                radiusDp = 14f,
-                accentHex = cardAccentHex,
-                strong = true
-            )
-            setPadding(dp(14), dp(12), dp(14), dp(12))
         }
-        card.addView(
-            TextView(context).apply {
-                text = if (isOtherLoc) "↗ ${shift.startText} – ${shift.endText}" else "${shift.startText} – ${shift.endText}"
-                setTextColor(Color.parseColor(cardAccentHex))
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
-                setTypeface(null, Typeface.BOLD)
-                UiStyleHelper.applyTabularNums(this)
+    }"""
+
+    new_tail_load = """    fun launchSilentTokenRefreshIfNeeded(targetDate: LocalDate?, typeId: Int?) {
+        if (!NumeronRequestsApi.needsFormTokenRefresh(context)) return
+        silentRefreshJob?.cancel()
+        silentRefreshJob = scope.launch {
+            try {
+                NumeronRequestsApi.fetchRequestFormState(
+                    context = context,
+                    requestId = null,
+                    preselectedDate = targetDate,
+                    preselectedTypeId = typeId
+                )
+            } catch (_: Exception) {
             }
+        }
+    }
+
+    val instantMinDate = if (!isEdit) ShiftDomainUtils.resolveFirstAllowedNewRequestDate(context) else null
+    val instantDate = when {
+        isEdit -> preselectedDate
+        preselectedDate != null && instantMinDate != null && preselectedDate.isBefore(instantMinDate) -> instantMinDate
+        preselectedDate != null -> preselectedDate
+        else -> instantMinDate
+    }
+    val memCachedNewForm = if (!isEdit) {
+        NumeronRequestsApi.getMemoryCachedNewRequestFormTemplate(
+            context = context,
+            preselectedDate = instantDate,
+            preselectedTypeId = preselectedTypeId
         )
-        val cleanLoc = shift.location.replace(NativeShiftsView.LEADING_NUMS_REGEX, "").trim()
-        if (cleanLoc.isNotEmpty()) {
-            card.addView(
-                TextView(context).apply {
-                    text = cleanLoc
-                    setTextColor(Color.parseColor(UiStyleHelper.textPrimaryHex(context)))
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
-                    setTypeface(null, Typeface.BOLD)
-                    setPadding(0, dp(3), 0, 0)
+    } else {
+        null
+    }
+
+    dialog.show()
+
+    if (memCachedNewForm != null) {
+        populateForm(memCachedNewForm, instantMinDate, instantDate)
+        launchSilentTokenRefreshIfNeeded(instantDate, memCachedNewForm.selectedTypeId)
+    } else {
+        activeFormJob = scope.launch {
+            if (!isEdit) {
+                val diskCached = withContext(Dispatchers.IO) {
+                    NumeronRequestsApi.getCachedNewRequestFormTemplate(
+                        context = context,
+                        preselectedDate = instantDate,
+                        preselectedTypeId = preselectedTypeId
+                    )
                 }
+                if (!dialog.isShowing) return@launch
+                if (diskCached != null) {
+                    populateForm(diskCached, instantMinDate, instantDate)
+                    launchSilentTokenRefreshIfNeeded(instantDate, diskCached.selectedTypeId)
+                    return@launch
+                }
+            }
+            val loaded = NumeronRequestsApi.fetchRequestFormState(
+                context = context,
+                requestId = requestId,
+                preselectedDate = instantDate,
+                preselectedTypeId = preselectedTypeId
             )
-        }"""
+            if (!dialog.isShowing) return@launch
+            if (loaded != null) {
+                populateForm(loaded, instantMinDate, instantDate)
+            } else {
+                loadingBox.visibility = View.GONE
+                formBox.visibility = View.VISIBLE
+                val (errBg, errBd, errFg) = UiStyleHelper.negativeColors(context)
+                formBox.addView(
+                    TextView(context).apply {
+                        text = DemoModeHelper.str(context, R.string.ui_42c00669)
+                        setTextColor(Color.parseColor(errFg))
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+                        setTypeface(null, Typeface.BOLD)
+                        background = UiStyleHelper.hairlineBg(context, errBg, 12f, errBd)
+                        setPadding(dp(14), dp(12), dp(14), dp(12))
+                    }
+                )
+            }
+        }
+    }"""
 
-    if "val dialogPrefs = context.getSharedPreferences(" not in text and old_shift_cards in text:
-        text = text.replace(old_shift_cards, new_shift_cards, 1)
+    if "fun launchSilentTokenRefreshIfNeeded(" not in text and old_tail_load in text:
+        text = text.replace(old_tail_load, new_tail_load, 1)
 
     if text != orig:
         write_text_keep_nl(path, text, nl)
-        print("  [PÄIVITETTY] NativeShiftsDialogs.kt: muun toimipisteen korostus päiväkortissa")
+        print("  [PÄIVITETTY] NativeRequestsFormSheet.kt: välitön avaus & tyyppivaihto välimuistista")
         return True
-    print("  [OK - jo sovellettu] NativeShiftsDialogs.kt")
+    print("  [OK - jo sovellettu] NativeRequestsFormSheet.kt")
     return False
 
 
-# 6. ScheduleShareHelper.kt
-def patch_schedule_share_helper(path: Path) -> bool:
+# 3. NativeRequestsView.kt (taustaesilataus välilehden avauksessa)
+def patch_native_requests_view(path: Path) -> bool:
     text, nl = read_text_keep_nl(path)
     orig = text
 
-    old_share_opts = """        addOptionButton(
-            if (en) "Share 3-week period as image ($periodLabel)" else "Jaa 3 vko työvuorolista kuvana ($periodLabel)",
-            primary = true
-        ) {
-            shareAsPng(context, periodTitle, periodStart, periodEnd, allDayMap)
+    old_on_show = """    fun onShow(forceNetwork: Boolean = false) {
+        applyThemeColors(reRenderList = false)
+        updateLocalizedLabels()
+        loadRequests(forceNetwork = forceNetwork, fromSwipe = false)
+    }"""
+
+    new_on_show = """    fun onShow(forceNetwork: Boolean = false) {
+        applyThemeColors(reRenderList = false)
+        updateLocalizedLabels()
+        loadRequests(forceNetwork = forceNetwork, fromSwipe = false)
+        val appCtx = context.applicationContext
+        AppCoroutines.launchIo {
+            NumeronRequestsApi.prefetchNewRequestFormTemplate(appCtx)
         }
+    }"""
 
-        addOptionButton(
-            if (en) "Share 3-week period as text ($periodLabel)" else "Jaa 3 vko työvuorolista tekstinä ($periodLabel)",
-            primary = false
-        ) {
-            shareAsText(context, periodTitle, periodStart, periodEnd, allDayMap)
-        }
-
-        addOptionButton(
-            if (en) "Share month as image ($monthTitle)" else "Jaa kuukausi kuvana ($monthTitle)",
-            primary = false
-        ) {
-            shareAsPng(context, monthTitle, monthStart, monthEnd, allDayMap)
-        }"""
-
-    new_share_opts = """        val showShiftPeriods = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .getBoolean("show_shift_periods", true)
-
-        if (showShiftPeriods) {
-            addOptionButton(
-                if (en) "Share 3-week period as image ($periodLabel)" else "Jaa 3 vko työvuorolista kuvana ($periodLabel)",
-                primary = true
-            ) {
-                shareAsPng(context, periodTitle, periodStart, periodEnd, allDayMap)
-            }
-
-            addOptionButton(
-                if (en) "Share 3-week period as text ($periodLabel)" else "Jaa 3 vko työvuorolista tekstinä ($periodLabel)",
-                primary = false
-            ) {
-                shareAsText(context, periodTitle, periodStart, periodEnd, allDayMap)
-            }
-        }
-
-        addOptionButton(
-            if (en) "Share month as image ($monthTitle)" else "Jaa kuukausi kuvana ($monthTitle)",
-            primary = !showShiftPeriods
-        ) {
-            shareAsPng(context, monthTitle, monthStart, monthEnd, allDayMap)
-        }"""
-
-    if "val showShiftPeriods =" not in text and old_share_opts in text:
-        text = text.replace(old_share_opts, new_share_opts, 1)
-
-    old_text_prefs = """        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val showHolidays = prefs.getBoolean("show_finnish_holidays", true)
-        val dows = if (en) ShiftDomainUtils.EN_WEEKDAYS else ShiftDomainUtils.FI_WEEKDAYS"""
-
-    new_text_prefs = """        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val showHolidays = prefs.getBoolean("show_finnish_holidays", true)
-        val highlightOther = prefs.getBoolean("highlight_other_location_shifts", true)
-        val homeUnit = prefs.getString("home_unit_name", "").orEmpty()
-        val dows = if (en) ShiftDomainUtils.EN_WEEKDAYS else ShiftDomainUtils.FI_WEEKDAYS"""
-
-    if old_text_prefs in text:
-        text = text.replace(old_text_prefs, new_text_prefs, 1)
-
-    old_text_shift = """                day?.shifts?.forEach { s ->
-                    shiftCount++
-                    totalMin += shiftDurationMinutes(d, s)
-                    val loc = s.location.takeIf { it.isNotBlank() }?.let { " ($it)" }.orEmpty()
-                    items.add("${s.startText}–${s.endText}$loc")
-                }"""
-
-    new_text_shift = """                day?.shifts?.forEach { s ->
-                    shiftCount++
-                    totalMin += shiftDurationMinutes(d, s)
-                    val isOtherLoc = highlightOther && s.location.isNotBlank() &&
-                        ShiftDomainUtils.isOtherLocation(homeUnit, s.location, s.rawTitle)
-                    val prefix = if (isOtherLoc) "↗ " else ""
-                    val loc = s.location.takeIf { it.isNotBlank() }?.let { " ($it)" }.orEmpty()
-                    items.add("$prefix${s.startText}–${s.endText}$loc")
-                }"""
-
-    if old_text_shift in text:
-        text = text.replace(old_text_shift, new_text_shift, 1)
-
-    old_png_prefs = """        val showHolidays = prefs.getBoolean("show_finnish_holidays", true)
-        val tintedShifts = UiStyleHelper.isTintedShifts(context)"""
-
-    new_png_prefs = """        val showHolidays = prefs.getBoolean("show_finnish_holidays", true)
-        val highlightOther = prefs.getBoolean("highlight_other_location_shifts", true)
-        val homeUnit = prefs.getString("home_unit_name", "").orEmpty()
-        val otherLocStrokeColor = Color.parseColor("#F59E0B")
-        val tintedShifts = UiStyleHelper.isTintedShifts(context)"""
-
-    if "val otherLocStrokeColor =" not in text and old_png_prefs in text:
-        text = text.replace(old_png_prefs, new_png_prefs, 1)
-
-    old_png_draw = """                        badgeTextPaint.color = fg
-                        canvas.drawText(shift.startText, x + colW / 2f, itemY + 23f, badgeTextPaint)
-                        canvas.drawText(shift.endText, x + colW / 2f, itemY + 46f, badgeTextPaint)"""
-
-    new_png_draw = """                        val isOtherLoc = highlightOther && shift.location.isNotBlank() &&
-                            ShiftDomainUtils.isOtherLocation(homeUnit, shift.location, shift.rawTitle)
-                        if (isOtherLoc) {
-                            val prevStrokeW = strokePaint.strokeWidth
-                            strokePaint.strokeWidth = 3f
-                            strokePaint.color = otherLocStrokeColor
-                            canvas.drawRoundRect(badgeRect, 10f, 10f, strokePaint)
-                            strokePaint.strokeWidth = prevStrokeW
-                            strokePaint.color = borderColor
-                        }
-                        badgeTextPaint.color = fg
-                        val startLine = if (isOtherLoc) "↗ ${shift.startText}" else shift.startText
-                        canvas.drawText(startLine, x + colW / 2f, itemY + 23f, badgeTextPaint)
-                        canvas.drawText(shift.endText, x + colW / 2f, itemY + 46f, badgeTextPaint)"""
-
-    if "val startLine = if (isOtherLoc)" not in text and old_png_draw in text:
-        text = text.replace(old_png_draw, new_png_draw, 1)
+    if "NumeronRequestsApi.prefetchNewRequestFormTemplate(" not in text and old_on_show in text:
+        text = text.replace(old_on_show, new_on_show, 1)
 
     if text != orig:
         write_text_keep_nl(path, text, nl)
-        print("  [PÄIVITETTY] ScheduleShareHelper.kt: show_shift_periods & muun toimipisteen korostus jaossa")
+        print("  [PÄIVITETTY] NativeRequestsView.kt: esilataa uuden toiveen lomakepohjan taustalla")
         return True
-    print("  [OK - jo sovellettu] ScheduleShareHelper.kt")
+    print("  [OK - jo sovellettu] NativeRequestsView.kt")
     return False
 
 
-# 7. QuickStampGreetingHelper.kt
-def patch_quick_stamp_greeting_helper(path: Path) -> bool:
+# 4. MainActivity.kt (levyesilataus + taustaprefetch käynnistyksessä)
+def patch_main_activity(path: Path) -> bool:
     text, nl = read_text_keep_nl(path)
     orig = text
 
-    old_hol = """                // 4. Arkipyhävapaa tänään (aatto) tai huomenna
-                val todayHoliday = FinnishHolidays.getHolidayName(today, en)
-                val tomorrowHoliday = FinnishHolidays.getHolidayName(tomorrow, en)"""
+    old_preload = """            CalendarChangeTracker.preload(this@MainActivity)
+            NumeronCacheStore.loadCachedBulletins(this@MainActivity)"""
+    new_preload = """            CalendarChangeTracker.preload(this@MainActivity)
+            NumeronCacheStore.loadCachedBulletins(this@MainActivity)
+            NumeronRequestsApi.preloadFormTemplatesFromDisk(this@MainActivity)"""
+    if "NumeronRequestsApi.preloadFormTemplatesFromDisk(" not in text and old_preload in text:
+        text = text.replace(old_preload, new_preload, 1)
 
-    new_hol = """                // 4. Arkipyhävapaa tänään (aatto) tai huomenna
-                val showHolidays = context.getSharedPreferences(ShiftDomainUtils.PREFS_NAME, Context.MODE_PRIVATE)
-                    .getBoolean("show_finnish_holidays", true)
-                val todayHoliday = if (showHolidays) FinnishHolidays.getHolidayName(today, en) else null
-                val tomorrowHoliday = if (showHolidays) FinnishHolidays.getHolidayName(tomorrow, en) else null"""
-
-    if "val showHolidays = context.getSharedPreferences(" not in text and old_hol in text:
-        text = text.replace(old_hol, new_hol, 1)
+    old_bg = """                if (!DemoModeHelper.isDemoEnabled(this@MainActivity)) {
+                    SupportBillingHelper.consumeUnfinishedPurchasesInBackground(this@MainActivity)
+                }"""
+    new_bg = """                if (!DemoModeHelper.isDemoEnabled(this@MainActivity)) {
+                    SupportBillingHelper.consumeUnfinishedPurchasesInBackground(this@MainActivity)
+                    NumeronRequestsApi.prefetchNewRequestFormTemplate(this@MainActivity)
+                }"""
+    if "NumeronRequestsApi.prefetchNewRequestFormTemplate(" not in text and old_bg in text:
+        text = text.replace(old_bg, new_bg, 1)
 
     if text != orig:
         write_text_keep_nl(path, text, nl)
-        print("  [PÄIVITETTY] QuickStampGreetingHelper.kt: show_finnish_holidays-asetuksen tarkistus")
+        print("  [PÄIVITETTY] MainActivity.kt: lomakepohjan levyesilataus & taustaprefetch")
         return True
-    print("  [OK - jo sovellettu] QuickStampGreetingHelper.kt")
+    print("  [OK - jo sovellettu] MainActivity.kt")
+    return False
+
+
+# 5. BackgroundAuthHelper.kt & DemoModeHelper.kt (välimuistin tyhjennys)
+def patch_cache_invalidation(pkg: Path) -> int:
+    changed = 0
+
+    bah = pkg / "BackgroundAuthHelper.kt"
+    text, nl = read_text_keep_nl(bah)
+    orig = text
+    old_clear = "            NumeronCacheStore.clearMemoryCaches()"
+    new_clear = (
+        "            NumeronCacheStore.clearMemoryCaches()\n"
+        "            NumeronRequestsApi.clearFormTemplateCache(context)"
+    )
+    if "NumeronRequestsApi.clearFormTemplateCache(" not in text and old_clear in text:
+        text = text.replace(old_clear, new_clear, 1)
+    if text != orig:
+        write_text_keep_nl(bah, text, nl)
+        print("  [PÄIVITETTY] BackgroundAuthHelper.kt: tyhjentää lomakevälimuistin clearSessionCache():ssa")
+        changed += 1
+    else:
+        print("  [OK - jo sovellettu] BackgroundAuthHelper.kt")
+
+    dm = pkg / "DemoModeHelper.kt"
+    text, nl = read_text_keep_nl(dm)
+    orig = text
+    old_dm = "                NumeronCacheStore.clearMemoryCaches()"
+    new_dm = (
+        "                NumeronCacheStore.clearMemoryCaches()\n"
+        "                NumeronRequestsApi.clearFormTemplateCache(appCtx)"
+    )
+    if "NumeronRequestsApi.clearFormTemplateCache(" not in text and old_dm in text:
+        text = text.replace(old_dm, new_dm, 1)
+    if text != orig:
+        write_text_keep_nl(dm, text, nl)
+        print("  [PÄIVITETTY] DemoModeHelper.kt: tyhjentää lomakevälimuistin demotilasta poistuttaessa")
+        changed += 1
+    else:
+        print("  [OK - jo sovellettu] DemoModeHelper.kt")
+
+    return changed
+
+
+# 6. ShiftDomainUtils.kt (optimoi resolveFirstAllowedNewRequestDate)
+def patch_shift_domain_utils(path: Path) -> bool:
+    text, nl = read_text_keep_nl(path)
+    orig = text
+
+    old_fn = """    fun resolveFirstAllowedNewRequestDate(context: Context): LocalDate {
+        val today = LocalDate.now()
+        val anchorMonday = resolvePeriodAnchorMonday(context)
+        val currentRange = resolvePeriodRange(today, anchorMonday)
+        var candidate = currentRange.end.plusDays(1L)
+        if (!candidate.isAfter(today)) {
+            candidate = today.plusDays(1L)
+        }
+        for (i in 0 until 366) {
+            if (!isNewRequestBlockedForPeriod(context, candidate)) {
+                return candidate
+            }
+            candidate = candidate.plusDays(1L)
+        }
+        return currentRange.start.plusDays(3L * PERIOD_DAYS)
+    }"""
+
+    new_fn = """    fun resolveFirstAllowedNewRequestDate(context: Context): LocalDate {
+        val today = LocalDate.now()
+        val anchorMonday = resolvePeriodAnchorMonday(context)
+        val currentRange = resolvePeriodRange(today, anchorMonday)
+        val currentIdx = currentRange.index
+        val deadlines = if (DemoModeHelper.isDemoEnabled(context)) {
+            parseRequestDeadlinesFromBulletins(DemoModeHelper.generateDemoBulletins(context))
+        } else {
+            NumeronCacheStore.getCurrentBulletinDeadlines(context)
+        }
+        var candidate = currentRange.end.plusDays(1L)
+        if (!candidate.isAfter(today)) {
+            candidate = today.plusDays(1L)
+        }
+        for (i in 0 until 366) {
+            val targetIdx = resolvePeriodRange(candidate, anchorMonday).index
+            if (targetIdx > currentIdx) {
+                val dl = deadlines.firstOrNull { d ->
+                    !candidate.isBefore(d.periodStart) && !candidate.isAfter(d.periodEnd)
+                }
+                val blocked = if (dl != null) {
+                    today.isAfter(dl.deadlineDate)
+                } else {
+                    targetIdx == currentIdx + 1L || targetIdx == currentIdx + 2L
+                }
+                if (!blocked) {
+                    return candidate
+                }
+            }
+            candidate = candidate.plusDays(1L)
+        }
+        return currentRange.start.plusDays(3L * PERIOD_DAYS)
+    }"""
+
+    if "val deadlines = if (DemoModeHelper.isDemoEnabled(context))" not in text.split("fun resolveFirstAllowedNewRequestDate(")[-1] and old_fn in text:
+        text = text.replace(old_fn, new_fn, 1)
+
+    if text != orig:
+        write_text_keep_nl(path, text, nl)
+        print("  [PÄIVITETTY] ShiftDomainUtils.kt: optimoitu resolveFirstAllowedNewRequestDate() (1 prefs/deadline-haku)")
+        return True
+    print("  [OK - jo sovellettu] ShiftDomainUtils.kt")
     return False
 
 
@@ -592,17 +1017,13 @@ def main() -> int:
         return 1
 
     changed = 0
-    tasks = [
-        ("SettingsDialogHelper.kt", patch_settings_dialog_helper),
-        ("ShiftReminderScheduler.kt", patch_shift_reminder_scheduler),
-        ("ShiftReminderReceiver.kt", patch_shift_reminder_receiver),
-        ("NativeShiftsSearchSheet.kt", patch_native_shifts_search_sheet),
-        ("NativeShiftsDialogs.kt", patch_native_shifts_dialogs),
-        ("ScheduleShareHelper.kt", patch_schedule_share_helper),
-        ("QuickStampGreetingHelper.kt", patch_quick_stamp_greeting_helper),
-    ]
-
-    for fname, fn in tasks:
+    for fname, fn in [
+        ("NumeronRequestsApi.kt", patch_numeron_requests_api),
+        ("NativeRequestsFormSheet.kt", patch_native_requests_form_sheet),
+        ("NativeRequestsView.kt", patch_native_requests_view),
+        ("MainActivity.kt", patch_main_activity),
+        ("ShiftDomainUtils.kt", patch_shift_domain_utils),
+    ]:
         p = pkg / fname
         if p.exists():
             print(f"Käsitellään: {p}")
@@ -611,6 +1032,8 @@ def main() -> int:
         else:
             print(f"  [VIRHE] Tiedostoa ei löytynyt: {fname}")
             return 1
+
+    changed += patch_cache_invalidation(pkg)
 
     print(f"\nValmis! Muokattuja tiedostoja: {changed}.")
     print("Huom: app/build.gradle.kts-versiota ei korotettu, koska build.yml hoitaa versionkorotuksen.")
