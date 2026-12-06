@@ -550,6 +550,7 @@ class NativeStampView(
         bulletinsHeader.addView(View(context), LayoutParams(0, 1, 1f))
 
         btnAllBulletins = Button(context).apply {
+            visibility = View.GONE
             isAllCaps = false
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
             setTypeface(null, Typeface.BOLD)
@@ -1771,10 +1772,11 @@ class NativeStampView(
         txtBulletinsCaption.text = DemoModeHelper.str(context, R.string.ui_12952415)
         val unread = NativeBulletinsSheet.isLatestBulletinUnread(context, latest)
         bulletinUnreadDot.visibility = if (unread) View.VISIBLE else View.GONE
-        btnAllBulletins.text = if (items.size > 1) {
-            if (en) "Show all (${items.size})" else "Näytä kaikki (${items.size})"
+        if (items.size > 1) {
+            btnAllBulletins.text = if (en) "Show all (${items.size})" else "Näytä kaikki (${items.size})"
+            btnAllBulletins.visibility = View.VISIBLE
         } else {
-            DemoModeHelper.str(context, R.string.ui_3ae7f321)
+            btnAllBulletins.visibility = View.GONE
         }
         val compactRequestHeadline = ShiftDomainUtils.formatCompactRequestBulletinHeadline(latest, en)
         txtBulletinLatestTitle.text = compactRequestHeadline
