@@ -146,7 +146,7 @@ object BackgroundAuthHelper {
             }
 
             val cookieStore = LinkedHashMap<String, String>()
-            when (val attempt = submitLoginForm(baseUrl, username, password, cookieStore)) {
+            when (val attempt = submitLoginForm(baseUrl, username, password, cookieStore, context)) {
                 is LoginAttempt.Success -> {
                     SessionCookieStore.replaceAll(context, baseUrl, cookieStore)
                     lastAuthBaseUrl = baseUrl
@@ -180,7 +180,8 @@ object BackgroundAuthHelper {
         baseUrl: String,
         username: String,
         password: String,
-        cookieStore: MutableMap<String, String>
+        cookieStore: MutableMap<String, String>,
+        context: Context? = null
     ): LoginAttempt {
         return try {
             // 1. Hae kirjautumissivu ja poimi lomake + __RequestVerificationToken
