@@ -1,21 +1,25 @@
 #!/usr/bin/env python3
-# Numeron Vuorovahti - Numeronin tiedotteiden katselu ja palautus etusivulle asetuksista (patch.py)
+# Numeron Vuorovahti - Asetusten ristiriitojen ja kombinaatioiden kokonaiskorjaus (patch.py)
 #
-# 1. NativeBulletinsSheet.kt:
-#    - Lisää isBulletinHidden(), countHiddenBulletins(), unhideBulletin() ja unhideAllBulletins()
-#    - Päivittää showBulletinDetailSheet()-kortin: jos tiedote on piilotettu, näyttää "Palauta etusivulle"
-#      -painikkeen "Piilota"-painikkeen sijaan
-#    - Lisää showManageBulletinsSheet()-näkymän, josta näkee kaikki Numeronin verkkosivun tiedotteet
-#      (sekä etusivulla olevat että piilotetut), voi päivittää tiedotteet suoraan verkosta, lukea
-#      tiedotteen koko sisällön ja palauttaa yksittäisen tai kaikki piilotetut tiedotteet etusivulle
-# 2. SettingsDialogHelper.kt:
-#    - Lisää "Numeronin tiedotteet" -kortin ja "Katso tiedotteet" -painikkeen Asetusten Yleiset-välilehdelle
-#      (näyttää myös tiedotteiden ja piilotettujen määrän) sekä onBulletinsChanged-takaisinkutsun
-# 3. NativeStampView.kt & MainActivity.kt:
-#    - Lisää NativeStampView.refreshBulletinsDisplay()-metodin ja kytkee sen asetusten
-#      onBulletinsChanged-kutsuun, jotta etusivun tiedotekortti päivittyy heti palautuksen/piilotuksen jälkeen
-# 4. res/values/strings.xml & res/values-fi/strings.xml:
-#    - Lisää FI/EN-lokalisoidut tekstit tiedotteiden hallintaan
+# Korjaa kaikki havaitut asetusten riippuvuus- ja ristiriitaongelmat:
+# 1. forgotten_stamp_guard_enabled mukaan taustasynkronointiin (ShiftReminderReceiver,
+#    BackgroundSyncWorker, SettingsDialogHelper anyBackgroundEnabled & shouldTriggerSync)
+# 2. Teeman vaihto (recreate()) ei enää ohita lupapyyntöjä samalla tallennuskerralla
+#    (MainActivity tallentaa pending_perm_check-tilan yli recreate()-kutsun)
+# 3. Demotilaan siirtyminen siivoaa tuotantohälytykset, aktiiviset ilmoitukset, välimuistin
+#    ja WorkManager-synkan; demotilan manuaalisynkka ei koske oikeaan Google-kalenteriin
+# 4. Kohdekalenterin (calendar_id) tai tunnisteen (calendar_user_tag) vaihto tarjoaa vanhojen
+#    tulevien merkintöjen poiston ennen uutta synkkaa (estää tuplamerkinnät); synkan sammutus
+#    käyttää alkuperäistä kalenteria ja tunnistetta (initialSelectedCalId / initialUserTag)
+# 5. Live Pill -kytkin (Android 16+) siirretään omaksi osiokseen, joka näkyy aina kun joko
+#    vuoromuistutukset TAI unohtuneen leimauksen vahti on päällä
+# 6. PeriodBalanceManager.isEnabled() kunnioittaa show_shift_periods-asetusta ja jaksosaldokytkin
+#    sidotaan asetuksissa show_shift_periods-kytkimen alle (säilyttäen käyttäjän alkuperäisen valinnan)
+# 7. Google-kalenteriin vaikuttavien asetusten muutos (värit, tunniste, kalenteri, muun toimipisteen
+#    korostus / kotiyksikkö) laukaisee välittömän taustasynkan kun synkka on päällä
+# 8. Muun toimipisteen korostus näyttää reaaliaikaisen varoitusvihjeen kun kotiyksikkö on tyhjä (< 2 merkkiä)
+# 9. Testi-ilmoitusnappi välittää myös tallentamattoman Live Pill -kytkimen tilan (overrideLivePill)
+# 10. ShiftReminderScheduler ei enää lue Google-kalenterin varapolkua jos sync_calendar_enabled == false
 #
 # Huom: app/build.gradle.kts-versiota ei koroteta, koska .github/workflows/build.yml hoitaa versionkorotuksen.
 
@@ -62,46 +66,36 @@ def ensure_import_exact(text: str, import_line: str) -> str:
 # 1. strings.xml & values-fi/strings.xml
 def patch_strings_xml(root: Path) -> int:
     new_strings = [
-        ("bulletins_section_title", "Numeron bulletins", "Numeronin tiedotteet"),
         (
-            "bulletins_section_desc",
-            "View bulletins from the Numeron website and restore hidden bulletins back to the home screen.",
-            "Katso Numeronin verkkosivun tiedotteet ja palauta piilotetut tiedotteet takaisin etusivulle.",
-        ),
-        ("bulletins_open_btn", "View bulletins", "Katso tiedotteet"),
-        ("bulletins_btn_with_count", "View bulletins (%1$d)", "Katso tiedotteet (%1$d)"),
-        (
-            "bulletins_btn_with_hidden",
-            "View bulletins (%1$d • %2$d hidden)",
-            "Katso tiedotteet (%1$d • %2$d piilotettu)",
-        ),
-        ("bulletins_status_home", "On home", "Etusivulla"),
-        ("bulletins_status_hidden", "Hidden", "Piilotettu"),
-        ("bulletins_restore_short", "Restore", "Palauta"),
-        ("bulletins_restore_to_home", "Restore to home", "Palauta etusivulle"),
-        ("bulletins_restored_toast", "Bulletin restored to home screen", "Tiedote palautettu etusivulle"),
-        (
-            "bulletins_restore_all",
-            "Restore all hidden to home (%1$d)",
-            "Palauta kaikki piilotetut etusivulle (%1$d)",
+            "settings_home_unit_missing_warn",
+            "Enter your home unit name (at least 2 characters) to activate other-location highlighting.",
+            "Syötä oman toimipisteesi nimi (väh. 2 merkkiä), jotta muun toimipisteen korostus aktivoituu.",
         ),
         (
-            "bulletins_restored_all_toast",
-            "All hidden bulletins restored to home screen",
-            "Kaikki piilotetut tiedotteet palautettu etusivulle",
+            "settings_cal_changed_title",
+            "Delete events from previous calendar?",
+            "Poistetaanko merkinnät vanhasta kalenterista?",
         ),
-        ("bulletins_refresh_desc", "Refresh bulletins", "Päivitä tiedotteet"),
-        ("bulletins_loading", "Loading bulletins from Numeron…", "Haetaan tiedotteita Numeronista…"),
-        ("bulletins_updating", "Updating from Numeron…", "Päivitetään Numeronista…"),
-        ("bulletins_empty", "No active bulletins on the Numeron website.", "Ei aktiivisia tiedotteita Numeronin verkkosivulla."),
-        ("bulletins_fetch_failed", "Could not load bulletins from Numeron.", "Tiedotteiden haku Numeronista epäonnistui."),
         (
-            "bulletins_cached_refresh_failed",
-            "Showing saved bulletins (refresh failed)",
-            "Näytetään tallennetut tiedotteet (päivitys epäonnistui)",
+            "settings_cal_changed_msg",
+            "Target Google Calendar was changed. Do you want to delete the upcoming events added by this app from the previous calendar (%1$d events)?",
+            "Kohdekalenteri vaihdettiin. Haluatko poistaa sovelluksen aiempaan Google-kalenteriin lisäämät tulevat merkinnät (%1$d kpl)?",
         ),
-        ("bulletins_summary_counts", "%1$d on home • %2$d hidden", "%1$d etusivulla • %2$d piilotettu"),
-        ("bulletins_summary_all_home", "%1$d bulletins on home screen", "%1$d tiedotetta etusivulla"),
+        (
+            "settings_tag_changed_title",
+            "Delete events with previous user tag?",
+            "Poistetaanko vanhan tunnisteen merkinnät?",
+        ),
+        (
+            "settings_tag_changed_msg",
+            "Calendar user tag was changed. Do you want to delete upcoming events synced with the previous tag (%1$d events) to avoid duplicates?",
+            "Kalenterin käyttäjätunniste muutettiin. Haluatko poistaa vanhalla tunnisteella synkronoidut tulevat merkinnät (%1$d kpl), jotta kalenteriin ei jää tuplamerkintöjä?",
+        ),
+        (
+            "demo_sync_no_google_cal",
+            "Demo shifts and reminders updated (%1$d shifts) — Google Calendar is not modified in demo mode",
+            "Demovuorot ja muistutukset päivitetty (%1$d vuoroa) — Google-kalenteriin ei kirjoiteta demotilassa",
+        ),
     ]
 
     changed = 0
@@ -125,830 +119,976 @@ def patch_strings_xml(root: Path) -> int:
             text = text[:idx] + insert_block + text[idx:]
         if text != orig:
             write_text_keep_nl(p, text, nl)
-            print(f"  [PÄIVITETTY] {rel}: lisätty {len(add_lines)} tiedotetekstiä")
+            print(f"  [PÄIVITETTY] {rel}: lisätty {len(add_lines)} asetusmerkkijonoa")
             changed += 1
         else:
             print(f"  [OK - jo sovellettu] {rel}")
     return changed
 
 
-# 2. NativeBulletinsSheet.kt
-def patch_native_bulletins_sheet(path: Path) -> bool:
+# 2. PeriodBalanceManager.kt (show_shift_periods == false -> isEnabled() == false)
+def patch_period_balance_manager(path: Path) -> bool:
     text, nl = read_text_keep_nl(path)
     orig = text
 
-    for imp in [
-        "import android.content.res.ColorStateList",
-        "import android.widget.ProgressBar",
-        "import kotlinx.coroutines.CoroutineScope",
-        "import kotlinx.coroutines.Dispatchers",
-        "import kotlinx.coroutines.Job",
-        "import kotlinx.coroutines.SupervisorJob",
-        "import kotlinx.coroutines.cancel",
-        "import kotlinx.coroutines.launch",
-        "import kotlinx.coroutines.withContext",
-    ]:
-        text = ensure_import_exact(text, imp)
-
-    # 2a. Add isBulletinHidden, countHiddenBulletins, unhideBulletin, unhideAllBulletins
-    old_hide_fn = """    fun hideBulletin(context: Context, item: BulletinItem) {
-        val fp = bulletinFingerprint(item)
-        if (fp.isEmpty()) return
-        if (DemoModeHelper.isDemoEnabled(context)) {
-            synchronized(hiddenLock) {
-                demoHiddenFingerprints.add(fp)
-            }
-            return
-        }
-        synchronized(hiddenLock) {
-            val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            val updated = HashSet<String>(prefs.getStringSet(PREF_HIDDEN_BULLETINS, null).orEmpty())
-            if (updated.add(fp)) {
-                prefs.edit().putStringSet(PREF_HIDDEN_BULLETINS, updated).apply()
-            }
-        }
+    old_enabled = """    fun isEnabled(context: Context): Boolean {
+        return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getBoolean(PREF_ENABLED, true)
     }"""
 
-    new_hide_fn = old_hide_fn + """
-
-    fun isBulletinHidden(context: Context, item: BulletinItem): Boolean {
-        val hidden = getHiddenFingerprints(context)
-        if (hidden.isEmpty()) return false
-        val fp = bulletinFingerprint(item)
-        val legacy = legacyBulletinFingerprint(item)
-        return (fp.isNotEmpty() && fp in hidden) || (legacy.isNotEmpty() && legacy in hidden)
-    }
-
-    fun countHiddenBulletins(context: Context, items: List<BulletinItem>): Int {
-        if (items.isEmpty()) return 0
-        val hidden = getHiddenFingerprints(context)
-        if (hidden.isEmpty()) return 0
-        var count = 0
-        for (item in items) {
-            val fp = bulletinFingerprint(item)
-            val legacy = legacyBulletinFingerprint(item)
-            if ((fp.isNotEmpty() && fp in hidden) || (legacy.isNotEmpty() && legacy in hidden)) {
-                count++
-            }
-        }
-        return count
-    }
-
-    fun unhideBulletin(context: Context, item: BulletinItem): Boolean {
-        val fp = bulletinFingerprint(item)
-        val legacy = legacyBulletinFingerprint(item)
-        if (fp.isEmpty() && legacy.isEmpty()) return false
-        if (DemoModeHelper.isDemoEnabled(context)) {
-            return synchronized(hiddenLock) {
-                var removed = false
-                if (fp.isNotEmpty() && demoHiddenFingerprints.remove(fp)) removed = true
-                if (legacy.isNotEmpty() && demoHiddenFingerprints.remove(legacy)) removed = true
-                removed
-            }
-        }
-        return synchronized(hiddenLock) {
-            val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            val current = prefs.getStringSet(PREF_HIDDEN_BULLETINS, null) ?: return@synchronized false
-            val updated = HashSet<String>(current)
-            var removed = false
-            if (fp.isNotEmpty() && updated.remove(fp)) removed = true
-            if (legacy.isNotEmpty() && updated.remove(legacy)) removed = true
-            if (removed) {
-                val editor = prefs.edit()
-                if (updated.isEmpty()) {
-                    editor.remove(PREF_HIDDEN_BULLETINS)
-                } else {
-                    editor.putStringSet(PREF_HIDDEN_BULLETINS, updated)
-                }
-                editor.apply()
-            }
-            removed
-        }
-    }
-
-    fun unhideAllBulletins(context: Context): Boolean {
-        if (DemoModeHelper.isDemoEnabled(context)) {
-            return synchronized(hiddenLock) {
-                val hadAny = demoHiddenFingerprints.isNotEmpty()
-                demoHiddenFingerprints.clear()
-                hadAny
-            }
-        }
-        return synchronized(hiddenLock) {
-            val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            val current = prefs.getStringSet(PREF_HIDDEN_BULLETINS, null)
-            val hadAny = !current.isNullOrEmpty()
-            if (hadAny) {
-                prefs.edit().remove(PREF_HIDDEN_BULLETINS).apply()
-            }
-            hadAny
-        }
+    new_enabled = """    fun isEnabled(context: Context): Boolean {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        return prefs.getBoolean("show_shift_periods", true) &&
+            prefs.getBoolean(PREF_ENABLED, true)
     }"""
 
-    if "fun unhideBulletin(" not in text and old_hide_fn in text:
-        text = text.replace(old_hide_fn, new_hide_fn, 1)
+    if 'prefs.getBoolean("show_shift_periods", true)' not in text and old_enabled in text:
+        text = text.replace(old_enabled, new_enabled, 1)
 
-    # 2b. Make showBulletinDetailSheet show "Palauta etusivulle" when bulletin is currently hidden
-    old_detail_btn = """        val btnHide = Button(context).apply {
-            text = DemoModeHelper.str(context, R.string.ui_44ffe2dc)
-            isAllCaps = false
-            setTextColor(Color.parseColor(negFg))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-            setTypeface(null, Typeface.BOLD)
-            background = UiStyleHelper.rippleHairlineBg(context, negBg, 12f, "#33F87171", negBd)
-            setOnClickListener {
-                UiStyleHelper.performTickHaptic(it)
-                hideBulletin(context, item)
-                onSeenChanged?.invoke()
-                Toast.makeText(
-                    context,
-                    DemoModeHelper.str(context, R.string.ui_4ecdda68),
-                    Toast.LENGTH_SHORT
-                ).show()
-                dialog.dismiss()
-            }
-        }"""
+    if text != orig:
+        write_text_keep_nl(path, text, nl)
+        print("  [PÄIVITETTY] PeriodBalanceManager.kt: isEnabled() kunnioittaa show_shift_periods-asetusta")
+        return True
+    print("  [OK - jo sovellettu] PeriodBalanceManager.kt")
+    return False
 
-    new_detail_btn = """        val isHiddenNow = isBulletinHidden(context, item)
-        val (posBg, posBd, posFg) = UiStyleHelper.positiveColors(context)
-        val btnHide = Button(context).apply {
-            isAllCaps = false
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-            setTypeface(null, Typeface.BOLD)
-            if (isHiddenNow) {
-                text = DemoModeHelper.str(context, R.string.bulletins_restore_to_home)
-                setTextColor(Color.parseColor(posFg))
-                background = UiStyleHelper.rippleHairlineBg(context, posBg, 12f, strokeHex = posBd)
-                setOnClickListener {
-                    UiStyleHelper.performTickHaptic(it)
-                    unhideBulletin(context, item)
-                    onSeenChanged?.invoke()
-                    Toast.makeText(
-                        context,
-                        DemoModeHelper.str(context, R.string.bulletins_restored_toast),
-                        Toast.LENGTH_SHORT
-                    ).show()
-                    dialog.dismiss()
-                }
-            } else {
-                text = DemoModeHelper.str(context, R.string.ui_44ffe2dc)
-                setTextColor(Color.parseColor(negFg))
-                background = UiStyleHelper.rippleHairlineBg(context, negBg, 12f, "#33F87171", negBd)
-                setOnClickListener {
-                    UiStyleHelper.performTickHaptic(it)
-                    hideBulletin(context, item)
-                    onSeenChanged?.invoke()
-                    Toast.makeText(
-                        context,
-                        DemoModeHelper.str(context, R.string.ui_4ecdda68),
-                        Toast.LENGTH_SHORT
-                    ).show()
-                    dialog.dismiss()
-                }
-            }
-        }"""
 
-    if "val isHiddenNow = isBulletinHidden(context, item)" not in text and old_detail_btn in text:
-        text = text.replace(old_detail_btn, new_detail_btn, 1)
+# 3. ShiftReminderScheduler.kt (älä lue Google-kalenterin varapolkua jos sync_calendar_enabled == false)
+def patch_shift_reminder_scheduler(path: Path) -> bool:
+    text, nl = read_text_keep_nl(path)
+    orig = text
 
-    # 2c. Add showManageBulletinsSheet() at the end of NativeBulletinsSheet
-    old_end = """        root.addView(btnClose, LayoutParams(LayoutParams.MATCH_PARENT, dp(44)))
+    old_fallback = """        } else if (calendarId != null &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CALENDAR) == PackageManager.PERMISSION_GRANTED
+        ) {"""
 
-        dialog.show()
-    }
-}"""
+    new_fallback = """        } else if (prefs.getBoolean("sync_calendar_enabled", false) &&
+            calendarId != null &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CALENDAR) == PackageManager.PERMISSION_GRANTED
+        ) {"""
 
-    new_end = """        root.addView(btnClose, LayoutParams(LayoutParams.MATCH_PARENT, dp(44)))
+    if 'prefs.getBoolean("sync_calendar_enabled", false) &&' not in text and old_fallback in text:
+        text = text.replace(old_fallback, new_fallback, 1)
 
-        dialog.show()
-    }
+    if text != orig:
+        write_text_keep_nl(path, text, nl)
+        print("  [PÄIVITETTY] ShiftReminderScheduler.kt: Google-kalenterin varapolku vain kun sync_calendar_enabled == true")
+        return True
+    print("  [OK - jo sovellettu] ShiftReminderScheduler.kt")
+    return False
 
-    fun showManageBulletinsSheet(
+
+# 4. ShiftReminderReceiver.kt (forgottenGuard taustasynkkaan + overrideLivePill testi-ilmoitukselle)
+def patch_shift_reminder_receiver(path: Path) -> bool:
+    text, nl = read_text_keep_nl(path)
+    orig = text
+
+    # 4a. showReminderNotification + overrideLivePill
+    old_pub_show = """    fun showReminderNotification(
         context: Context,
-        onBulletinsChanged: (() -> Unit)? = null
+        shiftTitle: String,
+        timeStr: String,
+        isEnding: Boolean,
+        isTest: Boolean = false,
+        rescheduleNext: Boolean = true,
+        targetTimeMs: Long = 0L
     ) {
-        val dp = { v: Int -> UiStyleHelper.dp(context, v) }
-        val accentHex = UiStyleHelper.accentHex(context)
-        val accentColor = Color.parseColor(accentHex)
-        val strongColor = Color.parseColor(UiStyleHelper.textStrongHex(context))
-        val secondaryColor = Color.parseColor(UiStyleHelper.textSecondaryHex(context))
-        val mutedHex = UiStyleHelper.textMutedHex(context)
-        val mutedColor = Color.parseColor(mutedHex)
-        val cardAltHex = UiStyleHelper.cardAltHex(context)
-        val btnBgHex = UiStyleHelper.headerCellHex(context)
-        val (posBg, posBd, posFg) = UiStyleHelper.positiveColors(context)
-        val (warnBg, warnBd, warnFg) = UiStyleHelper.warningColors(context)
-        val (infoBg, infoBd, infoFg) = UiStyleHelper.infoColors(context)
-        val (negBg, negBd, negFg) = UiStyleHelper.negativeColors(context)
-        val posFgColor = Color.parseColor(posFg)
-        val warnFgColor = Color.parseColor(warnFg)
-        val infoFgColor = Color.parseColor(infoFg)
-        val negFgColor = Color.parseColor(negFg)
+        showReminderNotificationInternal(context, shiftTitle, timeStr, isEnding, isTest, rescheduleNext, targetTimeMs)
+    }"""
 
-        val root = LinearLayout(context).apply {
-            orientation = VERTICAL
-            setPadding(dp(20), dp(4), dp(20), dp(8))
-        }
-
-        val headerRow = LinearLayout(context).apply {
-            orientation = HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        val titleCol = LinearLayout(context).apply {
-            orientation = VERTICAL
-        }
-        titleCol.addView(
-            TextView(context).apply {
-                text = DemoModeHelper.str(context, R.string.ui_12952415)
-                setTextColor(accentColor)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-                setTypeface(null, Typeface.BOLD)
-                letterSpacing = 0.08f
-            },
-            LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
-        )
-        titleCol.addView(
-            TextView(context).apply {
-                text = DemoModeHelper.str(context, R.string.bulletins_section_title)
-                setTextColor(strongColor)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 18.5f)
-                setTypeface(null, Typeface.BOLD)
-                setPadding(0, dp(2), 0, 0)
-            },
-            LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
-        )
-        headerRow.addView(titleCol, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
-
-        val btnRefresh = ImageButton(context).apply {
-            setImageDrawable(UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_refresh, accentHex, 18))
-            background = UiStyleHelper.rippleHairlineBg(context, btnBgHex, 99f)
-            scaleType = ImageView.ScaleType.CENTER_INSIDE
-            contentDescription = DemoModeHelper.str(context, R.string.bulletins_refresh_desc)
-        }
-        headerRow.addView(btnRefresh, LayoutParams(dp(38), dp(38)).apply { marginStart = dp(8) })
-        root.addView(headerRow, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-
-        val statusRow = LinearLayout(context).apply {
-            orientation = HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, dp(6), 0, dp(10))
-        }
-        val statusSpinner = ProgressBar(context).apply {
-            isIndeterminate = true
-            indeterminateTintList = ColorStateList.valueOf(accentColor)
-            visibility = View.GONE
-        }
-        statusRow.addView(statusSpinner, LayoutParams(dp(15), dp(15)).apply { marginEnd = dp(8) })
-        val statusTv = TextView(context).apply {
-            setTextColor(mutedColor)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
-            UiStyleHelper.applyTabularNums(this)
-        }
-        statusRow.addView(statusTv, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
-        root.addView(statusRow, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-
-        val listHost = LinearLayout(context).apply {
-            orientation = VERTICAL
-        }
-        root.addView(listHost, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-
-        val btnRestoreAll = Button(context).apply {
-            isAllCaps = false
-            setTextColor(infoFgColor)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
-            setTypeface(null, Typeface.BOLD)
-            background = UiStyleHelper.rippleHairlineBg(context, infoBg, 12f, strokeHex = infoBd)
-            visibility = View.GONE
-        }
-        root.addView(
-            btnRestoreAll,
-            LayoutParams(LayoutParams.MATCH_PARENT, dp(44)).apply { bottomMargin = dp(8) }
-        )
-
-        val btnClose = Button(context).apply {
-            text = DemoModeHelper.str(context, R.string.ui_a4b30410)
-            isAllCaps = false
-            setTextColor(secondaryColor)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-            setTypeface(null, Typeface.BOLD)
-            background = UiStyleHelper.rippleHairlineBg(context, btnBgHex, 12f)
-        }
-        root.addView(btnClose, LayoutParams(LayoutParams.MATCH_PARENT, dp(44)))
-
-        val dialog = UiStyleHelper.createBottomSheetDialog(context, root, accentHex = accentHex)
-        val sheetScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
-        var fetchJob: Job? = null
-        dialog.setOnDismissListener {
-            fetchJob?.cancel()
-            fetchJob = null
-            sheetScope.cancel()
-        }
-        btnClose.setOnClickListener {
-            UiStyleHelper.performTickHaptic(it)
-            dialog.dismiss()
-        }
-
-        var currentItems: List<BulletinItem> = emptyList()
-        var isFetching = false
-        var fetchErrorText: String? = null
-
-        fun renderList() {
-            if (!dialog.isShowing) return
-            listHost.removeAllViews()
-            statusSpinner.visibility = if (isFetching) View.VISIBLE else View.GONE
-            btnRefresh.isEnabled = !isFetching
-            btnRefresh.alpha = if (isFetching) 0.45f else 1f
-
-            val hiddenCount = countHiddenBulletins(context, currentItems)
-            val visibleCount = (currentItems.size - hiddenCount).coerceAtLeast(0)
-
-            statusTv.text = when {
-                isFetching && currentItems.isEmpty() -> DemoModeHelper.str(context, R.string.bulletins_loading)
-                isFetching -> DemoModeHelper.str(context, R.string.bulletins_updating)
-                fetchErrorText != null -> fetchErrorText
-                currentItems.isEmpty() -> DemoModeHelper.str(context, R.string.bulletins_empty)
-                hiddenCount > 0 -> DemoModeHelper.str(context, R.string.bulletins_summary_counts, visibleCount, hiddenCount)
-                else -> DemoModeHelper.str(context, R.string.bulletins_summary_all_home, visibleCount)
-            }
-            statusTv.setTextColor(if (!isFetching && fetchErrorText != null && currentItems.isEmpty()) negFgColor else mutedColor)
-
-            if (hiddenCount > 0) {
-                btnRestoreAll.text = DemoModeHelper.str(context, R.string.bulletins_restore_all, hiddenCount)
-                btnRestoreAll.visibility = View.VISIBLE
-            } else {
-                btnRestoreAll.visibility = View.GONE
-            }
-
-            if (currentItems.isEmpty()) {
-                if (isFetching) {
-                    val spinWrap = LinearLayout(context).apply {
-                        orientation = VERTICAL
-                        gravity = Gravity.CENTER
-                        setPadding(0, dp(22), 0, dp(26))
-                    }
-                    spinWrap.addView(
-                        ProgressBar(context).apply {
-                            isIndeterminate = true
-                            indeterminateTintList = ColorStateList.valueOf(accentColor)
-                        },
-                        LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT)
-                    )
-                    listHost.addView(spinWrap, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-                } else if (fetchErrorText != null) {
-                    listHost.addView(
-                        TextView(context).apply {
-                            text = fetchErrorText
-                            setTextColor(negFgColor)
-                            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
-                            setTypeface(null, Typeface.BOLD)
-                            background = UiStyleHelper.hairlineBg(context, negBg, 12f, negBd)
-                            setPadding(dp(14), dp(12), dp(14), dp(12))
-                        },
-                        LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(12) }
-                    )
-                } else {
-                    listHost.addView(
-                        TextView(context).apply {
-                            text = DemoModeHelper.str(context, R.string.bulletins_empty)
-                            setTextColor(mutedColor)
-                            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
-                            background = UiStyleHelper.hairlineBg(context, cardAltHex, 12f)
-                            setPadding(dp(14), dp(12), dp(14), dp(12))
-                        },
-                        LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(12) }
-                    )
-                }
-                return
-            }
-
-            for (i in currentItems.indices) {
-                val item = currentItems[i]
-                val isHidden = isBulletinHidden(context, item)
-                val preview = formatBulletinPreview(item.htmlBody)
-
-                val row = LinearLayout(context).apply {
-                    orientation = HORIZONTAL
-                    gravity = Gravity.CENTER_VERTICAL
-                    background = UiStyleHelper.rippleHairlineBg(context, cardAltHex, 12f)
-                    setPadding(dp(13), dp(11), dp(8), dp(11))
-                    setOnClickListener {
-                        UiStyleHelper.performTickHaptic(it)
-                        showBulletinDetailSheet(
-                            context = context,
-                            item = item,
-                            onDismissReturn = null,
-                            onSeenChanged = {
-                                onBulletinsChanged?.invoke()
-                                renderList()
-                            }
-                        )
-                    }
-                }
-
-                val textCol = LinearLayout(context).apply {
-                    orientation = VERTICAL
-                }
-                textCol.addView(
-                    TextView(context).apply {
-                        text = item.title.ifBlank { DemoModeHelper.str(context, R.string.ui_37bb6ee3) }
-                        setTextColor(if (isHidden) secondaryColor else strongColor)
-                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
-                        setTypeface(null, Typeface.BOLD)
-                        maxLines = 2
-                        ellipsize = TextUtils.TruncateAt.END
-                    },
-                    LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
-                )
-
-                val metaRow = LinearLayout(context).apply {
-                    orientation = HORIZONTAL
-                    gravity = Gravity.CENTER_VERTICAL
-                    setPadding(0, dp(4), 0, 0)
-                }
-                val badgeTv = TextView(context).apply {
-                    text = if (isHidden) {
-                        DemoModeHelper.str(context, R.string.bulletins_status_hidden)
-                    } else {
-                        DemoModeHelper.str(context, R.string.bulletins_status_home)
-                    }
-                    setTextColor(if (isHidden) warnFgColor else posFgColor)
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
-                    setTypeface(null, Typeface.BOLD)
-                    background = UiStyleHelper.hairlineBg(
-                        context,
-                        if (isHidden) warnBg else posBg,
-                        99f,
-                        if (isHidden) warnBd else posBd
-                    )
-                    setPadding(dp(7), dp(2), dp(7), dp(2))
-                }
-                metaRow.addView(badgeTv, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
-                if (item.dateText.isNotBlank()) {
-                    metaRow.addView(
-                        TextView(context).apply {
-                            text = item.dateText
-                            setTextColor(mutedColor)
-                            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-                            setPadding(dp(8), 0, 0, 0)
-                            UiStyleHelper.applyTabularNums(this)
-                        },
-                        LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT)
-                    )
-                }
-                textCol.addView(metaRow, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-
-                if (preview.isNotEmpty()) {
-                    textCol.addView(
-                        TextView(context).apply {
-                            text = preview
-                            setTextColor(if (isHidden) mutedColor else secondaryColor)
-                            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-                            maxLines = 2
-                            ellipsize = TextUtils.TruncateAt.END
-                            setPadding(0, dp(4), 0, 0)
-                        },
-                        LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
-                    )
-                }
-
-                row.addView(textCol, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
-
-                if (isHidden) {
-                    val btnRestore = Button(context).apply {
-                        text = DemoModeHelper.str(context, R.string.bulletins_restore_short)
-                        isAllCaps = false
-                        setTextColor(posFgColor)
-                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-                        setTypeface(null, Typeface.BOLD)
-                        background = UiStyleHelper.rippleHairlineBg(context, posBg, 10f, strokeHex = posBd)
-                        setPadding(dp(10), dp(4), dp(10), dp(4))
-                        minWidth = 0
-                        minimumWidth = 0
-                        minHeight = 0
-                        minimumHeight = dp(32)
-                        setOnClickListener {
-                            UiStyleHelper.performTickHaptic(it)
-                            unhideBulletin(context, item)
-                            onBulletinsChanged?.invoke()
-                            Toast.makeText(
-                                context,
-                                DemoModeHelper.str(context, R.string.bulletins_restored_toast),
-                                Toast.LENGTH_SHORT
-                            ).show()
-                            renderList()
-                        }
-                    }
-                    row.addView(
-                        btnRestore,
-                        LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
-                            marginStart = dp(8)
-                        }
-                    )
-                } else {
-                    row.addView(
-                        ImageView(context).apply {
-                            setImageDrawable(UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_chevron_small, mutedHex))
-                            scaleType = ImageView.ScaleType.CENTER_INSIDE
-                        },
-                        LayoutParams(dp(16), dp(16)).apply { marginStart = dp(6) }
-                    )
-                    row.addView(
-                        ImageButton(context).apply {
-                            setImageDrawable(UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_nav_close, mutedHex, 15))
-                            background = UiStyleHelper.rippleTransparentBg(context, 99f)
-                            scaleType = ImageView.ScaleType.CENTER_INSIDE
-                            contentDescription = DemoModeHelper.str(context, R.string.ui_d6f3ec95)
-                            setOnClickListener {
-                                UiStyleHelper.performTickHaptic(it)
-                                hideBulletin(context, item)
-                                onBulletinsChanged?.invoke()
-                                Toast.makeText(
-                                    context,
-                                    DemoModeHelper.str(context, R.string.ui_4ecdda68),
-                                    Toast.LENGTH_SHORT
-                                ).show()
-                                renderList()
-                            }
-                        },
-                        LayoutParams(dp(34), dp(34)).apply { marginStart = dp(2) }
-                    )
-                }
-
-                listHost.addView(
-                    row,
-                    LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
-                        bottomMargin = if (i < currentItems.lastIndex) dp(8) else dp(12)
-                    }
-                )
-            }
-        }
-
-        fun loadBulletins(forceNetwork: Boolean) {
-            fetchJob?.cancel()
-            fetchErrorText = null
-            if (DemoModeHelper.isDemoEnabled(context)) {
-                currentItems = DemoModeHelper.generateDemoBulletins(context)
-                isFetching = false
-                renderList()
-                return
-            }
-            if (UrlNormalizer.getSavedBaseUrl(context).isBlank()) {
-                currentItems = emptyList()
-                isFetching = false
-                fetchErrorText = DemoModeHelper.str(context, R.string.ui_59bcb5b4)
-                renderList()
-                return
-            }
-            isFetching = true
-            renderList()
-            fetchJob = sheetScope.launch {
-                if (!forceNetwork && currentItems.isEmpty()) {
-                    val cached = withContext(Dispatchers.IO) {
-                        NumeronCacheStore.loadCachedBulletins(context)
-                    }
-                    if (!dialog.isShowing) return@launch
-                    if (!cached.isNullOrEmpty()) {
-                        currentItems = cached
-                        renderList()
-                    }
-                }
-                val fetched = try {
-                    NumeronBulletinsApi.fetchBulletins(context)
-                } catch (_: Exception) {
-                    null
-                }
-                if (!dialog.isShowing) return@launch
-                isFetching = false
-                if (fetched != null) {
-                    currentItems = fetched
-                    fetchErrorText = null
-                    onBulletinsChanged?.invoke()
-                } else {
-                    fetchErrorText = if (currentItems.isNotEmpty()) {
-                        DemoModeHelper.str(context, R.string.bulletins_cached_refresh_failed)
-                    } else {
-                        DemoModeHelper.str(context, R.string.bulletins_fetch_failed)
-                    }
-                }
-                renderList()
-            }
-        }
-
-        btnRestoreAll.setOnClickListener {
-            UiStyleHelper.performTickHaptic(it)
-            unhideAllBulletins(context)
-            onBulletinsChanged?.invoke()
-            Toast.makeText(
-                context,
-                DemoModeHelper.str(context, R.string.bulletins_restored_all_toast),
-                Toast.LENGTH_SHORT
-            ).show()
-            renderList()
-        }
-        btnRefresh.setOnClickListener {
-            UiStyleHelper.performTickHaptic(it)
-            loadBulletins(forceNetwork = true)
-        }
-
-        dialog.show()
-        loadBulletins(forceNetwork = false)
-    }
-}"""
-
-    if "fun showManageBulletinsSheet(" not in text and old_end in text:
-        text = text.replace(old_end, new_end, 1)
-
-    if text != orig:
-        write_text_keep_nl(path, text, nl)
-        print("  [PÄIVITETTY] NativeBulletinsSheet.kt: lisätty unhide-metodit & showManageBulletinsSheet()")
-        return True
-    print("  [OK - jo sovellettu] NativeBulletinsSheet.kt")
-    return False
-
-
-# 3. SettingsDialogHelper.kt
-def patch_settings_dialog_helper(path: Path) -> bool:
-    text, nl = read_text_keep_nl(path)
-    orig = text
-
-    old_sig = """    fun showSettingsDialog(
+    new_pub_show = """    fun showReminderNotification(
         context: Context,
-        onManualSync: () -> Unit,
-        onManageChanges: () -> Unit,
-        onTestNotification: (Int) -> Unit,
-        onSaved: () -> Unit
-    ) {"""
+        shiftTitle: String,
+        timeStr: String,
+        isEnding: Boolean,
+        isTest: Boolean = false,
+        rescheduleNext: Boolean = true,
+        targetTimeMs: Long = 0L,
+        overrideLivePill: Boolean? = null
+    ) {
+        showReminderNotificationInternal(context, shiftTitle, timeStr, isEnding, isTest, rescheduleNext, targetTimeMs, overrideLivePill)
+    }"""
 
-    new_sig = """    fun showSettingsDialog(
-        context: Context,
-        onManualSync: () -> Unit,
-        onManageChanges: () -> Unit,
-        onTestNotification: (Int) -> Unit,
-        onSaved: () -> Unit,
-        onBulletinsChanged: () -> Unit = {}
-    ) {"""
+    if "overrideLivePill: Boolean? = null" not in text and old_pub_show in text:
+        text = text.replace(old_pub_show, new_pub_show, 1)
 
-    if "onBulletinsChanged: () -> Unit = {}" not in text and old_sig in text:
-        text = text.replace(old_sig, new_sig, 1)
+    # 4b. postStampNotification + overrideLivePill
+    old_post_sig = """        private fun postStampNotification(
+            context: Context,
+            notifId: Int,
+            smallIconRes: Int,
+            contentTitle: String,
+            subtitleText: String,
+            shortButtonLabel: String,
+            fullButtonLabel: String,
+            fallbackChipText: String,
+            isEnding: Boolean,
+            isTest: Boolean,
+            targetTimeMs: Long
+        ) {
+            if (Build.VERSION.SDK_INT >= 36 &&
+                isLivePillEnabled(context) &&
+                canPostPromotedNotifications(context)
+            ) {"""
 
-    old_after_status = """        statusCard.getChildAt(statusCard.childCount - 1).setOnClickListener { SettingsSystemHelper.openBatteryOptimizationSettings(context) }
+    new_post_sig = """        private fun postStampNotification(
+            context: Context,
+            notifId: Int,
+            smallIconRes: Int,
+            contentTitle: String,
+            subtitleText: String,
+            shortButtonLabel: String,
+            fullButtonLabel: String,
+            fallbackChipText: String,
+            isEnding: Boolean,
+            isTest: Boolean,
+            targetTimeMs: Long,
+            overrideLivePill: Boolean? = null
+        ) {
+            val useLivePill = overrideLivePill ?: isLivePillEnabled(context)
+            if (Build.VERSION.SDK_INT >= 36 &&
+                useLivePill &&
+                canPostPromotedNotifications(context)
+            ) {"""
 
-        // =====================================================================
-        // OSIO 2: KALENTERI & ULKOASU (secCal)"""
+    if "val useLivePill = overrideLivePill ?: isLivePillEnabled(context)" not in text and old_post_sig in text:
+        text = text.replace(old_post_sig, new_post_sig, 1)
 
-    new_after_status = """        statusCard.getChildAt(statusCard.childCount - 1).setOnClickListener { SettingsSystemHelper.openBatteryOptimizationSettings(context) }
+    # 4c. showReminderNotificationInternal + overrideLivePill
+    old_int_sig = """        private fun showReminderNotificationInternal(
+            context: Context,
+            shiftTitle: String,
+            timeStr: String,
+            isEnding: Boolean,
+            isTest: Boolean = false,
+            rescheduleNext: Boolean = true,
+            targetTimeMs: Long = 0L
+        ) {"""
 
-        val bulletinsSettingsCard = ui.createSectionCard(secConn, DemoModeHelper.str(context, R.string.bulletins_section_title))
-        bulletinsSettingsCard.addView(
-            TextView(context).apply {
-                text = DemoModeHelper.str(context, R.string.bulletins_section_desc)
-                setTextColor(mutedTextColor)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
-                setPadding(0, 0, 0, dp(10))
-            }
-        )
-        val btnManageBulletins = Button(context).apply {
-            text = DemoModeHelper.str(context, R.string.bulletins_open_btn)
-            ui.styleButton(this, themeInfoBg, themeInfoBd, themeInfoFg)
-        }
-        bulletinsSettingsCard.addView(btnManageBulletins)
+    new_int_sig = """        private fun showReminderNotificationInternal(
+            context: Context,
+            shiftTitle: String,
+            timeStr: String,
+            isEnding: Boolean,
+            isTest: Boolean = false,
+            rescheduleNext: Boolean = true,
+            targetTimeMs: Long = 0L,
+            overrideLivePill: Boolean? = null
+        ) {"""
 
-        fun updateBulletinsButtonLabel(items: List<BulletinItem>?) {
-            val list = items.orEmpty()
-            val hidden = NativeBulletinsSheet.countHiddenBulletins(context, list)
-            btnManageBulletins.text = when {
-                hidden > 0 -> DemoModeHelper.str(context, R.string.bulletins_btn_with_hidden, list.size, hidden)
-                list.isNotEmpty() -> DemoModeHelper.str(context, R.string.bulletins_btn_with_count, list.size)
-                else -> DemoModeHelper.str(context, R.string.bulletins_open_btn)
-            }
-        }
+    if old_int_sig in text:
+        text = text.replace(old_int_sig, new_int_sig, 1)
 
-        // =====================================================================
-        // OSIO 2: KALENTERI & ULKOASU (secCal)"""
+    old_post_call = """                isEnding = isEnding,
+                isTest = isTest,
+                targetTimeMs = targetTimeMs
+            )"""
+    new_post_call = """                isEnding = isEnding,
+                isTest = isTest,
+                targetTimeMs = targetTimeMs,
+                overrideLivePill = overrideLivePill
+            )"""
+    if "overrideLivePill = overrideLivePill" not in text and old_post_call in text:
+        text = text.replace(old_post_call, new_post_call, 1)
 
-    if "val btnManageBulletins =" not in text and old_after_status in text:
-        text = text.replace(old_after_status, new_after_status, 1)
+    # 4d. ensureBackgroundSyncScheduled includes forgotten_stamp_guard_enabled
+    old_bg_sched = """            val syncCalendar = prefs.getBoolean("sync_calendar_enabled", false)
+            val shiftReminders = prefs.getBoolean("shift_reminders_enabled", true)
+            val trackRequests = prefs.getBoolean("track_requests", true)
 
-    old_async_io = """                val changesCount = CalendarChangeTracker.getLastChanges(context).size
-                arrayOf<Any>(cals, u, p, blocked, changesCount)"""
-    new_async_io = """                val changesCount = CalendarChangeTracker.getLastChanges(context).size
-                val cachedBulletins = if (isDemoActive) {
-                    DemoModeHelper.generateDemoBulletins(context)
-                } else {
-                    NumeronCacheStore.loadCachedBulletins(context).orEmpty()
-                }
-                arrayOf<Any>(cals, u, p, blocked, changesCount, cachedBulletins)"""
-    if "val cachedBulletins = if (isDemoActive)" not in text and old_async_io in text:
-        text = text.replace(old_async_io, new_async_io, 1)
+            if (!syncCalendar && !shiftReminders && !trackRequests) {"""
 
-    old_async_apply = """            val baseLabel = DemoModeHelper.str(context, R.string.ui_91c04807)
-            btnChanges.text = if (pendingChangesCount > 0) "$baseLabel ($pendingChangesCount)" else baseLabel
-        }"""
-    new_async_apply = """            val baseLabel = DemoModeHelper.str(context, R.string.ui_91c04807)
-            btnChanges.text = if (pendingChangesCount > 0) "$baseLabel ($pendingChangesCount)" else baseLabel
-            @Suppress("UNCHECKED_CAST")
-            val loadedBulletins = loadedData[5] as? List<BulletinItem>
-            updateBulletinsButtonLabel(loadedBulletins)
-        }"""
-    if "updateBulletinsButtonLabel(loadedBulletins)" not in text and old_async_apply in text:
-        text = text.replace(old_async_apply, new_async_apply, 1)
+    new_bg_sched = """            val syncCalendar = prefs.getBoolean("sync_calendar_enabled", false)
+            val shiftReminders = prefs.getBoolean("shift_reminders_enabled", true)
+            val forgottenGuard = prefs.getBoolean("forgotten_stamp_guard_enabled", true)
+            val trackRequests = prefs.getBoolean("track_requests", true)
 
-    old_clicks = """        btnChanges.setOnClickListener {
-            handleRequestClose { onManageChanges() }
-        }"""
-    new_clicks = """        btnManageBulletins.setOnClickListener {
-            UiStyleHelper.performTickHaptic(it)
-            NativeBulletinsSheet.showManageBulletinsSheet(
-                context = context,
-                onBulletinsChanged = {
-                    onBulletinsChanged()
-                    if (!isDialogDismissed) {
-                        val freshCached = if (DemoModeHelper.isDemoEnabled(context)) {
-                            DemoModeHelper.generateDemoBulletins(context)
-                        } else {
-                            NumeronCacheStore.loadCachedBulletins(context)
-                        }
-                        updateBulletinsButtonLabel(freshCached)
-                    }
-                }
-            )
-        }
-        btnChanges.setOnClickListener {
-            handleRequestClose { onManageChanges() }
-        }"""
-    if "btnManageBulletins.setOnClickListener" not in text and old_clicks in text:
-        text = text.replace(old_clicks, new_clicks, 1)
+            if (!syncCalendar && !shiftReminders && !forgottenGuard && !trackRequests) {"""
 
-    if text != orig:
-        write_text_keep_nl(path, text, nl)
-        print("  [PÄIVITETTY] SettingsDialogHelper.kt: lisätty Numeronin tiedotteet -kortti & painike")
-        return True
-    print("  [OK - jo sovellettu] SettingsDialogHelper.kt")
-    return False
+    if old_bg_sched in text:
+        text = text.replace(old_bg_sched, new_bg_sched, 1)
 
+    # 4e. BackgroundSyncWorker.doWork includes forgotten_stamp_guard_enabled in guard & needShifts
+    old_worker_prefs = """        val syncCalendar = prefs.getBoolean("sync_calendar_enabled", false)
+        val shiftReminders = prefs.getBoolean("shift_reminders_enabled", true)
+        val trackRequests = prefs.getBoolean("track_requests", true)
 
-# 4. NativeStampView.kt
-def patch_native_stamp_view(path: Path) -> bool:
-    text, nl = read_text_keep_nl(path)
-    orig = text
+        if (!syncCalendar && !shiftReminders && !trackRequests) {"""
 
-    old_fast_path = """            renderStateIfChanged(existing)
-            loadBulletinsAsync(forceNetwork = false, epoch = epoch)"""
-    new_fast_path = """            renderStateIfChanged(existing)
-            renderBulletinsCard()
-            loadBulletinsAsync(forceNetwork = false, epoch = epoch)"""
-    if "renderStateIfChanged(existing)\n            renderBulletinsCard()" not in text and old_fast_path in text:
-        text = text.replace(old_fast_path, new_fast_path, 1)
+    new_worker_prefs = """        val syncCalendar = prefs.getBoolean("sync_calendar_enabled", false)
+        val shiftReminders = prefs.getBoolean("shift_reminders_enabled", true)
+        val forgottenGuard = prefs.getBoolean("forgotten_stamp_guard_enabled", true)
+        val trackRequests = prefs.getBoolean("track_requests", true)
 
-    old_render_bul = "    private fun renderBulletinsCard() {"
-    new_render_bul = """    fun refreshBulletinsDisplay() {
-        if (DemoModeHelper.isDemoEnabled(context)) {
-            currentBulletins = DemoModeHelper.generateDemoBulletins(context)
-            renderBulletinsCard()
-            return
-        }
-        scope.launch {
-            val cached = withContext(Dispatchers.IO) {
-                NumeronCacheStore.loadCachedBulletins(context)
-            }
-            if (!isAttachedToWindow) return@launch
-            if (cached != null) {
-                currentBulletins = cached
-            }
-            renderBulletinsCard()
-        }
-    }
+        if (!syncCalendar && !shiftReminders && !forgottenGuard && !trackRequests) {"""
 
-    private fun renderBulletinsCard() {"""
-    if "fun refreshBulletinsDisplay()" not in text and old_render_bul in text:
-        text = text.replace(old_render_bul, new_render_bul, 1)
+    if old_worker_prefs in text:
+        text = text.replace(old_worker_prefs, new_worker_prefs, 1)
+
+    old_need_shifts = "        val needShifts = syncCalendar || shiftReminders"
+    new_need_shifts = "        val needShifts = syncCalendar || shiftReminders || forgottenGuard"
+    if new_need_shifts not in text and old_need_shifts in text:
+        text = text.replace(old_need_shifts, new_need_shifts, 1)
 
     if text != orig:
         write_text_keep_nl(path, text, nl)
-        print("  [PÄIVITETTY] NativeStampView.kt: lisätty refreshBulletinsDisplay() & etusivun tiedotepäivitys")
+        print("  [PÄIVITETTY] ShiftReminderReceiver.kt: forgottenGuard taustasynkkaan & overrideLivePill")
         return True
-    print("  [OK - jo sovellettu] NativeStampView.kt")
+    print("  [OK - jo sovellettu] ShiftReminderReceiver.kt")
     return False
 
 
-# 5. MainActivity.kt
+# 5. MainActivity.kt (lupapyyntö yli recreate()-kutsun, overrideLivePill & demotilan synkkasuojaus)
 def patch_main_activity(path: Path) -> bool:
     text, nl = read_text_keep_nl(path)
     orig = text
 
-    old_call = """                onTestNotification = { mins -> triggerTestReminderNotification(mins) },
-                onSaved = {"""
-    new_call = """                onTestNotification = { mins -> triggerTestReminderNotification(mins) },
-                onBulletinsChanged = { nativeStampView?.refreshBulletinsDisplay() },
-                onSaved = {"""
-    if "onBulletinsChanged = {" not in text and old_call in text:
-        text = text.replace(old_call, new_call, 1)
+    old_fields = """    private var pendingAction: Action = Action.NONE
+    private var pendingTestNotifMinutes: Int? = null
+    private var currentTab: Tab = Tab.STAMP"""
+
+    new_fields = """    private var pendingAction: Action = Action.NONE
+    private var pendingTestNotifMinutes: Int? = null
+    private var pendingTestNotifLivePill: Boolean? = null
+    private var pendingPermissionCheckAfterRecreate: Boolean = false
+    private var currentTab: Tab = Tab.STAMP"""
+
+    if "pendingPermissionCheckAfterRecreate" not in text and old_fields in text:
+        text = text.replace(old_fields, new_fields, 1)
+
+    old_restore = """        savedInstanceState?.getString("current_tab")?.let { savedName ->
+            try { currentTab = Tab.valueOf(savedName) } catch (_: Exception) {}
+        }"""
+
+    new_restore = """        savedInstanceState?.getString("current_tab")?.let { savedName ->
+            try { currentTab = Tab.valueOf(savedName) } catch (_: Exception) {}
+        }
+        val shouldRequestPermsAfterRecreate = savedInstanceState?.getBoolean("pending_perm_check", false) == true"""
+
+    if "shouldRequestPermsAfterRecreate" not in text and old_restore in text:
+        text = text.replace(old_restore, new_restore, 1)
+
+    old_after_nav = """        handleIncomingIntent(intent)
+        handleNavigationExtras(intent, isInitialLaunch = true)"""
+
+    new_after_nav = """        handleIncomingIntent(intent)
+        handleNavigationExtras(intent, isInitialLaunch = true)
+        if (shouldRequestPermsAfterRecreate) {
+            window.decorView.post {
+                if (!isFinishing && !isDestroyed) {
+                    requestNeededPermissionsForSettings()
+                }
+            }
+        }"""
+
+    if "if (shouldRequestPermsAfterRecreate)" not in text and old_after_nav in text:
+        text = text.replace(old_after_nav, new_after_nav, 1)
+
+    old_test_cb = "onTestNotification = { mins -> triggerTestReminderNotification(mins) },"
+    new_test_cb = "onTestNotification = { mins, livePill -> triggerTestReminderNotification(mins, livePill) },"
+    if old_test_cb in text:
+        text = text.replace(old_test_cb, new_test_cb, 1)
+
+    old_on_saved = """                    if (applyAppThemeColors()) {
+                        return@showSettingsDialog
+                    }
+                    navigateToTab(currentTab)
+                    requestNeededPermissionsForSettings()"""
+
+    new_on_saved = """                    pendingPermissionCheckAfterRecreate = true
+                    if (applyAppThemeColors()) {
+                        return@showSettingsDialog
+                    }
+                    pendingPermissionCheckAfterRecreate = false
+                    navigateToTab(currentTab)
+                    requestNeededPermissionsForSettings()"""
+
+    if "pendingPermissionCheckAfterRecreate = true" not in text and old_on_saved in text:
+        text = text.replace(old_on_saved, new_on_saved, 1)
+
+    old_trig_test = """    private fun triggerTestReminderNotification(overrideMinutes: Int? = null) {
+        val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val reminderMins = (overrideMinutes ?: prefs.getInt("reminder_minutes", 30)).coerceIn(1, 240)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            pendingTestNotifMinutes = reminderMins
+            requestPermissionsIfMissing(
+                needCalendar = false,
+                needNotifications = true,
+                requestCode = REQ_PERMS_TEST_NOTIF
+            )
+            return
+        }
+        pendingTestNotifMinutes = null
+        val timeStr = LocalTime.now().plusMinutes(reminderMins.toLong()).format(FMT_TIME)
+        ShiftReminderReceiver().showReminderNotification(
+            context = this,
+            shiftTitle = DemoModeHelper.str(this@MainActivity, R.string.ui_f80c1cf5),
+            timeStr = timeStr,
+            isEnding = false,
+            isTest = true,
+            targetTimeMs = System.currentTimeMillis() + reminderMins * 60_000L
+        )
+    }"""
+
+    new_trig_test = """    private fun triggerTestReminderNotification(overrideMinutes: Int? = null, overrideLivePill: Boolean? = null) {
+        val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val reminderMins = (overrideMinutes ?: prefs.getInt("reminder_minutes", 30)).coerceIn(1, 240)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            pendingTestNotifMinutes = reminderMins
+            pendingTestNotifLivePill = overrideLivePill
+            requestPermissionsIfMissing(
+                needCalendar = false,
+                needNotifications = true,
+                requestCode = REQ_PERMS_TEST_NOTIF
+            )
+            return
+        }
+        pendingTestNotifMinutes = null
+        pendingTestNotifLivePill = null
+        val timeStr = LocalTime.now().plusMinutes(reminderMins.toLong()).format(FMT_TIME)
+        ShiftReminderReceiver().showReminderNotification(
+            context = this,
+            shiftTitle = DemoModeHelper.str(this@MainActivity, R.string.ui_f80c1cf5),
+            timeStr = timeStr,
+            isEnding = false,
+            isTest = true,
+            targetTimeMs = System.currentTimeMillis() + reminderMins * 60_000L,
+            overrideLivePill = overrideLivePill
+        )
+    }"""
+
+    if "overrideLivePill: Boolean? = null" not in text and old_trig_test in text:
+        text = text.replace(old_trig_test, new_trig_test, 1)
+
+    old_demo_sync = """        if (allowPermissionPrompt && syncCalendar) {
+            val missingCal = ContextCompat.checkSelfPermission(this, Manifest.permission.READ_CALENDAR) != PackageManager.PERMISSION_GRANTED ||
+                ContextCompat.checkSelfPermission(this, Manifest.permission.WRITE_CALENDAR) != PackageManager.PERMISSION_GRANTED
+            if (missingCal) {
+                requestPermissionsIfMissing(
+                    needCalendar = true,
+                    needNotifications = true,
+                    requestCode = REQ_PERMS_MANUAL_SYNC
+                )
+                return
+            }
+        }
+
+        if (DemoModeHelper.isDemoEnabled(this)) {
+            scope.launch(Dispatchers.IO) {
+                val calId = if (syncCalendar) CalendarSyncHelper.getTargetCalendarId(this@MainActivity) else null
+                val demoShifts = DemoModeHelper.generateDemoWorkShifts(this@MainActivity)
+                CalendarSyncHelper.saveCachedShifts(this@MainActivity, demoShifts)
+                val changes = if (syncCalendar && calId != null) {
+                    CalendarSyncHelper.syncShiftsToCalendar(this@MainActivity, calId, demoShifts)
+                } else {
+                    prefs.edit().putLong("last_calendar_sync_ms", System.currentTimeMillis()).apply()
+                    emptyList()
+                }
+                CalendarSyncHelper.scheduleShiftReminders(this@MainActivity, calId)
+
+                withContext(Dispatchers.Main) {
+                    showSyncCompletionFeedback(
+                        syncCalendar = syncCalendar,
+                        calId = calId,
+                        changes = changes,
+                        shiftCount = demoShifts.size,
+                        isDemo = true
+                    )
+                }
+            }
+            return
+        }"""
+
+    new_demo_sync = """        if (DemoModeHelper.isDemoEnabled(this)) {
+            scope.launch(Dispatchers.IO) {
+                val demoShifts = DemoModeHelper.generateDemoWorkShifts(this@MainActivity)
+                CalendarSyncHelper.saveCachedShifts(this@MainActivity, demoShifts)
+                prefs.edit().putLong("last_calendar_sync_ms", System.currentTimeMillis()).apply()
+                CalendarSyncHelper.scheduleShiftReminders(this@MainActivity, null)
+
+                withContext(Dispatchers.Main) {
+                    if (isFinishing || isDestroyed) return@withContext
+                    if (syncCalendar) {
+                        Toast.makeText(
+                            this@MainActivity,
+                            DemoModeHelper.str(this@MainActivity, R.string.demo_sync_no_google_cal, demoShifts.size),
+                            Toast.LENGTH_LONG
+                        ).show()
+                    } else {
+                        showSyncCompletionFeedback(
+                            syncCalendar = false,
+                            calId = null,
+                            changes = emptyList(),
+                            shiftCount = demoShifts.size,
+                            isDemo = true
+                        )
+                    }
+                }
+            }
+            return
+        }
+
+        if (allowPermissionPrompt && syncCalendar) {
+            val missingCal = ContextCompat.checkSelfPermission(this, Manifest.permission.READ_CALENDAR) != PackageManager.PERMISSION_GRANTED ||
+                ContextCompat.checkSelfPermission(this, Manifest.permission.WRITE_CALENDAR) != PackageManager.PERMISSION_GRANTED
+            if (missingCal) {
+                requestPermissionsIfMissing(
+                    needCalendar = true,
+                    needNotifications = true,
+                    requestCode = REQ_PERMS_MANUAL_SYNC
+                )
+                return
+            }
+        }"""
+
+    if "R.string.demo_sync_no_google_cal" not in text and old_demo_sync in text:
+        text = text.replace(old_demo_sync, new_demo_sync, 1)
+
+    old_perm_res = """            REQ_PERMS_TEST_NOTIF -> {
+                val mins = pendingTestNotifMinutes
+                pendingTestNotifMinutes = null
+                if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) {
+                    triggerTestReminderNotification(mins)
+                }
+            }"""
+
+    new_perm_res = """            REQ_PERMS_TEST_NOTIF -> {
+                val mins = pendingTestNotifMinutes
+                val livePill = pendingTestNotifLivePill
+                pendingTestNotifMinutes = null
+                pendingTestNotifLivePill = null
+                if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) {
+                    triggerTestReminderNotification(mins, livePill)
+                }
+            }"""
+
+    if "val livePill = pendingTestNotifLivePill" not in text and old_perm_res in text:
+        text = text.replace(old_perm_res, new_perm_res, 1)
+
+    old_save_inst = """    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putString("current_tab", currentTab.name)
+    }"""
+
+    new_save_inst = """    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putString("current_tab", currentTab.name)
+        outState.putBoolean("pending_perm_check", pendingPermissionCheckAfterRecreate)
+    }"""
+
+    if 'outState.putBoolean("pending_perm_check"' not in text and old_save_inst in text:
+        text = text.replace(old_save_inst, new_save_inst, 1)
 
     if text != orig:
         write_text_keep_nl(path, text, nl)
-        print("  [PÄIVITETTY] MainActivity.kt: kytketty onBulletinsChanged -> nativeStampView?.refreshBulletinsDisplay()")
+        print("  [PÄIVITETTY] MainActivity.kt: lupapyyntö yli recreate(), overrideLivePill & demotilan synkkasuojaus")
         return True
     print("  [OK - jo sovellettu] MainActivity.kt")
+    return False
+
+
+# 6. SettingsDialogHelper.kt (kaikki asetusten riippuvuudet, UI-kytkennät, demo-siivous & kalenterin siivous)
+def patch_settings_dialog_helper(path: Path) -> bool:
+    text, nl = read_text_keep_nl(path)
+    orig = text
+
+    text = ensure_import_exact(text, "import android.text.Editable")
+    text = ensure_import_exact(text, "import android.text.TextWatcher")
+
+    # 6a. onTestNotification signature (works both before and after bulletins patch)
+    old_sig_line = "        onTestNotification: (Int) -> Unit,"
+    new_sig_line = "        onTestNotification: (Int, Boolean?) -> Unit,"
+    if old_sig_line in text:
+        text = text.replace(old_sig_line, new_sig_line, 1)
+
+    # Also preserve onBulletinsChanged when demo language pill reopens dialog (if present)
+    if "onBulletinsChanged: () -> Unit = {}" in text:
+        old_reopen = "showSettingsDialog(context, onManualSync, onManageChanges, onTestNotification, onSaved)"
+        new_reopen = "showSettingsDialog(context, onManualSync, onManageChanges, onTestNotification, onSaved, onBulletinsChanged)"
+        if old_reopen in text:
+            text = text.replace(old_reopen, new_reopen, 1)
+
+    # 6b. anyBackgroundEnabled includes forgotten_stamp_guard_enabled
+    old_bg_init = """        val initialSyncCalendar = prefs.getBoolean("sync_calendar_enabled", false)
+        val initialShiftReminders = prefs.getBoolean("shift_reminders_enabled", true)
+        val initialTrackRequests = prefs.getBoolean("track_requests", true)
+        val anyBackgroundEnabled = initialSyncCalendar || initialShiftReminders || initialTrackRequests"""
+
+    new_bg_init = """        val initialSyncCalendar = prefs.getBoolean("sync_calendar_enabled", false)
+        val initialShiftReminders = prefs.getBoolean("shift_reminders_enabled", true)
+        val initialGuardEnabled = prefs.getBoolean("forgotten_stamp_guard_enabled", true)
+        val initialTrackRequests = prefs.getBoolean("track_requests", true)
+        val anyBackgroundEnabled = initialSyncCalendar || initialShiftReminders || initialGuardEnabled || initialTrackRequests"""
+
+    if "initialSyncCalendar || initialShiftReminders || initialGuardEnabled || initialTrackRequests" not in text and old_bg_init in text:
+        text = text.replace(old_bg_init, new_bg_init, 1)
+
+    # 6c. Nest switchPeriodBalance under switchShowShiftPeriods + add home unit warning hint
+    old_display_block = """        val initialShowShiftPeriods = prefs.getBoolean("show_shift_periods", true)
+        val switchShowShiftPeriods = ui.createToggleRow(
+            parent = displayCard,
+            title = DemoModeHelper.str(context, R.string.ui_e0b683d4),
+            subtitle = DemoModeHelper.str(context, R.string.ui_cdaa07cb),
+            initialChecked = initialShowShiftPeriods
+        )
+
+        val initialPeriodBalance = prefs.getBoolean(PeriodBalanceManager.PREF_ENABLED, true)
+        val switchPeriodBalance = ui.createToggleRow(
+            parent = displayCard,
+            title = DemoModeHelper.str(context, R.string.ui_e706a128),
+            subtitle = DemoModeHelper.str(context, R.string.ui_7d97999e),
+            initialChecked = initialPeriodBalance
+        )"""
+
+    new_display_block = """        val initialShowShiftPeriods = prefs.getBoolean("show_shift_periods", true)
+        val periodBalanceContainer = ui.createCollapsibleContainer(initialShowShiftPeriods)
+        val switchShowShiftPeriods = ui.createToggleRow(
+            parent = displayCard,
+            title = DemoModeHelper.str(context, R.string.ui_e0b683d4),
+            subtitle = DemoModeHelper.str(context, R.string.ui_cdaa07cb),
+            initialChecked = initialShowShiftPeriods
+        ) { enabled ->
+            ui.animateCollapsibleSection(periodBalanceContainer, enabled)
+        }
+
+        val initialPeriodBalance = prefs.getBoolean(PeriodBalanceManager.PREF_ENABLED, true)
+        val switchPeriodBalance = ui.createToggleRow(
+            parent = periodBalanceContainer,
+            title = DemoModeHelper.str(context, R.string.ui_e706a128),
+            subtitle = DemoModeHelper.str(context, R.string.ui_7d97999e),
+            initialChecked = initialPeriodBalance
+        )
+        displayCard.addView(periodBalanceContainer)"""
+
+    if "val periodBalanceContainer =" not in text and old_display_block in text:
+        text = text.replace(old_display_block, new_display_block, 1)
+
+    old_home_unit = """        val editHomeUnit = EditText(context).apply {
+            hint = DemoModeHelper.str(context, R.string.ui_3bf6949d)
+            setText(prefs.getString("home_unit_name", ""))
+            inputType = InputType.TYPE_CLASS_TEXT
+            isSingleLine = true
+            ui.styleEditText(this)
+        }
+        otherDetailsContainer.addView(editHomeUnit)
+        displayCard.addView(otherDetailsContainer)"""
+
+    new_home_unit = """        val editHomeUnit = EditText(context).apply {
+            hint = DemoModeHelper.str(context, R.string.ui_3bf6949d)
+            setText(prefs.getString("home_unit_name", ""))
+            inputType = InputType.TYPE_CLASS_TEXT
+            isSingleLine = true
+            ui.styleEditText(this)
+        }
+        otherDetailsContainer.addView(editHomeUnit)
+        val tvHomeUnitWarn = TextView(context).apply {
+            text = DemoModeHelper.str(context, R.string.settings_home_unit_missing_warn)
+            setTextColor(warnIconColor)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            setPadding(dp(2), dp(6), dp(2), dp(2))
+        }
+        fun updateHomeUnitWarn() {
+            val needWarn = editHomeUnit.text.toString().trim().length < 2
+            tvHomeUnitWarn.visibility = if (needWarn) View.VISIBLE else View.GONE
+        }
+        updateHomeUnitWarn()
+        editHomeUnit.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+            override fun afterTextChanged(s: Editable?) {
+                updateHomeUnitWarn()
+            }
+        })
+        otherDetailsContainer.addView(tvHomeUnitWarn)
+        displayCard.addView(otherDetailsContainer)"""
+
+    if "val tvHomeUnitWarn =" not in text and old_home_unit in text:
+        text = text.replace(old_home_unit, new_home_unit, 1)
+
+    # 6d. Move switchLivePill into its own livePillContainer controlled by (reminders || guard)
+    old_notif_block = """        val switchShiftReminders = ui.createToggleRow(
+            parent = actionCard,
+            title = DemoModeHelper.str(context, R.string.ui_fb1acf52),
+            subtitle = DemoModeHelper.str(context, R.string.ui_f92cc78b),
+            initialChecked = initialShiftReminders
+        ) { enabled ->
+            ui.animateCollapsibleSection(reminderDetailsContainer, enabled)
+        }
+
+        reminderDetailsContainer.addView(ui.createLabel(DemoModeHelper.str(context, R.string.ui_1ec9e937)))
+        val editReminder = EditText(context).apply {
+            setText(prefs.getInt("reminder_minutes", 30).toString())
+            inputType = InputType.TYPE_CLASS_NUMBER
+            isSingleLine = true
+            ui.styleEditText(this)
+            UiStyleHelper.applyTabularNums(this)
+        }
+        reminderDetailsContainer.addView(editReminder)
+
+        val switchLivePill = if (Build.VERSION.SDK_INT >= 36) {
+            ui.createToggleRow(
+                parent = reminderDetailsContainer,
+                title = DemoModeHelper.str(context, R.string.ui_d9e98247),
+                subtitle = DemoModeHelper.str(context, R.string.ui_e8a198c1),
+                initialChecked = ShiftReminderReceiver.isLivePillEnabled(context)
+            )
+        } else {
+            null
+        }
+        actionCard.addView(reminderDetailsContainer)
+
+        val initialGuardEnabled = prefs.getBoolean("forgotten_stamp_guard_enabled", true)
+        val guardDetailsContainer = ui.createCollapsibleContainer(initialGuardEnabled)
+        val switchForgottenGuard = ui.createToggleRow(
+            parent = actionCard,
+            title = DemoModeHelper.str(context, R.string.ui_f4190378),
+            subtitle = DemoModeHelper.str(context, R.string.ui_e5c4f8d9),
+            initialChecked = initialGuardEnabled
+        ) { enabled ->
+            ui.animateCollapsibleSection(guardDetailsContainer, enabled)
+        }
+        guardDetailsContainer.addView(
+            ui.createLabel(DemoModeHelper.str(context, R.string.ui_5e7f8755))
+        )
+        val editGuardMinutes = EditText(context).apply {
+            setText(prefs.getInt("forgotten_stamp_guard_minutes", 15).toString())
+            inputType = InputType.TYPE_CLASS_NUMBER
+            isSingleLine = true
+            ui.styleEditText(this)
+            UiStyleHelper.applyTabularNums(this)
+        }
+        guardDetailsContainer.addView(editGuardMinutes)
+        actionCard.addView(guardDetailsContainer)"""
+
+    new_notif_block = """        val livePillContainer = if (Build.VERSION.SDK_INT >= 36) {
+            ui.createCollapsibleContainer(initialShiftReminders || initialGuardEnabled)
+        } else {
+            null
+        }
+        var currentRemindersOn = initialShiftReminders
+        var currentGuardOn = initialGuardEnabled
+        fun syncLivePillVisibility() {
+            livePillContainer?.let { ui.animateCollapsibleSection(it, currentRemindersOn || currentGuardOn) }
+        }
+
+        val switchShiftReminders = ui.createToggleRow(
+            parent = actionCard,
+            title = DemoModeHelper.str(context, R.string.ui_fb1acf52),
+            subtitle = DemoModeHelper.str(context, R.string.ui_f92cc78b),
+            initialChecked = initialShiftReminders
+        ) { enabled ->
+            currentRemindersOn = enabled
+            ui.animateCollapsibleSection(reminderDetailsContainer, enabled)
+            syncLivePillVisibility()
+        }
+
+        reminderDetailsContainer.addView(ui.createLabel(DemoModeHelper.str(context, R.string.ui_1ec9e937)))
+        val editReminder = EditText(context).apply {
+            setText(prefs.getInt("reminder_minutes", 30).toString())
+            inputType = InputType.TYPE_CLASS_NUMBER
+            isSingleLine = true
+            ui.styleEditText(this)
+            UiStyleHelper.applyTabularNums(this)
+        }
+        reminderDetailsContainer.addView(editReminder)
+        actionCard.addView(reminderDetailsContainer)
+
+        val guardDetailsContainer = ui.createCollapsibleContainer(initialGuardEnabled)
+        val switchForgottenGuard = ui.createToggleRow(
+            parent = actionCard,
+            title = DemoModeHelper.str(context, R.string.ui_f4190378),
+            subtitle = DemoModeHelper.str(context, R.string.ui_e5c4f8d9),
+            initialChecked = initialGuardEnabled
+        ) { enabled ->
+            currentGuardOn = enabled
+            ui.animateCollapsibleSection(guardDetailsContainer, enabled)
+            syncLivePillVisibility()
+        }
+        guardDetailsContainer.addView(
+            ui.createLabel(DemoModeHelper.str(context, R.string.ui_5e7f8755))
+        )
+        val editGuardMinutes = EditText(context).apply {
+            setText(prefs.getInt("forgotten_stamp_guard_minutes", 15).toString())
+            inputType = InputType.TYPE_CLASS_NUMBER
+            isSingleLine = true
+            ui.styleEditText(this)
+            UiStyleHelper.applyTabularNums(this)
+        }
+        guardDetailsContainer.addView(editGuardMinutes)
+        actionCard.addView(guardDetailsContainer)
+
+        val switchLivePill = if (livePillContainer != null) {
+            ui.createToggleRow(
+                parent = livePillContainer,
+                title = DemoModeHelper.str(context, R.string.ui_d9e98247),
+                subtitle = DemoModeHelper.str(context, R.string.ui_e8a198c1),
+                initialChecked = ShiftReminderReceiver.isLivePillEnabled(context)
+            ).also {
+                actionCard.addView(livePillContainer)
+            }
+        } else {
+            null
+        }"""
+
+    if "val livePillContainer =" not in text and old_notif_block in text:
+        text = text.replace(old_notif_block, new_notif_block, 1)
+
+    # 6e. btnTestNotif passes current unsaved switchLivePill state
+    old_test_click = """        btnTestNotif.setOnClickListener {
+            val testMins = (editReminder.text.toString().toIntOrNull()
+                ?: prefs.getInt("reminder_minutes", 30)).coerceIn(1, 240)
+            onTestNotification(testMins)
+        }"""
+
+    new_test_click = """        btnTestNotif.setOnClickListener {
+            val testMins = (editReminder.text.toString().toIntOrNull()
+                ?: prefs.getInt("reminder_minutes", 30)).coerceIn(1, 240)
+            onTestNotification(testMins, switchLivePill?.isChecked)
+        }"""
+
+    if "onTestNotification(testMins, switchLivePill?.isChecked)" not in text and old_test_click in text:
+        text = text.replace(old_test_click, new_test_click, 1)
+
+    # 6f. Entering demo cleanup + comprehensive calendar sync trigger + old calendar/tag cleanup prompt
+    old_save_logic = """                val exitingDemo = isDemoActive && !isDemo
+                if (authChanged) {
+                    SecureCredentialManager.saveCredentials(appCtxForSave, savedUser, savedPass)
+                    BackgroundAuthHelper.clearSessionCache(appCtxForSave)
+                }
+
+                prefs.edit()
+                    .putString("org_raw_input", rawOrg)
+                    .putString("server_url", normalizedUrl)
+                    .putBoolean("demo_mode", isDemo)
+                    .putBoolean("sync_calendar_enabled", newSyncCalendar)
+                    .putBoolean("shift_reminders_enabled", newShiftReminders)
+                    .putBoolean("track_requests", newTrackRequests)
+                    .putBoolean("show_shift_periods", newShowShiftPeriods)
+                    .putBoolean(PeriodBalanceManager.PREF_ENABLED, newPeriodBalance)
+                    .putBoolean("show_finnish_holidays", newShowHolidays)
+                    .putBoolean("show_short_rest_warning", newShortRest)
+                    .putBoolean("highlight_other_location_shifts", newHighlightOther)
+                    .putString("home_unit_name", newHomeUnit)
+                    .putBoolean(UiStyleHelper.PREF_TINTED_SHIFTS, newTintedShifts)
+                    .putString(UiStyleHelper.PREF_THEME_MODE, selectedThemeMode)
+                    .putBoolean("amoled_black_theme", newAmoledTheme)
+                    .putBoolean("forgotten_stamp_guard_enabled", newGuardEnabled)
+                    .putInt("forgotten_stamp_guard_minutes", guardMins)
+                    .putString("calendar_user_tag", userTag)
+                    .putInt("reminder_minutes", reminderMins)
+                    .putInt("color_morning_rgb", selectedMorningRgb)
+                    .putInt("color_evening_rgb", selectedEveningRgb)
+                    .putInt("color_night_rgb", selectedNightRgb)
+                    .also { if (newLivePillChecked != null) it.putBoolean(ShiftReminderReceiver.PREF_LIVE_PILL_ENABLED, newLivePillChecked) }
+                    .also { if (selectedCal != null) it.putLong("calendar_id", selectedCal.id) }
+                    .apply()
+
+                val turnedOnSync = !initialSyncCalendar && newSyncCalendar
+                val missingCacheForReminders = newShiftReminders && !CalendarSyncHelper.hasCachedShifts(appCtxForSave)
+                val shouldTriggerSync = turnedOnSync || (!initialShiftReminders && missingCacheForReminders)"""
+
+    new_save_logic = """                val exitingDemo = isDemoActive && !isDemo
+                val enteringDemo = !isDemoActive && isDemo
+                if (authChanged) {
+                    SecureCredentialManager.saveCredentials(appCtxForSave, savedUser, savedPass)
+                    BackgroundAuthHelper.clearSessionCache(appCtxForSave)
+                }
+                if (enteringDemo) {
+                    try {
+                        CalendarSyncHelper.cancelAllShiftReminders(appCtxForSave)
+                        ShiftReminderReceiver.cancelActiveStampNotifications(appCtxForSave)
+                        CalendarSyncHelper.clearCachedShifts(appCtxForSave)
+                        NumeronCacheStore.clearMemoryCaches()
+                        WorkManager.getInstance(appCtxForSave).cancelUniqueWork("NumeronVuorovahtiSync")
+                        WorkManager.getInstance(appCtxForSave).cancelUniqueWork("NumeronVuorovahtiImmediateSync")
+                    } catch (_: Exception) {
+                    }
+                }
+
+                prefs.edit()
+                    .putString("org_raw_input", rawOrg)
+                    .putString("server_url", normalizedUrl)
+                    .putBoolean("demo_mode", isDemo)
+                    .putBoolean("sync_calendar_enabled", newSyncCalendar)
+                    .putBoolean("shift_reminders_enabled", newShiftReminders)
+                    .putBoolean("track_requests", newTrackRequests)
+                    .putBoolean("show_shift_periods", newShowShiftPeriods)
+                    .putBoolean(PeriodBalanceManager.PREF_ENABLED, newPeriodBalance)
+                    .putBoolean("show_finnish_holidays", newShowHolidays)
+                    .putBoolean("show_short_rest_warning", newShortRest)
+                    .putBoolean("highlight_other_location_shifts", newHighlightOther)
+                    .putString("home_unit_name", newHomeUnit)
+                    .putBoolean(UiStyleHelper.PREF_TINTED_SHIFTS, newTintedShifts)
+                    .putString(UiStyleHelper.PREF_THEME_MODE, selectedThemeMode)
+                    .putBoolean("amoled_black_theme", newAmoledTheme)
+                    .putBoolean("forgotten_stamp_guard_enabled", newGuardEnabled)
+                    .putInt("forgotten_stamp_guard_minutes", guardMins)
+                    .putString("calendar_user_tag", userTag)
+                    .putInt("reminder_minutes", reminderMins)
+                    .putInt("color_morning_rgb", selectedMorningRgb)
+                    .putInt("color_evening_rgb", selectedEveningRgb)
+                    .putInt("color_night_rgb", selectedNightRgb)
+                    .also { if (newLivePillChecked != null) it.putBoolean(ShiftReminderReceiver.PREF_LIVE_PILL_ENABLED, newLivePillChecked) }
+                    .also { if (selectedCal != null) it.putLong("calendar_id", selectedCal.id) }
+                    .apply()
+
+                val turnedOnSync = !initialSyncCalendar && newSyncCalendar
+                val calTargetChanged = (initialSelectedCalId != null && selectedCal != null && selectedCal.id != initialSelectedCalId)
+                val userTagChanged = (userTag != initialUserTag)
+                val calContentSettingsChanged = userTagChanged ||
+                    (selectedMorningRgb != initialMorningRgb) ||
+                    (selectedEveningRgb != initialEveningRgb) ||
+                    (selectedNightRgb != initialNightRgb) ||
+                    (newHighlightOther != initialHighlightOther) ||
+                    (newHomeUnit != initialHomeUnit)
+                val missingCacheForAlarms = (newShiftReminders || newGuardEnabled) && !CalendarSyncHelper.hasCachedShifts(appCtxForSave)
+                val turnedOnRemindersOrGuard = (!initialShiftReminders && newShiftReminders) || (!initialGuardEnabled && newGuardEnabled)
+                val shouldTriggerSync = turnedOnSync ||
+                    (newSyncCalendar && (calTargetChanged || calContentSettingsChanged)) ||
+                    (turnedOnRemindersOrGuard && missingCacheForAlarms)"""
+
+    if "val enteringDemo = !isDemoActive && isDemo" not in text and old_save_logic in text:
+        text = text.replace(old_save_logic, new_save_logic, 1)
+
+    old_disable_check = """            fun checkSyncDisableAndFinish() {
+                if (initialSyncCalendar && !newSyncCalendar) {
+                    val appCtx = context.applicationContext
+                    AppCoroutines.launchIo {
+                        val (targetCalId, futureCount) = try {
+                            val calId = selectedCal?.id ?: CalendarSyncHelper.getTargetCalendarId(appCtx)
+                            val count = if (calId != null) {
+                                CalendarSyncHelper.countFutureSyncedEvents(appCtx, calId)
+                            } else {
+                                0
+                            }
+                            calId to count
+                        } catch (_: Exception) {
+                            null to 0
+                        }
+                        withContext(Dispatchers.Main) {
+                            val act = context as? Activity
+                            if (isDialogDismissed || (act != null && (act.isFinishing || act.isDestroyed))) return@withContext
+                            if (targetCalId != null && futureCount > 0) {
+                                ui.showConfirmSheet(
+                                    header = DemoModeHelper.str(context, R.string.ui_e707b642),
+                                    message = if (en) {
+                                        "Calendar sync was disabled. Do you want to delete the upcoming events added by this app to Google Calendar ($futureCount events)?"
+                                    } else {
+                                        "Kalenterisynkronointi otettiin pois käytöstä. Haluatko poistaa sovelluksen Google-kalenteriin lisäämät tulevat merkinnät ($futureCount kpl)?"
+                                    },
+                                    positiveLabel = DemoModeHelper.str(context, R.string.ui_66f0683e),
+                                    negativeLabel = DemoModeHelper.str(context, R.string.ui_d172088f),
+                                    positiveDanger = true,
+                                    onPositive = {
+                                        AppCoroutines.launchIo {
+                                            try {
+                                                CalendarSyncHelper.deleteFutureSyncedEvents(appCtx, targetCalId)
+                                            } catch (_: Exception) {
+                                            }
+                                            withContext(Dispatchers.Main) {
+                                                val curAct = context as? Activity
+                                                if (!isDialogDismissed && (curAct == null || (!curAct.isFinishing && !curAct.isDestroyed))) {
+                                                    finishSave(forceSync = missingCacheForReminders)
+                                                }
+                                            }
+                                        }
+                                    },
+                                    onNegative = { finishSave() }
+                                )
+                            } else {
+                                finishSave()
+                            }
+                        }
+                    }
+                } else {
+                    finishSave()
+                }
+            }"""
+
+    new_disable_check = """            fun checkSyncDisableAndFinish() {
+                val needDisableCleanup = initialSyncCalendar && !newSyncCalendar
+                val needCalMigrateCleanup = !isDemo && initialSyncCalendar && newSyncCalendar && calTargetChanged
+                val needTagMigrateCleanup = !isDemo && initialSyncCalendar && newSyncCalendar && !calTargetChanged && userTagChanged
+                if (needDisableCleanup || needCalMigrateCleanup || needTagMigrateCleanup) {
+                    val appCtx = context.applicationContext
+                    AppCoroutines.launchIo {
+                        val (targetCalId, futureCount) = try {
+                            val calId = when {
+                                needCalMigrateCleanup -> initialSelectedCalId
+                                else -> initialSelectedCalId ?: selectedCal?.id ?: CalendarSyncHelper.getTargetCalendarId(appCtx)
+                            }
+                            val count = if (calId != null) {
+                                CalendarSyncHelper.countFutureSyncedEvents(appCtx, calId, userTagOverride = initialUserTag)
+                            } else {
+                                0
+                            }
+                            calId to count
+                        } catch (_: Exception) {
+                            null to 0
+                        }
+                        withContext(Dispatchers.Main) {
+                            val act = context as? Activity
+                            if (isDialogDismissed || (act != null && (act.isFinishing || act.isDestroyed))) return@withContext
+                            if (targetCalId != null && futureCount > 0) {
+                                val confirmHeader = when {
+                                    needCalMigrateCleanup -> DemoModeHelper.str(context, R.string.settings_cal_changed_title)
+                                    needTagMigrateCleanup -> DemoModeHelper.str(context, R.string.settings_tag_changed_title)
+                                    else -> DemoModeHelper.str(context, R.string.ui_e707b642)
+                                }
+                                val confirmMessage = when {
+                                    needCalMigrateCleanup -> DemoModeHelper.str(context, R.string.settings_cal_changed_msg, futureCount)
+                                    needTagMigrateCleanup -> DemoModeHelper.str(context, R.string.settings_tag_changed_msg, futureCount)
+                                    en -> "Calendar sync was disabled. Do you want to delete the upcoming events added by this app to Google Calendar ($futureCount events)?"
+                                    else -> "Kalenterisynkronointi otettiin pois käytöstä. Haluatko poistaa sovelluksen Google-kalenteriin lisäämät tulevat merkinnät ($futureCount kpl)?"
+                                }
+                                ui.showConfirmSheet(
+                                    header = confirmHeader,
+                                    message = confirmMessage,
+                                    positiveLabel = DemoModeHelper.str(context, R.string.ui_66f0683e),
+                                    negativeLabel = DemoModeHelper.str(context, R.string.ui_d172088f),
+                                    positiveDanger = true,
+                                    onPositive = {
+                                        AppCoroutines.launchIo {
+                                            try {
+                                                CalendarSyncHelper.deleteFutureSyncedEvents(
+                                                    context = appCtx,
+                                                    calendarId = targetCalId,
+                                                    userTagOverride = initialUserTag
+                                                )
+                                            } catch (_: Exception) {
+                                            }
+                                            withContext(Dispatchers.Main) {
+                                                val curAct = context as? Activity
+                                                if (!isDialogDismissed && (curAct == null || (!curAct.isFinishing && !curAct.isDestroyed))) {
+                                                    finishSave(forceSync = missingCacheForAlarms || newSyncCalendar)
+                                                }
+                                            }
+                                        }
+                                    },
+                                    onNegative = { finishSave() }
+                                )
+                            } else {
+                                finishSave()
+                            }
+                        }
+                    }
+                } else {
+                    finishSave()
+                }
+            }"""
+
+    if "val needCalMigrateCleanup =" not in text and old_disable_check in text:
+        text = text.replace(old_disable_check, new_disable_check, 1)
+
+    if text != orig:
+        write_text_keep_nl(path, text, nl)
+        print("  [PÄIVITETTY] SettingsDialogHelper.kt: kaikki asetuskombinaatiot, UI-riippuvuudet & siivoukset")
+        return True
+    print("  [OK - jo sovellettu] SettingsDialogHelper.kt")
     return False
 
 
@@ -964,10 +1104,11 @@ def main() -> int:
     changed += patch_strings_xml(root)
 
     for fname, fn in [
-        ("NativeBulletinsSheet.kt", patch_native_bulletins_sheet),
-        ("SettingsDialogHelper.kt", patch_settings_dialog_helper),
-        ("NativeStampView.kt", patch_native_stamp_view),
+        ("PeriodBalanceManager.kt", patch_period_balance_manager),
+        ("ShiftReminderScheduler.kt", patch_shift_reminder_scheduler),
+        ("ShiftReminderReceiver.kt", patch_shift_reminder_receiver),
         ("MainActivity.kt", patch_main_activity),
+        ("SettingsDialogHelper.kt", patch_settings_dialog_helper),
     ]:
         p = pkg / fname
         if p.exists():
