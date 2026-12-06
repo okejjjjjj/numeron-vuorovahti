@@ -53,6 +53,7 @@ import android.widget.FrameLayout
 import android.widget.ImageButton
 import android.widget.ImageView
 import androidx.core.app.ActivityCompat
+import kotlinx.coroutines.cancel
 
 object SettingsDialogHelper {
 
@@ -1675,7 +1676,8 @@ object SettingsDialogHelper {
         selectSettingsTab(0, slideDirection = 0, animatePill = false)
 
         // Ladataan raskas I/O taustasäikeessä (kalenterit, salatut tunnukset, estotila, muutosten määrä)
-        val asyncInitJob = CoroutineScope(SupervisorJob() + Dispatchers.Main).launch {
+        val dialogScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+        dialogScope.launch {
             val loadedData = withContext(Dispatchers.IO) {
                 val cals = getAvailableCalendars(context)
                 val u = SecureCredentialManager.getUsername(context) ?: ""
@@ -2092,7 +2094,7 @@ object SettingsDialogHelper {
                 val nowCalPerm = ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CALENDAR) == PackageManager.PERMISSION_GRANTED &&
                     ContextCompat.checkSelfPermission(context, Manifest.permission.WRITE_CALENDAR) == PackageManager.PERMISSION_GRANTED
                 if (!lastCalPermAllowed && nowCalPerm) {
-                    CoroutineScope(SupervisorJob() + Dispatchers.Main).launch {
+                    dialogScope.launch {
                         val reloaded = withContext(Dispatchers.IO) { getAvailableCalendars(context) }
                         if (!isDialogDismissed) {
                             applyCalendarOptions(reloaded)
@@ -2110,7 +2112,7 @@ object SettingsDialogHelper {
             pendingAfterSaveIsManualSync = false
             ui.cancelAllAnimations()
             testCredentialsJob?.cancel()
-            asyncInitJob.cancel()
+            dialogScope.cancel()
             rootContainer.viewTreeObserver.removeOnWindowFocusChangeListener(focusListener)
             billingHelper.destroy()
         }

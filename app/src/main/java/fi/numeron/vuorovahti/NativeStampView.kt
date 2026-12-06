@@ -88,7 +88,7 @@ class NativeStampView(
     private var lastRenderedBalanceKey: String? = null
     private var lastRenderedCompletedKey: String? = null
     private var lastRenderedClockInReady: Boolean? = null
-    private var cachedNextShiftText: String? = null
+    private var cachedNextShiftModel: NextShiftDisplayModel? = null
     internal var cachedWorkShifts: List<WorkShift>? = null
     private var cachedPeriodBalance: PeriodBalanceResult? = null
     private var visibleStampsLimit: Int = INITIAL_VISIBLE_STAMPS
@@ -1113,10 +1113,11 @@ class NativeStampView(
         } else {
             "NONE"
         }
+        val nextShiftText = resolveNextShiftTextFromMemory()
         val clockInReady = isDemo || !state.nextDirection.equals("IN", ignoreCase = true) || isClockInReadyWindow(state)
         if (!forceRender &&
             isSameVisualState(lastRenderedState, state) &&
-            lastRenderedNextShift == cachedNextShiftText &&
+            lastRenderedNextShift == nextShiftText &&
             lastRenderedLangEn == en &&
             lastRenderedDemo == isDemo &&
             lastRenderedThemeKey == themeKey &&
@@ -1130,7 +1131,7 @@ class NativeStampView(
             return
         }
         lastRenderedState = state
-        lastRenderedNextShift = cachedNextShiftText
+        lastRenderedNextShift = nextShiftText
         lastRenderedLangEn = en
         lastRenderedDemo = isDemo
         lastRenderedThemeKey = themeKey
@@ -1138,7 +1139,7 @@ class NativeStampView(
         lastRenderedCompletedKey = compKey
         lastRenderedClockInReady = clockInReady
         lastRenderedVisibleLimit = visibleStampsLimit
-        renderState(state, comp)
+        renderState(state, comp, nextShiftText)
     }
 
     internal fun loadState(forceNetwork: Boolean, fromSwipe: Boolean = false) {
@@ -1153,7 +1154,7 @@ class NativeStampView(
             currentState = null
             lastNetworkFetchMs = 0L
             lastRenderedState = null
-            cachedNextShiftText = null
+            cachedNextShiftModel = null
             cachedWorkShifts = null
             cachedPeriodBalance = null
             lastRenderedCompletedKey = null
@@ -1170,7 +1171,7 @@ class NativeStampView(
             btnPunch.setOnClickListener { handlePunchClick() }
             val demoShifts = DemoModeHelper.generateDemoWorkShifts(context)
             cachedWorkShifts = demoShifts
-            cachedNextShiftText = findNextUpcomingShiftText(demoShifts)
+            cachedNextShiftModel = findNextUpcomingShiftModel(demoShifts, allowDiskFallback = false)
             currentBulletins = DemoModeHelper.generateDemoBulletins(context)
             renderBulletinsCard()
             val demoState = buildDemoState()
@@ -1231,9 +1232,16 @@ class NativeStampView(
             renderBulletinsCard()
             loadBulletinsAsync(forceNetwork = false, epoch = epoch)
             loadJob = scope.launch {
-                val bal = withContext(Dispatchers.IO) { PeriodBalanceManager.computeCurrentPeriodBalance(context) }
+                val (bal, nextModel) = withContext(Dispatchers.IO) {
+                    val b = PeriodBalanceManager.computeCurrentPeriodBalance(context)
+                    val nm = cachedNextShiftModel ?: findNextUpcomingShiftModel(cachedWorkShifts, allowDiskFallback = true)
+                    b to nm
+                }
                 if (SessionCookieStore.sessionEpoch != epoch) return@launch
                 cachedPeriodBalance = bal
+                if (cachedNextShiftModel == null && nextModel != null) {
+                    cachedNextShiftModel = nextModel
+                }
                 renderStateIfChanged(existing)
             }
             return
@@ -1251,7 +1259,7 @@ class NativeStampView(
                 } else {
                     cachedWorkShifts
                 }
-                val nextShift = findNextUpcomingShiftText(shifts)
+                val nextShift = findNextUpcomingShiftModel(shifts, allowDiskFallback = true)
                 val bal = PeriodBalanceManager.computeCurrentPeriodBalance(context)
                 val cachedBuls = if (currentBulletins.isEmpty()) {
                     NumeronCacheStore.loadCachedBulletins(context)
@@ -1264,7 +1272,7 @@ class NativeStampView(
 
             cached = diskResult[0] as? StampingPageState
             cachedAtMs = (diskResult[1] as? Long) ?: 0L
-            cachedNextShiftText = diskResult[2] as? String
+            cachedNextShiftModel = diskResult[2] as? NextShiftDisplayModel
             cachedPeriodBalance = diskResult[3] as? PeriodBalanceResult
             @Suppress("UNCHECKED_CAST")
             cachedWorkShifts = diskResult[4] as? List<WorkShift>
@@ -1318,13 +1326,13 @@ class NativeStampView(
                 lastNetworkFetchMs = fetchedAt
                 currentState = fresh
                 selectedReasonCodeId = fresh.defaultReasonCode
-                if (cachedWorkShifts == null) {
-                    val loadedShifts = withContext(Dispatchers.IO) { CalendarSyncHelper.loadCachedShifts(context) }
-                    cachedWorkShifts = loadedShifts
-                    cachedNextShiftText = findNextUpcomingShiftText(loadedShifts)
-                } else {
-                    cachedNextShiftText = findNextUpcomingShiftText(cachedWorkShifts)
+                val (loadedShifts, nextShiftModel) = withContext(Dispatchers.IO) {
+                    val shifts = cachedWorkShifts ?: CalendarSyncHelper.loadCachedShifts(context)
+                    shifts to findNextUpcomingShiftModel(shifts, allowDiskFallback = true)
                 }
+                if (SessionCookieStore.sessionEpoch != epoch) return@launch
+                cachedWorkShifts = loadedShifts
+                cachedNextShiftModel = nextShiftModel
                 txtStatus.text = UiStyleHelper.formatUpdatedLabel(context, fetchedAt, isCache = false)
                 renderStateIfChanged(fresh)
                 ShiftWidgetProvider.updateAllWidgets(context)
@@ -1340,7 +1348,20 @@ class NativeStampView(
         }
     }
 
-    private fun renderState(state: StampingPageState, completed: CompletedShiftInfo? = detectCompletedShiftToday(state)) {
+    private fun resolveNextShiftTextFromMemory(): String? {
+        val now = LocalDateTime.now()
+        val fromShifts = findNextUpcomingShiftModel(cachedWorkShifts, allowDiskFallback = false)
+        val model = fromShifts ?: cachedNextShiftModel?.takeIf {
+            LocalDateTime.of(it.startDate, it.startTime).isAfter(now)
+        }
+        return formatNextUpcomingShiftText(model)
+    }
+
+    private fun renderState(
+        state: StampingPageState,
+        completed: CompletedShiftInfo? = detectCompletedShiftToday(state),
+        nextShiftText: String? = resolveNextShiftTextFromMemory()
+    ) {
         val en = DemoModeHelper.isEnglish(context)
         val dimDisplayedShift = completed != null && !completed.displayedShiftIsUpcomingLater
 
@@ -1389,9 +1410,8 @@ class NativeStampView(
 
         val showNextShift = state.shiftTimes.isEmpty() || dimDisplayedShift
         if (showNextShift) {
-            val nextInfo = findNextUpcomingShiftText(cachedWorkShifts) ?: cachedNextShiftText
-            if (nextInfo != null) {
-                txtNextShift.text = nextInfo
+            if (nextShiftText != null) {
+                txtNextShift.text = nextShiftText
                 txtNextShift.visibility = View.VISIBLE
             } else {
                 txtNextShift.visibility = View.GONE

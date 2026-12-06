@@ -35,6 +35,7 @@ import kotlinx.coroutines.withContext
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import android.graphics.drawable.ColorDrawable
+import kotlinx.coroutines.Job
 
 class MainActivity : AppCompatActivity() {
 
@@ -66,6 +67,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnNavSettings: Button
 
     private val scope = CoroutineScope(Dispatchers.Main + SupervisorJob())
+    private var manualSyncJob: Job? = null
     private var pendingAction: Action = Action.NONE
     private var pendingTestNotifMinutes: Int? = null
     private var pendingTestNotifLivePill: Boolean? = null
@@ -574,10 +576,18 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun startCalendarSync(allowPermissionPrompt: Boolean = true) {
+        if (manualSyncJob?.isActive == true) {
+            Toast.makeText(
+                this,
+                DemoModeHelper.str(this@MainActivity, R.string.ui_c126832a),
+                Toast.LENGTH_SHORT
+            ).show()
+            return
+        }
         val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val syncCalendar = prefs.getBoolean("sync_calendar_enabled", false)
         if (DemoModeHelper.isDemoEnabled(this)) {
-            scope.launch(Dispatchers.IO) {
+            manualSyncJob = scope.launch(Dispatchers.IO) {
                 val demoShifts = DemoModeHelper.generateDemoWorkShifts(this@MainActivity)
                 CalendarSyncHelper.saveCachedShifts(this@MainActivity, demoShifts)
                 prefs.edit().putLong("last_calendar_sync_ms", System.currentTimeMillis()).apply()
@@ -642,7 +652,7 @@ class MainActivity : AppCompatActivity() {
             Toast.LENGTH_SHORT
         ).show()
 
-        scope.launch {
+        manualSyncJob = scope.launch {
             val syncResult = ShiftSyncCoordinator.fetchAndParseMonths(
                 context = this@MainActivity,
                 baseUrl = baseUrl,
@@ -674,6 +684,7 @@ class MainActivity : AppCompatActivity() {
             intent?.removeExtra("NOTIF_ID")
             val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             nm.cancel(notifId)
+            ShiftReminderReceiver.cancelLivePillUpdateAlarm(this, notifId)
         }
 
         if (intent?.getBooleanExtra("AUTO_STAMP", false) == true) {

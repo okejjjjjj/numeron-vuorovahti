@@ -256,13 +256,35 @@ internal fun NativeStampView.updateWorkingStatusPill(completedOverride: Complete
     startWorkingDotPulse()
 }
 
-internal fun NativeStampView.findNextUpcomingShiftText(preloadedShifts: List<WorkShift>? = null): String? {
-    val en = DemoModeHelper.isEnglish(context)
+internal data class NextShiftDisplayModel(
+    val startDate: LocalDate,
+    val startTime: LocalTime,
+    val endTimeText: String,
+    val location: String
+)
+
+internal fun NativeStampView.formatNextUpcomingShiftText(model: NextShiftDisplayModel?): String? {
+    if (model == null) return null
+    val dow = ShiftDomainUtils.getWeekdaysShort(context)[model.startDate.dayOfWeek.value - 1]
+    val datePart = model.startDate.format(NativeStampView.FMT_SHORT_DATE)
+    val timePart = "${model.startTime.format(NativeStampView.FMT_TIME)}–${model.endTimeText}"
+    val locPart = model.location.takeIf { it.isNotBlank() }?.let { " • $it" }.orEmpty()
+    return DemoModeHelper.str(context, R.string.stamp_next_shift, dow, datePart, timePart, locPart)
+}
+
+internal fun NativeStampView.findNextUpcomingShiftModel(
+    preloadedShifts: List<WorkShift>? = null,
+    allowDiskFallback: Boolean = true
+): NextShiftDisplayModel? {
     val now = LocalDateTime.now()
-    val shifts = preloadedShifts ?: if (DemoModeHelper.isDemoEnabled(context)) {
-        DemoModeHelper.generateDemoWorkShifts(context)
+    val shifts = preloadedShifts ?: if (allowDiskFallback) {
+        if (DemoModeHelper.isDemoEnabled(context)) {
+            DemoModeHelper.generateDemoWorkShifts(context)
+        } else {
+            CalendarSyncHelper.loadCachedShifts(context)
+        }
     } else {
-        CalendarSyncHelper.loadCachedShifts(context)
+        null
     }
 
     val nextFromShifts = shifts
@@ -270,18 +292,19 @@ internal fun NativeStampView.findNextUpcomingShiftText(preloadedShifts: List<Wor
         ?.minByOrNull { it.start }
 
     if (nextFromShifts != null) {
-        val dow = ShiftDomainUtils.getWeekdaysShort(context)[nextFromShifts.start.dayOfWeek.value - 1]
-        val datePart = nextFromShifts.start.format(NativeStampView.FMT_SHORT_DATE)
-        val timePart = "${nextFromShifts.start.format(NativeStampView.FMT_TIME)}–${nextFromShifts.end.format(NativeStampView.FMT_TIME)}"
-        val locPart = nextFromShifts.location.takeIf { it.isNotBlank() }?.let { " • $it" }.orEmpty()
-        return DemoModeHelper.str(context, R.string.stamp_next_shift, dow, datePart, timePart, locPart)
+        return NextShiftDisplayModel(
+            startDate = nextFromShifts.start.toLocalDate(),
+            startTime = nextFromShifts.start.toLocalTime(),
+            endTimeText = nextFromShifts.end.format(NativeStampView.FMT_TIME),
+            location = nextFromShifts.location
+        )
     }
 
-    if (!DemoModeHelper.isDemoEnabled(context)) {
+    if (allowDiskFallback && !DemoModeHelper.isDemoEnabled(context)) {
         val today = now.toLocalDate()
         val months = listOf(YearMonth.from(today), YearMonth.from(today).plusMonths(1))
         var bestDt: LocalDateTime? = null
-        var bestLabel = ""
+        var bestModel: NextShiftDisplayModel? = null
         for (ym in months) {
             val monthCache = NumeronCacheStore.loadMonthDisplayCache(context, ym.year, ym.monthValue) ?: continue
             for ((d, day) in monthCache.days) {
@@ -302,18 +325,18 @@ internal fun NativeStampView.findNextUpcomingShiftText(preloadedShifts: List<Wor
                     val dt = LocalDateTime.of(d, sTime)
                     if (dt.isAfter(now) && (bestDt == null || dt.isBefore(bestDt))) {
                         bestDt = dt
-                        val dow = ShiftDomainUtils.getWeekdaysShort(context)[d.dayOfWeek.value - 1]
-                        val datePart = d.format(NativeStampView.FMT_SHORT_DATE)
-                        val endStr = eTime?.format(NativeStampView.FMT_TIME) ?: sh.endText
-                        val timePart = "${sTime.format(NativeStampView.FMT_TIME)}–$endStr"
-                        val locPart = sh.location.takeIf { it.isNotBlank() }?.let { " • $it" }.orEmpty()
-                        bestLabel = DemoModeHelper.str(context, R.string.stamp_next_shift, dow, datePart, timePart, locPart)
+                        bestModel = NextShiftDisplayModel(
+                            startDate = d,
+                            startTime = sTime,
+                            endTimeText = eTime?.format(NativeStampView.FMT_TIME) ?: sh.endText,
+                            location = sh.location
+                        )
                     }
                 }
             }
         }
-        if (bestDt != null && bestLabel.isNotEmpty()) {
-            return bestLabel
+        if (bestModel != null) {
+            return bestModel
         }
     }
     return null

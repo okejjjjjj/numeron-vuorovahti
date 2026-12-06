@@ -661,7 +661,7 @@ class ShiftReminderReceiver : BroadcastReceiver() {
             return bmp
         }
 
-        private fun cancelLivePillUpdateAlarm(context: Context, notifId: Int) {
+        internal fun cancelLivePillUpdateAlarm(context: Context, notifId: Int) {
             try {
                 val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
                 val intent = Intent(context, InternalReceiver::class.java).apply {
@@ -768,7 +768,19 @@ class ShiftReminderReceiver : BroadcastReceiver() {
             val remainingMs = targetTimeMs - nowMs
             val hasFutureCountdown = hasTargetTime && remainingMs > 15_000L
             val showLiveCountdownInPill = hasFutureCountdown && remainingMs <= LIVE_PILL_COUNTDOWN_WINDOW_MS
-            val effectiveWindowStartMs = if (windowStartMs in 1L until targetTimeMs) windowStartMs else nowMs
+            val defaultWindowStartMs = if (isTest || !hasTargetTime) {
+                nowMs
+            } else {
+                val reminderMins = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                    .getInt("reminder_minutes", 15)
+                    .coerceIn(1, 240)
+                targetTimeMs - reminderMins * 60_000L
+            }
+            val effectiveWindowStartMs = when {
+                windowStartMs in 1L until targetTimeMs -> windowStartMs
+                defaultWindowStartMs in 1L until targetTimeMs -> defaultWindowStartMs
+                else -> nowMs
+            }
 
             val timeoutMs = when {
                 isTest && hasFutureCountdown -> (remainingMs + 60_000L).coerceIn(2L * 60_000L, 15L * 60_000L)

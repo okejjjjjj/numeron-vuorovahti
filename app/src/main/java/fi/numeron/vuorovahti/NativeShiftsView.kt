@@ -40,6 +40,7 @@ import android.app.Activity
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.LayerDrawable
 import java.time.ZonedDateTime
+import java.util.concurrent.atomic.AtomicBoolean
 
 class NativeShiftsView(
     context: Context,
@@ -110,9 +111,7 @@ class NativeShiftsView(
     private var swipeDownX: Float = 0f
     private var swipeDownY: Float = 0f
     internal var lastMonthAllowance: ShiftAllowanceSummary? = null
-    @Volatile
-    private var isSyncingCalendarFromShifts: Boolean = false
-    private var calendarSyncJob: Job? = null
+    private val isSyncingCalendarFromShifts = AtomicBoolean(false)
     private var lastShownChangesFingerprint: String = ""
 
     private val topLoadingBar: ProgressBar
@@ -708,14 +707,14 @@ class NativeShiftsView(
                     if (!DemoModeHelper.isDemoEnabled(context) &&
                         syncEnabled &&
                         baseUrlForSync.isNotBlank() &&
-                        !isSyncingCalendarFromShifts
+                        isSyncingCalendarFromShifts.compareAndSet(false, true)
                     ) {
-                        isSyncingCalendarFromShifts = true
-                        calendarSyncJob = scope.launch(Dispatchers.IO) {
+                        val appCtx = context.applicationContext
+                        AppCoroutines.launchIo {
                             try {
                                 val parsedWorkShifts = NumeronParser.parseCalendarDoc(doc)
                                 if (parsedWorkShifts != null) {
-                                    val cookies = SessionCookieStore.getCookieHeader(context, baseUrlForSync)
+                                    val cookies = SessionCookieStore.getCookieHeader(appCtx, baseUrlForSync)
                                     val circleDates = mutableSetOf<LocalDate>().apply {
                                         parsed.days.values.forEach { day ->
                                             if (day.hasCommentCircle) add(day.date)
@@ -729,14 +728,14 @@ class NativeShiftsView(
                                     )
                                     val monthYearMonth = YearMonth.of(ym.year, ym.monthValue)
                                     val fetchedMonthSet = setOf(monthYearMonth)
-                                    val allShifts = CalendarSyncHelper.mergeAndSaveCachedShifts(context, fetchedMonthSet, enriched)
-                                    val calId = CalendarSyncHelper.getTargetCalendarId(context)
+                                    val allShifts = CalendarSyncHelper.mergeAndSaveCachedShifts(appCtx, fetchedMonthSet, enriched)
+                                    val calId = CalendarSyncHelper.getTargetCalendarId(appCtx)
                                     val detected = if (calId != null) {
-                                        CalendarSyncHelper.syncShiftsToCalendar(context, calId, allShifts, syncedMonths = fetchedMonthSet)
+                                        CalendarSyncHelper.syncShiftsToCalendar(appCtx, calId, allShifts, syncedMonths = fetchedMonthSet)
                                     } else {
                                         emptyList()
                                     }
-                                    CalendarSyncHelper.scheduleShiftReminders(context, calId)
+                                    CalendarSyncHelper.scheduleShiftReminders(appCtx, calId)
                                     if (detected.isNotEmpty()) {
                                         withContext(Dispatchers.Main) {
                                             val hostAct = context as? Activity
@@ -764,7 +763,7 @@ class NativeShiftsView(
                                 }
                             } catch (_: Exception) {
                             } finally {
-                                isSyncingCalendarFromShifts = false
+                                isSyncingCalendarFromShifts.set(false)
                             }
                         }
                     }
