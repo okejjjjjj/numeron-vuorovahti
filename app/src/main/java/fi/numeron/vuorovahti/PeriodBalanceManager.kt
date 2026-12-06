@@ -110,8 +110,9 @@ object PeriodBalanceManager {
         private set
 
     fun isEnabled(context: Context): Boolean {
-        return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .getBoolean(PREF_ENABLED, true)
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        return prefs.getBoolean("show_shift_periods", true) &&
+            prefs.getBoolean(PREF_ENABLED, true)
     }
 
 

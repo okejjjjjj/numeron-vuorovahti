@@ -47,6 +47,8 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import android.text.TextUtils
 import kotlinx.coroutines.SupervisorJob
+import android.text.Editable
+import android.text.TextWatcher
 
 object SettingsDialogHelper {
 
@@ -78,7 +80,7 @@ object SettingsDialogHelper {
         context: Context,
         onManualSync: () -> Unit,
         onManageChanges: () -> Unit,
-        onTestNotification: (Int) -> Unit,
+        onTestNotification: (Int, Boolean?) -> Unit,
         onSaved: () -> Unit,
         onBulletinsChanged: () -> Unit = {}
     ) {
@@ -178,7 +180,7 @@ object SettingsDialogHelper {
                         DemoModeHelper.setDemoLanguage(context, targetLang)
                         dialogRef?.dismiss()
                         onSaved()
-                        showSettingsDialog(context, onManualSync, onManageChanges, onTestNotification, onSaved)
+                        showSettingsDialog(context, onManualSync, onManageChanges, onTestNotification, onSaved, onBulletinsChanged)
                     }
                 }
             }
@@ -404,8 +406,9 @@ object SettingsDialogHelper {
 
         val initialSyncCalendar = prefs.getBoolean("sync_calendar_enabled", false)
         val initialShiftReminders = prefs.getBoolean("shift_reminders_enabled", true)
+        val initialGuardEnabled = prefs.getBoolean("forgotten_stamp_guard_enabled", true)
         val initialTrackRequests = prefs.getBoolean("track_requests", true)
-        val anyBackgroundEnabled = initialSyncCalendar || initialShiftReminders || initialTrackRequests
+        val anyBackgroundEnabled = initialSyncCalendar || initialShiftReminders || initialGuardEnabled || initialTrackRequests
 
         // =====================================================================
         // OSIO 1: YLEISET, YHTEYS & TILA (secConn)
@@ -880,20 +883,24 @@ object SettingsDialogHelper {
         val displayCard = ui.createSectionCard(secCal, DemoModeHelper.str(context, R.string.ui_5715babd))
 
         val initialShowShiftPeriods = prefs.getBoolean("show_shift_periods", true)
+        val periodBalanceContainer = ui.createCollapsibleContainer(initialShowShiftPeriods)
         val switchShowShiftPeriods = ui.createToggleRow(
             parent = displayCard,
             title = DemoModeHelper.str(context, R.string.ui_e0b683d4),
             subtitle = DemoModeHelper.str(context, R.string.ui_cdaa07cb),
             initialChecked = initialShowShiftPeriods
-        )
+        ) { enabled ->
+            ui.animateCollapsibleSection(periodBalanceContainer, enabled)
+        }
 
         val initialPeriodBalance = prefs.getBoolean(PeriodBalanceManager.PREF_ENABLED, true)
         val switchPeriodBalance = ui.createToggleRow(
-            parent = displayCard,
+            parent = periodBalanceContainer,
             title = DemoModeHelper.str(context, R.string.ui_e706a128),
             subtitle = DemoModeHelper.str(context, R.string.ui_7d97999e),
             initialChecked = initialPeriodBalance
         )
+        displayCard.addView(periodBalanceContainer)
 
         val initialShowHolidays = prefs.getBoolean("show_finnish_holidays", true)
         val switchShowHolidays = ui.createToggleRow(
@@ -932,6 +939,25 @@ object SettingsDialogHelper {
             ui.styleEditText(this)
         }
         otherDetailsContainer.addView(editHomeUnit)
+        val tvHomeUnitWarn = TextView(context).apply {
+            text = DemoModeHelper.str(context, R.string.settings_home_unit_missing_warn)
+            setTextColor(warnIconColor)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            setPadding(dp(2), dp(6), dp(2), dp(2))
+        }
+        fun updateHomeUnitWarn() {
+            val needWarn = editHomeUnit.text.toString().trim().length < 2
+            tvHomeUnitWarn.visibility = if (needWarn) View.VISIBLE else View.GONE
+        }
+        updateHomeUnitWarn()
+        editHomeUnit.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+            override fun afterTextChanged(s: Editable?) {
+                updateHomeUnitWarn()
+            }
+        })
+        otherDetailsContainer.addView(tvHomeUnitWarn)
         displayCard.addView(otherDetailsContainer)
 
         // =====================================================================
@@ -941,13 +967,26 @@ object SettingsDialogHelper {
 
         val reminderDetailsContainer = ui.createCollapsibleContainer(initialShiftReminders)
 
+        val livePillContainer = if (Build.VERSION.SDK_INT >= 36) {
+            ui.createCollapsibleContainer(initialShiftReminders || initialGuardEnabled)
+        } else {
+            null
+        }
+        var currentRemindersOn = initialShiftReminders
+        var currentGuardOn = initialGuardEnabled
+        fun syncLivePillVisibility() {
+            livePillContainer?.let { ui.animateCollapsibleSection(it, currentRemindersOn || currentGuardOn) }
+        }
+
         val switchShiftReminders = ui.createToggleRow(
             parent = actionCard,
             title = DemoModeHelper.str(context, R.string.ui_fb1acf52),
             subtitle = DemoModeHelper.str(context, R.string.ui_f92cc78b),
             initialChecked = initialShiftReminders
         ) { enabled ->
+            currentRemindersOn = enabled
             ui.animateCollapsibleSection(reminderDetailsContainer, enabled)
+            syncLivePillVisibility()
         }
 
         reminderDetailsContainer.addView(ui.createLabel(DemoModeHelper.str(context, R.string.ui_1ec9e937)))
@@ -959,20 +998,8 @@ object SettingsDialogHelper {
             UiStyleHelper.applyTabularNums(this)
         }
         reminderDetailsContainer.addView(editReminder)
-
-        val switchLivePill = if (Build.VERSION.SDK_INT >= 36) {
-            ui.createToggleRow(
-                parent = reminderDetailsContainer,
-                title = DemoModeHelper.str(context, R.string.ui_d9e98247),
-                subtitle = DemoModeHelper.str(context, R.string.ui_e8a198c1),
-                initialChecked = ShiftReminderReceiver.isLivePillEnabled(context)
-            )
-        } else {
-            null
-        }
         actionCard.addView(reminderDetailsContainer)
 
-        val initialGuardEnabled = prefs.getBoolean("forgotten_stamp_guard_enabled", true)
         val guardDetailsContainer = ui.createCollapsibleContainer(initialGuardEnabled)
         val switchForgottenGuard = ui.createToggleRow(
             parent = actionCard,
@@ -980,7 +1007,9 @@ object SettingsDialogHelper {
             subtitle = DemoModeHelper.str(context, R.string.ui_e5c4f8d9),
             initialChecked = initialGuardEnabled
         ) { enabled ->
+            currentGuardOn = enabled
             ui.animateCollapsibleSection(guardDetailsContainer, enabled)
+            syncLivePillVisibility()
         }
         guardDetailsContainer.addView(
             ui.createLabel(DemoModeHelper.str(context, R.string.ui_5e7f8755))
@@ -994,6 +1023,19 @@ object SettingsDialogHelper {
         }
         guardDetailsContainer.addView(editGuardMinutes)
         actionCard.addView(guardDetailsContainer)
+
+        val switchLivePill = if (livePillContainer != null) {
+            ui.createToggleRow(
+                parent = livePillContainer,
+                title = DemoModeHelper.str(context, R.string.ui_d9e98247),
+                subtitle = DemoModeHelper.str(context, R.string.ui_e8a198c1),
+                initialChecked = ShiftReminderReceiver.isLivePillEnabled(context)
+            ).also {
+                actionCard.addView(livePillContainer)
+            }
+        } else {
+            null
+        }
 
         val switchTrackRequests = ui.createToggleRow(
             parent = actionCard,
@@ -1343,7 +1385,7 @@ object SettingsDialogHelper {
         btnTestNotif.setOnClickListener {
             val testMins = (editReminder.text.toString().toIntOrNull()
                 ?: prefs.getInt("reminder_minutes", 30)).coerceIn(1, 240)
-            onTestNotification(testMins)
+            onTestNotification(testMins, switchLivePill?.isChecked)
         }
         var nextPreviewIsEnding = true
         btnTestQuickStamp.setOnClickListener {
@@ -1411,9 +1453,21 @@ object SettingsDialogHelper {
                     wasBlockedOnOpen
 
                 val exitingDemo = isDemoActive && !isDemo
+                val enteringDemo = !isDemoActive && isDemo
                 if (authChanged) {
                     SecureCredentialManager.saveCredentials(appCtxForSave, savedUser, savedPass)
                     BackgroundAuthHelper.clearSessionCache(appCtxForSave)
+                }
+                if (enteringDemo) {
+                    try {
+                        CalendarSyncHelper.cancelAllShiftReminders(appCtxForSave)
+                        ShiftReminderReceiver.cancelActiveStampNotifications(appCtxForSave)
+                        CalendarSyncHelper.clearCachedShifts(appCtxForSave)
+                        NumeronCacheStore.clearMemoryCaches()
+                        WorkManager.getInstance(appCtxForSave).cancelUniqueWork("NumeronVuorovahtiSync")
+                        WorkManager.getInstance(appCtxForSave).cancelUniqueWork("NumeronVuorovahtiImmediateSync")
+                    } catch (_: Exception) {
+                    }
                 }
 
                 prefs.edit()
@@ -1444,8 +1498,19 @@ object SettingsDialogHelper {
                     .apply()
 
                 val turnedOnSync = !initialSyncCalendar && newSyncCalendar
-                val missingCacheForReminders = newShiftReminders && !CalendarSyncHelper.hasCachedShifts(appCtxForSave)
-                val shouldTriggerSync = turnedOnSync || (!initialShiftReminders && missingCacheForReminders)
+                val calTargetChanged = (initialSelectedCalId != null && selectedCal != null && selectedCal.id != initialSelectedCalId)
+                val userTagChanged = (userTag != initialUserTag)
+                val calContentSettingsChanged = userTagChanged ||
+                    (selectedMorningRgb != initialMorningRgb) ||
+                    (selectedEveningRgb != initialEveningRgb) ||
+                    (selectedNightRgb != initialNightRgb) ||
+                    (newHighlightOther != initialHighlightOther) ||
+                    (newHomeUnit != initialHomeUnit)
+                val missingCacheForAlarms = (newShiftReminders || newGuardEnabled) && !CalendarSyncHelper.hasCachedShifts(appCtxForSave)
+                val turnedOnRemindersOrGuard = (!initialShiftReminders && newShiftReminders) || (!initialGuardEnabled && newGuardEnabled)
+                val shouldTriggerSync = turnedOnSync ||
+                    (newSyncCalendar && (calTargetChanged || calContentSettingsChanged)) ||
+                    (turnedOnRemindersOrGuard && missingCacheForAlarms)
 
                 withContext(Dispatchers.Main) {
                     val hostAct = context as? Activity
@@ -1488,13 +1553,19 @@ object SettingsDialogHelper {
             }
 
             fun checkSyncDisableAndFinish() {
-                if (initialSyncCalendar && !newSyncCalendar) {
+                val needDisableCleanup = initialSyncCalendar && !newSyncCalendar
+                val needCalMigrateCleanup = !isDemo && initialSyncCalendar && newSyncCalendar && calTargetChanged
+                val needTagMigrateCleanup = !isDemo && initialSyncCalendar && newSyncCalendar && !calTargetChanged && userTagChanged
+                if (needDisableCleanup || needCalMigrateCleanup || needTagMigrateCleanup) {
                     val appCtx = context.applicationContext
                     AppCoroutines.launchIo {
                         val (targetCalId, futureCount) = try {
-                            val calId = selectedCal?.id ?: CalendarSyncHelper.getTargetCalendarId(appCtx)
+                            val calId = when {
+                                needCalMigrateCleanup -> initialSelectedCalId
+                                else -> initialSelectedCalId ?: selectedCal?.id ?: CalendarSyncHelper.getTargetCalendarId(appCtx)
+                            }
                             val count = if (calId != null) {
-                                CalendarSyncHelper.countFutureSyncedEvents(appCtx, calId)
+                                CalendarSyncHelper.countFutureSyncedEvents(appCtx, calId, userTagOverride = initialUserTag)
                             } else {
                                 0
                             }
@@ -1506,26 +1577,37 @@ object SettingsDialogHelper {
                             val act = context as? Activity
                             if (isDialogDismissed || (act != null && (act.isFinishing || act.isDestroyed))) return@withContext
                             if (targetCalId != null && futureCount > 0) {
+                                val confirmHeader = when {
+                                    needCalMigrateCleanup -> DemoModeHelper.str(context, R.string.settings_cal_changed_title)
+                                    needTagMigrateCleanup -> DemoModeHelper.str(context, R.string.settings_tag_changed_title)
+                                    else -> DemoModeHelper.str(context, R.string.ui_e707b642)
+                                }
+                                val confirmMessage = when {
+                                    needCalMigrateCleanup -> DemoModeHelper.str(context, R.string.settings_cal_changed_msg, futureCount)
+                                    needTagMigrateCleanup -> DemoModeHelper.str(context, R.string.settings_tag_changed_msg, futureCount)
+                                    en -> "Calendar sync was disabled. Do you want to delete the upcoming events added by this app to Google Calendar ($futureCount events)?"
+                                    else -> "Kalenterisynkronointi otettiin pois käytöstä. Haluatko poistaa sovelluksen Google-kalenteriin lisäämät tulevat merkinnät ($futureCount kpl)?"
+                                }
                                 ui.showConfirmSheet(
-                                    header = DemoModeHelper.str(context, R.string.ui_e707b642),
-                                    message = if (en) {
-                                        "Calendar sync was disabled. Do you want to delete the upcoming events added by this app to Google Calendar ($futureCount events)?"
-                                    } else {
-                                        "Kalenterisynkronointi otettiin pois käytöstä. Haluatko poistaa sovelluksen Google-kalenteriin lisäämät tulevat merkinnät ($futureCount kpl)?"
-                                    },
+                                    header = confirmHeader,
+                                    message = confirmMessage,
                                     positiveLabel = DemoModeHelper.str(context, R.string.ui_66f0683e),
                                     negativeLabel = DemoModeHelper.str(context, R.string.ui_d172088f),
                                     positiveDanger = true,
                                     onPositive = {
                                         AppCoroutines.launchIo {
                                             try {
-                                                CalendarSyncHelper.deleteFutureSyncedEvents(appCtx, targetCalId)
+                                                CalendarSyncHelper.deleteFutureSyncedEvents(
+                                                    context = appCtx,
+                                                    calendarId = targetCalId,
+                                                    userTagOverride = initialUserTag
+                                                )
                                             } catch (_: Exception) {
                                             }
                                             withContext(Dispatchers.Main) {
                                                 val curAct = context as? Activity
                                                 if (!isDialogDismissed && (curAct == null || (!curAct.isFinishing && !curAct.isDestroyed))) {
-                                                    finishSave(forceSync = missingCacheForReminders)
+                                                    finishSave(forceSync = missingCacheForAlarms || newSyncCalendar)
                                                 }
                                             }
                                         }

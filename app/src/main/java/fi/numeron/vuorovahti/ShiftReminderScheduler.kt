@@ -118,7 +118,8 @@ internal object ShiftReminderScheduler {
                 val displayTitle = if (shiftRoleInfo.isNotEmpty()) "$baseTitle ($shiftRoleInfo)" else baseTitle
                 userShifts.add(ReminderEventItem(displayTitle, startMs, endMs))
             }
-        } else if (calendarId != null &&
+        } else if (prefs.getBoolean("sync_calendar_enabled", false) &&
+            calendarId != null &&
             ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CALENDAR) == PackageManager.PERMISSION_GRANTED
         ) {
             val projection = arrayOf(

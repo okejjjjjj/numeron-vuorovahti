@@ -466,4 +466,10 @@
     <string name="bulletins_cached_refresh_failed">Showing saved bulletins (refresh failed)</string>
     <string name="bulletins_summary_counts">%1$d on home • %2$d hidden</string>
     <string name="bulletins_summary_all_home">%1$d bulletins on home screen</string>
+    <string name="settings_home_unit_missing_warn">Enter your home unit name (at least 2 characters) to activate other-location highlighting.</string>
+    <string name="settings_cal_changed_title">Delete events from previous calendar?</string>
+    <string name="settings_cal_changed_msg">Target Google Calendar was changed. Do you want to delete the upcoming events added by this app from the previous calendar (%1$d events)?</string>
+    <string name="settings_tag_changed_title">Delete events with previous user tag?</string>
+    <string name="settings_tag_changed_msg">Calendar user tag was changed. Do you want to delete upcoming events synced with the previous tag (%1$d events) to avoid duplicates?</string>
+    <string name="demo_sync_no_google_cal">Demo shifts and reminders updated (%1$d shifts) — Google Calendar is not modified in demo mode</string>
 </resources>

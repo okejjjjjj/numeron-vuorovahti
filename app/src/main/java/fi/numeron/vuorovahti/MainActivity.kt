@@ -68,6 +68,8 @@ class MainActivity : AppCompatActivity() {
     private val scope = CoroutineScope(Dispatchers.Main + SupervisorJob())
     private var pendingAction: Action = Action.NONE
     private var pendingTestNotifMinutes: Int? = null
+    private var pendingTestNotifLivePill: Boolean? = null
+    private var pendingPermissionCheckAfterRecreate: Boolean = false
     private var currentTab: Tab = Tab.STAMP
     private var lastActiveNavBtn: Button? = null
     private var lastAppliedThemeKey: String = ""
@@ -91,6 +93,7 @@ class MainActivity : AppCompatActivity() {
         savedInstanceState?.getString("current_tab")?.let { savedName ->
             try { currentTab = Tab.valueOf(savedName) } catch (_: Exception) {}
         }
+        val shouldRequestPermsAfterRecreate = savedInstanceState?.getBoolean("pending_perm_check", false) == true
         window.setBackgroundDrawable(ColorDrawable(Color.parseColor(UiStyleHelper.bgHex(this))))
         setContentView(R.layout.activity_main)
 
@@ -125,6 +128,13 @@ class MainActivity : AppCompatActivity() {
         setupBackNavigation()
         handleIncomingIntent(intent)
         handleNavigationExtras(intent, isInitialLaunch = true)
+        if (shouldRequestPermsAfterRecreate) {
+            window.decorView.post {
+                if (!isFinishing && !isDestroyed) {
+                    requestNeededPermissionsForSettings()
+                }
+            }
+        }
 
         scope.launch(Dispatchers.IO) {
             SecureCredentialManager.getUsername(this@MainActivity)
@@ -420,7 +430,7 @@ class MainActivity : AppCompatActivity() {
                 context = this,
                 onManualSync = { startCalendarSync() },
                 onManageChanges = { CalendarChangeTracker.showManageChangesDialog(this) },
-                onTestNotification = { mins -> triggerTestReminderNotification(mins) },
+                onTestNotification = { mins, livePill -> triggerTestReminderNotification(mins, livePill) },
                 onBulletinsChanged = { nativeStampView?.refreshBulletinsDisplay() },
                 onSaved = {
                     val appCtx = applicationContext
@@ -430,9 +440,11 @@ class MainActivity : AppCompatActivity() {
                         ShiftWidgetProvider.updateAllWidgets(appCtx)
                         QuickStampTileService.requestTileUpdate(appCtx)
                     }
+                    pendingPermissionCheckAfterRecreate = true
                     if (applyAppThemeColors()) {
                         return@showSettingsDialog
                     }
+                    pendingPermissionCheckAfterRecreate = false
                     navigateToTab(currentTab)
                     requestNeededPermissionsForSettings()
                 }
@@ -467,13 +479,14 @@ class MainActivity : AppCompatActivity() {
         )
     }
 
-    private fun triggerTestReminderNotification(overrideMinutes: Int? = null) {
+    private fun triggerTestReminderNotification(overrideMinutes: Int? = null, overrideLivePill: Boolean? = null) {
         val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val reminderMins = (overrideMinutes ?: prefs.getInt("reminder_minutes", 30)).coerceIn(1, 240)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) {
             pendingTestNotifMinutes = reminderMins
+            pendingTestNotifLivePill = overrideLivePill
             requestPermissionsIfMissing(
                 needCalendar = false,
                 needNotifications = true,
@@ -482,6 +495,7 @@ class MainActivity : AppCompatActivity() {
             return
         }
         pendingTestNotifMinutes = null
+        pendingTestNotifLivePill = null
         val timeStr = LocalTime.now().plusMinutes(reminderMins.toLong()).format(FMT_TIME)
         ShiftReminderReceiver().showReminderNotification(
             context = this,
@@ -489,7 +503,8 @@ class MainActivity : AppCompatActivity() {
             timeStr = timeStr,
             isEnding = false,
             isTest = true,
-            targetTimeMs = System.currentTimeMillis() + reminderMins * 60_000L
+            targetTimeMs = System.currentTimeMillis() + reminderMins * 60_000L,
+            overrideLivePill = overrideLivePill
         )
     }
 
@@ -561,6 +576,35 @@ class MainActivity : AppCompatActivity() {
     private fun startCalendarSync(allowPermissionPrompt: Boolean = true) {
         val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val syncCalendar = prefs.getBoolean("sync_calendar_enabled", false)
+        if (DemoModeHelper.isDemoEnabled(this)) {
+            scope.launch(Dispatchers.IO) {
+                val demoShifts = DemoModeHelper.generateDemoWorkShifts(this@MainActivity)
+                CalendarSyncHelper.saveCachedShifts(this@MainActivity, demoShifts)
+                prefs.edit().putLong("last_calendar_sync_ms", System.currentTimeMillis()).apply()
+                CalendarSyncHelper.scheduleShiftReminders(this@MainActivity, null)
+
+                withContext(Dispatchers.Main) {
+                    if (isFinishing || isDestroyed) return@withContext
+                    if (syncCalendar) {
+                        Toast.makeText(
+                            this@MainActivity,
+                            DemoModeHelper.str(this@MainActivity, R.string.demo_sync_no_google_cal, demoShifts.size),
+                            Toast.LENGTH_LONG
+                        ).show()
+                    } else {
+                        showSyncCompletionFeedback(
+                            syncCalendar = false,
+                            calId = null,
+                            changes = emptyList(),
+                            shiftCount = demoShifts.size,
+                            isDemo = true
+                        )
+                    }
+                }
+            }
+            return
+        }
+
         if (allowPermissionPrompt && syncCalendar) {
             val missingCal = ContextCompat.checkSelfPermission(this, Manifest.permission.READ_CALENDAR) != PackageManager.PERMISSION_GRANTED ||
                 ContextCompat.checkSelfPermission(this, Manifest.permission.WRITE_CALENDAR) != PackageManager.PERMISSION_GRANTED
@@ -572,32 +616,6 @@ class MainActivity : AppCompatActivity() {
                 )
                 return
             }
-        }
-
-        if (DemoModeHelper.isDemoEnabled(this)) {
-            scope.launch(Dispatchers.IO) {
-                val calId = if (syncCalendar) CalendarSyncHelper.getTargetCalendarId(this@MainActivity) else null
-                val demoShifts = DemoModeHelper.generateDemoWorkShifts(this@MainActivity)
-                CalendarSyncHelper.saveCachedShifts(this@MainActivity, demoShifts)
-                val changes = if (syncCalendar && calId != null) {
-                    CalendarSyncHelper.syncShiftsToCalendar(this@MainActivity, calId, demoShifts)
-                } else {
-                    prefs.edit().putLong("last_calendar_sync_ms", System.currentTimeMillis()).apply()
-                    emptyList()
-                }
-                CalendarSyncHelper.scheduleShiftReminders(this@MainActivity, calId)
-
-                withContext(Dispatchers.Main) {
-                    showSyncCompletionFeedback(
-                        syncCalendar = syncCalendar,
-                        calId = calId,
-                        changes = changes,
-                        shiftCount = demoShifts.size,
-                        isDemo = true
-                    )
-                }
-            }
-            return
         }
 
         val baseUrl = getBaseUrl()
@@ -751,9 +769,11 @@ class MainActivity : AppCompatActivity() {
             }
             REQ_PERMS_TEST_NOTIF -> {
                 val mins = pendingTestNotifMinutes
+                val livePill = pendingTestNotifLivePill
                 pendingTestNotifMinutes = null
+                pendingTestNotifLivePill = null
                 if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) {
-                    triggerTestReminderNotification(mins)
+                    triggerTestReminderNotification(mins, livePill)
                 }
             }
             REQ_PERMS_MANUAL_SYNC -> {
@@ -824,6 +844,7 @@ class MainActivity : AppCompatActivity() {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putString("current_tab", currentTab.name)
+        outState.putBoolean("pending_perm_check", pendingPermissionCheckAfterRecreate)
     }
 
     override fun onDestroy() {

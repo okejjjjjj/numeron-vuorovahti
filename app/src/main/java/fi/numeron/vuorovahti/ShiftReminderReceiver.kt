@@ -349,9 +349,10 @@ class ShiftReminderReceiver : BroadcastReceiver() {
         isEnding: Boolean,
         isTest: Boolean = false,
         rescheduleNext: Boolean = true,
-        targetTimeMs: Long = 0L
+        targetTimeMs: Long = 0L,
+        overrideLivePill: Boolean? = null
     ) {
-        showReminderNotificationInternal(context, shiftTitle, timeStr, isEnding, isTest, rescheduleNext, targetTimeMs)
+        showReminderNotificationInternal(context, shiftTitle, timeStr, isEnding, isTest, rescheduleNext, targetTimeMs, overrideLivePill)
     }
 
     companion object {
@@ -942,10 +943,12 @@ class ShiftReminderReceiver : BroadcastReceiver() {
             fallbackChipText: String,
             isEnding: Boolean,
             isTest: Boolean,
-            targetTimeMs: Long
+            targetTimeMs: Long,
+            overrideLivePill: Boolean? = null
         ) {
+            val useLivePill = overrideLivePill ?: isLivePillEnabled(context)
             if (Build.VERSION.SDK_INT >= 36 &&
-                isLivePillEnabled(context) &&
+                useLivePill &&
                 canPostPromotedNotifications(context)
             ) {
                 postLiveUpdateStampNotification(
@@ -999,7 +1002,8 @@ class ShiftReminderReceiver : BroadcastReceiver() {
             isEnding: Boolean,
             isTest: Boolean = false,
             rescheduleNext: Boolean = true,
-            targetTimeMs: Long = 0L
+            targetTimeMs: Long = 0L,
+            overrideLivePill: Boolean? = null
         ) {
             if (!canPostNotifications(context)) {
                 if (!isTest && rescheduleNext) {
@@ -1063,7 +1067,8 @@ class ShiftReminderReceiver : BroadcastReceiver() {
                 fallbackChipText = fallbackChipText,
                 isEnding = isEnding,
                 isTest = isTest,
-                targetTimeMs = targetTimeMs
+                targetTimeMs = targetTimeMs,
+                overrideLivePill = overrideLivePill
             )
 
             if (!isTest && rescheduleNext) {
@@ -1225,9 +1230,10 @@ class ShiftReminderReceiver : BroadcastReceiver() {
             val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             val syncCalendar = prefs.getBoolean("sync_calendar_enabled", false)
             val shiftReminders = prefs.getBoolean("shift_reminders_enabled", true)
+            val forgottenGuard = prefs.getBoolean("forgotten_stamp_guard_enabled", true)
             val trackRequests = prefs.getBoolean("track_requests", true)
 
-            if (!syncCalendar && !shiftReminders && !trackRequests) {
+            if (!syncCalendar && !shiftReminders && !forgottenGuard && !trackRequests) {
                 WorkManager.getInstance(context).cancelUniqueWork("NumeronVuorovahtiSync")
                 prefs.edit().remove("next_calendar_sync_ms").apply()
                 return
@@ -1404,9 +1410,10 @@ class BackgroundSyncWorker(
         val baseUrl = UrlNormalizer.getSavedBaseUrl(appContext)
         val syncCalendar = prefs.getBoolean("sync_calendar_enabled", false)
         val shiftReminders = prefs.getBoolean("shift_reminders_enabled", true)
+        val forgottenGuard = prefs.getBoolean("forgotten_stamp_guard_enabled", true)
         val trackRequests = prefs.getBoolean("track_requests", true)
 
-        if (!syncCalendar && !shiftReminders && !trackRequests) {
+        if (!syncCalendar && !shiftReminders && !forgottenGuard && !trackRequests) {
             ShiftReminderReceiver.ensureBackgroundSyncScheduled(appContext)
             return@withContext Result.success()
         }
@@ -1426,7 +1433,7 @@ class BackgroundSyncWorker(
             return@withContext Result.success()
         }
 
-        val needShifts = syncCalendar || shiftReminders
+        val needShifts = syncCalendar || shiftReminders || forgottenGuard
         val calId = if (syncCalendar) CalendarSyncHelper.getTargetCalendarId(appContext) else null
 
         // Tarkistetaan toiveet ensin: jos uusi lomatoive hyväksyttiin, laajennettu 4 kk haku

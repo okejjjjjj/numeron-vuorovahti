@@ -466,4 +466,10 @@
     <string name="bulletins_cached_refresh_failed">Näytetään tallennetut tiedotteet (päivitys epäonnistui)</string>
     <string name="bulletins_summary_counts">%1$d etusivulla • %2$d piilotettu</string>
     <string name="bulletins_summary_all_home">%1$d tiedotetta etusivulla</string>
+    <string name="settings_home_unit_missing_warn">Syötä oman toimipisteesi nimi (väh. 2 merkkiä), jotta muun toimipisteen korostus aktivoituu.</string>
+    <string name="settings_cal_changed_title">Poistetaanko merkinnät vanhasta kalenterista?</string>
+    <string name="settings_cal_changed_msg">Kohdekalenteri vaihdettiin. Haluatko poistaa sovelluksen aiempaan Google-kalenteriin lisäämät tulevat merkinnät (%1$d kpl)?</string>
+    <string name="settings_tag_changed_title">Poistetaanko vanhan tunnisteen merkinnät?</string>
+    <string name="settings_tag_changed_msg">Kalenterin käyttäjätunniste muutettiin. Haluatko poistaa vanhalla tunnisteella synkronoidut tulevat merkinnät (%1$d kpl), jotta kalenteriin ei jää tuplamerkintöjä?</string>
+    <string name="demo_sync_no_google_cal">Demovuorot ja muistutukset päivitetty (%1$d vuoroa) — Google-kalenteriin ei kirjoiteta demotilassa</string>
 </resources>
