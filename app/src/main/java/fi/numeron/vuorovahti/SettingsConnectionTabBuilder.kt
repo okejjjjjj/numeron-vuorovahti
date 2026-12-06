@@ -1,0 +1,527 @@
+package fi.numeron.vuorovahti
+
+import android.app.Activity
+import android.content.Context
+import android.content.SharedPreferences
+import android.graphics.Paint
+import android.graphics.Typeface
+import android.os.PowerManager
+import android.text.Editable
+import android.text.InputType
+import android.text.TextWatcher
+import android.text.method.PasswordTransformationMethod
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.widget.Button
+import android.widget.EditText
+import android.widget.FrameLayout
+import android.widget.ImageButton
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.TextView
+import android.widget.Toast
+import androidx.core.content.ContextCompat
+import androidx.work.WorkManager
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.withContext
+
+internal data class SettingsConnectionTabResult(
+    val initialThemeMode: String,
+    val getSelectedThemeMode: () -> String,
+    val initialAppLanguage: String,
+    val getSelectedAppLanguage: () -> String,
+    val savedServerUrlPref: String,
+    val savedOrgPref: String,
+    val editOrg: EditText,
+    val editUser: EditText,
+    val editPass: EditText,
+    val tvTestStatus: TextView,
+    val powerManager: PowerManager,
+    val batteryOptValueTv: TextView,
+    val batteryOptSubTv: TextView,
+    val btnManageBulletins: Button,
+    val updateBulletinsButtonLabel: (List<BulletinItem>?) -> Unit,
+    val cancelTestCredentialsJob: () -> Unit
+)
+
+/**
+ * Asetusten Osio 1: Yleiset (teema, kieli), Numeron-yhteys, kirjautumistesti,
+ * tietojen poisto, taustatila ja tiedotteiden hallintalinkki.
+ * Erotettu SettingsDialogHelper.kt-tiedostosta.
+ */
+internal object SettingsConnectionTabBuilder {
+
+    fun build(
+        context: Context,
+        secConn: LinearLayout,
+        ui: SettingsUiKit,
+        prefs: SharedPreferences,
+        en: Boolean,
+        anyBackgroundEnabled: Boolean,
+        isDialogDismissedProvider: () -> Boolean,
+        existingPasswordProvider: () -> String,
+        onWipeDismissAndSave: () -> Unit
+    ): SettingsConnectionTabResult {
+        fun dp(v: Int): Int = ui.dp(v)
+
+        val (themeInfoBg, themeInfoBd, themeInfoFg) = ui.infoColors
+        val (themeNegBg, themeNegBd, themeNegFg) = ui.negativeColors
+
+        val themeCard = ui.createSectionCard(secConn, DemoModeHelper.str(context, R.string.ui_a877dc2f))
+        val initialThemeMode = UiStyleHelper.getThemeMode(context)
+        var selectedThemeMode = initialThemeMode
+        themeCard.addView(ui.createLabel(DemoModeHelper.str(context, R.string.ui_a82be9d0)))
+        val themeSegBar = UiStyleHelper.SlidingSegmentBar(context, paddingDp = 3).apply {
+            applyTheme(ui.themeCardAltHex)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                bottomMargin = dp(2)
+            }
+        }
+        val themeModeChoices = listOf(
+            UiStyleHelper.THEME_SYSTEM to DemoModeHelper.str(context, R.string.settings_lang_auto),
+            UiStyleHelper.THEME_LIGHT to DemoModeHelper.str(context, R.string.ui_be48c6d8),
+            UiStyleHelper.THEME_DARK to DemoModeHelper.str(context, R.string.ui_7a977434),
+            UiStyleHelper.THEME_AMOLED to "AMOLED"
+        )
+        fun refreshThemeModeBtns(animate: Boolean = true) {
+            val idx = themeModeChoices.indexOfFirst { it.first == selectedThemeMode }.coerceAtLeast(0)
+            themeSegBar.selectIndex(idx, animate = animate)
+        }
+        for ((modeKey, modeLabel) in themeModeChoices) {
+            val b = Button(context).apply {
+                text = modeLabel
+                isAllCaps = false
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                setPadding(dp(2), dp(2), dp(2), dp(2))
+                minWidth = 0
+                minimumWidth = 0
+                minHeight = 0
+                minimumHeight = dp(34)
+                maxLines = 1
+                setOnClickListener {
+                    if (selectedThemeMode != modeKey) {
+                        UiStyleHelper.performTickHaptic(it)
+                        selectedThemeMode = modeKey
+                        refreshThemeModeBtns(animate = true)
+                    }
+                }
+            }
+            themeSegBar.addSegmentButton(b, heightDp = 34)
+        }
+        refreshThemeModeBtns(animate = false)
+        themeCard.addView(themeSegBar)
+
+        val initialAppLanguage = DemoModeHelper.getAppLanguage(context)
+        var selectedAppLanguage = initialAppLanguage
+        themeCard.addView(ui.createLabel(DemoModeHelper.str(context, R.string.settings_app_language_label)))
+        val langSegBar = UiStyleHelper.SlidingSegmentBar(context, paddingDp = 3).apply {
+            applyTheme(ui.themeCardAltHex)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                bottomMargin = dp(2)
+            }
+        }
+        val langModeChoices = listOf(
+            DemoModeHelper.LANG_SYSTEM to DemoModeHelper.str(context, R.string.settings_lang_auto),
+            DemoModeHelper.LANG_FI to DemoModeHelper.str(context, R.string.settings_lang_fi),
+            DemoModeHelper.LANG_EN to DemoModeHelper.str(context, R.string.settings_lang_en)
+        )
+        fun refreshLangModeBtns(animate: Boolean = true) {
+            val idx = langModeChoices.indexOfFirst { it.first == selectedAppLanguage }.coerceAtLeast(0)
+            langSegBar.selectIndex(idx, animate = animate)
+        }
+        for ((langKey, langLabel) in langModeChoices) {
+            val b = Button(context).apply {
+                text = langLabel
+                isAllCaps = false
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                setPadding(dp(2), dp(2), dp(2), dp(2))
+                minWidth = 0
+                minimumWidth = 0
+                minHeight = 0
+                minimumHeight = dp(34)
+                maxLines = 1
+                setOnClickListener {
+                    if (selectedAppLanguage != langKey) {
+                        UiStyleHelper.performTickHaptic(it)
+                        selectedAppLanguage = langKey
+                        refreshLangModeBtns(animate = true)
+                    }
+                }
+            }
+            langSegBar.addSegmentButton(b, heightDp = 34)
+        }
+        refreshLangModeBtns(animate = false)
+        themeCard.addView(langSegBar)
+
+        val authCard = ui.createSectionCard(secConn, DemoModeHelper.str(context, R.string.ui_8c4a5c47))
+
+        authCard.addView(ui.createLabel(DemoModeHelper.str(context, R.string.ui_454a3710)))
+        val savedServerUrlPref = (prefs.getString("server_url", "") ?: "").trim()
+        val savedOrgPref = (prefs.getString("org_raw_input", "") ?: "").trim()
+            .ifEmpty { savedServerUrlPref }
+        val editOrg = EditText(context).apply {
+            hint = "demo"
+            setText(savedOrgPref)
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
+            isSingleLine = true
+            ui.styleEditText(this)
+        }
+        authCard.addView(editOrg)
+        val tvOrgPreview = TextView(context).apply {
+            setTextColor(ui.accentColor)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            setPadding(dp(4), dp(4), dp(4), dp(2))
+            visibility = View.GONE
+        }
+        fun updateOrgPreview() {
+            val raw = editOrg.text.toString().trim()
+            if (raw.isEmpty()) {
+                tvOrgPreview.visibility = View.GONE
+            } else if (UrlNormalizer.isDemoInput(raw)) {
+                tvOrgPreview.text = "→ ${DemoModeHelper.str(context, R.string.settings_org_preview_demo)}"
+                tvOrgPreview.setTextColor(ui.mutedTextColor)
+                tvOrgPreview.visibility = View.VISIBLE
+            } else {
+                val norm = UrlNormalizer.normalizeOrgUrl(raw)
+                if (norm.isNotEmpty()) {
+                    tvOrgPreview.text = "→ $norm"
+                    tvOrgPreview.setTextColor(ui.accentColor)
+                    tvOrgPreview.visibility = View.VISIBLE
+                } else {
+                    tvOrgPreview.visibility = View.GONE
+                }
+            }
+        }
+        updateOrgPreview()
+        editOrg.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+            override fun afterTextChanged(s: Editable?) {
+                updateOrgPreview()
+            }
+        })
+        authCard.addView(tvOrgPreview)
+
+        authCard.addView(ui.createLabel(DemoModeHelper.str(context, R.string.ui_c5623e20)))
+        val editUser = EditText(context).apply {
+            hint = DemoModeHelper.str(context, R.string.ui_c5623e20)
+            setText("")
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            isSingleLine = true
+            setAutofillHints(View.AUTOFILL_HINT_USERNAME)
+            importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_YES
+            ui.styleEditText(this)
+        }
+        authCard.addView(editUser)
+
+        authCard.addView(ui.createLabel(DemoModeHelper.str(context, R.string.ui_f8d223a3)))
+        var passwordVisible = false
+        val editPass = EditText(context).apply {
+            hint = DemoModeHelper.str(context, R.string.ui_f8d223a3)
+            setText("")
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+            transformationMethod = PasswordTransformationMethod.getInstance()
+            isSingleLine = true
+            setAutofillHints(View.AUTOFILL_HINT_PASSWORD)
+            importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_YES
+            ui.styleEditText(this)
+            setPadding(dp(12), dp(10), dp(46), dp(10))
+        }
+        val btnTogglePass = ImageButton(context).apply {
+            background = UiStyleHelper.rippleTransparentBg(context, 99f)
+            scaleType = ImageView.ScaleType.CENTER_INSIDE
+            setImageDrawable(UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_visibility, ui.themeTextMuted, 20))
+            contentDescription = DemoModeHelper.str(context, R.string.settings_pass_show)
+            setOnClickListener {
+                UiStyleHelper.performTickHaptic(it)
+                val selStart = editPass.selectionStart.coerceAtLeast(0)
+                val selEnd = editPass.selectionEnd.coerceAtLeast(0)
+                passwordVisible = !passwordVisible
+                editPass.transformationMethod = if (passwordVisible) null else PasswordTransformationMethod.getInstance()
+                val iconRes = if (passwordVisible) R.drawable.ic_visibility_off else R.drawable.ic_visibility
+                setImageDrawable(UiStyleHelper.tintedIconDrawable(context, iconRes, ui.themeTextMuted, 20))
+                contentDescription = DemoModeHelper.str(
+                    context,
+                    if (passwordVisible) R.string.settings_pass_hide else R.string.settings_pass_show
+                )
+                val len = editPass.text?.length ?: 0
+                editPass.setSelection(selStart.coerceAtMost(len), selEnd.coerceAtMost(len))
+            }
+        }
+        val passWrap = FrameLayout(context).apply {
+            addView(
+                editPass,
+                FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    FrameLayout.LayoutParams.WRAP_CONTENT
+                )
+            )
+            addView(
+                btnTogglePass,
+                FrameLayout.LayoutParams(dp(40), dp(40), Gravity.END or Gravity.CENTER_VERTICAL).apply {
+                    marginEnd = dp(4)
+                }
+            )
+        }
+        authCard.addView(passWrap)
+
+        val tvTestStatus = TextView(context).apply {
+            text = ""
+            setTextColor(ui.mutedTextColor)
+            textSize = 13f
+            setPadding(0, dp(8), 0, dp(2))
+        }
+
+        var testCredentialsJob: Job? = null
+        val btnTestCredentials = Button(context).apply {
+            text = DemoModeHelper.str(context, R.string.ui_b9bc63ac)
+            ui.styleButton(this, themeInfoBg, themeInfoBd, themeInfoFg)
+            setOnClickListener {
+                val normalizedUrl = UrlNormalizer.normalizeOrgUrl(editOrg.text.toString())
+                val user = editUser.text.toString().trim()
+                val typedPass = editPass.text.toString()
+                val pass = if (typedPass.isNotEmpty()) typedPass else existingPasswordProvider()
+
+                if (normalizedUrl.isEmpty()) {
+                    tvTestStatus.setTextColor(ui.negTextColor)
+                    tvTestStatus.text = DemoModeHelper.str(context, R.string.ui_ced5f25c)
+                    return@setOnClickListener
+                }
+                if (user.isEmpty() || pass.isEmpty()) {
+                    tvTestStatus.setTextColor(ui.negTextColor)
+                    tvTestStatus.text = DemoModeHelper.str(context, R.string.ui_4d22b341)
+                    return@setOnClickListener
+                }
+                if (DemoModeHelper.isDemoCredentials(editOrg.text.toString(), user, pass)) {
+                    tvTestStatus.setTextColor(ui.posTextColor)
+                    tvTestStatus.text = DemoModeHelper.str(context, R.string.ui_c5ed3800)
+                    return@setOnClickListener
+                }
+
+                isEnabled = false
+                tvTestStatus.setTextColor(ui.accentColor)
+                tvTestStatus.text = DemoModeHelper.str(context, R.string.auth_testing_url, normalizedUrl)
+
+                testCredentialsJob?.cancel()
+                testCredentialsJob = SettingsSystemHelper.testCredentialsAsync(context, normalizedUrl, user, pass) { success, message ->
+                    if (isDialogDismissedProvider()) return@testCredentialsAsync
+                    isEnabled = true
+                    tvTestStatus.setTextColor(if (success) ui.posTextColor else ui.negTextColor)
+                    tvTestStatus.text = message
+                }
+            }
+        }
+        authCard.addView(btnTestCredentials)
+        authCard.addView(tvTestStatus)
+        authCard.addView(TextView(context).apply {
+            text = DemoModeHelper.str(context, R.string.ui_36fc19d3)
+            textSize = 11f
+            setTextColor(ui.mutedTextColor)
+            setPadding(0, dp(8), 0, dp(4))
+        })
+        authCard.addView(TextView(context).apply {
+            text = DemoModeHelper.str(context, R.string.ui_81489e67)
+            textSize = 12.5f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(ui.accentColor)
+            paintFlags = paintFlags or Paint.UNDERLINE_TEXT_FLAG
+            setPadding(0, dp(4), 0, dp(2))
+            setOnClickListener { SettingsSystemHelper.openPrivacyPolicy(context) }
+        })
+
+        val btnDeleteAllData = Button(context).apply {
+            text = DemoModeHelper.str(context, R.string.ui_3613bee8)
+            ui.styleButton(this, themeNegBg, themeNegBd, themeNegFg)
+            setOnClickListener {
+                UiStyleHelper.performTickHaptic(it)
+                ui.showConfirmSheet(
+                    header = DemoModeHelper.str(context, R.string.ui_a3b7d606),
+                    message = DemoModeHelper.str(context, R.string.ui_faed1df2),
+                    positiveLabel = DemoModeHelper.str(context, R.string.ui_aa38971c),
+                    negativeLabel = DemoModeHelper.str(context, R.string.ui_10cb154e),
+                    positiveDanger = true,
+                    onPositive = {
+                        val appCtx = context.applicationContext
+                        val wipeLangEn = DemoModeHelper.isEnglish(context)
+                        AppCoroutines.launchIo {
+                            val savedUserTag = try {
+                                CalendarSyncHelper.getUserTag(appCtx)
+                            } catch (_: Exception) {
+                                ""
+                            }
+                            val (targetCalId, futureCount) = try {
+                                val calId = CalendarSyncHelper.getTargetCalendarId(appCtx)
+                                val cnt = if (calId != null) {
+                                    CalendarSyncHelper.countFutureSyncedEvents(
+                                        appCtx,
+                                        calId,
+                                        userTagOverride = savedUserTag
+                                    )
+                                } else {
+                                    0
+                                }
+                                calId to cnt
+                            } catch (_: Exception) {
+                                null to 0
+                            }
+                            SettingsSystemHelper.wipeLocalAppData(appCtx)
+                            withContext(Dispatchers.Main) {
+                                val act = context as? Activity
+                                if (act != null && (act.isFinishing || act.isDestroyed)) return@withContext
+                                fun finishWipe(deletedCalEvents: Boolean = false) {
+                                    onWipeDismissAndSave()
+                                    val msg = DemoModeHelper.strByLang(
+                                        appCtx,
+                                        wipeLangEn,
+                                        if (deletedCalEvents) R.string.settings_wipe_done_all else R.string.settings_wipe_done_local
+                                    )
+                                    Toast.makeText(appCtx, msg, Toast.LENGTH_SHORT).show()
+                                }
+                                if (targetCalId != null && futureCount > 0) {
+                                    ui.showConfirmSheet(
+                                        header = DemoModeHelper.strByLang(context, wipeLangEn, R.string.ui_e707b642),
+                                        message = DemoModeHelper.strByLang(context, wipeLangEn, R.string.settings_wipe_cal_confirm_msg, futureCount),
+                                        positiveLabel = DemoModeHelper.strByLang(context, wipeLangEn, R.string.ui_66f0683e),
+                                        negativeLabel = DemoModeHelper.strByLang(context, wipeLangEn, R.string.ui_26417e4f),
+                                        positiveDanger = true,
+                                        onPositive = {
+                                            AppCoroutines.launchIo {
+                                                try {
+                                                    CalendarSyncHelper.deleteFutureSyncedEvents(
+                                                        appCtx,
+                                                        targetCalId,
+                                                        userTagOverride = savedUserTag
+                                                    )
+                                                } catch (_: Exception) {
+                                                }
+                                                withContext(Dispatchers.Main) {
+                                                    finishWipe(deletedCalEvents = true)
+                                                }
+                                            }
+                                        },
+                                        onNegative = { finishWipe(deletedCalEvents = false) }
+                                    )
+                                } else {
+                                    finishWipe(deletedCalEvents = false)
+                                }
+                            }
+                        }
+                    },
+                    onNegative = {}
+                )
+            }
+        }
+        authCard.addView(
+            btnDeleteAllData,
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = dp(10)
+            }
+        )
+
+        val statusCard = ui.createSectionCard(secConn, DemoModeHelper.str(context, R.string.ui_bbffaf25))
+        val lastSyncMs = prefs.getLong("last_calendar_sync_ms", 0L)
+
+        ui.addStatusRow(
+            statusCard,
+            DemoModeHelper.str(context, R.string.ui_be44ee05),
+            SettingsSystemHelper.formatTimestamp(lastSyncMs, DemoModeHelper.str(context, R.string.ui_361a56d7), en)
+        )
+        val (nextSyncValueTv, _) = ui.addStatusRow(
+            statusCard,
+            DemoModeHelper.str(context, R.string.ui_2a325f71),
+            if (!anyBackgroundEnabled) {
+                DemoModeHelper.str(context, R.string.ui_c59b3898)
+            } else {
+                SettingsSystemHelper.formatTimestamp(
+                    prefs.getLong("next_calendar_sync_ms", 0L),
+                    DemoModeHelper.str(context, R.string.ui_892328a9),
+                    en
+                )
+            }
+        )
+        if (anyBackgroundEnabled) {
+            try {
+                val future = WorkManager.getInstance(context).getWorkInfosForUniqueWork("NumeronVuorovahtiSync")
+                future.addListener({
+                    if (isDialogDismissedProvider()) return@addListener
+                    try {
+                        val infos = future.get()
+                        val nextRun = infos.firstOrNull { !it.state.isFinished }?.nextScheduleTimeMillis ?: 0L
+                        if (nextRun > System.currentTimeMillis() && nextRun < Long.MAX_VALUE) {
+                            nextSyncValueTv.text = SettingsSystemHelper.formatTimestamp(
+                                nextRun,
+                                DemoModeHelper.str(context, R.string.ui_892328a9),
+                                en
+                            )
+                        }
+                    } catch (_: Exception) {
+                    }
+                }, ContextCompat.getMainExecutor(context))
+            } catch (_: Exception) {
+            }
+        }
+        val powerManager = context.getSystemService(Context.POWER_SERVICE) as PowerManager
+        val (batteryOptValueTv, batteryOptSubTv) = ui.addStatusRow(
+            statusCard,
+            DemoModeHelper.str(context, R.string.ui_785b54a2),
+            "",
+            ""
+        )
+        statusCard.getChildAt(statusCard.childCount - 1).setOnClickListener {
+            SettingsSystemHelper.openBatteryOptimizationSettings(context)
+        }
+
+        val bulletinsSettingsCard = ui.createSectionCard(secConn, DemoModeHelper.str(context, R.string.bulletins_section_title))
+        bulletinsSettingsCard.addView(
+            TextView(context).apply {
+                text = DemoModeHelper.str(context, R.string.bulletins_section_desc)
+                setTextColor(ui.mutedTextColor)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                setPadding(0, 0, 0, dp(10))
+            }
+        )
+        val btnManageBulletins = Button(context).apply {
+            text = DemoModeHelper.str(context, R.string.bulletins_open_btn)
+            ui.styleButton(this, themeInfoBg, themeInfoBd, themeInfoFg)
+        }
+        bulletinsSettingsCard.addView(btnManageBulletins)
+
+        val updateBulletinsButtonLabel: (List<BulletinItem>?) -> Unit = { items ->
+            val list = items.orEmpty()
+            val hidden = NativeBulletinsSheet.countHiddenBulletins(context, list)
+            btnManageBulletins.text = when {
+                hidden > 0 -> DemoModeHelper.str(context, R.string.bulletins_btn_with_hidden, list.size, hidden)
+                list.isNotEmpty() -> DemoModeHelper.str(context, R.string.bulletins_btn_with_count, list.size)
+                else -> DemoModeHelper.str(context, R.string.bulletins_open_btn)
+            }
+        }
+
+        return SettingsConnectionTabResult(
+            initialThemeMode = initialThemeMode,
+            getSelectedThemeMode = { selectedThemeMode },
+            initialAppLanguage = initialAppLanguage,
+            getSelectedAppLanguage = { selectedAppLanguage },
+            savedServerUrlPref = savedServerUrlPref,
+            savedOrgPref = savedOrgPref,
+            editOrg = editOrg,
+            editUser = editUser,
+            editPass = editPass,
+            tvTestStatus = tvTestStatus,
+            powerManager = powerManager,
+            batteryOptValueTv = batteryOptValueTv,
+            batteryOptSubTv = batteryOptSubTv,
+            btnManageBulletins = btnManageBulletins,
+            updateBulletinsButtonLabel = updateBulletinsButtonLabel,
+            cancelTestCredentialsJob = { testCredentialsJob?.cancel() }
+        )
+    }
+}
