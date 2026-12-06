@@ -119,9 +119,12 @@ internal fun NativeRequestsView.openRequestFormSheetInternal(
 
     val dialog = UiStyleHelper.createBottomSheetDialog(context, root, accentHex = accentHex)
     var activeFormJob: Job? = null
+    var silentRefreshJob: Job? = null
     dialog.setOnDismissListener {
         activeFormJob?.cancel()
         activeFormJob = null
+        silentRefreshJob?.cancel()
+        silentRefreshJob = null
     }
     val btnClose = Button(context).apply {
         text = DemoModeHelper.str(context, R.string.ui_a4b30410)
@@ -132,7 +135,6 @@ internal fun NativeRequestsView.openRequestFormSheetInternal(
         setOnClickListener { dialog.dismiss() }
     }
     root.addView(btnClose, LayoutParams(LayoutParams.MATCH_PARENT, dp(40)).apply { topMargin = dp(6) })
-    dialog.show()
 
     fun populateForm(
         initialState: RequestFormState,
@@ -147,6 +149,7 @@ internal fun NativeRequestsView.openRequestFormSheetInternal(
         var activeState = initialState
         var selectedTypeId = activeState.selectedTypeId
         var isFullDay = activeState.isFullDay
+        var editInfoRef: EditText? = null
         val defaultAllowedDate = fallbackDate?.takeIf { minAllowedDate == null || !it.isBefore(minAllowedDate) }
             ?: minAllowedDate
             ?: LocalDate.now()
@@ -292,23 +295,68 @@ internal fun NativeRequestsView.openRequestFormSheetInternal(
                         UiStyleHelper.performTickHaptic(it)
                         typeDialog.dismiss()
                         if (opt.id != selectedTypeId) {
-                            formBox.visibility = View.GONE
-                            loadingBox.visibility = View.VISIBLE
-                            activeFormJob?.cancel()
-                            activeFormJob = scope.launch {
-                                val reloaded = NumeronRequestsApi.fetchRequestFormState(
-                                    context = context,
-                                    requestId = null,
-                                    preselectedDate = dateFrom,
-                                    preselectedTypeId = opt.id
-                                )
-                                if (reloaded != null) {
-                                    populateForm(reloaded, minAllowedDate, dateFrom)
+                            val preservedInfo = editInfoRef?.text?.toString().orEmpty()
+                            val fmtSwitchDmy = NativeRequestsView.FMT_DATE
+                            val cachedTypeState = NumeronRequestsApi.getMemoryCachedNewRequestFormTemplate(
+                                context = context,
+                                preselectedDate = dateFrom,
+                                preselectedTypeId = opt.id
+                            )
+                            if (cachedTypeState != null) {
+                                val endStr = if (cachedTypeState.isOneDayOnly || dateTo.isBefore(dateFrom)) {
+                                    dateFrom.format(fmtSwitchDmy)
                                 } else {
-                                    selectedTypeId = opt.id
-                                    btnType.text = opt.label
-                                    loadingBox.visibility = View.GONE
-                                    formBox.visibility = View.VISIBLE
+                                    dateTo.format(fmtSwitchDmy)
+                                }
+                                populateForm(
+                                    cachedTypeState.copy(
+                                        dateFromText = dateFrom.format(fmtSwitchDmy),
+                                        dateToText = endStr,
+                                        infoText = preservedInfo
+                                    ),
+                                    minAllowedDate,
+                                    dateFrom
+                                )
+                            } else {
+                                formBox.visibility = View.GONE
+                                loadingBox.visibility = View.VISIBLE
+                                activeFormJob?.cancel()
+                                activeFormJob = scope.launch {
+                                    val diskCached = withContext(Dispatchers.IO) {
+                                        NumeronRequestsApi.getCachedNewRequestFormTemplate(
+                                            context = context,
+                                            preselectedDate = dateFrom,
+                                            preselectedTypeId = opt.id
+                                        )
+                                    }
+                                    val reloaded = diskCached ?: NumeronRequestsApi.fetchRequestFormState(
+                                        context = context,
+                                        requestId = null,
+                                        preselectedDate = dateFrom,
+                                        preselectedTypeId = opt.id
+                                    )
+                                    if (!dialog.isShowing) return@launch
+                                    if (reloaded != null) {
+                                        val endStr = if (reloaded.isOneDayOnly || dateTo.isBefore(dateFrom)) {
+                                            dateFrom.format(fmtSwitchDmy)
+                                        } else {
+                                            dateTo.format(fmtSwitchDmy)
+                                        }
+                                        populateForm(
+                                            reloaded.copy(
+                                                dateFromText = dateFrom.format(fmtSwitchDmy),
+                                                dateToText = endStr,
+                                                infoText = preservedInfo
+                                            ),
+                                            minAllowedDate,
+                                            dateFrom
+                                        )
+                                    } else {
+                                        selectedTypeId = opt.id
+                                        btnType.text = opt.label
+                                        loadingBox.visibility = View.GONE
+                                        formBox.visibility = View.VISIBLE
+                                    }
                                 }
                             }
                         }
@@ -558,6 +606,7 @@ internal fun NativeRequestsView.openRequestFormSheetInternal(
             setPadding(dp(12), dp(10), dp(12), dp(10))
             isEnabled = activeState.canSave
         }
+        editInfoRef = editInfo
         UiStyleHelper.attachCharCounter(editInfo, txtCounter, 255)
         formBox.addView(editInfo, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         formBox.addView(txtCounter, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
@@ -778,44 +827,85 @@ internal fun NativeRequestsView.openRequestFormSheetInternal(
         }
     }
 
-    activeFormJob = scope.launch {
-        val minAllowedDate = if (!isEdit) {
-            withContext(Dispatchers.IO) {
-                ShiftDomainUtils.resolveFirstAllowedNewRequestDate(context)
+    fun launchSilentTokenRefreshIfNeeded(targetDate: LocalDate?, typeId: Int?) {
+        if (!NumeronRequestsApi.needsFormTokenRefresh(context)) return
+        silentRefreshJob?.cancel()
+        silentRefreshJob = scope.launch {
+            try {
+                NumeronRequestsApi.fetchRequestFormState(
+                    context = context,
+                    requestId = null,
+                    preselectedDate = targetDate,
+                    preselectedTypeId = typeId
+                )
+            } catch (_: Exception) {
             }
-        } else {
-            null
         }
-        if (!dialog.isShowing) return@launch
-        val effectivePreselectedDate = when {
-            isEdit -> preselectedDate
-            preselectedDate != null && minAllowedDate != null && preselectedDate.isBefore(minAllowedDate) -> minAllowedDate
-            preselectedDate != null -> preselectedDate
-            else -> minAllowedDate
-        }
-        val loaded = NumeronRequestsApi.fetchRequestFormState(
+    }
+
+    val instantMinDate = if (!isEdit) ShiftDomainUtils.resolveFirstAllowedNewRequestDate(context) else null
+    val instantDate = when {
+        isEdit -> preselectedDate
+        preselectedDate != null && instantMinDate != null && preselectedDate.isBefore(instantMinDate) -> instantMinDate
+        preselectedDate != null -> preselectedDate
+        else -> instantMinDate
+    }
+    val memCachedNewForm = if (!isEdit) {
+        NumeronRequestsApi.getMemoryCachedNewRequestFormTemplate(
             context = context,
-            requestId = requestId,
-            preselectedDate = effectivePreselectedDate,
+            preselectedDate = instantDate,
             preselectedTypeId = preselectedTypeId
         )
-        if (!dialog.isShowing) return@launch
-        if (loaded != null) {
-            populateForm(loaded, minAllowedDate, effectivePreselectedDate)
-        } else {
-            loadingBox.visibility = View.GONE
-            formBox.visibility = View.VISIBLE
-            val (errBg, errBd, errFg) = UiStyleHelper.negativeColors(context)
-            formBox.addView(
-                TextView(context).apply {
-                    text = DemoModeHelper.str(context, R.string.ui_42c00669)
-                    setTextColor(Color.parseColor(errFg))
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
-                    setTypeface(null, Typeface.BOLD)
-                    background = UiStyleHelper.hairlineBg(context, errBg, 12f, errBd)
-                    setPadding(dp(14), dp(12), dp(14), dp(12))
+    } else {
+        null
+    }
+
+    dialog.show()
+
+    if (memCachedNewForm != null) {
+        populateForm(memCachedNewForm, instantMinDate, instantDate)
+        launchSilentTokenRefreshIfNeeded(instantDate, memCachedNewForm.selectedTypeId)
+    } else {
+        activeFormJob = scope.launch {
+            if (!isEdit) {
+                val diskCached = withContext(Dispatchers.IO) {
+                    NumeronRequestsApi.getCachedNewRequestFormTemplate(
+                        context = context,
+                        preselectedDate = instantDate,
+                        preselectedTypeId = preselectedTypeId
+                    )
                 }
+                if (!dialog.isShowing) return@launch
+                if (diskCached != null) {
+                    populateForm(diskCached, instantMinDate, instantDate)
+                    launchSilentTokenRefreshIfNeeded(instantDate, diskCached.selectedTypeId)
+                    return@launch
+                }
+            }
+            val loaded = NumeronRequestsApi.fetchRequestFormState(
+                context = context,
+                requestId = requestId,
+                preselectedDate = instantDate,
+                preselectedTypeId = preselectedTypeId
             )
+            if (!dialog.isShowing) return@launch
+            if (loaded != null) {
+                populateForm(loaded, instantMinDate, instantDate)
+            } else {
+                loadingBox.visibility = View.GONE
+                formBox.visibility = View.VISIBLE
+                val (errBg, errBd, errFg) = UiStyleHelper.negativeColors(context)
+                formBox.addView(
+                    TextView(context).apply {
+                        text = DemoModeHelper.str(context, R.string.ui_42c00669)
+                        setTextColor(Color.parseColor(errFg))
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+                        setTypeface(null, Typeface.BOLD)
+                        background = UiStyleHelper.hairlineBg(context, errBg, 12f, errBd)
+                        setPadding(dp(14), dp(12), dp(14), dp(12))
+                    }
+                )
+            }
         }
     }
 }

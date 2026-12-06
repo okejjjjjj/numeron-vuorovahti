@@ -213,6 +213,10 @@ class NativeRequestsView(
         applyThemeColors(reRenderList = false)
         updateLocalizedLabels()
         loadRequests(forceNetwork = forceNetwork, fromSwipe = false)
+        val appCtx = context.applicationContext
+        AppCoroutines.launchIo {
+            NumeronRequestsApi.prefetchNewRequestFormTemplate(appCtx)
+        }
     }
 
     fun refreshAfterWebEdit() {

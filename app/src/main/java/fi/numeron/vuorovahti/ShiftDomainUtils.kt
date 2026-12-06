@@ -340,13 +340,30 @@ internal object ShiftDomainUtils {
         val today = LocalDate.now()
         val anchorMonday = resolvePeriodAnchorMonday(context)
         val currentRange = resolvePeriodRange(today, anchorMonday)
+        val currentIdx = currentRange.index
+        val deadlines = if (DemoModeHelper.isDemoEnabled(context)) {
+            parseRequestDeadlinesFromBulletins(DemoModeHelper.generateDemoBulletins(context))
+        } else {
+            NumeronCacheStore.getCurrentBulletinDeadlines(context)
+        }
         var candidate = currentRange.end.plusDays(1L)
         if (!candidate.isAfter(today)) {
             candidate = today.plusDays(1L)
         }
         for (i in 0 until 366) {
-            if (!isNewRequestBlockedForPeriod(context, candidate)) {
-                return candidate
+            val targetIdx = resolvePeriodRange(candidate, anchorMonday).index
+            if (targetIdx > currentIdx) {
+                val dl = deadlines.firstOrNull { d ->
+                    !candidate.isBefore(d.periodStart) && !candidate.isAfter(d.periodEnd)
+                }
+                val blocked = if (dl != null) {
+                    today.isAfter(dl.deadlineDate)
+                } else {
+                    targetIdx == currentIdx + 1L || targetIdx == currentIdx + 2L
+                }
+                if (!blocked) {
+                    return candidate
+                }
             }
             candidate = candidate.plusDays(1L)
         }

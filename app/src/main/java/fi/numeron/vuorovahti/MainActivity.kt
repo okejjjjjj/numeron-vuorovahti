@@ -132,12 +132,14 @@ class MainActivity : AppCompatActivity() {
             ShiftRequestsHelper.preload(this@MainActivity)
             CalendarChangeTracker.preload(this@MainActivity)
             NumeronCacheStore.loadCachedBulletins(this@MainActivity)
+            NumeronRequestsApi.preloadFormTemplatesFromDisk(this@MainActivity)
             delay(1500L)
             if (!isFinishing && !isDestroyed) {
                 ShiftReminderReceiver.ensureBackgroundSyncScheduled(this@MainActivity)
                 CalendarSyncHelper.scheduleShiftReminders(this@MainActivity)
                 if (!DemoModeHelper.isDemoEnabled(this@MainActivity)) {
                     SupportBillingHelper.consumeUnfinishedPurchasesInBackground(this@MainActivity)
+                    NumeronRequestsApi.prefetchNewRequestFormTemplate(this@MainActivity)
                 }
             }
         }
