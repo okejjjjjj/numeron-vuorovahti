@@ -220,7 +220,9 @@ internal object ShiftReminderScheduler {
                             guardStartTrigger,
                             current.displayTitle,
                             startStr,
-                            isEnding = false
+                            isEnding = false,
+                            shiftStartMs = current.startMs,
+                            shiftEndMs = current.endMs
                         )
                         newGuardCodes.add(gCode.toString())
                     }
@@ -270,7 +272,9 @@ internal object ShiftReminderScheduler {
                             guardEndTrigger,
                             current.displayTitle,
                             endStr,
-                            isEnding = true
+                            isEnding = true,
+                            shiftStartMs = current.startMs,
+                            shiftEndMs = current.endMs
                         )
                         newGuardCodes.add(gCode.toString())
                     }
@@ -363,7 +367,9 @@ internal object ShiftReminderScheduler {
         triggerMs: Long,
         title: String,
         timeStr: String,
-        isEnding: Boolean
+        isEnding: Boolean,
+        shiftStartMs: Long = 0L,
+        shiftEndMs: Long = 0L
     ): Int {
         val reqCode = 500_000 + (((triggerMs / 60_000L).toInt() and 0x3FFFF) * 2) + (if (isEnding) 1 else 0)
         val intent = Intent(context, ShiftReminderReceiver.InternalReceiver::class.java).apply {
@@ -371,6 +377,12 @@ internal object ShiftReminderScheduler {
             putExtra("SHIFT_TITLE", title)
             putExtra("SHIFT_TIME", timeStr)
             putExtra("IS_ENDING", isEnding)
+            if (shiftStartMs > 0L) {
+                putExtra("SHIFT_START_MS", shiftStartMs)
+            }
+            if (shiftEndMs > 0L) {
+                putExtra("SHIFT_END_MS", shiftEndMs)
+            }
         }
         scheduleAlarmBroadcast(context, alarmManager, reqCode, intent, triggerMs)
         return reqCode

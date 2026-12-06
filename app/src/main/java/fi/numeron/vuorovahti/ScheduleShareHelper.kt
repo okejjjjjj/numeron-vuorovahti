@@ -112,23 +112,28 @@ object ScheduleShareHelper {
             )
         }
 
-        addOptionButton(
-            if (en) "Share 3-week period as image ($periodLabel)" else "Jaa 3 vko työvuorolista kuvana ($periodLabel)",
-            primary = true
-        ) {
-            shareAsPng(context, periodTitle, periodStart, periodEnd, allDayMap)
-        }
+        val showShiftPeriods = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getBoolean("show_shift_periods", true)
 
-        addOptionButton(
-            if (en) "Share 3-week period as text ($periodLabel)" else "Jaa 3 vko työvuorolista tekstinä ($periodLabel)",
-            primary = false
-        ) {
-            shareAsText(context, periodTitle, periodStart, periodEnd, allDayMap)
+        if (showShiftPeriods) {
+            addOptionButton(
+                if (en) "Share 3-week period as image ($periodLabel)" else "Jaa 3 vko työvuorolista kuvana ($periodLabel)",
+                primary = true
+            ) {
+                shareAsPng(context, periodTitle, periodStart, periodEnd, allDayMap)
+            }
+
+            addOptionButton(
+                if (en) "Share 3-week period as text ($periodLabel)" else "Jaa 3 vko työvuorolista tekstinä ($periodLabel)",
+                primary = false
+            ) {
+                shareAsText(context, periodTitle, periodStart, periodEnd, allDayMap)
+            }
         }
 
         addOptionButton(
             if (en) "Share month as image ($monthTitle)" else "Jaa kuukausi kuvana ($monthTitle)",
-            primary = false
+            primary = !showShiftPeriods
         ) {
             shareAsPng(context, monthTitle, monthStart, monthEnd, allDayMap)
         }
@@ -187,6 +192,8 @@ object ScheduleShareHelper {
         val en = DemoModeHelper.isEnglish(context)
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val showHolidays = prefs.getBoolean("show_finnish_holidays", true)
+        val highlightOther = prefs.getBoolean("highlight_other_location_shifts", true)
+        val homeUnit = prefs.getString("home_unit_name", "").orEmpty()
         val dows = if (en) ShiftDomainUtils.EN_WEEKDAYS else ShiftDomainUtils.FI_WEEKDAYS
 
         val sb = StringBuilder()
@@ -211,8 +218,11 @@ object ScheduleShareHelper {
                 day?.shifts?.forEach { s ->
                     shiftCount++
                     totalMin += shiftDurationMinutes(d, s)
+                    val isOtherLoc = highlightOther && s.location.isNotBlank() &&
+                        ShiftDomainUtils.isOtherLocation(homeUnit, s.location, s.rawTitle)
+                    val prefix = if (isOtherLoc) "↗ " else ""
                     val loc = s.location.takeIf { it.isNotBlank() }?.let { " ($it)" }.orEmpty()
-                    items.add("${s.startText}–${s.endText}$loc")
+                    items.add("$prefix${s.startText}–${s.endText}$loc")
                 }
                 day?.absences?.forEach { a ->
                     items.add(a.title)
@@ -348,6 +358,9 @@ object ScheduleShareHelper {
         val eveningRgb = prefs.getInt("color_evening_rgb", SettingsDialogHelper.DEFAULT_EVENING_RGB)
         val nightRgb = prefs.getInt("color_night_rgb", SettingsDialogHelper.DEFAULT_NIGHT_RGB)
         val showHolidays = prefs.getBoolean("show_finnish_holidays", true)
+        val highlightOther = prefs.getBoolean("highlight_other_location_shifts", true)
+        val homeUnit = prefs.getString("home_unit_name", "").orEmpty()
+        val otherLocStrokeColor = Color.parseColor("#F59E0B")
         val tintedShifts = UiStyleHelper.isTintedShifts(context)
         val isLightPng = UiStyleHelper.isLight(context)
 
@@ -521,8 +534,19 @@ object ScheduleShareHelper {
                             fillPaint.color = bgRgb
                             canvas.drawRoundRect(badgeRect, 10f, 10f, fillPaint)
                         }
+                        val isOtherLoc = highlightOther && shift.location.isNotBlank() &&
+                            ShiftDomainUtils.isOtherLocation(homeUnit, shift.location, shift.rawTitle)
+                        if (isOtherLoc) {
+                            val prevStrokeW = strokePaint.strokeWidth
+                            strokePaint.strokeWidth = 3f
+                            strokePaint.color = otherLocStrokeColor
+                            canvas.drawRoundRect(badgeRect, 10f, 10f, strokePaint)
+                            strokePaint.strokeWidth = prevStrokeW
+                            strokePaint.color = borderColor
+                        }
                         badgeTextPaint.color = fg
-                        canvas.drawText(shift.startText, x + colW / 2f, itemY + 23f, badgeTextPaint)
+                        val startLine = if (isOtherLoc) "↗ ${shift.startText}" else shift.startText
+                        canvas.drawText(startLine, x + colW / 2f, itemY + 23f, badgeTextPaint)
                         canvas.drawText(shift.endText, x + colW / 2f, itemY + 46f, badgeTextPaint)
                         itemY += badgeH + 6f
                     }

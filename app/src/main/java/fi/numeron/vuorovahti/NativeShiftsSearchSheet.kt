@@ -19,7 +19,6 @@ import fi.numeron.vuorovahti.NativeShiftsView.Companion.EN_WEEKDAYS
 import fi.numeron.vuorovahti.NativeShiftsView.Companion.FI_WEEKDAYS
 import fi.numeron.vuorovahti.NativeShiftsView.Companion.FMT_DATE_SINGLE
 import fi.numeron.vuorovahti.NativeShiftsView.Companion.FMT_SHORT_DATE
-import fi.numeron.vuorovahti.NativeShiftsView.ShiftKind
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -250,6 +249,12 @@ internal fun NativeShiftsView.showShiftSearchSheet() {
                 )
             }
         } else {
+            val prefs = context.getSharedPreferences("NumeronPrefs", Context.MODE_PRIVATE)
+            val morningRgb = prefs.getInt("color_morning_rgb", SettingsDialogHelper.DEFAULT_MORNING_RGB)
+            val eveningRgb = prefs.getInt("color_evening_rgb", SettingsDialogHelper.DEFAULT_EVENING_RGB)
+            val nightRgb = prefs.getInt("color_night_rgb", SettingsDialogHelper.DEFAULT_NIGHT_RGB)
+            val highlightOther = prefs.getBoolean("highlight_other_location_shifts", true)
+            val homeUnit = prefs.getString("home_unit_name", "").orEmpty()
             val sortedDates = loadedDaysMap.keys.filter { !it.isBefore(today) }.sorted()
             for (d in sortedDates) {
                 if (rows.size >= 14) break
@@ -258,13 +263,12 @@ internal fun NativeShiftsView.showShiftSearchSheet() {
                 for (s in day.shifts) {
                     val kind = classifyShift(s)
                     if (kind.name == selectedFilter) {
-                        val col = when (kind) {
-                            ShiftKind.NIGHT -> "#A855F7"
-                            ShiftKind.EVENING -> "#F59E0B"
-                            ShiftKind.MORNING -> "#22C55E"
-                        }
+                        val rgb = pickShiftRgb(s, morningRgb, eveningRgb, nightRgb)
+                        val col = String.format(java.util.Locale.US, "#%06X", 0xFFFFFF and rgb)
+                        val isOtherLoc = highlightOther && isOtherLocationShift(s, homeUnit)
+                        val otherPrefix = if (isOtherLoc) "↗ " else ""
                         val loc = s.location.takeIf { it.isNotBlank() }?.let { " • $it" }.orEmpty()
-                        rows.add(SearchRow(d, "$dow ${d.format(FMT_DATE_SINGLE)}", "${s.startText}–${s.endText}$loc", col))
+                        rows.add(SearchRow(d, "$dow ${d.format(FMT_DATE_SINGLE)}", "$otherPrefix${s.startText}–${s.endText}$loc", col))
                     }
                 }
             }

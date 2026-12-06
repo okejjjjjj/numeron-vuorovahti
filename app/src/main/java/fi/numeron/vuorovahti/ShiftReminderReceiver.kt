@@ -161,6 +161,25 @@ class ShiftReminderReceiver : BroadcastReceiver() {
                 val title = intent.getStringExtra("SHIFT_TITLE") ?: if (DemoModeHelper.isEnglish(appCtx)) "Work Shift" else "Työvuoro"
                 val timeStr = intent.getStringExtra("SHIFT_TIME") ?: ""
                 val isEnding = intent.getBooleanExtra("IS_ENDING", false)
+                val shiftStartMs = intent.getLongExtra("SHIFT_START_MS", 0L)
+                val shiftEndMs = intent.getLongExtra("SHIFT_END_MS", 0L)
+                val guardTargetMs = if (isEnding) shiftEndMs else shiftStartMs
+                val currentGuardMins = prefs.getInt("forgotten_stamp_guard_minutes", 15).coerceIn(5, 60)
+                val minAllowedGuardMs = (currentGuardMins - 2L).coerceAtLeast(1L) * 60_000L
+                if (guardTargetMs > 0L && (System.currentTimeMillis() - guardTargetMs) < minAllowedGuardMs) {
+                    val pendingResult = goAsync()
+                    AppCoroutines.launchIo {
+                        try {
+                            try {
+                                CalendarSyncHelper.scheduleShiftReminders(appCtx)
+                            } catch (_: Exception) {
+                            }
+                        } finally {
+                            pendingResult.finish()
+                        }
+                    }
+                    return
+                }
 
                 val pendingResult = goAsync()
                 AppCoroutines.launchIo {
@@ -710,7 +729,7 @@ class ShiftReminderReceiver : BroadcastReceiver() {
             val timeoutMs = when {
                 isTest && hasFutureCountdown -> (remainingMs + 60_000L).coerceIn(2L * 60_000L, 15L * 60_000L)
                 isTest -> 2L * 60_000L
-                hasFutureCountdown -> ((targetTimeMs + 30L * 60_000L) - nowMs).coerceIn(30L * 60_000L, 90L * 60_000L)
+                hasFutureCountdown -> ((targetTimeMs + 30L * 60_000L) - nowMs).coerceIn(30L * 60_000L, 270L * 60_000L)
                 else -> 45L * 60_000L
             }
             val accentColor = Color.parseColor(if (isEnding) "#EA580C" else "#16A34A")

@@ -836,24 +836,30 @@ internal fun NativeShiftsView.showDayDetailsDialog(
         }
     }
 
+    val dialogPrefs = context.getSharedPreferences("NumeronPrefs", Context.MODE_PRIVATE)
+    val highlightOther = dialogPrefs.getBoolean("highlight_other_location_shifts", true)
+    val homeUnit = dialogPrefs.getString("home_unit_name", "").orEmpty()
+
     var hasAny = false
     dayData?.shifts?.forEach { shift ->
         hasAny = true
+        val isOtherLoc = highlightOther && isOtherLocationShift(shift, homeUnit)
+        val cardAccentHex = if (isOtherLoc) UiStyleHelper.accentAltHex(context) else UiStyleHelper.accentHex(context)
         val card = LinearLayout(context).apply {
             orientation = VERTICAL
             background = UiStyleHelper.cardCornerAccentBg(
                 context = context,
                 fillHex = altBg,
                 radiusDp = 14f,
-                accentHex = UiStyleHelper.accentHex(context),
+                accentHex = cardAccentHex,
                 strong = true
             )
             setPadding(dp(14), dp(12), dp(14), dp(12))
         }
         card.addView(
             TextView(context).apply {
-                text = "${shift.startText} – ${shift.endText}"
-                setTextColor(Color.parseColor(UiStyleHelper.accentHex(context)))
+                text = if (isOtherLoc) "↗ ${shift.startText} – ${shift.endText}" else "${shift.startText} – ${shift.endText}"
+                setTextColor(Color.parseColor(cardAccentHex))
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
                 setTypeface(null, Typeface.BOLD)
                 UiStyleHelper.applyTabularNums(this)

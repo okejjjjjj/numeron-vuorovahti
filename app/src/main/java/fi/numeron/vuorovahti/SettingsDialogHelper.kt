@@ -854,18 +854,12 @@ object SettingsDialogHelper {
         val displayCard = ui.createSectionCard(secCal, DemoModeHelper.str(context, R.string.ui_5715babd))
 
         val initialShowShiftPeriods = prefs.getBoolean("show_shift_periods", true)
-        val periodDetailsContainer = ui.createCollapsibleContainer(initialShowShiftPeriods)
-
         val switchShowShiftPeriods = ui.createToggleRow(
             parent = displayCard,
             title = DemoModeHelper.str(context, R.string.ui_e0b683d4),
             subtitle = DemoModeHelper.str(context, R.string.ui_cdaa07cb),
             initialChecked = initialShowShiftPeriods
-        ) { enabled ->
-            ui.animateCollapsibleSection(periodDetailsContainer, enabled)
-        }
-
-        displayCard.addView(periodDetailsContainer)
+        )
 
         val initialPeriodBalance = prefs.getBoolean(PeriodBalanceManager.PREF_ENABLED, true)
         val switchPeriodBalance = ui.createToggleRow(
@@ -1322,7 +1316,7 @@ object SettingsDialogHelper {
             val normalizedUrl = UrlNormalizer.normalizeOrgUrl(rawOrg)
             val selectedCal = selectedCalendarOption
             val userTag = editUserTag.text.toString().trim()
-            val reminderMins = (editReminder.text.toString().toIntOrNull() ?: 30).coerceIn(1, 240)
+            val reminderMins = (editReminder.text.toString().toIntOrNull() ?: initialReminderMins).coerceIn(1, 240)
 
             val typedUser = editUser.text.toString().trim()
             val typedPass = editPass.text.toString()
@@ -1339,7 +1333,7 @@ object SettingsDialogHelper {
             val newTintedShifts = switchTintedShifts.isChecked
             val newAmoledTheme = (selectedThemeMode == UiStyleHelper.THEME_AMOLED)
             val newGuardEnabled = switchForgottenGuard.isChecked
-            val guardMins = (editGuardMinutes.text.toString().toIntOrNull() ?: 15).coerceIn(5, 60)
+            val guardMins = (editGuardMinutes.text.toString().toIntOrNull() ?: initialGuardMinutes).coerceIn(5, 60)
             val newLivePillChecked = switchLivePill?.isChecked
             val appCtxForSave = context.applicationContext
 

@@ -112,8 +112,10 @@ internal object QuickStampGreetingHelper {
                 }
 
                 // 4. Arkipyhävapaa tänään (aatto) tai huomenna
-                val todayHoliday = FinnishHolidays.getHolidayName(today, en)
-                val tomorrowHoliday = FinnishHolidays.getHolidayName(tomorrow, en)
+                val showHolidays = context.getSharedPreferences(ShiftDomainUtils.PREFS_NAME, Context.MODE_PRIVATE)
+                    .getBoolean("show_finnish_holidays", true)
+                val todayHoliday = if (showHolidays) FinnishHolidays.getHolidayName(today, en) else null
+                val tomorrowHoliday = if (showHolidays) FinnishHolidays.getHolidayName(tomorrow, en) else null
                 if (tomorrowHoliday != null && !hasWorkOn(tomorrow)) {
                     return GreetingContext.HOLIDAY_TOMORROW to tomorrowHoliday
                 }
