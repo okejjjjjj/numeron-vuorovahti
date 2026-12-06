@@ -199,7 +199,7 @@ internal fun NativeRequestsView.openRequestFormSheetInternal(
             }
             formBox.addView(
                 TextView(context).apply {
-                    text = activeState.statusText
+                    text = ShiftRequestsHelper.resolveStatusLabelByCode(context, activeState.statusCode, activeState.statusText)
                     setTextColor(Color.parseColor(sFg))
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
                     setTypeface(null, Typeface.BOLD)

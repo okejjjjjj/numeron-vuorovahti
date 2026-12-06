@@ -364,7 +364,7 @@ internal fun NativeStampView.renderStampsTable(rows: List<StampHistoryRow>) {
         }
 
         val dayTv = TextView(context).apply {
-            text = row.dayText
+            text = ShiftDomainUtils.localizeStampDayText(context, row.dayText)
             setTextColor(secondaryColor)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
             UiStyleHelper.applyTabularNums(this)
@@ -386,7 +386,7 @@ internal fun NativeStampView.renderStampsTable(rows: List<StampHistoryRow>) {
             Triple(negColors.first, negColors.second, negFgColor)
         }
         val dirBadge = TextView(context).apply {
-            text = row.directionText
+            text = DemoModeHelper.str(context, if (row.isIn) R.string.stamp_dir_in else R.string.stamp_dir_out)
             setTextColor(badgeFgColor)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
             setTypeface(null, Typeface.BOLD)

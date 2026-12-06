@@ -528,7 +528,7 @@ class NativeRequestsView(
             topRow.addView(typeTv, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
 
             val statusTv = TextView(context).apply {
-                text = item.statusDescription
+                text = ShiftRequestsHelper.resolveStatusLabel(context, item)
                 setTextColor(badgeFgColor)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
                 setTypeface(null, Typeface.BOLD)

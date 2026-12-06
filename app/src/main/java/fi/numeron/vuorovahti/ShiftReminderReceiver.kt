@@ -1320,7 +1320,7 @@ class ShiftReminderReceiver : BroadcastReceiver() {
                                 val bodyText = if (dateStr.isNotEmpty()) "${item.type} ($dateStr)" else item.type
                                 showRequestDecisionNotification(
                                     context,
-                                    DemoModeHelper.str(context, R.string.notif_req_processed_title, item.statusDescription),
+                                    DemoModeHelper.str(context, R.string.notif_req_processed_title, ShiftRequestsHelper.resolveStatusLabel(context, item)),
                                     bodyText,
                                     item.id
                                 )

@@ -53,6 +53,25 @@ internal object ShiftDomainUtils {
     private val BULLETIN_DEADLINE_AFTER_REGEX = Regex("(?:viimeistään|päättyy|sulkeutuu|by|deadline|until)\\s+(?:[a-zäöå]+\\s+)?(\\d{1,2})\\.(\\d{1,2})\\.(?:(\\d{4}))?", RegexOption.IGNORE_CASE)
     private val fileIoLock = Any()
 
+    fun localizeStampDayText(context: Context, rawDayText: String): String {
+        val trimmed = rawDayText.trim()
+        return when (trimmed.lowercase()) {
+            "tänään", "today", "idag" -> DemoModeHelper.str(context, R.string.ui_0f2d125f)
+            "eilen", "yesterday", "igår" -> DemoModeHelper.str(context, R.string.ui_bf3bc037)
+            "huomenna", "tomorrow", "imorgon" -> DemoModeHelper.str(context, R.string.ui_5e794dcb)
+            else -> trimmed
+        }
+    }
+
+    fun localizeReasonCodeLabel(context: Context, rawLabel: String): String {
+        val trimmed = rawLabel.trim()
+        return when (trimmed.lowercase()) {
+            "normaali työaika", "normal working time", "normal arbetstid" ->
+                DemoModeHelper.str(context, R.string.ui_079a731b)
+            else -> trimmed
+        }
+    }
+
     fun parseStampRowDateTime(row: StampHistoryRow): LocalDateTime? {
         val timeMatch = STAMP_TIME_REGEX.find(row.timeText.trim()) ?: return null
         val hh = timeMatch.groupValues[1].toIntOrNull() ?: return null

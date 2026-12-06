@@ -80,7 +80,7 @@ internal fun NativeStampView.showReasonCodeDialog() {
         row.addView(dot, LayoutParams(dp(10), dp(10)).apply { marginEnd = dp(12) })
         row.addView(
             TextView(context).apply {
-                text = code.label
+                text = ShiftDomainUtils.localizeReasonCodeLabel(context, code.label)
                 setTextColor(if (isSelected) strongColor else secondaryColor)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
                 setTypeface(null, if (isSelected) Typeface.BOLD else Typeface.NORMAL)
@@ -340,7 +340,7 @@ internal fun NativeStampView.showStampFormSheet(stampId: Long?) {
             val cur = reasonList.firstOrNull { it.id == selectedRcId } ?: reasonList.firstOrNull()
             if (cur != null) {
                 selectedRcId = cur.id
-                btnRc.text = cur.label
+                btnRc.text = ShiftDomainUtils.localizeReasonCodeLabel(context, cur.label)
             }
         }
         refreshRcButton()
@@ -403,7 +403,7 @@ internal fun NativeStampView.showStampFormSheet(stampId: Long?) {
             for (code in reasonList) {
                 val active = code.id == selectedRcId
                 val rowBtn = Button(context).apply {
-                    text = code.label
+                    text = ShiftDomainUtils.localizeReasonCodeLabel(context, code.label)
                     isAllCaps = false
                     gravity = Gravity.START or Gravity.CENTER_VERTICAL
                     setTextColor(if (active) primaryColor else secondaryColor)

@@ -56,17 +56,34 @@ object ShiftRequestsHelper {
         }
     }
 
-    fun resolveStatusLabel(context: Context, item: PersonRequestItem?): String {
-        if (item == null) return ""
-        val raw = item.statusDescription.toString().trim()
-        if (raw.isNotEmpty() && raw != "null") return raw
-        return when (item.statusCode) {
+    fun resolveStatusLabelByCode(context: Context, statusCode: Int, fallbackRaw: String = ""): String {
+        val clean = fallbackRaw.trim().let { if (it.equals("null", ignoreCase = true)) "" else it }
+        val resolvedCode = when {
+            statusCode == 10 || statusCode == 40 || statusCode == 50 || statusCode == 80 -> statusCode
+            clean.isEmpty() -> statusCode
+            else -> {
+                val lower = clean.lowercase()
+                when {
+                    lower.contains("odottaa") || lower.contains("pending") || lower.contains("waiting") || lower.contains("väntar") -> 10
+                    lower.contains("osittain") || lower.contains("partial") || lower.contains("delvis") -> 40
+                    lower.contains("hylätty") || lower.contains("reject") || lower.contains("denied") || lower.contains("avslag") -> 80
+                    lower.contains("hyväksytty") || lower.contains("approved") || lower.contains("godkänd") -> 50
+                    else -> statusCode
+                }
+            }
+        }
+        return when (resolvedCode) {
             50 -> DemoModeHelper.str(context, R.string.req_status_approved)
             40 -> DemoModeHelper.str(context, R.string.req_status_partial)
             80 -> DemoModeHelper.str(context, R.string.req_status_rejected)
             10 -> DemoModeHelper.str(context, R.string.req_status_pending)
-            else -> ""
+            else -> clean
         }
+    }
+
+    fun resolveStatusLabel(context: Context, item: PersonRequestItem?): String {
+        if (item == null) return ""
+        return resolveStatusLabelByCode(context, item.statusCode, item.statusDescription)
     }
 
     fun formatTimeRange(item: PersonRequestItem?): String {

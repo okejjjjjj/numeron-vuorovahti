@@ -1030,7 +1030,7 @@ class NativeStampView(
         val state = currentState
         val activeRc = state?.reasonCodes?.firstOrNull { it.id == selectedReasonCodeId }
             ?: state?.reasonCodes?.firstOrNull()
-        val rcLabel = activeRc?.label ?: (DemoModeHelper.str(context, R.string.ui_079a731b))
+        val rcLabel = activeRc?.label?.let { ShiftDomainUtils.localizeReasonCodeLabel(context, it) } ?: DemoModeHelper.str(context, R.string.ui_079a731b)
         val comment = editComment.text?.toString()?.trim().orEmpty()
         btnOptionsToggle.text = if (!isOptionsExpanded && comment.isNotEmpty()) {
             val shortNote = if (comment.length > 18) comment.take(18) + "…" else comment
@@ -1404,8 +1404,12 @@ class NativeStampView(
 
         val isOutNext = state.nextDirection.equals("OUT", ignoreCase = true)
         btnPunch.isEnabled = !isSubmitting && (state.nextDirection == "IN" || state.nextDirection == "OUT")
-        btnPunch.text = state.punchButtonText.ifEmpty {
+        btnPunch.text = if (state.nextDirection == "IN" || state.nextDirection == "OUT") {
             DemoModeHelper.str(context, if (isOutNext) R.string.stamp_btn_clock_out else R.string.stamp_btn_clock_in)
+        } else {
+            state.punchButtonText.ifEmpty {
+                DemoModeHelper.str(context, if (isOutNext) R.string.stamp_btn_clock_out else R.string.stamp_btn_clock_in)
+            }
         }
         val isLightTheme = UiStyleHelper.isLight(context)
         val stampCardHex = UiStyleHelper.cardHex(context)
