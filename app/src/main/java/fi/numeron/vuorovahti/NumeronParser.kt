@@ -683,10 +683,9 @@ object NumeronParser {
                     ?.trim()
                     .orEmpty()
                 val parsedText = parseShiftText(rawHeading)
-                val combinedRole = listOf(parsedText.role, subHeading)
-                    .filter { it.isNotBlank() }
-                    .distinctBy { it.lowercase() }
-                    .joinToString(" • ")
+                val resolvedLocation = parsedText.location.ifBlank {
+                    subHeading.replace(LEADING_DIGITS_REGEX, "").trim()
+                }
 
                 val (sText, eText, sMin, eMin) = if (parsedTimes != null) {
                     val (st, et) = parsedTimes
@@ -705,9 +704,9 @@ object NumeronParser {
                         endText = eText as String,
                         startMinutes = sMin as Int,
                         endMinutes = eMin as Int,
-                        location = parsedText.location,
+                        location = resolvedLocation,
                         shiftName = parsedText.shiftName,
-                        role = combinedRole,
+                        role = parsedText.role,
                         rawTitle = rawHeading
                     )
                 )

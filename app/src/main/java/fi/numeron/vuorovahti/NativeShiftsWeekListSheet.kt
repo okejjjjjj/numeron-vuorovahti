@@ -391,10 +391,23 @@ internal fun NativeShiftsView.showSurroundingDaysListSheet(initialDate: LocalDat
                 } else {
                     locClean
                 }
+                val genericShiftNames = setOf(
+                    "aamu", "aamuvuoro", "ilta", "iltavuoro", "yö", "yövuoro",
+                    "päivä", "päivävuoro", "väli", "välivuoro",
+                    "morning", "evening", "night", "day", "work shift", "työvuoro"
+                )
+                val cleanShiftName = sh.shiftName.trim()
+                val cleanRole = sh.role.trim()
+                val specialTag = when {
+                    cleanRole.equals("k-vuoro", ignoreCase = true) -> cleanRole
+                    cleanShiftName.isNotEmpty() && cleanShiftName.lowercase() !in genericShiftNames -> cleanShiftName
+                    locWithTag.isBlank() -> cleanShiftName.ifBlank { cleanRole }
+                    else -> ""
+                }
                 val detailLine = listOf(
                     (if (isOtherLocList) "↗ " else "") + "${sh.startText}–${sh.endText}",
                     locWithTag,
-                    listOf(sh.shiftName, sh.role).filter { it.isNotBlank() }.joinToString(" • ")
+                    specialTag
                 ).filter { it.isNotBlank() }.joinToString(" • ")
                 val baseListBg = UiStyleHelper.shiftBadgeDrawable(context, bgRgb, 8f)
 
