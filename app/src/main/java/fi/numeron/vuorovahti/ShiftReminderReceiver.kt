@@ -14,7 +14,6 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
-import android.graphics.Path
 import android.os.Build
 import android.os.Bundle
 import android.widget.RemoteViews
@@ -638,7 +637,7 @@ class ShiftReminderReceiver : BroadcastReceiver() {
             )
         }
 
-        private fun createColoredStampBadgeBitmap(accentColor: Int, isEnding: Boolean): Bitmap {
+        private fun createColoredStampBadgeBitmap(context: Context, accentColor: Int, isEnding: Boolean): Bitmap {
             val size = 96
             val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
             val canvas = Canvas(bmp)
@@ -651,34 +650,14 @@ class ShiftReminderReceiver : BroadcastReceiver() {
             }
             canvas.drawCircle(cx, cy, size * 0.46f, bgPaint)
 
-            val iconPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                style = Paint.Style.STROKE
-                color = Color.WHITE
-                strokeWidth = 7.5f
-                strokeCap = Paint.Cap.ROUND
-                strokeJoin = Paint.Join.ROUND
+            val iconRes = if (isEnding) R.drawable.ic_notif_stamp_out else R.drawable.ic_notif_stamp_in
+            val drawable = ContextCompat.getDrawable(context, iconRes)?.mutate()
+            if (drawable != null) {
+                val pad = (size * 0.22f).toInt()
+                drawable.setTint(Color.WHITE)
+                drawable.setBounds(pad, pad, size - pad, size - pad)
+                drawable.draw(canvas)
             }
-            // Piirretään selkeä sisään- (oikealle) tai ulos- (vasemmalle) nuoli + kehysviiva
-            val doorX = if (isEnding) size * 0.30f else size * 0.70f
-            val doorBack = if (isEnding) size * 0.42f else size * 0.58f
-            val doorPath = Path().apply {
-                moveTo(doorBack, size * 0.28f)
-                lineTo(doorX, size * 0.28f)
-                lineTo(doorX, size * 0.72f)
-                lineTo(doorBack, size * 0.72f)
-            }
-            canvas.drawPath(doorPath, iconPaint)
-
-            val shaftStartX = if (isEnding) size * 0.72f else size * 0.28f
-            val tipX = if (isEnding) size * 0.44f else size * 0.56f
-            val headOffset = if (isEnding) 11f else -11f
-            canvas.drawLine(shaftStartX, cy, tipX, cy, iconPaint)
-            val headPath = Path().apply {
-                moveTo(tipX + headOffset, cy - 11f)
-                lineTo(tipX, cy)
-                lineTo(tipX + headOffset, cy + 11f)
-            }
-            canvas.drawPath(headPath, iconPaint)
             return bmp
         }
 
@@ -803,13 +782,12 @@ class ShiftReminderReceiver : BroadcastReceiver() {
                 .lowercase()
                 .replaceFirstChar { if (it.isLowerCase()) it.titlecase() else it.toString() }
 
-            val badgeBitmap = createColoredStampBadgeBitmap(accentColor, isEnding)
+            val badgeBitmap = createColoredStampBadgeBitmap(context, accentColor, isEnding)
             val builder = Notification.Builder(context, CHANNEL_ID_LIVE_PILL)
                 .setSmallIcon(smallIconRes)
                 .setLargeIcon(badgeBitmap)
                 .setContentTitle(contentTitle)
                 .setContentText(subtitleText)
-                .setSubText(subtitleText)
                 .setCategory(Notification.CATEGORY_REMINDER)
                 .setColor(accentColor)
                 .setOngoing(true)
