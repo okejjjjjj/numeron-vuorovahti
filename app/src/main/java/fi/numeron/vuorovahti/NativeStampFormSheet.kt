@@ -31,10 +31,10 @@ internal fun NativeStampView.showReasonCodeDialog() {
     val codes = currentState?.reasonCodes.orEmpty()
     if (codes.isEmpty()) return
     val altBg = UiStyleHelper.cardAltHex(context)
-    val accentColor = Color.parseColor(UiStyleHelper.accentHex(context))
-    val borderColor = Color.parseColor(UiStyleHelper.borderHex(context))
-    val strongColor = Color.parseColor(UiStyleHelper.textStrongHex(context))
-    val secondaryColor = Color.parseColor(UiStyleHelper.textSecondaryHex(context))
+    val accentColor = UiStyleHelper.parseColorCached(UiStyleHelper.accentHex(context))
+    val borderColor = UiStyleHelper.parseColorCached(UiStyleHelper.borderHex(context))
+    val strongColor = UiStyleHelper.parseColorCached(UiStyleHelper.textStrongHex(context))
+    val secondaryColor = UiStyleHelper.parseColorCached(UiStyleHelper.textSecondaryHex(context))
     val (infoBg, infoBd, _) = UiStyleHelper.infoColors(context)
 
     val root = LinearLayout(context).apply {
@@ -98,7 +98,7 @@ internal fun NativeStampView.showReasonCodeDialog() {
     val btnCancel = Button(context).apply {
         text = DemoModeHelper.str(context, R.string.ui_10cb154e)
         isAllCaps = false
-        setTextColor(Color.parseColor(UiStyleHelper.textMutedHex(context)))
+        setTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.textMutedHex(context)))
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
         background = UiStyleHelper.rippleTransparentBg(context, 12f)
         setOnClickListener { dialog.dismiss() }
@@ -132,10 +132,10 @@ internal fun NativeStampView.showStampFormSheet(stampId: Long?) {
     val sheetAccentHex = if (isEdit) UiStyleHelper.accentHex(context) else (if (isLight) "#16A34A" else "#22C55E")
     val altBg = UiStyleHelper.cardAltHex(context)
     val btnBg = UiStyleHelper.headerCellHex(context)
-    val primaryColor = Color.parseColor(UiStyleHelper.textPrimaryHex(context))
-    val secondaryColor = Color.parseColor(UiStyleHelper.textSecondaryHex(context))
-    val mutedColor = Color.parseColor(UiStyleHelper.textMutedHex(context))
-    val accentColor = Color.parseColor(sheetAccentHex)
+    val primaryColor = UiStyleHelper.parseColorCached(UiStyleHelper.textPrimaryHex(context))
+    val secondaryColor = UiStyleHelper.parseColorCached(UiStyleHelper.textSecondaryHex(context))
+    val mutedColor = UiStyleHelper.parseColorCached(UiStyleHelper.textMutedHex(context))
+    val accentColor = UiStyleHelper.parseColorCached(sheetAccentHex)
 
     val root = LinearLayout(context).apply {
         orientation = VERTICAL
@@ -215,7 +215,7 @@ internal fun NativeStampView.showStampFormSheet(stampId: Long?) {
         formBox.addView(
             TextView(context).apply {
                 text = DemoModeHelper.str(context, R.string.ui_a04c0dce)
-                setTextColor(Color.parseColor(errFg))
+                setTextColor(UiStyleHelper.parseColorCached(errFg))
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
                 setTypeface(null, Typeface.BOLD)
                 background = UiStyleHelper.hairlineBg(context, errBg, 12f, errBd)
@@ -498,7 +498,7 @@ internal fun NativeStampView.showStampFormSheet(stampId: Long?) {
         val (infBg, infBd, infFg) = UiStyleHelper.infoColors(context)
         val txtTimeWindowHint = TextView(context).apply {
             text = panelState.timeWindowHint
-            setTextColor(Color.parseColor(infFg))
+            setTextColor(UiStyleHelper.parseColorCached(infFg))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             background = UiStyleHelper.hairlineBg(context, infBg, 10f, infBd)
             setPadding(dp(10), dp(8), dp(10), dp(8))
@@ -530,7 +530,7 @@ internal fun NativeStampView.showStampFormSheet(stampId: Long?) {
             setText(panelState.commentText)
             hint = DemoModeHelper.str(context, R.string.ui_949c0083)
             setTextColor(primaryColor)
-            setHintTextColor(Color.parseColor(UiStyleHelper.textHintHex(context)))
+            setHintTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.textHintHex(context)))
             textSize = 14f
             minLines = 2
             maxLines = 4
@@ -544,7 +544,7 @@ internal fun NativeStampView.showStampFormSheet(stampId: Long?) {
 
         val txtSheetError = TextView(context).apply {
             val (errBg, errBd, errFg) = UiStyleHelper.negativeColors(context)
-            setTextColor(Color.parseColor(errFg))
+            setTextColor(UiStyleHelper.parseColorCached(errFg))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
             setTypeface(null, Typeface.BOLD)
             background = UiStyleHelper.hairlineBg(context, errBg, 10f, errBd)
@@ -569,7 +569,7 @@ internal fun NativeStampView.showStampFormSheet(stampId: Long?) {
             val (negBg, negBd, negFg) = UiStyleHelper.negativeColors(context)
             text = DemoModeHelper.str(context, R.string.ui_f8c6aad9)
             isAllCaps = false
-            setTextColor(Color.parseColor(negFg))
+            setTextColor(UiStyleHelper.parseColorCached(negFg))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
             setTypeface(null, Typeface.BOLD)
             background = UiStyleHelper.rippleHairlineBg(context, negBg, 12f, "#33F87171", negBd)
@@ -655,7 +655,7 @@ internal fun NativeStampView.showStampFormSheet(stampId: Long?) {
             confirmRoot.addView(
                 TextView(context).apply {
                     text = DemoModeHelper.str(context, R.string.ui_12218c3f)
-                    setTextColor(Color.parseColor(UiStyleHelper.negativeTextHex(context)))
+                    setTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.negativeTextHex(context)))
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
                     setTypeface(null, Typeface.BOLD)
                     letterSpacing = 0.06f
@@ -832,7 +832,7 @@ internal fun NativeStampView.createSheetCloseButton(onClick: () -> Unit): Button
     Button(context).apply {
         text = DemoModeHelper.str(context, R.string.ui_a4b30410)
         isAllCaps = false
-        setTextColor(Color.parseColor(UiStyleHelper.textMutedHex(context)))
+        setTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.textMutedHex(context)))
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
         background = UiStyleHelper.rippleTransparentBg(context, 12f)
         setOnClickListener { onClick() }

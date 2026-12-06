@@ -55,7 +55,7 @@ object ScheduleShareHelper {
     ) {
         val dp = { v: Int -> UiStyleHelper.dp(context, v) }
         val btnBg = UiStyleHelper.headerCellHex(context)
-        val softTextColor = Color.parseColor(UiStyleHelper.textSoftHex(context))
+        val softTextColor = UiStyleHelper.parseColorCached(UiStyleHelper.textSoftHex(context))
 
         val root = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
@@ -65,7 +65,7 @@ object ScheduleShareHelper {
         root.addView(
             TextView(context).apply {
                 text = DemoModeHelper.str(context, R.string.ui_c8784115)
-                setTextColor(Color.parseColor(UiStyleHelper.accentHex(context)))
+                setTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.accentHex(context)))
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
                 setTypeface(null, Typeface.BOLD)
                 letterSpacing = 0.06f
@@ -147,7 +147,7 @@ object ScheduleShareHelper {
         val btnCancel = Button(context).apply {
             text = DemoModeHelper.str(context, R.string.ui_10cb154e)
             isAllCaps = false
-            setTextColor(Color.parseColor(UiStyleHelper.textMutedHex(context)))
+            setTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.textMutedHex(context)))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
             background = UiStyleHelper.rippleTransparentBg(context, 12f)
             setOnClickListener { dialog.dismiss() }
@@ -358,31 +358,31 @@ object ScheduleShareHelper {
         val showHolidays = prefs.getBoolean("show_finnish_holidays", true)
         val highlightOther = prefs.getBoolean("highlight_other_location_shifts", false)
         val homeUnit = prefs.getString("home_unit_name", "").orEmpty()
-        val otherLocStrokeColor = Color.parseColor("#F59E0B")
+        val otherLocStrokeColor = UiStyleHelper.parseColorCached("#F59E0B")
         val tintedShifts = UiStyleHelper.isTintedShifts(context)
         val isLightPng = UiStyleHelper.isLight(context)
 
         // Ratkaistaan teemavärit kerran ennen viikko-/päiväsilmukoita
-        val bgColor = Color.parseColor(UiStyleHelper.bgHex(context))
-        val cardColor = Color.parseColor(UiStyleHelper.cardHex(context))
-        val borderColor = Color.parseColor(UiStyleHelper.borderHex(context))
-        val textPrimaryColor = Color.parseColor(UiStyleHelper.textPrimaryHex(context))
-        val textSecondaryColor = Color.parseColor(UiStyleHelper.textSecondaryHex(context))
-        val textSoftColor = Color.parseColor(UiStyleHelper.textSoftHex(context))
-        val accentColor = Color.parseColor(UiStyleHelper.accentHex(context))
-        val headerCellColor = Color.parseColor(UiStyleHelper.headerCellHex(context))
-        val weekendHeaderColor = Color.parseColor(UiStyleHelper.weekendHeaderHex(context))
-        val weekendTextColor = Color.parseColor(UiStyleHelper.weekendTextHex(context))
-        val otherMonthCellColor = Color.parseColor(UiStyleHelper.otherMonthCellHex(context))
-        val holidayCellColor = Color.parseColor(UiStyleHelper.holidayCellHex(context))
-        val weekendCellColor = Color.parseColor(UiStyleHelper.weekendCellHex(context))
-        val otherMonthTextColor = Color.parseColor(UiStyleHelper.otherMonthTextHex(context))
-        val holidayTextColor = Color.parseColor(UiStyleHelper.holidayTextHex(context))
-        val holidaySubTextColor = Color.parseColor(UiStyleHelper.holidaySubTextHex(context))
-        val darkBadgeTextColor = Color.parseColor("#0B111A")
-        val vacBgColor = Color.parseColor("#15803D")
-        val sickBgColor = Color.parseColor("#B91C1C")
-        val otherAbsBgColor = Color.parseColor("#334155")
+        val bgColor = UiStyleHelper.parseColorCached(UiStyleHelper.bgHex(context))
+        val cardColor = UiStyleHelper.parseColorCached(UiStyleHelper.cardHex(context))
+        val borderColor = UiStyleHelper.parseColorCached(UiStyleHelper.borderHex(context))
+        val textPrimaryColor = UiStyleHelper.parseColorCached(UiStyleHelper.textPrimaryHex(context))
+        val textSecondaryColor = UiStyleHelper.parseColorCached(UiStyleHelper.textSecondaryHex(context))
+        val textSoftColor = UiStyleHelper.parseColorCached(UiStyleHelper.textSoftHex(context))
+        val accentColor = UiStyleHelper.parseColorCached(UiStyleHelper.accentHex(context))
+        val headerCellColor = UiStyleHelper.parseColorCached(UiStyleHelper.headerCellHex(context))
+        val weekendHeaderColor = UiStyleHelper.parseColorCached(UiStyleHelper.weekendHeaderHex(context))
+        val weekendTextColor = UiStyleHelper.parseColorCached(UiStyleHelper.weekendTextHex(context))
+        val otherMonthCellColor = UiStyleHelper.parseColorCached(UiStyleHelper.otherMonthCellHex(context))
+        val holidayCellColor = UiStyleHelper.parseColorCached(UiStyleHelper.holidayCellHex(context))
+        val weekendCellColor = UiStyleHelper.parseColorCached(UiStyleHelper.weekendCellHex(context))
+        val otherMonthTextColor = UiStyleHelper.parseColorCached(UiStyleHelper.otherMonthTextHex(context))
+        val holidayTextColor = UiStyleHelper.parseColorCached(UiStyleHelper.holidayTextHex(context))
+        val holidaySubTextColor = UiStyleHelper.parseColorCached(UiStyleHelper.holidaySubTextHex(context))
+        val darkBadgeTextColor = UiStyleHelper.parseColorCached("#0B111A")
+        val vacBgColor = UiStyleHelper.parseColorCached("#15803D")
+        val sickBgColor = UiStyleHelper.parseColorCached("#B91C1C")
+        val otherAbsBgColor = UiStyleHelper.parseColorCached("#334155")
 
         val gridStart = startDate.with(DayOfWeek.MONDAY)
         val gridEnd = endDate.with(DayOfWeek.SUNDAY)

@@ -253,7 +253,7 @@ object UiStyleHelper {
             if (radiusDp > 0f) cornerRadius = dpF(context, radiusDp)
             setColor(Color.WHITE)
         }
-        return RippleDrawable(ColorStateList.valueOf(Color.parseColor(rippleHex)), content, mask)
+        return RippleDrawable(ColorStateList.valueOf(parseColorCached(rippleHex)), content, mask)
     }
 
     fun roundedBg(
@@ -266,9 +266,9 @@ object UiStyleHelper {
         return GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
             cornerRadius = dpF(context, radiusDp)
-            setColor(Color.parseColor(fillHex))
+            setColor(parseColorCached(fillHex))
             if (strokeWidthDp > 0) {
-                setStroke(dp(context, strokeWidthDp), Color.parseColor(strokeHex))
+                setStroke(dp(context, strokeWidthDp), parseColorCached(strokeHex))
             }
         }
     }
@@ -404,7 +404,7 @@ object UiStyleHelper {
         val base = hairlineBg(context, fillHex, radiusDp)
         val accent = CornerAccentDrawable(
             context = context,
-            accentRgb = Color.parseColor(accentHex),
+            accentRgb = parseColorCached(accentHex),
             radiusDp = radiusDp,
             strokeDp = if (strong) 1.35f else 1.15f,
             alphaInt = cardAccentAlpha(context, strong)
@@ -423,7 +423,7 @@ object UiStyleHelper {
         val base = gradientRoundedBg(context, startHex, endHex, radiusDp, GradientDrawable.Orientation.TL_BR)
         val accent = CornerAccentDrawable(
             context = context,
-            accentRgb = Color.parseColor(accentHex),
+            accentRgb = parseColorCached(accentHex),
             radiusDp = radiusDp,
             strokeDp = 1.4f,
             alphaInt = cardAccentAlpha(context, strong),
@@ -451,9 +451,9 @@ object UiStyleHelper {
         return GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
             cornerRadius = dpF(context, radiusDp)
-            setColor(Color.parseColor(fillHex))
+            setColor(parseColorCached(fillHex))
             if (!strokeHex.isNullOrEmpty()) {
-                setStroke(1, Color.parseColor(strokeHex))
+                setStroke(1, parseColorCached(strokeHex))
             }
         }
     }
@@ -476,12 +476,12 @@ object UiStyleHelper {
     ): GradientDrawable {
         return GradientDrawable(
             orientation,
-            intArrayOf(Color.parseColor(startHex), Color.parseColor(endHex))
+            intArrayOf(parseColorCached(startHex), parseColorCached(endHex))
         ).apply {
             shape = GradientDrawable.RECTANGLE
             cornerRadius = dpF(context, radiusDp)
             if (!strokeHex.isNullOrEmpty()) {
-                setStroke(1, Color.parseColor(strokeHex))
+                setStroke(1, parseColorCached(strokeHex))
             }
         }
     }
@@ -516,7 +516,7 @@ object UiStyleHelper {
         val base = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
             cornerRadius = dpF(context, 7f)
-            setColor(Color.parseColor(fillHex))
+            setColor(parseColorCached(fillHex))
         }
         return wrapRipple(context, base, 7f, rippleHex)
     }
@@ -565,19 +565,19 @@ object UiStyleHelper {
     fun shiftBadgeTextColor(context: Context, rgb: Int, tintedOverride: Boolean? = null): Int {
         if (tintedOverride ?: isTintedShifts(context)) {
             return if (isLight(context)) {
-                ColorUtils.blendARGB(rgb, Color.parseColor("#0F172A"), 0.58f)
+                ColorUtils.blendARGB(rgb, parseColorCached("#0F172A"), 0.58f)
             } else {
                 ColorUtils.blendARGB(rgb, Color.WHITE, 0.72f)
             }
         }
         val lum = 0.299 * Color.red(rgb) + 0.587 * Color.green(rgb) + 0.114 * Color.blue(rgb)
-        return if (lum > 150.0) Color.parseColor("#0B111A") else Color.WHITE
+        return if (lum > 150.0) parseColorCached("#0B111A") else Color.WHITE
     }
 
     fun tintedIconDrawable(context: Context, drawableRes: Int, tintHex: String, sizeDp: Int? = null): Drawable? {
         val raw = ContextCompat.getDrawable(context, drawableRes) ?: return null
         val wrapped = DrawableCompat.wrap(raw.mutate())
-        DrawableCompat.setTint(wrapped, Color.parseColor(tintHex))
+        DrawableCompat.setTint(wrapped, parseColorCached(tintHex))
         if (sizeDp != null) {
             val px = dp(context, sizeDp)
             wrapped.setBounds(0, 0, px, px)
@@ -588,7 +588,7 @@ object UiStyleHelper {
     fun createTopLoadingBar(context: Context): ProgressBar {
         return ProgressBar(context, null, android.R.attr.progressBarStyleHorizontal).apply {
             isIndeterminate = true
-            indeterminateTintList = ColorStateList.valueOf(Color.parseColor(accentHex(context)))
+            indeterminateTintList = ColorStateList.valueOf(parseColorCached(accentHex(context)))
             visibility = View.INVISIBLE
         }
     }
@@ -737,7 +737,7 @@ object UiStyleHelper {
         }
 
         private fun updateButtonTextStyles() {
-            val mutedColor = Color.parseColor(textMutedHex(context))
+            val mutedColor = parseColorCached(textMutedHex(context))
             for (i in buttons.indices) {
                 val active = (i == selectedIndex)
                 val b = buttons[i]
@@ -927,13 +927,13 @@ object UiStyleHelper {
         val topR = dpF(context, 22f)
         val sheetBaseBg = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
-            setColor(Color.parseColor(cardBg))
+            setColor(parseColorCached(cardBg))
             cornerRadii = floatArrayOf(topR, topR, topR, topR, 0f, 0f, 0f, 0f)
-            setStroke(1, Color.parseColor(hairlineHex(context)))
+            setStroke(1, parseColorCached(hairlineHex(context)))
         }
         val sheetAccent = CornerAccentDrawable(
             context = context,
-            accentRgb = Color.parseColor(resolvedAccent),
+            accentRgb = parseColorCached(resolvedAccent),
             radiusDp = 22f,
             strokeDp = 1.4f,
             alphaInt = cardAccentAlpha(context, strong = true),
@@ -1058,10 +1058,10 @@ object UiStyleHelper {
     }
 
     fun configureSwipeRefresh(srl: SwipeRefreshLayout) {
-        srl.setProgressBackgroundColorSchemeColor(Color.parseColor(cardHex(srl.context)))
+        srl.setProgressBackgroundColorSchemeColor(parseColorCached(cardHex(srl.context)))
         srl.setColorSchemeColors(
-            Color.parseColor(accentHex(srl.context)),
-            Color.parseColor("#16A34A")
+            parseColorCached(accentHex(srl.context)),
+            parseColorCached("#16A34A")
         )
     }
 

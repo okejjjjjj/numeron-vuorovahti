@@ -45,7 +45,7 @@ internal fun NativeShiftsView.showShiftSearchSheet() {
     root.addView(
         TextView(context).apply {
             text = DemoModeHelper.str(context, R.string.ui_5a61bd57)
-            setTextColor(Color.parseColor(UiStyleHelper.accentHex(context)))
+            setTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.accentHex(context)))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
             setTypeface(null, Typeface.BOLD)
             letterSpacing = 0.06f
@@ -69,7 +69,7 @@ internal fun NativeShiftsView.showShiftSearchSheet() {
     resultsHost.addView(
         TextView(context).apply {
             text = DemoModeHelper.str(context, R.string.ui_4b96051f)
-            setTextColor(Color.parseColor(UiStyleHelper.textMutedHex(context)))
+            setTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.textMutedHex(context)))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             setPadding(dp(4), dp(12), dp(4), dp(12))
         }
@@ -123,7 +123,7 @@ internal fun NativeShiftsView.showShiftSearchSheet() {
             } else {
                 UiStyleHelper.rippleHairlineBg(context, chipBg, 99f, strokeHex = null)
             }
-            b.setTextColor(if (active) Color.WHITE else Color.parseColor(UiStyleHelper.textSecondaryHex(context)))
+            b.setTextColor(if (active) Color.WHITE else UiStyleHelper.parseColorCached(UiStyleHelper.textSecondaryHex(context)))
         }
 
         resultsHost.removeAllViews()
@@ -262,7 +262,7 @@ internal fun NativeShiftsView.showShiftSearchSheet() {
             resultsHost.addView(
                 TextView(context).apply {
                     text = DemoModeHelper.str(context, R.string.ui_f9a1c7c7)
-                    setTextColor(Color.parseColor(UiStyleHelper.textMutedHex(context)))
+                    setTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.textMutedHex(context)))
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
                     setPadding(dp(4), dp(12), dp(4), dp(12))
                 }
@@ -281,7 +281,7 @@ internal fun NativeShiftsView.showShiftSearchSheet() {
             val dot = View(context).apply {
                 background = GradientDrawable().apply {
                     shape = GradientDrawable.OVAL
-                    setColor(Color.parseColor(r.badgeHex))
+                    setColor(UiStyleHelper.parseColorCached(r.badgeHex))
                 }
             }
             itemView.addView(dot, LayoutParams(dp(8), dp(8)).apply { marginEnd = dp(10) })
@@ -290,7 +290,7 @@ internal fun NativeShiftsView.showShiftSearchSheet() {
             textCol.addView(
                 TextView(context).apply {
                     text = r.title
-                    setTextColor(Color.parseColor(UiStyleHelper.textPrimaryHex(context)))
+                    setTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.textPrimaryHex(context)))
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
                     setTypeface(null, Typeface.BOLD)
                     UiStyleHelper.applyTabularNums(this)
@@ -299,7 +299,7 @@ internal fun NativeShiftsView.showShiftSearchSheet() {
             textCol.addView(
                 TextView(context).apply {
                     text = r.subtitle
-                    setTextColor(Color.parseColor(UiStyleHelper.textMutedHex(context)))
+                    setTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.textMutedHex(context)))
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
                     UiStyleHelper.applyTabularNums(this)
                 }

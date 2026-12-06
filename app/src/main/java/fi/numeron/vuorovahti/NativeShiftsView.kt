@@ -305,11 +305,11 @@ class NativeShiftsView(
         val muted = UiStyleHelper.textMutedHex(context)
         val secondary = UiStyleHelper.textSecondaryHex(context)
 
-        val primaryColor = Color.parseColor(primary)
-        val mutedColor = Color.parseColor(muted)
+        val primaryColor = UiStyleHelper.parseColorCached(primary)
+        val mutedColor = UiStyleHelper.parseColorCached(muted)
 
-        setBackgroundColor(Color.parseColor(bg))
-        topLoadingBar.indeterminateTintList = ColorStateList.valueOf(Color.parseColor(accent))
+        setBackgroundColor(UiStyleHelper.parseColorCached(bg))
+        topLoadingBar.indeterminateTintList = ColorStateList.valueOf(UiStyleHelper.parseColorCached(accent))
         UiStyleHelper.configureSwipeRefresh(swipeRefresh)
 
         txtMonthTitle.setTextColor(primaryColor)
@@ -616,7 +616,10 @@ class NativeShiftsView(
                 topLoadingBar.visibility = View.INVISIBLE
                 lastStatusText = UiStyleHelper.formatUpdatedLabel(context, memEntry.second, isCache = false)
                 loadJob = scope.launch {
-                    val adjPair = withContext(Dispatchers.IO) { loadAdjacentMonthsCacheSync(ym) }
+                    val adjPair = withContext(Dispatchers.IO) {
+                        PeriodBalanceManager.preload(context)
+                        loadAdjacentMonthsCacheSync(ym)
+                    }
                     if (ym == displayedMonth) {
                         adjacentDayMap = adjPair.first
                         adjacentLoadedMonths = adjPair.second
@@ -635,6 +638,7 @@ class NativeShiftsView(
             var hasAnyCache = (cachedMonth != null)
 
             val diskLoad = withContext(Dispatchers.IO) {
+                PeriodBalanceManager.preload(context)
                 val adjPair = loadAdjacentMonthsCacheSync(ym)
                 if (cachedMonth == null) {
                     val mCache = NumeronCacheStore.loadMonthDisplayCache(context, ym.year, ym.monthValue)
@@ -830,7 +834,7 @@ class NativeShiftsView(
         Button(context).apply {
             text = DemoModeHelper.str(context, R.string.ui_a4b30410)
             isAllCaps = false
-            setTextColor(Color.parseColor(UiStyleHelper.textMutedHex(context)))
+            setTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.textMutedHex(context)))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
             background = UiStyleHelper.rippleTransparentBg(context, 12f)
             setOnClickListener { onClick() }
@@ -959,7 +963,7 @@ class NativeShiftsView(
             shape = GradientDrawable.RECTANGLE
             cornerRadius = r
             setColor(Color.TRANSPARENT)
-            setStroke(UiStyleHelper.dp(context, 2), Color.parseColor("#F59E0B"))
+            setStroke(UiStyleHelper.dp(context, 2), UiStyleHelper.parseColorCached("#F59E0B"))
         }
         return LayerDrawable(arrayOf(baseDrawable, stroke))
     }

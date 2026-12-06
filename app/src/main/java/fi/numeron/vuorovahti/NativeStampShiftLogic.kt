@@ -1,6 +1,5 @@
 package fi.numeron.vuorovahti
 
-import android.graphics.Color
 import android.graphics.Typeface
 import android.util.TypedValue
 import android.view.Gravity
@@ -211,7 +210,7 @@ internal fun NativeStampView.updateWorkingStatusPill(completedOverride: Complete
                 else -> DemoModeHelper.str(context, R.string.ui_13c1abf3)
             }
             val (posBg, posBd, posFg) = UiStyleHelper.positiveColors(context)
-            txtWorkingPill.setTextColor(Color.parseColor(posFg))
+            txtWorkingPill.setTextColor(UiStyleHelper.parseColorCached(posFg))
             workingPillBox.background = UiStyleHelper.hairlineBg(context, posBg, 99f, posBd)
             txtWorkingPill.text = "$label • $inStr–$outStr ($durStr$deltaPart)"
             workingPillBox.visibility = View.VISIBLE
@@ -228,7 +227,7 @@ internal fun NativeStampView.updateWorkingStatusPill(completedOverride: Complete
     updateShiftProgressBar(state, inDt)
 
     val (posBg, posBd, posFg) = UiStyleHelper.positiveColors(context)
-    val fgColor = Color.parseColor(posFg)
+    val fgColor = UiStyleHelper.parseColorCached(posFg)
     txtWorkingPill.setTextColor(fgColor)
     workingPillBox.background = UiStyleHelper.hairlineBg(context, posBg, 99f, posBd)
     workingPulseDot.background = GradientDrawable().apply {
@@ -344,13 +343,13 @@ internal fun NativeStampView.renderStampsTable(rows: List<StampHistoryRow>) {
     stampsListContainer.removeAllViews()
     val isDemo = DemoModeHelper.isDemoEnabled(context)
     val mutedHex = UiStyleHelper.textMutedHex(context)
-    val dividerColor = Color.parseColor(UiStyleHelper.gridDividerHex(context))
+    val dividerColor = UiStyleHelper.parseColorCached(UiStyleHelper.gridDividerHex(context))
 
     if (rows.isEmpty()) {
         stampsListContainer.addView(
             TextView(context).apply {
                 text = DemoModeHelper.str(context, R.string.ui_28b74b72)
-                setTextColor(Color.parseColor(mutedHex))
+                setTextColor(UiStyleHelper.parseColorCached(mutedHex))
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
                 setPadding(0, dp(6), 0, dp(6))
             }
@@ -358,12 +357,12 @@ internal fun NativeStampView.renderStampsTable(rows: List<StampHistoryRow>) {
         return
     }
 
-    val secondaryColor = Color.parseColor(UiStyleHelper.textSecondaryHex(context))
-    val strongColor = Color.parseColor(UiStyleHelper.textStrongHex(context))
+    val secondaryColor = UiStyleHelper.parseColorCached(UiStyleHelper.textSecondaryHex(context))
+    val strongColor = UiStyleHelper.parseColorCached(UiStyleHelper.textStrongHex(context))
     val posColors = UiStyleHelper.positiveColors(context)
     val negColors = UiStyleHelper.negativeColors(context)
-    val posFgColor = Color.parseColor(posColors.third)
-    val negFgColor = Color.parseColor(negColors.third)
+    val posFgColor = UiStyleHelper.parseColorCached(posColors.third)
+    val negFgColor = UiStyleHelper.parseColorCached(negColors.third)
 
     for (i in rows.indices) {
         val row = rows[i]

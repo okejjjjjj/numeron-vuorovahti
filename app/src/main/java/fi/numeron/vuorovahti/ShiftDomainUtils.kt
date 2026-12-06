@@ -39,7 +39,7 @@ internal object ShiftDomainUtils {
     val FMT_DATE_PADDED: DateTimeFormatter = DateTimeFormatter.ofPattern("dd.MM.yyyy")
     val FMT_SHORT_DATE: DateTimeFormatter = DateTimeFormatter.ofPattern("d.M.")
     val FMT_DATE_SINGLE: DateTimeFormatter = DateTimeFormatter.ofPattern("d.M.yyyy")
-    private val FMT_DAY_MONTH_PADDED: DateTimeFormatter = DateTimeFormatter.ofPattern("dd.MM.")
+    val FMT_DAY_MONTH_PADDED: DateTimeFormatter = DateTimeFormatter.ofPattern("dd.MM.")
 
     val LEADING_NUMS_REGEX = Regex("^\\d+\\s*")
     private val NON_ALNUM_REGEX = Regex("[^a-zåäö0-9]+")

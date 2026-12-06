@@ -35,7 +35,7 @@ class NativeRequestsView(
 
     companion object {
         internal val FMT_DATE: DateTimeFormatter = ShiftDomainUtils.FMT_DATE_PADDED
-        private val FMT_SHORT_DATE: DateTimeFormatter = DateTimeFormatter.ofPattern("dd.MM.")
+        private val FMT_SHORT_DATE: DateTimeFormatter = ShiftDomainUtils.FMT_DAY_MONTH_PADDED
         private val FMT_DATE_TIME: DateTimeFormatter = DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm")
         internal val FMT_TIME: DateTimeFormatter = ShiftDomainUtils.FMT_TIME
     }
@@ -174,11 +174,11 @@ class NativeRequestsView(
         val card = UiStyleHelper.cardHex(context)
         val headerBtn = UiStyleHelper.headerCellHex(context)
         val accent = UiStyleHelper.accentHex(context)
-        val primaryColor = Color.parseColor(UiStyleHelper.textPrimaryHex(context))
-        val mutedColor = Color.parseColor(UiStyleHelper.textMutedHex(context))
+        val primaryColor = UiStyleHelper.parseColorCached(UiStyleHelper.textPrimaryHex(context))
+        val mutedColor = UiStyleHelper.parseColorCached(UiStyleHelper.textMutedHex(context))
 
-        setBackgroundColor(Color.parseColor(bg))
-        topLoadingBar.indeterminateTintList = ColorStateList.valueOf(Color.parseColor(accent))
+        setBackgroundColor(UiStyleHelper.parseColorCached(bg))
+        topLoadingBar.indeterminateTintList = ColorStateList.valueOf(UiStyleHelper.parseColorCached(accent))
         UiStyleHelper.configureSwipeRefresh(swipeRefresh)
         txtTitle.setTextColor(primaryColor)
         txtStatus.setTextColor(mutedColor)
@@ -440,7 +440,7 @@ class NativeRequestsView(
     private fun renderRequests(items: List<PersonRequestItem>) {
         listContainer.removeAllViews()
         val cardHex = UiStyleHelper.cardHex(context)
-        val mutedColor = Color.parseColor(UiStyleHelper.textMutedHex(context))
+        val mutedColor = UiStyleHelper.parseColorCached(UiStyleHelper.textMutedHex(context))
 
         if (items.isEmpty()) {
             val emptyCard = TextView(context).apply {
@@ -458,17 +458,17 @@ class NativeRequestsView(
         val baseUrl = UrlNormalizer.getSavedBaseUrl(context)
         val isDemo = DemoModeHelper.isDemoEnabled(context)
         val accentHex = UiStyleHelper.accentHex(context)
-        val accentColor = Color.parseColor(accentHex)
-        val primaryColor = Color.parseColor(UiStyleHelper.textPrimaryHex(context))
-        val secondaryColor = Color.parseColor(UiStyleHelper.textSecondaryHex(context))
+        val accentColor = UiStyleHelper.parseColorCached(accentHex)
+        val primaryColor = UiStyleHelper.parseColorCached(UiStyleHelper.textPrimaryHex(context))
+        val secondaryColor = UiStyleHelper.parseColorCached(UiStyleHelper.textSecondaryHex(context))
         val posColors = UiStyleHelper.positiveColors(context)
         val warnColors = UiStyleHelper.warningColors(context)
         val negColors = UiStyleHelper.negativeColors(context)
         val infoColors = UiStyleHelper.infoColors(context)
-        val posFgColor = Color.parseColor(posColors.third)
-        val warnFgColor = Color.parseColor(warnColors.third)
-        val negFgColor = Color.parseColor(negColors.third)
-        val infoFgColor = Color.parseColor(infoColors.third)
+        val posFgColor = UiStyleHelper.parseColorCached(posColors.third)
+        val warnFgColor = UiStyleHelper.parseColorCached(warnColors.third)
+        val negFgColor = UiStyleHelper.parseColorCached(negColors.third)
+        val infoFgColor = UiStyleHelper.parseColorCached(infoColors.third)
         val systemZone = ZoneId.systemDefault()
 
         for (item in items) {

@@ -2,7 +2,6 @@ package fi.numeron.vuorovahti
 
 import android.content.Context
 import android.content.Intent
-import android.graphics.Color
 import android.graphics.Typeface
 import android.net.Uri
 import android.text.SpannableStringBuilder
@@ -360,11 +359,11 @@ internal object NativeBulletinsSheet {
     ) {
         val dp = { v: Int -> UiStyleHelper.dp(context, v) }
         val accentHex = UiStyleHelper.accentHex(context)
-        val accentColor = Color.parseColor(accentHex)
-        val strongColor = Color.parseColor(UiStyleHelper.textStrongHex(context))
-        val primaryColor = Color.parseColor(UiStyleHelper.textPrimaryHex(context))
-        val secondaryColor = Color.parseColor(UiStyleHelper.textSecondaryHex(context))
-        val mutedColor = Color.parseColor(UiStyleHelper.textMutedHex(context))
+        val accentColor = UiStyleHelper.parseColorCached(accentHex)
+        val strongColor = UiStyleHelper.parseColorCached(UiStyleHelper.textStrongHex(context))
+        val primaryColor = UiStyleHelper.parseColorCached(UiStyleHelper.textPrimaryHex(context))
+        val secondaryColor = UiStyleHelper.parseColorCached(UiStyleHelper.textSecondaryHex(context))
+        val mutedColor = UiStyleHelper.parseColorCached(UiStyleHelper.textMutedHex(context))
         val cardAltHex = UiStyleHelper.cardAltHex(context)
         val btnBgHex = UiStyleHelper.headerCellHex(context)
         val (negBg, negBd, negFg) = UiStyleHelper.negativeColors(context)
@@ -462,7 +461,7 @@ internal object NativeBulletinsSheet {
             setTypeface(null, Typeface.BOLD)
             if (isHiddenNow) {
                 text = DemoModeHelper.str(context, R.string.bulletins_restore_to_home)
-                setTextColor(Color.parseColor(posFg))
+                setTextColor(UiStyleHelper.parseColorCached(posFg))
                 background = UiStyleHelper.rippleHairlineBg(context, posBg, 12f, strokeHex = posBd)
                 setOnClickListener {
                     UiStyleHelper.performTickHaptic(it)
@@ -477,7 +476,7 @@ internal object NativeBulletinsSheet {
                 }
             } else {
                 text = DemoModeHelper.str(context, R.string.ui_44ffe2dc)
-                setTextColor(Color.parseColor(negFg))
+                setTextColor(UiStyleHelper.parseColorCached(negFg))
                 background = UiStyleHelper.rippleHairlineBg(context, negBg, 12f, "#33F87171", negBd)
                 setOnClickListener {
                     UiStyleHelper.performTickHaptic(it)
@@ -525,11 +524,11 @@ internal object NativeBulletinsSheet {
 
         val dp = { v: Int -> UiStyleHelper.dp(context, v) }
         val accentHex = UiStyleHelper.accentHex(context)
-        val accentColor = Color.parseColor(accentHex)
-        val strongColor = Color.parseColor(UiStyleHelper.textStrongHex(context))
-        val secondaryColor = Color.parseColor(UiStyleHelper.textSecondaryHex(context))
+        val accentColor = UiStyleHelper.parseColorCached(accentHex)
+        val strongColor = UiStyleHelper.parseColorCached(UiStyleHelper.textStrongHex(context))
+        val secondaryColor = UiStyleHelper.parseColorCached(UiStyleHelper.textSecondaryHex(context))
         val mutedHex = UiStyleHelper.textMutedHex(context)
-        val mutedColor = Color.parseColor(mutedHex)
+        val mutedColor = UiStyleHelper.parseColorCached(mutedHex)
         val cardAltHex = UiStyleHelper.cardAltHex(context)
         val btnBgHex = UiStyleHelper.headerCellHex(context)
 
@@ -690,21 +689,21 @@ internal object NativeBulletinsSheet {
     ) {
         val dp = { v: Int -> UiStyleHelper.dp(context, v) }
         val accentHex = UiStyleHelper.accentHex(context)
-        val accentColor = Color.parseColor(accentHex)
-        val strongColor = Color.parseColor(UiStyleHelper.textStrongHex(context))
-        val secondaryColor = Color.parseColor(UiStyleHelper.textSecondaryHex(context))
+        val accentColor = UiStyleHelper.parseColorCached(accentHex)
+        val strongColor = UiStyleHelper.parseColorCached(UiStyleHelper.textStrongHex(context))
+        val secondaryColor = UiStyleHelper.parseColorCached(UiStyleHelper.textSecondaryHex(context))
         val mutedHex = UiStyleHelper.textMutedHex(context)
-        val mutedColor = Color.parseColor(mutedHex)
+        val mutedColor = UiStyleHelper.parseColorCached(mutedHex)
         val cardAltHex = UiStyleHelper.cardAltHex(context)
         val btnBgHex = UiStyleHelper.headerCellHex(context)
         val (posBg, posBd, posFg) = UiStyleHelper.positiveColors(context)
         val (warnBg, warnBd, warnFg) = UiStyleHelper.warningColors(context)
         val (infoBg, infoBd, infoFg) = UiStyleHelper.infoColors(context)
         val (negBg, negBd, negFg) = UiStyleHelper.negativeColors(context)
-        val posFgColor = Color.parseColor(posFg)
-        val warnFgColor = Color.parseColor(warnFg)
-        val infoFgColor = Color.parseColor(infoFg)
-        val negFgColor = Color.parseColor(negFg)
+        val posFgColor = UiStyleHelper.parseColorCached(posFg)
+        val warnFgColor = UiStyleHelper.parseColorCached(warnFg)
+        val infoFgColor = UiStyleHelper.parseColorCached(infoFg)
+        val negFgColor = UiStyleHelper.parseColorCached(negFg)
 
         val root = LinearLayout(context).apply {
             orientation = VERTICAL

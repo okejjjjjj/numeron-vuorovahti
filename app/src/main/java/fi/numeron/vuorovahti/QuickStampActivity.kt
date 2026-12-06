@@ -114,7 +114,7 @@ class QuickStampActivity : AppCompatActivity() {
 
     private fun buildOverlayUi() {
         val isLight = UiStyleHelper.isLight(this)
-        val accentColor = Color.parseColor(UiStyleHelper.accentHex(this))
+        val accentColor = UiStyleHelper.parseColorCached(UiStyleHelper.accentHex(this))
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             try {
@@ -199,7 +199,7 @@ class QuickStampActivity : AppCompatActivity() {
             text = DemoModeHelper.str(this@QuickStampActivity, R.string.qs_title_preview)
             textSize = 19f
             setTypeface(null, Typeface.BOLD)
-            setTextColor(Color.parseColor(UiStyleHelper.textStrongHex(this@QuickStampActivity)))
+            setTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.textStrongHex(this@QuickStampActivity)))
             gravity = Gravity.CENTER
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
@@ -213,7 +213,7 @@ class QuickStampActivity : AppCompatActivity() {
         statusText = TextView(this).apply {
             text = DemoModeHelper.str(this@QuickStampActivity, R.string.ui_0ff63921)
             textSize = 14.5f
-            setTextColor(Color.parseColor(UiStyleHelper.textMutedHex(this@QuickStampActivity)))
+            setTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.textMutedHex(this@QuickStampActivity)))
             gravity = Gravity.CENTER
             UiStyleHelper.applyTabularNums(this)
             layoutParams = LinearLayout.LayoutParams(
@@ -294,7 +294,7 @@ class QuickStampActivity : AppCompatActivity() {
         if (usePositiveStyle) {
             val (bgHex, bdHex, fgHex) = UiStyleHelper.positiveColors(this)
             greetingText.background = UiStyleHelper.hairlineBg(this, bgHex, 14f, bdHex)
-            greetingText.setTextColor(Color.parseColor(fgHex))
+            greetingText.setTextColor(UiStyleHelper.parseColorCached(fgHex))
         } else {
             greetingText.background = UiStyleHelper.hairlineBg(
                 this,
@@ -302,7 +302,7 @@ class QuickStampActivity : AppCompatActivity() {
                 14f,
                 UiStyleHelper.hairlineHex(this)
             )
-            greetingText.setTextColor(Color.parseColor(UiStyleHelper.accentHex(this)))
+            greetingText.setTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.accentHex(this)))
         }
         if (animate && greetingText.visibility == View.VISIBLE) {
             greetingText.animate().cancel()
@@ -333,7 +333,7 @@ class QuickStampActivity : AppCompatActivity() {
 
     private fun resetToLoadingUi() {
         currentGreetingExtendedRead = false
-        val accentColor = Color.parseColor(UiStyleHelper.accentHex(this))
+        val accentColor = UiStyleHelper.parseColorCached(UiStyleHelper.accentHex(this))
         cardContainer.setAccentColorImmediate(accentColor)
         indicatorView.startLoading(accentColor)
         greetingText.animate().cancel()
@@ -374,14 +374,14 @@ class QuickStampActivity : AppCompatActivity() {
             ResultStyle.WARNING -> "#F59E0B"
             ResultStyle.ERROR -> "#EF4444"
         }
-        val targetAccentColor = Color.parseColor(barColorHex)
+        val targetAccentColor = UiStyleHelper.parseColorCached(barColorHex)
         cardContainer.animateAccentColor(targetAccentColor, durationMs = 340L)
 
         indicatorView.animateToResult(
             isSuccess = isSuccess,
-            fillColor = Color.parseColor(resolvedBg),
-            strokeColor = Color.parseColor(resolvedStroke),
-            iconColor = Color.parseColor(resolvedFg)
+            fillColor = UiStyleHelper.parseColorCached(resolvedBg),
+            strokeColor = UiStyleHelper.parseColorCached(resolvedStroke),
+            iconColor = UiStyleHelper.parseColorCached(resolvedFg)
         )
 
         if (style == ResultStyle.WARNING || style == ResultStyle.ERROR) {
@@ -487,7 +487,7 @@ class QuickStampActivity : AppCompatActivity() {
             }
         )
 
-        val loadingAccentColor = Color.parseColor(UiStyleHelper.accentHex(this))
+        val loadingAccentColor = UiStyleHelper.parseColorCached(UiStyleHelper.accentHex(this))
         cardContainer.setAccentColorImmediate(loadingAccentColor)
         indicatorView.startLoading(loadingAccentColor)
         titleText.text = actionTitle

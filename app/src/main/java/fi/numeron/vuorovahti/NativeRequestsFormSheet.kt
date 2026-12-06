@@ -56,10 +56,10 @@ internal fun NativeRequestsView.openRequestFormSheetInternal(
     val accentHex = UiStyleHelper.accentHex(context)
     val altBg = UiStyleHelper.cardAltHex(context)
     val btnBg = UiStyleHelper.headerCellHex(context)
-    val primaryColor = Color.parseColor(UiStyleHelper.textPrimaryHex(context))
-    val secondaryColor = Color.parseColor(UiStyleHelper.textSecondaryHex(context))
-    val mutedColor = Color.parseColor(UiStyleHelper.textMutedHex(context))
-    val accentColor = Color.parseColor(accentHex)
+    val primaryColor = UiStyleHelper.parseColorCached(UiStyleHelper.textPrimaryHex(context))
+    val secondaryColor = UiStyleHelper.parseColorCached(UiStyleHelper.textSecondaryHex(context))
+    val mutedColor = UiStyleHelper.parseColorCached(UiStyleHelper.textMutedHex(context))
+    val accentColor = UiStyleHelper.parseColorCached(accentHex)
 
     val root = LinearLayout(context).apply {
         orientation = VERTICAL
@@ -199,7 +199,7 @@ internal fun NativeRequestsView.openRequestFormSheetInternal(
             formBox.addView(
                 TextView(context).apply {
                     text = ShiftRequestsHelper.resolveStatusLabelByCode(context, activeState.statusCode, activeState.statusText)
-                    setTextColor(Color.parseColor(sFg))
+                    setTextColor(UiStyleHelper.parseColorCached(sFg))
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
                     setTypeface(null, Typeface.BOLD)
                     background = UiStyleHelper.hairlineBg(context, sBg, 10f, sBd)
@@ -214,7 +214,7 @@ internal fun NativeRequestsView.openRequestFormSheetInternal(
             formBox.addView(
                 TextView(context).apply {
                     text = activeState.setupMessage
-                    setTextColor(Color.parseColor(iFg))
+                    setTextColor(UiStyleHelper.parseColorCached(iFg))
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
                     background = UiStyleHelper.hairlineBg(context, iBg, 10f, iBd)
                     setPadding(dp(10), dp(8), dp(10), dp(8))
@@ -596,7 +596,7 @@ internal fun NativeRequestsView.openRequestFormSheetInternal(
             setText(activeState.infoText)
             hint = DemoModeHelper.str(context, R.string.ui_1bfe065f)
             setTextColor(if (activeState.canSave) primaryColor else mutedColor)
-            setHintTextColor(Color.parseColor(UiStyleHelper.textHintHex(context)))
+            setHintTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.textHintHex(context)))
             textSize = 14f
             minLines = 2
             maxLines = 4
@@ -612,7 +612,7 @@ internal fun NativeRequestsView.openRequestFormSheetInternal(
 
         val txtErr = TextView(context).apply {
             val (errBg, errBd, errFg) = UiStyleHelper.negativeColors(context)
-            setTextColor(Color.parseColor(errFg))
+            setTextColor(UiStyleHelper.parseColorCached(errFg))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
             setTypeface(null, Typeface.BOLD)
             background = UiStyleHelper.hairlineBg(context, errBg, 10f, errBd)
@@ -638,7 +638,7 @@ internal fun NativeRequestsView.openRequestFormSheetInternal(
             val (negBg, negBd, negFg) = UiStyleHelper.negativeColors(context)
             text = DemoModeHelper.str(context, R.string.ui_99b6ea6d)
             isAllCaps = false
-            setTextColor(Color.parseColor(negFg))
+            setTextColor(UiStyleHelper.parseColorCached(negFg))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
             setTypeface(null, Typeface.BOLD)
             background = UiStyleHelper.rippleHairlineBg(context, negBg, 12f, "#33F87171", negBd)
@@ -734,7 +734,7 @@ internal fun NativeRequestsView.openRequestFormSheetInternal(
             confirmRoot.addView(
                 TextView(context).apply {
                     text = DemoModeHelper.str(context, R.string.ui_be4a5692)
-                    setTextColor(Color.parseColor(UiStyleHelper.negativeTextHex(context)))
+                    setTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.negativeTextHex(context)))
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
                     setTypeface(null, Typeface.BOLD)
                     letterSpacing = 0.06f
@@ -911,7 +911,7 @@ internal fun NativeRequestsView.openRequestFormSheetInternal(
                 formBox.addView(
                     TextView(context).apply {
                         text = DemoModeHelper.str(context, R.string.ui_42c00669)
-                        setTextColor(Color.parseColor(errFg))
+                        setTextColor(UiStyleHelper.parseColorCached(errFg))
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
                         setTypeface(null, Typeface.BOLD)
                         background = UiStyleHelper.hairlineBg(context, errBg, 12f, errBd)

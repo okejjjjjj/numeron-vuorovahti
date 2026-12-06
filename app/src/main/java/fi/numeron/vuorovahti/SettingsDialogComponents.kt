@@ -62,18 +62,18 @@ internal class SettingsUiKit(private val context: Context) {
     val warningColors: Triple<String, String, String> = UiStyleHelper.warningColors(context)
     val negativeColors: Triple<String, String, String> = UiStyleHelper.negativeColors(context)
 
-    val bgColor: Int = Color.parseColor(themeBgHex)
-    val cardColor: Int = Color.parseColor(themeCardHex)
-    val borderColor: Int = Color.parseColor(themeBorderHex)
-    val primaryTextColor: Int = Color.parseColor(themeTextPrimary)
-    val softTextColor: Int = Color.parseColor(themeTextSoft)
-    val secondaryTextColor: Int = Color.parseColor(themeTextSecondary)
-    val mutedTextColor: Int = Color.parseColor(themeTextMuted)
-    val hintTextColor: Int = Color.parseColor(themeTextHint)
-    val accentColor: Int = Color.parseColor(themeAccent)
-    val posTextColor: Int = Color.parseColor(themePosText)
-    val negTextColor: Int = Color.parseColor(themeNegText)
-    val warnIconColor: Int = Color.parseColor(themeWarnIcon)
+    val bgColor: Int = UiStyleHelper.parseColorCached(themeBgHex)
+    val cardColor: Int = UiStyleHelper.parseColorCached(themeCardHex)
+    val borderColor: Int = UiStyleHelper.parseColorCached(themeBorderHex)
+    val primaryTextColor: Int = UiStyleHelper.parseColorCached(themeTextPrimary)
+    val softTextColor: Int = UiStyleHelper.parseColorCached(themeTextSoft)
+    val secondaryTextColor: Int = UiStyleHelper.parseColorCached(themeTextSecondary)
+    val mutedTextColor: Int = UiStyleHelper.parseColorCached(themeTextMuted)
+    val hintTextColor: Int = UiStyleHelper.parseColorCached(themeTextHint)
+    val accentColor: Int = UiStyleHelper.parseColorCached(themeAccent)
+    val posTextColor: Int = UiStyleHelper.parseColorCached(themePosText)
+    val negTextColor: Int = UiStyleHelper.parseColorCached(themeNegText)
+    val warnIconColor: Int = UiStyleHelper.parseColorCached(themeWarnIcon)
 
     private val collapsibleAnimators = HashMap<View, ValueAnimator>()
 
@@ -89,8 +89,8 @@ internal class SettingsUiKit(private val context: Context) {
         strokeHex: String = themeBorderHex,
         radiusDp: Int = 14
     ): GradientDrawable = GradientDrawable().apply {
-        setColor(Color.parseColor(fillHex))
-        setStroke(1, Color.parseColor(strokeHex))
+        setColor(UiStyleHelper.parseColorCached(fillHex))
+        setStroke(1, UiStyleHelper.parseColorCached(strokeHex))
         cornerRadius = dp(radiusDp).toFloat()
     }
 
@@ -263,7 +263,7 @@ internal class SettingsUiKit(private val context: Context) {
         textHex: String = themeTextPrimary
     ) {
         btn.background = UiStyleHelper.rippleHairlineBg(context, bgHex, 12f, strokeHex = strokeHex)
-        btn.setTextColor(Color.parseColor(textHex))
+        btn.setTextColor(UiStyleHelper.parseColorCached(textHex))
         btn.isAllCaps = false
         btn.textSize = 14f
         btn.setTypeface(null, Typeface.BOLD)
@@ -322,14 +322,14 @@ internal class SettingsUiKit(private val context: Context) {
                 arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
                 intArrayOf(
                     accentColor,
-                    Color.parseColor(if (isLight) "#FFFFFF" else "#94A3B8")
+                    UiStyleHelper.parseColorCached(if (isLight) "#FFFFFF" else "#94A3B8")
                 )
             )
             trackTintList = ColorStateList(
                 arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
                 intArrayOf(
-                    Color.parseColor(if (isLight) "#BAE6FD" else "#1E3A5F"),
-                    Color.parseColor(if (isLight) "#CBD5E1" else "#233040")
+                    UiStyleHelper.parseColorCached(if (isLight) "#BAE6FD" else "#1E3A5F"),
+                    UiStyleHelper.parseColorCached(if (isLight) "#CBD5E1" else "#233040")
                 )
             )
             setOnCheckedChangeListener { swView, checked ->
@@ -395,8 +395,8 @@ internal class SettingsUiKit(private val context: Context) {
         initialRgb: Int,
         onPicked: (Int) -> Unit
     ): (Int) -> Unit {
-        val dotActiveStrokeColor = if (isLight) Color.parseColor("#0F172A") else Color.WHITE
-        val dotIdleStrokeColor = Color.parseColor(if (isLight) "#330F172A" else "#33FFFFFF")
+        val dotActiveStrokeColor = if (isLight) UiStyleHelper.parseColorCached("#0F172A") else Color.WHITE
+        val dotIdleStrokeColor = UiStyleHelper.parseColorCached(if (isLight) "#330F172A" else "#33FFFFFF")
         var currentRgb = initialRgb
         val nameOf: (Int) -> String = { rgb ->
             localizedColors.firstOrNull { it.rgb == rgb }?.toString() ?: ""
@@ -486,7 +486,7 @@ internal class SettingsUiKit(private val context: Context) {
     fun createCalendarColorDotDrawable(calColor: Int, sizeDp: Int = 10): Drawable {
         val px = dp(sizeDp)
         val resolved = if (calColor != 0) (calColor or (0xFF shl 24)) else accentColor
-        val stroke = Color.parseColor(if (isLight) "#260F172A" else "#33FFFFFF")
+        val stroke = UiStyleHelper.parseColorCached(if (isLight) "#260F172A" else "#33FFFFFF")
         return GradientDrawable().apply {
             shape = GradientDrawable.OVAL
             setColor(resolved)
@@ -629,7 +629,7 @@ internal class SettingsUiKit(private val context: Context) {
         var currentMinutes = initialMinutes.coerceIn(minVal, maxVal)
         var suppressSeek = false
         val (infoBg, infoBd, infoFg) = infoColors
-        val infoFgColor = Color.parseColor(infoFg)
+        val infoFgColor = UiStyleHelper.parseColorCached(infoFg)
 
         val card = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL

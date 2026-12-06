@@ -23,8 +23,8 @@ import java.time.temporal.ChronoUnit
 internal fun NativeShiftsView.showMoreActionsSheet() {
     val altBg = UiStyleHelper.cardAltHex(context)
     val accentHex = UiStyleHelper.accentHex(context)
-    val primaryColor = Color.parseColor(UiStyleHelper.textPrimaryHex(context))
-    val mutedColor = Color.parseColor(UiStyleHelper.textMutedHex(context))
+    val primaryColor = UiStyleHelper.parseColorCached(UiStyleHelper.textPrimaryHex(context))
+    val mutedColor = UiStyleHelper.parseColorCached(UiStyleHelper.textMutedHex(context))
 
     val root = LinearLayout(context).apply {
         orientation = VERTICAL
@@ -34,7 +34,7 @@ internal fun NativeShiftsView.showMoreActionsSheet() {
     root.addView(
         TextView(context).apply {
             text = DemoModeHelper.str(context, R.string.ui_791b57fd)
-            setTextColor(Color.parseColor(accentHex))
+            setTextColor(UiStyleHelper.parseColorCached(accentHex))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
             setTypeface(null, Typeface.BOLD)
             letterSpacing = 0.06f
@@ -158,7 +158,7 @@ internal fun NativeShiftsView.showPeriodSummaryDialog(
     root.addView(
         TextView(context).apply {
             text = DemoModeHelper.str(context, R.string.ui_8e6557bb)
-            setTextColor(Color.parseColor(UiStyleHelper.accentHex(context)))
+            setTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.accentHex(context)))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
             setTypeface(null, Typeface.BOLD)
             letterSpacing = 0.06f
@@ -167,7 +167,7 @@ internal fun NativeShiftsView.showPeriodSummaryDialog(
     root.addView(
         TextView(context).apply {
             text = cardTitleText
-            setTextColor(Color.parseColor(UiStyleHelper.textPrimaryHex(context)))
+            setTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.textPrimaryHex(context)))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 17.5f)
             setTypeface(null, Typeface.BOLD)
             setPadding(0, dp(3), 0, dp(12))
@@ -187,7 +187,7 @@ internal fun NativeShiftsView.showPeriodSummaryDialog(
         summaryBox.addView(
             TextView(context).apply {
                 text = "${stats.shiftCount} $word  •  $hoursStr h"
-                setTextColor(Color.parseColor(UiStyleHelper.textStrongHex(context)))
+                setTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.textStrongHex(context)))
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
                 setTypeface(null, Typeface.BOLD)
                 UiStyleHelper.applyTabularNums(this)
@@ -198,7 +198,7 @@ internal fun NativeShiftsView.showPeriodSummaryDialog(
             summaryBox.addView(
                 TextView(context).apply {
                     text = breakdown
-                    setTextColor(Color.parseColor(UiStyleHelper.textMutedHex(context)))
+                    setTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.textMutedHex(context)))
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
                     setPadding(0, dp(4), 0, 0)
                     UiStyleHelper.applyTabularNums(this)
@@ -209,7 +209,7 @@ internal fun NativeShiftsView.showPeriodSummaryDialog(
         summaryBox.addView(
             TextView(context).apply {
                 text = DemoModeHelper.str(context, R.string.ui_9829ac52)
-                setTextColor(Color.parseColor(UiStyleHelper.textMutedHex(context)))
+                setTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.textMutedHex(context)))
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
             }
         )
@@ -233,7 +233,7 @@ internal fun NativeShiftsView.showPeriodSummaryDialog(
             summaryBox.addView(
                 TextView(context).apply {
                     text = dlText
-                    setTextColor(Color.parseColor(dlColorHex))
+                    setTextColor(UiStyleHelper.parseColorCached(dlColorHex))
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
                     setTypeface(null, Typeface.BOLD)
                     setPadding(0, dp(6), 0, 0)
@@ -272,7 +272,7 @@ internal fun NativeShiftsView.showPeriodSummaryDialog(
                 TextView(context).apply {
                     val frozenTag = if (periodBalance.isFrozenSummary) (DemoModeHelper.str(context, R.string.ui_8bc33fe1)) else ""
                     text = DemoModeHelper.str(context, R.string.period_balance_title, diffExact) + frozenTag
-                    setTextColor(Color.parseColor(diffColor))
+                    setTextColor(UiStyleHelper.parseColorCached(diffColor))
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.5f)
                     setTypeface(null, Typeface.BOLD)
                     UiStyleHelper.applyTabularNums(this)
@@ -287,7 +287,7 @@ internal fun NativeShiftsView.showPeriodSummaryDialog(
             balBox.addView(
                 TextView(context).apply {
                     text = DemoModeHelper.str(context, R.string.period_balance_detail, planH, effH, sickNote)
-                    setTextColor(Color.parseColor(UiStyleHelper.textSecondaryHex(context)))
+                    setTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.textSecondaryHex(context)))
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
                     setPadding(0, dp(4), 0, 0)
                     UiStyleHelper.applyTabularNums(this)
@@ -311,7 +311,7 @@ internal fun NativeShiftsView.showPeriodSummaryDialog(
                             DemoModeHelper.str(context, R.string.ui_f4804d6a)
                         }
                         setTextColor(
-                            Color.parseColor(
+                            UiStyleHelper.parseColorCached(
                                 if (isRemove) UiStyleHelper.negativeTextHex(context) else UiStyleHelper.accentHex(context)
                             )
                         )
@@ -327,7 +327,7 @@ internal fun NativeShiftsView.showPeriodSummaryDialog(
                         } else {
                             DemoModeHelper.str(context, R.string.ui_5a92e504)
                         }
-                        setTextColor(Color.parseColor(UiStyleHelper.textSecondaryHex(context)))
+                        setTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.textSecondaryHex(context)))
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
                         setPadding(0, dp(8), 0, dp(14))
                         UiStyleHelper.applyTabularNums(this)
@@ -377,7 +377,7 @@ internal fun NativeShiftsView.showPeriodSummaryDialog(
                 val btnCancel = Button(context).apply {
                     text = DemoModeHelper.str(context, R.string.ui_10cb154e)
                     isAllCaps = false
-                    setTextColor(Color.parseColor(UiStyleHelper.textMutedHex(context)))
+                    setTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.textMutedHex(context)))
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
                     background = UiStyleHelper.rippleHairlineBg(context, btnBg, 12f)
                     setOnClickListener { cDialog.dismiss() }
@@ -391,7 +391,7 @@ internal fun NativeShiftsView.showPeriodSummaryDialog(
             val btnResetBase = Button(context).apply {
                 text = DemoModeHelper.str(context, R.string.ui_2d6c7cd3)
                 isAllCaps = false
-                setTextColor(Color.parseColor(UiStyleHelper.accentHex(context)))
+                setTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.accentHex(context)))
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
                 setTypeface(null, Typeface.BOLD)
                 background = UiStyleHelper.rippleHairlineBg(context, btnBg, 10f)
@@ -404,7 +404,7 @@ internal fun NativeShiftsView.showPeriodSummaryDialog(
                 val (negBg, negBd, negFg) = UiStyleHelper.negativeColors(context)
                 text = DemoModeHelper.str(context, R.string.ui_00da0f83)
                 isAllCaps = false
-                setTextColor(Color.parseColor(negFg))
+                setTextColor(UiStyleHelper.parseColorCached(negFg))
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
                 setTypeface(null, Typeface.BOLD)
                 background = UiStyleHelper.rippleHairlineBg(context, negBg, 10f, "#33F87171", negBd)
@@ -425,7 +425,7 @@ internal fun NativeShiftsView.showPeriodSummaryDialog(
                     } else {
                         DemoModeHelper.str(context, R.string.ui_63619efe)
                     }
-                    setTextColor(Color.parseColor(UiStyleHelper.textMutedHex(context)))
+                    setTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.textMutedHex(context)))
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
                 }
             )
@@ -433,7 +433,7 @@ internal fun NativeShiftsView.showPeriodSummaryDialog(
                 val btnStartNow = Button(context).apply {
                     text = DemoModeHelper.str(context, R.string.ui_21efdda2)
                     isAllCaps = false
-                    setTextColor(Color.parseColor(UiStyleHelper.accentHex(context)))
+                    setTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.accentHex(context)))
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
                     setTypeface(null, Typeface.BOLD)
                     background = UiStyleHelper.rippleHairlineBg(context, btnBg, 10f)
@@ -537,7 +537,7 @@ internal fun NativeShiftsView.showPeriodSummaryDialog(
     val btnShareTxt = Button(context).apply {
         text = DemoModeHelper.str(context, R.string.ui_5405c6fd)
         isAllCaps = false
-        setTextColor(Color.parseColor(UiStyleHelper.textSoftHex(context)))
+        setTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.textSoftHex(context)))
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
         setTypeface(null, Typeface.BOLD)
         background = UiStyleHelper.rippleHairlineBg(context, btnBg, 12f)
@@ -619,7 +619,7 @@ internal fun NativeShiftsView.showMonthJumpDialog() {
     root.addView(
         TextView(context).apply {
             text = DemoModeHelper.str(context, R.string.ui_994ab9b1)
-            setTextColor(Color.parseColor(UiStyleHelper.accentHex(context)))
+            setTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.accentHex(context)))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
             setTypeface(null, Typeface.BOLD)
             letterSpacing = 0.06f
@@ -637,7 +637,7 @@ internal fun NativeShiftsView.showMonthJumpDialog() {
 
     val yearLabel = TextView(context).apply {
         text = selectedYear.toString()
-        setTextColor(Color.parseColor(UiStyleHelper.textPrimaryHex(context)))
+        setTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.textPrimaryHex(context)))
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
         setTypeface(null, Typeface.BOLD)
         gravity = Gravity.CENTER
@@ -665,7 +665,7 @@ internal fun NativeShiftsView.showMonthJumpDialog() {
                 val btn = Button(context).apply {
                     text = shortNames[mVal - 1]
                     isAllCaps = false
-                    setTextColor(if (isSelected) Color.WHITE else Color.parseColor(UiStyleHelper.textSoftHex(context)))
+                    setTextColor(if (isSelected) Color.WHITE else UiStyleHelper.parseColorCached(UiStyleHelper.textSoftHex(context)))
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
                     setTypeface(null, Typeface.BOLD)
                     background = if (isSelected) {
@@ -724,7 +724,7 @@ internal fun NativeShiftsView.showMonthJumpDialog() {
     val btnNow = Button(context).apply {
         text = DemoModeHelper.str(context, R.string.ui_7693efb2)
         isAllCaps = false
-        setTextColor(Color.parseColor(UiStyleHelper.accentHex(context)))
+        setTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.accentHex(context)))
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
         setTypeface(null, Typeface.BOLD)
         background = UiStyleHelper.rippleHairlineBg(context, btnBg, 12f)
@@ -736,7 +736,7 @@ internal fun NativeShiftsView.showMonthJumpDialog() {
     val btnCancel = Button(context).apply {
         text = DemoModeHelper.str(context, R.string.ui_10cb154e)
         isAllCaps = false
-        setTextColor(Color.parseColor(UiStyleHelper.textMutedHex(context)))
+        setTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.textMutedHex(context)))
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
         background = UiStyleHelper.rippleTransparentBg(context, 12f)
         setOnClickListener { dialog.dismiss() }

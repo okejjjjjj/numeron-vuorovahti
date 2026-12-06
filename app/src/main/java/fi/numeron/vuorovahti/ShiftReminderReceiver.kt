@@ -786,7 +786,7 @@ class ShiftReminderReceiver : BroadcastReceiver() {
                 hasFutureCountdown -> ((targetTimeMs + 30L * 60_000L) - nowMs).coerceIn(30L * 60_000L, 270L * 60_000L)
                 else -> 45L * 60_000L
             }
-            val accentColor = Color.parseColor(if (isEnding) "#EA580C" else "#16A34A")
+            val accentColor = UiStyleHelper.parseColorCached(if (isEnding) "#EA580C" else "#16A34A")
             val dismissLabel = DemoModeHelper.str(context, R.string.ui_b288f13a)
             val actionLabel = fullButtonLabel
                 .lowercase()

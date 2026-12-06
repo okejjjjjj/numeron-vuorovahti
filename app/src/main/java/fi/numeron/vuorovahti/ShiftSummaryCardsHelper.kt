@@ -1,7 +1,6 @@
 package fi.numeron.vuorovahti
 
 import android.content.Context
-import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.util.TypedValue
@@ -35,7 +34,7 @@ object ShiftSummaryCardsHelper {
         box.addView(
             TextView(context).apply {
                 text = DemoModeHelper.str(context, R.string.ui_87284bea)
-                setTextColor(Color.parseColor(UiStyleHelper.accentHex(context)))
+                setTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.accentHex(context)))
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
                 setTypeface(null, Typeface.BOLD)
                 letterSpacing = 0.06f
@@ -55,7 +54,7 @@ object ShiftSummaryCardsHelper {
             val dot = View(context).apply {
                 background = GradientDrawable().apply {
                     shape = GradientDrawable.OVAL
-                    setColor(Color.parseColor(accentHex))
+                    setColor(UiStyleHelper.parseColorCached(accentHex))
                 }
             }
             r.addView(
@@ -67,7 +66,7 @@ object ShiftSummaryCardsHelper {
             r.addView(
                 TextView(context).apply {
                     text = label
-                    setTextColor(Color.parseColor(UiStyleHelper.textSecondaryHex(context)))
+                    setTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.textSecondaryHex(context)))
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
                 },
                 LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
@@ -75,7 +74,7 @@ object ShiftSummaryCardsHelper {
             r.addView(
                 TextView(context).apply {
                     text = ShiftAllowanceHelper.formatMinutesAsHoursAndMins(context, mins)
-                    setTextColor(Color.parseColor(UiStyleHelper.textPrimaryHex(context)))
+                    setTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.textPrimaryHex(context)))
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
                     setTypeface(null, Typeface.BOLD)
                     UiStyleHelper.applyTabularNums(this)
@@ -93,7 +92,7 @@ object ShiftSummaryCardsHelper {
             box.addView(
                 TextView(context).apply {
                     text = DemoModeHelper.str(context, R.string.ui_b1586b5a)
-                    setTextColor(Color.parseColor(UiStyleHelper.textMutedHex(context)))
+                    setTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.textMutedHex(context)))
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
                     setPadding(0, UiStyleHelper.dp(context, 2), 0, UiStyleHelper.dp(context, 2))
                 }
@@ -111,7 +110,7 @@ object ShiftSummaryCardsHelper {
             box.addView(
                 TextView(context).apply {
                     text = DemoModeHelper.str(context, R.string.dst_change_included, dstDeltaStr, dstSeasonLabel)
-                    setTextColor(Color.parseColor(iFg))
+                    setTextColor(UiStyleHelper.parseColorCached(iFg))
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
                     setTypeface(null, Typeface.BOLD)
                     background = UiStyleHelper.hairlineBg(context, iBg, 8f, iBd)
@@ -135,7 +134,7 @@ object ShiftSummaryCardsHelper {
         box.addView(
             TextView(context).apply {
                 text = DemoModeHelper.str(context, R.string.ui_ac99151d)
-                setTextColor(Color.parseColor(UiStyleHelper.textMutedHex(context)))
+                setTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.textMutedHex(context)))
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
                 setPadding(0, UiStyleHelper.dp(context, 7), 0, 0)
             }
@@ -230,7 +229,7 @@ object ShiftSummaryCardsHelper {
         val warnColors = UiStyleHelper.warningColors(context)
         val negColors = UiStyleHelper.negativeColors(context)
         val infoColors = UiStyleHelper.infoColors(context)
-        val mutedColor = Color.parseColor(UiStyleHelper.textMutedHex(context))
+        val mutedColor = UiStyleHelper.parseColorCached(UiStyleHelper.textMutedHex(context))
 
         val box = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
@@ -240,7 +239,7 @@ object ShiftSummaryCardsHelper {
         box.addView(
             TextView(context).apply {
                 text = DemoModeHelper.str(context, R.string.ui_b12fdc7f)
-                setTextColor(Color.parseColor(UiStyleHelper.accentHex(context)))
+                setTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.accentHex(context)))
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
                 setTypeface(null, Typeface.BOLD)
                 letterSpacing = 0.06f
@@ -256,7 +255,7 @@ object ShiftSummaryCardsHelper {
                 80 -> negColors
                 else -> infoColors
             }
-            val itemFgColor = Color.parseColor(itemFg)
+            val itemFgColor = UiStyleHelper.parseColorCached(itemFg)
             val row = LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
@@ -345,7 +344,7 @@ object ShiftSummaryCardsHelper {
         root.addView(
             TextView(context).apply {
                 text = DemoModeHelper.str(context, R.string.ui_99b60cf4)
-                setTextColor(Color.parseColor(UiStyleHelper.accentHex(context)))
+                setTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.accentHex(context)))
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
                 setTypeface(null, Typeface.BOLD)
                 letterSpacing = 0.06f
@@ -356,7 +355,7 @@ object ShiftSummaryCardsHelper {
         root.addView(
             TextView(context).apply {
                 text = "$periodTitle  •  ${summary.shiftCount} $word ($hoursStr h)"
-                setTextColor(Color.parseColor(UiStyleHelper.textPrimaryHex(context)))
+                setTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.textPrimaryHex(context)))
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 16.5f)
                 setTypeface(null, Typeface.BOLD)
                 setPadding(0, UiStyleHelper.dp(context, 4), 0, UiStyleHelper.dp(context, 12))
@@ -409,7 +408,7 @@ object ShiftSummaryCardsHelper {
         val closeBtn = Button(context).apply {
             text = DemoModeHelper.str(context, R.string.ui_a4b30410)
             isAllCaps = false
-            setTextColor(Color.parseColor(UiStyleHelper.textMutedHex(context)))
+            setTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.textMutedHex(context)))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
             background = UiStyleHelper.rippleTransparentBg(context, 12f)
             setOnClickListener {

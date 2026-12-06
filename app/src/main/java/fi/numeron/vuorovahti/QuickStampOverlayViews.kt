@@ -25,7 +25,7 @@ internal class GlowCardView(context: Context) : LinearLayout(context) {
     private val topBarHeightPx = UiStyleHelper.dpF(context, 4f)
     private val borderStrokePx = UiStyleHelper.dpF(context, 1.25f)
 
-    private var accentColor: Int = Color.parseColor(UiStyleHelper.accentHex(context))
+    private var accentColor: Int = UiStyleHelper.parseColorCached(UiStyleHelper.accentHex(context))
     private var colorAnimator: ValueAnimator? = null
 
     private val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -147,10 +147,10 @@ internal class QuickStampIndicatorView(context: Context) : View(context) {
 
     private var mode: Mode = Mode.LOADING
     private var isSuccessSymbol: Boolean = true
-    private var loadingColor: Int = Color.parseColor(UiStyleHelper.accentHex(context))
-    private var resultFillColor: Int = Color.parseColor("#102C24")
-    private var resultStrokeColor: Int = Color.parseColor("#22C55E")
-    private var resultIconColor: Int = Color.parseColor("#4ADE80")
+    private var loadingColor: Int = UiStyleHelper.parseColorCached(UiStyleHelper.accentHex(context))
+    private var resultFillColor: Int = UiStyleHelper.parseColorCached("#102C24")
+    private var resultStrokeColor: Int = UiStyleHelper.parseColorCached("#22C55E")
+    private var resultIconColor: Int = UiStyleHelper.parseColorCached("#4ADE80")
 
     private var spinPhase: Float = 0f
     private var resultProgress: Float = 0f

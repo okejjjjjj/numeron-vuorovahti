@@ -6,7 +6,6 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
-import android.graphics.Color
 import android.graphics.Typeface
 import android.os.Build
 import android.os.Bundle
@@ -96,7 +95,7 @@ class MainActivity : AppCompatActivity() {
             try { currentTab = Tab.valueOf(savedName) } catch (_: Exception) {}
         }
         val shouldRequestPermsAfterRecreate = savedInstanceState?.getBoolean("pending_perm_check", false) == true
-        window.setBackgroundDrawable(ColorDrawable(Color.parseColor(UiStyleHelper.bgHex(this))))
+        window.setBackgroundDrawable(ColorDrawable(UiStyleHelper.parseColorCached(UiStyleHelper.bgHex(this))))
         setContentView(R.layout.activity_main)
 
         rootContentFrame = findViewById(android.R.id.content)
@@ -274,10 +273,10 @@ class MainActivity : AppCompatActivity() {
             recreate()
             return true
         }
-        val bg = Color.parseColor(UiStyleHelper.bgHex(this))
-        val bar = Color.parseColor(UiStyleHelper.barHex(this))
-        val divider = Color.parseColor(UiStyleHelper.hairlineHex(this))
-        val mutedColor = Color.parseColor(UiStyleHelper.textMutedHex(this))
+        val bg = UiStyleHelper.parseColorCached(UiStyleHelper.bgHex(this))
+        val bar = UiStyleHelper.parseColorCached(UiStyleHelper.barHex(this))
+        val divider = UiStyleHelper.parseColorCached(UiStyleHelper.hairlineHex(this))
+        val mutedColor = UiStyleHelper.parseColorCached(UiStyleHelper.textMutedHex(this))
 
         @Suppress("DEPRECATION")
         run {
@@ -514,9 +513,9 @@ class MainActivity : AppCompatActivity() {
         lastActiveNavBtn = activeBtn
         val isLight = UiStyleHelper.isLight(this)
         val activeBg = if (isLight) R.drawable.nav_btn_active_light else R.drawable.nav_btn_active
-        val activeText = Color.parseColor(UiStyleHelper.textStrongHex(this))
-        val activeIcon = Color.parseColor(UiStyleHelper.accentHex(this))
-        val inactiveColor = Color.parseColor(UiStyleHelper.textMutedHex(this))
+        val activeText = UiStyleHelper.parseColorCached(UiStyleHelper.textStrongHex(this))
+        val activeIcon = UiStyleHelper.parseColorCached(UiStyleHelper.accentHex(this))
+        val inactiveColor = UiStyleHelper.parseColorCached(UiStyleHelper.textMutedHex(this))
         val activeIconTint = ColorStateList.valueOf(activeIcon)
         val inactiveIconTint = ColorStateList.valueOf(inactiveColor)
         val tabs = listOf(btnNavStamp, btnNavRequests, btnNavShifts)

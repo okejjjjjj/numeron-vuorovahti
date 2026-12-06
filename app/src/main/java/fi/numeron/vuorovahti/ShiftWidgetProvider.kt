@@ -6,7 +6,6 @@ import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
-import android.graphics.Color
 import android.widget.RemoteViews
 import java.time.Duration
 import java.time.LocalDate
@@ -82,7 +81,7 @@ class ShiftWidgetProvider : AppWidgetProvider() {
         }
 
         private fun pickShiftColor(context: Context, shift: WorkShift?): Int {
-            if (shift == null) return Color.parseColor(UiStyleHelper.accentHex(context))
+            if (shift == null) return UiStyleHelper.parseColorCached(UiStyleHelper.accentHex(context))
             val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             val morningRgb = prefs.getInt("color_morning_rgb", SettingsDialogHelper.DEFAULT_MORNING_RGB)
             val eveningRgb = prefs.getInt("color_evening_rgb", SettingsDialogHelper.DEFAULT_EVENING_RGB)
@@ -157,11 +156,11 @@ class ShiftWidgetProvider : AppWidgetProvider() {
                 else -> DemoModeHelper.str(context, R.string.ui_47a43d2d)
             }
 
-            val statusColor = Color.parseColor(
+            val statusColor = UiStyleHelper.parseColorCached(
                 if (isClockedIn) UiStyleHelper.positiveTextHex(context) else UiStyleHelper.accentHex(context)
             )
-            val mainTextColor = Color.parseColor(UiStyleHelper.textPrimaryHex(context))
-            val subTextColor = Color.parseColor(UiStyleHelper.textMutedHex(context))
+            val mainTextColor = UiStyleHelper.parseColorCached(UiStyleHelper.textPrimaryHex(context))
+            val subTextColor = UiStyleHelper.parseColorCached(UiStyleHelper.textMutedHex(context))
 
             val mainLine: String
             val subLine: String

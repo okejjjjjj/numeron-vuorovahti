@@ -559,15 +559,15 @@ object CalendarChangeTracker {
         fun dp(v: Int): Int = UiStyleHelper.dp(context, v)
 
         val themeCardAltHex = UiStyleHelper.cardAltHex(context)
-        val accentColor = Color.parseColor(UiStyleHelper.accentHex(context))
-        val textPrimaryColor = Color.parseColor(UiStyleHelper.textPrimaryHex(context))
-        val textMutedColor = Color.parseColor(UiStyleHelper.textMutedHex(context))
-        val positiveColor = Color.parseColor(UiStyleHelper.positiveTextHex(context))
-        val negativeColor = Color.parseColor(UiStyleHelper.negativeTextHex(context))
+        val accentColor = UiStyleHelper.parseColorCached(UiStyleHelper.accentHex(context))
+        val textPrimaryColor = UiStyleHelper.parseColorCached(UiStyleHelper.textPrimaryHex(context))
+        val textMutedColor = UiStyleHelper.parseColorCached(UiStyleHelper.textMutedHex(context))
+        val positiveColor = UiStyleHelper.parseColorCached(UiStyleHelper.positiveTextHex(context))
+        val negativeColor = UiStyleHelper.parseColorCached(UiStyleHelper.negativeTextHex(context))
         val (infoBg, infoBd, infoFgHex) = UiStyleHelper.infoColors(context)
-        val infoFgColor = Color.parseColor(infoFgHex)
+        val infoFgColor = UiStyleHelper.parseColorCached(infoFgHex)
         val (negBg, negBd, negFgHex) = UiStyleHelper.negativeColors(context)
-        val negFgColor = Color.parseColor(negFgHex)
+        val negFgColor = UiStyleHelper.parseColorCached(negFgHex)
 
         val rootLayout = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
@@ -822,7 +822,7 @@ object CalendarChangeTracker {
         fun dp(v: Int): Int = UiStyleHelper.dp(context, v)
         val themeCardAltHex = UiStyleHelper.cardAltHex(context)
         val themeBtnHex = UiStyleHelper.headerCellHex(context)
-        val accentColor = Color.parseColor(UiStyleHelper.accentHex(context))
+        val accentColor = UiStyleHelper.parseColorCached(UiStyleHelper.accentHex(context))
 
         val layout = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
@@ -841,14 +841,14 @@ object CalendarChangeTracker {
         val lblTitle = TextView(context).apply {
             text = DemoModeHelper.str(context, R.string.ui_2a219192)
             textSize = 12.5f
-            setTextColor(Color.parseColor(UiStyleHelper.textMutedHex(context)))
+            setTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.textMutedHex(context)))
             setPadding(dp(2), 0, 0, dp(5))
         }
         val inputTitle = EditText(context).apply {
             setText(item.title)
             inputType = InputType.TYPE_CLASS_TEXT
             background = UiStyleHelper.hairlineBg(context, themeCardAltHex, 12f)
-            setTextColor(Color.parseColor(UiStyleHelper.textPrimaryHex(context)))
+            setTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.textPrimaryHex(context)))
             setPadding(dp(12), dp(10), dp(12), dp(10))
             textSize = 14f
         }
@@ -856,7 +856,7 @@ object CalendarChangeTracker {
         val chkAllDay = CheckBox(context).apply {
             text = DemoModeHelper.str(context, R.string.ui_d956780b)
             isChecked = item.isAllDay
-            setTextColor(Color.parseColor(UiStyleHelper.textSoftHex(context)))
+            setTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.textSoftHex(context)))
             buttonTintList = ColorStateList.valueOf(accentColor)
             setPadding(dp(4), dp(12), 0, dp(12))
         }
@@ -967,7 +967,7 @@ object CalendarChangeTracker {
             text = DemoModeHelper.str(context, R.string.ui_10cb154e)
             isAllCaps = false
             background = UiStyleHelper.rippleHairlineBg(context, themeBtnHex, 12f)
-            setTextColor(Color.parseColor(UiStyleHelper.textSecondaryHex(context)))
+            setTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.textSecondaryHex(context)))
             setPadding(dp(16), dp(10), dp(16), dp(10))
         }
 
