@@ -1,23 +1,22 @@
 #!/usr/bin/env python3
-# Numeron Vuorovahti - Tekstitoistojen ja ylimääräisten päivitysilmoitusten siivous (patch.py)
+# Numeron Vuorovahti - Palvelimelta tulevien vakiotekstien lokalisointi (patch.py)
 #
-# 1. NativeBulletinsSheet.kt (showManageBulletinsSheet):
-#    - Otsikoi kortin pelkästään "Numeronin tiedotteet" (poistaa ylimääräisen "TIEDOTTEET"-yläotsikon)
-#    - Poistaa toisen päällekkäisen latauspyörän (spinWrap / ProgressBar) — jättää vain yhden
-#      statusRow-latausindikaattorin
-#    - Poistaa tyhjän ja virhetilan tekstitoiston piilottamalla statusRow:n, kun tiedotteita ei ole
-#      eikä haku ole käynnissä
-# 2. CalendarChangeTracker.kt (showManageChangesDialog):
-#    - Poistaa toistuvan "Ei avoimia muutoksia" -väliotsikon tyhjässä tilassa
-# 3. SettingsAboutTabBuilder.kt, SettingsDialogComponents.kt & SettingsDialogHelper.kt:
-#    - Poistaa Tietoja-välilehden ylimääräisen päivityspainikkeen (btnUpdateApp) ja päällekkäisen
-#      vanhentunut-tekstin — jättää näkyvimmän, kaikilla välilehdillä näkyvän yläbannerin (updateBanner)
-# 4. NativeStampView.kt (updateOptionsToggleText):
-#    - Näyttää leimauksen tiivistelmäpainikkeessa vain olennaisen tekstin (esim. "Normaali työaika",
-#      ja suljettuna lisätiedon vain jos käyttäjä on kirjoittanut muistiinpanon)
-# 5. res/values/strings.xml & res/values-fi/strings.xml:
-#    - Siivoaa käyttämättömiksi jääneet merkkijonoavaimet (ui_110af0c0, ui_64eaf3be, ui_6605eb05,
-#      update_version_outdated)
+# Korjaa englanninkielisessä tilassa näkyvät Numeron-palvelimen suomenkieliset vakiotekstit:
+# 1. NativeStampView.kt:
+#    - Leimauspainike käyttää sovelluksen lokalisoitua "Clock In" / "Clock Out" ("Leimaa Sisään" / "Leimaa Ulos")
+#      -tekstiä palvelimen raakatekstin ("Leimaa Sisään") sijaan
+#    - "Normaali työaika" -> "Normal working time" syykoodivalitsimessa ja lisävalintapainikkeessa
+# 2. NativeStampShiftLogic.kt:
+#    - Viimeisimmät leimaukset -taulukon päivä ("Tänään" / "Eilen" -> "Today" / "Yesterday")
+#      ja suuntapilleri ("Sisään" / "Ulos" -> "In" / "Out") lokalisoidaan sovelluksen kielelle
+# 3. NativeStampFormSheet.kt:
+#    - Syykoodivalitsimen "Normaali työaika" lokalisoidaan myös muokkaus- ja puuttuvan leimauksen lomakkeella
+# 4. ShiftRequestsHelper.kt, NativeRequestsView.kt, NativeRequestsFormSheet.kt & ShiftReminderReceiver.kt:
+#    - Toiveiden vakiotilat (10/40/50/80: "Odottaa käsittelyä", "Osittain hyväksytty", "Hyväksytty", "Hylätty")
+#      näytetään aina sovelluksen kielellä ("Pending", "Partially approved", "Approved", "Rejected")
+#      sekä listassa, lomakkeessa että ilmoituksissa
+# 5. ShiftDomainUtils.kt:
+#    - Lisää localizeStampDayText() ja localizeReasonCodeLabel() -apufunktiot
 #
 # Huom: app/build.gradle.kts-versiota ei koroteta, koska .github/workflows/build.yml hoitaa versionkorotuksen.
 
@@ -51,466 +50,304 @@ def write_text_keep_nl(path: Path, content: str, nl: str) -> None:
     path.write_bytes(out.encode("utf-8"))
 
 
-def remove_unused_imports(text: str, candidates: list[str]) -> str:
-    body = "\n".join(
-        l for l in text.splitlines()
-        if not l.strip().startswith("import ") and not l.strip().startswith("package ")
-    )
-    for imp in candidates:
-        sym = imp.split(".")[-1].strip()
-        if not re.search(r"\b" + re.escape(sym) + r"\b", body):
-            text = re.sub(r"^" + re.escape(imp) + r"\s*\n", "", text, flags=re.MULTILINE)
-    return text
-
-
-# 1. NativeBulletinsSheet.kt
-def patch_native_bulletins_sheet(path: Path) -> bool:
-    text, nl = read_text_keep_nl(path)
-    orig = text
-
-    old_header = """        val titleCol = LinearLayout(context).apply {
-            orientation = VERTICAL
-        }
-        titleCol.addView(
-            TextView(context).apply {
-                text = DemoModeHelper.str(context, R.string.ui_12952415)
-                setTextColor(accentColor)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-                setTypeface(null, Typeface.BOLD)
-                letterSpacing = 0.08f
-            },
-            LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
-        )
-        titleCol.addView(
-            TextView(context).apply {
-                text = DemoModeHelper.str(context, R.string.bulletins_section_title)
-                setTextColor(strongColor)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 18.5f)
-                setTypeface(null, Typeface.BOLD)
-                setPadding(0, dp(2), 0, 0)
-            },
-            LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
-        )
-        headerRow.addView(titleCol, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))"""
-
-    new_header = """        headerRow.addView(
-            TextView(context).apply {
-                text = DemoModeHelper.str(context, R.string.bulletins_section_title)
-                setTextColor(strongColor)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 18.5f)
-                setTypeface(null, Typeface.BOLD)
-            },
-            LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)
-        )"""
-
-    if old_header in text:
-        text = text.replace(old_header, new_header, 1)
-
-    old_render = """            statusTv.text = when {
-                isFetching && currentItems.isEmpty() -> DemoModeHelper.str(context, R.string.bulletins_loading)
-                isFetching -> DemoModeHelper.str(context, R.string.bulletins_updating)
-                fetchErrorText != null -> fetchErrorText
-                currentItems.isEmpty() -> DemoModeHelper.str(context, R.string.bulletins_empty)
-                hiddenCount > 0 -> DemoModeHelper.str(context, R.string.bulletins_summary_counts, visibleCount, hiddenCount)
-                else -> DemoModeHelper.str(context, R.string.bulletins_summary_all_home, visibleCount)
-            }
-            statusTv.setTextColor(if (!isFetching && fetchErrorText != null && currentItems.isEmpty()) negFgColor else mutedColor)
-
-            if (hiddenCount > 0) {
-                btnRestoreAll.text = DemoModeHelper.str(context, R.string.bulletins_restore_all, hiddenCount)
-                btnRestoreAll.visibility = View.VISIBLE
-            } else {
-                btnRestoreAll.visibility = View.GONE
-            }
-
-            if (currentItems.isEmpty()) {
-                if (isFetching) {
-                    val spinWrap = LinearLayout(context).apply {
-                        orientation = VERTICAL
-                        gravity = Gravity.CENTER
-                        setPadding(0, dp(22), 0, dp(26))
-                    }
-                    spinWrap.addView(
-                        ProgressBar(context).apply {
-                            isIndeterminate = true
-                            indeterminateTintList = ColorStateList.valueOf(accentColor)
-                        },
-                        LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT)
-                    )
-                    listHost.addView(spinWrap, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-                } else if (fetchErrorText != null) {"""
-
-    new_render = """            val showStatusRow = isFetching || currentItems.isNotEmpty()
-            statusRow.visibility = if (showStatusRow) View.VISIBLE else View.GONE
-            if (showStatusRow) {
-                statusTv.text = when {
-                    isFetching && currentItems.isEmpty() -> DemoModeHelper.str(context, R.string.bulletins_loading)
-                    isFetching -> DemoModeHelper.str(context, R.string.bulletins_updating)
-                    fetchErrorText != null -> fetchErrorText
-                    hiddenCount > 0 -> DemoModeHelper.str(context, R.string.bulletins_summary_counts, visibleCount, hiddenCount)
-                    else -> DemoModeHelper.str(context, R.string.bulletins_summary_all_home, visibleCount)
-                }
-                statusTv.setTextColor(mutedColor)
-            }
-
-            if (hiddenCount > 0) {
-                btnRestoreAll.text = DemoModeHelper.str(context, R.string.bulletins_restore_all, hiddenCount)
-                btnRestoreAll.visibility = View.VISIBLE
-            } else {
-                btnRestoreAll.visibility = View.GONE
-            }
-
-            if (currentItems.isEmpty()) {
-                if (isFetching) {
-                    return
-                } else if (fetchErrorText != null) {"""
-
-    if old_render in text:
-        text = text.replace(old_render, new_render, 1)
-
-    old_empty_pad = """                    listHost.addView(
-                        TextView(context).apply {
-                            text = fetchErrorText
-                            setTextColor(negFgColor)
-                            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
-                            setTypeface(null, Typeface.BOLD)
-                            background = UiStyleHelper.hairlineBg(context, negBg, 12f, negBd)
-                            setPadding(dp(14), dp(12), dp(14), dp(12))
-                        },
-                        LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(12) }
-                    )
-                } else {
-                    listHost.addView(
-                        TextView(context).apply {
-                            text = DemoModeHelper.str(context, R.string.bulletins_empty)
-                            setTextColor(mutedColor)
-                            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
-                            background = UiStyleHelper.hairlineBg(context, cardAltHex, 12f)
-                            setPadding(dp(14), dp(12), dp(14), dp(12))
-                        },
-                        LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(12) }
-                    )"""
-
-    new_empty_pad = """                    listHost.addView(
-                        TextView(context).apply {
-                            text = fetchErrorText
-                            setTextColor(negFgColor)
-                            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
-                            setTypeface(null, Typeface.BOLD)
-                            background = UiStyleHelper.hairlineBg(context, negBg, 12f, negBd)
-                            setPadding(dp(14), dp(12), dp(14), dp(12))
-                        },
-                        LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
-                            topMargin = dp(10)
-                            bottomMargin = dp(12)
-                        }
-                    )
-                } else {
-                    listHost.addView(
-                        TextView(context).apply {
-                            text = DemoModeHelper.str(context, R.string.bulletins_empty)
-                            setTextColor(mutedColor)
-                            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
-                            background = UiStyleHelper.hairlineBg(context, cardAltHex, 12f)
-                            setPadding(dp(14), dp(12), dp(14), dp(12))
-                        },
-                        LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
-                            topMargin = dp(10)
-                            bottomMargin = dp(12)
-                        }
-                    )"""
-
-    if old_empty_pad in text:
-        text = text.replace(old_empty_pad, new_empty_pad, 1)
-
-    if text != orig:
-        write_text_keep_nl(path, text, nl)
-        print("  [PÄIVITETTY] NativeBulletinsSheet.kt: otsikko Numeronin tiedotteet, toisto & toinen latauspyörä poistettu")
-        return True
-    print("  [OK - jo sovellettu] NativeBulletinsSheet.kt")
-    return False
-
-
-# 2. CalendarChangeTracker.kt
-def patch_calendar_change_tracker(path: Path) -> bool:
-    text, nl = read_text_keep_nl(path)
-    orig = text
-
-    # Handles both pre-Phase-2 and post-Phase-2 summary text
-    old_block_p2 = """        rootLayout.addView(TextView(context).apply {
-            text = if (changes.isEmpty()) {
-                DemoModeHelper.str(context, R.string.ui_110af0c0)
-            } else {
-                DemoModeHelper.str(context, R.string.cal_chg_summary_line, formatSummary(context, changes))
-            }
-            textSize = 16.5f
-            setTypeface(null, Typeface.BOLD)
-            setTextColor(textPrimaryColor)
-            setPadding(0, dp(3), 0, dp(12))
-        })"""
-
-    new_block_p2 = """        if (changes.isNotEmpty()) {
-            rootLayout.addView(TextView(context).apply {
-                text = DemoModeHelper.str(context, R.string.cal_chg_summary_line, formatSummary(context, changes))
-                textSize = 16.5f
-                setTypeface(null, Typeface.BOLD)
-                setTextColor(textPrimaryColor)
-                setPadding(0, dp(3), 0, dp(12))
-            })
-        }"""
-
-    old_block_raw = """        rootLayout.addView(TextView(context).apply {
-            text = if (changes.isEmpty()) {
-                DemoModeHelper.str(context, R.string.ui_110af0c0)
-            } else {
-                if (en) "Summary: ${formatSummary(changes, true)}" else "Yhteenveto: ${formatSummary(changes, false)}"
-            }
-            textSize = 16.5f
-            setTypeface(null, Typeface.BOLD)
-            setTextColor(textPrimaryColor)
-            setPadding(0, dp(3), 0, dp(12))
-        })"""
-
-    new_block_raw = """        if (changes.isNotEmpty()) {
-            rootLayout.addView(TextView(context).apply {
-                text = if (en) "Summary: ${formatSummary(changes, true)}" else "Yhteenveto: ${formatSummary(changes, false)}"
-                textSize = 16.5f
-                setTypeface(null, Typeface.BOLD)
-                setTextColor(textPrimaryColor)
-                setPadding(0, dp(3), 0, dp(12))
-            })
-        }"""
-
-    if old_block_p2 in text:
-        text = text.replace(old_block_p2, new_block_p2, 1)
-    elif old_block_raw in text:
-        text = text.replace(old_block_raw, new_block_raw, 1)
-
-    old_empty_lp = """            rootLayout.addView(
-                emptyBox,
-                LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply { bottomMargin = dp(12) }
-            )"""
-    new_empty_lp = """            rootLayout.addView(
-                emptyBox,
-                LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply {
-                    topMargin = dp(10)
-                    bottomMargin = dp(12)
-                }
-            )"""
-    if old_empty_lp in text:
-        text = text.replace(old_empty_lp, new_empty_lp, 1)
-
-    if text != orig:
-        write_text_keep_nl(path, text, nl)
-        print("  [PÄIVITETTY] CalendarChangeTracker.kt: poistettu tyhjän tilan tekstitoisto")
-        return True
-    print("  [OK - jo sovellettu] CalendarChangeTracker.kt")
-    return False
-
-
-# 3a. SettingsAboutTabBuilder.kt
-def patch_settings_about_tab(path: Path) -> bool:
-    text, nl = read_text_keep_nl(path)
-    orig = text
-
-    old_res_dc = """internal data class SettingsAboutTabResult(
-    val billingHelper: SupportBillingHelper,
-    val versionSubTv: TextView,
-    val btnUpdateApp: Button
-)"""
-    new_res_dc = """internal data class SettingsAboutTabResult(
-    val billingHelper: SupportBillingHelper,
-    val versionSubTv: TextView
-)"""
-    if old_res_dc in text:
-        text = text.replace(old_res_dc, new_res_dc, 1)
-
-    old_btn = """        val btnUpdateApp = Button(context).apply {
-            text = DemoModeHelper.str(context, R.string.ui_64eaf3be)
-            ui.styleButton(this, "#D97706", "#FBBF24", "#FFFFFF")
-            visibility = View.GONE
-            setOnClickListener { SettingsSystemHelper.openPlayStorePage(context) }
-        }
-        aboutCard.addView(btnUpdateApp)
-
-"""
-    if old_btn in text:
-        text = text.replace(old_btn, "", 1)
-
-    old_ret = """        return SettingsAboutTabResult(
-            billingHelper = billingHelper,
-            versionSubTv = versionSubTv,
-            btnUpdateApp = btnUpdateApp
-        )"""
-    new_ret = """        return SettingsAboutTabResult(
-            billingHelper = billingHelper,
-            versionSubTv = versionSubTv
-        )"""
-    if old_ret in text:
-        text = text.replace(old_ret, new_ret, 1)
-
-    text = remove_unused_imports(text, ["import android.view.View"])
-
-    if text != orig:
-        write_text_keep_nl(path, text, nl)
-        print("  [PÄIVITETTY] SettingsAboutTabBuilder.kt: poistettu ylimääräinen btnUpdateApp")
-        return True
-    print("  [OK - jo sovellettu] SettingsAboutTabBuilder.kt")
-    return False
-
-
-# 3b. SettingsDialogComponents.kt
-def patch_settings_dialog_components(path: Path) -> bool:
-    text, nl = read_text_keep_nl(path)
-    orig = text
-
-    old_sig = """    fun checkForAppUpdate(
-        en: Boolean,
-        isDialogDismissedProvider: () -> Boolean,
-        updateBanner: View,
-        updateBannerSubTv: TextView,
-        versionSubTv: TextView,
-        btnUpdateApp: View
-    ) {"""
-    new_sig = """    fun checkForAppUpdate(
-        @Suppress("UNUSED_PARAMETER") en: Boolean,
-        isDialogDismissedProvider: () -> Boolean,
-        updateBanner: View,
-        updateBannerSubTv: TextView,
-        versionSubTv: TextView
-    ) {"""
-    if old_sig in text:
-        text = text.replace(old_sig, new_sig, 1)
-
-    old_upd_p2 = """                        updateBannerSubTv.text = DemoModeHelper.str(context, R.string.update_banner_sub, availCode)
-                        versionSubTv.text = DemoModeHelper.str(context, R.string.update_version_outdated, availCode)
-                        versionSubTv.setTextColor(warnIconColor)
-                        versionSubTv.visibility = View.VISIBLE
-                        btnUpdateApp.visibility = View.VISIBLE"""
-
-    new_upd_p2 = """                        updateBannerSubTv.text = DemoModeHelper.str(context, R.string.update_banner_sub, availCode)
-                        versionSubTv.visibility = View.GONE"""
-
-    old_upd_raw = """                        updateBannerSubTv.text = if (en) {
-                            "A newer version (build $availCode) is available on Google Play. Please update for the latest fixes."
-                        } else {
-                            "Uudempi versio (koontiversio $availCode) on saatavilla Google Playssa. Päivitä sovellus saadaksesi uusimmat korjaukset."
-                        }
-                        versionSubTv.text = if (en) "Outdated – update available (build $availCode)" else "Vanhentunut – uusi versio saatavilla (koontiversio $availCode)"
-                        versionSubTv.setTextColor(warnIconColor)
-                        versionSubTv.visibility = View.VISIBLE
-                        btnUpdateApp.visibility = View.VISIBLE"""
-
-    new_upd_raw = """                        updateBannerSubTv.text = if (en) {
-                            "A newer version (build $availCode) is available on Google Play. Please update for the latest fixes."
-                        } else {
-                            "Uudempi versio (koontiversio $availCode) on saatavilla Google Playssa. Päivitä sovellus saadaksesi uusimmat korjaukset."
-                        }
-                        versionSubTv.visibility = View.GONE"""
-
-    if old_upd_p2 in text:
-        text = text.replace(old_upd_p2, new_upd_p2, 1)
-    elif old_upd_raw in text:
-        text = text.replace(old_upd_raw, new_upd_raw, 1)
-
-    if text != orig:
-        write_text_keep_nl(path, text, nl)
-        print("  [PÄIVITETTY] SettingsDialogComponents.kt: vain yläbanneri näkyy päivityksen ollessa saatavilla")
-        return True
-    print("  [OK - jo sovellettu] SettingsDialogComponents.kt")
-    return False
-
-
-# 3c. SettingsDialogHelper.kt
-def patch_settings_dialog_helper(path: Path) -> bool:
-    text, nl = read_text_keep_nl(path)
-    orig = text
-
-    text = text.replace("        val btnUpdateApp = aboutTab.btnUpdateApp\n", "", 1)
-
-    old_call = """        ui.checkForAppUpdate(
-            en = en,
-            isDialogDismissedProvider = { isDialogDismissed },
-            updateBanner = updateBanner,
-            updateBannerSubTv = updateBannerSubTv,
-            versionSubTv = versionSubTv,
-            btnUpdateApp = btnUpdateApp
-        )"""
-    new_call = """        ui.checkForAppUpdate(
-            en = en,
-            isDialogDismissedProvider = { isDialogDismissed },
-            updateBanner = updateBanner,
-            updateBannerSubTv = updateBannerSubTv,
-            versionSubTv = versionSubTv
-        )"""
-    if old_call in text:
-        text = text.replace(old_call, new_call, 1)
-
-    if text != orig:
-        write_text_keep_nl(path, text, nl)
-        print("  [PÄIVITETTY] SettingsDialogHelper.kt: poistettu btnUpdateApp-viittaukset")
-        return True
-    print("  [OK - jo sovellettu] SettingsDialogHelper.kt")
-    return False
-
-
-# 4. NativeStampView.kt
-def patch_native_stamp_view(path: Path) -> bool:
-    text, nl = read_text_keep_nl(path)
-    orig = text
-
-    old_toggle = """        val comment = editComment.text?.toString()?.trim().orEmpty()
-        val notePart = if (comment.isNotEmpty()) {
-            val shortNote = if (comment.length > 18) comment.take(18) + "…" else comment
-            "\\"$shortNote\\""
-        } else {
-            DemoModeHelper.str(context, R.string.ui_6605eb05)
-        }
-        btnOptionsToggle.text = "$rcLabel  •  $notePart\""""
-
-    new_toggle = """        val comment = editComment.text?.toString()?.trim().orEmpty()
-        btnOptionsToggle.text = if (!isOptionsExpanded && comment.isNotEmpty()) {
-            val shortNote = if (comment.length > 18) comment.take(18) + "…" else comment
-            "$rcLabel  •  \\"$shortNote\\""
-        } else {
-            rcLabel
-        }"""
-
-    if old_toggle in text:
-        text = text.replace(old_toggle, new_toggle, 1)
-
-    if text != orig:
-        write_text_keep_nl(path, text, nl)
-        print("  [PÄIVITETTY] NativeStampView.kt: tiivistelmäpainikkeessa vain olennainen teksti")
-        return True
-    print("  [OK - jo sovellettu] NativeStampView.kt")
-    return False
-
-
-# 5. strings.xml & values-fi/strings.xml (siivoa käyttämättömät avaimet)
-def patch_strings_cleanup(root: Path) -> int:
-    dead_keys = ["ui_110af0c0", "ui_64eaf3be", "ui_6605eb05", "update_version_outdated"]
+# 0. Varmista että tarvittavat strings.xml-avaimet löytyvät (idempotentti)
+def ensure_required_strings(root: Path) -> int:
+    req = [
+        ("stamp_dir_in", "In", "Sisään"),
+        ("stamp_dir_out", "Out", "Ulos"),
+        ("stamp_btn_clock_in", "Clock In", "Leimaa Sisään"),
+        ("stamp_btn_clock_out", "Clock Out", "Leimaa Ulos"),
+        ("req_status_pending", "Pending", "Odottaa käsittelyä"),
+        ("req_status_partial", "Partially approved", "Osittain hyväksytty"),
+        ("req_status_approved", "Approved", "Hyväksytty"),
+        ("req_status_rejected", "Rejected", "Hylätty"),
+    ]
     changed = 0
-    for rel in ["app/src/main/res/values/strings.xml", "app/src/main/res/values-fi/strings.xml"]:
+    for rel, is_fi in [
+        ("app/src/main/res/values/strings.xml", False),
+        ("app/src/main/res/values-fi/strings.xml", True),
+    ]:
         p = root / rel
         if not p.exists():
             continue
         text, nl = read_text_keep_nl(p)
         orig = text
-        for k in dead_keys:
-            text = re.sub(rf'^\s*<string\s+name="{k}"[^>]*>.*?</string>\s*\n', "", text, flags=re.MULTILINE)
+        add_lines = []
+        for k, en_v, fi_v in req:
+            if f'name="{k}"' not in text:
+                add_lines.append(f'    <string name="{k}">{fi_v if is_fi else en_v}</string>')
+        if add_lines and "</resources>" in text:
+            idx = text.rindex("</resources>")
+            text = text[:idx] + "\n".join(add_lines) + "\n" + text[idx:]
         if text != orig:
             write_text_keep_nl(p, text, nl)
-            print(f"  [PÄIVITETTY] {rel}: poistettu käyttämättömät avaimet")
+            print(f"  [PÄIVITETTY] {rel}: lisätty {len(add_lines)} puuttuvaa avainta")
             changed += 1
-        else:
-            print(f"  [OK - jo sovellettu] {rel}")
+    return changed
+
+
+# 1. ShiftDomainUtils.kt
+def patch_shift_domain_utils(path: Path) -> bool:
+    text, nl = read_text_keep_nl(path)
+    orig = text
+
+    if "fun localizeStampDayText(" not in text:
+        anchor = "    fun parseStampRowDateTime(row: StampHistoryRow): LocalDateTime? {"
+        helpers = """    fun localizeStampDayText(context: Context, rawDayText: String): String {
+        val trimmed = rawDayText.trim()
+        return when (trimmed.lowercase()) {
+            "tänään", "today", "idag" -> DemoModeHelper.str(context, R.string.ui_0f2d125f)
+            "eilen", "yesterday", "igår" -> DemoModeHelper.str(context, R.string.ui_bf3bc037)
+            "huomenna", "tomorrow", "imorgon" -> DemoModeHelper.str(context, R.string.ui_5e794dcb)
+            else -> trimmed
+        }
+    }
+
+    fun localizeReasonCodeLabel(context: Context, rawLabel: String): String {
+        val trimmed = rawLabel.trim()
+        return when (trimmed.lowercase()) {
+            "normaali työaika", "normal working time", "normal arbetstid" ->
+                DemoModeHelper.str(context, R.string.ui_079a731b)
+            else -> trimmed
+        }
+    }
+
+"""
+        if anchor in text:
+            text = text.replace(anchor, helpers + anchor, 1)
+
+    if text != orig:
+        write_text_keep_nl(path, text, nl)
+        print("  [PÄIVITETTY] ShiftDomainUtils.kt: lisätty localizeStampDayText() & localizeReasonCodeLabel()")
+        return True
+    print("  [OK - jo sovellettu] ShiftDomainUtils.kt")
+    return False
+
+
+# 2. NativeStampView.kt
+def patch_native_stamp_view(path: Path) -> bool:
+    text, nl = read_text_keep_nl(path)
+    orig = text
+
+    # 2a. Reason code label localization
+    old_rc = "val rcLabel = activeRc?.label ?: (DemoModeHelper.str(context, R.string.ui_079a731b))"
+    new_rc = "val rcLabel = activeRc?.label?.let { ShiftDomainUtils.localizeReasonCodeLabel(context, it) } ?: DemoModeHelper.str(context, R.string.ui_079a731b)"
+    if "localizeReasonCodeLabel(" not in text and old_rc in text:
+        text = text.replace(old_rc, new_rc, 1)
+
+    # 2b. Punch button always localized when nextDirection is IN/OUT (handles both post-Phase-2 and pre-Phase-2)
+    old_punch_p2 = """        btnPunch.text = state.punchButtonText.ifEmpty {
+            DemoModeHelper.str(context, if (isOutNext) R.string.stamp_btn_clock_out else R.string.stamp_btn_clock_in)
+        }"""
+    old_punch_raw = """        btnPunch.text = state.punchButtonText.ifEmpty {
+            if (en) {
+                if (isOutNext) "Clock Out" else "Clock In"
+            } else {
+                if (isOutNext) "Leimaa Ulos" else "Leimaa Sisään"
+            }
+        }"""
+    new_punch = """        btnPunch.text = if (state.nextDirection == "IN" || state.nextDirection == "OUT") {
+            DemoModeHelper.str(context, if (isOutNext) R.string.stamp_btn_clock_out else R.string.stamp_btn_clock_in)
+        } else {
+            state.punchButtonText.ifEmpty {
+                DemoModeHelper.str(context, if (isOutNext) R.string.stamp_btn_clock_out else R.string.stamp_btn_clock_in)
+            }
+        }"""
+
+    if old_punch_p2 in text:
+        text = text.replace(old_punch_p2, new_punch, 1)
+    elif old_punch_raw in text:
+        text = text.replace(old_punch_raw, new_punch, 1)
+
+    if text != orig:
+        write_text_keep_nl(path, text, nl)
+        print("  [PÄIVITETTY] NativeStampView.kt: lokalisoitu leimauspainike & Normaali työaika")
+        return True
+    print("  [OK - jo sovellettu] NativeStampView.kt")
+    return False
+
+
+# 3. NativeStampShiftLogic.kt
+def patch_native_stamp_shift_logic(path: Path) -> bool:
+    text, nl = read_text_keep_nl(path)
+    orig = text
+
+    old_day = """        val dayTv = TextView(context).apply {
+            text = row.dayText"""
+    new_day = """        val dayTv = TextView(context).apply {
+            text = ShiftDomainUtils.localizeStampDayText(context, row.dayText)"""
+    if old_day in text:
+        text = text.replace(old_day, new_day, 1)
+
+    old_dir = """        val dirBadge = TextView(context).apply {
+            text = row.directionText"""
+    new_dir = """        val dirBadge = TextView(context).apply {
+            text = DemoModeHelper.str(context, if (row.isIn) R.string.stamp_dir_in else R.string.stamp_dir_out)"""
+    if old_dir in text:
+        text = text.replace(old_dir, new_dir, 1)
+
+    if text != orig:
+        write_text_keep_nl(path, text, nl)
+        print("  [PÄIVITETTY] NativeStampShiftLogic.kt: lokalisoitu Tänään/Eilen & Sisään/Ulos -pillerit")
+        return True
+    print("  [OK - jo sovellettu] NativeStampShiftLogic.kt")
+    return False
+
+
+# 4. NativeStampFormSheet.kt
+def patch_native_stamp_form_sheet(path: Path) -> bool:
+    text, nl = read_text_keep_nl(path)
+    orig = text
+
+    repls = [
+        ("                text = code.label", "                text = ShiftDomainUtils.localizeReasonCodeLabel(context, code.label)"),
+        ("                btnRc.text = cur.label", "                btnRc.text = ShiftDomainUtils.localizeReasonCodeLabel(context, cur.label)"),
+        ("                    text = code.label", "                    text = ShiftDomainUtils.localizeReasonCodeLabel(context, code.label)"),
+    ]
+    for a, b in repls:
+        if a in text:
+            text = text.replace(a, b, 1)
+
+    if text != orig:
+        write_text_keep_nl(path, text, nl)
+        print("  [PÄIVITETTY] NativeStampFormSheet.kt: lokalisoitu syykoodin Normaali työaika -nimi")
+        return True
+    print("  [OK - jo sovellettu] NativeStampFormSheet.kt")
+    return False
+
+
+# 5. ShiftRequestsHelper.kt
+def patch_shift_requests_helper(path: Path) -> bool:
+    text, nl = read_text_keep_nl(path)
+    orig = text
+
+    old_p2 = """    fun resolveStatusLabel(context: Context, item: PersonRequestItem?): String {
+        if (item == null) return ""
+        val raw = item.statusDescription.toString().trim()
+        if (raw.isNotEmpty() && raw != "null") return raw
+        return when (item.statusCode) {
+            50 -> DemoModeHelper.str(context, R.string.req_status_approved)
+            40 -> DemoModeHelper.str(context, R.string.req_status_partial)
+            80 -> DemoModeHelper.str(context, R.string.req_status_rejected)
+            10 -> DemoModeHelper.str(context, R.string.req_status_pending)
+            else -> ""
+        }
+    }"""
+
+    old_raw = """    fun resolveStatusLabel(item: PersonRequestItem?, en: Boolean): String {
+        if (item == null) return ""
+        val raw = item.statusDescription.toString().trim()
+        if (raw.isNotEmpty() && raw != "null") return raw
+        return when (item.statusCode) {
+            50 -> if (en) "Approved" else "Hyväksytty"
+            40 -> if (en) "Partially approved" else "Osittain hyväksytty"
+            80 -> if (en) "Rejected" else "Hylätty"
+            10 -> if (en) "Pending" else "Odottaa käsittelyä"
+            else -> ""
+        }
+    }"""
+
+    new_fn = """    fun resolveStatusLabelByCode(context: Context, statusCode: Int, fallbackRaw: String = ""): String {
+        val clean = fallbackRaw.trim().let { if (it.equals("null", ignoreCase = true)) "" else it }
+        val resolvedCode = when {
+            statusCode == 10 || statusCode == 40 || statusCode == 50 || statusCode == 80 -> statusCode
+            clean.isEmpty() -> statusCode
+            else -> {
+                val lower = clean.lowercase()
+                when {
+                    lower.contains("odottaa") || lower.contains("pending") || lower.contains("waiting") || lower.contains("väntar") -> 10
+                    lower.contains("osittain") || lower.contains("partial") || lower.contains("delvis") -> 40
+                    lower.contains("hylätty") || lower.contains("reject") || lower.contains("denied") || lower.contains("avslag") -> 80
+                    lower.contains("hyväksytty") || lower.contains("approved") || lower.contains("godkänd") -> 50
+                    else -> statusCode
+                }
+            }
+        }
+        return when (resolvedCode) {
+            50 -> DemoModeHelper.str(context, R.string.req_status_approved)
+            40 -> DemoModeHelper.str(context, R.string.req_status_partial)
+            80 -> DemoModeHelper.str(context, R.string.req_status_rejected)
+            10 -> DemoModeHelper.str(context, R.string.req_status_pending)
+            else -> clean
+        }
+    }
+
+    fun resolveStatusLabel(context: Context, item: PersonRequestItem?): String {
+        if (item == null) return ""
+        return resolveStatusLabelByCode(context, item.statusCode, item.statusDescription)
+    }"""
+
+    if "fun resolveStatusLabelByCode(" not in text:
+        if old_p2 in text:
+            text = text.replace(old_p2, new_fn, 1)
+        elif old_raw in text:
+            text = text.replace(old_raw, new_fn, 1)
+
+    if text != orig:
+        write_text_keep_nl(path, text, nl)
+        print("  [PÄIVITETTY] ShiftRequestsHelper.kt: vakiotilakoodit (10/40/50/80) aina sovelluksen kielellä")
+        return True
+    print("  [OK - jo sovellettu] ShiftRequestsHelper.kt")
+    return False
+
+
+# 6. NativeRequestsView.kt, NativeRequestsFormSheet.kt & ShiftReminderReceiver.kt
+def patch_request_status_callers(pkg: Path) -> int:
+    changed = 0
+
+    # NativeRequestsView.kt
+    nrv = pkg / "NativeRequestsView.kt"
+    text, nl = read_text_keep_nl(nrv)
+    orig = text
+    old_nrv = """            val statusTv = TextView(context).apply {
+                text = item.statusDescription"""
+    new_nrv = """            val statusTv = TextView(context).apply {
+                text = ShiftRequestsHelper.resolveStatusLabel(context, item)"""
+    if old_nrv in text:
+        text = text.replace(old_nrv, new_nrv, 1)
+    if text != orig:
+        write_text_keep_nl(nrv, text, nl)
+        print("  [PÄIVITETTY] NativeRequestsView.kt: toiveiden tilapillerit sovelluksen kielellä")
+        changed += 1
+    else:
+        print("  [OK - jo sovellettu] NativeRequestsView.kt")
+
+    # NativeRequestsFormSheet.kt
+    nrfs = pkg / "NativeRequestsFormSheet.kt"
+    text, nl = read_text_keep_nl(nrfs)
+    orig = text
+    old_nrfs = """                TextView(context).apply {
+                    text = activeState.statusText"""
+    new_nrfs = """                TextView(context).apply {
+                    text = ShiftRequestsHelper.resolveStatusLabelByCode(context, activeState.statusCode, activeState.statusText)"""
+    if old_nrfs in text:
+        text = text.replace(old_nrfs, new_nrfs, 1)
+    if text != orig:
+        write_text_keep_nl(nrfs, text, nl)
+        print("  [PÄIVITETTY] NativeRequestsFormSheet.kt: lomakkeen tilapalkki sovelluksen kielellä")
+        changed += 1
+    else:
+        print("  [OK - jo sovellettu] NativeRequestsFormSheet.kt")
+
+    # ShiftReminderReceiver.kt
+    srr = pkg / "ShiftReminderReceiver.kt"
+    text, nl = read_text_keep_nl(srr)
+    orig = text
+    old_srr_p2 = "DemoModeHelper.str(context, R.string.notif_req_processed_title, item.statusDescription),"
+    new_srr_p2 = "DemoModeHelper.str(context, R.string.notif_req_processed_title, ShiftRequestsHelper.resolveStatusLabel(context, item)),"
+    old_srr_raw = 'if (en) "Request processed: ${item.statusDescription}" else "Toive käsitelty: ${item.statusDescription}",'
+    new_srr_raw = 'val locStatus = ShiftRequestsHelper.resolveStatusLabel(context, item)\n                                    if (en) "Request processed: $locStatus" else "Toive käsitelty: $locStatus",'
+    if old_srr_p2 in text:
+        text = text.replace(old_srr_p2, new_srr_p2, 1)
+    elif old_srr_raw in text:
+        text = text.replace(old_srr_raw, new_srr_raw, 1)
+    if text != orig:
+        write_text_keep_nl(srr, text, nl)
+        print("  [PÄIVITETTY] ShiftReminderReceiver.kt: toiveilmoituksen tilateksti sovelluksen kielellä")
+        changed += 1
+    else:
+        print("  [OK - jo sovellettu] ShiftReminderReceiver.kt")
+
     return changed
 
 
@@ -523,13 +360,14 @@ def main() -> int:
     pkg = root / "app/src/main/java/fi/numeron/vuorovahti"
     changed = 0
 
+    changed += ensure_required_strings(root)
+
     for fname, fn in [
-        ("NativeBulletinsSheet.kt", patch_native_bulletins_sheet),
-        ("CalendarChangeTracker.kt", patch_calendar_change_tracker),
-        ("SettingsAboutTabBuilder.kt", patch_settings_about_tab),
-        ("SettingsDialogComponents.kt", patch_settings_dialog_components),
-        ("SettingsDialogHelper.kt", patch_settings_dialog_helper),
+        ("ShiftDomainUtils.kt", patch_shift_domain_utils),
         ("NativeStampView.kt", patch_native_stamp_view),
+        ("NativeStampShiftLogic.kt", patch_native_stamp_shift_logic),
+        ("NativeStampFormSheet.kt", patch_native_stamp_form_sheet),
+        ("ShiftRequestsHelper.kt", patch_shift_requests_helper),
     ]:
         p = pkg / fname
         if not p.exists():
@@ -539,7 +377,7 @@ def main() -> int:
         if fn(p):
             changed += 1
 
-    changed += patch_strings_cleanup(root)
+    changed += patch_request_status_callers(pkg)
 
     print(f"\nValmis! Muokattuja tiedostoja: {changed}.")
     print("Huom: app/build.gradle.kts-versiota ei korotettu, koska build.yml hoitaa versionkorotuksen.")
