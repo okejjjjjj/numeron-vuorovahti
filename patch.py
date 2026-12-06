@@ -1,23 +1,28 @@
 #!/usr/bin/env python3
-# Numeron Vuorovahti - Palvelimelta tulevien vakiotekstien lokalisointi (patch.py)
+# Numeron Vuorovahti - Termistön ja kieliasun yhtenäistäminen (FI & EN) (patch.py)
 #
-# Korjaa englanninkielisessä tilassa näkyvät Numeron-palvelimen suomenkieliset vakiotekstit:
-# 1. NativeStampView.kt:
-#    - Leimauspainike käyttää sovelluksen lokalisoitua "Clock In" / "Clock Out" ("Leimaa Sisään" / "Leimaa Ulos")
-#      -tekstiä palvelimen raakatekstin ("Leimaa Sisään") sijaan
-#    - "Normaali työaika" -> "Normal working time" syykoodivalitsimessa ja lisävalintapainikkeessa
-# 2. NativeStampShiftLogic.kt:
-#    - Viimeisimmät leimaukset -taulukon päivä ("Tänään" / "Eilen" -> "Today" / "Yesterday")
-#      ja suuntapilleri ("Sisään" / "Ulos" -> "In" / "Out") lokalisoidaan sovelluksen kielelle
-# 3. NativeStampFormSheet.kt:
-#    - Syykoodivalitsimen "Normaali työaika" lokalisoidaan myös muokkaus- ja puuttuvan leimauksen lomakkeella
-# 4. ShiftRequestsHelper.kt, NativeRequestsView.kt, NativeRequestsFormSheet.kt & ShiftReminderReceiver.kt:
-#    - Toiveiden vakiotilat (10/40/50/80: "Odottaa käsittelyä", "Osittain hyväksytty", "Hyväksytty", "Hylätty")
-#      näytetään aina sovelluksen kielellä ("Pending", "Partially approved", "Approved", "Rejected")
-#      sekä listassa, lomakkeessa että ilmoituksissa
-# 5. ShiftDomainUtils.kt:
-#    - Lisää localizeStampDayText() ja localizeReasonCodeLabel() -apufunktiot
+# Päivittää res/values/strings.xml (EN) ja res/values-fi/strings.xml (FI):
+# 1. Tiedotteen piilotus: "Poista" -> "Piilota" (ui_44ffe2dc)
+# 2. Leimaaminen: "Leimaa Sisään/Ulos" -> "Leimaa sisään/ulos", "Clock In/Out" -> "Clock in/out",
+#    "Stamping tab" -> "Stamp tab", "clock-in/out reminders" -> "stamp reminders",
+#    "shift and calendar alerts" -> "stamp and calendar notifications",
+#    "time stamping" / "Validation failed" yhtenäistetty
+# 3. Kotiyksikkö / muu yksikkö: korvaa kirjavat osasto/toimipiste/kustannuspaikka/kohde/main unit/ward/location
+#    yhtenäisillä termeillä "kotiyksikkö" / "muu yksikkö" (EN: "home unit" / "other unit(s)")
+# 4. Lisätieto / Note vs. vuorokommentti: kaikki käyttäjän syötteet yhtenäisesti "Lisätieto" / "Note"
+#    (pois "selite", "Comment", "Info / Note"); vuorokommentin etuliite "Kommentti: " / "Comment: "
+# 5. 3 viikon jakso: yhtenäistää "jakso" / "period" (pois sekava "lista" / "schedule" / "list")
+# 6. Henkilötunniste: "käyttäjätunniste" / "user tag" -> "henkilötunniste" / "person tag"
+# 7. Android 16 Live Updates: "Live Alerts" -> "Live Updates", "Live-pillerinä" -> "Live-ilmoituksena"
+# 8. Muutoksen peruminen: "Undo" -> "Revert", "kumota" -> "perua"
+# 9. Viikon lyhenne suomeksi: "Vk %1$d" -> "Vko %1$d"
+# 10. Demotilan toisteisuus pois suomesta ("Demotila: ... ei ole käytössä" ilman "... demossa")
+# 11. Ellipsit: "..." -> "…" (4 avainta)
+# 12. Sovelluksen nimi: aina "Numeron Vuorovahti" isolla V:llä molemmilla kielillä
+# 13. Englannin Sentence case & loma/pyhä-erottelu: "Open settings", "Work shift", "Morning shift",
+#     "Annual leave", "Sick leave", "Leave" (ei "Leaves"), "vacation" lomille ja "holiday" arkipyhille
 #
+# Koskee vain olemassa olevia avaimia (ei luo käyttämättömiä avaimia).
 # Huom: app/build.gradle.kts-versiota ei koroteta, koska .github/workflows/build.yml hoitaa versionkorotuksen.
 
 import re
@@ -27,12 +32,12 @@ from pathlib import Path
 
 def find_repo_root() -> Path | None:
     for c in [Path("."), Path("numeron-vuorovahti-2-with-light-theme")]:
-        if (c / "app/src/main/java/fi/numeron/vuorovahti").is_dir():
+        if (c / "app/src/main/res/values/strings.xml").exists():
             return c
     for p in Path(".").rglob("MainActivity.kt"):
         if ".git" not in p.parts and "build" not in p.parts:
             for parent in p.parents:
-                if (parent / "app/src/main/AndroidManifest.xml").exists():
+                if (parent / "app/src/main/res/values/strings.xml").exists():
                     return parent
     return None
 
@@ -50,305 +55,202 @@ def write_text_keep_nl(path: Path, content: str, nl: str) -> None:
     path.write_bytes(out.encode("utf-8"))
 
 
-# 0. Varmista että tarvittavat strings.xml-avaimet löytyvät (idempotentti)
-def ensure_required_strings(root: Path) -> int:
-    req = [
-        ("stamp_dir_in", "In", "Sisään"),
-        ("stamp_dir_out", "Out", "Ulos"),
-        ("stamp_btn_clock_in", "Clock In", "Leimaa Sisään"),
-        ("stamp_btn_clock_out", "Clock Out", "Leimaa Ulos"),
-        ("req_status_pending", "Pending", "Odottaa käsittelyä"),
-        ("req_status_partial", "Partially approved", "Osittain hyväksytty"),
-        ("req_status_approved", "Approved", "Hyväksytty"),
-        ("req_status_rejected", "Rejected", "Hylätty"),
-    ]
-    changed = 0
-    for rel, is_fi in [
-        ("app/src/main/res/values/strings.xml", False),
-        ("app/src/main/res/values-fi/strings.xml", True),
-    ]:
-        p = root / rel
-        if not p.exists():
+# (key, en_xml_inner_or_None, fi_xml_inner_or_None)
+# Arvot ovat valmiiksi Android XML -muodossa (esim. \' apostrofille, &lt; HTML:lle, "..." välilyönnin säilytykseen).
+STRING_UPDATES: list[tuple[str, str | None, str | None]] = [
+    # 1. Tiedotteen piilotus
+    ("ui_44ffe2dc", "Hide", "Piilota"),
+
+    # 2. Leimaaminen (Stamp / Clock in & out)
+    ("stamp_btn_clock_in", "Clock in", "Leimaa sisään"),
+    ("stamp_btn_clock_out", "Clock out", "Leimaa ulos"),
+    (
+        "ui_e910d5f3",
+        "&lt;p&gt;If you forget to clock in or out, you can add a missing stamp directly from the &lt;b&gt;Stamp&lt;/b&gt; tab.&lt;/p&gt;",
+        None,
+    ),
+    ("ui_976dec01", "Prevents Android from delaying stamp reminders", None),
+    ("ui_3c08321a", "Required for stamp and calendar notifications", None),
+    ("ui_7c5837bf", "Could not load stamping page", None),
+    ("ui_ead027e5", "Stamp validation failed", None),
+
+    # 3. Kotiyksikkö / muu yksikkö
+    ("ui_8339744f", "Highlight shifts in other units", "Korosta vuorot muussa yksikössä"),
+    (
+        "ui_617d1ac6",
+        "Highlights shifts outside your home unit in the calendar and list",
+        "Korostaa muut kuin kotiyksikön työvuorot kalenterissa ja listassa",
+    ),
+    ("ui_c31d1f3f", "Home unit (separate multiple with commas)", "Kotiyksikkö (useampi pilkulla erotettuna)"),
+    (
+        "settings_home_unit_missing_warn",
+        "Enter your home unit name (at least 2 characters) to enable highlighting.",
+        "Syötä kotiyksikkösi nimi (väh. 2 merkkiä), jotta korostus aktivoituu.",
+    ),
+    ("ui_d38cd966", "Other unit", "Muu yksikkö"),
+
+    # 4. Lisätieto / Note & vuorokommentti
+    ("ui_07970f68", "Note", "Lisätieto"),
+    ("ui_963e71f9", "Note", "Lisätieto"),
+    ("ui_c0692987", "Note (required for edit/delete)", "Lisätieto (pakollinen muokattaessa/poistettaessa)"),
+    ("ui_0cffc1ba", "Please enter a note before deleting.", "Kirjoita lisätieto ennen leimauksen poistoa."),
+    ("ui_81196800", "Please enter a note when editing a stamp.", "Kirjoita lisätieto leimausta muokattaessa."),
+    ("ui_168fad48", "Write a note if needed", "Kirjoita lisätieto tarvittaessa"),
+    ("ui_949c0083", "Write a note", "Kirjoita lisätieto"),
+    ("ui_ab145813", '"Comment: "', '"Kommentti: "'),
+    (
+        "demo_bulletin_req_html",
+        None,
+        "&lt;p&gt;Jakson (%1$s) työvuorotoiveet tulee jättää &lt;b&gt;%2$s&lt;/b&gt; mennessä.&lt;/p&gt;&lt;p&gt;Lisääthän lisätiedon koulutuspäiviin ja osapäivätoiveisiin.&lt;/p&gt;",
+    ),
+
+    # 5. 3 viikon jakso (Period / Jakso)
+    ("ui_e0b683d4", "Show 3-week shift periods", "Näytä 3 viikon jaksot"),
+    ("ui_cdaa07cb", "Marks 3-week period boundaries in the Shifts calendar", "Näyttää 3 viikon jaksojen rajat Vuorot-kalenterissa"),
+    ("ui_e706a128", "Track period hour balance", "Seuraa jakson tuntisaldoa"),
+    (
+        "ui_7d97999e",
+        "Compares worked hours against the published period. Automatic tracking starts from the next new period.",
+        "Vertaa toteutuneita tunteja julkaistuun jaksoon. Automaattinen seuranta alkaa seuraavasta uudesta jaksosta.",
+    ),
+    (
+        "ui_37c91299",
+        "Comparison hours will be saved automatically once the period\\'s shifts are loaded.",
+        "Vertailutunnit tallentuvat automaattisesti, kun jakson vuorot on ladattu.",
+    ),
+    (
+        "ui_5a92e504",
+        "Overwrites saved comparison hours for this period with the currently loaded hours and resets the balance difference to ±0.",
+        "Korvaa tämän jakson tallennetut vertailutunnit nyt näkyvillä tunneilla ja nollaa saldon erotuksen (±0).",
+    ),
+    (
+        "ui_63619efe",
+        "No original comparison hours are saved for this period. Tracking starts automatically from the next new period.",
+        "Tälle jaksolle ei ole tallennettu alkuperäisiä vertailutunteja. Seuranta alkaa automaattisesti seuraavasta uudesta jaksosta.",
+    ),
+    (
+        "ui_949e0355",
+        "Removes saved comparison hours and balance tracking for this period only. Shifts and hours in the calendar remain unchanged.",
+        "Poistaa tallennetut vertailutunnit ja saldoseurannan vain tästä jaksosta. Kalenterin vuorot ja tunnit säilyvät ennallaan.",
+    ),
+    ("ui_8e6557bb", "3-WEEK SHIFT PERIOD", "3 VIIKON JAKSO"),
+    (
+        "settings_reset_balance_msg",
+        "This clears saved original shift baselines used for period balance comparisons. Future periods will be tracked automatically.",
+        "Tämä poistaa saldoseurantaan tallennetut alkuperäiset jaksovertailut. Tulevien jaksojen seuranta alkaa automaattisesti uudelleen.",
+    ),
+    ("list_period_header", "Period %1$d/%2$d (%3$s)", "Jakso %1$d/%2$d (%3$s)"),
+    ("req_block_past_list", "You cannot submit requests for a past period", "Et voi esittää toiveita menneelle jaksolle"),
+    ("req_block_current_list", "You cannot submit requests for the current period", "Et voi esittää toiveita meneillään olevalle jaksolle"),
+    (
+        "period_balance_detail",
+        "Published period: %1$s h  •  Credited total: %2$s h%3$s",
+        "Julkaistu jakso: %1$s h  •  Hyväksiluettu: %2$s h%3$s",
+    ),
+
+    # 6. Yhteiskalenterin henkilötunniste
+    ("settings_tag_changed_title", "Delete events with previous person tag?", "Poistetaanko vanhan henkilötunnisteen merkinnät?"),
+    (
+        "settings_tag_changed_msg",
+        "Calendar person tag was changed. Do you want to delete upcoming events synced with the previous tag (%1$d events) to avoid duplicates?",
+        "Kalenterin henkilötunniste muutettiin. Haluatko poistaa vanhalla tunnisteella synkronoidut tulevat merkinnät (%1$d kpl), jotta kalenteriin ei jää tuplamerkintöjä?",
+    ),
+
+    # 7. Android 16 Live Updates
+    (
+        "ui_e8a198c1",
+        "Shows a live countdown to shift start/end via Android 16 Live Updates",
+        "Näyttää vuoron lähtölaskennan yläpalkin Live-ilmoituksena (Android 16+)",
+    ),
+
+    # 8. Muutoksen peruminen (Revert / Peru)
+    ("ui_18bbaf38", "Edit / Revert", None),
+    ("ui_7c373b8f", "Revert all", None),
+    ("ui_957dc1cb", "Tap to edit or revert individual changes", None),
+    (
+        "ui_af7df873",
+        "Revert individual changes, edit event details, or revert all at once:",
+        "Voit perua yksittäisiä muutoksia, muokata niiden tietoja tai perua kaikki kerralla:",
+    ),
+
+    # 9. Viikon lyhenne suomeksi
+    ("week_prefix_short", None, "Vko %1$d"),
+
+    # 10. Demotilan toisteisuus pois suomesta
+    ("ui_1d904340", None, "Demotila: Toiveen muokkaus ei ole käytössä"),
+    ("ui_53ac5bd8", None, "Demotila: Puuttuvan leimauksen lisäys ei ole käytössä"),
+    ("ui_62f690b8", None, "Demotila: Leimauksen muokkaus ei ole käytössä"),
+    ("ui_68f7d08c", None, "Demotila: Toiveen lisäys ei ole käytössä"),
+    ("ui_f64895e6", None, "Demotila: Muokkaus ei ole käytössä"),
+
+    # 11. Ellipsit ("..." -> "…")
+    ("ui_46e569ad", "Fetching support options from Google Play…", "Haetaan tukivaihtoehtoja Google Playsta…"),
+    ("ui_adb78804", "Checking for updates…", "Tarkistetaan päivityksiä…"),
+    ("ui_b4842432", "Connecting to Google Play…", "Yhdistetään Google Playhin…"),
+    ("ui_c126832a", "Syncing shifts…", "Synkronoidaan työvuoroja…"),
+
+    # 12. Sovelluksen nimi (Numeron Vuorovahti)
+    ("ui_08228954", "Numeron Vuorovahti", "Numeron Vuorovahti"),
+    (
+        "ui_5a9bf8c6",
+        "This is an independent, unofficial third-party client application. Numeron Vuorovahti is not affiliated with Visma, Numeron, or any other entity.",
+        "Tämä on itsenäinen, epävirallinen kolmannen osapuolen asiakassovellus. Numeron Vuorovahti ei ole millään tavalla sidoksissa Vismaan, Numeroniin tai muihin mahdollisiin tahoihin.",
+    ),
+
+    # 13. Englannin Sentence case & loma/pyhä-erottelu
+    ("ui_698c8260", "Open settings", None),
+    ("ui_8ea76a21", "Work shift", None),
+    ("notif_default_shift_title", "Work shift", None),
+    ("ui_f80c1cf5", "Morning shift (test notification)", None),
+    ("ui_6f95e6ef", "Sick leave (Demo)", None),
+    ("ui_7682b2ff", "Annual leave (Demo)", None),
+    ("ui_e4be8b72", "Leave", None),
+    ("ui_790e5d4c", "Automatically export work shifts and leave to the selected calendar", None),
+]
+
+EN_ARRAY_ITEM_REPLACEMENTS: list[tuple[str, str]] = [
+    (
+        "<item>Have a wonderful, relaxing holiday!</item>",
+        "<item>Have a wonderful, relaxing vacation!</item>",
+    ),
+    (
+        "<item>Holiday mode starts now — enjoy every day!</item>",
+        "<item>Vacation mode starts now — enjoy every day!</item>",
+    ),
+    (
+        "<item>Last shift before holiday — you\\'ve got this!</item>",
+        "<item>Last shift before vacation — you\\'ve got this!</item>",
+    ),
+]
+
+
+def patch_strings_file(path: Path, is_fi: bool) -> int:
+    text, nl = read_text_keep_nl(path)
+    orig = text
+    updated_count = 0
+
+    for key, en_val, fi_val in STRING_UPDATES:
+        target = fi_val if is_fi else en_val
+        if target is None:
             continue
-        text, nl = read_text_keep_nl(p)
-        orig = text
-        add_lines = []
-        for k, en_v, fi_v in req:
-            if f'name="{k}"' not in text:
-                add_lines.append(f'    <string name="{k}">{fi_v if is_fi else en_v}</string>')
-        if add_lines and "</resources>" in text:
-            idx = text.rindex("</resources>")
-            text = text[:idx] + "\n".join(add_lines) + "\n" + text[idx:]
-        if text != orig:
-            write_text_keep_nl(p, text, nl)
-            print(f"  [PÄIVITETTY] {rel}: lisätty {len(add_lines)} puuttuvaa avainta")
-            changed += 1
-    return changed
+        pattern = re.compile(rf'(<string\s+name="{re.escape(key)}"[^>]*>)(.*?)(</string>)', flags=re.DOTALL)
+        m = pattern.search(text)
+        if m and m.group(2) != target:
+            text = text[: m.start(2)] + target + text[m.end(2) :]
+            updated_count += 1
 
-
-# 1. ShiftDomainUtils.kt
-def patch_shift_domain_utils(path: Path) -> bool:
-    text, nl = read_text_keep_nl(path)
-    orig = text
-
-    if "fun localizeStampDayText(" not in text:
-        anchor = "    fun parseStampRowDateTime(row: StampHistoryRow): LocalDateTime? {"
-        helpers = """    fun localizeStampDayText(context: Context, rawDayText: String): String {
-        val trimmed = rawDayText.trim()
-        return when (trimmed.lowercase()) {
-            "tänään", "today", "idag" -> DemoModeHelper.str(context, R.string.ui_0f2d125f)
-            "eilen", "yesterday", "igår" -> DemoModeHelper.str(context, R.string.ui_bf3bc037)
-            "huomenna", "tomorrow", "imorgon" -> DemoModeHelper.str(context, R.string.ui_5e794dcb)
-            else -> trimmed
-        }
-    }
-
-    fun localizeReasonCodeLabel(context: Context, rawLabel: String): String {
-        val trimmed = rawLabel.trim()
-        return when (trimmed.lowercase()) {
-            "normaali työaika", "normal working time", "normal arbetstid" ->
-                DemoModeHelper.str(context, R.string.ui_079a731b)
-            else -> trimmed
-        }
-    }
-
-"""
-        if anchor in text:
-            text = text.replace(anchor, helpers + anchor, 1)
+    if not is_fi:
+        for old_item, new_item in EN_ARRAY_ITEM_REPLACEMENTS:
+            if old_item in text:
+                text = text.replace(old_item, new_item)
+                updated_count += 1
 
     if text != orig:
         write_text_keep_nl(path, text, nl)
-        print("  [PÄIVITETTY] ShiftDomainUtils.kt: lisätty localizeStampDayText() & localizeReasonCodeLabel()")
-        return True
-    print("  [OK - jo sovellettu] ShiftDomainUtils.kt")
-    return False
-
-
-# 2. NativeStampView.kt
-def patch_native_stamp_view(path: Path) -> bool:
-    text, nl = read_text_keep_nl(path)
-    orig = text
-
-    # 2a. Reason code label localization
-    old_rc = "val rcLabel = activeRc?.label ?: (DemoModeHelper.str(context, R.string.ui_079a731b))"
-    new_rc = "val rcLabel = activeRc?.label?.let { ShiftDomainUtils.localizeReasonCodeLabel(context, it) } ?: DemoModeHelper.str(context, R.string.ui_079a731b)"
-    if "localizeReasonCodeLabel(" not in text and old_rc in text:
-        text = text.replace(old_rc, new_rc, 1)
-
-    # 2b. Punch button always localized when nextDirection is IN/OUT (handles both post-Phase-2 and pre-Phase-2)
-    old_punch_p2 = """        btnPunch.text = state.punchButtonText.ifEmpty {
-            DemoModeHelper.str(context, if (isOutNext) R.string.stamp_btn_clock_out else R.string.stamp_btn_clock_in)
-        }"""
-    old_punch_raw = """        btnPunch.text = state.punchButtonText.ifEmpty {
-            if (en) {
-                if (isOutNext) "Clock Out" else "Clock In"
-            } else {
-                if (isOutNext) "Leimaa Ulos" else "Leimaa Sisään"
-            }
-        }"""
-    new_punch = """        btnPunch.text = if (state.nextDirection == "IN" || state.nextDirection == "OUT") {
-            DemoModeHelper.str(context, if (isOutNext) R.string.stamp_btn_clock_out else R.string.stamp_btn_clock_in)
-        } else {
-            state.punchButtonText.ifEmpty {
-                DemoModeHelper.str(context, if (isOutNext) R.string.stamp_btn_clock_out else R.string.stamp_btn_clock_in)
-            }
-        }"""
-
-    if old_punch_p2 in text:
-        text = text.replace(old_punch_p2, new_punch, 1)
-    elif old_punch_raw in text:
-        text = text.replace(old_punch_raw, new_punch, 1)
-
-    if text != orig:
-        write_text_keep_nl(path, text, nl)
-        print("  [PÄIVITETTY] NativeStampView.kt: lokalisoitu leimauspainike & Normaali työaika")
-        return True
-    print("  [OK - jo sovellettu] NativeStampView.kt")
-    return False
-
-
-# 3. NativeStampShiftLogic.kt
-def patch_native_stamp_shift_logic(path: Path) -> bool:
-    text, nl = read_text_keep_nl(path)
-    orig = text
-
-    old_day = """        val dayTv = TextView(context).apply {
-            text = row.dayText"""
-    new_day = """        val dayTv = TextView(context).apply {
-            text = ShiftDomainUtils.localizeStampDayText(context, row.dayText)"""
-    if old_day in text:
-        text = text.replace(old_day, new_day, 1)
-
-    old_dir = """        val dirBadge = TextView(context).apply {
-            text = row.directionText"""
-    new_dir = """        val dirBadge = TextView(context).apply {
-            text = DemoModeHelper.str(context, if (row.isIn) R.string.stamp_dir_in else R.string.stamp_dir_out)"""
-    if old_dir in text:
-        text = text.replace(old_dir, new_dir, 1)
-
-    if text != orig:
-        write_text_keep_nl(path, text, nl)
-        print("  [PÄIVITETTY] NativeStampShiftLogic.kt: lokalisoitu Tänään/Eilen & Sisään/Ulos -pillerit")
-        return True
-    print("  [OK - jo sovellettu] NativeStampShiftLogic.kt")
-    return False
-
-
-# 4. NativeStampFormSheet.kt
-def patch_native_stamp_form_sheet(path: Path) -> bool:
-    text, nl = read_text_keep_nl(path)
-    orig = text
-
-    repls = [
-        ("                text = code.label", "                text = ShiftDomainUtils.localizeReasonCodeLabel(context, code.label)"),
-        ("                btnRc.text = cur.label", "                btnRc.text = ShiftDomainUtils.localizeReasonCodeLabel(context, cur.label)"),
-        ("                    text = code.label", "                    text = ShiftDomainUtils.localizeReasonCodeLabel(context, code.label)"),
-    ]
-    for a, b in repls:
-        if a in text:
-            text = text.replace(a, b, 1)
-
-    if text != orig:
-        write_text_keep_nl(path, text, nl)
-        print("  [PÄIVITETTY] NativeStampFormSheet.kt: lokalisoitu syykoodin Normaali työaika -nimi")
-        return True
-    print("  [OK - jo sovellettu] NativeStampFormSheet.kt")
-    return False
-
-
-# 5. ShiftRequestsHelper.kt
-def patch_shift_requests_helper(path: Path) -> bool:
-    text, nl = read_text_keep_nl(path)
-    orig = text
-
-    old_p2 = """    fun resolveStatusLabel(context: Context, item: PersonRequestItem?): String {
-        if (item == null) return ""
-        val raw = item.statusDescription.toString().trim()
-        if (raw.isNotEmpty() && raw != "null") return raw
-        return when (item.statusCode) {
-            50 -> DemoModeHelper.str(context, R.string.req_status_approved)
-            40 -> DemoModeHelper.str(context, R.string.req_status_partial)
-            80 -> DemoModeHelper.str(context, R.string.req_status_rejected)
-            10 -> DemoModeHelper.str(context, R.string.req_status_pending)
-            else -> ""
-        }
-    }"""
-
-    old_raw = """    fun resolveStatusLabel(item: PersonRequestItem?, en: Boolean): String {
-        if (item == null) return ""
-        val raw = item.statusDescription.toString().trim()
-        if (raw.isNotEmpty() && raw != "null") return raw
-        return when (item.statusCode) {
-            50 -> if (en) "Approved" else "Hyväksytty"
-            40 -> if (en) "Partially approved" else "Osittain hyväksytty"
-            80 -> if (en) "Rejected" else "Hylätty"
-            10 -> if (en) "Pending" else "Odottaa käsittelyä"
-            else -> ""
-        }
-    }"""
-
-    new_fn = """    fun resolveStatusLabelByCode(context: Context, statusCode: Int, fallbackRaw: String = ""): String {
-        val clean = fallbackRaw.trim().let { if (it.equals("null", ignoreCase = true)) "" else it }
-        val resolvedCode = when {
-            statusCode == 10 || statusCode == 40 || statusCode == 50 || statusCode == 80 -> statusCode
-            clean.isEmpty() -> statusCode
-            else -> {
-                val lower = clean.lowercase()
-                when {
-                    lower.contains("odottaa") || lower.contains("pending") || lower.contains("waiting") || lower.contains("väntar") -> 10
-                    lower.contains("osittain") || lower.contains("partial") || lower.contains("delvis") -> 40
-                    lower.contains("hylätty") || lower.contains("reject") || lower.contains("denied") || lower.contains("avslag") -> 80
-                    lower.contains("hyväksytty") || lower.contains("approved") || lower.contains("godkänd") -> 50
-                    else -> statusCode
-                }
-            }
-        }
-        return when (resolvedCode) {
-            50 -> DemoModeHelper.str(context, R.string.req_status_approved)
-            40 -> DemoModeHelper.str(context, R.string.req_status_partial)
-            80 -> DemoModeHelper.str(context, R.string.req_status_rejected)
-            10 -> DemoModeHelper.str(context, R.string.req_status_pending)
-            else -> clean
-        }
-    }
-
-    fun resolveStatusLabel(context: Context, item: PersonRequestItem?): String {
-        if (item == null) return ""
-        return resolveStatusLabelByCode(context, item.statusCode, item.statusDescription)
-    }"""
-
-    if "fun resolveStatusLabelByCode(" not in text:
-        if old_p2 in text:
-            text = text.replace(old_p2, new_fn, 1)
-        elif old_raw in text:
-            text = text.replace(old_raw, new_fn, 1)
-
-    if text != orig:
-        write_text_keep_nl(path, text, nl)
-        print("  [PÄIVITETTY] ShiftRequestsHelper.kt: vakiotilakoodit (10/40/50/80) aina sovelluksen kielellä")
-        return True
-    print("  [OK - jo sovellettu] ShiftRequestsHelper.kt")
-    return False
-
-
-# 6. NativeRequestsView.kt, NativeRequestsFormSheet.kt & ShiftReminderReceiver.kt
-def patch_request_status_callers(pkg: Path) -> int:
-    changed = 0
-
-    # NativeRequestsView.kt
-    nrv = pkg / "NativeRequestsView.kt"
-    text, nl = read_text_keep_nl(nrv)
-    orig = text
-    old_nrv = """            val statusTv = TextView(context).apply {
-                text = item.statusDescription"""
-    new_nrv = """            val statusTv = TextView(context).apply {
-                text = ShiftRequestsHelper.resolveStatusLabel(context, item)"""
-    if old_nrv in text:
-        text = text.replace(old_nrv, new_nrv, 1)
-    if text != orig:
-        write_text_keep_nl(nrv, text, nl)
-        print("  [PÄIVITETTY] NativeRequestsView.kt: toiveiden tilapillerit sovelluksen kielellä")
-        changed += 1
-    else:
-        print("  [OK - jo sovellettu] NativeRequestsView.kt")
-
-    # NativeRequestsFormSheet.kt
-    nrfs = pkg / "NativeRequestsFormSheet.kt"
-    text, nl = read_text_keep_nl(nrfs)
-    orig = text
-    old_nrfs = """                TextView(context).apply {
-                    text = activeState.statusText"""
-    new_nrfs = """                TextView(context).apply {
-                    text = ShiftRequestsHelper.resolveStatusLabelByCode(context, activeState.statusCode, activeState.statusText)"""
-    if old_nrfs in text:
-        text = text.replace(old_nrfs, new_nrfs, 1)
-    if text != orig:
-        write_text_keep_nl(nrfs, text, nl)
-        print("  [PÄIVITETTY] NativeRequestsFormSheet.kt: lomakkeen tilapalkki sovelluksen kielellä")
-        changed += 1
-    else:
-        print("  [OK - jo sovellettu] NativeRequestsFormSheet.kt")
-
-    # ShiftReminderReceiver.kt
-    srr = pkg / "ShiftReminderReceiver.kt"
-    text, nl = read_text_keep_nl(srr)
-    orig = text
-    old_srr_p2 = "DemoModeHelper.str(context, R.string.notif_req_processed_title, item.statusDescription),"
-    new_srr_p2 = "DemoModeHelper.str(context, R.string.notif_req_processed_title, ShiftRequestsHelper.resolveStatusLabel(context, item)),"
-    old_srr_raw = 'if (en) "Request processed: ${item.statusDescription}" else "Toive käsitelty: ${item.statusDescription}",'
-    new_srr_raw = 'val locStatus = ShiftRequestsHelper.resolveStatusLabel(context, item)\n                                    if (en) "Request processed: $locStatus" else "Toive käsitelty: $locStatus",'
-    if old_srr_p2 in text:
-        text = text.replace(old_srr_p2, new_srr_p2, 1)
-    elif old_srr_raw in text:
-        text = text.replace(old_srr_raw, new_srr_raw, 1)
-    if text != orig:
-        write_text_keep_nl(srr, text, nl)
-        print("  [PÄIVITETTY] ShiftReminderReceiver.kt: toiveilmoituksen tilateksti sovelluksen kielellä")
-        changed += 1
-    else:
-        print("  [OK - jo sovellettu] ShiftReminderReceiver.kt")
-
-    return changed
+        print(f"  [PÄIVITETTY] {path}: päivitetty {updated_count} käännöstä")
+        return 1
+    print(f"  [OK - jo sovellettu] {path}")
+    return 0
 
 
 def main() -> int:
@@ -357,27 +259,16 @@ def main() -> int:
         print("[VIRHE] Projektin juurihakemistoa ei löytynyt.")
         return 1
 
-    pkg = root / "app/src/main/java/fi/numeron/vuorovahti"
     changed = 0
-
-    changed += ensure_required_strings(root)
-
-    for fname, fn in [
-        ("ShiftDomainUtils.kt", patch_shift_domain_utils),
-        ("NativeStampView.kt", patch_native_stamp_view),
-        ("NativeStampShiftLogic.kt", patch_native_stamp_shift_logic),
-        ("NativeStampFormSheet.kt", patch_native_stamp_form_sheet),
-        ("ShiftRequestsHelper.kt", patch_shift_requests_helper),
+    for rel, is_fi in [
+        ("app/src/main/res/values/strings.xml", False),
+        ("app/src/main/res/values-fi/strings.xml", True),
     ]:
-        p = pkg / fname
+        p = root / rel
         if not p.exists():
-            print(f"  [VIRHE] Tiedostoa ei löytynyt: {fname}")
+            print(f"[VIRHE] Tiedostoa ei löytynyt: {rel}")
             return 1
-        print(f"Käsitellään: {p.relative_to(root)}")
-        if fn(p):
-            changed += 1
-
-    changed += patch_request_status_callers(pkg)
+        changed += patch_strings_file(p, is_fi)
 
     print(f"\nValmis! Muokattuja tiedostoja: {changed}.")
     print("Huom: app/build.gradle.kts-versiota ei korotettu, koska build.yml hoitaa versionkorotuksen.")
