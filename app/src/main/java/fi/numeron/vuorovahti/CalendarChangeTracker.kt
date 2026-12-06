@@ -555,7 +555,6 @@ object CalendarChangeTracker {
     }
 
     fun showManageChangesDialog(context: Context, onChanged: (() -> Unit)? = null) {
-        val en = DemoModeHelper.isEnglish(context)
         val changes = getLastChanges(context)
         fun dp(v: Int): Int = UiStyleHelper.dp(context, v)
 

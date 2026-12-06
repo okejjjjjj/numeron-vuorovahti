@@ -110,7 +110,6 @@ class ShiftWidgetProvider : AppWidgetProvider() {
         }
 
         private fun buildSnapshot(context: Context): WidgetSnapshot {
-            val en = DemoModeHelper.isEnglish(context)
             val isDemo = DemoModeHelper.isDemoEnabled(context)
             val isLight = UiStyleHelper.isLight(context)
             val isAmoled = UiStyleHelper.isAmoled(context)
@@ -194,9 +193,9 @@ class ShiftWidgetProvider : AppWidgetProvider() {
             }
 
             val btnLabel = if (isClockedIn) {
-                DemoModeHelper.str(context, R.string.ui_f29239cb)
+                DemoModeHelper.str(context, R.string.stamp_short_out_caps)
             } else {
-                DemoModeHelper.str(context, R.string.widget_stamp_in_short)
+                DemoModeHelper.str(context, R.string.stamp_short_in_caps)
             }
             val btnBg = if (isClockedIn) R.drawable.bg_notif_btn_out else R.drawable.bg_notif_btn_in
             val cardBg = when {

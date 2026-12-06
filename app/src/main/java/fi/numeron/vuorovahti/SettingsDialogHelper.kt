@@ -153,7 +153,7 @@ object SettingsDialogHelper {
             setTextColor(primaryTextColor)
         })
         headerTitleCol.addView(TextView(context).apply {
-            text = DemoModeHelper.str(context, R.string.ui_08228954)
+            text = DemoModeHelper.str(context, R.string.app_name)
             textSize = 12f
             setTextColor(mutedTextColor)
             setPadding(0, dp(1), 0, 0)
@@ -405,7 +405,7 @@ object SettingsDialogHelper {
             }
         }
         val themeModeChoices = listOf(
-            UiStyleHelper.THEME_SYSTEM to (DemoModeHelper.str(context, R.string.ui_c3f4907d)),
+            UiStyleHelper.THEME_SYSTEM to (DemoModeHelper.str(context, R.string.settings_lang_auto)),
             UiStyleHelper.THEME_LIGHT to (DemoModeHelper.str(context, R.string.ui_be48c6d8)),
             UiStyleHelper.THEME_DARK to (DemoModeHelper.str(context, R.string.ui_7a977434)),
             UiStyleHelper.THEME_AMOLED to "AMOLED"
@@ -1649,7 +1649,6 @@ object SettingsDialogHelper {
             unsavedConfirmShowing = true
 
             ui.showUnsavedChangesSheet(
-                en = en,
                 onDiscard = {
                     dialog.dismiss()
                     afterClose?.invoke()
@@ -2119,7 +2118,6 @@ object SettingsDialogHelper {
         dialog.show()
         ViewCompat.requestApplyInsets(rootContainer)
         ui.checkForAppUpdate(
-            en = en,
             isDialogDismissedProvider = { isDialogDismissed },
             updateBanner = updateBanner,
             updateBannerSubTv = updateBannerSubTv,

@@ -34,7 +34,6 @@ internal fun NativeRequestsView.openRequestFormSheetInternal(
     preselectedDate: LocalDate? = null,
     preselectedTypeId: Int? = null
 ) {
-    val en = DemoModeHelper.isEnglish(context)
     if (DemoModeHelper.isDemoEnabled(context)) {
         Toast.makeText(
             context,
@@ -586,7 +585,7 @@ internal fun NativeRequestsView.openRequestFormSheetInternal(
         syncTimeAndDateVisibility()
 
         // Info-kenttä
-        formBox.addView(makeLabel(DemoModeHelper.str(context, R.string.ui_963e71f9)))
+        formBox.addView(makeLabel(DemoModeHelper.str(context, R.string.ui_07970f68)))
         val txtCounter = TextView(context).apply {
             setTextColor(mutedColor)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
@@ -663,18 +662,18 @@ internal fun NativeRequestsView.openRequestFormSheetInternal(
                 return@setOnClickListener
             }
             if (!isEdit) {
-                var blockMsg = getNewRequestBlockReason(dateFrom, en)
+                var blockMsg = getNewRequestBlockReason(dateFrom)
                 if (blockMsg == null && effectiveEnd.isAfter(dateFrom)) {
                     var cursor = dateFrom.plusDays(1)
                     var guardDays = 0
                     while (!cursor.isAfter(effectiveEnd) && guardDays < 366) {
-                        blockMsg = getNewRequestBlockReason(cursor, en)
+                        blockMsg = getNewRequestBlockReason(cursor)
                         if (blockMsg != null) break
                         cursor = cursor.plusDays(1)
                         guardDays++
                     }
                     if (blockMsg == null) {
-                        blockMsg = getNewRequestBlockReason(effectiveEnd, en)
+                        blockMsg = getNewRequestBlockReason(effectiveEnd)
                     }
                 }
                 if (blockMsg != null) {

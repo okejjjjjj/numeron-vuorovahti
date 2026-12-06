@@ -19,10 +19,8 @@ import fi.numeron.vuorovahti.NativeShiftsView.PeriodStats
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.temporal.ChronoUnit
-import fi.numeron.vuorovahti.NativeShiftsView.Companion.FMT_SHORT_DATE
 
 internal fun NativeShiftsView.showMoreActionsSheet() {
-    val en = DemoModeHelper.isEnglish(context)
     val altBg = UiStyleHelper.cardAltHex(context)
     val accentHex = UiStyleHelper.accentHex(context)
     val primaryColor = Color.parseColor(UiStyleHelper.textPrimaryHex(context))
@@ -131,7 +129,7 @@ internal fun NativeShiftsView.showMoreActionsSheet() {
     }
 
     root.addView(
-        createDialogCloseButton(en) { dialog.dismiss() },
+        createDialogCloseButton { dialog.dismiss() },
         LayoutParams(LayoutParams.MATCH_PARENT, dp(40)).apply { topMargin = dp(2) }
     )
     dialog.show()
@@ -195,7 +193,7 @@ internal fun NativeShiftsView.showPeriodSummaryDialog(
                 UiStyleHelper.applyTabularNums(this)
             }
         )
-        val breakdown = formatShiftBreakdown(stats.morningCount, stats.eveningCount, stats.nightCount, en)
+        val breakdown = formatShiftBreakdown(stats.morningCount, stats.eveningCount, stats.nightCount)
         if (breakdown.isNotEmpty()) {
             summaryBox.addView(
                 TextView(context).apply {
@@ -553,7 +551,7 @@ internal fun NativeShiftsView.showPeriodSummaryDialog(
     root.addView(shareRow)
 
     root.addView(
-        createDialogCloseButton(en) {
+        createDialogCloseButton {
             navigatingToChild = false
             dialog.dismiss()
         },
@@ -565,8 +563,8 @@ internal fun NativeShiftsView.showPeriodSummaryDialog(
     dialog.show()
 }
 
-internal fun NativeShiftsView.getNewRequestBlockReason(targetDate: LocalDate, en: Boolean): String? =
-    ShiftDomainUtils.getNewRequestBlockReason(context, targetDate, en)
+internal fun NativeShiftsView.getNewRequestBlockReason(targetDate: LocalDate): String? =
+    ShiftDomainUtils.getNewRequestBlockReason(context, targetDate)
 
 internal fun normalizeShiftCompareTime(raw: String): String {
     val clean = raw.trim().replace('.', ':')
@@ -607,7 +605,6 @@ internal fun hasPastPlannedVsActualDiff(
 }
 
 internal fun NativeShiftsView.showMonthJumpDialog() {
-    val en = DemoModeHelper.isEnglish(context)
     val shortNames = NativeShiftsView.getMonthsShort(context)
     var selectedYear = displayedMonth.year
     val realNow = YearMonth.now()

@@ -196,7 +196,7 @@ class QuickStampActivity : AppCompatActivity() {
         body.addView(indicatorView)
 
         titleText = TextView(this).apply {
-            text = DemoModeHelper.str(this@QuickStampActivity, R.string.ui_85b128a8)
+            text = DemoModeHelper.str(this@QuickStampActivity, R.string.qs_title_preview)
             textSize = 19f
             setTypeface(null, Typeface.BOLD)
             setTextColor(Color.parseColor(UiStyleHelper.textStrongHex(this@QuickStampActivity)))
@@ -473,7 +473,6 @@ class QuickStampActivity : AppCompatActivity() {
             nm.cancel(notifId)
         }
 
-        val en = DemoModeHelper.isEnglish(this)
 
         val isEnding = incoming?.getBooleanExtra("IS_ENDING", false) ?: false
         val isTest = incoming?.getBooleanExtra("IS_TEST", false) ?: false
@@ -670,7 +669,6 @@ class QuickStampActivity : AppCompatActivity() {
     }
 
     private fun handleDemoQuickStamp(wantIn: Boolean, targetText: String) {
-        val en = DemoModeHelper.isEnglish(this)
         statusText.text = DemoModeHelper.str(this@QuickStampActivity, R.string.ui_c7cd8e9a)
         activeJob = scope.launch {
             delay(550L)
@@ -868,7 +866,6 @@ class QuickStampActivity : AppCompatActivity() {
         onClicked: () -> Unit
     ) {
         if (view == null || isCompleted) return
-        val en = DemoModeHelper.isEnglish(this)
 
         view.evaluateJavascript(StampingWebHelper.buildClickStampJs(wantIn)) { rawResult ->
             if (isCompleted) return@evaluateJavascript
@@ -925,7 +922,6 @@ class QuickStampActivity : AppCompatActivity() {
         checkAttempt: Int
     ) {
         if (view == null || isCompleted) return
-        val en = DemoModeHelper.isEnglish(this)
 
         mainHandler.postDelayed({
             if (isCompleted || isFinishing || isDestroyed) return@postDelayed
@@ -941,7 +937,7 @@ class QuickStampActivity : AppCompatActivity() {
                 if (sessionExpired) {
                     if (!sessionRetried) {
                         sessionRetried = true
-                        statusText.text = DemoModeHelper.str(this@QuickStampActivity, R.string.ui_d30daf95)
+                        statusText.text = DemoModeHelper.str(this@QuickStampActivity, R.string.stamp_status_refreshing_session)
                         getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
                             .edit()
                             .putLong("last_valid_session_ms", 0L)
@@ -958,7 +954,7 @@ class QuickStampActivity : AppCompatActivity() {
                         }
                     } else {
                         showFinalState(
-                            title = DemoModeHelper.str(this@QuickStampActivity, R.string.ui_89ca911b),
+                            title = DemoModeHelper.str(this@QuickStampActivity, R.string.req_err_session_expired),
                             subtitle = DemoModeHelper.str(this@QuickStampActivity, R.string.ui_39487790),
                             style = ResultStyle.ERROR,
                             closeDelayMs = 1900L

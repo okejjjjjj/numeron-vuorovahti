@@ -275,7 +275,6 @@ class NativeShiftsView(
         )
         monthSummaryCard.setOnClickListener {
             val summary = lastMonthAllowance ?: return@setOnClickListener
-            val en = DemoModeHelper.isEnglish(context)
             val mName = getMonthsFull(context)[displayedMonth.monthValue - 1]
             showAllowanceBottomSheet("$mName ${displayedMonth.year}", summary)
         }
@@ -403,13 +402,12 @@ class NativeShiftsView(
     }
 
     private fun updateLocalizedLabels() {
-        val en = DemoModeHelper.isEnglish(context)
         val monthName = getMonthsFull(context)[displayedMonth.monthValue - 1]
         txtMonthTitle.text = "$monthName ${displayedMonth.year}"
         txtSummaryHint.text = DemoModeHelper.str(context, R.string.ui_56d5a02a)
-        btnList.contentDescription = DemoModeHelper.str(context, R.string.ui_032082a9)
+        btnList.contentDescription = DemoModeHelper.str(context, R.string.cd_week_list)
         btnSearch.contentDescription = DemoModeHelper.str(context, R.string.ui_7dce5428)
-        btnMore.contentDescription = DemoModeHelper.str(context, R.string.ui_b60ddba9)
+        btnMore.contentDescription = DemoModeHelper.str(context, R.string.cd_more_actions)
     }
 
     private var cachedCombinedCurRef: MonthDisplayData? = null
@@ -563,7 +561,6 @@ class NativeShiftsView(
 
     internal fun loadMonth(forceNetwork: Boolean, fromSwipe: Boolean = false) {
         val ym = displayedMonth
-        val en = DemoModeHelper.isEnglish(context)
         updateLocalizedLabels()
         loadJob?.cancel()
 
@@ -821,7 +818,7 @@ class NativeShiftsView(
         ShiftDomainUtils.ShiftCategory.MORNING -> ShiftKind.MORNING
     }
 
-    internal fun formatShiftBreakdown(morning: Int, evening: Int, night: Int, @Suppress("UNUSED_PARAMETER") en: Boolean = false): String {
+    internal fun formatShiftBreakdown(morning: Int, evening: Int, night: Int): String {
         val parts = mutableListOf<String>()
         if (morning > 0) parts.add(DemoModeHelper.str(context, R.string.breakdown_morn, morning))
         if (evening > 0) parts.add(DemoModeHelper.str(context, R.string.breakdown_eve, evening))
@@ -829,7 +826,7 @@ class NativeShiftsView(
         return parts.joinToString(" / ")
     }
 
-    internal fun createDialogCloseButton(en: Boolean, onClick: () -> Unit): Button =
+    internal fun createDialogCloseButton(onClick: () -> Unit): Button =
         Button(context).apply {
             text = DemoModeHelper.str(context, R.string.ui_a4b30410)
             isAllCaps = false
@@ -904,7 +901,6 @@ class NativeShiftsView(
     }
 
     internal fun openShareMenu() {
-        val en = DemoModeHelper.isEnglish(context)
         val ym = displayedMonth
         val monthName = getMonthsFull(context)[ym.monthValue - 1]
         val monthTitle = "$monthName ${ym.year}"

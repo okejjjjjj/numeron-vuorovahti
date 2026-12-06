@@ -40,7 +40,7 @@
         android:focusable="true"
         android:gravity="center"
         android:letterSpacing="0.03"
-        android:text="@string/notif_stamp_in_full"
+        android:text="@string/stamp_btn_in_caps"
         android:textColor="#FFFFFF"
         android:textSize="16sp"
         android:textStyle="bold" />

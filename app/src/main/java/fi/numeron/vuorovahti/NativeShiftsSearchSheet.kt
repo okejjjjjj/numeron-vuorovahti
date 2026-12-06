@@ -35,7 +35,6 @@ internal data class SearchRow(
 )
 
 internal fun NativeShiftsView.showShiftSearchSheet() {
-    val en = DemoModeHelper.isEnglish(context)
     val altBg = UiStyleHelper.cardAltHex(context)
     val chipBg = UiStyleHelper.headerCellHex(context)
 
@@ -85,7 +84,7 @@ internal fun NativeShiftsView.showShiftSearchSheet() {
     }
 
     root.addView(
-        createDialogCloseButton(en) { dialog.dismiss() },
+        createDialogCloseButton { dialog.dismiss() },
         LayoutParams(LayoutParams.MATCH_PARENT, dp(40)).apply { topMargin = dp(6) }
     )
 

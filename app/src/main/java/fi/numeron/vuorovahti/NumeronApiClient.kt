@@ -540,7 +540,6 @@ object NumeronApiClient {
         expectedDirection: String? = null,
         onStatusUpdate: ((String) -> Unit)? = null
     ): StampSubmitResult = withContext(Dispatchers.IO) {
-        val en = DemoModeHelper.isEnglish(context)
         val baseUrl = UrlNormalizer.getSavedBaseUrl(context)
         if (baseUrl.isBlank()) {
             return@withContext StampSubmitResult.Failed(
@@ -1094,13 +1093,13 @@ object NumeronApiClient {
         } else {
             val freshState = fetchStampingState(context, forceRefreshSession = false)
                 ?: fetchStampingState(context, forceRefreshSession = true)
-                ?: return@withContext StampSubmitResult.Failed(DemoModeHelper.str(context, R.string.ui_89ca911b))
+                ?: return@withContext StampSubmitResult.Failed(DemoModeHelper.str(context, R.string.req_err_session_expired))
             token = freshState.verificationToken
             validateUrlPath = freshState.validateStampSaveUrl
             saveUrlPath = freshState.saveStampUrl
         }
         if (token.isBlank()) {
-            return@withContext StampSubmitResult.Failed(DemoModeHelper.str(context, R.string.ui_59700ac3))
+            return@withContext StampSubmitResult.Failed(DemoModeHelper.str(context, R.string.stamp_err_token_missing))
         }
 
         val isoTime = toUtcIsoTimestamp(date, time)
@@ -1129,12 +1128,12 @@ object NumeronApiClient {
             usedCachedToken = false
             val refreshed = fetchStampingState(context, forceRefreshSession = isSessionExpiredResponse(valResp))
                 ?: fetchStampingState(context, forceRefreshSession = true)
-                ?: return@withContext StampSubmitResult.Failed(DemoModeHelper.str(context, R.string.ui_89ca911b))
+                ?: return@withContext StampSubmitResult.Failed(DemoModeHelper.str(context, R.string.req_err_session_expired))
             token = refreshed.verificationToken
             validateUrl = resolveAbsoluteUrl(baseUrl, refreshed.validateStampSaveUrl)
             saveUrl = resolveAbsoluteUrl(baseUrl, refreshed.saveStampUrl)
             if (token.isBlank()) {
-                return@withContext StampSubmitResult.Failed(DemoModeHelper.str(context, R.string.ui_59700ac3))
+                return@withContext StampSubmitResult.Failed(DemoModeHelper.str(context, R.string.stamp_err_token_missing))
             }
             valResp = executeAjaxPost(
                 context = context,
@@ -1145,10 +1144,10 @@ object NumeronApiClient {
             )
         }
         if (valResp == null) {
-            return@withContext StampSubmitResult.Failed(DemoModeHelper.str(context, R.string.ui_ead027e5))
+            return@withContext StampSubmitResult.Failed(DemoModeHelper.str(context, R.string.stamp_err_validate_failed))
         }
         if (isSessionExpiredResponse(valResp)) {
-            return@withContext StampSubmitResult.Failed(DemoModeHelper.str(context, R.string.ui_89ca911b))
+            return@withContext StampSubmitResult.Failed(DemoModeHelper.str(context, R.string.req_err_session_expired))
         }
 
         val trimmedVal = valResp.body.trim()
@@ -1174,7 +1173,7 @@ object NumeronApiClient {
         if (usedCachedToken && (saveResp == null || isSessionExpiredResponse(saveResp) || saveResp.statusCode == 400 || saveResp.statusCode == 500)) {
             val refreshed = fetchStampingState(context, forceRefreshSession = isSessionExpiredResponse(saveResp))
                 ?: fetchStampingState(context, forceRefreshSession = true)
-                ?: return@withContext StampSubmitResult.Failed(DemoModeHelper.str(context, R.string.ui_89ca911b))
+                ?: return@withContext StampSubmitResult.Failed(DemoModeHelper.str(context, R.string.req_err_session_expired))
             token = refreshed.verificationToken
             saveUrl = resolveAbsoluteUrl(baseUrl, refreshed.saveStampUrl)
             if (token.isNotBlank()) {
@@ -1188,10 +1187,10 @@ object NumeronApiClient {
             }
         }
         if (isSessionExpiredResponse(saveResp)) {
-            return@withContext StampSubmitResult.Failed(DemoModeHelper.str(context, R.string.ui_89ca911b))
+            return@withContext StampSubmitResult.Failed(DemoModeHelper.str(context, R.string.req_err_session_expired))
         }
         if (saveResp == null || saveResp.statusCode !in 200..299) {
-            return@withContext StampSubmitResult.Failed(DemoModeHelper.str(context, R.string.ui_01dc99f0))
+            return@withContext StampSubmitResult.Failed(DemoModeHelper.str(context, R.string.stamp_err_save_failed))
         }
 
         invalidateStampEditPanelCache()
@@ -1219,11 +1218,11 @@ object NumeronApiClient {
         var token = cachedInfo?.first ?: run {
             val freshState = fetchStampingState(context, forceRefreshSession = false)
                 ?: fetchStampingState(context, forceRefreshSession = true)
-                ?: return@withContext StampSubmitResult.Failed(DemoModeHelper.str(context, R.string.ui_89ca911b))
+                ?: return@withContext StampSubmitResult.Failed(DemoModeHelper.str(context, R.string.req_err_session_expired))
             freshState.verificationToken
         }
         if (token.isBlank()) {
-            return@withContext StampSubmitResult.Failed(DemoModeHelper.str(context, R.string.ui_59700ac3))
+            return@withContext StampSubmitResult.Failed(DemoModeHelper.str(context, R.string.stamp_err_token_missing))
         }
         val validateDelUrl = resolveAbsoluteUrl(baseUrl, "/WorktimeStamping/ValidateStampDelete")
         val deleteUrl = resolveAbsoluteUrl(baseUrl, "/WorktimeStamping/DeleteStamp")
@@ -1244,10 +1243,10 @@ object NumeronApiClient {
             usedCachedToken = false
             val refreshed = fetchStampingState(context, forceRefreshSession = isSessionExpiredResponse(valResp))
                 ?: fetchStampingState(context, forceRefreshSession = true)
-                ?: return@withContext StampSubmitResult.Failed(DemoModeHelper.str(context, R.string.ui_89ca911b))
+                ?: return@withContext StampSubmitResult.Failed(DemoModeHelper.str(context, R.string.req_err_session_expired))
             token = refreshed.verificationToken
             if (token.isBlank()) {
-                return@withContext StampSubmitResult.Failed(DemoModeHelper.str(context, R.string.ui_59700ac3))
+                return@withContext StampSubmitResult.Failed(DemoModeHelper.str(context, R.string.stamp_err_token_missing))
             }
             valResp = executeAjaxPost(
                 context = context,
@@ -1266,7 +1265,7 @@ object NumeronApiClient {
             return@withContext StampSubmitResult.Failed(DemoModeHelper.str(context, R.string.ui_05480744))
         }
         if (isSessionExpiredResponse(valResp)) {
-            return@withContext StampSubmitResult.Failed(DemoModeHelper.str(context, R.string.ui_89ca911b))
+            return@withContext StampSubmitResult.Failed(DemoModeHelper.str(context, R.string.req_err_session_expired))
         }
 
         val trimmedVal = valResp.body.trim()
@@ -1298,7 +1297,7 @@ object NumeronApiClient {
         if (usedCachedToken && (delResp == null || isSessionExpiredResponse(delResp) || delResp.statusCode == 400 || delResp.statusCode == 500)) {
             val refreshed = fetchStampingState(context, forceRefreshSession = isSessionExpiredResponse(delResp))
                 ?: fetchStampingState(context, forceRefreshSession = true)
-                ?: return@withContext StampSubmitResult.Failed(DemoModeHelper.str(context, R.string.ui_89ca911b))
+                ?: return@withContext StampSubmitResult.Failed(DemoModeHelper.str(context, R.string.req_err_session_expired))
             token = refreshed.verificationToken
             if (token.isNotBlank()) {
                 delResp = executeAjaxPost(
@@ -1317,7 +1316,7 @@ object NumeronApiClient {
             }
         }
         if (isSessionExpiredResponse(delResp)) {
-            return@withContext StampSubmitResult.Failed(DemoModeHelper.str(context, R.string.ui_89ca911b))
+            return@withContext StampSubmitResult.Failed(DemoModeHelper.str(context, R.string.req_err_session_expired))
         }
         if (delResp == null || delResp.statusCode !in 200..299) {
             return@withContext StampSubmitResult.Failed(DemoModeHelper.str(context, R.string.ui_45b871df))

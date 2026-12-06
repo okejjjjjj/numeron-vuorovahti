@@ -505,7 +505,6 @@ internal object NumeronRequestsApi {
         infoText: String,
         isDelete: Boolean = false
     ): RequestSubmitResult = withContext(Dispatchers.IO) {
-        val en = DemoModeHelper.isEnglish(context)
         val baseUrl = UrlNormalizer.getSavedBaseUrl(context)
         if (baseUrl.isBlank()) {
             return@withContext RequestSubmitResult.Failed(DemoModeHelper.str(context, R.string.ui_59bcb5b4))
@@ -762,7 +761,6 @@ internal object NumeronRequestsApi {
         return try {
             val root = JSONObject(jsonStr)
             val dataArray = root.optJSONArray("data") ?: root.optJSONArray("Data") ?: return emptyList()
-            val en = DemoModeHelper.isEnglish(context)
             val list = ArrayList<PersonRequestItem>(dataArray.length())
 
             for (i in 0 until dataArray.length()) {

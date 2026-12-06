@@ -71,8 +71,8 @@ class QuickStampTileService : TileService() {
 
         tile.label = when {
             !hasKnownState -> DemoModeHelper.str(this, R.string.qs_tile_label)
-            isOutNext -> DemoModeHelper.str(this, R.string.qs_tile_clock_out)
-            else -> DemoModeHelper.str(this, R.string.qs_tile_clock_in)
+            isOutNext -> DemoModeHelper.str(this, R.string.stamp_btn_clock_out)
+            else -> DemoModeHelper.str(this, R.string.stamp_btn_clock_in)
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             tile.subtitle = when {

@@ -57,7 +57,6 @@ internal fun NativeStampView.parseShiftBounds(shiftTimes: String, referenceInDt:
 }
 
 internal fun NativeStampView.updateShiftProgressBar(state: StampingPageState, inDt: LocalDateTime?) {
-    val en = DemoModeHelper.isEnglish(context)
     if (!state.nextDirection.equals("OUT", ignoreCase = true) || state.shiftTimes.isBlank()) {
         shiftProgressContainer.visibility = View.GONE
         return
@@ -81,14 +80,14 @@ internal fun NativeStampView.updateShiftProgressBar(state: StampingPageState, in
 
     val statusLabel = when {
         remainingMins > 0L -> {
-            val dur = formatDurationCompact(remainingMins, en)
+            val dur = formatDurationCompact(remainingMins)
             DemoModeHelper.str(context, R.string.stamp_remaining_pct, dur, pct)
         }
         remainingMins == 0L -> {
             DemoModeHelper.str(context, R.string.ui_e5cff796)
         }
         else -> {
-            val over = formatDurationCompact(-remainingMins, en)
+            val over = formatDurationCompact(-remainingMins)
             DemoModeHelper.str(context, R.string.stamp_overtime_dur, over)
         }
     }
@@ -173,7 +172,7 @@ internal fun NativeStampView.detectCompletedShiftToday(state: StampingPageState)
     )
 }
 
-internal fun NativeStampView.formatDurationCompact(mins: Long, @Suppress("UNUSED_PARAMETER") en: Boolean = false): String {
+internal fun NativeStampView.formatDurationCompact(mins: Long): String {
     val h = mins / 60L
     val m = mins % 60L
     return when {
@@ -192,7 +191,6 @@ internal fun NativeStampView.updateWorkingStatusPill(completedOverride: Complete
         shiftProgressContainer.visibility = View.GONE
         return
     }
-    val en = DemoModeHelper.isEnglish(context)
 
     if (!state.nextDirection.equals("OUT", ignoreCase = true)) {
         shiftProgressContainer.visibility = View.GONE
@@ -202,10 +200,10 @@ internal fun NativeStampView.updateWorkingStatusPill(completedOverride: Complete
         if (completed != null) {
             val inStr = completed.inDt.format(NativeStampView.FMT_TIME)
             val outStr = completed.outDt.format(NativeStampView.FMT_TIME)
-            val durStr = formatDurationCompact(completed.actualMinutes, en)
+            val durStr = formatDurationCompact(completed.actualMinutes)
             val deltaPart = completed.deltaMinutes?.takeIf { it != 0L }?.let { d ->
                 val sign = if (d > 0L) "+" else "−"
-                val dStr = formatDurationCompact(abs(d), en)
+                val dStr = formatDurationCompact(abs(d))
                 ", $sign$dStr"
             }.orEmpty()
             val label = when {
@@ -243,7 +241,7 @@ internal fun NativeStampView.updateWorkingStatusPill(completedOverride: Complete
         val mins = Duration.between(inDt, now).toMinutes().coerceAtLeast(0L)
         if (mins <= 20L * 60L) {
             val timeStr = inDt.format(NativeStampView.FMT_TIME)
-            val durStr = formatDurationCompact(mins, en)
+            val durStr = formatDurationCompact(mins)
             txtWorkingPill.text = DemoModeHelper.str(context, R.string.stamp_pill_clocked_in, timeStr, durStr)
             workingPillBox.visibility = View.VISIBLE
             startWorkingDotPulse()

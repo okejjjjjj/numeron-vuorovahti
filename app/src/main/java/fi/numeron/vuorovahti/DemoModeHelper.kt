@@ -99,7 +99,6 @@ object DemoModeHelper {
         return !sysLang.equals("fi", ignoreCase = true)
     }
 
-    fun setDemoLanguage(context: Context, lang: String) = setAppLanguage(context, lang)
 
     @Volatile
     private var cachedEnResources: Pair<String, Resources>? = null
@@ -149,7 +148,7 @@ object DemoModeHelper {
         val variant = prefs.getInt("demo_shift_variant", 0)
         val today = LocalDate.now()
 
-        val shiftTitle = str(context, R.string.ui_8ea76a21)
+        val shiftTitle = str(context, R.string.notif_default_shift_title)
         val unitName = str(context, R.string.ui_121a8b54)
         val morningDesc = str(context, R.string.ui_386c8914)
         val eveningDesc = str(context, R.string.ui_f50d4143)
@@ -268,7 +267,7 @@ object DemoModeHelper {
                 timeToText = "",
                 info = str(context, R.string.ui_552d6a06),
                 statusCode = 50,
-                statusDescription = str(context, R.string.ui_01bf96af),
+                statusDescription = str(context, R.string.req_status_approved),
                 belongsToSeries = false,
                 approvedBy = "esimies@organisaatio.fi",
                 approvedDateMs = System.currentTimeMillis() - 3600_000L * 5
@@ -282,7 +281,7 @@ object DemoModeHelper {
                 timeToText = "",
                 info = "",
                 statusCode = 10,
-                statusDescription = str(context, R.string.ui_7c52c084),
+                statusDescription = str(context, R.string.req_status_pending),
                 belongsToSeries = false,
                 approvedBy = "",
                 approvedDateMs = null

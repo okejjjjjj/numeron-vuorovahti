@@ -2,17 +2,13 @@
 <resources>
     <string name="app_name">Numeron Vuorovahti</string>
     <string name="qs_tile_label">Pikaleimaus</string>
-    <string name="qs_tile_clock_in">Leimaa sisään</string>
-    <string name="qs_tile_clock_out">Leimaa ulos</string>
     <string name="qs_tile_status_in">Töissä</string>
     <string name="qs_tile_status_out">Ulkona</string>
     <string name="widget_label">Vuorovahti</string>
     <string name="widget_no_shifts">Ei tulevia vuoroja</string>
     <string name="widget_open_to_sync">Avaa sovellus synkronoidaksesi</string>
-    <string name="widget_stamp_in_short">SISÄÄN</string>
     <string name="notif_default_title">Vuoro alkaa klo 07:00</string>
     <string name="notif_default_subtitle">Aamuvuoro</string>
-    <string name="notif_stamp_in_full">LEIMAA SISÄÄN</string>
     <string name="demo_banner_text">DEMOTILA AKTIIVINEN – Kokeile leimausta, vuoroja ja ilmoituksia</string>
     <string name="nav_stamp">Leimaus</string>
     <string name="nav_requests">Toiveet</string>
@@ -85,8 +81,6 @@
     <string name="ui_a04c0dce">Leimauslomakkeen lataus epäonnistui. Tarkista yhteys ja yritä uudelleen.</string>
     <string name="ui_539c5e6b">NYKYINEN LEIMAUS</string>
     <string name="ui_9c1aeba1">Suunta</string>
-    <string name="ui_67e0a561">Sisään</string>
-    <string name="ui_f026cd11">Ulos</string>
     <string name="ui_2a6247ba">Päivämäärä</string>
     <string name="ui_8cd52795">Kellonaika</string>
     <string name="ui_c0692987">Lisätieto (pakollinen muokattaessa/poistettaessa)</string>
@@ -101,9 +95,7 @@
     <string name="ui_4d6f1f6b">Leimaus poistettu</string>
     <string name="ui_a4b30410">Sulje</string>
     <string name="ui_56d5a02a">Lisät</string>
-    <string name="ui_032082a9">Viikkoluettelo</string>
     <string name="ui_7dce5428">Etsi vuoroja ja vapaita</string>
-    <string name="ui_b60ddba9">Lisää toimintoja</string>
     <string name="ui_100fa311">Aseta organisaatio asetuksista</string>
     <string name="ui_317a4389">Lataus epäonnistui</string>
     <string name="ui_9a72d734">v</string>
@@ -157,7 +149,6 @@
     <string name="ui_257e3942">Myös vanhat</string>
     <string name="ui_573b3088">Poistetut</string>
     <string name="ui_68f7d08c">Demotila: Toiveen lisäys ei ole käytössä</string>
-    <string name="ui_e5b88172">Demotila</string>
     <string name="ui_d241e9fb">Haetaan toiveita…</string>
     <string name="ui_c7b2d390">Haku epäonnistui</string>
     <string name="ui_e27aa8ff">Ei toiveita tässä näkymässä.</string>
@@ -176,7 +167,6 @@
     <string name="ui_a0858a14">Alkaa klo</string>
     <string name="ui_76f5966f">Päättyy</string>
     <string name="ui_c145a307">Päättyy klo</string>
-    <string name="ui_963e71f9">Lisätieto</string>
     <string name="ui_1bfe065f">Valinnainen lisätieto</string>
     <string name="ui_99b6ea6d">Poista toive</string>
     <string name="ui_bce20acd">Loppupäivä ei voi olla ennen alkupäivää</string>
@@ -192,7 +182,6 @@
     <string name="ui_7d97999e">Vertaa toteutuneita tunteja julkaistuun jaksoon. Automaattinen seuranta alkaa seuraavasta uudesta jaksosta.</string>
     <string name="ui_617d1ac6">Korostaa muut kuin kotiyksikön työvuorot kalenterissa ja listassa</string>
     <string name="ui_c93a358a">Automaattinen kirjautuminen pysäytettiin virheellisen tunnuksen tai salasanan vuoksi. Tarkista tiedot ja tallenna.</string>
-    <string name="ui_08228954">Numeron Vuorovahti</string>
     <string name="ui_d501ad75">Yleiset</string>
     <string name="ui_872a78e9">Kalenteri</string>
     <string name="ui_a0ce1545">Ilmoitukset</string>
@@ -201,7 +190,6 @@
     <string name="ui_d626165f">Päivitä Google Playsta</string>
     <string name="ui_a877dc2f">Ulkoasu</string>
     <string name="ui_a82be9d0">Sovelluksen teema</string>
-    <string name="ui_c3f4907d">Auto</string>
     <string name="ui_be48c6d8">Vaalea</string>
     <string name="ui_7a977434">Tumma</string>
     <string name="ui_8c4a5c47">Kirjautuminen ja yhteys</string>
@@ -355,7 +343,6 @@
     <string name="ui_b12fdc7f">ESITETYT TOIVEET JA TILA</string>
     <string name="ui_99b60cf4">KUUKAUDEN TUNNIT JA LISÄT</string>
     <string name="chars_left">Merkkejä jäljellä: %1$d</string>
-    <string name="ui_85b128a8">Suoritetaan leimausta</string>
     <string name="ui_0ff63921">Valmistellaan yhteyttä…</string>
     <string name="ui_86fff094">Aikakatkaisu</string>
     <string name="ui_a6827352">Leimausta ei voitu vahvistaa ajoissa</string>
@@ -380,8 +367,6 @@
     <string name="ui_ecf4799b">Vahvistetaan kirjautuminen…</string>
     <string name="ui_5163a68f">Tarkista käyttäjätunnus ja salasana</string>
     <string name="ui_4425f7d9">Leimauspainiketta ei löytynyt sivulta</string>
-    <string name="ui_d30daf95">Uusitaan istuntoa…</string>
-    <string name="ui_89ca911b">Istunto vanhentunut</string>
     <string name="ui_39487790">Avaa sovellus ja tarkista kirjautuminen</string>
     <string name="ui_52b25e79">Vahvistetaan leimausta…</string>
     <string name="ui_b4b7e09d">Vahvistus viivästyi</string>
@@ -394,10 +379,7 @@
     <string name="ui_59bcb5b4">Organisaatiotunnus puuttuu</string>
     <string name="ui_7c5837bf">Leimaussivun lataus epäonnistui</string>
     <string name="ui_52d7f36d">Leimaussuuntaa ei tunnistettu</string>
-    <string name="ui_59700ac3">Turvatunniste puuttuu</string>
-    <string name="ui_ead027e5">Leimauksen tarkistus epäonnistui</string>
     <string name="ui_29f1f6a4">Leimaus ei kelpaa valitulle ajalle.</string>
-    <string name="ui_01dc99f0">Leimauksen tallennus epäonnistui</string>
     <string name="ui_bd437c34">Virheellinen leimaus</string>
     <string name="ui_05480744">Poiston tarkistus epäonnistui</string>
     <string name="ui_3db55ac7">Tätä leimausta ei voi poistaa.</string>
@@ -422,10 +404,8 @@
     <string name="ui_5e794dcb">Huomenna</string>
     <string name="ui_bf3bc037">Eilen</string>
     <string name="ui_b3124d45">Napauta avataksesi Vuorovahti</string>
-    <string name="ui_f29239cb">ULOS</string>
     <string name="ui_e910d5f3">&lt;p&gt;Unohtuneen leimauksen voi lisätä suoraan Leimaus-näkymän &lt;b&gt;Lisää puuttuva leimaus&lt;/b&gt; -toiminnolla.&lt;/p&gt;</string>
     <string name="ui_1caa24d7">&lt;p&gt;Järjestelmässä on lyhyt huoltokatko sunnuntain vastaisena yönä klo 02.00–03.00.&lt;/p&gt;</string>
-    <string name="ui_8ea76a21">Työvuoro</string>
     <string name="ui_f50d4143">Ilta • Hoitaja</string>
     <string name="ui_86486bfe">Yö • Hoitaja</string>
     <string name="ui_7682b2ff">Vuosiloma (Demo)</string>
@@ -435,8 +415,6 @@
     <string name="ui_db9d273d">Vuosiloma</string>
     <string name="ui_165e7136">Vapaapäivä</string>
     <string name="ui_552d6a06">Perhejuhla</string>
-    <string name="ui_01bf96af">Hyväksytty</string>
-    <string name="ui_7c52c084">Odottaa käsittelyä</string>
     <string name="ui_bf7c0a81">Työvuorotoiveet tulevalle jaksolle</string>
     <string name="ui_e97111fd">Päivitetty ohje työaikaleimauksiin</string>
     <string name="ui_6b731233">Suunniteltu huoltokatko viikonloppuna</string>

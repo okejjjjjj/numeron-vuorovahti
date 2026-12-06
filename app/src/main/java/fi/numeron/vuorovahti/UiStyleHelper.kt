@@ -1067,7 +1067,6 @@ object UiStyleHelper {
 
     fun formatUpdatedLabel(context: Context, savedAtMs: Long, isCache: Boolean): String {
         if (savedAtMs <= 0L) return ""
-        val en = DemoModeHelper.isEnglish(context)
         val dt = Instant.ofEpochMilli(savedAtMs).atZone(ZoneId.systemDefault()).toLocalDateTime()
         val timePart = if (dt.toLocalDate() == LocalDate.now()) {
             dt.format(FMT_TIME)

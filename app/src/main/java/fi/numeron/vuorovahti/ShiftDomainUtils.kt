@@ -356,7 +356,7 @@ internal object ShiftDomainUtils {
             ?.takeIf { !today.isAfter(it.deadlineDate) }
     }
 
-    fun getNewRequestBlockReason(context: Context, targetDate: LocalDate, @Suppress("UNUSED_PARAMETER") en: Boolean = false): String? {
+    fun getNewRequestBlockReason(context: Context, targetDate: LocalDate): String? {
         val today = LocalDate.now()
         val anchorMonday = resolvePeriodAnchorMonday(context)
         val targetIdx = resolvePeriodRange(targetDate, anchorMonday).index
@@ -385,7 +385,7 @@ internal object ShiftDomainUtils {
     }
 
     fun isNewRequestBlockedForPeriod(context: Context, targetDate: LocalDate): Boolean =
-        getNewRequestBlockReason(context, targetDate, en = false) != null
+        getNewRequestBlockReason(context, targetDate) != null
 
     private fun resolveFirstAllowedNewRequestDateWithDeadlines(
         context: Context,

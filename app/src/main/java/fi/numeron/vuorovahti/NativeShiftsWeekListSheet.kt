@@ -202,7 +202,7 @@ internal fun NativeShiftsView.showSurroundingDaysListSheet(initialDate: LocalDat
     }
 
     root.addView(
-        createDialogCloseButton(en) {
+        createDialogCloseButton {
             dialog.dismiss()
         },
         LayoutParams(LayoutParams.MATCH_PARENT, dp(40)).apply { topMargin = dp(6) }
@@ -596,7 +596,7 @@ internal fun NativeShiftsView.showSurroundingDaysListSheet(initialDate: LocalDat
                         background = UiStyleHelper.rippleHairlineBg(context, rBg, 8f, strokeHex = rBd)
                         setPadding(dp(10), dp(6), dp(10), dp(6))
                         setOnClickListener {
-                            val blockReason = getNewRequestBlockReason(entry.date, en)
+                            val blockReason = getNewRequestBlockReason(entry.date)
                             if (blockReason != null) {
                                 Toast.makeText(context, blockReason, Toast.LENGTH_SHORT).show()
                                 return@setOnClickListener

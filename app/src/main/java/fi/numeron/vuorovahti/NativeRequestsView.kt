@@ -303,7 +303,7 @@ class NativeRequestsView(
         openRequestFormSheet(requestId = null)
     }
 
-    private fun formatStatusLine(count: Int, timestampMs: Long, isCache: Boolean, en: Boolean): String {
+    private fun formatStatusLine(count: Int, timestampMs: Long, isCache: Boolean): String {
         val countPart = if (count == 1) {
             DemoModeHelper.str(context, R.string.req_count_one)
         } else {
@@ -336,7 +336,6 @@ class NativeRequestsView(
 
     private fun loadRequests(forceNetwork: Boolean, fromSwipe: Boolean = false) {
         val filter = currentFilter
-        val en = DemoModeHelper.isEnglish(context)
         val isDemo = DemoModeHelper.isDemoEnabled(context)
         loadJob?.cancel()
 
@@ -351,7 +350,7 @@ class NativeRequestsView(
         if (isDemo) {
             swipeRefresh.isRefreshing = false
             topLoadingBar.visibility = View.INVISIBLE
-            txtStatus.text = DemoModeHelper.str(context, R.string.ui_e5b88172)
+            txtStatus.text = DemoModeHelper.str(context, R.string.settings_org_preview_demo)
             val demoItems = DemoModeHelper.generateDemoRequests(context)
             renderRequestsIfChanged(if (filter == "removed") emptyList() else demoItems)
             return
@@ -372,7 +371,7 @@ class NativeRequestsView(
             if (!forceNetwork && (System.currentTimeMillis() - mem.second) < 45_000L) {
                 swipeRefresh.isRefreshing = false
                 topLoadingBar.visibility = View.INVISIBLE
-                txtStatus.text = formatStatusLine(mem.first.size, mem.second, isCache = false, en = en)
+                txtStatus.text = formatStatusLine(mem.first.size, mem.second, isCache = false)
                 return
             }
         }
@@ -422,7 +421,7 @@ class NativeRequestsView(
                 } else {
                     nowMs
                 }
-                txtStatus.text = formatStatusLine(result.items.size, tsMs, isCache = result.fromCache, en = en)
+                txtStatus.text = formatStatusLine(result.items.size, tsMs, isCache = result.fromCache)
             } else {
                 txtStatus.text = result.errorMessage ?: (DemoModeHelper.str(context, R.string.ui_c7b2d390))
                 if (cached == null) {
@@ -432,7 +431,7 @@ class NativeRequestsView(
         }
     }
 
-    private fun formatDateWithDow(date: LocalDate, en: Boolean, includeYear: Boolean = true): String {
+    private fun formatDateWithDow(date: LocalDate, includeYear: Boolean = true): String {
         val dow = ShiftDomainUtils.getWeekdaysShort(context)[date.dayOfWeek.value - 1]
         val dStr = date.format(if (includeYear) FMT_DATE else FMT_SHORT_DATE)
         return "$dow $dStr"
@@ -440,7 +439,6 @@ class NativeRequestsView(
 
     private fun renderRequests(items: List<PersonRequestItem>) {
         listContainer.removeAllViews()
-        val en = DemoModeHelper.isEnglish(context)
         val cardHex = UiStyleHelper.cardHex(context)
         val mutedColor = Color.parseColor(UiStyleHelper.textMutedHex(context))
 
@@ -547,11 +545,11 @@ class NativeRequestsView(
                 if (item.dateFrom != null) {
                     if (item.dateTo != null && item.dateTo != item.dateFrom) {
                         val sameYear = item.dateFrom.year == item.dateTo.year
-                        append(formatDateWithDow(item.dateFrom, en, includeYear = !sameYear))
+                        append(formatDateWithDow(item.dateFrom, includeYear = !sameYear))
                         append(" – ")
-                        append(formatDateWithDow(item.dateTo, en, includeYear = true))
+                        append(formatDateWithDow(item.dateTo, includeYear = true))
                     } else {
-                        append(formatDateWithDow(item.dateFrom, en, includeYear = true))
+                        append(formatDateWithDow(item.dateFrom, includeYear = true))
                     }
                 }
                 if (item.timeFromText.isNotEmpty() || item.timeToText.isNotEmpty()) {
@@ -625,8 +623,8 @@ class NativeRequestsView(
         }
     }
 
-    internal fun getNewRequestBlockReason(targetDate: LocalDate, en: Boolean): String? =
-        ShiftDomainUtils.getNewRequestBlockReason(context, targetDate, en)
+    internal fun getNewRequestBlockReason(targetDate: LocalDate): String? =
+        ShiftDomainUtils.getNewRequestBlockReason(context, targetDate)
 
     fun openRequestFormSheet(
         requestId: Int? = null,

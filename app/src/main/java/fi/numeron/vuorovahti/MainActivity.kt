@@ -543,7 +543,6 @@ class MainActivity : AppCompatActivity() {
         isDemo: Boolean
     ) {
         if (isFinishing || isDestroyed) return
-        val en = DemoModeHelper.isEnglish(this)
         when {
             syncCalendar && calId == null -> {
                 val msg = if (isDemo) {
@@ -694,7 +693,6 @@ class MainActivity : AppCompatActivity() {
             intent.removeExtra("IS_TEST")
 
             if (isTest) {
-                val en = DemoModeHelper.isEnglish(this)
                 val dir = DemoModeHelper.str(this, if (isEnding) R.string.stamp_dir_out else R.string.stamp_dir_in)
                 val msg = DemoModeHelper.str(this, R.string.test_notif_no_real_stamp, dir)
                 Toast.makeText(this, msg, Toast.LENGTH_LONG).show()

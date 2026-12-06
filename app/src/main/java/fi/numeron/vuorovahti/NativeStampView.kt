@@ -922,7 +922,6 @@ class NativeStampView(
         bulletinsJob?.cancel()
         applyThemeColors(reRenderState = false)
         updateLocalizedLabels()
-        val en = DemoModeHelper.isEnglish(context)
         if (DemoModeHelper.isDemoEnabled(context)) {
             val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             val currentlyIn = prefs.getBoolean("demo_stamped_in", false)
@@ -1362,7 +1361,6 @@ class NativeStampView(
         completed: CompletedShiftInfo? = detectCompletedShiftToday(state),
         nextShiftText: String? = resolveNextShiftTextFromMemory()
     ) {
-        val en = DemoModeHelper.isEnglish(context)
         val dimDisplayedShift = completed != null && !completed.displayedShiftIsUpcomingLater
 
         updateWorkingStatusPill(completed)
@@ -1550,7 +1548,6 @@ class NativeStampView(
                 earlyClockIn
             )
         if (needConfirm) {
-            val en = DemoModeHelper.isEnglish(context)
             val root = LinearLayout(context).apply {
                 orientation = VERTICAL
                 setPadding(dp(20), dp(4), dp(20), dp(8))
@@ -1573,7 +1570,7 @@ class NativeStampView(
                 earlyClockOut != null -> {
                     val (remMins, endDt) = earlyClockOut
                     val endStr = endDt.format(FMT_TIME)
-                    val remStr = formatDurationCompact(remMins, en)
+                    val remStr = formatDurationCompact(remMins)
                     DemoModeHelper.str(context, R.string.stamp_confirm_early_out, endStr, remStr)
                 }
                 upcomingShiftStart != null -> {
@@ -1636,7 +1633,6 @@ class NativeStampView(
     }
 
     private fun executePunchNow() {
-        val en = DemoModeHelper.isEnglish(context)
 
         if (DemoModeHelper.isDemoEnabled(context)) {
             val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -1778,7 +1774,6 @@ class NativeStampView(
             bulletinsCard.visibility = View.GONE
             return
         }
-        val en = DemoModeHelper.isEnglish(context)
         val latest = items.first()
         txtBulletinsCaption.text = DemoModeHelper.str(context, R.string.ui_12952415)
         val unread = NativeBulletinsSheet.isLatestBulletinUnread(context, latest)
@@ -1897,7 +1892,6 @@ class NativeStampView(
     }
 
     private fun buildDemoState(): StampingPageState {
-        val en = DemoModeHelper.isEnglish(context)
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val isIn = prefs.getBoolean("demo_stamped_in", false)
         val defaultHist = DemoModeHelper.defaultDemoStampHistory(context)

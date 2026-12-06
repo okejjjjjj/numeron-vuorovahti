@@ -251,7 +251,7 @@ internal fun NativeShiftsView.renderCalendarGridInternal() {
             if (pStats.shiftCount > 0) {
                 val pHours = ScheduleShareHelper.formatHours(pStats.totalMinutes, en)
                 val unitShort = DemoModeHelper.str(context, R.string.ui_9a72d734)
-                val pBreakdown = formatShiftBreakdown(pStats.morningCount, pStats.eveningCount, pStats.nightCount, en)
+                val pBreakdown = formatShiftBreakdown(pStats.morningCount, pStats.eveningCount, pStats.nightCount)
                 val pBreakdownSuffix = if (pBreakdown.isNotEmpty()) " • $pBreakdown" else ""
 
                 val hTv = TextView(context).apply {
@@ -985,7 +985,7 @@ internal fun NativeShiftsView.renderCalendarGridInternal() {
     if (shiftCount > 0) {
         lastMonthAllowance = ShiftAllowanceHelper.computeRangeAllowances(firstOfMonth, lastOfMonth, combinedMap)
         val hoursStr = ScheduleShareHelper.formatHours(totalMinutes, en)
-        val breakdown = formatShiftBreakdown(morningCount, eveningCount, nightCount, en)
+        val breakdown = formatShiftBreakdown(morningCount, eveningCount, nightCount)
 
         val shiftWord = DemoModeHelper.str(context, if (shiftCount == 1) R.string.shift_word_one else R.string.shift_word_many)
         txtSummaryMain.text = "$shiftCount $shiftWord  •  $hoursStr h"

@@ -1,7 +1,6 @@
 package fi.numeron.vuorovahti
 
 import android.content.Context
-import java.time.DayOfWeek
 import java.time.LocalDate
 
 /**
@@ -128,27 +127,5 @@ object ShiftRequestsHelper {
             }
         }
         return merged
-    }
-
-    fun hasAnyEntryInWeek(
-        context: Context,
-        date: LocalDate,
-        combinedMap: Map<LocalDate, CalendarDisplayDay>
-    ): Boolean {
-        val monday = date.with(DayOfWeek.MONDAY)
-        val sunday = monday.plusDays(6)
-        for (off in 0..6) {
-            val d = monday.plusDays(off.toLong())
-            val day = combinedMap[d]
-            if (day != null && (day.shifts.isNotEmpty() || day.absences.isNotEmpty() || day.requests.isNotEmpty())) {
-                return true
-            }
-        }
-        val cachedReqs = loadDistinctUserRequests(context)
-        return cachedReqs.any { item ->
-            val fromD = item.dateFrom ?: return@any false
-            val toD = item.dateTo ?: fromD
-            !toD.isBefore(monday) && !fromD.isAfter(sunday)
-        }
     }
 }

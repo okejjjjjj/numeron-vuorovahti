@@ -2,17 +2,13 @@
 <resources>
     <string name="app_name">Numeron Vuorovahti</string>
     <string name="qs_tile_label">Quick stamp</string>
-    <string name="qs_tile_clock_in">Clock in</string>
-    <string name="qs_tile_clock_out">Clock out</string>
     <string name="qs_tile_status_in">Clocked in</string>
     <string name="qs_tile_status_out">Clocked out</string>
     <string name="widget_label">Vuorovahti</string>
     <string name="widget_no_shifts">No upcoming shifts</string>
     <string name="widget_open_to_sync">Open app to sync</string>
-    <string name="widget_stamp_in_short">IN</string>
     <string name="notif_default_title">Shift starts at 07:00</string>
     <string name="notif_default_subtitle">Morning shift</string>
-    <string name="notif_stamp_in_full">CLOCK IN</string>
     <string name="demo_banner_text">DEMO MODE ACTIVE – Try stamping, shifts &amp; notifications</string>
     <string name="nav_stamp">Stamp</string>
     <string name="nav_requests">Requests</string>
@@ -85,8 +81,6 @@
     <string name="ui_a04c0dce">Could not load stamp form. Check connection and try again.</string>
     <string name="ui_539c5e6b">CURRENT STAMP</string>
     <string name="ui_9c1aeba1">Direction</string>
-    <string name="ui_67e0a561">In</string>
-    <string name="ui_f026cd11">Out</string>
     <string name="ui_2a6247ba">Date</string>
     <string name="ui_8cd52795">Time</string>
     <string name="ui_c0692987">Note (required for edit/delete)</string>
@@ -101,9 +95,7 @@
     <string name="ui_4d6f1f6b">Stamp deleted</string>
     <string name="ui_a4b30410">Close</string>
     <string name="ui_56d5a02a">Allowances</string>
-    <string name="ui_032082a9">Weekly list</string>
     <string name="ui_7dce5428">Search shifts and free weekends</string>
-    <string name="ui_b60ddba9">More actions</string>
     <string name="ui_100fa311">Set organization in Settings</string>
     <string name="ui_317a4389">Could not load</string>
     <string name="ui_9a72d734">sh</string>
@@ -157,7 +149,6 @@
     <string name="ui_257e3942">All / Old</string>
     <string name="ui_573b3088">Removed</string>
     <string name="ui_68f7d08c">Demo mode: Adding requests is disabled</string>
-    <string name="ui_e5b88172">Demo mode</string>
     <string name="ui_d241e9fb">Loading requests…</string>
     <string name="ui_c7b2d390">Failed to load</string>
     <string name="ui_e27aa8ff">No requests in this view.</string>
@@ -176,7 +167,6 @@
     <string name="ui_a0858a14">Start time</string>
     <string name="ui_76f5966f">End date</string>
     <string name="ui_c145a307">End time</string>
-    <string name="ui_963e71f9">Note</string>
     <string name="ui_1bfe065f">Optional note</string>
     <string name="ui_99b6ea6d">Delete request</string>
     <string name="ui_bce20acd">End date cannot be before start date</string>
@@ -192,7 +182,6 @@
     <string name="ui_7d97999e">Compares worked hours against the published period. Automatic tracking starts from the next new period.</string>
     <string name="ui_617d1ac6">Highlights shifts outside your home unit in the calendar and list</string>
     <string name="ui_c93a358a">Automatic login paused after a rejected password. Please verify your credentials and save.</string>
-    <string name="ui_08228954">Numeron Vuorovahti</string>
     <string name="ui_d501ad75">General</string>
     <string name="ui_872a78e9">Calendar</string>
     <string name="ui_a0ce1545">Alerts</string>
@@ -201,7 +190,6 @@
     <string name="ui_d626165f">Update on Google Play</string>
     <string name="ui_a877dc2f">Appearance</string>
     <string name="ui_a82be9d0">App theme</string>
-    <string name="ui_c3f4907d">Auto</string>
     <string name="ui_be48c6d8">Light</string>
     <string name="ui_7a977434">Dark</string>
     <string name="ui_8c4a5c47">Login and connection</string>
@@ -355,7 +343,6 @@
     <string name="ui_b12fdc7f">MY REQUESTS &amp; STATUS</string>
     <string name="ui_99b60cf4">MONTHLY HOURS &amp; ALLOWANCES</string>
     <string name="chars_left">Characters left: %1$d</string>
-    <string name="ui_85b128a8">Recording stamp</string>
     <string name="ui_0ff63921">Preparing connection…</string>
     <string name="ui_86fff094">Timed out</string>
     <string name="ui_a6827352">Stamp could not be confirmed in time</string>
@@ -380,8 +367,6 @@
     <string name="ui_ecf4799b">Confirming sign-in…</string>
     <string name="ui_5163a68f">Check username and password</string>
     <string name="ui_4425f7d9">Stamp button not found on page</string>
-    <string name="ui_d30daf95">Refreshing session…</string>
-    <string name="ui_89ca911b">Session expired</string>
     <string name="ui_39487790">Open the app and check login</string>
     <string name="ui_52b25e79">Confirming stamp…</string>
     <string name="ui_b4b7e09d">Confirmation delayed</string>
@@ -394,10 +379,7 @@
     <string name="ui_59bcb5b4">Organization not configured</string>
     <string name="ui_7c5837bf">Could not load stamping page</string>
     <string name="ui_52d7f36d">Could not detect stamp direction</string>
-    <string name="ui_59700ac3">Security token missing</string>
-    <string name="ui_ead027e5">Stamp validation failed</string>
     <string name="ui_29f1f6a4">Stamp is not valid for this time.</string>
-    <string name="ui_01dc99f0">Could not save stamp</string>
     <string name="ui_bd437c34">Invalid stamp</string>
     <string name="ui_05480744">Delete validation failed</string>
     <string name="ui_3db55ac7">This stamp cannot be deleted.</string>
@@ -422,10 +404,8 @@
     <string name="ui_5e794dcb">Tomorrow</string>
     <string name="ui_bf3bc037">Yesterday</string>
     <string name="ui_b3124d45">Tap to open Vuorovahti</string>
-    <string name="ui_f29239cb">OUT</string>
     <string name="ui_e910d5f3">&lt;p&gt;If you forget to clock in or out, you can add a missing stamp directly from the &lt;b&gt;Stamp&lt;/b&gt; tab.&lt;/p&gt;</string>
     <string name="ui_1caa24d7">&lt;p&gt;Short maintenance break on Sunday between 02:00 and 03:00.&lt;/p&gt;</string>
-    <string name="ui_8ea76a21">Work shift</string>
     <string name="ui_f50d4143">Evening • Nurse</string>
     <string name="ui_86486bfe">Night • Nurse</string>
     <string name="ui_7682b2ff">Annual leave (Demo)</string>
@@ -435,8 +415,6 @@
     <string name="ui_db9d273d">Annual leave</string>
     <string name="ui_165e7136">Day off</string>
     <string name="ui_552d6a06">Family event</string>
-    <string name="ui_01bf96af">Approved</string>
-    <string name="ui_7c52c084">Pending</string>
     <string name="ui_bf7c0a81">Shift requests for upcoming period</string>
     <string name="ui_e97111fd">Updated time stamping instructions</string>
     <string name="ui_6b731233">Planned maintenance window</string>

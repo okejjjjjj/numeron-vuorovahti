@@ -940,7 +940,6 @@ internal class SettingsUiKit(private val context: Context) {
     }
 
     fun showUnsavedChangesSheet(
-        en: Boolean,
         onDiscard: () -> Unit,
         onSaveNow: () -> Unit,
         onDismiss: () -> Unit
@@ -1013,7 +1012,6 @@ internal class SettingsUiKit(private val context: Context) {
     }
 
     fun checkForAppUpdate(
-        @Suppress("UNUSED_PARAMETER") en: Boolean,
         isDialogDismissedProvider: () -> Boolean,
         updateBanner: View,
         updateBannerSubTv: TextView,

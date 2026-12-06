@@ -143,7 +143,6 @@ class ShiftReminderReceiver : BroadcastReceiver() {
                 AppCoroutines.launchIo {
                     try {
                         val count = CalendarChangeTracker.revertAllChanges(appCtx)
-                        val en = DemoModeHelper.isEnglish(appCtx)
                         withContext(Dispatchers.Main) {
                             val msg = DemoModeHelper.str(appCtx, R.string.cal_chg_reverted_count, count)
                             Toast.makeText(appCtx, msg, Toast.LENGTH_LONG).show()
@@ -741,7 +740,6 @@ class ShiftReminderReceiver : BroadcastReceiver() {
             windowStartMs: Long = 0L
         ) {
             val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            val en = DemoModeHelper.isEnglish(context)
             ensureLivePillNotificationChannel(context, nm)
 
             val stampPi = createStampPendingIntent(context, notifId, isEnding, isTest)
@@ -1002,7 +1000,6 @@ class ShiftReminderReceiver : BroadcastReceiver() {
                 return
             }
 
-            val en = DemoModeHelper.isEnglish(context)
             val notifId = when {
                 isTest -> NOTIF_ID_REMINDER_TEST
                 isEnding -> NOTIF_ID_REMINDER_OUT
@@ -1062,7 +1059,6 @@ class ShiftReminderReceiver : BroadcastReceiver() {
         ) {
             if (!canPostNotifications(context)) return
 
-            val en = DemoModeHelper.isEnglish(context)
             val notifId = if (isEnding) NOTIF_ID_FORGOTTEN_GUARD_OUT else NOTIF_ID_FORGOTTEN_GUARD_IN
             val contentTitle = DemoModeHelper.str(
                 context,
@@ -1110,7 +1106,6 @@ class ShiftReminderReceiver : BroadcastReceiver() {
 
         fun showCalendarChangesNotification(context: Context, changes: List<CalendarChangeItem>) {
             if (changes.isEmpty() || !canPostNotifications(context)) return
-            val en = DemoModeHelper.isEnglish(context)
             val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             ensureNotificationChannel(context, nm)
 
@@ -1309,7 +1304,6 @@ class ShiftReminderReceiver : BroadcastReceiver() {
                 val notifiedIds = prefs.getStringSet("notified_request_ids", emptySet())?.toMutableSet() ?: mutableSetOf()
                 val baselineInitialized = prefs.getBoolean("requests_baseline_initialized", false) || notifiedIds.isNotEmpty()
                 val nowMs = System.currentTimeMillis()
-                val en = DemoModeHelper.isEnglish(context)
                 var changed = false
                 var processedFound = 0
                 val currentActiveKeys = HashSet<String>()

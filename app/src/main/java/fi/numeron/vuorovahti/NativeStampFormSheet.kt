@@ -108,7 +108,6 @@ internal fun NativeStampView.showReasonCodeDialog() {
 }
 
 internal fun NativeStampView.showStampFormSheet(stampId: Long?) {
-    val en = DemoModeHelper.isEnglish(context)
     if (DemoModeHelper.isDemoEnabled(context)) {
         Toast.makeText(
             context,
@@ -204,7 +203,7 @@ internal fun NativeStampView.showStampFormSheet(stampId: Long?) {
         silentRefreshJob = null
     }
     root.addView(
-        createSheetCloseButton(en) { dialog.dismiss() },
+        createSheetCloseButton { dialog.dismiss() },
         LayoutParams(LayoutParams.MATCH_PARENT, dp(40)).apply { topMargin = dp(6) }
     )
 
@@ -294,7 +293,7 @@ internal fun NativeStampView.showStampFormSheet(stampId: Long?) {
             applyTheme(altBg)
         }
         val btnDirIn = Button(context).apply {
-            text = DemoModeHelper.str(context, R.string.ui_67e0a561)
+            text = DemoModeHelper.str(context, R.string.stamp_dir_in)
             isAllCaps = false
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
             minWidth = 0
@@ -303,7 +302,7 @@ internal fun NativeStampView.showStampFormSheet(stampId: Long?) {
             minimumHeight = dp(36)
         }
         val btnDirOut = Button(context).apply {
-            text = DemoModeHelper.str(context, R.string.ui_f026cd11)
+            text = DemoModeHelper.str(context, R.string.stamp_dir_out)
             isAllCaps = false
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
             minWidth = 0
@@ -829,7 +828,7 @@ internal fun NativeStampView.showStampFormSheet(stampId: Long?) {
     }
 }
 
-internal fun NativeStampView.createSheetCloseButton(en: Boolean, onClick: () -> Unit): Button =
+internal fun NativeStampView.createSheetCloseButton(onClick: () -> Unit): Button =
     Button(context).apply {
         text = DemoModeHelper.str(context, R.string.ui_a4b30410)
         isAllCaps = false

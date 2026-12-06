@@ -523,7 +523,6 @@ internal object NativeBulletinsSheet {
         val initialVisible = filterVisibleBulletins(context, items)
         if (initialVisible.isEmpty()) return
 
-        val en = DemoModeHelper.isEnglish(context)
         val dp = { v: Int -> UiStyleHelper.dp(context, v) }
         val accentHex = UiStyleHelper.accentHex(context)
         val accentColor = Color.parseColor(accentHex)

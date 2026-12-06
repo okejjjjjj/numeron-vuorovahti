@@ -53,7 +53,6 @@ object ScheduleShareHelper {
         periodStart: LocalDate,
         periodEnd: LocalDate
     ) {
-        val en = DemoModeHelper.isEnglish(context)
         val dp = { v: Int -> UiStyleHelper.dp(context, v) }
         val btnBg = UiStyleHelper.headerCellHex(context)
         val softTextColor = Color.parseColor(UiStyleHelper.textSoftHex(context))
@@ -173,7 +172,6 @@ object ScheduleShareHelper {
         allDayMap: Map<LocalDate, CalendarDisplayDay>,
         asImage: Boolean
     ) {
-        val en = DemoModeHelper.isEnglish(context)
         val (_, title) = buildPeriodTitle(context, periodStart, periodEnd)
         if (asImage) {
             shareAsPng(context, title, periodStart, periodEnd, allDayMap)
