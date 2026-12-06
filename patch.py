@@ -1,28 +1,23 @@
 #!/usr/bin/env python3
-# Numeron Vuorovahti - Osa 1: Bugit, kilpatilanteet, elinkaarisuojat & UI-säikeen I/O (patch.py)
+# Numeron Vuorovahti - Osa 2: Optimoinnit & kirjoitusvain-kenttien poisto (patch.py)
 #
-# 1. SessionCookieStore.kt:
-#    - Korjaa 2-numeroisen Expires-vuoden tulkinnan RFC 6265 §5.1.1:n mukaiseksi
-#      (70..99 -> 19xx, 00..69 -> 20xx), jotta esim. 01-Jan-70 vanhentaa evästeen eikä käänny 2070:ksi
-#    - Nostaa inline Regex("\\bUTC$", ...) luokkatason vakioksi COOKIE_EXPIRES_UTC_REGEX
-# 2. NativeStampFormSheet.kt:
-#    - Tallentaa reloadReasonCodesForCurrentSelection()-korutiinin reasonCodesJob-kenttään,
-#      peruu edellisen haun suunnan vaihtuessa ja dialogin sulkeutuessa, sekä varmistaa vastauksen
-#      palatessa että selectedDir vastaa yhä pyydettyä suuntaa
-# 3. NativeShiftsWeekListSheet.kt:
-#    - Siirtää var activeJob: Job? = null ennen dialog.setOnDismissListener-lohkoa ja peruu
-#      activeJobin sulkukäsittelijässä
-#    - Esilataa ShiftRequestsHelper.loadDistinctUserRequests(context) IO-säikeessä loadWeek()-
-#      korutiinissa ja välittää sen renderEntries()-metodille pois pääsäikeeltä
-# 4. QuickStampActivity.kt:
-#    - Peruu myös Live-pillerin päivityshälytyksen (cancelLivePillUpdateAlarm) processIntent()-metodissa
-#    - Päivittää widgetin ja pika-asetusruudun myös StampSubmitResult.AlreadyInDirection-haarassa
-# 5. QuickStampGreetingHelper.kt:
-#    - Poistaa päättyvän arkipyhän virheellisesti laukaisevan todayHoliday-haaran
-#      (joulu- ja juhannusaatto osuvat jo edeltävään tomorrowHoliday-tarkistukseen)
-# 6. SettingsDialogHelper.kt:
-#    - Siirtää onBulletinsChanged-callbackin NumeronCacheStore.loadCachedBulletins()-luvun
-#      dialogScope.launch + Dispatchers.IO -säikeeseen pois pääsäikeeltä
+# 1. UiStyleHelper.kt, SettingsDialogHelper.kt & SettingsSystemHelper.kt:
+#    - Lisää @Volatile-välimuistin teema-asetukselle (cachedThemeMode) sekä setThemeMode()- ja
+#      invalidateThemeCache()-metodit (poistaa kymmenet toistuvat SharedPreferences-haut per piirto)
+#    - Tallentaa teeman SettingsDialogHelper.kt:ssä UiStyleHelper.setThemeMode()-kutsulla ja
+#      nollaa välimuistin SettingsSystemHelper.wipeLocalAppData()-metodissa
+# 2. PeriodBalanceManager.kt:
+#    - Keskitetään pääsäiketurvallinen levytallennus schedulePersistLocked()-apumetodiin ja
+#      otetaan se käyttöön myös saveManualBaseline()- ja removeBaseline()-metodeissa
+#    - Poistaa kirjoitusvain-kentät DayBalanceInfo.relatedMoveTimes ja PeriodBalanceResult.baseline
+# 3. NativeRequestsFormSheet.kt:
+#    - Optimoi monipäiväisen toiveen estotarkistuksen hyppäämään suoraan 3 viikon jakson rajan yli
+#      (jopa 366 tarkistuksen sijaan 1–20 jakson tarkistusta)
+# 4. NumeronParser.kt, NumeronApiClient.kt & NativeShiftsWeekListSheet.kt:
+#    - Poistaa kirjoitusvain-kentän DayListEntry.weekLabel, sen HTML-parsinnan (currentWeekLabel /
+#      .schedule-week-separator) ja buildDemoWeekEntries-laskennan
+# 5. ShiftSyncCoordinator.kt & ShiftReminderReceiver.kt:
+#    - Poistaa kirjoitusvain-kentän SyncResult.extendedIncluded ja sen viittaukset
 #
 # Huom: app/build.gradle.kts-versiota ei koroteta, koska .github/workflows/build.yml hoitaa versionkorotuksen.
 
@@ -56,359 +51,539 @@ def write_text_keep_nl(path: Path, content: str, nl: str) -> None:
     path.write_bytes(out.encode("utf-8"))
 
 
-def ensure_import_exact(text: str, import_line: str) -> str:
-    if re.search(r"^" + re.escape(import_line) + r"\s*$", text, flags=re.MULTILINE):
-        return text
-    matches = list(re.finditer(r"^import [^\n]+$", text, flags=re.MULTILINE))
-    if matches:
-        last = matches[-1]
-        return text[: last.end()] + "\n" + import_line + text[last.end() :]
-    return import_line + "\n" + text
+def strip_comments_keep_tpl(code: str) -> str:
+    out = []
+    i = 0
+    n = len(code)
+    in_s = in_t = in_lc = in_bc = False
+    while i < n:
+        if in_lc:
+            if code[i] == "\n":
+                in_lc = False
+                out.append("\n")
+            i += 1
+            continue
+        if in_bc:
+            if code[i : i + 2] == "*/":
+                in_bc = False
+                i += 2
+                continue
+            if code[i] == "\n":
+                out.append("\n")
+            i += 1
+            continue
+        if in_t:
+            if code[i : i + 3] == '"""':
+                in_t = False
+                i += 3
+                out.append(" ")
+                continue
+            if code[i] == "$":
+                if i + 1 < n and code[i + 1] == "{":
+                    depth = 1
+                    j = i + 2
+                    while j < n and depth > 0:
+                        if code[j] == "{":
+                            depth += 1
+                        elif code[j] == "}":
+                            depth -= 1
+                        j += 1
+                    out.append(" " + code[i + 2 : j - 1] + " ")
+                    i = j
+                    continue
+                m = re.match(r"\$([A-Za-z_][A-Za-z0-9_]*)", code[i:])
+                if m:
+                    out.append(" " + m.group(1) + " ")
+                    i += len(m.group(0))
+                    continue
+            if code[i] == "\n":
+                out.append("\n")
+            i += 1
+            continue
+        if in_s:
+            if code[i] == "\\" and i + 1 < n:
+                i += 2
+                continue
+            if code[i] == '"':
+                in_s = False
+                i += 1
+                out.append(" ")
+                continue
+            if code[i] == "$":
+                if i + 1 < n and code[i + 1] == "{":
+                    depth = 1
+                    j = i + 2
+                    while j < n and depth > 0:
+                        if code[j] == "{":
+                            depth += 1
+                        elif code[j] == "}":
+                            depth -= 1
+                        j += 1
+                    out.append(" " + code[i + 2 : j - 1] + " ")
+                    i = j
+                    continue
+                m = re.match(r"\$([A-Za-z_][A-Za-z0-9_]*)", code[i:])
+                if m:
+                    out.append(" " + m.group(1) + " ")
+                    i += len(m.group(0))
+                    continue
+            i += 1
+            continue
+        if code[i : i + 2] == "//":
+            in_lc = True
+            i += 2
+            continue
+        if code[i : i + 2] == "/*":
+            in_bc = True
+            i += 2
+            continue
+        if code[i : i + 3] == '"""':
+            in_t = True
+            i += 3
+            continue
+        if code[i] == '"':
+            in_s = True
+            i += 1
+            continue
+        out.append(code[i])
+        i += 1
+    return "".join(out)
 
 
-# 1. SessionCookieStore.kt
-def patch_session_cookie_store(path: Path) -> bool:
+def remove_unused_imports_in_text(text: str) -> str:
+    body = strip_comments_keep_tpl(
+        "\n".join(
+            l for l in text.splitlines()
+            if not l.strip().startswith(("import ", "package "))
+        )
+    )
+    out_lines = []
+    for l in text.splitlines(keepends=True):
+        ls = l.strip()
+        if ls.startswith("import ") and not ls.endswith(".*"):
+            sym = ls.split(".")[-1].strip()
+            if " as " in sym:
+                sym = sym.split(" as ")[-1].strip()
+            if not re.search(r"\b" + re.escape(sym) + r"\b", body):
+                continue
+        out_lines.append(l)
+    return "".join(out_lines)
+
+
+# 1. UiStyleHelper.kt
+def patch_ui_style_helper(path: Path) -> bool:
     text, nl = read_text_keep_nl(path)
     orig = text
 
-    old_block = """    private val COOKIE_EXPIRES_DASH_REGEX = Regex("(\\\\d{1,2})-([A-Za-z]{3})-(\\\\d{2,4})")
+    old_theme = """    fun getThemeMode(context: Context): String {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val saved = prefs.getString(PREF_THEME_MODE, null)?.trim()
+        if (saved == THEME_SYSTEM || saved == THEME_LIGHT || saved == THEME_DARK || saved == THEME_AMOLED) {
+            return saved
+        }
+        return if (prefs.getBoolean("amoled_black_theme", false)) THEME_AMOLED else THEME_SYSTEM
+    }"""
 
-    private fun isCookieExpiredByExpires(rawExpiresValue: String, now: Instant): Boolean {
-        val clean = rawExpiresValue.trim()
-        if (clean.isEmpty()) return false
-        val normalized = COOKIE_EXPIRES_DASH_REGEX.replace(clean) { m ->
-            val yr = m.groupValues[3].let { if (it.length == 2) "20$it" else it }
-            "${m.groupValues[1]} ${m.groupValues[2]} $yr"
-        }.replace(Regex("\\\\bUTC$", RegexOption.IGNORE_CASE), "GMT")"""
+    new_theme = """    @Volatile
+    private var cachedThemeMode: String? = null
 
-    new_block = """    private val COOKIE_EXPIRES_DASH_REGEX = Regex("(\\\\d{1,2})-([A-Za-z]{3})-(\\\\d{2,4})")
-    private val COOKIE_EXPIRES_UTC_REGEX = Regex("\\\\bUTC$", RegexOption.IGNORE_CASE)
+    fun invalidateThemeCache() {
+        cachedThemeMode = null
+    }
 
-    private fun isCookieExpiredByExpires(rawExpiresValue: String, now: Instant): Boolean {
-        val clean = rawExpiresValue.trim()
-        if (clean.isEmpty()) return false
-        val normalized = COOKIE_EXPIRES_DASH_REGEX.replace(clean) { m ->
-            val rawYr = m.groupValues[3]
-            val yr = if (rawYr.length == 2) {
-                val n = rawYr.toIntOrNull()
-                if (n != null && n >= 70) "19$rawYr" else "20$rawYr"
-            } else {
-                rawYr
-            }
-            "${m.groupValues[1]} ${m.groupValues[2]} $yr"
-        }.replace(COOKIE_EXPIRES_UTC_REGEX, "GMT")"""
+    fun setThemeMode(context: Context, mode: String) {
+        val normalized = when (mode.trim()) {
+            THEME_LIGHT -> THEME_LIGHT
+            THEME_DARK -> THEME_DARK
+            THEME_AMOLED -> THEME_AMOLED
+            else -> THEME_SYSTEM
+        }
+        cachedThemeMode = normalized
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putString(PREF_THEME_MODE, normalized)
+            .putBoolean("amoled_black_theme", normalized == THEME_AMOLED)
+            .apply()
+    }
 
-    if "COOKIE_EXPIRES_UTC_REGEX" not in text and old_block in text:
-        text = text.replace(old_block, new_block, 1)
+    fun getThemeMode(context: Context): String {
+        cachedThemeMode?.let { return it }
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val saved = prefs.getString(PREF_THEME_MODE, null)?.trim()
+        val resolved = if (saved == THEME_SYSTEM || saved == THEME_LIGHT || saved == THEME_DARK || saved == THEME_AMOLED) {
+            saved
+        } else if (prefs.getBoolean("amoled_black_theme", false)) {
+            THEME_AMOLED
+        } else {
+            THEME_SYSTEM
+        }
+        cachedThemeMode = resolved
+        return resolved
+    }"""
+
+    if "private var cachedThemeMode:" not in text and old_theme in text:
+        text = text.replace(old_theme, new_theme, 1)
 
     if text != orig:
         write_text_keep_nl(path, text, nl)
-        print("  [PÄIVITETTY] SessionCookieStore.kt: RFC 6265 -vuositulkinta & COOKIE_EXPIRES_UTC_REGEX")
+        print("  [PÄIVITETTY] UiStyleHelper.kt: @Volatile-teemavälimuisti, setThemeMode() & invalidateThemeCache()")
         return True
-    print("  [OK - jo sovellettu] SessionCookieStore.kt")
+    print("  [OK - jo sovellettu] UiStyleHelper.kt")
     return False
 
 
-# 2. NativeStampFormSheet.kt
-def patch_native_stamp_form_sheet(path: Path) -> bool:
-    text, nl = read_text_keep_nl(path)
+# 2. SettingsDialogHelper.kt & SettingsSystemHelper.kt
+def patch_settings_theme_cache(pkg: Path) -> list[Path]:
+    touched: list[Path] = []
+
+    sdh = pkg / "SettingsDialogHelper.kt"
+    text, nl = read_text_keep_nl(sdh)
     orig = text
-
-    old_jobs = """    var activeStampSheetJob: Job? = null
-    var silentRefreshJob: Job? = null
-    dialog.setOnDismissListener {
-        activeStampSheetJob?.cancel()
-        activeStampSheetJob = null
-        silentRefreshJob?.cancel()
-        silentRefreshJob = null
-    }"""
-
-    new_jobs = """    var activeStampSheetJob: Job? = null
-    var silentRefreshJob: Job? = null
-    var reasonCodesJob: Job? = null
-    dialog.setOnDismissListener {
-        activeStampSheetJob?.cancel()
-        activeStampSheetJob = null
-        silentRefreshJob?.cancel()
-        silentRefreshJob = null
-        reasonCodesJob?.cancel()
-        reasonCodesJob = null
-    }"""
-
-    if "var reasonCodesJob: Job? = null" not in text and old_jobs in text:
-        text = text.replace(old_jobs, new_jobs, 1)
-
-    old_reload = """        fun reloadReasonCodesForCurrentSelection() {
-            scope.launch {
-                val updatedCodes = NumeronApiClient.fetchForgottenStampReasonCodes(
-                    context = context,
-                    date = selectedDate,
-                    time = selectedTime,
-                    direction = selectedDir,
-                    stampId = panelState.stampId
-                )
-                if (dialog.isShowing && !updatedCodes.isNullOrEmpty()) {
-                    reasonList = updatedCodes
-                    refreshRcButton()
-                }
-            }
-        }"""
-
-    new_reload = """        fun reloadReasonCodesForCurrentSelection() {
-            val reqDir = selectedDir
-            reasonCodesJob?.cancel()
-            reasonCodesJob = scope.launch {
-                val updatedCodes = NumeronApiClient.fetchForgottenStampReasonCodes(
-                    context = context,
-                    date = selectedDate,
-                    time = selectedTime,
-                    direction = reqDir,
-                    stampId = panelState.stampId
-                )
-                if (dialog.isShowing && selectedDir == reqDir && !updatedCodes.isNullOrEmpty()) {
-                    reasonList = updatedCodes
-                    refreshRcButton()
-                }
-            }
-        }"""
-
-    if old_reload in text:
-        text = text.replace(old_reload, new_reload, 1)
-
+    text = text.replace("            val newAmoledTheme = (selectedThemeMode == UiStyleHelper.THEME_AMOLED)\n", "")
+    old_prefs_theme = (
+        "                    .putString(UiStyleHelper.PREF_THEME_MODE, selectedThemeMode)\n"
+        '                    .putBoolean("amoled_black_theme", newAmoledTheme)\n'
+    )
+    if old_prefs_theme in text:
+        text = text.replace(old_prefs_theme, "", 1)
+    old_lang_call = "                DemoModeHelper.setAppLanguage(appCtxForSave, selectedAppLanguage)"
+    new_lang_call = (
+        "                UiStyleHelper.setThemeMode(appCtxForSave, selectedThemeMode)\n"
+        "                DemoModeHelper.setAppLanguage(appCtxForSave, selectedAppLanguage)"
+    )
+    if "UiStyleHelper.setThemeMode(appCtxForSave, selectedThemeMode)" not in text and old_lang_call in text:
+        text = text.replace(old_lang_call, new_lang_call, 1)
     if text != orig:
-        write_text_keep_nl(path, text, nl)
-        print("  [PÄIVITETTY] NativeStampFormSheet.kt: reasonCodesJob-peruminen & suunnan kilpatilannesuoja")
-        return True
-    print("  [OK - jo sovellettu] NativeStampFormSheet.kt")
-    return False
+        write_text_keep_nl(sdh, text, nl)
+        print("  [PÄIVITETTY] SettingsDialogHelper.kt: teematallennus UiStyleHelper.setThemeMode()-kutsulla")
+        touched.append(sdh)
+    else:
+        print("  [OK - jo sovellettu] SettingsDialogHelper.kt")
+
+    ssh = pkg / "SettingsSystemHelper.kt"
+    text, nl = read_text_keep_nl(ssh)
+    orig = text
+    old_inv = "        DemoModeHelper.invalidateLanguageCache()"
+    new_inv = (
+        "        DemoModeHelper.invalidateLanguageCache()\n"
+        "        UiStyleHelper.invalidateThemeCache()"
+    )
+    if "UiStyleHelper.invalidateThemeCache()" not in text and old_inv in text:
+        text = text.replace(old_inv, new_inv, 1)
+    if text != orig:
+        write_text_keep_nl(ssh, text, nl)
+        print("  [PÄIVITETTY] SettingsSystemHelper.kt: UiStyleHelper.invalidateThemeCache() tietojen poistoon")
+        touched.append(ssh)
+    else:
+        print("  [OK - jo sovellettu] SettingsSystemHelper.kt")
+
+    return touched
 
 
-# 3. NativeShiftsWeekListSheet.kt
-def patch_week_list_sheet(path: Path) -> bool:
+# 3. PeriodBalanceManager.kt
+def patch_period_balance_manager(path: Path) -> bool:
     text, nl = read_text_keep_nl(path)
     orig = text
 
-    text = ensure_import_exact(text, "import kotlinx.coroutines.Dispatchers")
-    text = ensure_import_exact(text, "import kotlinx.coroutines.withContext")
+    old_day_dc = """    val actualEndText: String = "",
+    val relatedMoveDate: LocalDate? = null,
+    val relatedMoveTimes: String = ""
+)"""
+    new_day_dc = """    val actualEndText: String = "",
+    val relatedMoveDate: LocalDate? = null
+)"""
+    if old_day_dc in text:
+        text = text.replace(old_day_dc, new_day_dc, 1)
 
-    old_dismiss = """    var returnedToParent = false
-    dialog.setOnDismissListener {
-        if (!returnedToParent && onDismissReturn != null) {
-            returnedToParent = true
-            onDismissReturn.invoke()
+    text = text.replace("    val baseline: PeriodBaseline,\n", "", 1)
+    text = text.replace("            baseline = baseline,\n", "")
+
+    old_persist_calls = """            version++
+            persistLocked(context)
+        }
+        return true
+    }
+
+    fun removeBaseline(context: Context, periodStart: LocalDate) {
+        synchronized(lock) {
+            ensureLoadedLocked(context)
+            if (baselines.remove(periodStart) != null) {
+                version++
+                persistLocked(context)
+            }
         }
     }
 
-    root.addView(
-        createDialogCloseButton {
-            dialog.dismiss()
-        },
-        LayoutParams(LayoutParams.MATCH_PARENT, dp(40)).apply { topMargin = dp(6) }
-    )
-    dialog.show()
-
-    var activeAnchor = initialDate
-    var activeJob: Job? = null
-    val weekFields = WeekFields.ISO
-
-    fun renderEntries(entries: List<DayListEntry>, focusDate: LocalDate?) {
-        itemsHost.removeAllViews()
-        var targetView: View? = null
-        val weekHasWorkOrAbsence = entries.any { it.shifts.isNotEmpty() || it.absences.isNotEmpty() }
-        val combinedMap = buildCombinedDayMap()
-        val cachedUserRequests = ShiftRequestsHelper.loadDistinctUserRequests(context)"""
-
-    new_dismiss = """    var activeAnchor = initialDate
-    var activeJob: Job? = null
-    var returnedToParent = false
-    dialog.setOnDismissListener {
-        activeJob?.cancel()
-        activeJob = null
-        if (!returnedToParent && onDismissReturn != null) {
-            returnedToParent = true
-            onDismissReturn.invoke()
-        }
-    }
-
-    root.addView(
-        createDialogCloseButton {
-            dialog.dismiss()
-        },
-        LayoutParams(LayoutParams.MATCH_PARENT, dp(40)).apply { topMargin = dp(6) }
-    )
-    dialog.show()
-
-    val weekFields = WeekFields.ISO
-
-    fun renderEntries(
-        entries: List<DayListEntry>,
-        focusDate: LocalDate?,
-        cachedUserRequests: List<PersonRequestItem>
+    private fun updateCachedOutcomeIfChanged(
+        context: Context,
+        periodStart: LocalDate,
+        plannedMinutes: Int,
+        effectiveMinutes: Int,
+        diffMinutes: Int,
+        creditedSickDays: Int,
+        creditedSickMinutes: Int
     ) {
-        itemsHost.removeAllViews()
-        var targetView: View? = null
-        val weekHasWorkOrAbsence = entries.any { it.shifts.isNotEmpty() || it.absences.isNotEmpty() }
-        val combinedMap = buildCombinedDayMap()"""
-
-    if old_dismiss in text:
-        text = text.replace(old_dismiss, new_dismiss, 1)
-
-    old_load = """        activeJob = scope.launch {
-            val list = if (DemoModeHelper.isDemoEnabled(context)) {
-                buildDemoWeekEntries(wkMon)
-            } else {
-                NumeronApiClient.fetchDayListEntries(context, targetAnchor)
-            }
-            if (dialog.isShowing && activeAnchor == targetAnchor) {
-                renderEntries(list, scrollToDate)
-            }
-        }"""
-
-    new_load = """        activeJob = scope.launch {
-            val list = if (DemoModeHelper.isDemoEnabled(context)) {
-                buildDemoWeekEntries(wkMon)
-            } else {
-                NumeronApiClient.fetchDayListEntries(context, targetAnchor)
-            }
-            val cachedUserRequests = withContext(Dispatchers.IO) {
-                ShiftRequestsHelper.loadDistinctUserRequests(context)
-            }
-            if (dialog.isShowing && activeAnchor == targetAnchor) {
-                renderEntries(list, scrollToDate, cachedUserRequests)
-            }
-        }"""
-
-    if old_load in text:
-        text = text.replace(old_load, new_load, 1)
-
-    if text != orig:
-        write_text_keep_nl(path, text, nl)
-        print("  [PÄIVITETTY] NativeShiftsWeekListSheet.kt: activeJob-peruminen & toiveiden IO-esilataus")
-        return True
-    print("  [OK - jo sovellettu] NativeShiftsWeekListSheet.kt")
-    return False
-
-
-# 4. QuickStampActivity.kt
-def patch_quick_stamp_activity(path: Path) -> bool:
-    text, nl = read_text_keep_nl(path)
-    orig = text
-
-    old_cancel = """        if (notifId > 0) {
-            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            nm.cancel(notifId)
-        }"""
-
-    new_cancel = """        if (notifId > 0) {
-            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            nm.cancel(notifId)
-            ShiftReminderReceiver.cancelLivePillUpdateAlarm(this, notifId)
-        }"""
-
-    if "ShiftReminderReceiver.cancelLivePillUpdateAlarm(this, notifId)" not in text and old_cancel in text:
-        text = text.replace(old_cancel, new_cancel, 1)
-
-    old_already = """                is StampSubmitResult.AlreadyInDirection -> {
-                    ShiftReminderReceiver.recordLocalStampCompleted(this@QuickStampActivity, stampedIn = wantIn)
-                    showFinalState("""
-
-    new_already = """                is StampSubmitResult.AlreadyInDirection -> {
-                    ShiftReminderReceiver.recordLocalStampCompleted(this@QuickStampActivity, stampedIn = wantIn)
-                    ShiftWidgetProvider.updateAllWidgets(this@QuickStampActivity)
-                    QuickStampTileService.requestTileUpdate(this@QuickStampActivity)
-                    showFinalState("""
-
-    if old_already in text:
-        text = text.replace(old_already, new_already, 1)
-
-    if text != orig:
-        write_text_keep_nl(path, text, nl)
-        print("  [PÄIVITETTY] QuickStampActivity.kt: Live-hälytyksen peruminen & widget/tile-päivitys AlreadyInDirection-tilassa")
-        return True
-    print("  [OK - jo sovellettu] QuickStampActivity.kt")
-    return False
-
-
-# 5. QuickStampGreetingHelper.kt
-def patch_quick_stamp_greeting_helper(path: Path) -> bool:
-    text, nl = read_text_keep_nl(path)
-    orig = text
-
-    old_holiday = """                // 4. Arkipyhävapaa tänään (aatto) tai huomenna
-                val showHolidays = context.getSharedPreferences(ShiftDomainUtils.PREFS_NAME, Context.MODE_PRIVATE)
-                    .getBoolean("show_finnish_holidays", true)
-                val todayHoliday = if (showHolidays) FinnishHolidays.getHolidayName(context, today) else null
-                val tomorrowHoliday = if (showHolidays) FinnishHolidays.getHolidayName(context, tomorrow) else null
-                if (tomorrowHoliday != null && !hasWorkOn(tomorrow)) {
-                    return GreetingContext.HOLIDAY_TOMORROW to tomorrowHoliday
+        val today = LocalDate.now()
+        synchronized(lock) {
+            ensureLoadedLocked(context)
+            val existing = baselines[periodStart] ?: return
+            if (existing.isFrozen) return
+            val shouldFreezeNow = existing.periodEnd.isBefore(today.minusDays(DAILY_DETAIL_RETENTION_DAYS))
+            val sameStats = existing.lastEffectiveMinutes == effectiveMinutes &&
+                existing.lastDiffMinutes == diffMinutes &&
+                existing.lastCreditedSickDays == creditedSickDays &&
+                existing.lastCreditedSickMinutes == creditedSickMinutes
+            if (!sameStats || shouldFreezeNow) {
+                baselines[periodStart] = existing.copy(
+                    plannedDays = if (shouldFreezeNow) emptyMap() else existing.plannedDays,
+                    isFrozen = shouldFreezeNow,
+                    frozenPlannedMinutes = if (shouldFreezeNow) plannedMinutes else existing.frozenPlannedMinutes,
+                    lastEffectiveMinutes = effectiveMinutes,
+                    lastDiffMinutes = diffMinutes,
+                    lastCreditedSickDays = creditedSickDays,
+                    lastCreditedSickMinutes = creditedSickMinutes
+                )
+                if (shouldFreezeNow) version++
+                val appCtx = context.applicationContext
+                if (Looper.myLooper() == Looper.getMainLooper()) {
+                    AppCoroutines.launchIo {
+                        synchronized(lock) {
+                            persistLocked(appCtx)
+                        }
+                    }
+                } else {
+                    persistLocked(appCtx)
                 }
-                if (todayHoliday != null && !hasWorkOn(tomorrow)) {
-                    return GreetingContext.HOLIDAY_TOMORROW to todayHoliday
-                }"""
+            }
+        }
+    }"""
 
-    new_holiday = """                // 4. Arkipyhävapaa huomenna (kattaa myös joulu- ja juhannusaaton)
-                val showHolidays = context.getSharedPreferences(ShiftDomainUtils.PREFS_NAME, Context.MODE_PRIVATE)
-                    .getBoolean("show_finnish_holidays", true)
-                val tomorrowHoliday = if (showHolidays) FinnishHolidays.getHolidayName(context, tomorrow) else null
-                if (tomorrowHoliday != null && !hasWorkOn(tomorrow)) {
-                    return GreetingContext.HOLIDAY_TOMORROW to tomorrowHoliday
-                }"""
+    new_persist_calls = """            version++
+            schedulePersistLocked(context)
+        }
+        return true
+    }
 
-    if old_holiday in text:
-        text = text.replace(old_holiday, new_holiday, 1)
+    fun removeBaseline(context: Context, periodStart: LocalDate) {
+        synchronized(lock) {
+            ensureLoadedLocked(context)
+            if (baselines.remove(periodStart) != null) {
+                version++
+                schedulePersistLocked(context)
+            }
+        }
+    }
+
+    private fun schedulePersistLocked(context: Context) {
+        val appCtx = context.applicationContext
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            AppCoroutines.launchIo {
+                synchronized(lock) {
+                    persistLocked(appCtx)
+                }
+            }
+        } else {
+            persistLocked(appCtx)
+        }
+    }
+
+    private fun updateCachedOutcomeIfChanged(
+        context: Context,
+        periodStart: LocalDate,
+        plannedMinutes: Int,
+        effectiveMinutes: Int,
+        diffMinutes: Int,
+        creditedSickDays: Int,
+        creditedSickMinutes: Int
+    ) {
+        val today = LocalDate.now()
+        synchronized(lock) {
+            ensureLoadedLocked(context)
+            val existing = baselines[periodStart] ?: return
+            if (existing.isFrozen) return
+            val shouldFreezeNow = existing.periodEnd.isBefore(today.minusDays(DAILY_DETAIL_RETENTION_DAYS))
+            val sameStats = existing.lastEffectiveMinutes == effectiveMinutes &&
+                existing.lastDiffMinutes == diffMinutes &&
+                existing.lastCreditedSickDays == creditedSickDays &&
+                existing.lastCreditedSickMinutes == creditedSickMinutes
+            if (!sameStats || shouldFreezeNow) {
+                baselines[periodStart] = existing.copy(
+                    plannedDays = if (shouldFreezeNow) emptyMap() else existing.plannedDays,
+                    isFrozen = shouldFreezeNow,
+                    frozenPlannedMinutes = if (shouldFreezeNow) plannedMinutes else existing.frozenPlannedMinutes,
+                    lastEffectiveMinutes = effectiveMinutes,
+                    lastDiffMinutes = diffMinutes,
+                    lastCreditedSickDays = creditedSickDays,
+                    lastCreditedSickMinutes = creditedSickMinutes
+                )
+                if (shouldFreezeNow) version++
+                schedulePersistLocked(context)
+            }
+        }
+    }"""
+
+    if "private fun schedulePersistLocked(" not in text and old_persist_calls in text:
+        text = text.replace(old_persist_calls, new_persist_calls, 1)
+
+    old_move_assign = """            val addedTimes = if (aInfo.actualStartText.isNotEmpty() && aInfo.actualEndText.isNotEmpty()) {
+                "${aInfo.actualStartText}–${aInfo.actualEndText}"
+            } else {
+                ""
+            }
+            val removedTimes = if (rInfo.plannedStartText.isNotEmpty() && rInfo.plannedEndText.isNotEmpty()) {
+                "${rInfo.plannedStartText}–${rInfo.plannedEndText}"
+            } else {
+                ""
+            }
+            dayDetails[cand.removedDate] = rInfo.copy(
+                relatedMoveDate = cand.addedDate,
+                relatedMoveTimes = addedTimes
+            )
+            dayDetails[cand.addedDate] = aInfo.copy(
+                relatedMoveDate = cand.removedDate,
+                relatedMoveTimes = removedTimes
+            )"""
+
+    new_move_assign = """            dayDetails[cand.removedDate] = rInfo.copy(relatedMoveDate = cand.addedDate)
+            dayDetails[cand.addedDate] = aInfo.copy(relatedMoveDate = cand.removedDate)"""
+
+    if old_move_assign in text:
+        text = text.replace(old_move_assign, new_move_assign, 1)
 
     if text != orig:
         write_text_keep_nl(path, text, nl)
-        print("  [PÄIVITETTY] QuickStampGreetingHelper.kt: poistettu päättyvän pyhäpäivän virheellinen tervehdys")
+        print("  [PÄIVITETTY] PeriodBalanceManager.kt: schedulePersistLocked() & relatedMoveTimes/baseline poistettu")
         return True
-    print("  [OK - jo sovellettu] QuickStampGreetingHelper.kt")
+    print("  [OK - jo sovellettu] PeriodBalanceManager.kt")
     return False
 
 
-# 6. SettingsDialogHelper.kt
-def patch_settings_dialog_helper(path: Path) -> bool:
+# 4. NativeRequestsFormSheet.kt
+def patch_requests_form_sheet(path: Path) -> bool:
     text, nl = read_text_keep_nl(path)
     orig = text
 
-    old_bul_cb = """                onBulletinsChanged = {
-                    onBulletinsChanged()
-                    if (!isDialogDismissed) {
-                        val freshCached = if (DemoModeHelper.isDemoEnabled(context)) {
-                            DemoModeHelper.generateDemoBulletins(context)
-                        } else {
-                            NumeronCacheStore.loadCachedBulletins(context)
-                        }
-                        updateBulletinsButtonLabel(freshCached)
+    old_loop = """            if (!isEdit) {
+                var blockMsg = getNewRequestBlockReason(dateFrom)
+                if (blockMsg == null && effectiveEnd.isAfter(dateFrom)) {
+                    var cursor = dateFrom.plusDays(1)
+                    var guardDays = 0
+                    while (!cursor.isAfter(effectiveEnd) && guardDays < 366) {
+                        blockMsg = getNewRequestBlockReason(cursor)
+                        if (blockMsg != null) break
+                        cursor = cursor.plusDays(1)
+                        guardDays++
                     }
-                }"""
-
-    new_bul_cb = """                onBulletinsChanged = {
-                    onBulletinsChanged()
-                    if (!isDialogDismissed) {
-                        dialogScope.launch {
-                            val freshCached = withContext(Dispatchers.IO) {
-                                if (DemoModeHelper.isDemoEnabled(context)) {
-                                    DemoModeHelper.generateDemoBulletins(context)
-                                } else {
-                                    NumeronCacheStore.loadCachedBulletins(context)
-                                }
-                            }
-                            if (!isDialogDismissed) {
-                                updateBulletinsButtonLabel(freshCached)
-                            }
-                        }
+                    if (blockMsg == null) {
+                        blockMsg = getNewRequestBlockReason(effectiveEnd)
                     }
-                }"""
+                }
+                if (blockMsg != null) {"""
 
-    if old_bul_cb in text:
-        text = text.replace(old_bul_cb, new_bul_cb, 1)
+    new_loop = """            if (!isEdit) {
+                val anchorMonday = ShiftDomainUtils.resolvePeriodAnchorMonday(context)
+                var blockMsg: String? = null
+                var cursor = dateFrom
+                var guardPeriods = 0
+                while (!cursor.isAfter(effectiveEnd) && guardPeriods < 24) {
+                    blockMsg = getNewRequestBlockReason(cursor)
+                    if (blockMsg != null) break
+                    cursor = ShiftDomainUtils.resolvePeriodRange(cursor, anchorMonday).end.plusDays(1)
+                    guardPeriods++
+                }
+                if (blockMsg == null) {
+                    blockMsg = getNewRequestBlockReason(effectiveEnd)
+                }
+                if (blockMsg != null) {"""
+
+    if old_loop in text:
+        text = text.replace(old_loop, new_loop, 1)
 
     if text != orig:
         write_text_keep_nl(path, text, nl)
-        print("  [PÄIVITETTY] SettingsDialogHelper.kt: tiedotteiden välimuistiluku siirretty IO-säikeeseen")
+        print("  [PÄIVITETTY] NativeRequestsFormSheet.kt: jaksokohtainen estotarkistus (hyppää 3 vk jaksojen yli)")
         return True
-    print("  [OK - jo sovellettu] SettingsDialogHelper.kt")
+    print("  [OK - jo sovellettu] NativeRequestsFormSheet.kt")
     return False
+
+
+# 5. DayListEntry.weekLabel & SyncResult.extendedIncluded poisto
+SIMPLE_CLEANUPS: list[tuple[str, list[tuple[str, str]]]] = [
+    (
+        "NumeronParser.kt",
+        [
+            ("    val weekLabel: String,\n", ""),
+            (
+                """        val entries = mutableListOf<DayListEntry>()
+        var currentWeekLabel = ""
+
+        for (el in doc.select(".schedule-week-separator, div.schedule-day-container[date]")) {
+            if (el.hasClass("schedule-week-separator")) {
+                currentWeekLabel = el.selectFirst(".schedule-week-separator-text")
+                    ?.text()
+                    ?.replace(WHITESPACE_REGEX, " ")
+                    ?.trim()
+                    .orEmpty()
+                continue
+            }""",
+                """        val entries = mutableListOf<DayListEntry>()
+
+        for (el in doc.select("div.schedule-day-container[date]")) {""",
+            ),
+            ("                    weekLabel = currentWeekLabel,\n", ""),
+        ],
+    ),
+    (
+        "NumeronApiClient.kt",
+        [
+            ('                            weekLabel = "",\n', ""),
+            ('                    weekLabel = "",\n', ""),
+        ],
+    ),
+    (
+        "NativeShiftsWeekListSheet.kt",
+        [
+            ('    val weekLabel = "${wkMon.format(FMT_SHORT_DATE)}–${wkMon.plusDays(6).format(FMT_DATE_SINGLE)}"\n', ""),
+            ("                weekLabel = weekLabel,\n", ""),
+        ],
+    ),
+    (
+        "ShiftSyncCoordinator.kt",
+        [
+            (
+                """    data class SyncResult(
+        val shifts: List<WorkShift>,
+        val fetchedMonths: Set<YearMonth>,
+        val extendedIncluded: Boolean
+    )""",
+                """    data class SyncResult(
+        val shifts: List<WorkShift>,
+        val fetchedMonths: Set<YearMonth>
+    )""",
+            ),
+            (
+                """        SyncResult(
+            shifts = merged,
+            fetchedMonths = fetchedMonths,
+            extendedIncluded = allExtendedSucceeded
+        )""",
+                """        SyncResult(
+            shifts = merged,
+            fetchedMonths = fetchedMonths
+        )""",
+            ),
+        ],
+    ),
+    (
+        "ShiftReminderReceiver.kt",
+        [
+            (
+                "ShiftSyncCoordinator.SyncResult(emptyList(), emptySet(), extendedIncluded = false)",
+                "ShiftSyncCoordinator.SyncResult(emptyList(), emptySet())",
+            ),
+        ],
+    ),
+]
 
 
 def main() -> int:
@@ -421,20 +596,36 @@ def main() -> int:
     changed = 0
 
     for fname, fn in [
-        ("SessionCookieStore.kt", patch_session_cookie_store),
-        ("NativeStampFormSheet.kt", patch_native_stamp_form_sheet),
-        ("NativeShiftsWeekListSheet.kt", patch_week_list_sheet),
-        ("QuickStampActivity.kt", patch_quick_stamp_activity),
-        ("QuickStampGreetingHelper.kt", patch_quick_stamp_greeting_helper),
-        ("SettingsDialogHelper.kt", patch_settings_dialog_helper),
+        ("UiStyleHelper.kt", patch_ui_style_helper),
+        ("PeriodBalanceManager.kt", patch_period_balance_manager),
+        ("NativeRequestsFormSheet.kt", patch_requests_form_sheet),
     ]:
         p = pkg / fname
         if not p.exists():
             print(f"[VIRHE] Tiedostoa ei löytynyt: {fname}")
             return 1
-        print(f"Käsitellään: {p.relative_to(root)}")
         if fn(p):
             changed += 1
+
+    changed += len(patch_settings_theme_cache(pkg))
+
+    for fname, pairs in SIMPLE_CLEANUPS:
+        p = pkg / fname
+        if not p.exists():
+            print(f"[VIRHE] Tiedostoa ei löytynyt: {fname}")
+            return 1
+        text, nl = read_text_keep_nl(p)
+        orig = text
+        for old_s, new_s in pairs:
+            if old_s in text:
+                text = text.replace(old_s, new_s)
+        text = remove_unused_imports_in_text(text)
+        if text != orig:
+            write_text_keep_nl(p, text, nl)
+            print(f"  [PÄIVITETTY] {fname}")
+            changed += 1
+        else:
+            print(f"  [OK - jo sovellettu] {fname}")
 
     print(f"\nValmis! Muokattuja tiedostoja: {changed}.")
     print("Huom: app/build.gradle.kts-versiota ei korotettu, koska build.yml hoitaa versionkorotuksen.")
