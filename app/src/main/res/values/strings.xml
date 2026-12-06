@@ -32,7 +32,7 @@
     <string name="ui_c6fe4149">TODAY</string>
     <string name="ui_9739d358">TIME STAMPING</string>
     <string name="ui_21acb1f4">Reason code</string>
-    <string name="ui_07970f68">Comment</string>
+    <string name="ui_07970f68">Note</string>
     <string name="ui_168fad48">Write a note if needed</string>
     <string name="ui_b92978a4">Add missing stamp</string>
     <string name="ui_d5cddb57">LATEST STAMPS</string>
@@ -43,7 +43,7 @@
     <string name="ui_83c99d11">Period balance</string>
     <string name="ui_53c64688">Welcome</string>
     <string name="ui_d2107101">Set organization ID in Settings</string>
-    <string name="ui_698c8260">Open Settings</string>
+    <string name="ui_698c8260">Open settings</string>
     <string name="ui_5c37539c">Check login</string>
     <string name="ui_8fb23563">Login failed – please check username and password in Settings</string>
     <string name="ui_b5ccad75">Updating…</string>
@@ -89,13 +89,13 @@
     <string name="ui_f026cd11">Out</string>
     <string name="ui_2a6247ba">Date</string>
     <string name="ui_8cd52795">Time</string>
-    <string name="ui_c0692987">Comment (required for edit/delete)</string>
+    <string name="ui_c0692987">Note (required for edit/delete)</string>
     <string name="ui_949c0083">Write a note</string>
     <string name="ui_0cf2248b">Save</string>
     <string name="ui_f8c6aad9">Delete</string>
-    <string name="ui_81196800">Please enter a comment when editing a stamp.</string>
+    <string name="ui_81196800">Please enter a note when editing a stamp.</string>
     <string name="ui_2d93a757">Stamp saved</string>
-    <string name="ui_0cffc1ba">Please enter a comment before deleting.</string>
+    <string name="ui_0cffc1ba">Please enter a note before deleting.</string>
     <string name="ui_12218c3f">DELETE STAMP</string>
     <string name="ui_df0d8d68">Are you sure you want to delete this stamp?</string>
     <string name="ui_4d6f1f6b">Stamp deleted</string>
@@ -108,8 +108,8 @@
     <string name="ui_317a4389">Could not load</string>
     <string name="ui_9a72d734">sh</string>
     <string name="ui_12b7fd53">SL cred.</string>
-    <string name="ui_949e0355">Removes saved comparison hours and balance tracking for this list only. Shifts and hours in the calendar remain unchanged.</string>
-    <string name="ui_5a92e504">Overwrites saved comparison hours for this list with the currently loaded hours and resets the balance difference to ±0.</string>
+    <string name="ui_949e0355">Removes saved comparison hours and balance tracking for this period only. Shifts and hours in the calendar remain unchanged.</string>
+    <string name="ui_5a92e504">Overwrites saved comparison hours for this period with the currently loaded hours and resets the balance difference to ±0.</string>
     <string name="ui_791b57fd">CALENDAR ACTIONS</string>
     <string name="ui_c19b91c2">Jump to today</string>
     <string name="ui_d3ad06ae">Refresh month</string>
@@ -126,7 +126,7 @@
     <string name="ui_2d6c7cd3">Update comparison hours</string>
     <string name="ui_00da0f83">Remove tracking</string>
     <string name="ui_37c91299">Comparison hours will be saved automatically once the period\'s shifts are loaded.</string>
-    <string name="ui_63619efe">No original comparison hours are saved for this period. Tracking starts automatically from the next new schedule.</string>
+    <string name="ui_63619efe">No original comparison hours are saved for this period. Tracking starts automatically from the next new period.</string>
     <string name="ui_21efdda2">Start tracking with these shifts</string>
     <string name="ui_2df31d8a">Comparison hours saved for this period</string>
     <string name="ui_11049dad">Share PNG</string>
@@ -134,7 +134,7 @@
     <string name="ui_8ae24e96">Added shift (originally off)</string>
     <string name="ui_08f75b9d">"My request: "</string>
     <string name="ui_a638e01a">No scheduled shifts</string>
-    <string name="ui_ab145813">"Note: "</string>
+    <string name="ui_ab145813">"Comment: "</string>
     <string name="ui_994ab9b1">JUMP TO MONTH &amp; YEAR</string>
     <string name="ui_7693efb2">Current month</string>
     <string name="ui_84aaccd8">Demo shift synced across views</string>
@@ -142,7 +142,7 @@
     <string name="ui_448458fe">← Prev week</string>
     <string name="ui_ccadf1b8">Next week →</string>
     <string name="ui_0e466331">+ Request</string>
-    <string name="ui_d38cd966">Other location</string>
+    <string name="ui_d38cd966">Other unit</string>
     <string name="ui_be5b76af">No shifts or requests</string>
     <string name="ui_f9a1c7c7">No matches found in loaded months. Browse forward in the calendar to load future schedules.</string>
     <string name="ui_5a61bd57">QUICK SHIFT &amp; FREE WEEKEND FINDER</string>
@@ -151,7 +151,7 @@
     <string name="ui_7aa8f1bd">Morning</string>
     <string name="ui_cd7d34c7">Evening</string>
     <string name="ui_98f9b672">Night</string>
-    <string name="ui_e4be8b72">Leaves</string>
+    <string name="ui_e4be8b72">Leave</string>
     <string name="ui_fb0e4405">Add</string>
     <string name="ui_42ba9a75">Active</string>
     <string name="ui_257e3942">All / Old</string>
@@ -176,7 +176,7 @@
     <string name="ui_a0858a14">Start time</string>
     <string name="ui_76f5966f">End date</string>
     <string name="ui_c145a307">End time</string>
-    <string name="ui_963e71f9">Info / Note</string>
+    <string name="ui_963e71f9">Note</string>
     <string name="ui_1bfe065f">Optional note</string>
     <string name="ui_99b6ea6d">Delete request</string>
     <string name="ui_bce20acd">End date cannot be before start date</string>
@@ -189,10 +189,10 @@
     <string name="ui_c5ed3800">Demo mode recognized! Save settings to enable demo mode.</string>
     <string name="ui_36fc19d3">Credentials are stored only on your device and sent solely to the Numeron address you enter. They are never shared with third parties or external servers.</string>
     <string name="ui_faed1df2">This deletes saved credentials, session cookies, organization settings, period balance history, and local caches from the app.</string>
-    <string name="ui_7d97999e">Compares worked hours against the published schedule. Automatic tracking starts from the next new schedule.</string>
-    <string name="ui_617d1ac6">Highlights shifts outside your main unit in the calendar and list</string>
+    <string name="ui_7d97999e">Compares worked hours against the published period. Automatic tracking starts from the next new period.</string>
+    <string name="ui_617d1ac6">Highlights shifts outside your home unit in the calendar and list</string>
     <string name="ui_c93a358a">Automatic login paused after a rejected password. Please verify your credentials and save.</string>
-    <string name="ui_08228954">Vuorovahti</string>
+    <string name="ui_08228954">Numeron Vuorovahti</string>
     <string name="ui_d501ad75">General</string>
     <string name="ui_872a78e9">Calendar</string>
     <string name="ui_a0ce1545">Alerts</string>
@@ -227,7 +227,7 @@
     <string name="ui_785b54a2">Battery optimization</string>
     <string name="ui_63a55a53">Calendar sync</string>
     <string name="ui_1d9f2dec">Sync shifts to Google Calendar</string>
-    <string name="ui_790e5d4c">Automatically export work shifts and vacations to the selected calendar</string>
+    <string name="ui_790e5d4c">Automatically export work shifts and leave to the selected calendar</string>
     <string name="ui_d00a352c">Target calendar</string>
     <string name="ui_f1f9014b">Loading calendars…</string>
     <string name="ui_4bb0a19c">SELECT TARGET CALENDAR</string>
@@ -241,21 +241,21 @@
     <string name="ui_452c6e5d">Night shift</string>
     <string name="ui_5715babd">Periods, balance &amp; highlights</string>
     <string name="ui_e0b683d4">Show 3-week shift periods</string>
-    <string name="ui_cdaa07cb">Marks 3-week schedule boundaries in the Shifts calendar</string>
-    <string name="ui_e706a128">Track 3-week period hour balance</string>
+    <string name="ui_cdaa07cb">Marks 3-week period boundaries in the Shifts calendar</string>
+    <string name="ui_e706a128">Track period hour balance</string>
     <string name="ui_d0b8aa4d">Show Finnish public holidays</string>
     <string name="ui_3dfb1972">Highlights national holidays in red on the Shifts calendar</string>
     <string name="ui_66c21b42">Short rest warning (&lt; 11 h)</string>
     <string name="ui_ca795625">Marks days where rest between consecutive shifts is under 11 hours</string>
-    <string name="ui_8339744f">Highlight shifts at other locations</string>
-    <string name="ui_c31d1f3f">Home unit / ward (separate multiple with ,)</string>
+    <string name="ui_8339744f">Highlight shifts in other units</string>
+    <string name="ui_c31d1f3f">Home unit (separate multiple with commas)</string>
     <string name="ui_3bf6949d">e.g. E-ward, 2576</string>
     <string name="ui_9de8ef69">Reminders and notifications</string>
     <string name="ui_fb1acf52">Shift stamp reminders</string>
     <string name="ui_f92cc78b">Notification before shift start and end with quick-stamp action</string>
     <string name="ui_1ec9e937">Reminder before shift (min)</string>
     <string name="ui_d9e98247">Status bar countdown pill</string>
-    <string name="ui_e8a198c1">Shows live countdown to shift start/end in Android 16 Live Alerts</string>
+    <string name="ui_e8a198c1">Shows a live countdown to shift start/end via Android 16 Live Updates</string>
     <string name="ui_f4190378">Forgot-to-stamp safety check</string>
     <string name="ui_e5c4f8d9">Checks stamp status after shift start/end and alerts if a stamp is missing</string>
     <string name="ui_5e7f8755">Safety check delay after shift start/end (min)</string>
@@ -283,11 +283,11 @@
     <string name="ui_f3757b59">Allowed (on-time reminders)</string>
     <string name="ui_2d2e35c0">Tap to open alarm settings</string>
     <string name="ui_c4f1ef57">Restricted – tap to allow exact alarms</string>
-    <string name="ui_976dec01">Prevents Android from delaying clock-in/out reminders</string>
+    <string name="ui_976dec01">Prevents Android from delaying stamp reminders</string>
     <string name="ui_ac6cd4e0">Enabled</string>
     <string name="ui_dc3dfccc">Tap to open notification settings</string>
     <string name="ui_d093ad63">Blocked – tap to enable</string>
-    <string name="ui_3c08321a">Required for shift and calendar alerts</string>
+    <string name="ui_3c08321a">Required for stamp and calendar notifications</string>
     <string name="ui_1c5018c7">Allowed (countdown pill active)</string>
     <string name="ui_4afb506d">Tap to open Live Updates settings</string>
     <string name="ui_115e929e">Disabled – tap to enable</string>
@@ -299,16 +299,16 @@
     <string name="ui_8ac84417">Up to date</string>
     <string name="ui_7ec58c34">Tap to check Google Play for updates</string>
     <string name="ui_896e9355">Vuorovahti is a free, independent hobby project. All features are always available to everyone. If you wish, you can support development with a voluntary one-time tip:</string>
-    <string name="ui_5a9bf8c6">This is an independent, unofficial third-party client application. Numeron vuorovahti is not affiliated with Visma, Numeron, or any other entity.</string>
+    <string name="ui_5a9bf8c6">This is an independent, unofficial third-party client application. Numeron Vuorovahti is not affiliated with Visma, Numeron, or any other entity.</string>
     <string name="ui_ed3f0e76">Support app development</string>
-    <string name="ui_46e569ad">Fetching support options from Google Play...</string>
+    <string name="ui_46e569ad">Fetching support options from Google Play…</string>
     <string name="ui_5cdc0afa">☕ Buy the developer a coffee</string>
-    <string name="ui_b4842432">Connecting to Google Play...</string>
+    <string name="ui_b4842432">Connecting to Google Play…</string>
     <string name="ui_4655b00e">Choose a one-time tip (Google Play):</string>
     <string name="ui_b7035e08">Support development</string>
     <string name="ui_016a5028">About and privacy</string>
     <string name="ui_c87ac940">App version</string>
-    <string name="ui_adb78804">Checking for updates...</string>
+    <string name="ui_adb78804">Checking for updates…</string>
     <string name="ui_16c2262e">Privacy policy</string>
     <string name="ui_23bf3694">Could not open browser</string>
     <string name="ui_7853113a">BULLETIN</string>
@@ -316,7 +316,7 @@
     <string name="ui_44ffe2dc">Hide</string>
     <string name="ui_c4eb4e56">Back</string>
     <string name="ui_e5a23c35">No recent calendar changes made by sync.</string>
-    <string name="ui_af7df873">Revert individual changes, edit event details, or undo all at once:</string>
+    <string name="ui_af7df873">Revert individual changes, edit event details, or revert all at once:</string>
     <string name="ui_2d75348a">CALENDAR CHANGES</string>
     <string name="ui_b1a186a1">ADDED</string>
     <string name="ui_40646da0">MODIFIED</string>
@@ -386,16 +386,16 @@
     <string name="ui_52b25e79">Confirming stamp…</string>
     <string name="ui_b4b7e09d">Confirmation delayed</string>
     <string name="ui_7a14b13d">Check stamp status in the app</string>
-    <string name="ui_f80c1cf5">Morning Shift (Test notification)</string>
+    <string name="ui_f80c1cf5">Morning shift (test notification)</string>
     <string name="ui_6086bacd">Calendar permission or calendar missing</string>
     <string name="ui_7456e508">Demo shifts are already up to date in calendar</string>
-    <string name="ui_c126832a">Syncing shifts...</string>
+    <string name="ui_c126832a">Syncing shifts…</string>
     <string name="ui_8c0ddc6d">Sync failed – check connection or credentials</string>
     <string name="ui_59bcb5b4">Organization not configured</string>
-    <string name="ui_7c5837bf">Could not load time stamping</string>
+    <string name="ui_7c5837bf">Could not load stamping page</string>
     <string name="ui_52d7f36d">Could not detect stamp direction</string>
     <string name="ui_59700ac3">Security token missing</string>
-    <string name="ui_ead027e5">Validation failed</string>
+    <string name="ui_ead027e5">Stamp validation failed</string>
     <string name="ui_29f1f6a4">Stamp is not valid for this time.</string>
     <string name="ui_01dc99f0">Could not save stamp</string>
     <string name="ui_bd437c34">Invalid stamp</string>
@@ -412,9 +412,9 @@
     <string name="ui_0f646037">TEST</string>
     <string name="ui_572210b5">" [Test]"</string>
     <string name="ui_3494e577">Stamp!</string>
-    <string name="ui_957dc1cb">Tap to edit or undo individual changes</string>
-    <string name="ui_18bbaf38">Edit / Undo</string>
-    <string name="ui_7c373b8f">Undo all</string>
+    <string name="ui_957dc1cb">Tap to edit or revert individual changes</string>
+    <string name="ui_18bbaf38">Edit / Revert</string>
+    <string name="ui_7c373b8f">Revert all</string>
     <string name="ui_6544d5d8">● CLOCKED IN • Shift done</string>
     <string name="ui_81494dcb">● CLOCKED IN</string>
     <string name="ui_85788c42">SHIFT IN PROGRESS</string>
@@ -423,13 +423,13 @@
     <string name="ui_bf3bc037">Yesterday</string>
     <string name="ui_b3124d45">Tap to open Vuorovahti</string>
     <string name="ui_f29239cb">OUT</string>
-    <string name="ui_e910d5f3">&lt;p&gt;If you forget to clock in or out, you can add a missing stamp directly from the Stamping tab.&lt;/p&gt;</string>
+    <string name="ui_e910d5f3">&lt;p&gt;If you forget to clock in or out, you can add a missing stamp directly from the &lt;b&gt;Stamp&lt;/b&gt; tab.&lt;/p&gt;</string>
     <string name="ui_1caa24d7">&lt;p&gt;Short maintenance break on Sunday between 02:00 and 03:00.&lt;/p&gt;</string>
-    <string name="ui_8ea76a21">Work Shift</string>
+    <string name="ui_8ea76a21">Work shift</string>
     <string name="ui_f50d4143">Evening • Nurse</string>
     <string name="ui_86486bfe">Night • Nurse</string>
-    <string name="ui_7682b2ff">Annual Leave (Demo)</string>
-    <string name="ui_6f95e6ef">Sick Leave (Demo)</string>
+    <string name="ui_7682b2ff">Annual leave (Demo)</string>
+    <string name="ui_6f95e6ef">Sick leave (Demo)</string>
     <string name="ui_0b6cfdee">Past sick leave</string>
     <string name="ui_4274953f">Partial shift • Nurse</string>
     <string name="ui_db9d273d">Annual leave</string>
@@ -460,11 +460,11 @@
     <string name="bulletins_cached_refresh_failed">Showing saved bulletins (refresh failed)</string>
     <string name="bulletins_summary_counts">%1$d on home • %2$d hidden</string>
     <string name="bulletins_summary_all_home">%1$d bulletins on home screen</string>
-    <string name="settings_home_unit_missing_warn">Enter your home unit name (at least 2 characters) to activate other-location highlighting.</string>
+    <string name="settings_home_unit_missing_warn">Enter your home unit name (at least 2 characters) to enable highlighting.</string>
     <string name="settings_cal_changed_title">Delete events from previous calendar?</string>
     <string name="settings_cal_changed_msg">Target Google Calendar was changed. Do you want to delete the upcoming events added by this app from the previous calendar (%1$d events)?</string>
-    <string name="settings_tag_changed_title">Delete events with previous user tag?</string>
-    <string name="settings_tag_changed_msg">Calendar user tag was changed. Do you want to delete upcoming events synced with the previous tag (%1$d events) to avoid duplicates?</string>
+    <string name="settings_tag_changed_title">Delete events with previous person tag?</string>
+    <string name="settings_tag_changed_msg">Calendar person tag was changed. Do you want to delete upcoming events synced with the previous tag (%1$d events) to avoid duplicates?</string>
     <string name="demo_sync_no_google_cal">Demo shifts and reminders updated (%1$d shifts) — Google Calendar is not modified in demo mode</string>
     <string name="settings_org_preview_demo">Demo mode</string>
     <string name="settings_pass_show">Show password</string>
@@ -477,7 +477,7 @@
     <string name="settings_style_tinted">Soft (Tinted)</string>
     <string name="settings_reset_balance_btn">Reset balance history</string>
     <string name="settings_reset_balance_title">Reset balance history?</string>
-    <string name="settings_reset_balance_msg">This clears saved original shift baselines used for period balance comparisons. Future schedules will be recorded automatically.</string>
+    <string name="settings_reset_balance_msg">This clears saved original shift baselines used for period balance comparisons. Future periods will be tracked automatically.</string>
     <string name="settings_reset_balance_done">Balance history cleared</string>
     <string name="settings_home_unit_chips_hint">Tap units found in your shifts:</string>
     <string name="settings_custom_minutes_chip">Custom…</string>
@@ -512,8 +512,8 @@
     <string name="settings_wipe_cal_confirm_msg">Do you also want to delete the upcoming shifts added to Google Calendar by this app (%1$d events)?</string>
     <string name="settings_wipe_done_all">All app data and synced calendar events deleted</string>
     <string name="settings_wipe_done_local">All local app data deleted</string>
-    <string name="stamp_btn_clock_in">Clock In</string>
-    <string name="stamp_btn_clock_out">Clock Out</string>
+    <string name="stamp_btn_clock_in">Clock in</string>
+    <string name="stamp_btn_clock_out">Clock out</string>
     <string name="stamp_btn_in_caps">CLOCK IN</string>
     <string name="stamp_btn_out_caps">CLOCK OUT</string>
     <string name="stamp_btn_in_now_caps">CLOCK IN NOW</string>
@@ -535,7 +535,7 @@
     <string name="dur_signed_m">%1$s%2$dm</string>
     <string name="cal_wk_header">Wk</string>
     <string name="week_prefix_short">Wk %1$d</string>
-    <string name="list_period_header">List %1$d/%2$d (%3$s)</string>
+    <string name="list_period_header">Period %1$d/%2$d (%3$s)</string>
     <string name="req_status_pending">Pending</string>
     <string name="req_status_partial">Partially approved</string>
     <string name="req_status_approved">Approved</string>
@@ -543,8 +543,8 @@
     <string name="req_count_one">1 request</string>
     <string name="req_count_many">%1$d requests</string>
     <string name="req_new_for_date">New request (%1$s)</string>
-    <string name="req_block_past_list">You cannot submit requests for a past list</string>
-    <string name="req_block_current_list">You cannot submit requests for the current list</string>
+    <string name="req_block_past_list">You cannot submit requests for a past period</string>
+    <string name="req_block_current_list">You cannot submit requests for the current period</string>
     <string name="req_block_deadline_ended">Request deadline has ended</string>
     <string name="req_deadline_compact">Requests for period %1$s by %2$s</string>
     <string name="req_deadline_by_short">Requests by %1$s</string>
@@ -598,7 +598,7 @@
     <string name="demo_bulletin_req_html">&lt;p&gt;Shift requests for period (%1$s) must be submitted by &lt;b&gt;%2$s&lt;/b&gt;.&lt;/p&gt;&lt;p&gt;Remember to add notes for any training or partial-day requests.&lt;/p&gt;</string>
     <string name="period_balance_title">Period balance: %1$s</string>
     <string name="period_balance_sick_note"> (incl. %1$d sick leave credited: %2$s h)</string>
-    <string name="period_balance_detail">Published plan: %1$s h  •  Credited total: %2$s h%3$s</string>
+    <string name="period_balance_detail">Published period: %1$s h  •  Credited total: %2$s h%3$s</string>
     <string name="grid_sick_credited_tag"> • %1$d SL credited</string>
     <string name="grid_plan_hours">Plan %1$s h</string>
     <string name="grid_balance_short">Bal %1$s</string>
@@ -639,7 +639,7 @@
     <string name="share_month_text">Share month as text (%1$s)</string>
     <string name="share_total_line">Total: %1$d %2$s • %3$s h</string>
     <string name="update_banner_sub">A newer version (build %1$d) is available on Google Play. Please update for the latest fixes.</string>
-    <string name="notif_default_shift_title">Work Shift</string>
+    <string name="notif_default_shift_title">Work shift</string>
     <string name="notif_channel_main">Shift and calendar notifications</string>
     <string name="notif_channel_live_pill">Shift countdown pill (Live)</string>
     <string name="notif_shift_starts_at">Shift starts at %1$s</string>
@@ -759,10 +759,10 @@
         <item>Time to switch off!</item>
     </string-array>
     <string-array name="greeting_vac_close">
-        <item>Have a wonderful, relaxing holiday!</item>
+        <item>Have a wonderful, relaxing vacation!</item>
         <item>Enjoy your well-earned time off!</item>
         <item>Wishing you a refreshing vacation!</item>
-        <item>Holiday mode starts now — enjoy every day!</item>
+        <item>Vacation mode starts now — enjoy every day!</item>
     </string-array>
     <string-array name="greeting_long_break_open">
         <item>Great job!</item>
@@ -884,7 +884,7 @@
         <item>Get some good rest!</item>
     </string-array>
     <string-array name="greeting_last_vac_close">
-        <item>Last shift before holiday — you\'ve got this!</item>
+        <item>Last shift before vacation — you\'ve got this!</item>
         <item>Just this shift left before vacation!</item>
         <item>Have a great final shift before your time off!</item>
     </string-array>
