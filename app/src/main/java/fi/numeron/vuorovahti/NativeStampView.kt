@@ -1776,10 +1776,28 @@ class NativeStampView(
         } else {
             DemoModeHelper.str(context, R.string.ui_3ae7f321)
         }
-        txtBulletinLatestTitle.text = latest.title.ifBlank { DemoModeHelper.str(context, R.string.ui_37bb6ee3) }
+        val compactRequestHeadline = ShiftDomainUtils.formatCompactRequestBulletinHeadline(latest, en)
+        txtBulletinLatestTitle.text = compactRequestHeadline
+            ?: latest.title.ifBlank { DemoModeHelper.str(context, R.string.ui_37bb6ee3) }
+        val parsedDeadline = if (compactRequestHeadline != null) {
+            ShiftDomainUtils.parseRequestDeadlineFromBulletin(latest)
+        } else {
+            null
+        }
         val tapHint = DemoModeHelper.str(context, R.string.ui_62d564a9)
-        txtBulletinLatestMeta.text = if (latest.dateText.isNotBlank()) {
-            "${latest.dateText}  •  $tapHint"
+        val metaLead = if (parsedDeadline != null) {
+            val startFmt = if (parsedDeadline.periodStart.year == parsedDeadline.periodEnd.year) {
+                parsedDeadline.periodStart.format(ShiftDomainUtils.FMT_SHORT_DATE)
+            } else {
+                parsedDeadline.periodStart.format(ShiftDomainUtils.FMT_DATE_SINGLE)
+            }
+            val endFmt = parsedDeadline.periodEnd.format(ShiftDomainUtils.FMT_DATE_SINGLE)
+            "$startFmt–$endFmt"
+        } else {
+            latest.dateText
+        }
+        txtBulletinLatestMeta.text = if (metaLead.isNotBlank()) {
+            "$metaLead  •  $tapHint"
         } else {
             tapHint
         }

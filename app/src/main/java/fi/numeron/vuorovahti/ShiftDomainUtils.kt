@@ -39,6 +39,7 @@ internal object ShiftDomainUtils {
     val FMT_DATE_PADDED: DateTimeFormatter = DateTimeFormatter.ofPattern("dd.MM.yyyy")
     val FMT_SHORT_DATE: DateTimeFormatter = DateTimeFormatter.ofPattern("d.M.")
     val FMT_DATE_SINGLE: DateTimeFormatter = DateTimeFormatter.ofPattern("d.M.yyyy")
+    private val FMT_DAY_MONTH_PADDED: DateTimeFormatter = DateTimeFormatter.ofPattern("dd.MM.")
 
     val LEADING_NUMS_REGEX = Regex("^\\d+\\s*")
     private val NON_ALNUM_REGEX = Regex("[^a-zåäö0-9]+")
@@ -267,6 +268,53 @@ internal object ShiftDomainUtils {
             deadlineDate = deadlineDate,
             periodLabel = periodLabel
         )
+    }
+
+    fun formatCompactRequestBulletinHeadline(item: BulletinItem, en: Boolean): String? {
+        val dl = parseRequestDeadlineFromBulletin(item)
+        if (dl != null && dl.periodLabel.isNotBlank()) {
+            val ddmm = dl.deadlineDate.format(FMT_DAY_MONTH_PADDED)
+            return if (en) {
+                "Requests for period ${dl.periodLabel} by $ddmm"
+            } else {
+                "Toiveet jaksolle ${dl.periodLabel} $ddmm mennessä"
+            }
+        }
+
+        // Varapolku: tiedotteessa on toive-maininta, jaksonumero ja jättöpäivä, mutta ei suluissa olevaa aikaväliä
+        val plainBody = item.htmlBody
+            .replace("&nbsp;", " ", ignoreCase = true)
+            .replace("&ndash;", "-", ignoreCase = true)
+            .replace("&mdash;", "-", ignoreCase = true)
+            .replace(HTML_TAG_REGEX, " ")
+            .replace(MULTI_SPACE_REGEX, " ")
+            .trim()
+        val combined = "${item.title} $plainBody".trim()
+        val lower = combined.lowercase()
+        if (!lower.contains("toive") && !lower.contains("request")) return null
+
+        val periodLabel = BULLETIN_PERIOD_LABEL_REGEX.find(combined)?.groupValues?.getOrNull(1).orEmpty()
+        if (periodLabel.isBlank()) return null
+
+        val rangeMatch = BULLETIN_RANGE_REGEX.find(combined)
+        val searchText = if (rangeMatch != null) {
+            combined.substring(0, rangeMatch.range.first) + " " + combined.substring(rangeMatch.range.last + 1)
+        } else {
+            combined
+        }
+        val dlMatch = BULLETIN_DEADLINE_BEFORE_REGEX.find(searchText)
+            ?: BULLETIN_DEADLINE_AFTER_REGEX.find(searchText)
+            ?: return null
+        val dDay = dlMatch.groupValues[1].toIntOrNull() ?: return null
+        val dMonth = dlMatch.groupValues[2].toIntOrNull() ?: return null
+        if (dDay !in 1..31 || dMonth !in 1..12) return null
+
+        val ddmm = "${dDay.toString().padStart(2, '0')}.${dMonth.toString().padStart(2, '0')}."
+        return if (en) {
+            "Requests for period $periodLabel by $ddmm"
+        } else {
+            "Toiveet jaksolle $periodLabel $ddmm mennessä"
+        }
     }
 
     fun parseRequestDeadlinesFromBulletins(items: List<BulletinItem>): List<PeriodRequestDeadline> {
