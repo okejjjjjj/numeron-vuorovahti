@@ -315,6 +315,7 @@ object DemoModeHelper {
             }
             try {
                 NumeronCacheStore.clearMemoryCaches()
+                NumeronApiClient.clearStampPanelCaches(appCtx)
                 NumeronRequestsApi.clearFormTemplateCache(appCtx)
             } catch (_: Exception) {
             }

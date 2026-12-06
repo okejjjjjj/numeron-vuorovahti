@@ -108,6 +108,7 @@ object BackgroundAuthHelper {
                 .apply()
             SessionCookieStore.clear(context)
             NumeronCacheStore.clearMemoryCaches()
+            NumeronApiClient.clearStampPanelCaches(context)
             NumeronRequestsApi.clearFormTemplateCache(context)
             NativeBulletinsSheet.clearDemoState()
         }

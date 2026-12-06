@@ -15,14 +15,289 @@ import java.time.LocalTime
 import java.time.YearMonth
 import java.time.ZoneId
 import java.time.LocalDateTime
+import org.json.JSONArray
+import java.io.File
 object NumeronApiClient {
 
     private const val PREFS_NAME = "NumeronPrefs"
+    private const val STAMP_PANEL_TEMPLATE_CACHE_FILE = "vv_stamp_forgotten_template.json"
+    private const val STAMP_TOKEN_TTL_MS = 5L * 60_000L
+    private const val STAMP_EDIT_PANEL_TTL_MS = 2L * 60_000L
+    private const val STAMP_REASON_CODES_TTL_MS = 2L * 60_000L
+    private const val STAMP_PREFETCH_COOLDOWN_MS = 10L * 60_000L
 
     private val MAX_SESSION_REGEX = Regex("maxSessionTimeInMilliseconds\\s*=\\s*(\\d+)")
     private val WHITESPACE_REGEX = ShiftDomainUtils.MULTI_SPACE_REGEX
     private val WORD_OUT_REGEX = Regex("\\bout\\b")
     private val WORD_IN_REGEX = Regex("\\bin\\b")
+
+    private val stampPanelCacheLock = Any()
+    private var cachedStampBaseUrl: String = ""
+    private var cachedStampToken: String = ""
+    private var cachedStampValidateUrl: String = "/WorktimeStamping/ValidateStampSave"
+    private var cachedStampSaveUrl: String = "/WorktimeStamping/SaveStamp"
+    private var cachedStampTokenFetchedAtMs: Long = 0L
+    private var cachedForgottenTemplate: StampEditPanelState? = null
+    private var cachedForgottenFetchedAtMs: Long = 0L
+    private var lastForgottenPrefetchMs: Long = 0L
+    private var diskForgottenLoadedForUrl: String? = null
+    private val cachedEditPanelsById = LinkedHashMap<Long, Pair<StampEditPanelState, Long>>()
+    private val cachedReasonCodesByKey = LinkedHashMap<String, Pair<List<StampReasonCode>, Long>>()
+
+    private fun forgottenTemplateCacheFile(context: Context): File =
+        File(context.applicationContext.cacheDir, STAMP_PANEL_TEMPLATE_CACHE_FILE)
+
+    fun clearStampPanelCaches(context: Context) {
+        synchronized(stampPanelCacheLock) {
+            cachedStampBaseUrl = ""
+            cachedStampToken = ""
+            cachedStampValidateUrl = "/WorktimeStamping/ValidateStampSave"
+            cachedStampSaveUrl = "/WorktimeStamping/SaveStamp"
+            cachedStampTokenFetchedAtMs = 0L
+            cachedForgottenTemplate = null
+            cachedForgottenFetchedAtMs = 0L
+            lastForgottenPrefetchMs = 0L
+            diskForgottenLoadedForUrl = null
+            cachedEditPanelsById.clear()
+            cachedReasonCodesByKey.clear()
+        }
+        try {
+            forgottenTemplateCacheFile(context).delete()
+        } catch (_: Exception) {
+        }
+    }
+
+    fun invalidateStampEditPanelCache() {
+        synchronized(stampPanelCacheLock) {
+            cachedEditPanelsById.clear()
+            cachedReasonCodesByKey.clear()
+        }
+    }
+
+    private fun recordFreshStampingToken(baseUrl: String, state: StampingPageState) {
+        if (baseUrl.isBlank() || state.verificationToken.isBlank()) return
+        synchronized(stampPanelCacheLock) {
+            if (cachedStampBaseUrl != baseUrl) {
+                cachedStampBaseUrl = baseUrl
+                cachedForgottenTemplate = null
+                cachedForgottenFetchedAtMs = 0L
+                diskForgottenLoadedForUrl = null
+                cachedEditPanelsById.clear()
+                cachedReasonCodesByKey.clear()
+            }
+            cachedStampToken = state.verificationToken
+            cachedStampValidateUrl = state.validateStampSaveUrl.ifBlank { "/WorktimeStamping/ValidateStampSave" }
+            cachedStampSaveUrl = state.saveStampUrl.ifBlank { "/WorktimeStamping/SaveStamp" }
+            cachedStampTokenFetchedAtMs = System.currentTimeMillis()
+        }
+    }
+
+    private fun getCachedStampingTokenInfo(baseUrl: String): Triple<String, String, String>? {
+        return synchronized(stampPanelCacheLock) {
+            val now = System.currentTimeMillis()
+            if (cachedStampBaseUrl == baseUrl &&
+                cachedStampToken.isNotBlank() &&
+                (now - cachedStampTokenFetchedAtMs) <= STAMP_TOKEN_TTL_MS
+            ) {
+                Triple(cachedStampToken, cachedStampValidateUrl, cachedStampSaveUrl)
+            } else {
+                null
+            }
+        }
+    }
+
+    private fun ensureForgottenTemplateDiskLoadedLocked(context: Context, baseUrl: String) {
+        if (diskForgottenLoadedForUrl == baseUrl) return
+        diskForgottenLoadedForUrl = baseUrl
+        val file = forgottenTemplateCacheFile(context)
+        if (!file.exists()) return
+        try {
+            val raw = file.readText(Charsets.UTF_8)
+            if (raw.isBlank()) return
+            val obj = JSONObject(raw)
+            if (obj.optString("baseUrl") != baseUrl) return
+            val codes = mutableListOf<StampReasonCode>()
+            val arr = obj.optJSONArray("reasonCodes")
+            if (arr != null) {
+                for (i in 0 until arr.length()) {
+                    val item = arr.optJSONObject(i) ?: continue
+                    val id = item.optInt("id", -1)
+                    val label = item.optString("label", "")
+                    if (id >= 0 && label.isNotEmpty()) {
+                        codes.add(StampReasonCode(id, label))
+                    }
+                }
+            }
+            if (cachedStampBaseUrl != baseUrl) {
+                cachedStampBaseUrl = baseUrl
+                cachedStampToken = ""
+                cachedStampTokenFetchedAtMs = 0L
+                cachedEditPanelsById.clear()
+                cachedReasonCodesByKey.clear()
+            }
+            if (cachedForgottenTemplate == null) {
+                cachedForgottenTemplate = StampEditPanelState(
+                    stampId = 0L,
+                    currentSummary = "",
+                    direction = obj.optString("direction", "IN").ifBlank { "IN" },
+                    reasonCodes = codes,
+                    selectedReasonCodeId = obj.optInt("selectedReasonCodeId", codes.firstOrNull()?.id ?: 0),
+                    dateText = "",
+                    isDateLocked = obj.optBoolean("isDateLocked", false),
+                    timeText = "",
+                    commentText = "",
+                    timeWindowHint = obj.optString("timeWindowHint", ""),
+                    canDelete = false,
+                    verificationToken = ""
+                )
+            }
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun saveForgottenTemplate(context: Context, baseUrl: String, panel: StampEditPanelState) {
+        if (panel.stampId != 0L) return
+        val serialized: String = synchronized(stampPanelCacheLock) {
+            if (cachedStampBaseUrl != baseUrl) {
+                cachedStampBaseUrl = baseUrl
+                cachedStampToken = ""
+                cachedStampTokenFetchedAtMs = 0L
+                cachedEditPanelsById.clear()
+                cachedReasonCodesByKey.clear()
+                diskForgottenLoadedForUrl = baseUrl
+            }
+            val tpl = panel.copy(
+                stampId = 0L,
+                currentSummary = "",
+                dateText = "",
+                timeText = "",
+                commentText = "",
+                canDelete = false,
+                verificationToken = ""
+            )
+            cachedForgottenTemplate = tpl
+            cachedForgottenFetchedAtMs = System.currentTimeMillis()
+            val root = JSONObject()
+            root.put("baseUrl", baseUrl)
+            root.put("direction", tpl.direction)
+            root.put("selectedReasonCodeId", tpl.selectedReasonCodeId)
+            root.put("isDateLocked", tpl.isDateLocked)
+            root.put("timeWindowHint", tpl.timeWindowHint)
+            val arr = JSONArray()
+            for (rc in tpl.reasonCodes) {
+                arr.put(JSONObject().put("id", rc.id).put("label", rc.label))
+            }
+            root.put("reasonCodes", arr)
+            root.toString()
+        }
+        try {
+            ShiftDomainUtils.writeFileAtomically(forgottenTemplateCacheFile(context), serialized)
+        } catch (_: Exception) {
+        }
+    }
+
+    fun preloadForgottenStampTemplateFromDisk(context: Context) {
+        if (DemoModeHelper.isDemoEnabled(context)) return
+        val baseUrl = UrlNormalizer.getSavedBaseUrl(context)
+        if (baseUrl.isBlank()) return
+        synchronized(stampPanelCacheLock) {
+            ensureForgottenTemplateDiskLoadedLocked(context, baseUrl)
+        }
+    }
+
+    private fun instantiateForgottenTemplateLocked(tpl: StampEditPanelState): StampEditPanelState {
+        val nowDateStr = LocalDate.now().format(ShiftDomainUtils.FMT_DATE_PADDED)
+        val nowTimeStr = LocalTime.now().withSecond(0).withNano(0).format(ShiftDomainUtils.FMT_TIME)
+        return tpl.copy(
+            stampId = 0L,
+            currentSummary = "",
+            dateText = nowDateStr,
+            timeText = nowTimeStr,
+            commentText = "",
+            canDelete = false,
+            verificationToken = cachedStampToken
+        )
+    }
+
+    fun getMemoryCachedStampPanel(context: Context, stampId: Long): StampEditPanelState? {
+        if (DemoModeHelper.isDemoEnabled(context)) return null
+        val baseUrl = UrlNormalizer.getSavedBaseUrl(context)
+        if (baseUrl.isBlank() || BackgroundAuthHelper.isCredentialBlocked(context)) return null
+        return synchronized(stampPanelCacheLock) {
+            if (cachedStampBaseUrl != baseUrl) return@synchronized null
+            if (stampId == 0L) {
+                cachedForgottenTemplate?.let { instantiateForgottenTemplateLocked(it) }
+            } else {
+                val entry = cachedEditPanelsById[stampId] ?: return@synchronized null
+                if ((System.currentTimeMillis() - entry.second) <= STAMP_EDIT_PANEL_TTL_MS) {
+                    entry.first.copy(verificationToken = cachedStampToken)
+                } else {
+                    cachedEditPanelsById.remove(stampId)
+                    null
+                }
+            }
+        }
+    }
+
+    fun getCachedStampPanel(context: Context, stampId: Long): StampEditPanelState? {
+        if (DemoModeHelper.isDemoEnabled(context)) return null
+        val baseUrl = UrlNormalizer.getSavedBaseUrl(context)
+        if (baseUrl.isBlank() || BackgroundAuthHelper.isCredentialBlocked(context)) return null
+        return synchronized(stampPanelCacheLock) {
+            if (stampId == 0L) {
+                ensureForgottenTemplateDiskLoadedLocked(context, baseUrl)
+                if (cachedStampBaseUrl != baseUrl) return@synchronized null
+                cachedForgottenTemplate?.let { instantiateForgottenTemplateLocked(it) }
+            } else {
+                if (cachedStampBaseUrl != baseUrl) return@synchronized null
+                val entry = cachedEditPanelsById[stampId] ?: return@synchronized null
+                if ((System.currentTimeMillis() - entry.second) <= STAMP_EDIT_PANEL_TTL_MS) {
+                    entry.first.copy(verificationToken = cachedStampToken)
+                } else {
+                    cachedEditPanelsById.remove(stampId)
+                    null
+                }
+            }
+        }
+    }
+
+    fun needsForgottenTemplateRefresh(context: Context): Boolean {
+        val baseUrl = UrlNormalizer.getSavedBaseUrl(context)
+        if (baseUrl.isBlank()) return false
+        return synchronized(stampPanelCacheLock) {
+            cachedStampBaseUrl != baseUrl ||
+                cachedForgottenTemplate == null ||
+                cachedForgottenFetchedAtMs == 0L ||
+                (System.currentTimeMillis() - cachedForgottenFetchedAtMs) > STAMP_PREFETCH_COOLDOWN_MS
+        }
+    }
+
+    suspend fun prefetchForgottenStampTemplate(context: Context) {
+        val appCtx = context.applicationContext
+        if (DemoModeHelper.isDemoEnabled(appCtx)) return
+        val baseUrl = UrlNormalizer.getSavedBaseUrl(appCtx)
+        if (baseUrl.isBlank() || BackgroundAuthHelper.isCredentialBlocked(appCtx)) return
+        val shouldFetch = synchronized(stampPanelCacheLock) {
+            ensureForgottenTemplateDiskLoadedLocked(appCtx, baseUrl)
+            val now = System.currentTimeMillis()
+            val hasFresh = cachedStampBaseUrl == baseUrl &&
+                cachedForgottenTemplate != null &&
+                cachedForgottenFetchedAtMs > 0L &&
+                (now - cachedForgottenFetchedAtMs) <= STAMP_PREFETCH_COOLDOWN_MS
+            if (hasFresh || (now - lastForgottenPrefetchMs) < 60_000L) {
+                false
+            } else {
+                lastForgottenPrefetchMs = now
+                true
+            }
+        }
+        if (shouldFetch) {
+            try {
+                fetchStampEditPanelState(appCtx, 0L)
+            } catch (_: Exception) {
+            }
+        }
+    }
 
     internal data class SimpleHttpResponse(
         val statusCode: Int,
@@ -231,6 +506,7 @@ object NumeronApiClient {
             ?: return@withContext null
         extractAndSaveMaxSessionTime(context, html)
         val parsed = parseStampingHtml(html) ?: return@withContext null
+        recordFreshStampingToken(baseUrl, parsed)
         NumeronCacheStore.saveCachedStampingState(context, parsed)
         parsed
     }
@@ -707,10 +983,6 @@ object NumeronApiClient {
         val baseUrl = UrlNormalizer.getSavedBaseUrl(context)
         if (baseUrl.isBlank() || BackgroundAuthHelper.isCredentialBlocked(context)) return@withContext null
 
-        var freshState = fetchStampingState(context, forceRefreshSession = false)
-            ?: fetchStampingState(context, forceRefreshSession = true)
-            ?: return@withContext null
-
         val endpoint = if (stampId > 0L) {
             "$baseUrl/WorktimeStamping/GetEditStampPanel?forgottenStampTime=&stampDirection=&stampId=$stampId"
         } else {
@@ -719,11 +991,34 @@ object NumeronApiClient {
 
         var resp = executeAjaxGet(context, baseUrl, endpoint)
         if (isSessionExpiredResponse(resp)) {
-            freshState = fetchStampingState(context, forceRefreshSession = true) ?: return@withContext null
+            if (!BackgroundAuthHelper.ensureAuthenticatedSession(context, forceRefresh = true)) {
+                return@withContext null
+            }
             resp = executeAjaxGet(context, baseUrl, endpoint)
         }
         if (resp == null || resp.statusCode != 200 || resp.body.isBlank()) return@withContext null
-        parseEditStampPanelHtml(resp.body, stampId, freshState.verificationToken)
+        val cachedTok = synchronized(stampPanelCacheLock) {
+            if (cachedStampBaseUrl == baseUrl) cachedStampToken else ""
+        }
+        val parsed = parseEditStampPanelHtml(resp.body, stampId, cachedTok) ?: return@withContext null
+        if (stampId == 0L) {
+            saveForgottenTemplate(context, baseUrl, parsed)
+        } else {
+            synchronized(stampPanelCacheLock) {
+                if (cachedStampBaseUrl != baseUrl) {
+                    cachedStampBaseUrl = baseUrl
+                    cachedEditPanelsById.clear()
+                    cachedReasonCodesByKey.clear()
+                }
+                cachedEditPanelsById.remove(stampId)
+                cachedEditPanelsById[stampId] = parsed to System.currentTimeMillis()
+                while (cachedEditPanelsById.size > 20) {
+                    val oldest = cachedEditPanelsById.keys.firstOrNull() ?: break
+                    cachedEditPanelsById.remove(oldest)
+                }
+            }
+        }
+        parsed
     }
 
     suspend fun fetchForgottenStampReasonCodes(
@@ -735,6 +1030,13 @@ object NumeronApiClient {
     ): List<StampReasonCode>? = withContext(Dispatchers.IO) {
         val baseUrl = UrlNormalizer.getSavedBaseUrl(context)
         if (baseUrl.isBlank()) return@withContext null
+        val cacheKey = "$baseUrl|$stampId|$direction|$date"
+        synchronized(stampPanelCacheLock) {
+            val cached = cachedReasonCodesByKey[cacheKey]
+            if (cached != null && (System.currentTimeMillis() - cached.second) <= STAMP_REASON_CODES_TTL_MS) {
+                return@withContext cached.first
+            }
+        }
         val isoTime = URLEncoder.encode(toUtcIsoTimestamp(date, time), "UTF-8")
         val dirEnc = URLEncoder.encode(direction, "UTF-8")
         val target = "$baseUrl/WorktimeStamping/GetForgottenStampPanelReasonCodes?forgottenStampTime=$isoTime&forgottenStampDirection=$dirEnc&stampId=$stampId"
@@ -756,7 +1058,18 @@ object NumeronApiClient {
                 list.add(StampReasonCode(id, label))
             }
         }
-        list.takeIf { it.isNotEmpty() }
+        val result = list.takeIf { it.isNotEmpty() }
+        if (result != null) {
+            synchronized(stampPanelCacheLock) {
+                cachedReasonCodesByKey.remove(cacheKey)
+                cachedReasonCodesByKey[cacheKey] = result to System.currentTimeMillis()
+                while (cachedReasonCodesByKey.size > 32) {
+                    val oldest = cachedReasonCodesByKey.keys.firstOrNull() ?: break
+                    cachedReasonCodesByKey.remove(oldest)
+                }
+            }
+        }
+        result
     }
 
     suspend fun saveEditedOrMissingStamp(
@@ -773,22 +1086,32 @@ object NumeronApiClient {
             return@withContext StampSubmitResult.Failed(DemoModeHelper.str(context, R.string.ui_59bcb5b4))
         }
 
-        val freshState = fetchStampingState(context, forceRefreshSession = false)
-            ?: fetchStampingState(context, forceRefreshSession = true)
-            ?: return@withContext StampSubmitResult.Failed(DemoModeHelper.str(context, R.string.ui_89ca911b))
-
-        val token = freshState.verificationToken
+        val cachedInfo = getCachedStampingTokenInfo(baseUrl)
+        var usedCachedToken = cachedInfo != null
+        var token: String
+        var validateUrlPath: String
+        var saveUrlPath: String
+        if (cachedInfo != null) {
+            token = cachedInfo.first
+            validateUrlPath = cachedInfo.second
+            saveUrlPath = cachedInfo.third
+        } else {
+            val freshState = fetchStampingState(context, forceRefreshSession = false)
+                ?: fetchStampingState(context, forceRefreshSession = true)
+                ?: return@withContext StampSubmitResult.Failed(DemoModeHelper.str(context, R.string.ui_89ca911b))
+            token = freshState.verificationToken
+            validateUrlPath = freshState.validateStampSaveUrl
+            saveUrlPath = freshState.saveStampUrl
+        }
         if (token.isBlank()) {
             return@withContext StampSubmitResult.Failed(DemoModeHelper.str(context, R.string.ui_59700ac3))
         }
 
         val isoTime = toUtcIsoTimestamp(date, time)
-        val validateUrl = resolveAbsoluteUrl(baseUrl, freshState.validateStampSaveUrl)
-        val saveUrl = resolveAbsoluteUrl(baseUrl, freshState.saveStampUrl)
 
-        val validateBody = formEncode(
+        fun buildFields(tok: String): String = formEncode(
             listOf(
-                "__RequestVerificationToken" to token,
+                "__RequestVerificationToken" to tok,
                 "eventType" to direction,
                 "reasonCodeId" to reasonCodeId.toString(),
                 "forgottenStampTime" to isoTime,
@@ -796,13 +1119,38 @@ object NumeronApiClient {
                 "stampId" to stampId.toString()
             )
         )
-        val valResp = executeAjaxPost(
+
+        var validateUrl = resolveAbsoluteUrl(baseUrl, validateUrlPath)
+        var saveUrl = resolveAbsoluteUrl(baseUrl, saveUrlPath)
+        var valResp = executeAjaxPost(
             context = context,
             baseUrl = baseUrl,
             urlString = validateUrl,
-            body = validateBody,
+            body = buildFields(token),
             accept = "application/json, text/javascript, */*; q=0.01"
-        ) ?: return@withContext StampSubmitResult.Failed(DemoModeHelper.str(context, R.string.ui_ead027e5))
+        )
+        if (usedCachedToken && (valResp == null || isSessionExpiredResponse(valResp) || valResp.statusCode == 400 || valResp.statusCode == 500)) {
+            usedCachedToken = false
+            val refreshed = fetchStampingState(context, forceRefreshSession = isSessionExpiredResponse(valResp))
+                ?: fetchStampingState(context, forceRefreshSession = true)
+                ?: return@withContext StampSubmitResult.Failed(DemoModeHelper.str(context, R.string.ui_89ca911b))
+            token = refreshed.verificationToken
+            validateUrl = resolveAbsoluteUrl(baseUrl, refreshed.validateStampSaveUrl)
+            saveUrl = resolveAbsoluteUrl(baseUrl, refreshed.saveStampUrl)
+            if (token.isBlank()) {
+                return@withContext StampSubmitResult.Failed(DemoModeHelper.str(context, R.string.ui_59700ac3))
+            }
+            valResp = executeAjaxPost(
+                context = context,
+                baseUrl = baseUrl,
+                urlString = validateUrl,
+                body = buildFields(token),
+                accept = "application/json, text/javascript, */*; q=0.01"
+            )
+        }
+        if (valResp == null) {
+            return@withContext StampSubmitResult.Failed(DemoModeHelper.str(context, R.string.ui_ead027e5))
+        }
         if (isSessionExpiredResponse(valResp)) {
             return@withContext StampSubmitResult.Failed(DemoModeHelper.str(context, R.string.ui_89ca911b))
         }
@@ -820,23 +1168,29 @@ object NumeronApiClient {
             }
         }
 
-        val saveBody = formEncode(
-            listOf(
-                "__RequestVerificationToken" to token,
-                "eventType" to direction,
-                "reasonCodeId" to reasonCodeId.toString(),
-                "forgottenStampTime" to isoTime,
-                "stampComment" to comment,
-                "stampId" to stampId.toString()
-            )
-        )
-        val saveResp = executeAjaxPost(
+        var saveResp = executeAjaxPost(
             context = context,
             baseUrl = baseUrl,
             urlString = saveUrl,
-            body = saveBody,
+            body = buildFields(token),
             accept = "text/html, */*; q=0.01"
         )
+        if (usedCachedToken && (saveResp == null || isSessionExpiredResponse(saveResp) || saveResp.statusCode == 400 || saveResp.statusCode == 500)) {
+            val refreshed = fetchStampingState(context, forceRefreshSession = isSessionExpiredResponse(saveResp))
+                ?: fetchStampingState(context, forceRefreshSession = true)
+                ?: return@withContext StampSubmitResult.Failed(DemoModeHelper.str(context, R.string.ui_89ca911b))
+            token = refreshed.verificationToken
+            saveUrl = resolveAbsoluteUrl(baseUrl, refreshed.saveStampUrl)
+            if (token.isNotBlank()) {
+                saveResp = executeAjaxPost(
+                    context = context,
+                    baseUrl = baseUrl,
+                    urlString = saveUrl,
+                    body = buildFields(token),
+                    accept = "text/html, */*; q=0.01"
+                )
+            }
+        }
         if (isSessionExpiredResponse(saveResp)) {
             return@withContext StampSubmitResult.Failed(DemoModeHelper.str(context, R.string.ui_89ca911b))
         }
@@ -844,6 +1198,7 @@ object NumeronApiClient {
             return@withContext StampSubmitResult.Failed(DemoModeHelper.str(context, R.string.ui_01dc99f0))
         }
 
+        invalidateStampEditPanelCache()
         val alertMsg = fetchAlertMessageText(context, baseUrl)
         val updated = fetchStampingState(context, forceRefreshSession = false)
         if (isErrorAlertMessage(alertMsg)) {
@@ -863,18 +1218,21 @@ object NumeronApiClient {
             return@withContext StampSubmitResult.Failed(DemoModeHelper.str(context, R.string.ui_bd437c34))
         }
 
-        val freshState = fetchStampingState(context, forceRefreshSession = false)
-            ?: fetchStampingState(context, forceRefreshSession = true)
-            ?: return@withContext StampSubmitResult.Failed(DemoModeHelper.str(context, R.string.ui_89ca911b))
-
-        val token = freshState.verificationToken
+        val cachedInfo = getCachedStampingTokenInfo(baseUrl)
+        var usedCachedToken = cachedInfo != null
+        var token = cachedInfo?.first ?: run {
+            val freshState = fetchStampingState(context, forceRefreshSession = false)
+                ?: fetchStampingState(context, forceRefreshSession = true)
+                ?: return@withContext StampSubmitResult.Failed(DemoModeHelper.str(context, R.string.ui_89ca911b))
+            freshState.verificationToken
+        }
         if (token.isBlank()) {
             return@withContext StampSubmitResult.Failed(DemoModeHelper.str(context, R.string.ui_59700ac3))
         }
         val validateDelUrl = resolveAbsoluteUrl(baseUrl, "/WorktimeStamping/ValidateStampDelete")
         val deleteUrl = resolveAbsoluteUrl(baseUrl, "/WorktimeStamping/DeleteStamp")
 
-        val valResp = executeAjaxPost(
+        var valResp = executeAjaxPost(
             context = context,
             baseUrl = baseUrl,
             urlString = validateDelUrl,
@@ -885,7 +1243,32 @@ object NumeronApiClient {
                 )
             ),
             accept = "application/json, text/javascript, */*; q=0.01"
-        ) ?: return@withContext StampSubmitResult.Failed(DemoModeHelper.str(context, R.string.ui_05480744))
+        )
+        if (usedCachedToken && (valResp == null || isSessionExpiredResponse(valResp) || valResp.statusCode == 400 || valResp.statusCode == 500)) {
+            usedCachedToken = false
+            val refreshed = fetchStampingState(context, forceRefreshSession = isSessionExpiredResponse(valResp))
+                ?: fetchStampingState(context, forceRefreshSession = true)
+                ?: return@withContext StampSubmitResult.Failed(DemoModeHelper.str(context, R.string.ui_89ca911b))
+            token = refreshed.verificationToken
+            if (token.isBlank()) {
+                return@withContext StampSubmitResult.Failed(DemoModeHelper.str(context, R.string.ui_59700ac3))
+            }
+            valResp = executeAjaxPost(
+                context = context,
+                baseUrl = baseUrl,
+                urlString = validateDelUrl,
+                body = formEncode(
+                    listOf(
+                        "__RequestVerificationToken" to token,
+                        "stampId" to stampId.toString()
+                    )
+                ),
+                accept = "application/json, text/javascript, */*; q=0.01"
+            )
+        }
+        if (valResp == null) {
+            return@withContext StampSubmitResult.Failed(DemoModeHelper.str(context, R.string.ui_05480744))
+        }
         if (isSessionExpiredResponse(valResp)) {
             return@withContext StampSubmitResult.Failed(DemoModeHelper.str(context, R.string.ui_89ca911b))
         }
@@ -903,7 +1286,7 @@ object NumeronApiClient {
             }
         }
 
-        val delResp = executeAjaxPost(
+        var delResp = executeAjaxPost(
             context = context,
             baseUrl = baseUrl,
             urlString = deleteUrl,
@@ -916,6 +1299,27 @@ object NumeronApiClient {
             ),
             accept = "text/html, */*; q=0.01"
         )
+        if (usedCachedToken && (delResp == null || isSessionExpiredResponse(delResp) || delResp.statusCode == 400 || delResp.statusCode == 500)) {
+            val refreshed = fetchStampingState(context, forceRefreshSession = isSessionExpiredResponse(delResp))
+                ?: fetchStampingState(context, forceRefreshSession = true)
+                ?: return@withContext StampSubmitResult.Failed(DemoModeHelper.str(context, R.string.ui_89ca911b))
+            token = refreshed.verificationToken
+            if (token.isNotBlank()) {
+                delResp = executeAjaxPost(
+                    context = context,
+                    baseUrl = baseUrl,
+                    urlString = deleteUrl,
+                    body = formEncode(
+                        listOf(
+                            "__RequestVerificationToken" to token,
+                            "stampId" to stampId.toString(),
+                            "stampComment" to comment
+                        )
+                    ),
+                    accept = "text/html, */*; q=0.01"
+                )
+            }
+        }
         if (isSessionExpiredResponse(delResp)) {
             return@withContext StampSubmitResult.Failed(DemoModeHelper.str(context, R.string.ui_89ca911b))
         }
@@ -923,6 +1327,7 @@ object NumeronApiClient {
             return@withContext StampSubmitResult.Failed(DemoModeHelper.str(context, R.string.ui_45b871df))
         }
 
+        invalidateStampEditPanelCache()
         val alertMsg = fetchAlertMessageText(context, baseUrl)
         val updated = fetchStampingState(context, forceRefreshSession = false)
         if (isErrorAlertMessage(alertMsg)) {

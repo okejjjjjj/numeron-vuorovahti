@@ -132,6 +132,7 @@ class MainActivity : AppCompatActivity() {
             ShiftRequestsHelper.preload(this@MainActivity)
             CalendarChangeTracker.preload(this@MainActivity)
             NumeronCacheStore.loadCachedBulletins(this@MainActivity)
+            NumeronApiClient.preloadForgottenStampTemplateFromDisk(this@MainActivity)
             NumeronRequestsApi.preloadFormTemplatesFromDisk(this@MainActivity)
             delay(1500L)
             if (!isFinishing && !isDestroyed) {
@@ -139,6 +140,7 @@ class MainActivity : AppCompatActivity() {
                 CalendarSyncHelper.scheduleShiftReminders(this@MainActivity)
                 if (!DemoModeHelper.isDemoEnabled(this@MainActivity)) {
                     SupportBillingHelper.consumeUnfinishedPurchasesInBackground(this@MainActivity)
+                    NumeronApiClient.prefetchForgottenStampTemplate(this@MainActivity)
                     NumeronRequestsApi.prefetchNewRequestFormTemplate(this@MainActivity)
                 }
             }

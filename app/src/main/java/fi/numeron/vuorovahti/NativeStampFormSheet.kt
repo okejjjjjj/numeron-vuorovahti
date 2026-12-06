@@ -24,6 +24,8 @@ import java.time.LocalTime
 import android.app.DatePickerDialog
 import android.app.TimePickerDialog
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 internal fun NativeStampView.showReasonCodeDialog() {
     val codes = currentState?.reasonCodes.orEmpty()
@@ -194,36 +196,39 @@ internal fun NativeStampView.showStampFormSheet(stampId: Long?) {
 
     val dialog = UiStyleHelper.createBottomSheetDialog(context, root, accentHex = sheetAccentHex)
     var activeStampSheetJob: Job? = null
+    var silentRefreshJob: Job? = null
     dialog.setOnDismissListener {
         activeStampSheetJob?.cancel()
         activeStampSheetJob = null
+        silentRefreshJob?.cancel()
+        silentRefreshJob = null
     }
     root.addView(
         createSheetCloseButton(en) { dialog.dismiss() },
         LayoutParams(LayoutParams.MATCH_PARENT, dp(40)).apply { topMargin = dp(6) }
     )
-    dialog.show()
 
-    activeStampSheetJob = scope.launch {
-        val panelState = NumeronApiClient.fetchStampEditPanelState(context, targetId)
-        if (!dialog.isShowing) return@launch
+    fun showPanelLoadError() {
         loadingBox.visibility = View.GONE
+        formBox.removeAllViews()
+        formBox.visibility = View.VISIBLE
+        val (errBg, errBd, errFg) = UiStyleHelper.negativeColors(context)
+        formBox.addView(
+            TextView(context).apply {
+                text = DemoModeHelper.str(context, R.string.ui_a04c0dce)
+                setTextColor(Color.parseColor(errFg))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+                setTypeface(null, Typeface.BOLD)
+                background = UiStyleHelper.hairlineBg(context, errBg, 12f, errBd)
+                setPadding(dp(14), dp(12), dp(14), dp(12))
+            }
+        )
+    }
 
-        if (panelState == null) {
-            formBox.visibility = View.VISIBLE
-            val (errBg, errBd, errFg) = UiStyleHelper.negativeColors(context)
-            formBox.addView(
-                TextView(context).apply {
-                    text = DemoModeHelper.str(context, R.string.ui_a04c0dce)
-                    setTextColor(Color.parseColor(errFg))
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
-                    setTypeface(null, Typeface.BOLD)
-                    background = UiStyleHelper.hairlineBg(context, errBg, 12f, errBd)
-                    setPadding(dp(14), dp(12), dp(14), dp(12))
-                }
-            )
-            return@launch
-        }
+    fun renderStampForm(panelState: StampEditPanelState, refreshForgottenInBg: Boolean = false) {
+        if (!dialog.isShowing) return
+        loadingBox.visibility = View.GONE
+        formBox.removeAllViews()
 
         var selectedDir = panelState.direction
         var reasonList = panelState.reasonCodes.ifEmpty {
@@ -491,22 +496,22 @@ internal fun NativeStampView.showStampFormSheet(stampId: Long?) {
             LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(6) }
         )
 
-        if (panelState.timeWindowHint.isNotEmpty()) {
-            val (infBg, infBd, infFg) = UiStyleHelper.infoColors(context)
-            formBox.addView(
-                TextView(context).apply {
-                    text = panelState.timeWindowHint
-                    setTextColor(Color.parseColor(infFg))
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-                    background = UiStyleHelper.hairlineBg(context, infBg, 10f, infBd)
-                    setPadding(dp(10), dp(8), dp(10), dp(8))
-                },
-                LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
-                    topMargin = dp(2)
-                    bottomMargin = dp(6)
-                }
-            )
+        val (infBg, infBd, infFg) = UiStyleHelper.infoColors(context)
+        val txtTimeWindowHint = TextView(context).apply {
+            text = panelState.timeWindowHint
+            setTextColor(Color.parseColor(infFg))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            background = UiStyleHelper.hairlineBg(context, infBg, 10f, infBd)
+            setPadding(dp(10), dp(8), dp(10), dp(8))
+            visibility = if (panelState.timeWindowHint.isNotEmpty()) View.VISIBLE else View.GONE
         }
+        formBox.addView(
+            txtTimeWindowHint,
+            LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                topMargin = dp(2)
+                bottomMargin = dp(6)
+            }
+        )
 
         // Lisätiedot / selite
         val commentLabelText = if (isEdit) {
@@ -735,6 +740,92 @@ internal fun NativeStampView.showStampFormSheet(stampId: Long?) {
             )
         }
         formBox.visibility = View.VISIBLE
+
+        if (!isEdit && refreshForgottenInBg) {
+            silentRefreshJob?.cancel()
+            silentRefreshJob = scope.launch {
+                val freshPanel = try {
+                    NumeronApiClient.fetchStampEditPanelState(context, 0L)
+                } catch (_: Exception) {
+                    null
+                }
+                if (!dialog.isShowing || freshPanel == null) return@launch
+                if (freshPanel.timeWindowHint.isNotEmpty()) {
+                    txtTimeWindowHint.text = freshPanel.timeWindowHint
+                    txtTimeWindowHint.visibility = View.VISIBLE
+                }
+                if (freshPanel.reasonCodes.isNotEmpty() && selectedDir == freshPanel.direction) {
+                    reasonList = freshPanel.reasonCodes
+                    if (reasonList.none { it.id == selectedRcId }) {
+                        selectedRcId = freshPanel.selectedReasonCodeId
+                    }
+                    refreshRcButton()
+                }
+            }
+        }
+    }
+
+    dialog.show()
+
+    val memCachedPanel = NumeronApiClient.getMemoryCachedStampPanel(context, targetId)
+    if (memCachedPanel != null) {
+        renderStampForm(
+            panelState = memCachedPanel,
+            refreshForgottenInBg = !isEdit && NumeronApiClient.needsForgottenTemplateRefresh(context)
+        )
+    } else if (!isEdit) {
+        val cur = currentState
+        val instantFallback = cur?.takeIf { it.reasonCodes.isNotEmpty() }?.let { st ->
+            val fallbackDir = if (st.nextDirection.equals("OUT", ignoreCase = true)) "OUT" else "IN"
+            StampEditPanelState(
+                stampId = 0L,
+                currentSummary = "",
+                direction = fallbackDir,
+                reasonCodes = st.reasonCodes,
+                selectedReasonCodeId = st.defaultReasonCode,
+                dateText = LocalDate.now().format(FMT_FULL_DATE),
+                isDateLocked = false,
+                timeText = LocalTime.now().withSecond(0).withNano(0).format(FMT_TIME),
+                commentText = "",
+                timeWindowHint = "",
+                canDelete = false,
+                verificationToken = st.verificationToken
+            )
+        }
+        if (instantFallback != null) {
+            renderStampForm(panelState = instantFallback, refreshForgottenInBg = true)
+        } else {
+            activeStampSheetJob = scope.launch {
+                val diskPanel = withContext(Dispatchers.IO) {
+                    NumeronApiClient.getCachedStampPanel(context, 0L)
+                }
+                if (!dialog.isShowing) return@launch
+                if (diskPanel != null) {
+                    renderStampForm(
+                        panelState = diskPanel,
+                        refreshForgottenInBg = NumeronApiClient.needsForgottenTemplateRefresh(context)
+                    )
+                    return@launch
+                }
+                val loaded = NumeronApiClient.fetchStampEditPanelState(context, 0L)
+                if (!dialog.isShowing) return@launch
+                if (loaded != null) {
+                    renderStampForm(loaded, refreshForgottenInBg = false)
+                } else {
+                    showPanelLoadError()
+                }
+            }
+        }
+    } else {
+        activeStampSheetJob = scope.launch {
+            val loaded = NumeronApiClient.fetchStampEditPanelState(context, targetId)
+            if (!dialog.isShowing) return@launch
+            if (loaded != null) {
+                renderStampForm(loaded, refreshForgottenInBg = false)
+            } else {
+                showPanelLoadError()
+            }
+        }
     }
 }
 

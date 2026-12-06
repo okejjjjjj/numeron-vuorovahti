@@ -902,9 +902,14 @@ class NativeStampView(
         applyThemeColors(reRenderState = false)
         updateLocalizedLabels()
         loadState(forceNetwork = forceNetwork, fromSwipe = false)
+        val appCtx = context.applicationContext
+        AppCoroutines.launchIo {
+            NumeronApiClient.prefetchForgottenStampTemplate(appCtx)
+        }
     }
 
     fun refreshFromNetwork() {
+        NumeronApiClient.invalidateStampEditPanelCache()
         applyThemeColors(reRenderState = false)
         updateLocalizedLabels()
         loadState(forceNetwork = true, fromSwipe = false)
