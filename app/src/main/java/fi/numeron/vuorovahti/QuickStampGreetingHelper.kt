@@ -110,16 +110,12 @@ internal object QuickStampGreetingHelper {
                     return GreetingContext.FREE_WEEKEND to null
                 }
 
-                // 4. Arkipyhävapaa tänään (aatto) tai huomenna
+                // 4. Arkipyhävapaa huomenna (kattaa myös joulu- ja juhannusaaton)
                 val showHolidays = context.getSharedPreferences(ShiftDomainUtils.PREFS_NAME, Context.MODE_PRIVATE)
                     .getBoolean("show_finnish_holidays", true)
-                val todayHoliday = if (showHolidays) FinnishHolidays.getHolidayName(context, today) else null
                 val tomorrowHoliday = if (showHolidays) FinnishHolidays.getHolidayName(context, tomorrow) else null
                 if (tomorrowHoliday != null && !hasWorkOn(tomorrow)) {
                     return GreetingContext.HOLIDAY_TOMORROW to tomorrowHoliday
-                }
-                if (todayHoliday != null && !hasWorkOn(tomorrow)) {
-                    return GreetingContext.HOLIDAY_TOMORROW to todayHoliday
                 }
 
                 // 5. Yksittäinen vapaapäivä huomenna (muu kuin yövuoron lopetus)

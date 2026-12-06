@@ -706,12 +706,18 @@ object SettingsDialogHelper {
                 onBulletinsChanged = {
                     onBulletinsChanged()
                     if (!isDialogDismissed) {
-                        val freshCached = if (DemoModeHelper.isDemoEnabled(context)) {
-                            DemoModeHelper.generateDemoBulletins(context)
-                        } else {
-                            NumeronCacheStore.loadCachedBulletins(context)
+                        dialogScope.launch {
+                            val freshCached = withContext(Dispatchers.IO) {
+                                if (DemoModeHelper.isDemoEnabled(context)) {
+                                    DemoModeHelper.generateDemoBulletins(context)
+                                } else {
+                                    NumeronCacheStore.loadCachedBulletins(context)
+                                }
+                            }
+                            if (!isDialogDismissed) {
+                                updateBulletinsButtonLabel(freshCached)
+                            }
                         }
-                        updateBulletinsButtonLabel(freshCached)
                     }
                 }
             )

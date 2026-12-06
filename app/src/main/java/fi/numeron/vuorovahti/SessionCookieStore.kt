@@ -130,14 +130,21 @@ object SessionCookieStore {
     }
 
     private val COOKIE_EXPIRES_DASH_REGEX = Regex("(\\d{1,2})-([A-Za-z]{3})-(\\d{2,4})")
+    private val COOKIE_EXPIRES_UTC_REGEX = Regex("\\bUTC$", RegexOption.IGNORE_CASE)
 
     private fun isCookieExpiredByExpires(rawExpiresValue: String, now: Instant): Boolean {
         val clean = rawExpiresValue.trim()
         if (clean.isEmpty()) return false
         val normalized = COOKIE_EXPIRES_DASH_REGEX.replace(clean) { m ->
-            val yr = m.groupValues[3].let { if (it.length == 2) "20$it" else it }
+            val rawYr = m.groupValues[3]
+            val yr = if (rawYr.length == 2) {
+                val n = rawYr.toIntOrNull()
+                if (n != null && n >= 70) "19$rawYr" else "20$rawYr"
+            } else {
+                rawYr
+            }
             "${m.groupValues[1]} ${m.groupValues[2]} $yr"
-        }.replace(Regex("\\bUTC$", RegexOption.IGNORE_CASE), "GMT")
+        }.replace(COOKIE_EXPIRES_UTC_REGEX, "GMT")
         return try {
             val expiresInstant = ZonedDateTime.parse(normalized, DateTimeFormatter.RFC_1123_DATE_TIME).toInstant()
             !expiresInstant.isAfter(now)

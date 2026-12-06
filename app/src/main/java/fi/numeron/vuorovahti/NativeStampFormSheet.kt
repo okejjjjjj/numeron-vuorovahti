@@ -196,11 +196,14 @@ internal fun NativeStampView.showStampFormSheet(stampId: Long?) {
     val dialog = UiStyleHelper.createBottomSheetDialog(context, root, accentHex = sheetAccentHex)
     var activeStampSheetJob: Job? = null
     var silentRefreshJob: Job? = null
+    var reasonCodesJob: Job? = null
     dialog.setOnDismissListener {
         activeStampSheetJob?.cancel()
         activeStampSheetJob = null
         silentRefreshJob?.cancel()
         silentRefreshJob = null
+        reasonCodesJob?.cancel()
+        reasonCodesJob = null
     }
     root.addView(
         createSheetCloseButton { dialog.dismiss() },
@@ -349,15 +352,17 @@ internal fun NativeStampView.showStampFormSheet(stampId: Long?) {
         )
 
         fun reloadReasonCodesForCurrentSelection() {
-            scope.launch {
+            val reqDir = selectedDir
+            reasonCodesJob?.cancel()
+            reasonCodesJob = scope.launch {
                 val updatedCodes = NumeronApiClient.fetchForgottenStampReasonCodes(
                     context = context,
                     date = selectedDate,
                     time = selectedTime,
-                    direction = selectedDir,
+                    direction = reqDir,
                     stampId = panelState.stampId
                 )
-                if (dialog.isShowing && !updatedCodes.isNullOrEmpty()) {
+                if (dialog.isShowing && selectedDir == reqDir && !updatedCodes.isNullOrEmpty()) {
                     reasonList = updatedCodes
                     refreshRcButton()
                 }

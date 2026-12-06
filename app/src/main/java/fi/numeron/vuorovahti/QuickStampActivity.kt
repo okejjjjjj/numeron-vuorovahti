@@ -471,6 +471,7 @@ class QuickStampActivity : AppCompatActivity() {
         if (notifId > 0) {
             val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             nm.cancel(notifId)
+            ShiftReminderReceiver.cancelLivePillUpdateAlarm(this, notifId)
         }
 
 
@@ -631,6 +632,8 @@ class QuickStampActivity : AppCompatActivity() {
                 }
                 is StampSubmitResult.AlreadyInDirection -> {
                     ShiftReminderReceiver.recordLocalStampCompleted(this@QuickStampActivity, stampedIn = wantIn)
+                    ShiftWidgetProvider.updateAllWidgets(this@QuickStampActivity)
+                    QuickStampTileService.requestTileUpdate(this@QuickStampActivity)
                     showFinalState(
                         title = DemoModeHelper.str(this@QuickStampActivity, R.string.ui_4ffcb887),
                         subtitle = DemoModeHelper.str(this@QuickStampActivity, R.string.stamp_already_dir, targetText),

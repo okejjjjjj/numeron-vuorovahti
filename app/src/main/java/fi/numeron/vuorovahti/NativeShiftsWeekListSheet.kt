@@ -28,6 +28,8 @@ import kotlin.math.abs
 import android.view.KeyEvent
 import java.time.temporal.WeekFields
 import android.widget.Toast
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 private val GENERIC_SHIFT_NAMES = setOf(
     "aamu", "aamuvuoro", "ilta", "iltavuoro", "yö", "yövuoro",
@@ -199,8 +201,12 @@ internal fun NativeShiftsView.showSurroundingDaysListSheet(initialDate: LocalDat
         canChildScrollUp = { listScroll.scrollY > 0 }
     )
 
+    var activeAnchor = initialDate
+    var activeJob: Job? = null
     var returnedToParent = false
     dialog.setOnDismissListener {
+        activeJob?.cancel()
+        activeJob = null
         if (!returnedToParent && onDismissReturn != null) {
             returnedToParent = true
             onDismissReturn.invoke()
@@ -215,16 +221,17 @@ internal fun NativeShiftsView.showSurroundingDaysListSheet(initialDate: LocalDat
     )
     dialog.show()
 
-    var activeAnchor = initialDate
-    var activeJob: Job? = null
     val weekFields = WeekFields.ISO
 
-    fun renderEntries(entries: List<DayListEntry>, focusDate: LocalDate?) {
+    fun renderEntries(
+        entries: List<DayListEntry>,
+        focusDate: LocalDate?,
+        cachedUserRequests: List<PersonRequestItem>
+    ) {
         itemsHost.removeAllViews()
         var targetView: View? = null
         val weekHasWorkOrAbsence = entries.any { it.shifts.isNotEmpty() || it.absences.isNotEmpty() }
         val combinedMap = buildCombinedDayMap()
-        val cachedUserRequests = ShiftRequestsHelper.loadDistinctUserRequests(context)
         val anchorMonday = ShiftDomainUtils.resolvePeriodAnchorMonday(context)
         val balanceEnabled = PeriodBalanceManager.isEnabled(context) && !DemoModeHelper.isDemoEnabled(context)
         val availableMonths = combinedMap.keys.mapTo(LinkedHashSet()) { YearMonth.from(it).toString() }
@@ -709,8 +716,11 @@ internal fun NativeShiftsView.showSurroundingDaysListSheet(initialDate: LocalDat
             } else {
                 NumeronApiClient.fetchDayListEntries(context, targetAnchor)
             }
+            val cachedUserRequests = withContext(Dispatchers.IO) {
+                ShiftRequestsHelper.loadDistinctUserRequests(context)
+            }
             if (dialog.isShowing && activeAnchor == targetAnchor) {
-                renderEntries(list, scrollToDate)
+                renderEntries(list, scrollToDate, cachedUserRequests)
             }
         }
     }
