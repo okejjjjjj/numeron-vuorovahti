@@ -76,12 +76,58 @@ class ShiftReminderReceiver : BroadcastReceiver() {
                 if (nid > 0) {
                     val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
                     nm.cancel(nid)
+                    cancelLivePillUpdateAlarm(context.applicationContext, nid)
                 }
                 val dismissEnding = intent.getBooleanExtra("IS_ENDING", nid == NOTIF_ID_REMINDER_OUT)
                 val dismissStartMs = intent.getLongExtra("SHIFT_START_MS", 0L)
                 val dismissEndMs = intent.getLongExtra("SHIFT_END_MS", 0L)
                 if (dismissStartMs > 0L || dismissEndMs > 0L) {
                     markShiftReminderNotified(context.applicationContext, dismissEnding, dismissStartMs, dismissEndMs)
+                }
+                return
+            }
+
+            if (action == ACTION_LIVE_PILL_UPDATE) {
+                if (Build.VERSION.SDK_INT < 36) return
+                val appCtx = context.applicationContext
+                val nid = intent.getIntExtra("NOTIF_ID", -1)
+                if (nid <= 0 || !isLivePillEnabled(appCtx) || !canPostPromotedNotifications(appCtx)) return
+                val nm = appCtx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+                val stillActive = try {
+                    nm.activeNotifications.any { it.id == nid }
+                } catch (_: Exception) {
+                    false
+                }
+                if (!stillActive) {
+                    cancelLivePillUpdateAlarm(appCtx, nid)
+                    return
+                }
+                val isEnding = intent.getBooleanExtra("IS_ENDING", false)
+                val smallIconRes = intent.getIntExtra(
+                    "SMALL_ICON_RES",
+                    if (isEnding) R.drawable.ic_notif_stamp_out else R.drawable.ic_notif_stamp_in
+                )
+                val contentTitle = intent.getStringExtra("CONTENT_TITLE").orEmpty()
+                val subtitleText = intent.getStringExtra("SUBTITLE_TEXT").orEmpty()
+                val fullButtonLabel = intent.getStringExtra("FULL_BUTTON_LABEL").orEmpty()
+                val fallbackChipText = intent.getStringExtra("FALLBACK_CHIP_TEXT").orEmpty()
+                val isTest = intent.getBooleanExtra("IS_TEST", false)
+                val targetTimeMs = intent.getLongExtra("TARGET_TIME_MS", 0L)
+                val windowStartMs = intent.getLongExtra("WINDOW_START_MS", 0L)
+                if (contentTitle.isNotEmpty()) {
+                    postLiveUpdateStampNotification(
+                        context = appCtx,
+                        notifId = nid,
+                        smallIconRes = smallIconRes,
+                        contentTitle = contentTitle,
+                        subtitleText = subtitleText,
+                        fullButtonLabel = fullButtonLabel,
+                        fallbackChipText = fallbackChipText,
+                        isEnding = isEnding,
+                        isTest = isTest,
+                        targetTimeMs = targetTimeMs,
+                        windowStartMs = windowStartMs
+                    )
                 }
                 return
             }
@@ -251,6 +297,8 @@ class ShiftReminderReceiver : BroadcastReceiver() {
         const val ACTION_FORGOTTEN_STAMP_CHECK = "fi.numeron.vuorovahti.ACTION_FORGOTTEN_STAMP_CHECK"
         const val ACTION_REVERT_ALL_CALENDAR_CHANGES = "fi.numeron.vuorovahti.ACTION_REVERT_ALL_CALENDAR_CHANGES"
         const val ACTION_DISMISS_STAMP_NOTIF = "fi.numeron.vuorovahti.ACTION_DISMISS_STAMP_NOTIF"
+        const val ACTION_LIVE_PILL_UPDATE = "fi.numeron.vuorovahti.ACTION_LIVE_PILL_UPDATE"
+        private const val LIVE_PILL_COUNTDOWN_WINDOW_MS = 5L * 60_000L
         const val NOTIF_ID_REMINDER_IN = 1001
         const val NOTIF_ID_REMINDER_OUT = 2002
         const val NOTIF_ID_REMINDER_TEST = 2999
@@ -286,6 +334,9 @@ class ShiftReminderReceiver : BroadcastReceiver() {
                 nm.cancel(NOTIF_ID_REMINDER_OUT)
                 nm.cancel(NOTIF_ID_FORGOTTEN_GUARD_IN)
                 nm.cancel(NOTIF_ID_FORGOTTEN_GUARD_OUT)
+                cancelLivePillUpdateAlarm(context.applicationContext, NOTIF_ID_REMINDER_IN)
+                cancelLivePillUpdateAlarm(context.applicationContext, NOTIF_ID_REMINDER_OUT)
+                cancelLivePillUpdateAlarm(context.applicationContext, NOTIF_ID_REMINDER_TEST)
             } catch (_: Exception) {
             }
         }
@@ -513,6 +564,71 @@ class ShiftReminderReceiver : BroadcastReceiver() {
             return bmp
         }
 
+        private fun cancelLivePillUpdateAlarm(context: Context, notifId: Int) {
+            try {
+                val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+                val intent = Intent(context, InternalReceiver::class.java).apply {
+                    action = ACTION_LIVE_PILL_UPDATE
+                }
+                val pi = PendingIntent.getBroadcast(
+                    context,
+                    notifId + 600,
+                    intent,
+                    PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE
+                )
+                if (pi != null) {
+                    alarmManager.cancel(pi)
+                    pi.cancel()
+                }
+            } catch (_: Exception) {
+            }
+        }
+
+        private fun scheduleLivePillUpdateAlarm(
+            context: Context,
+            triggerAtMs: Long,
+            notifId: Int,
+            smallIconRes: Int,
+            contentTitle: String,
+            subtitleText: String,
+            fullButtonLabel: String,
+            fallbackChipText: String,
+            isEnding: Boolean,
+            isTest: Boolean,
+            targetTimeMs: Long,
+            windowStartMs: Long
+        ) {
+            try {
+                val appCtx = context.applicationContext
+                val alarmManager = appCtx.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+                val intent = Intent(appCtx, InternalReceiver::class.java).apply {
+                    action = ACTION_LIVE_PILL_UPDATE
+                    putExtra("NOTIF_ID", notifId)
+                    putExtra("SMALL_ICON_RES", smallIconRes)
+                    putExtra("CONTENT_TITLE", contentTitle)
+                    putExtra("SUBTITLE_TEXT", subtitleText)
+                    putExtra("FULL_BUTTON_LABEL", fullButtonLabel)
+                    putExtra("FALLBACK_CHIP_TEXT", fallbackChipText)
+                    putExtra("IS_ENDING", isEnding)
+                    putExtra("IS_TEST", isTest)
+                    putExtra("TARGET_TIME_MS", targetTimeMs)
+                    putExtra("WINDOW_START_MS", windowStartMs)
+                }
+                val pi = PendingIntent.getBroadcast(
+                    appCtx,
+                    notifId + 600,
+                    intent,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
+                if (CalendarSyncHelper.canScheduleExactAlarms(appCtx)) {
+                    alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMs, pi)
+                } else {
+                    alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMs, pi)
+                }
+            } catch (_: Exception) {
+            }
+        }
+
         @RequiresApi(36)
         private fun postLiveUpdateStampNotification(
             context: Context,
@@ -524,7 +640,8 @@ class ShiftReminderReceiver : BroadcastReceiver() {
             fallbackChipText: String,
             isEnding: Boolean,
             isTest: Boolean,
-            targetTimeMs: Long
+            targetTimeMs: Long,
+            windowStartMs: Long = 0L
         ) {
             val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             val en = DemoModeHelper.isEnglish(context)
@@ -550,8 +667,14 @@ class ShiftReminderReceiver : BroadcastReceiver() {
             )
 
             val nowMs = System.currentTimeMillis()
-            val hasFutureCountdown = targetTimeMs > nowMs + 15_000L
+            val hasTargetTime = targetTimeMs > 0L
+            val remainingMs = targetTimeMs - nowMs
+            val hasFutureCountdown = hasTargetTime && remainingMs > 15_000L
+            val showLiveCountdownInPill = hasFutureCountdown && remainingMs <= LIVE_PILL_COUNTDOWN_WINDOW_MS
+            val effectiveWindowStartMs = if (windowStartMs in 1L until targetTimeMs) windowStartMs else nowMs
+
             val timeoutMs = when {
+                isTest && hasFutureCountdown -> (remainingMs + 60_000L).coerceIn(2L * 60_000L, 15L * 60_000L)
                 isTest -> 2L * 60_000L
                 hasFutureCountdown -> ((targetTimeMs + 30L * 60_000L) - nowMs).coerceIn(30L * 60_000L, 90L * 60_000L)
                 else -> 45L * 60_000L
@@ -569,7 +692,6 @@ class ShiftReminderReceiver : BroadcastReceiver() {
                 .setContentTitle(contentTitle)
                 .setContentText(subtitleText)
                 .setSubText(subtitleText)
-                .setShortCriticalText(fallbackChipText)
                 .setCategory(Notification.CATEGORY_REMINDER)
                 .setColor(accentColor)
                 .setOngoing(true)
@@ -583,17 +705,64 @@ class ShiftReminderReceiver : BroadcastReceiver() {
                 .addAction(Notification.Action.Builder(null, actionLabel, stampPi).build())
                 .addAction(Notification.Action.Builder(null, dismissLabel, dismissPi).build())
 
-            if (hasFutureCountdown) {
+            if (showLiveCountdownInPill) {
+                // Viimeisen 5 minuutin aikana jätetään setShortCriticalText pois,
+                // jolloin pillerissä näkyy suoraan juokseva alaspäinlaskuri.
                 builder
                     .setWhen(targetTimeMs)
                     .setShowWhen(true)
                     .setUsesChronometer(true)
                     .setChronometerCountDown(true)
             } else {
-                builder.setShowWhen(false)
+                builder
+                    .setShortCriticalText(fallbackChipText)
+                    .setShowWhen(false)
+            }
+
+            if (hasTargetTime) {
+                val totalWindowMs = (targetTimeMs - effectiveWindowStartMs).coerceAtLeast(60_000L)
+                val elapsedMs = (nowMs - effectiveWindowStartMs).coerceIn(0L, totalWindowMs)
+                val progressPct = if (!hasFutureCountdown) {
+                    100
+                } else {
+                    ((elapsedMs * 100L) / totalWindowMs).toInt().coerceIn(5, 99)
+                }
+                val progressStyle = Notification.ProgressStyle()
+                    .setStyledByProgress(true)
+                    .setProgress(progressPct)
+                    .setProgressSegments(
+                        listOf(
+                            Notification.ProgressStyle.Segment(100).setColor(accentColor)
+                        )
+                    )
+                builder.setStyle(progressStyle)
             }
 
             nm.notify(notifId, builder.build())
+
+            if (hasFutureCountdown) {
+                val nextUpdateMs = if (remainingMs > LIVE_PILL_COUNTDOWN_WINDOW_MS) {
+                    minOf(nowMs + 2L * 60_000L, targetTimeMs - LIVE_PILL_COUNTDOWN_WINDOW_MS)
+                } else {
+                    minOf(nowMs + 60_000L, targetTimeMs)
+                }
+                scheduleLivePillUpdateAlarm(
+                    context = context,
+                    triggerAtMs = maxOf(nowMs + 15_000L, nextUpdateMs),
+                    notifId = notifId,
+                    smallIconRes = smallIconRes,
+                    contentTitle = contentTitle,
+                    subtitleText = subtitleText,
+                    fullButtonLabel = fullButtonLabel,
+                    fallbackChipText = fallbackChipText,
+                    isEnding = isEnding,
+                    isTest = isTest,
+                    targetTimeMs = targetTimeMs,
+                    windowStartMs = effectiveWindowStartMs
+                )
+            } else {
+                cancelLivePillUpdateAlarm(context, notifId)
+            }
         }
 
         private fun postCustomStampNotification(
@@ -769,7 +938,7 @@ class ShiftReminderReceiver : BroadcastReceiver() {
             postStampNotification(
                 context = context,
                 notifId = notifId,
-                smallIconRes = android.R.drawable.ic_lock_idle_alarm,
+                smallIconRes = if (isEnding) R.drawable.ic_notif_stamp_out else R.drawable.ic_notif_stamp_in,
                 contentTitle = contentTitle,
                 subtitleText = shiftTitle,
                 shortButtonLabel = shortButtonLabel,
