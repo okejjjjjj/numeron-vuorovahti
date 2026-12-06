@@ -797,7 +797,7 @@ class NativeShiftsView(
         return if (countStartYear * 2 >= PERIOD_DAYS.toInt()) startYear else startYear + 1
     }
 
-    internal fun resolvePeriodNumbering(periodStart: LocalDate, periodEnd: LocalDate, anchorMonday: LocalDate): PeriodNumbering {
+    internal fun resolvePeriodNumbering(periodStart: LocalDate, anchorMonday: LocalDate): PeriodNumbering {
         val k = Math.floorDiv(ChronoUnit.DAYS.between(anchorMonday, periodStart), PERIOD_DAYS)
         val targetYear = majorityYearOfPeriod(periodStart)
         var firstKInYear = k

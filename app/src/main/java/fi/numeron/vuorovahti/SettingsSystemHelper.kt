@@ -122,7 +122,7 @@ internal object SettingsSystemHelper {
         }
     }
 
-    fun openPrivacyPolicy(context: Context, en: Boolean) {
+    fun openPrivacyPolicy(context: Context) {
         val url = SettingsDialogHelper.PRIVACY_POLICY_URL.trim()
         if (url.startsWith("https://") || url.startsWith("http://")) {
             if (!launchSystemSettingsIntent(context, Intent(Intent.ACTION_VIEW, Uri.parse(url)))) {

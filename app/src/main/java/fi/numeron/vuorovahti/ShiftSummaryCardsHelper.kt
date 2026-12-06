@@ -22,8 +22,7 @@ object ShiftSummaryCardsHelper {
 
     fun buildAllowanceCardView(
         context: Context,
-        summary: ShiftAllowanceSummary,
-        en: Boolean
+        summary: ShiftAllowanceSummary
     ): LinearLayout {
         val altBg = UiStyleHelper.cardAltHex(context)
         val box = LinearLayout(context).apply {
@@ -147,7 +146,6 @@ object ShiftSummaryCardsHelper {
         rangeStart: LocalDate,
         rangeEnd: LocalDate,
         combinedMap: Map<LocalDate, CalendarDisplayDay>,
-        en: Boolean,
         onRequestClick: ((LocalDate, LocalDate?) -> Unit)? = null
     ): LinearLayout? {
         if (DemoModeHelper.isDemoEnabled(context)) return null
@@ -364,7 +362,7 @@ object ShiftSummaryCardsHelper {
         )
 
         root.addView(
-            buildAllowanceCardView(context, summary, en),
+            buildAllowanceCardView(context, summary),
             LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
                 bottomMargin = UiStyleHelper.dp(context, 10)
             }
@@ -395,7 +393,7 @@ object ShiftSummaryCardsHelper {
             null
         }
 
-        val monthReqBox = buildRequestsSummaryCardView(context, rangeStart, rangeEnd, combinedMap, en, boundClick)
+        val monthReqBox = buildRequestsSummaryCardView(context, rangeStart, rangeEnd, combinedMap, boundClick)
         if (monthReqBox != null) {
             root.addView(
                 monthReqBox,

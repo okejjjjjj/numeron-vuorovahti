@@ -96,19 +96,14 @@ object SettingsDialogHelper {
         fun dp(v: Int): Int = ui.dp(v)
 
         val isLight = ui.isLight
-        val themeBgHex = ui.themeBgHex
         val themeCardHex = ui.themeCardHex
         val themeCardAltHex = ui.themeCardAltHex
         val themeBtnHex = ui.themeBtnHex
         val themeBorderHex = ui.themeBorderHex
         val themeTextPrimary = ui.themeTextPrimary
-        val themeTextSoft = ui.themeTextSoft
         val themeTextSecondary = ui.themeTextSecondary
         val themeTextMuted = ui.themeTextMuted
-        val themeTextHint = ui.themeTextHint
         val themeAccent = ui.themeAccent
-        val themePosText = ui.themePosText
-        val themeNegText = ui.themeNegText
         val themeWarnIcon = ui.themeWarnIcon
         val (themeInfoBg, themeInfoBd, themeInfoFg) = ui.infoColors
         val (themeWarnBg, _, themeWarnFg) = ui.warningColors
@@ -118,10 +113,8 @@ object SettingsDialogHelper {
         val cardColor = ui.cardColor
         val borderColor = ui.borderColor
         val primaryTextColor = ui.primaryTextColor
-        val softTextColor = ui.softTextColor
         val secondaryTextColor = ui.secondaryTextColor
         val mutedTextColor = ui.mutedTextColor
-        val hintTextColor = ui.hintTextColor
         val accentColor = ui.accentColor
         val posTextColor = ui.posTextColor
         val negTextColor = ui.negTextColor
@@ -661,7 +654,7 @@ object SettingsDialogHelper {
             setTextColor(accentColor)
             paintFlags = paintFlags or Paint.UNDERLINE_TEXT_FLAG
             setPadding(0, dp(4), 0, dp(2))
-            setOnClickListener { SettingsSystemHelper.openPrivacyPolicy(context, en) }
+            setOnClickListener { SettingsSystemHelper.openPrivacyPolicy(context) }
         })
 
         val btnDeleteAllData = Button(context).apply {
@@ -1353,7 +1346,7 @@ object SettingsDialogHelper {
         // =====================================================================
         // OSIO 4: TIETOJA & TUKI (secAbout) -> SettingsAboutTabBuilder.kt
         // =====================================================================
-        val aboutTab = SettingsAboutTabBuilder.build(context, secAbout, ui, en)
+        val aboutTab = SettingsAboutTabBuilder.build(context, secAbout, ui)
         val billingHelper = aboutTab.billingHelper
         val versionSubTv = aboutTab.versionSubTv
 
@@ -1784,8 +1777,8 @@ object SettingsDialogHelper {
                     normalizedUrl.isNotEmpty()
                 if (exitingDemo) {
                     DemoModeHelper.clearDemoDataOnExit(appCtx) {
-                        val hostAct = context as? Activity
-                        val uiAlive = hostAct == null || (!hostAct.isFinishing && !hostAct.isDestroyed)
+                        val exitAct = context as? Activity
+                        val uiAlive = exitAct == null || (!exitAct.isFinishing && !exitAct.isDestroyed)
                         if (uiAlive) {
                             onSaved()
                             followUp?.invoke()
@@ -1824,9 +1817,9 @@ object SettingsDialogHelper {
                         } catch (_: Exception) {
                             null to 0
                         }
-                        withContext(Dispatchers.Main) {
+                        withContext(Dispatchers.Main) checkMain@{
                             val act = context as? Activity
-                            if (isDialogDismissed || (act != null && (act.isFinishing || act.isDestroyed))) return@withContext
+                            if (isDialogDismissed || (act != null && (act.isFinishing || act.isDestroyed))) return@checkMain
                             if (targetCalId != null && futureCount > 0) {
                                 val confirmHeader = when {
                                     needCalMigrateCleanup -> DemoModeHelper.str(context, R.string.settings_cal_changed_title)

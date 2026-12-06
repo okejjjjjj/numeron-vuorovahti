@@ -235,7 +235,7 @@ internal fun NativeShiftsView.renderCalendarGridInternal() {
                 orientation = HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
             }
-            val pNum = resolvePeriodNumbering(periodStart, periodEnd, anchorMonday)
+            val pNum = resolvePeriodNumbering(periodStart, anchorMonday)
             val shortRange = "${periodStart.format(NativeShiftsView.FMT_SHORT_DATE)}–${periodEnd.format(NativeShiftsView.FMT_SHORT_DATE)}"
             val listHeaderText = DemoModeHelper.str(context, R.string.list_period_header, pNum.number, pNum.year, shortRange)
             val pTv = TextView(context).apply {

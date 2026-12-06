@@ -22,8 +22,7 @@ internal object SettingsAboutTabBuilder {
     fun build(
         context: Context,
         secAbout: LinearLayout,
-        ui: SettingsUiKit,
-        en: Boolean
+        ui: SettingsUiKit
     ): SettingsAboutTabResult {
         val (themeInfoBg, themeInfoBd, themeInfoFg) = ui.infoColors
         val supportCard = ui.createSectionCard(secAbout, DemoModeHelper.str(context, R.string.ui_ed3f0e76))
@@ -110,7 +109,7 @@ internal object SettingsAboutTabBuilder {
         val btnPrivacyPolicy = Button(context).apply {
             text = DemoModeHelper.str(context, R.string.ui_16c2262e)
             ui.styleButton(this, ui.themeBtnHex, ui.themeBorderHex, ui.themeAccent)
-            setOnClickListener { SettingsSystemHelper.openPrivacyPolicy(context, en) }
+            setOnClickListener { SettingsSystemHelper.openPrivacyPolicy(context) }
         }
         aboutCard.addView(btnPrivacyPolicy)
 

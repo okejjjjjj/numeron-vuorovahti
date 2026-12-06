@@ -119,7 +119,7 @@ object DemoModeHelper {
         val cached = if (en) cachedEnResources else cachedFiResources
         if (cached != null && cached.first == cfgKey) return cached.second
         val cfg = Configuration(baseCfg)
-        cfg.setLocale(if (en) Locale.ENGLISH else Locale("fi"))
+        cfg.setLocale(if (en) Locale.ENGLISH else Locale.forLanguageTag("fi"))
         val created = appCtx.createConfigurationContext(cfg).resources
         if (en) cachedEnResources = cfgKey to created else cachedFiResources = cfgKey to created
         return created

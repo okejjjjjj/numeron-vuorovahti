@@ -152,7 +152,7 @@ internal fun NativeShiftsView.showPeriodSummaryDialog(
         setPadding(dp(20), dp(4), dp(20), dp(6))
     }
 
-    val pNum = resolvePeriodNumbering(periodStart, periodEnd, ShiftDomainUtils.resolvePeriodAnchorMonday(context))
+    val pNum = resolvePeriodNumbering(periodStart, ShiftDomainUtils.resolvePeriodAnchorMonday(context))
     val fullRange = "${periodStart.format(FMT_DATE_SINGLE)} – ${periodEnd.format(FMT_DATE_SINGLE)}"
     val cardTitleText = DemoModeHelper.str(context, R.string.list_period_header, pNum.number, pNum.year, fullRange)
     root.addView(
@@ -472,7 +472,7 @@ internal fun NativeShiftsView.showPeriodSummaryDialog(
     // SOTE-TES haittatyölisäerittely 3 viikon jaksolta
     val periodAllow = ShiftAllowanceHelper.computeRangeAllowances(periodStart, periodEnd, combinedMap)
     if (periodAllow.shiftCount > 0) {
-        val allowBox = ShiftSummaryCardsHelper.buildAllowanceCardView(context, periodAllow, en)
+        val allowBox = ShiftSummaryCardsHelper.buildAllowanceCardView(context, periodAllow)
         root.addView(
             allowBox,
             LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
@@ -500,7 +500,6 @@ internal fun NativeShiftsView.showPeriodSummaryDialog(
         rangeStart = periodStart,
         rangeEnd = periodEnd,
         combinedMap = combinedMap,
-        en = en,
         onRequestClick = { reqStart, reqEnd ->
             navigatingToChild = true
             dialog.dismiss()
