@@ -211,7 +211,7 @@ internal object QuickStampGreetingHelper {
                         val hTag = holidayName?.takeIf { it.isNotBlank() }?.let { " ($it)" }.orEmpty()
                         val open = pick(R.array.greeting_holiday_open)
                         val closeRaw = pick(R.array.greeting_holiday_close)
-                        val close = if (closeRaw.contains("%1$s")) String.format(closeRaw, hTag) else closeRaw
+                        val close = if (closeRaw.contains("%1\$s")) String.format(closeRaw, hTag) else closeRaw
                         "✨ $open $close"
                     }
                 }
