@@ -336,16 +336,14 @@ internal object ShiftDomainUtils {
     fun isNewRequestBlockedForPeriod(context: Context, targetDate: LocalDate): Boolean =
         getNewRequestBlockReason(context, targetDate, en = false) != null
 
-    fun resolveFirstAllowedNewRequestDate(context: Context): LocalDate {
+    private fun resolveFirstAllowedNewRequestDateWithDeadlines(
+        context: Context,
+        deadlines: List<PeriodRequestDeadline>
+    ): LocalDate {
         val today = LocalDate.now()
         val anchorMonday = resolvePeriodAnchorMonday(context)
         val currentRange = resolvePeriodRange(today, anchorMonday)
         val currentIdx = currentRange.index
-        val deadlines = if (DemoModeHelper.isDemoEnabled(context)) {
-            parseRequestDeadlinesFromBulletins(DemoModeHelper.generateDemoBulletins(context))
-        } else {
-            NumeronCacheStore.getCurrentBulletinDeadlines(context)
-        }
         var candidate = currentRange.end.plusDays(1L)
         if (!candidate.isAfter(today)) {
             candidate = today.plusDays(1L)
@@ -368,6 +366,24 @@ internal object ShiftDomainUtils {
             candidate = candidate.plusDays(1L)
         }
         return currentRange.start.plusDays(3L * PERIOD_DAYS)
+    }
+
+    fun resolveFirstAllowedNewRequestDateFromMemory(context: Context): LocalDate? {
+        val deadlines = if (DemoModeHelper.isDemoEnabled(context)) {
+            parseRequestDeadlinesFromBulletins(DemoModeHelper.generateDemoBulletins(context))
+        } else {
+            NumeronCacheStore.getMemoryCachedBulletinDeadlines() ?: return null
+        }
+        return resolveFirstAllowedNewRequestDateWithDeadlines(context, deadlines)
+    }
+
+    fun resolveFirstAllowedNewRequestDate(context: Context): LocalDate {
+        val deadlines = if (DemoModeHelper.isDemoEnabled(context)) {
+            parseRequestDeadlinesFromBulletins(DemoModeHelper.generateDemoBulletins(context))
+        } else {
+            NumeronCacheStore.getCurrentBulletinDeadlines(context)
+        }
+        return resolveFirstAllowedNewRequestDateWithDeadlines(context, deadlines)
     }
 
     fun writeFileAtomically(file: File, content: String) {

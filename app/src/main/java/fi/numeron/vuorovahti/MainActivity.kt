@@ -132,6 +132,7 @@ class MainActivity : AppCompatActivity() {
             ShiftRequestsHelper.preload(this@MainActivity)
             CalendarChangeTracker.preload(this@MainActivity)
             NumeronCacheStore.loadCachedBulletins(this@MainActivity)
+            NumeronCacheStore.getCurrentBulletinDeadlines(this@MainActivity)
             NumeronApiClient.preloadForgottenStampTemplateFromDisk(this@MainActivity)
             NumeronRequestsApi.preloadFormTemplatesFromDisk(this@MainActivity)
             delay(1500L)

@@ -91,7 +91,11 @@ class ShiftReminderReceiver : BroadcastReceiver() {
                 if (Build.VERSION.SDK_INT < 36) return
                 val appCtx = context.applicationContext
                 val nid = intent.getIntExtra("NOTIF_ID", -1)
-                if (nid <= 0 || !isLivePillEnabled(appCtx) || !canPostPromotedNotifications(appCtx)) return
+                if (nid <= 0) return
+                if (!isLivePillEnabled(appCtx) || !canPostPromotedNotifications(appCtx)) {
+                    cancelLivePillUpdateAlarm(appCtx, nid)
+                    return
+                }
                 val nm = appCtx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
                 val stillActive = try {
                     nm.activeNotifications.any { it.id == nid }
@@ -191,7 +195,20 @@ class ShiftReminderReceiver : BroadcastReceiver() {
                         ShiftWidgetProvider.updateAllWidgets(appCtx)
                         QuickStampTileService.requestTileUpdate(appCtx)
 
-                        val missedIn = !isEnding && state.nextDirection.equals("IN", ignoreCase = true)
+                        val missedIn = if (!isEnding) {
+                            if (shiftStartMs > 0L && state.latestStamps.isNotEmpty()) {
+                                val inWindowStart = shiftStartMs - 3L * 60L * 60_000L
+                                val inWindowEnd = if (shiftEndMs > 0L) shiftEndMs else System.currentTimeMillis() + 60L * 60_000L
+                                val hasInInWindow = state.latestStamps.any { row ->
+                                    row.isIn && (parseStampRowEpochMs(row)?.let { it in inWindowStart..inWindowEnd } == true)
+                                }
+                                !hasInInWindow
+                            } else {
+                                state.nextDirection.equals("IN", ignoreCase = true)
+                            }
+                        } else {
+                            false
+                        }
                         val missedOut = isEnding && state.nextDirection.equals("OUT", ignoreCase = true)
                         if (missedIn || missedOut) {
                             showForgottenStampGuardNotificationInternal(
@@ -379,6 +396,53 @@ class ShiftReminderReceiver : BroadcastReceiver() {
         private const val PREF_NOTIFIED_START_MS = "notified_ongoing_start_ms"
         private const val PREF_NOTIFIED_END_MS = "notified_ongoing_end_ms"
         private const val PREF_NOTIFIED_END_SHIFT_START_MS = "notified_ongoing_end_shift_start_ms"
+
+        fun showVerifiedReminderNotificationAsync(
+            context: Context,
+            shiftTitle: String,
+            timeStr: String,
+            isEnding: Boolean,
+            shiftStartMs: Long,
+            shiftEndMs: Long
+        ) {
+            val appCtx = context.applicationContext
+            val targetTimeMs = if (isEnding) shiftEndMs else shiftStartMs
+            AppCoroutines.launchIo {
+                var shouldNotify = true
+                if (!DemoModeHelper.isDemoEnabled(appCtx) && !BackgroundAuthHelper.isCredentialBlocked(appCtx)) {
+                    val freshState = withTimeoutOrNull(5_000L) {
+                        NumeronApiClient.fetchStampingState(appCtx, forceRefreshSession = false)
+                    }
+                    if (freshState != null) {
+                        ShiftWidgetProvider.updateAllWidgets(appCtx)
+                        QuickStampTileService.requestTileUpdate(appCtx)
+                        if (isEnding && freshState.nextDirection.equals("IN", ignoreCase = true)) {
+                            recordLocalStampCompleted(appCtx, stampedIn = false, reschedule = false)
+                            shouldNotify = false
+                        } else if (!isEnding && freshState.nextDirection.equals("OUT", ignoreCase = true)) {
+                            val latestRow = freshState.latestStamps.firstOrNull()
+                            val latestMs = latestRow?.takeIf { it.isIn }?.let { parseStampRowEpochMs(it) }
+                            val inWindowStart = if (shiftStartMs > 0L) shiftStartMs - 3L * 60L * 60_000L else System.currentTimeMillis() - 3L * 60L * 60_000L
+                            val inWindowEnd = if (shiftEndMs > 0L) shiftEndMs else System.currentTimeMillis() + 60L * 60_000L
+                            if (latestMs != null && latestMs in inWindowStart..inWindowEnd) {
+                                recordLocalStampCompleted(appCtx, stampedIn = true, stampTimeMs = latestMs, reschedule = false)
+                                shouldNotify = false
+                            }
+                        }
+                    }
+                }
+                if (shouldNotify) {
+                    showReminderNotificationInternal(
+                        context = appCtx,
+                        shiftTitle = shiftTitle,
+                        timeStr = timeStr,
+                        isEnding = isEnding,
+                        rescheduleNext = false,
+                        targetTimeMs = targetTimeMs
+                    )
+                }
+            }
+        }
 
         fun cancelActiveStampNotifications(context: Context) {
             try {

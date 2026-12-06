@@ -553,6 +553,8 @@ internal object NumeronRequestsApi {
         for ((k, v) in effectiveHidden) {
             if (k == "FullDayStatusInView") {
                 params.add(k to fullDayCapStr)
+            } else if (k == "SeriesDateFrom" || k == "SeriesDateTo") {
+                continue
             } else {
                 params.add(k to v)
             }
@@ -561,8 +563,8 @@ internal object NumeronRequestsApi {
         params.add("PersonRequestTypeId" to selectedTypeId.toString())
         params.add("VacationYearId" to "0")
         params.add("SeriesRequest" to "false")
-        params.add("SeriesDateFrom" to (formState.hiddenFields["SeriesDateFrom"] ?: "01.01.0001"))
-        params.add("SeriesDateTo" to (formState.hiddenFields["SeriesDateTo"] ?: "02.01.0001"))
+        params.add("SeriesDateFrom" to (effectiveHidden["SeriesDateFrom"] ?: "01.01.0001"))
+        params.add("SeriesDateTo" to (effectiveHidden["SeriesDateTo"] ?: "02.01.0001"))
         params.add("Monday" to "false")
         params.add("Tuesday" to "false")
         params.add("Wednesday" to "false")

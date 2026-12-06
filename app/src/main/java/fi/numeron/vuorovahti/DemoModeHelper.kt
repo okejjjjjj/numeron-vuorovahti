@@ -78,24 +78,27 @@ object DemoModeHelper {
     }
 
     @Volatile
-    private var cachedEnResources: Resources? = null
+    private var cachedEnResources: Pair<String, Resources>? = null
     @Volatile
-    private var cachedFiResources: Resources? = null
+    private var cachedFiResources: Pair<String, Resources>? = null
 
     private fun getLocalizedResources(context: Context, en: Boolean): Resources {
-        val locales = context.resources.configuration.locales
+        val ctxCfg = context.resources.configuration
+        val locales = ctxCfg.locales
         val currentLang = if (!locales.isEmpty) locales.get(0)?.language else null
         val currentIsEn = currentLang != null && !currentLang.equals("fi", ignoreCase = true)
         if (currentIsEn == en) {
             return context.resources
         }
-        val cached = if (en) cachedEnResources else cachedFiResources
-        if (cached != null) return cached
         val appCtx = context.applicationContext
-        val cfg = Configuration(appCtx.resources.configuration)
+        val baseCfg = appCtx.resources.configuration
+        val cfgKey = "${baseCfg.fontScale}|${baseCfg.densityDpi}|${baseCfg.uiMode}|${baseCfg.screenWidthDp}x${baseCfg.screenHeightDp}"
+        val cached = if (en) cachedEnResources else cachedFiResources
+        if (cached != null && cached.first == cfgKey) return cached.second
+        val cfg = Configuration(baseCfg)
         cfg.setLocale(if (en) Locale.ENGLISH else Locale("fi"))
         val created = appCtx.createConfigurationContext(cfg).resources
-        if (en) cachedEnResources = created else cachedFiResources = created
+        if (en) cachedEnResources = cfgKey to created else cachedFiResources = cfgKey to created
         return created
     }
 

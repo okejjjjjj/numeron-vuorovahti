@@ -200,13 +200,13 @@ internal object ShiftReminderScheduler {
                     } else if (now <= current.startMs + 10L * 60_000L && current.endMs - now > 30L * 60_000L) {
                         if (!ShiftReminderReceiver.isShiftReminderAlreadyNotified(context, isEnding = false, shiftStartMs = current.startMs, shiftEndMs = current.endMs)) {
                             ShiftReminderReceiver.markShiftReminderNotified(context, isEnding = false, shiftStartMs = current.startMs, shiftEndMs = current.endMs)
-                            ShiftReminderReceiver().showReminderNotification(
+                            ShiftReminderReceiver.showVerifiedReminderNotificationAsync(
                                 context = context,
                                 shiftTitle = current.displayTitle,
                                 timeStr = startStr,
                                 isEnding = false,
-                                rescheduleNext = false,
-                                targetTimeMs = current.startMs
+                                shiftStartMs = current.startMs,
+                                shiftEndMs = current.endMs
                             )
                         }
                     }
@@ -252,13 +252,13 @@ internal object ShiftReminderScheduler {
                     } else if (now <= current.endMs + 10L * 60_000L && now >= current.startMs) {
                         if (!ShiftReminderReceiver.isShiftReminderAlreadyNotified(context, isEnding = true, shiftStartMs = current.startMs, shiftEndMs = current.endMs)) {
                             ShiftReminderReceiver.markShiftReminderNotified(context, isEnding = true, shiftStartMs = current.startMs, shiftEndMs = current.endMs)
-                            ShiftReminderReceiver().showReminderNotification(
+                            ShiftReminderReceiver.showVerifiedReminderNotificationAsync(
                                 context = context,
                                 shiftTitle = current.displayTitle,
                                 timeStr = endStr,
                                 isEnding = true,
-                                rescheduleNext = false,
-                                targetTimeMs = current.endMs
+                                shiftStartMs = current.startMs,
+                                shiftEndMs = current.endMs
                             )
                         }
                     }

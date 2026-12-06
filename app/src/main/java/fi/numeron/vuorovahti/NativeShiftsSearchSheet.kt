@@ -27,6 +27,7 @@ import java.time.LocalDate
 import java.time.YearMonth
 import java.time.temporal.TemporalAdjusters
 import java.time.temporal.WeekFields
+import kotlinx.coroutines.Job
 
 internal data class SearchRow(
     val date: LocalDate,
@@ -79,6 +80,11 @@ internal fun NativeShiftsView.showShiftSearchSheet() {
     root.addView(resultsHost, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
 
     val dialog = UiStyleHelper.createBottomSheetDialog(context, root)
+    var searchLoadJob: Job? = null
+    dialog.setOnDismissListener {
+        searchLoadJob?.cancel()
+        searchLoadJob = null
+    }
 
     root.addView(
         createDialogCloseButton(en) { dialog.dismiss() },
@@ -338,7 +344,7 @@ internal fun NativeShiftsView.showShiftSearchSheet() {
 
     dialog.show()
 
-    scope.launch {
+    searchLoadJob = scope.launch {
         val collected = withContext(Dispatchers.IO) {
             val map = LinkedHashMap<LocalDate, CalendarDisplayDay>()
             val monthsWithData = LinkedHashSet<YearMonth>()

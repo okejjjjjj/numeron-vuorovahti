@@ -53,6 +53,7 @@ internal object NumeronCacheStore {
         synchronized(deadlinesLock) {
             cachedDeadlinesSource = null
             cachedDeadlinesList = emptyList()
+            deadlinesPreloaded = false
             requestDeadlinesVersion++
         }
         synchronized(requestsMemLock) {
@@ -491,16 +492,32 @@ internal object NumeronCacheStore {
         }
     }
 
+    @Volatile
+    private var deadlinesPreloaded: Boolean = false
+
+    fun getMemoryCachedBulletinDeadlines(): List<PeriodRequestDeadline>? = synchronized(deadlinesLock) {
+        if (deadlinesPreloaded) cachedDeadlinesList else null
+    }
+
     fun getCurrentBulletinDeadlines(context: Context): List<PeriodRequestDeadline> {
         cleanupLegacyDeadlinesPrefIfNeeded(context)
-        val bulletins = loadCachedBulletins(context) ?: return emptyList()
+        val bulletins = loadCachedBulletins(context)
+        if (bulletins == null) {
+            synchronized(deadlinesLock) {
+                cachedDeadlinesSource = null
+                cachedDeadlinesList = emptyList()
+                deadlinesPreloaded = true
+            }
+            return emptyList()
+        }
         synchronized(deadlinesLock) {
-            if (cachedDeadlinesSource === bulletins) {
+            if (cachedDeadlinesSource === bulletins && deadlinesPreloaded) {
                 return cachedDeadlinesList
             }
             val parsed = ShiftDomainUtils.parseRequestDeadlinesFromBulletins(bulletins)
             cachedDeadlinesSource = bulletins
             cachedDeadlinesList = parsed
+            deadlinesPreloaded = true
             return parsed
         }
     }
@@ -528,6 +545,7 @@ internal object NumeronCacheStore {
             synchronized(deadlinesLock) {
                 cachedDeadlinesSource = snapshot
                 cachedDeadlinesList = parsedDeadlines
+                deadlinesPreloaded = true
                 requestDeadlinesVersion++
             }
         } catch (_: Exception) {

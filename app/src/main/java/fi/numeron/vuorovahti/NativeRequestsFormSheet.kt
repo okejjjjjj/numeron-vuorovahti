@@ -843,14 +843,14 @@ internal fun NativeRequestsView.openRequestFormSheetInternal(
         }
     }
 
-    val instantMinDate = if (!isEdit) ShiftDomainUtils.resolveFirstAllowedNewRequestDate(context) else null
+    val instantMinDate = if (!isEdit) ShiftDomainUtils.resolveFirstAllowedNewRequestDateFromMemory(context) else null
     val instantDate = when {
         isEdit -> preselectedDate
         preselectedDate != null && instantMinDate != null && preselectedDate.isBefore(instantMinDate) -> instantMinDate
         preselectedDate != null -> preselectedDate
         else -> instantMinDate
     }
-    val memCachedNewForm = if (!isEdit) {
+    val memCachedNewForm = if (!isEdit && instantMinDate != null) {
         NumeronRequestsApi.getMemoryCachedNewRequestFormTemplate(
             context = context,
             preselectedDate = instantDate,
@@ -867,30 +867,44 @@ internal fun NativeRequestsView.openRequestFormSheetInternal(
         launchSilentTokenRefreshIfNeeded(instantDate, memCachedNewForm.selectedTypeId)
     } else {
         activeFormJob = scope.launch {
+            val resolvedMinDate = if (!isEdit) {
+                instantMinDate ?: withContext(Dispatchers.IO) {
+                    ShiftDomainUtils.resolveFirstAllowedNewRequestDate(context)
+                }
+            } else {
+                null
+            }
+            if (!dialog.isShowing) return@launch
+            val resolvedDate = when {
+                isEdit -> preselectedDate
+                preselectedDate != null && resolvedMinDate != null && preselectedDate.isBefore(resolvedMinDate) -> resolvedMinDate
+                preselectedDate != null -> preselectedDate
+                else -> resolvedMinDate
+            }
             if (!isEdit) {
                 val diskCached = withContext(Dispatchers.IO) {
                     NumeronRequestsApi.getCachedNewRequestFormTemplate(
                         context = context,
-                        preselectedDate = instantDate,
+                        preselectedDate = resolvedDate,
                         preselectedTypeId = preselectedTypeId
                     )
                 }
                 if (!dialog.isShowing) return@launch
                 if (diskCached != null) {
-                    populateForm(diskCached, instantMinDate, instantDate)
-                    launchSilentTokenRefreshIfNeeded(instantDate, diskCached.selectedTypeId)
+                    populateForm(diskCached, resolvedMinDate, resolvedDate)
+                    launchSilentTokenRefreshIfNeeded(resolvedDate, diskCached.selectedTypeId)
                     return@launch
                 }
             }
             val loaded = NumeronRequestsApi.fetchRequestFormState(
                 context = context,
                 requestId = requestId,
-                preselectedDate = instantDate,
+                preselectedDate = resolvedDate,
                 preselectedTypeId = preselectedTypeId
             )
             if (!dialog.isShowing) return@launch
             if (loaded != null) {
-                populateForm(loaded, instantMinDate, instantDate)
+                populateForm(loaded, resolvedMinDate, resolvedDate)
             } else {
                 loadingBox.visibility = View.GONE
                 formBox.visibility = View.VISIBLE
