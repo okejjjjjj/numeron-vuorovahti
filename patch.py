@@ -1,17 +1,23 @@
 #!/usr/bin/env python3
-# Numeron Vuorovahti - Viikkolistan vuorotietojen siistiminen (patch.py)
+# Numeron Vuorovahti - Kaikkien 14 Kotlin-kääntäjävaroituksen (warnings) poisto (patch.py)
 #
-# 1. NumeronParser.kt (parseDayListRangeHtml):
-#    - Lopettaa ylätason kustannuspaikan (.schedule-item-description-subheading, esim. "2531 Asumispalvelut 2")
-#      liittämisen vuoron role-kenttään
-#    - Käyttää subHeading-tekstiä (ilman alun numeroita) vain varapolkuna location-kentälle, jos
-#      otsikosta ei muuten löytynyt yksikköä
-# 2. NativeShiftsWeekListSheet.kt:
-#    - Näyttää viikkolistan vuoropalkissa tiiviisti kellonajan ja yksikön (esim. "7:00–14:45 • Outokumpu Onni"),
-#      karsien toistuvat vuorotyypit (Aamu/Ilta/Yö, jotka näkyvät jo ajasta ja väristä), ammattinimikkeen
-#      (Hoitaja) ja kustannuspaikkatunnisteen
-#    - Säilyttää erikoistunnisteet (esim. "K-vuoro" tai koulutusotsikko) sekä muun yksikön ↗-korostuksen
+# Korjaa kaikki :app:compileReleaseKotlin -vaiheen varoitukset (0 varoitusta tavoitteena):
+# 1. DemoModeHelper.kt:
+#    - Locale("fi") -> Locale.forLanguageTag("fi") (deprecated Java constructor)
+# 2. NativeShiftsView.kt, NativeShiftsDialogs.kt & NativeShiftsGridRenderer.kt:
+#    - Poistaa käyttämättömän periodEnd-parametrin resolvePeriodNumbering()-metodista ja sen kutsuista
+# 3. SettingsDialogHelper.kt:
+#    - Poistaa 7 käyttämätöntä paikallista väri-/teemamuuttujaa
+#      (themeBgHex, themeTextSoft, themeTextHint, themePosText, themeNegText, softTextColor, hintTextColor)
+#    - Korjaa varjostetun hostAct-muuttujan finishSave()-funktiossa (hostAct -> exitAct)
+#    - Korjaa päällekkäisen return@withContext-tunnisteen checkSyncDisableAndFinish()-funktiossa
+#      antamalla sisemmälle lohkolle oman tunnisteen checkMain@
+# 4. SettingsSystemHelper.kt, SettingsAboutTabBuilder.kt & SettingsDialogHelper.kt:
+#    - Poistaa käyttämättömän en-parametrin openPrivacyPolicy()- ja SettingsAboutTabBuilder.build()-metodeista
+# 5. ShiftSummaryCardsHelper.kt & NativeShiftsDialogs.kt:
+#    - Poistaa käyttämättömän en-parametrin buildAllowanceCardView()- ja buildRequestsSummaryCardView()-metodeista
 #
+# Idempotentti: toimii riippumatta siitä, onko aiempi 5 tiedoston varoitussiivous jo ajettu.
 # Huom: app/build.gradle.kts-versiota ei koroteta, koska .github/workflows/build.yml hoitaa versionkorotuksen.
 
 import sys
@@ -43,120 +49,163 @@ def write_text_keep_nl(path: Path, content: str, nl: str) -> None:
     path.write_bytes(out.encode("utf-8"))
 
 
-# 1. NumeronParser.kt
-def patch_numeron_parser(path: Path) -> bool:
-    text, nl = read_text_keep_nl(path)
-    orig = text
-
-    old_block = """                val parsedText = parseShiftText(rawHeading)
-                val combinedRole = listOf(parsedText.role, subHeading)
-                    .filter { it.isNotBlank() }
-                    .distinctBy { it.lowercase() }
-                    .joinToString(" • ")
-
-                val (sText, eText, sMin, eMin) = if (parsedTimes != null) {
-                    val (st, et) = parsedTimes
-                    listOf(
-                        String.format(Locale.US, "%d:%02d", st.hour, st.minute),
-                        String.format(Locale.US, "%d:%02d", et.hour, et.minute),
-                        st.hour * 60 + st.minute,
-                        et.hour * 60 + et.minute
-                    )
-                } else {
-                    listOf(timesText, "", 0, 0)
-                }
-                shifts.add(
-                    CalendarDisplayShift(
-                        startText = sText as String,
-                        endText = eText as String,
-                        startMinutes = sMin as Int,
-                        endMinutes = eMin as Int,
-                        location = parsedText.location,
-                        shiftName = parsedText.shiftName,
-                        role = combinedRole,
-                        rawTitle = rawHeading
-                    )
-                )"""
-
-    new_block = """                val parsedText = parseShiftText(rawHeading)
-                val resolvedLocation = parsedText.location.ifBlank {
-                    subHeading.replace(LEADING_DIGITS_REGEX, "").trim()
-                }
-
-                val (sText, eText, sMin, eMin) = if (parsedTimes != null) {
-                    val (st, et) = parsedTimes
-                    listOf(
-                        String.format(Locale.US, "%d:%02d", st.hour, st.minute),
-                        String.format(Locale.US, "%d:%02d", et.hour, et.minute),
-                        st.hour * 60 + st.minute,
-                        et.hour * 60 + et.minute
-                    )
-                } else {
-                    listOf(timesText, "", 0, 0)
-                }
-                shifts.add(
-                    CalendarDisplayShift(
-                        startText = sText as String,
-                        endText = eText as String,
-                        startMinutes = sMin as Int,
-                        endMinutes = eMin as Int,
-                        location = resolvedLocation,
-                        shiftName = parsedText.shiftName,
-                        role = parsedText.role,
-                        rawTitle = rawHeading
-                    )
-                )"""
-
-    if old_block in text:
-        text = text.replace(old_block, new_block, 1)
-
-    if text != orig:
-        write_text_keep_nl(path, text, nl)
-        print("  [PÄIVITETTY] NumeronParser.kt: subHeading-kustannuspaikka poistettu vuoron role-kentästä")
-        return True
-    print("  [OK - jo sovellettu] NumeronParser.kt")
-    return False
-
-
-# 2. NativeShiftsWeekListSheet.kt
-def patch_week_list_sheet(path: Path) -> bool:
-    text, nl = read_text_keep_nl(path)
-    orig = text
-
-    old_detail = """                val detailLine = listOf(
-                    (if (isOtherLocList) "↗ " else "") + "${sh.startText}–${sh.endText}",
-                    locWithTag,
-                    listOf(sh.shiftName, sh.role).filter { it.isNotBlank() }.joinToString(" • ")
-                ).filter { it.isNotBlank() }.joinToString(" • ")"""
-
-    new_detail = """                val genericShiftNames = setOf(
-                    "aamu", "aamuvuoro", "ilta", "iltavuoro", "yö", "yövuoro",
-                    "päivä", "päivävuoro", "väli", "välivuoro",
-                    "morning", "evening", "night", "day", "work shift", "työvuoro"
-                )
-                val cleanShiftName = sh.shiftName.trim()
-                val cleanRole = sh.role.trim()
-                val specialTag = when {
-                    cleanRole.equals("k-vuoro", ignoreCase = true) -> cleanRole
-                    cleanShiftName.isNotEmpty() && cleanShiftName.lowercase() !in genericShiftNames -> cleanShiftName
-                    locWithTag.isBlank() -> cleanShiftName.ifBlank { cleanRole }
-                    else -> ""
-                }
-                val detailLine = listOf(
-                    (if (isOtherLocList) "↗ " else "") + "${sh.startText}–${sh.endText}",
-                    locWithTag,
-                    specialTag
-                ).filter { it.isNotBlank() }.joinToString(" • ")"""
-
-    if old_detail in text:
-        text = text.replace(old_detail, new_detail, 1)
-
-    if text != orig:
-        write_text_keep_nl(path, text, nl)
-        print("  [PÄIVITETTY] NativeShiftsWeekListSheet.kt: tiivistetty viikkolistan vuororivi")
-        return True
-    print("  [OK - jo sovellettu] NativeShiftsWeekListSheet.kt")
-    return False
+REPLACEMENTS: list[tuple[str, list[tuple[str, str]]]] = [
+    (
+        "DemoModeHelper.kt",
+        [
+            (
+                'cfg.setLocale(if (en) Locale.ENGLISH else Locale("fi"))',
+                'cfg.setLocale(if (en) Locale.ENGLISH else Locale.forLanguageTag("fi"))',
+            ),
+        ],
+    ),
+    (
+        "NativeShiftsView.kt",
+        [
+            (
+                "internal fun resolvePeriodNumbering(periodStart: LocalDate, periodEnd: LocalDate, anchorMonday: LocalDate): PeriodNumbering {",
+                "internal fun resolvePeriodNumbering(periodStart: LocalDate, anchorMonday: LocalDate): PeriodNumbering {",
+            ),
+        ],
+    ),
+    (
+        "NativeShiftsGridRenderer.kt",
+        [
+            (
+                "val pNum = resolvePeriodNumbering(periodStart, periodEnd, anchorMonday)",
+                "val pNum = resolvePeriodNumbering(periodStart, anchorMonday)",
+            ),
+        ],
+    ),
+    (
+        "NativeShiftsDialogs.kt",
+        [
+            (
+                "val pNum = resolvePeriodNumbering(periodStart, periodEnd, ShiftDomainUtils.resolvePeriodAnchorMonday(context))",
+                "val pNum = resolvePeriodNumbering(periodStart, ShiftDomainUtils.resolvePeriodAnchorMonday(context))",
+            ),
+            (
+                "val allowBox = ShiftSummaryCardsHelper.buildAllowanceCardView(context, periodAllow, en)",
+                "val allowBox = ShiftSummaryCardsHelper.buildAllowanceCardView(context, periodAllow)",
+            ),
+            (
+                """        combinedMap = combinedMap,
+        en = en,
+        onRequestClick = {""",
+                """        combinedMap = combinedMap,
+        onRequestClick = {""",
+            ),
+        ],
+    ),
+    (
+        "ShiftSummaryCardsHelper.kt",
+        [
+            (
+                """    fun buildAllowanceCardView(
+        context: Context,
+        summary: ShiftAllowanceSummary,
+        en: Boolean
+    ): LinearLayout {""",
+                """    fun buildAllowanceCardView(
+        context: Context,
+        summary: ShiftAllowanceSummary
+    ): LinearLayout {""",
+            ),
+            (
+                """    fun buildRequestsSummaryCardView(
+        context: Context,
+        rangeStart: LocalDate,
+        rangeEnd: LocalDate,
+        combinedMap: Map<LocalDate, CalendarDisplayDay>,
+        en: Boolean,
+        onRequestClick: ((LocalDate, LocalDate?) -> Unit)? = null
+    ): LinearLayout? {""",
+                """    fun buildRequestsSummaryCardView(
+        context: Context,
+        rangeStart: LocalDate,
+        rangeEnd: LocalDate,
+        combinedMap: Map<LocalDate, CalendarDisplayDay>,
+        onRequestClick: ((LocalDate, LocalDate?) -> Unit)? = null
+    ): LinearLayout? {""",
+            ),
+            (
+                "buildAllowanceCardView(context, summary, en),",
+                "buildAllowanceCardView(context, summary),",
+            ),
+            (
+                "val monthReqBox = buildRequestsSummaryCardView(context, rangeStart, rangeEnd, combinedMap, en, boundClick)",
+                "val monthReqBox = buildRequestsSummaryCardView(context, rangeStart, rangeEnd, combinedMap, boundClick)",
+            ),
+        ],
+    ),
+    (
+        "SettingsSystemHelper.kt",
+        [
+            (
+                "    fun openPrivacyPolicy(context: Context, en: Boolean) {",
+                "    fun openPrivacyPolicy(context: Context) {",
+            ),
+        ],
+    ),
+    (
+        "SettingsAboutTabBuilder.kt",
+        [
+            (
+                """    fun build(
+        context: Context,
+        secAbout: LinearLayout,
+        ui: SettingsUiKit,
+        en: Boolean
+    ): SettingsAboutTabResult {""",
+                """    fun build(
+        context: Context,
+        secAbout: LinearLayout,
+        ui: SettingsUiKit
+    ): SettingsAboutTabResult {""",
+            ),
+            (
+                "setOnClickListener { SettingsSystemHelper.openPrivacyPolicy(context, en) }",
+                "setOnClickListener { SettingsSystemHelper.openPrivacyPolicy(context) }",
+            ),
+        ],
+    ),
+    (
+        "SettingsDialogHelper.kt",
+        [
+            ("        val themeBgHex = ui.themeBgHex\n", ""),
+            ("        val themeTextSoft = ui.themeTextSoft\n", ""),
+            ("        val themeTextHint = ui.themeTextHint\n", ""),
+            ("        val themePosText = ui.themePosText\n", ""),
+            ("        val themeNegText = ui.themeNegText\n", ""),
+            ("        val softTextColor = ui.softTextColor\n", ""),
+            ("        val hintTextColor = ui.hintTextColor\n", ""),
+            (
+                "setOnClickListener { SettingsSystemHelper.openPrivacyPolicy(context, en) }",
+                "setOnClickListener { SettingsSystemHelper.openPrivacyPolicy(context) }",
+            ),
+            (
+                "val aboutTab = SettingsAboutTabBuilder.build(context, secAbout, ui, en)",
+                "val aboutTab = SettingsAboutTabBuilder.build(context, secAbout, ui)",
+            ),
+            (
+                """                    DemoModeHelper.clearDemoDataOnExit(appCtx) {
+                        val hostAct = context as? Activity
+                        val uiAlive = hostAct == null || (!hostAct.isFinishing && !hostAct.isDestroyed)""",
+                """                    DemoModeHelper.clearDemoDataOnExit(appCtx) {
+                        val exitAct = context as? Activity
+                        val uiAlive = exitAct == null || (!exitAct.isFinishing && !exitAct.isDestroyed)""",
+            ),
+            (
+                """                        withContext(Dispatchers.Main) {
+                            val act = context as? Activity
+                            if (isDialogDismissed || (act != null && (act.isFinishing || act.isDestroyed))) return@withContext""",
+                """                        withContext(Dispatchers.Main) checkMain@{
+                            val act = context as? Activity
+                            if (isDialogDismissed || (act != null && (act.isFinishing || act.isDestroyed))) return@checkMain""",
+            ),
+        ],
+    ),
+]
 
 
 def main() -> int:
@@ -168,17 +217,22 @@ def main() -> int:
     pkg = root / "app/src/main/java/fi/numeron/vuorovahti"
     changed = 0
 
-    for fname, fn in [
-        ("NumeronParser.kt", patch_numeron_parser),
-        ("NativeShiftsWeekListSheet.kt", patch_week_list_sheet),
-    ]:
+    for fname, pairs in REPLACEMENTS:
         p = pkg / fname
         if not p.exists():
-            print(f"  [VIRHE] Tiedostoa ei löytynyt: {fname}")
+            print(f"[VIRHE] Tiedostoa ei löytynyt: {fname}")
             return 1
-        print(f"Käsitellään: {p.relative_to(root)}")
-        if fn(p):
+        text, nl = read_text_keep_nl(p)
+        orig = text
+        for old_s, new_s in pairs:
+            if old_s in text:
+                text = text.replace(old_s, new_s, 1)
+        if text != orig:
+            write_text_keep_nl(p, text, nl)
+            print(f"  [PÄIVITETTY] {fname}")
             changed += 1
+        else:
+            print(f"  [OK - jo sovellettu] {fname}")
 
     print(f"\nValmis! Muokattuja tiedostoja: {changed}.")
     print("Huom: app/build.gradle.kts-versiota ei korotettu, koska build.yml hoitaa versionkorotuksen.")
