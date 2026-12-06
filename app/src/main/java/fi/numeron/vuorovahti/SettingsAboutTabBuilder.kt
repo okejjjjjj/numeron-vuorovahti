@@ -3,7 +3,6 @@ package fi.numeron.vuorovahti
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
-import android.view.View
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -11,8 +10,7 @@ import androidx.core.content.pm.PackageInfoCompat
 
 internal data class SettingsAboutTabResult(
     val billingHelper: SupportBillingHelper,
-    val versionSubTv: TextView,
-    val btnUpdateApp: Button
+    val versionSubTv: TextView
 )
 
 /**
@@ -109,14 +107,6 @@ internal object SettingsAboutTabBuilder {
         )
         aboutCard.getChildAt(aboutCard.childCount - 1).setOnClickListener { SettingsSystemHelper.openPlayStorePage(context) }
 
-        val btnUpdateApp = Button(context).apply {
-            text = DemoModeHelper.str(context, R.string.ui_64eaf3be)
-            ui.styleButton(this, "#D97706", "#FBBF24", "#FFFFFF")
-            visibility = View.GONE
-            setOnClickListener { SettingsSystemHelper.openPlayStorePage(context) }
-        }
-        aboutCard.addView(btnUpdateApp)
-
         val btnPrivacyPolicy = Button(context).apply {
             text = DemoModeHelper.str(context, R.string.ui_16c2262e)
             ui.styleButton(this, ui.themeBtnHex, ui.themeBorderHex, ui.themeAccent)
@@ -133,8 +123,7 @@ internal object SettingsAboutTabBuilder {
 
         return SettingsAboutTabResult(
             billingHelper = billingHelper,
-            versionSubTv = versionSubTv,
-            btnUpdateApp = btnUpdateApp
+            versionSubTv = versionSubTv
         )
     }
 }

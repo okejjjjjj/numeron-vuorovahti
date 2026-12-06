@@ -716,30 +716,15 @@ internal object NativeBulletinsSheet {
             orientation = HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        val titleCol = LinearLayout(context).apply {
-            orientation = VERTICAL
-        }
-        titleCol.addView(
-            TextView(context).apply {
-                text = DemoModeHelper.str(context, R.string.ui_12952415)
-                setTextColor(accentColor)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-                setTypeface(null, Typeface.BOLD)
-                letterSpacing = 0.08f
-            },
-            LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
-        )
-        titleCol.addView(
+        headerRow.addView(
             TextView(context).apply {
                 text = DemoModeHelper.str(context, R.string.bulletins_section_title)
                 setTextColor(strongColor)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 18.5f)
                 setTypeface(null, Typeface.BOLD)
-                setPadding(0, dp(2), 0, 0)
             },
-            LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
+            LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)
         )
-        headerRow.addView(titleCol, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
 
         val btnRefresh = ImageButton(context).apply {
             setImageDrawable(UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_refresh, accentHex, 18))
@@ -824,15 +809,18 @@ internal object NativeBulletinsSheet {
             val hiddenCount = countHiddenBulletins(context, currentItems)
             val visibleCount = (currentItems.size - hiddenCount).coerceAtLeast(0)
 
-            statusTv.text = when {
-                isFetching && currentItems.isEmpty() -> DemoModeHelper.str(context, R.string.bulletins_loading)
-                isFetching -> DemoModeHelper.str(context, R.string.bulletins_updating)
-                fetchErrorText != null -> fetchErrorText
-                currentItems.isEmpty() -> DemoModeHelper.str(context, R.string.bulletins_empty)
-                hiddenCount > 0 -> DemoModeHelper.str(context, R.string.bulletins_summary_counts, visibleCount, hiddenCount)
-                else -> DemoModeHelper.str(context, R.string.bulletins_summary_all_home, visibleCount)
+            val showStatusRow = isFetching || currentItems.isNotEmpty()
+            statusRow.visibility = if (showStatusRow) View.VISIBLE else View.GONE
+            if (showStatusRow) {
+                statusTv.text = when {
+                    isFetching && currentItems.isEmpty() -> DemoModeHelper.str(context, R.string.bulletins_loading)
+                    isFetching -> DemoModeHelper.str(context, R.string.bulletins_updating)
+                    fetchErrorText != null -> fetchErrorText
+                    hiddenCount > 0 -> DemoModeHelper.str(context, R.string.bulletins_summary_counts, visibleCount, hiddenCount)
+                    else -> DemoModeHelper.str(context, R.string.bulletins_summary_all_home, visibleCount)
+                }
+                statusTv.setTextColor(mutedColor)
             }
-            statusTv.setTextColor(if (!isFetching && fetchErrorText != null && currentItems.isEmpty()) negFgColor else mutedColor)
 
             if (hiddenCount > 0) {
                 btnRestoreAll.text = DemoModeHelper.str(context, R.string.bulletins_restore_all, hiddenCount)
@@ -843,19 +831,7 @@ internal object NativeBulletinsSheet {
 
             if (currentItems.isEmpty()) {
                 if (isFetching) {
-                    val spinWrap = LinearLayout(context).apply {
-                        orientation = VERTICAL
-                        gravity = Gravity.CENTER
-                        setPadding(0, dp(22), 0, dp(26))
-                    }
-                    spinWrap.addView(
-                        ProgressBar(context).apply {
-                            isIndeterminate = true
-                            indeterminateTintList = ColorStateList.valueOf(accentColor)
-                        },
-                        LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT)
-                    )
-                    listHost.addView(spinWrap, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+                    return
                 } else if (fetchErrorText != null) {
                     listHost.addView(
                         TextView(context).apply {
@@ -866,7 +842,10 @@ internal object NativeBulletinsSheet {
                             background = UiStyleHelper.hairlineBg(context, negBg, 12f, negBd)
                             setPadding(dp(14), dp(12), dp(14), dp(12))
                         },
-                        LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(12) }
+                        LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                            topMargin = dp(10)
+                            bottomMargin = dp(12)
+                        }
                     )
                 } else {
                     listHost.addView(
@@ -877,7 +856,10 @@ internal object NativeBulletinsSheet {
                             background = UiStyleHelper.hairlineBg(context, cardAltHex, 12f)
                             setPadding(dp(14), dp(12), dp(14), dp(12))
                         },
-                        LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(12) }
+                        LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                            topMargin = dp(10)
+                            bottomMargin = dp(12)
+                        }
                     )
                 }
                 return

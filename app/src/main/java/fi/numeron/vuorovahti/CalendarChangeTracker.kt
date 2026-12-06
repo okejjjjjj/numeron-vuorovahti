@@ -582,17 +582,15 @@ object CalendarChangeTracker {
             setTypeface(null, Typeface.BOLD)
             setTextColor(accentColor)
         })
-        rootLayout.addView(TextView(context).apply {
-            text = if (changes.isEmpty()) {
-                DemoModeHelper.str(context, R.string.ui_110af0c0)
-            } else {
-                DemoModeHelper.str(context, R.string.cal_chg_summary_line, formatSummary(context, changes))
-            }
-            textSize = 16.5f
-            setTypeface(null, Typeface.BOLD)
-            setTextColor(textPrimaryColor)
-            setPadding(0, dp(3), 0, dp(12))
-        })
+        if (changes.isNotEmpty()) {
+            rootLayout.addView(TextView(context).apply {
+                text = DemoModeHelper.str(context, R.string.cal_chg_summary_line, formatSummary(context, changes))
+                textSize = 16.5f
+                setTypeface(null, Typeface.BOLD)
+                setTextColor(textPrimaryColor)
+                setPadding(0, dp(3), 0, dp(12))
+            })
+        }
 
         var dialogRef: Dialog? = null
 
@@ -612,7 +610,10 @@ object CalendarChangeTracker {
                 LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply { bottomMargin = dp(12) }
+                ).apply {
+                    topMargin = dp(10)
+                    bottomMargin = dp(12)
+                }
             )
         } else {
             rootLayout.addView(TextView(context).apply {

@@ -40,7 +40,6 @@
     <string name="ui_12952415">TIEDOTTEET</string>
     <string name="ui_d6f3ec95">Piilota tiedote</string>
     <string name="ui_079a731b">Normaali työaika</string>
-    <string name="ui_6605eb05">+ Lisätieto</string>
     <string name="ui_83c99d11">Jakson saldo</string>
     <string name="ui_53c64688">Tervetuloa</string>
     <string name="ui_d2107101">Aseta organisaatiotunnus asetuksista</string>
@@ -310,7 +309,6 @@
     <string name="ui_016a5028">Tietoja ja tietoturva</string>
     <string name="ui_c87ac940">Sovelluksen versio</string>
     <string name="ui_adb78804">Tarkistetaan päivityksiä...</string>
-    <string name="ui_64eaf3be">Päivitä uusimpaan versioon (Google Play)</string>
     <string name="ui_16c2262e">Tietoturvaseloste</string>
     <string name="ui_23bf3694">Selainta ei voitu avata</string>
     <string name="ui_7853113a">TIEDOTE</string>
@@ -320,7 +318,6 @@
     <string name="ui_e5a23c35">Ei viimeisimpiä synkronoinnin tekemiä kalenterimuutoksia.</string>
     <string name="ui_af7df873">Voit perua yksittäisiä muutoksia, muokata niiden tietoja tai kumota kaikki kerralla:</string>
     <string name="ui_2d75348a">KALENTERIMUUTOSTEN HALLINTA</string>
-    <string name="ui_110af0c0">Ei avoimia muutoksia</string>
     <string name="ui_b1a186a1">LISÄTTY</string>
     <string name="ui_40646da0">MUOKATTU</string>
     <string name="ui_487a5a54">POISTETTU</string>
@@ -642,7 +639,6 @@
     <string name="share_month_text">Jaa kuukausi tekstinä (%1$s)</string>
     <string name="share_total_line">Yhteensä: %1$d %2$s • %3$s h</string>
     <string name="update_banner_sub">Uudempi versio (koontiversio %1$d) on saatavilla Google Playssa. Päivitä sovellus saadaksesi uusimmat korjaukset.</string>
-    <string name="update_version_outdated">Vanhentunut – uusi versio saatavilla (koontiversio %1$d)</string>
     <string name="notif_default_shift_title">Työvuoro</string>
     <string name="notif_channel_main">Työvuoro- ja kalenteri-ilmoitukset</string>
     <string name="notif_channel_live_pill">Työvuoron lähtölaskentapilleri (Live)</string>

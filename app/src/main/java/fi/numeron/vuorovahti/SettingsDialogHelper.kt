@@ -1499,7 +1499,6 @@ object SettingsDialogHelper {
         val aboutTab = SettingsAboutTabBuilder.build(context, secAbout, ui, en)
         val billingHelper = aboutTab.billingHelper
         val versionSubTv = aboutTab.versionSubTv
-        val btnUpdateApp = aboutTab.btnUpdateApp
 
         // === ALAPALKKI ===
         val bottomDivider = View(context).apply {
@@ -2122,8 +2121,7 @@ object SettingsDialogHelper {
             isDialogDismissedProvider = { isDialogDismissed },
             updateBanner = updateBanner,
             updateBannerSubTv = updateBannerSubTv,
-            versionSubTv = versionSubTv,
-            btnUpdateApp = btnUpdateApp
+            versionSubTv = versionSubTv
         )
     }
 

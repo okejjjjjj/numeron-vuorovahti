@@ -1013,12 +1013,11 @@ internal class SettingsUiKit(private val context: Context) {
     }
 
     fun checkForAppUpdate(
-        en: Boolean,
+        @Suppress("UNUSED_PARAMETER") en: Boolean,
         isDialogDismissedProvider: () -> Boolean,
         updateBanner: View,
         updateBannerSubTv: TextView,
-        versionSubTv: TextView,
-        btnUpdateApp: View
+        versionSubTv: TextView
     ) {
         try {
             val appUpdateManager = AppUpdateManagerFactory.create(context.applicationContext)
@@ -1036,10 +1035,7 @@ internal class SettingsUiKit(private val context: Context) {
                         val availCode = info.availableVersionCode()
                         updateBanner.visibility = View.VISIBLE
                         updateBannerSubTv.text = DemoModeHelper.str(context, R.string.update_banner_sub, availCode)
-                        versionSubTv.text = DemoModeHelper.str(context, R.string.update_version_outdated, availCode)
-                        versionSubTv.setTextColor(warnIconColor)
-                        versionSubTv.visibility = View.VISIBLE
-                        btnUpdateApp.visibility = View.VISIBLE
+                        versionSubTv.visibility = View.GONE
                     } else {
                         versionSubTv.text = DemoModeHelper.str(context, R.string.ui_8ac84417)
                         versionSubTv.setTextColor(posTextColor)

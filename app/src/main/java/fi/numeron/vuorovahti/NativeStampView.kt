@@ -1032,13 +1032,12 @@ class NativeStampView(
             ?: state?.reasonCodes?.firstOrNull()
         val rcLabel = activeRc?.label ?: (DemoModeHelper.str(context, R.string.ui_079a731b))
         val comment = editComment.text?.toString()?.trim().orEmpty()
-        val notePart = if (comment.isNotEmpty()) {
+        btnOptionsToggle.text = if (!isOptionsExpanded && comment.isNotEmpty()) {
             val shortNote = if (comment.length > 18) comment.take(18) + "…" else comment
-            "\"$shortNote\""
+            "$rcLabel  •  \"$shortNote\""
         } else {
-            DemoModeHelper.str(context, R.string.ui_6605eb05)
+            rcLabel
         }
-        btnOptionsToggle.text = "$rcLabel  •  $notePart"
         val mutedHex = UiStyleHelper.textMutedHex(context)
         val chevronColor = if (isOptionsExpanded) UiStyleHelper.accentHex(context) else mutedHex
         btnOptionsToggle.setCompoundDrawables(

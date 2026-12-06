@@ -40,7 +40,6 @@
     <string name="ui_12952415">BULLETINS</string>
     <string name="ui_d6f3ec95">Hide bulletin</string>
     <string name="ui_079a731b">Normal working time</string>
-    <string name="ui_6605eb05">+ Note</string>
     <string name="ui_83c99d11">Period balance</string>
     <string name="ui_53c64688">Welcome</string>
     <string name="ui_d2107101">Set organization ID in Settings</string>
@@ -310,7 +309,6 @@
     <string name="ui_016a5028">About and privacy</string>
     <string name="ui_c87ac940">App version</string>
     <string name="ui_adb78804">Checking for updates...</string>
-    <string name="ui_64eaf3be">Update to latest version (Google Play)</string>
     <string name="ui_16c2262e">Privacy policy</string>
     <string name="ui_23bf3694">Could not open browser</string>
     <string name="ui_7853113a">BULLETIN</string>
@@ -320,7 +318,6 @@
     <string name="ui_e5a23c35">No recent calendar changes made by sync.</string>
     <string name="ui_af7df873">Revert individual changes, edit event details, or undo all at once:</string>
     <string name="ui_2d75348a">CALENDAR CHANGES</string>
-    <string name="ui_110af0c0">No pending changes</string>
     <string name="ui_b1a186a1">ADDED</string>
     <string name="ui_40646da0">MODIFIED</string>
     <string name="ui_487a5a54">REMOVED</string>
@@ -642,7 +639,6 @@
     <string name="share_month_text">Share month as text (%1$s)</string>
     <string name="share_total_line">Total: %1$d %2$s • %3$s h</string>
     <string name="update_banner_sub">A newer version (build %1$d) is available on Google Play. Please update for the latest fixes.</string>
-    <string name="update_version_outdated">Outdated – update available (build %1$d)</string>
     <string name="notif_default_shift_title">Work Shift</string>
     <string name="notif_channel_main">Shift and calendar notifications</string>
     <string name="notif_channel_live_pill">Shift countdown pill (Live)</string>
