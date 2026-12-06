@@ -1228,6 +1228,7 @@ class NativeStampView(
             topLoadingBar.visibility = View.INVISIBLE
             txtStatus.text = UiStyleHelper.formatUpdatedLabel(context, lastNetworkFetchMs, isCache = false)
             renderStateIfChanged(existing)
+            renderBulletinsCard()
             loadBulletinsAsync(forceNetwork = false, epoch = epoch)
             loadJob = scope.launch {
                 val bal = withContext(Dispatchers.IO) { PeriodBalanceManager.computeCurrentPeriodBalance(context) }
@@ -1738,6 +1739,24 @@ class NativeStampView(
                     loadState(forceNetwork = true, fromSwipe = false)
                 }
             }
+        }
+    }
+
+    fun refreshBulletinsDisplay() {
+        if (DemoModeHelper.isDemoEnabled(context)) {
+            currentBulletins = DemoModeHelper.generateDemoBulletins(context)
+            renderBulletinsCard()
+            return
+        }
+        scope.launch {
+            val cached = withContext(Dispatchers.IO) {
+                NumeronCacheStore.loadCachedBulletins(context)
+            }
+            if (!isAttachedToWindow) return@launch
+            if (cached != null) {
+                currentBulletins = cached
+            }
+            renderBulletinsCard()
         }
     }
 

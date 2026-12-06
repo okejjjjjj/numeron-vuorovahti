@@ -421,6 +421,7 @@ class MainActivity : AppCompatActivity() {
                 onManualSync = { startCalendarSync() },
                 onManageChanges = { CalendarChangeTracker.showManageChangesDialog(this) },
                 onTestNotification = { mins -> triggerTestReminderNotification(mins) },
+                onBulletinsChanged = { nativeStampView?.refreshBulletinsDisplay() },
                 onSaved = {
                     val appCtx = applicationContext
                     AppCoroutines.launchIo {

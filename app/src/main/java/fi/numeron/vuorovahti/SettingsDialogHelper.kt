@@ -79,7 +79,8 @@ object SettingsDialogHelper {
         onManualSync: () -> Unit,
         onManageChanges: () -> Unit,
         onTestNotification: (Int) -> Unit,
-        onSaved: () -> Unit
+        onSaved: () -> Unit,
+        onBulletinsChanged: () -> Unit = {}
     ) {
         val en = DemoModeHelper.isEnglish(context)
         val isDemoActive = DemoModeHelper.isDemoEnabled(context)
@@ -708,6 +709,31 @@ object SettingsDialogHelper {
         )
         statusCard.getChildAt(statusCard.childCount - 1).setOnClickListener { SettingsSystemHelper.openBatteryOptimizationSettings(context) }
 
+        val bulletinsSettingsCard = ui.createSectionCard(secConn, DemoModeHelper.str(context, R.string.bulletins_section_title))
+        bulletinsSettingsCard.addView(
+            TextView(context).apply {
+                text = DemoModeHelper.str(context, R.string.bulletins_section_desc)
+                setTextColor(mutedTextColor)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                setPadding(0, 0, 0, dp(10))
+            }
+        )
+        val btnManageBulletins = Button(context).apply {
+            text = DemoModeHelper.str(context, R.string.bulletins_open_btn)
+            ui.styleButton(this, themeInfoBg, themeInfoBd, themeInfoFg)
+        }
+        bulletinsSettingsCard.addView(btnManageBulletins)
+
+        fun updateBulletinsButtonLabel(items: List<BulletinItem>?) {
+            val list = items.orEmpty()
+            val hidden = NativeBulletinsSheet.countHiddenBulletins(context, list)
+            btnManageBulletins.text = when {
+                hidden > 0 -> DemoModeHelper.str(context, R.string.bulletins_btn_with_hidden, list.size, hidden)
+                list.isNotEmpty() -> DemoModeHelper.str(context, R.string.bulletins_btn_with_count, list.size)
+                else -> DemoModeHelper.str(context, R.string.bulletins_open_btn)
+            }
+        }
+
         // =====================================================================
         // OSIO 2: KALENTERI & ULKOASU (secCal)
         // =====================================================================
@@ -1229,7 +1255,12 @@ object SettingsDialogHelper {
                 val p = SecureCredentialManager.getPassword(context) ?: ""
                 val blocked = !isDemoActive && BackgroundAuthHelper.isCredentialBlocked(context)
                 val changesCount = CalendarChangeTracker.getLastChanges(context).size
-                arrayOf<Any>(cals, u, p, blocked, changesCount)
+                val cachedBulletins = if (isDemoActive) {
+                    DemoModeHelper.generateDemoBulletins(context)
+                } else {
+                    NumeronCacheStore.loadCachedBulletins(context).orEmpty()
+                }
+                arrayOf<Any>(cals, u, p, blocked, changesCount, cachedBulletins)
             }
             if (isDialogDismissed) return@launch
 
@@ -1277,6 +1308,9 @@ object SettingsDialogHelper {
             }
             val baseLabel = DemoModeHelper.str(context, R.string.ui_91c04807)
             btnChanges.text = if (pendingChangesCount > 0) "$baseLabel ($pendingChangesCount)" else baseLabel
+            @Suppress("UNCHECKED_CAST")
+            val loadedBulletins = loadedData[5] as? List<BulletinItem>
+            updateBulletinsButtonLabel(loadedBulletins)
         }
 
         openConfirmSheetFn = { h, m, posL, negL, danger, onPos, onNeg ->
@@ -1285,6 +1319,23 @@ object SettingsDialogHelper {
 
         btnSync.setOnClickListener {
             handleRequestClose(suppressAutoSyncOnSave = true) { onManualSync() }
+        }
+        btnManageBulletins.setOnClickListener {
+            UiStyleHelper.performTickHaptic(it)
+            NativeBulletinsSheet.showManageBulletinsSheet(
+                context = context,
+                onBulletinsChanged = {
+                    onBulletinsChanged()
+                    if (!isDialogDismissed) {
+                        val freshCached = if (DemoModeHelper.isDemoEnabled(context)) {
+                            DemoModeHelper.generateDemoBulletins(context)
+                        } else {
+                            NumeronCacheStore.loadCachedBulletins(context)
+                        }
+                        updateBulletinsButtonLabel(freshCached)
+                    }
+                }
+            )
         }
         btnChanges.setOnClickListener {
             handleRequestClose { onManageChanges() }

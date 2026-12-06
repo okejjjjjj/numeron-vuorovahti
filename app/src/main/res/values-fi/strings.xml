@@ -446,4 +446,24 @@
     <string name="ui_bf7c0a81">Työvuorotoiveet tulevalle jaksolle</string>
     <string name="ui_e97111fd">Päivitetty ohje työaikaleimauksiin</string>
     <string name="ui_6b731233">Suunniteltu huoltokatko viikonloppuna</string>
+    <string name="bulletins_section_title">Numeronin tiedotteet</string>
+    <string name="bulletins_section_desc">Katso Numeronin verkkosivun tiedotteet ja palauta piilotetut tiedotteet takaisin etusivulle.</string>
+    <string name="bulletins_open_btn">Katso tiedotteet</string>
+    <string name="bulletins_btn_with_count">Katso tiedotteet (%1$d)</string>
+    <string name="bulletins_btn_with_hidden">Katso tiedotteet (%1$d • %2$d piilotettu)</string>
+    <string name="bulletins_status_home">Etusivulla</string>
+    <string name="bulletins_status_hidden">Piilotettu</string>
+    <string name="bulletins_restore_short">Palauta</string>
+    <string name="bulletins_restore_to_home">Palauta etusivulle</string>
+    <string name="bulletins_restored_toast">Tiedote palautettu etusivulle</string>
+    <string name="bulletins_restore_all">Palauta kaikki piilotetut etusivulle (%1$d)</string>
+    <string name="bulletins_restored_all_toast">Kaikki piilotetut tiedotteet palautettu etusivulle</string>
+    <string name="bulletins_refresh_desc">Päivitä tiedotteet</string>
+    <string name="bulletins_loading">Haetaan tiedotteita Numeronista…</string>
+    <string name="bulletins_updating">Päivitetään Numeronista…</string>
+    <string name="bulletins_empty">Ei aktiivisia tiedotteita Numeronin verkkosivulla.</string>
+    <string name="bulletins_fetch_failed">Tiedotteiden haku Numeronista epäonnistui.</string>
+    <string name="bulletins_cached_refresh_failed">Näytetään tallennetut tiedotteet (päivitys epäonnistui)</string>
+    <string name="bulletins_summary_counts">%1$d etusivulla • %2$d piilotettu</string>
+    <string name="bulletins_summary_all_home">%1$d tiedotetta etusivulla</string>
 </resources>
