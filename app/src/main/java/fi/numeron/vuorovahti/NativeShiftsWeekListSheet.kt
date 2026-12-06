@@ -82,6 +82,7 @@ internal fun NativeShiftsView.showSurroundingDaysListSheet(initialDate: LocalDat
     val eveningRgb = prefs.getInt("color_evening_rgb", SettingsDialogHelper.DEFAULT_EVENING_RGB)
     val nightRgb = prefs.getInt("color_night_rgb", SettingsDialogHelper.DEFAULT_NIGHT_RGB)
     val showHolidays = prefs.getBoolean("show_finnish_holidays", true)
+    val showShortRest = prefs.getBoolean("show_short_rest_warning", true)
     val highlightOther = prefs.getBoolean("highlight_other_location_shifts", true)
     val homeUnit = prefs.getString("home_unit_name", "").orEmpty()
 
@@ -292,6 +293,7 @@ internal fun NativeShiftsView.showSurroundingDaysListSheet(initialDate: LocalDat
                     setPadding(dp(8), dp(3), dp(8), dp(3))
                     setOnClickListener {
                         UiStyleHelper.performTickHaptic(it)
+                        returnedToParent = true
                         dialog.dismiss()
                         onOpenRequestSheet(
                             entry.date,
@@ -326,6 +328,68 @@ internal fun NativeShiftsView.showSurroundingDaysListSheet(initialDate: LocalDat
             }
 
             var dayHasContent = false
+            val entryShortRestMins = if (showShortRest) computeShortRestMinutes(entry.date, combinedMap) else null
+            if (entryShortRestMins != null) {
+                dayHasContent = true
+                val rh = entryShortRestMins / 60L
+                val rm = entryShortRestMins % 60L
+                val durStr = if (en) {
+                    if (rm > 0L) "${rh}h ${rm}m" else "${rh}h"
+                } else {
+                    if (rm > 0L) "$rh h $rm min" else "$rh h"
+                }
+                val (wBg, wBd, wFg) = UiStyleHelper.warningColors(context)
+                dayCard.addView(
+                    TextView(context).apply {
+                        text = if (en) {
+                            "Short rest: $durStr since previous shift"
+                        } else {
+                            "Lyhyt lepoaika: $durStr edellisestä vuorosta"
+                        }
+                        setTextColor(UiStyleHelper.parseColorCached(wFg))
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                        setTypeface(null, Typeface.BOLD)
+                        compoundDrawablePadding = dp(6)
+                        setCompoundDrawables(
+                            UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_warning, UiStyleHelper.warningIconHex(context), 14),
+                            null,
+                            null,
+                            null
+                        )
+                        background = UiStyleHelper.hairlineBg(context, wBg, 8f, wBd)
+                        setPadding(dp(10), dp(6), dp(10), dp(6))
+                        UiStyleHelper.applyTabularNums(this)
+                    },
+                    LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6) }
+                )
+            }
+            if (entryDayBalance != null && entryDayBalance.isCreditedSick) {
+                dayHasContent = true
+                val credMin = (entryDayBalance.plannedMinutes - entryDayBalance.actualMinutes).coerceAtLeast(0)
+                val credH = PeriodBalanceManager.formatHoursDecimal(credMin, en)
+                val timesPart = if (entryDayBalance.plannedStartText.isNotEmpty()) {
+                    " ${entryDayBalance.plannedStartText}–${entryDayBalance.plannedEndText}"
+                } else {
+                    ""
+                }
+                val (nBg, nBd, nFg) = UiStyleHelper.negativeColors(context)
+                dayCard.addView(
+                    TextView(context).apply {
+                        text = if (en) {
+                            "Credited sick leave:$timesPart ($credH h) — no negative balance"
+                        } else {
+                            "Hyvitetty sairausloma:$timesPart ($credH h) — ei kerrytä miinussaldoa"
+                        }
+                        setTextColor(UiStyleHelper.parseColorCached(nFg))
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                        setTypeface(null, Typeface.BOLD)
+                        background = UiStyleHelper.hairlineBg(context, nBg, 8f, nBd)
+                        setPadding(dp(10), dp(6), dp(10), dp(6))
+                        UiStyleHelper.applyTabularNums(this)
+                    },
+                    LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6) }
+                )
+            }
             for (sh in entry.shifts) {
                 dayHasContent = true
                 val bgRgb = pickShiftRgb(sh, morningRgb, eveningRgb, nightRgb)
@@ -565,6 +629,7 @@ internal fun NativeShiftsView.showSurroundingDaysListSheet(initialDate: LocalDat
                                 return@setOnClickListener
                             }
                             UiStyleHelper.performTickHaptic(it)
+                            returnedToParent = true
                             dialog.dismiss()
                             onOpenRequestSheet(entry.date, oReq.requestTypeId, oReq.typeName)
                         }

@@ -529,7 +529,7 @@ internal fun NativeShiftsView.renderCalendarGridInternal() {
                 else -> cardHex
             }
 
-            val clickAction: () -> Unit = { showDayDetailsDialog(date, dayData, holidayName, shortRestMins, dayBalance) }
+            val clickAction: () -> Unit = { showSurroundingDaysListSheet(date) }
             dayClickActions[offset] = clickAction
 
             val cell = LinearLayout(context).apply {

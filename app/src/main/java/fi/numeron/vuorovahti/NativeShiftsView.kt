@@ -994,94 +994,16 @@ class NativeShiftsView(
 
     internal fun openTargetFromRequest(
         reqStart: LocalDate,
-        reqEnd: LocalDate?,
-        combinedMap: Map<LocalDate, CalendarDisplayDay>,
+        @Suppress("UNUSED_PARAMETER") reqEnd: LocalDate?,
+        @Suppress("UNUSED_PARAMETER") combinedMap: Map<LocalDate, CalendarDisplayDay>,
         onReturnToParent: () -> Unit
     ) {
-        val isMultiDay = reqEnd != null && reqEnd.isAfter(reqStart)
-        val hasWeekendSpan = if (reqEnd != null) {
-            var cursor = reqStart
-            var foundWeekend = false
-            while (!cursor.isAfter(reqEnd)) {
-                if (cursor.dayOfWeek.value >= 6) {
-                    foundWeekend = true
-                    break
-                }
-                cursor = cursor.plusDays(1)
-            }
-            foundWeekend
-        } else {
-            reqStart.dayOfWeek.value >= 6
-        }
-        if (isMultiDay || hasWeekendSpan) {
-            showSurroundingDaysListSheet(reqStart, onDismissReturn = onReturnToParent)
-            return
-        }
         val targetYm = YearMonth.from(reqStart)
         if (targetYm != displayedMonth) {
             displayedMonth = targetYm
             loadMonth(forceNetwork = false, fromSwipe = false)
         }
-        val prefs = context.getSharedPreferences("NumeronPrefs", Context.MODE_PRIVATE)
-        val holidayName = if (prefs.getBoolean("show_finnish_holidays", true)) {
-            FinnishHolidays.getHolidayName(reqStart, DemoModeHelper.isEnglish(context))
-        } else {
-            null
-        }
-        val showShortRest = prefs.getBoolean("show_short_rest_warning", true)
-        fun resolveDetailsMeta(dayMap: Map<LocalDate, CalendarDisplayDay>): Pair<Long?, DayBalanceInfo?> {
-            val restMins = if (showShortRest) computeShortRestMinutes(reqStart, dayMap) else null
-            val balInfo = if (PeriodBalanceManager.isEnabled(context) && !DemoModeHelper.isDemoEnabled(context)) {
-                val period = resolvePeriodRange(reqStart, ShiftDomainUtils.resolvePeriodAnchorMonday(context))
-                val availMonths = dayMap.keys.mapTo(LinkedHashSet()) { YearMonth.from(it).toString() }
-                PeriodBalanceManager.computePeriodBalance(
-                    context = context,
-                    periodStart = period.start,
-                    periodEnd = period.end,
-                    combinedDayMap = dayMap,
-                    availableMonths = availMonths
-                )?.dayDetails?.get(reqStart)
-            } else {
-                null
-            }
-            return restMins to balInfo
-        }
-        val inMemoryDay = combinedMap[reqStart] ?: getMemoryMonth(targetYm)?.first?.days?.get(reqStart)
-        if (inMemoryDay != null) {
-            val (restMins, balInfo) = resolveDetailsMeta(combinedMap)
-            showDayDetailsDialog(
-                date = reqStart,
-                dayData = inMemoryDay,
-                holidayName = holidayName,
-                shortRestMins = restMins,
-                dayBalance = balInfo,
-                onDismissReturn = onReturnToParent
-            )
-            return
-        }
-        scope.launch {
-            val (loadedDay, restMins, balInfo) = withContext(Dispatchers.IO) {
-                val loaded = NumeronCacheStore.loadMonthDisplayCache(context, targetYm.year, targetYm.monthValue)?.also { m ->
-                    val savedAt = NumeronCacheStore.getMonthCacheSavedAtMs(context, targetYm.year, targetYm.monthValue)
-                    storeMemoryMonth(targetYm, m, savedAt)
-                }
-                val freshCombined = buildCombinedDayMap()
-                val (rMins, bInfo) = resolveDetailsMeta(freshCombined)
-                Triple(loaded?.days?.get(reqStart) ?: freshCombined[reqStart], rMins, bInfo)
-            }
-            val hostAct = context as? Activity
-            if (!isAttachedToWindow || (hostAct != null && (hostAct.isFinishing || hostAct.isDestroyed))) {
-                return@launch
-            }
-            showDayDetailsDialog(
-                date = reqStart,
-                dayData = loadedDay,
-                holidayName = holidayName,
-                shortRestMins = restMins,
-                dayBalance = balInfo,
-                onDismissReturn = onReturnToParent
-            )
-        }
+        showSurroundingDaysListSheet(reqStart, onDismissReturn = onReturnToParent)
     }
     override fun onDetachedFromWindow() {
         loadJob?.cancel()

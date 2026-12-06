@@ -105,28 +105,9 @@ internal fun NativeShiftsView.showShiftSearchSheet() {
             displayedMonth = targetYm
             loadMonth(forceNetwork = false, fromSwipe = false)
         }
-        val prefs = context.getSharedPreferences("NumeronPrefs", Context.MODE_PRIVATE)
-        val dayData = loadedDaysMap[targetDate]
-        val holiday = if (prefs.getBoolean("show_finnish_holidays", true)) {
-            FinnishHolidays.getHolidayName(targetDate, en)
-        } else null
-        val shortRestMins = if (prefs.getBoolean("show_short_rest_warning", true)) {
-            computeShortRestMinutes(targetDate, loadedDaysMap)
-        } else null
-        val dayBalance = if (PeriodBalanceManager.isEnabled(context) && !DemoModeHelper.isDemoEnabled(context)) {
-            val period = resolvePeriodRange(targetDate, ShiftDomainUtils.resolvePeriodAnchorMonday(context))
-            val available = loadedYearMonths.mapTo(LinkedHashSet()) { it.toString() }
-            PeriodBalanceManager.computePeriodBalance(
-                context = context,
-                periodStart = period.start,
-                periodEnd = period.end,
-                combinedDayMap = loadedDaysMap,
-                availableMonths = available
-            )?.dayDetails?.get(targetDate)
-        } else null
         postDelayed({
             if (isAttachedToWindow) {
-                showDayDetailsDialog(targetDate, dayData, holiday, shortRestMins, dayBalance)
+                showSurroundingDaysListSheet(targetDate)
             }
         }, 140L)
     }
