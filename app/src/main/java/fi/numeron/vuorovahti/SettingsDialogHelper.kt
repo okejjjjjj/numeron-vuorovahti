@@ -53,6 +53,7 @@ import android.widget.ImageButton
 import android.widget.ImageView
 import androidx.core.app.ActivityCompat
 import kotlinx.coroutines.cancel
+import java.time.YearMonth
 
 object SettingsDialogHelper {
 
@@ -1570,24 +1571,31 @@ object SettingsDialogHelper {
             val baseLabel = DemoModeHelper.str(context, R.string.ui_91c04807)
             btnChanges.text = if (pendingChangesCount > 0) "$baseLabel ($pendingChangesCount)" else baseLabel
             val suggestedUnits = withContext(Dispatchers.IO) {
+                val locations = ArrayList<String>()
                 val srcShifts = if (isDemoActive) {
                     DemoModeHelper.generateDemoWorkShifts(context)
                 } else {
                     CalendarSyncHelper.loadCachedShifts(context).orEmpty()
                 }
-                val counts = LinkedHashMap<String, Pair<String, Int>>()
                 for (sh in srcShifts) {
-                    if (sh.isAllDayLeave || sh.location.isBlank()) continue
-                    val clean = sh.location.replace(NativeShiftsView.LEADING_NUMS_REGEX, "").trim()
-                    val norm = ShiftDomainUtils.normalizeUnitToken(clean)
-                    if (clean.length < 2 || norm.length < 2) continue
-                    val prev = counts[norm]
-                    counts[norm] = if (prev == null) clean to 1 else prev.first to (prev.second + 1)
+                    if (!sh.isAllDayLeave && sh.location.isNotBlank()) {
+                        locations.add(sh.location)
+                    }
                 }
-                counts.values
-                    .sortedWith(compareByDescending<Pair<String, Int>> { it.second }.thenBy { it.first.lowercase() })
-                    .map { it.first }
-                    .take(8)
+                if (!isDemoActive && locations.isEmpty()) {
+                    val curYm = YearMonth.now()
+                    for (ym in listOf(curYm.minusMonths(1), curYm, curYm.plusMonths(1))) {
+                        val mc = NumeronCacheStore.loadMonthDisplayCache(context, ym.year, ym.monthValue) ?: continue
+                        for (day in mc.days.values) {
+                            for (sh in day.shifts) {
+                                if (sh.location.isNotBlank()) {
+                                    locations.add(sh.location)
+                                }
+                            }
+                        }
+                    }
+                }
+                ShiftDomainUtils.extractSuggestedUnitTokens(locations, maxCount = 14)
             }
             if (!isDialogDismissed) {
                 populateHomeUnitChips(suggestedUnits)

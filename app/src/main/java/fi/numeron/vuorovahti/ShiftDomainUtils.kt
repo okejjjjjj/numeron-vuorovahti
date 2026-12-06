@@ -44,6 +44,9 @@ internal object ShiftDomainUtils {
     val LEADING_NUMS_REGEX = Regex("^\\d+\\s*")
     private val NON_ALNUM_REGEX = Regex("[^a-zåäö0-9]+")
     val MULTI_SPACE_REGEX = Regex("\\s+")
+    private val UNIT_SEGMENT_SPLIT_REGEX = Regex("(?:\\s+[-–—]\\s+|[/,;|•·()]+)")
+    private val UNIT_WORD_SPLIT_REGEX = Regex("[\\s_]+")
+    private val UNIT_STOP_WORDS = setOf("ja", "tai", "sekä", "the", "and", "for", "with")
     private val STAMP_TIME_REGEX = Regex("(\\d{1,2}):(\\d{2})")
     private val STAMP_DATE_DMY_REGEX = Regex("(\\d{1,2})\\.(\\d{1,2})\\.(\\d{4})")
     private val HTML_TAG_REGEX = Regex("<[^>]+>")
@@ -182,6 +185,68 @@ internal object ShiftDomainUtils {
             .replace(NON_ALNUM_REGEX, " ")
             .trim()
             .replace(MULTI_SPACE_REGEX, " ")
+    }
+
+    fun extractSuggestedUnitTokens(locations: Iterable<String>, maxCount: Int = 14): List<String> {
+        // norm -> Triple(näyttöteksti, esiintymiskerrat, sanojen määrä)
+        val counts = LinkedHashMap<String, Triple<String, Int, Int>>()
+        for (rawLoc in locations) {
+            val cleanFull = rawLoc.replace(LEADING_NUMS_REGEX, "").trim()
+            if (cleanFull.length < 2) continue
+
+            val perShift = LinkedHashMap<String, Pair<String, Int>>()
+
+            fun register(rawPart: String, isSingleWord: Boolean) {
+                val trimmed = rawPart
+                    .replace(LEADING_NUMS_REGEX, "")
+                    .trim()
+                    .trim('-', '–', '—', '.', ',', ':', ';', '(', ')', '/')
+                    .replace(MULTI_SPACE_REGEX, " ")
+                    .trim()
+                val norm = normalizeUnitToken(trimmed)
+                if (trimmed.length < 2 || norm.length < 2) return
+                if (isSingleWord) {
+                    if (norm in UNIT_STOP_WORDS) return
+                    if (norm.length < 3 && norm.none { it.isDigit() }) return
+                }
+                val wordCount = norm.split(' ').count { it.isNotEmpty() }
+                if (!perShift.containsKey(norm)) {
+                    perShift[norm] = trimmed to wordCount
+                }
+            }
+
+            register(cleanFull, isSingleWord = false)
+            for (seg in cleanFull.split(UNIT_SEGMENT_SPLIT_REGEX)) {
+                val s = seg.trim()
+                if (s.isEmpty()) continue
+                val segIsSingle = !s.contains(' ') && !s.contains('_')
+                register(s, isSingleWord = segIsSingle)
+                for (w in s.split(UNIT_WORD_SPLIT_REGEX)) {
+                    if (w.isNotEmpty()) {
+                        register(w, isSingleWord = true)
+                    }
+                }
+            }
+
+            for ((norm, pair) in perShift) {
+                val prev = counts[norm]
+                counts[norm] = if (prev == null) {
+                    Triple(pair.first, 1, pair.second)
+                } else {
+                    Triple(prev.first, prev.second + 1, prev.third)
+                }
+            }
+        }
+
+        return counts.values
+            .sortedWith(
+                compareByDescending<Triple<String, Int, Int>> { it.second }
+                    .thenBy { it.third > 1 }
+                    .thenBy { it.first.length }
+                    .thenBy { it.first.lowercase() }
+            )
+            .map { it.first }
+            .take(maxCount)
     }
 
     fun isOtherLocation(homeUnitRaw: String, vararg candidatesRaw: String): Boolean {
