@@ -50,10 +50,12 @@ object BackgroundAuthHelper {
         }
     }
 
-    fun isCredentialBlocked(context: Context): Boolean {
-        val baseUrl = UrlNormalizer.getSavedBaseUrl(context)
-        val username = SecureCredentialManager.getUsername(context).orEmpty()
-        val password = SecureCredentialManager.getPassword(context).orEmpty()
+    private fun isCredentialBlockedFor(
+        context: Context,
+        baseUrl: String,
+        username: String,
+        password: String
+    ): Boolean {
         if (baseUrl.isBlank() || username.isBlank() || password.isBlank()) return false
         val fp = computeCredentialFingerprint(baseUrl, username, password)
         if (blockedCredentialFingerprint == fp) return true
@@ -65,6 +67,13 @@ object BackgroundAuthHelper {
             return true
         }
         return false
+    }
+
+    fun isCredentialBlocked(context: Context): Boolean {
+        val baseUrl = UrlNormalizer.getSavedBaseUrl(context)
+        val username = SecureCredentialManager.getUsername(context).orEmpty()
+        val password = SecureCredentialManager.getPassword(context).orEmpty()
+        return isCredentialBlockedFor(context, baseUrl, username, password)
     }
 
 
@@ -127,12 +136,9 @@ object BackgroundAuthHelper {
         if (baseUrl.isBlank() || username.isBlank() || password.isBlank()) {
             return@withContext false
         }
-        if (isCredentialBlocked(context)) {
-            return@withContext false
-        }
 
         authMutex.withLock {
-            if (isCredentialBlocked(context)) {
+            if (isCredentialBlockedFor(context, baseUrl, username, password)) {
                 return@withLock false
             }
             val nowMs = System.currentTimeMillis()

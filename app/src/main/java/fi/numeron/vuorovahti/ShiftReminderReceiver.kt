@@ -268,14 +268,13 @@ class ShiftReminderReceiver : BroadcastReceiver() {
                 return
             }
 
-            markShiftReminderNotified(appCtx, isEnding, shiftStartMs, shiftEndMs)
-
             val alreadyDoneLocally = if (isEnding) {
                 isShiftAlreadyClockedOut(appCtx, shiftStartMs, shiftEndMs)
             } else {
                 isShiftAlreadyClockedIn(appCtx, shiftStartMs, shiftEndMs)
             }
             if (alreadyDoneLocally) {
+                markShiftReminderNotified(appCtx, isEnding, shiftStartMs, shiftEndMs)
                 val pendingResult = goAsync()
                 AppCoroutines.launchIo {
                     try {
@@ -292,33 +291,13 @@ class ShiftReminderReceiver : BroadcastReceiver() {
             val pendingResult = goAsync()
             AppCoroutines.launchIo {
                 try {
-                    var shouldNotify = true
-                    if (!DemoModeHelper.isDemoEnabled(appCtx) && !BackgroundAuthHelper.isCredentialBlocked(appCtx)) {
-                        val freshState = withTimeoutOrNull(5_000L) {
-                            NumeronApiClient.fetchStampingState(appCtx, forceRefreshSession = false)
-                        }
-                        if (freshState != null) {
-                            ShiftWidgetProvider.updateAllWidgets(appCtx)
-                            QuickStampTileService.requestTileUpdate(appCtx)
-                            if (isEnding && freshState.nextDirection.equals("IN", ignoreCase = true)) {
-                                recordLocalStampCompleted(appCtx, stampedIn = false, reschedule = false)
-                                shouldNotify = false
-                            } else if (!isEnding && freshState.nextDirection.equals("OUT", ignoreCase = true)) {
-                                val latestRow = freshState.latestStamps.firstOrNull()
-                                val latestMs = latestRow?.takeIf { it.isIn }?.let { parseStampRowEpochMs(it) }
-                                val inWindowStart = if (shiftStartMs > 0L) shiftStartMs - 3L * 60L * 60_000L else System.currentTimeMillis() - 3L * 60L * 60_000L
-                                val inWindowEnd = if (shiftEndMs > 0L) shiftEndMs else System.currentTimeMillis() + 60L * 60_000L
-                                if (latestMs != null && latestMs in inWindowStart..inWindowEnd) {
-                                    recordLocalStampCompleted(appCtx, stampedIn = true, stampTimeMs = latestMs, reschedule = false)
-                                    shouldNotify = false
-                                }
-                            }
-                        } else {
-                            withTimeoutOrNull(5_000L) {
-                                BackgroundAuthHelper.ensureAuthenticatedSession(appCtx)
-                            }
-                        }
-                    }
+                    val shouldNotify = verifyShouldNotifyFromServer(
+                        appCtx = appCtx,
+                        isEnding = isEnding,
+                        shiftStartMs = shiftStartMs,
+                        shiftEndMs = shiftEndMs,
+                        warmSessionOnFailure = true
+                    )
                     if (shouldNotify) {
                         showReminderNotificationInternal(
                             context = appCtx,
@@ -329,6 +308,7 @@ class ShiftReminderReceiver : BroadcastReceiver() {
                             targetTimeMs = targetTimeMs
                         )
                     }
+                    markShiftReminderNotified(appCtx, isEnding, shiftStartMs, shiftEndMs)
                     try {
                         CalendarSyncHelper.scheduleShiftReminders(appCtx)
                     } catch (_: Exception) {
@@ -396,6 +376,46 @@ class ShiftReminderReceiver : BroadcastReceiver() {
         private const val PREF_NOTIFIED_END_MS = "notified_ongoing_end_ms"
         private const val PREF_NOTIFIED_END_SHIFT_START_MS = "notified_ongoing_end_shift_start_ms"
 
+        private suspend fun verifyShouldNotifyFromServer(
+            appCtx: Context,
+            isEnding: Boolean,
+            shiftStartMs: Long,
+            shiftEndMs: Long,
+            warmSessionOnFailure: Boolean
+        ): Boolean {
+            if (DemoModeHelper.isDemoEnabled(appCtx) || BackgroundAuthHelper.isCredentialBlocked(appCtx)) {
+                return true
+            }
+            val freshState = withTimeoutOrNull(5_000L) {
+                NumeronApiClient.fetchStampingState(appCtx, forceRefreshSession = false)
+            }
+            if (freshState != null) {
+                ShiftWidgetProvider.updateAllWidgets(appCtx)
+                QuickStampTileService.requestTileUpdate(appCtx)
+                if (isEnding && freshState.nextDirection.equals("IN", ignoreCase = true)) {
+                    recordLocalStampCompleted(appCtx, stampedIn = false, reschedule = false)
+                    return false
+                } else if (!isEnding && freshState.nextDirection.equals("OUT", ignoreCase = true)) {
+                    val inWindowStart = if (shiftStartMs > 0L) shiftStartMs - 3L * 60L * 60_000L else System.currentTimeMillis() - 3L * 60L * 60_000L
+                    val inWindowEnd = if (shiftEndMs > 0L) shiftEndMs else System.currentTimeMillis() + 60L * 60_000L
+                    val matchedInMs = freshState.latestStamps
+                        .asSequence()
+                        .filter { it.isIn }
+                        .mapNotNull { parseStampRowEpochMs(it) }
+                        .firstOrNull { it in inWindowStart..inWindowEnd }
+                    if (matchedInMs != null) {
+                        recordLocalStampCompleted(appCtx, stampedIn = true, stampTimeMs = matchedInMs, reschedule = false)
+                        return false
+                    }
+                }
+            } else if (warmSessionOnFailure) {
+                withTimeoutOrNull(5_000L) {
+                    BackgroundAuthHelper.ensureAuthenticatedSession(appCtx)
+                }
+            }
+            return true
+        }
+
         fun showVerifiedReminderNotificationAsync(
             context: Context,
             shiftTitle: String,
@@ -407,29 +427,13 @@ class ShiftReminderReceiver : BroadcastReceiver() {
             val appCtx = context.applicationContext
             val targetTimeMs = if (isEnding) shiftEndMs else shiftStartMs
             AppCoroutines.launchIo {
-                var shouldNotify = true
-                if (!DemoModeHelper.isDemoEnabled(appCtx) && !BackgroundAuthHelper.isCredentialBlocked(appCtx)) {
-                    val freshState = withTimeoutOrNull(5_000L) {
-                        NumeronApiClient.fetchStampingState(appCtx, forceRefreshSession = false)
-                    }
-                    if (freshState != null) {
-                        ShiftWidgetProvider.updateAllWidgets(appCtx)
-                        QuickStampTileService.requestTileUpdate(appCtx)
-                        if (isEnding && freshState.nextDirection.equals("IN", ignoreCase = true)) {
-                            recordLocalStampCompleted(appCtx, stampedIn = false, reschedule = false)
-                            shouldNotify = false
-                        } else if (!isEnding && freshState.nextDirection.equals("OUT", ignoreCase = true)) {
-                            val latestRow = freshState.latestStamps.firstOrNull()
-                            val latestMs = latestRow?.takeIf { it.isIn }?.let { parseStampRowEpochMs(it) }
-                            val inWindowStart = if (shiftStartMs > 0L) shiftStartMs - 3L * 60L * 60_000L else System.currentTimeMillis() - 3L * 60L * 60_000L
-                            val inWindowEnd = if (shiftEndMs > 0L) shiftEndMs else System.currentTimeMillis() + 60L * 60_000L
-                            if (latestMs != null && latestMs in inWindowStart..inWindowEnd) {
-                                recordLocalStampCompleted(appCtx, stampedIn = true, stampTimeMs = latestMs, reschedule = false)
-                                shouldNotify = false
-                            }
-                        }
-                    }
-                }
+                val shouldNotify = verifyShouldNotifyFromServer(
+                    appCtx = appCtx,
+                    isEnding = isEnding,
+                    shiftStartMs = shiftStartMs,
+                    shiftEndMs = shiftEndMs,
+                    warmSessionOnFailure = false
+                )
                 if (shouldNotify) {
                     showReminderNotificationInternal(
                         context = appCtx,
@@ -523,7 +527,13 @@ class ShiftReminderReceiver : BroadcastReceiver() {
         private fun parseStampRowEpochMs(row: StampHistoryRow): Long? =
             ShiftDomainUtils.parseStampRowEpochMs(row)
 
-        fun isShiftAlreadyClockedOut(context: Context, shiftStartMs: Long, shiftEndMs: Long): Boolean {
+        fun isShiftAlreadyClockedOut(
+            context: Context,
+            shiftStartMs: Long,
+            shiftEndMs: Long,
+            preloadedCache: StampingPageState? = null,
+            cachePreloaded: Boolean = false
+        ): Boolean {
             val appCtx = context.applicationContext
             val prefs = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             val windowStart = when {
@@ -543,8 +553,8 @@ class ShiftReminderReceiver : BroadcastReceiver() {
                 return false
             }
 
-            val cached = NumeronCacheStore.loadCachedStampingState(appCtx) ?: return false
-            if (!cached.nextDirection.equals("IN", ignoreCase = true)) {
+            val cached = if (cachePreloaded) preloadedCache else NumeronCacheStore.loadCachedStampingState(appCtx)
+            if (cached == null || !cached.nextDirection.equals("IN", ignoreCase = true)) {
                 return false
             }
             val latestRow = cached.latestStamps.firstOrNull() ?: return false
@@ -553,7 +563,13 @@ class ShiftReminderReceiver : BroadcastReceiver() {
             return rowMs in windowStart..windowEnd && rowMs >= lastInMs - 60_000L
         }
 
-        fun isShiftAlreadyClockedIn(context: Context, shiftStartMs: Long, shiftEndMs: Long): Boolean {
+        fun isShiftAlreadyClockedIn(
+            context: Context,
+            shiftStartMs: Long,
+            shiftEndMs: Long,
+            preloadedCache: StampingPageState? = null,
+            cachePreloaded: Boolean = false
+        ): Boolean {
             val appCtx = context.applicationContext
             val prefs = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             val windowStart = if (shiftStartMs > 0L) shiftStartMs - 3L * 60L * 60_000L else return false
@@ -569,18 +585,13 @@ class ShiftReminderReceiver : BroadcastReceiver() {
                 return prefs.getBoolean("demo_stamped_in", false)
             }
 
-            val cached = NumeronCacheStore.loadCachedStampingState(appCtx) ?: return false
-            if (!cached.nextDirection.equals("OUT", ignoreCase = true)) {
+            val cached = if (cachePreloaded) preloadedCache else NumeronCacheStore.loadCachedStampingState(appCtx)
+            if (cached == null || !cached.nextDirection.equals("OUT", ignoreCase = true)) {
                 return false
             }
-            val latestRow = cached.latestStamps.firstOrNull()
-            if (latestRow != null && latestRow.isIn) {
-                val rowMs = parseStampRowEpochMs(latestRow)
-                if (rowMs != null && rowMs in windowStart..windowEnd) {
-                    return true
-                }
+            return cached.latestStamps.any { row ->
+                row.isIn && (parseStampRowEpochMs(row)?.let { it in windowStart..windowEnd } == true)
             }
-            return false
         }
 
         private fun ensureNotificationChannel(context: Context, nm: NotificationManager) {
@@ -1410,16 +1421,16 @@ class BackgroundSyncWorker(
         // käynnistyy heti samassa synkronointiajossa.
         if (trackRequests) {
             ShiftReminderReceiver.syncRequestsAndNotify(appContext, baseUrl)
-            val nowBulMs = System.currentTimeMillis()
-            val lastBulMs = prefs.getLong("last_bg_bulletins_sync_ms", 0L)
-            if (lastBulMs <= 0L || (nowBulMs - lastBulMs) >= 12L * 60L * 60L * 1000L) {
-                try {
-                    val fetchedBuls = NumeronBulletinsApi.fetchBulletins(appContext)
-                    if (fetchedBuls != null) {
-                        prefs.edit().putLong("last_bg_bulletins_sync_ms", nowBulMs).apply()
-                    }
-                } catch (_: Exception) {
+        }
+        val nowBulMs = System.currentTimeMillis()
+        val lastBulMs = prefs.getLong("last_bg_bulletins_sync_ms", 0L)
+        if (lastBulMs <= 0L || (nowBulMs - lastBulMs) >= 12L * 60L * 60L * 1000L) {
+            try {
+                val fetchedBuls = NumeronBulletinsApi.fetchBulletins(appContext)
+                if (fetchedBuls != null) {
+                    prefs.edit().putLong("last_bg_bulletins_sync_ms", nowBulMs).apply()
                 }
+            } catch (_: Exception) {
             }
         }
 

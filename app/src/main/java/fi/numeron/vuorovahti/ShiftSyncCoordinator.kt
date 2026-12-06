@@ -6,6 +6,7 @@ import kotlinx.coroutines.withContext
 import org.jsoup.Jsoup
 import java.time.LocalDate
 import java.time.YearMonth
+import org.jsoup.nodes.Document
 
 internal object ShiftSyncCoordinator {
 
@@ -37,6 +38,26 @@ internal object ShiftSyncCoordinator {
     private fun buildMonthUrl(baseUrl: String, ym: YearMonth): String {
         val cleanBase = baseUrl.trimEnd('/')
         return "$cleanBase/Calendar/Month?month=${ym.monthValue}&year=${ym.year}"
+    }
+
+    private fun processMonthDoc(
+        context: Context,
+        doc: Document,
+        recordEmptyMonthBalance: Boolean,
+        circleDates: MutableSet<LocalDate>
+    ) {
+        val displayData = NumeronParser.parseMonthForDisplayDoc(doc)
+        if (displayData != null) {
+            NumeronCacheStore.saveMonthDisplayCache(context, displayData)
+            if (recordEmptyMonthBalance || displayData.days.values.any { it.shifts.isNotEmpty() }) {
+                PeriodBalanceManager.recordMonthSnapshot(context, displayData)
+            }
+            displayData.days.values.forEach { day ->
+                if (day.hasCommentCircle) circleDates.add(day.date)
+            }
+        } else {
+            circleDates.addAll(NumeronParser.extractCircleDatesFromDoc(doc))
+        }
     }
 
     private fun hasBoundaryCrossingLeave(shifts: List<WorkShift>, boundaryMonth: YearMonth): Boolean {
@@ -85,18 +106,7 @@ internal object ShiftSyncCoordinator {
                 allExtendedSucceeded = false
                 continue
             }
-            val displayData = NumeronParser.parseMonthForDisplayDoc(doc)
-            if (displayData != null) {
-                NumeronCacheStore.saveMonthDisplayCache(context, displayData)
-                if (isNearMonth || displayData.days.values.any { it.shifts.isNotEmpty() }) {
-                    PeriodBalanceManager.recordMonthSnapshot(context, displayData)
-                }
-                displayData.days.values.forEach { day ->
-                    if (day.hasCommentCircle) circleDates.add(day.date)
-                }
-            } else {
-                circleDates.addAll(NumeronParser.extractCircleDatesFromDoc(doc))
-            }
+            processMonthDoc(context, doc, recordEmptyMonthBalance = isNearMonth, circleDates = circleDates)
 
             fetchedMonths.add(targetMonths[i])
             rawShifts.addAll(parsed)
@@ -118,18 +128,7 @@ internal object ShiftSyncCoordinator {
                 val extraDoc = Jsoup.parse(extraHtml)
                 val extraParsed = NumeronParser.parseCalendarDoc(extraDoc)
                 if (extraParsed != null) {
-                    val extraDisplay = NumeronParser.parseMonthForDisplayDoc(extraDoc)
-                    if (extraDisplay != null) {
-                        NumeronCacheStore.saveMonthDisplayCache(context, extraDisplay)
-                        if (extraDisplay.days.values.any { it.shifts.isNotEmpty() }) {
-                            PeriodBalanceManager.recordMonthSnapshot(context, extraDisplay)
-                        }
-                        extraDisplay.days.values.forEach { day ->
-                            if (day.hasCommentCircle) circleDates.add(day.date)
-                        }
-                    } else {
-                        circleDates.addAll(NumeronParser.extractCircleDatesFromDoc(extraDoc))
-                    }
+                    processMonthDoc(context, extraDoc, recordEmptyMonthBalance = false, circleDates = circleDates)
                     rawShifts.addAll(extraParsed)
                     fetchedMonths.add(extraYm)
                 }

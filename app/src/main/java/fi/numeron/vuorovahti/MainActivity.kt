@@ -635,22 +635,26 @@ class MainActivity : AppCompatActivity() {
             ).show()
             return
         }
-        if (BackgroundAuthHelper.isCredentialBlocked(this)) {
-            Toast.makeText(
-                this,
-                DemoModeHelper.str(this@MainActivity, R.string.ui_8fb23563),
-                Toast.LENGTH_LONG
-            ).show()
-            return
-        }
-
-        Toast.makeText(
-            this,
-            DemoModeHelper.str(this@MainActivity, R.string.ui_c126832a),
-            Toast.LENGTH_SHORT
-        ).show()
-
         manualSyncJob = scope.launch {
+            val blocked = withContext(Dispatchers.IO) {
+                BackgroundAuthHelper.isCredentialBlocked(this@MainActivity)
+            }
+            if (isFinishing || isDestroyed) return@launch
+            if (blocked) {
+                Toast.makeText(
+                    this@MainActivity,
+                    DemoModeHelper.str(this@MainActivity, R.string.ui_8fb23563),
+                    Toast.LENGTH_LONG
+                ).show()
+                return@launch
+            }
+
+            Toast.makeText(
+                this@MainActivity,
+                DemoModeHelper.str(this@MainActivity, R.string.ui_c126832a),
+                Toast.LENGTH_SHORT
+            ).show()
+
             val syncResult = ShiftSyncCoordinator.fetchAndParseMonths(
                 context = this@MainActivity,
                 baseUrl = baseUrl,

@@ -166,6 +166,11 @@ internal object ShiftReminderScheduler {
         var earliestNextLabel = ""
         val newReqCodes = HashSet<String>()
         val newGuardCodes = HashSet<String>()
+        val cachedStampingState = if (DemoModeHelper.isDemoEnabled(context)) {
+            null
+        } else {
+            NumeronCacheStore.loadCachedStampingState(context)
+        }
 
         for (i in sortedShifts.indices) {
             val current = sortedShifts[i]
@@ -175,8 +180,20 @@ internal object ShiftReminderScheduler {
             val continuesFromPrev = prev != null && (current.startMs - prev.endMs) in (-maxGapMs)..maxGapMs
             val continuesToNext = next != null && (next.startMs - current.endMs) in (-maxGapMs)..maxGapMs
 
-            val alreadyClockedIn = ShiftReminderReceiver.isShiftAlreadyClockedIn(context, current.startMs, current.endMs)
-            val alreadyClockedOut = ShiftReminderReceiver.isShiftAlreadyClockedOut(context, current.startMs, current.endMs)
+            val alreadyClockedIn = ShiftReminderReceiver.isShiftAlreadyClockedIn(
+                context,
+                current.startMs,
+                current.endMs,
+                preloadedCache = cachedStampingState,
+                cachePreloaded = true
+            )
+            val alreadyClockedOut = ShiftReminderReceiver.isShiftAlreadyClockedOut(
+                context,
+                current.startMs,
+                current.endMs,
+                preloadedCache = cachedStampingState,
+                cachePreloaded = true
+            )
 
             if (!continuesFromPrev) {
                 val startStr = Instant.ofEpochMilli(current.startMs).atZone(zone).toLocalTime().format(FMT_TIME)
