@@ -164,34 +164,7 @@ object SettingsDialogHelper {
         var isDialogDismissed = false
         var openConfirmSheetFn: ((String, String, String, String, Boolean, () -> Unit, () -> Unit) -> Unit)? = null
 
-        if (isDemoActive) {
-            val langPill = LinearLayout(context).apply {
-                orientation = LinearLayout.HORIZONTAL
-                background = makeCardBg(themeCardAltHex, themeBorderHex, 10)
-                setPadding(dp(2), dp(2), dp(2), dp(2))
-            }
-            fun makeLangBtn(label: String, targetLang: String, active: Boolean): TextView {
-                return TextView(context).apply {
-                    text = label
-                    textSize = 11f
-                    setTypeface(null, Typeface.BOLD)
-                    setTextColor(if (active) Color.WHITE else mutedTextColor)
-                    setPadding(dp(9), dp(5), dp(9), dp(5))
-                    if (active) {
-                        background = makeCardBg("#1982C4", "#38BDF8", 8)
-                    }
-                    setOnClickListener {
-                        DemoModeHelper.setDemoLanguage(context, targetLang)
-                        dialogRef?.dismiss()
-                        onSaved()
-                        showSettingsDialog(context, onManualSync, onManageChanges, onTestNotification, onSaved, onBulletinsChanged)
-                    }
-                }
-            }
-            langPill.addView(makeLangBtn("FI", "fi", !en))
-            langPill.addView(makeLangBtn("EN", "en", en))
-            headerBar.addView(langPill)
-        }
+
 
         rootContainer.addView(headerBar)
 
@@ -464,6 +437,51 @@ object SettingsDialogHelper {
         refreshThemeModeBtns(animate = false)
         themeCard.addView(themeSegBar)
 
+        val initialAppLanguage = DemoModeHelper.getAppLanguage(context)
+        var selectedAppLanguage = initialAppLanguage
+        themeCard.addView(ui.createLabel(DemoModeHelper.str(context, R.string.settings_app_language_label)))
+        val langSegBar = UiStyleHelper.SlidingSegmentBar(context, paddingDp = 3).apply {
+            applyTheme(themeCardAltHex)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                bottomMargin = dp(2)
+            }
+        }
+        val langModeChoices = listOf(
+            DemoModeHelper.LANG_SYSTEM to DemoModeHelper.str(context, R.string.settings_lang_auto),
+            DemoModeHelper.LANG_FI to DemoModeHelper.str(context, R.string.settings_lang_fi),
+            DemoModeHelper.LANG_EN to DemoModeHelper.str(context, R.string.settings_lang_en)
+        )
+        fun refreshLangModeBtns(animate: Boolean = true) {
+            val idx = langModeChoices.indexOfFirst { it.first == selectedAppLanguage }.coerceAtLeast(0)
+            langSegBar.selectIndex(idx, animate = animate)
+        }
+        for ((langKey, langLabel) in langModeChoices) {
+            val b = Button(context).apply {
+                text = langLabel
+                isAllCaps = false
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                setPadding(dp(2), dp(2), dp(2), dp(2))
+                minWidth = 0
+                minimumWidth = 0
+                minHeight = 0
+                minimumHeight = dp(34)
+                maxLines = 1
+                setOnClickListener {
+                    if (selectedAppLanguage != langKey) {
+                        UiStyleHelper.performTickHaptic(it)
+                        selectedAppLanguage = langKey
+                        refreshLangModeBtns(animate = true)
+                    }
+                }
+            }
+            langSegBar.addSegmentButton(b, heightDp = 34)
+        }
+        refreshLangModeBtns(animate = false)
+        themeCard.addView(langSegBar)
+
         val authCard = ui.createSectionCard(secConn, DemoModeHelper.str(context, R.string.ui_8c4a5c47))
 
         authCard.addView(ui.createLabel(DemoModeHelper.str(context, R.string.ui_454a3710)))
@@ -616,10 +634,10 @@ object SettingsDialogHelper {
 
                 isEnabled = false
                 tvTestStatus.setTextColor(accentColor)
-                tvTestStatus.text = if (en) "Testing address $normalizedUrl..." else "Testataan osoitetta $normalizedUrl..."
+                tvTestStatus.text = DemoModeHelper.str(context, R.string.auth_testing_url, normalizedUrl)
 
                 testCredentialsJob?.cancel()
-                testCredentialsJob = SettingsSystemHelper.testCredentialsAsync(normalizedUrl, user, pass) { success, message ->
+                testCredentialsJob = SettingsSystemHelper.testCredentialsAsync(context, normalizedUrl, user, pass) { success, message ->
                     if (isDialogDismissed) return@testCredentialsAsync
                     isEnabled = true
                     tvTestStatus.setTextColor(if (success) posTextColor else negTextColor)
@@ -687,23 +705,16 @@ object SettingsDialogHelper {
                                     isDialogDismissed = true
                                     try { dialogRef?.dismiss() } catch (_: Exception) {}
                                     onSaved()
-                                    val msg = if (en) {
-                                        if (deletedCalEvents) "All app data and synced calendar events deleted"
-                                        else "All local app data deleted"
-                                    } else {
-                                        if (deletedCalEvents) "Kaikki sovellustiedot ja kalenterimerkinnät poistettu"
-                                        else "Kaikki sovelluksen paikalliset tiedot poistettu"
-                                    }
+                                    val msg = DemoModeHelper.str(
+                                        appCtx,
+                                        if (deletedCalEvents) R.string.settings_wipe_done_all else R.string.settings_wipe_done_local
+                                    )
                                     Toast.makeText(appCtx, msg, Toast.LENGTH_SHORT).show()
                                 }
                                 if (targetCalId != null && futureCount > 0) {
                                     openConfirmSheetFn?.invoke(
                                         DemoModeHelper.str(context, R.string.ui_e707b642),
-                                        if (en) {
-                                            "Do you also want to delete the upcoming shifts added to Google Calendar by this app ($futureCount events)?"
-                                        } else {
-                                            "Poistetaanko myös tämän sovelluksen Google-kalenteriin lisäämät tulevat työvuorot ($futureCount kpl)?"
-                                        },
+                                        DemoModeHelper.str(context, R.string.settings_wipe_cal_confirm_msg, futureCount),
                                         DemoModeHelper.str(context, R.string.ui_66f0683e),
                                         DemoModeHelper.str(context, R.string.ui_26417e4f),
                                         true,
@@ -1596,6 +1607,7 @@ object SettingsDialogHelper {
                 userChanged ||
                 passChanged ||
                 selectedThemeMode != initialThemeMode ||
+                selectedAppLanguage != initialAppLanguage ||
                 switchSyncCalendar.isChecked != initialSyncCalendar ||
                 calChanged ||
                 editUserTag.text.toString().trim() != initialUserTag ||
@@ -1855,6 +1867,8 @@ object SettingsDialogHelper {
                     .putString("home_unit_name", newHomeUnit)
                     .putBoolean(UiStyleHelper.PREF_TINTED_SHIFTS, newTintedShifts)
                     .putString(UiStyleHelper.PREF_THEME_MODE, selectedThemeMode)
+                    .putString(DemoModeHelper.PREF_APP_LANGUAGE, selectedAppLanguage)
+                    .remove("demo_language")
                     .putBoolean("amoled_black_theme", newAmoledTheme)
                     .putBoolean("forgotten_stamp_guard_enabled", newGuardEnabled)
                     .putInt("forgotten_stamp_guard_minutes", guardMins)
@@ -1955,8 +1969,7 @@ object SettingsDialogHelper {
                                 val confirmMessage = when {
                                     needCalMigrateCleanup -> DemoModeHelper.str(context, R.string.settings_cal_changed_msg, futureCount)
                                     needTagMigrateCleanup -> DemoModeHelper.str(context, R.string.settings_tag_changed_msg, futureCount)
-                                    en -> "Calendar sync was disabled. Do you want to delete the upcoming events added by this app to Google Calendar ($futureCount events)?"
-                                    else -> "Kalenterisynkronointi otettiin pois käytöstä. Haluatko poistaa sovelluksen Google-kalenteriin lisäämät tulevat merkinnät ($futureCount kpl)?"
+                                    else -> DemoModeHelper.str(context, R.string.settings_sync_disabled_delete_msg, futureCount)
                                 }
                                 ui.showConfirmSheet(
                                     header = confirmHeader,

@@ -27,10 +27,11 @@ data class CalendarOption(
     val accountName: String,
     val accountType: String,
     val isEnglish: Boolean = false,
-    val color: Int = 0
+    val color: Int = 0,
+    val localTag: String = "Local"
 ) {
     override fun toString(): String {
-        val typeTag = if (accountType == "com.google") "Google" else if (isEnglish) "Local" else "Paikallinen"
+        val typeTag = if (accountType == "com.google") "Google" else localTag
         return "$name ($accountName) [$typeTag]"
     }
 }
@@ -81,7 +82,7 @@ internal object SettingsSystemHelper {
                 val accountType = cursor.getString(3) ?: ""
                 val isPrimary = cursor.getInt(4) == 1
                 val calColor = if (!cursor.isNull(5)) cursor.getInt(5) else 0
-                list.add(CalendarOption(id, name, account, accountType, en, calColor) to isPrimary)
+                list.add(CalendarOption(id, name, account, accountType, en, calColor, DemoModeHelper.str(context, R.string.cal_type_local)) to isPrimary)
             }
         }
         return list
@@ -219,13 +220,15 @@ internal object SettingsSystemHelper {
     }
 
     fun testCredentialsAsync(
+        context: Context,
         baseUrl: String,
         username: String,
         password: String,
         callback: (Boolean, String) -> Unit
     ): Job {
+        val appCtx = context.applicationContext
         return AppCoroutines.launchIo {
-            val (success, msg) = BackgroundAuthHelper.testCredentials(baseUrl, username, password)
+            val (success, msg) = BackgroundAuthHelper.testCredentials(appCtx, baseUrl, username, password)
             withContext(Dispatchers.Main) {
                 callback(success, msg)
             }

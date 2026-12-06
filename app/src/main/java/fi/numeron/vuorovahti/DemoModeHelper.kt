@@ -11,10 +11,15 @@ import kotlinx.coroutines.withContext
 import android.content.res.Configuration
 import androidx.annotation.StringRes
 import android.content.res.Resources
+import androidx.annotation.ArrayRes
 
 object DemoModeHelper {
 
     private const val PREFS_NAME = "NumeronPrefs"
+    const val PREF_APP_LANGUAGE = "app_language"
+    const val LANG_SYSTEM = "system"
+    const val LANG_FI = "fi"
+    const val LANG_EN = "en"
     private const val MAX_DEMO_HISTORY_ROWS = 20
     private val FMT_FULL_DATE: DateTimeFormatter = ShiftDomainUtils.FMT_DATE_PADDED
     private val FMT_TIME: DateTimeFormatter = ShiftDomainUtils.FMT_TIME
@@ -52,13 +57,38 @@ object DemoModeHelper {
         return demo
     }
 
-    fun isEnglish(context: Context): Boolean {
+    fun getAppLanguage(context: Context): String {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val saved = prefs.getString(PREF_APP_LANGUAGE, null)?.trim()?.lowercase()
+        if (saved == LANG_SYSTEM || saved == LANG_FI || saved == LANG_EN) {
+            return saved
+        }
         if (isDemoEnabled(context)) {
-            val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            when (prefs.getString("demo_language", null)) {
-                "en" -> return true
-                "fi" -> return false
+            val legacyDemo = prefs.getString("demo_language", null)?.trim()?.lowercase()
+            if (legacyDemo == LANG_FI || legacyDemo == LANG_EN) {
+                return legacyDemo
             }
+        }
+        return LANG_SYSTEM
+    }
+
+    fun setAppLanguage(context: Context, lang: String) {
+        val normalized = when (lang.trim().lowercase()) {
+            LANG_EN -> LANG_EN
+            LANG_FI -> LANG_FI
+            else -> LANG_SYSTEM
+        }
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putString(PREF_APP_LANGUAGE, normalized)
+            .remove("demo_language")
+            .apply()
+    }
+
+    fun isEnglish(context: Context): Boolean {
+        when (getAppLanguage(context)) {
+            LANG_EN -> return true
+            LANG_FI -> return false
         }
         val locales = context.resources.configuration.locales
         val sysLang = if (!locales.isEmpty) {
@@ -69,13 +99,7 @@ object DemoModeHelper {
         return !sysLang.equals("fi", ignoreCase = true)
     }
 
-    fun setDemoLanguage(context: Context, lang: String) {
-        val normalized = if (lang.equals("en", ignoreCase = true)) "en" else "fi"
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .edit()
-            .putString("demo_language", normalized)
-            .apply()
-    }
+    fun setDemoLanguage(context: Context, lang: String) = setAppLanguage(context, lang)
 
     @Volatile
     private var cachedEnResources: Pair<String, Resources>? = null
@@ -102,14 +126,23 @@ object DemoModeHelper {
         return created
     }
 
-    fun str(context: Context, @StringRes resId: Int, vararg formatArgs: Any): String {
-        val localizedRes = getLocalizedResources(context, isEnglish(context))
+    fun str(context: Context, @StringRes resId: Int, vararg formatArgs: Any): String =
+        strByLang(context, isEnglish(context), resId, *formatArgs)
+
+    fun strByLang(context: Context, en: Boolean, @StringRes resId: Int, vararg formatArgs: Any): String {
+        val localizedRes = getLocalizedResources(context, en)
         return if (formatArgs.isEmpty()) {
             localizedRes.getString(resId)
         } else {
             localizedRes.getString(resId, *formatArgs)
         }
     }
+
+    fun strArray(context: Context, @ArrayRes resId: Int): Array<String> =
+        getLocalizedResources(context, isEnglish(context)).getStringArray(resId)
+
+    fun strArrayByLang(context: Context, en: Boolean, @ArrayRes resId: Int): Array<String> =
+        getLocalizedResources(context, en).getStringArray(resId)
 
     fun generateDemoWorkShifts(context: Context): List<WorkShift> {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)

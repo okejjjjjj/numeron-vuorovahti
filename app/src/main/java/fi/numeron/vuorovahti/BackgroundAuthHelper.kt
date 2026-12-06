@@ -188,12 +188,12 @@ object BackgroundAuthHelper {
                 urlString = "$baseUrl/Login/Login",
                 method = "GET",
                 cookieStore = cookieStore
-            ) ?: return LoginAttempt.Failure("Yhteysvirhe: Organisaatiota '$baseUrl' ei löytynyt tai verkkoyhteys puuttuu.")
+            ) ?: return LoginAttempt.Failure(context?.let { DemoModeHelper.str(it, R.string.auth_err_org_unreachable, baseUrl) } ?: "Connection error: $baseUrl")
 
             val doc = Jsoup.parse(initial.body, initial.finalUrl)
             val form = doc.selectFirst("#LoginForm")
                 ?: doc.selectFirst("form:has(input[type=password])")
-                ?: return LoginAttempt.Failure("Virhe: Kirjautumislomaketta ei tunnistettu sivulta.")
+                ?: return LoginAttempt.Failure(context?.let { DemoModeHelper.str(it, R.string.auth_err_form_not_found) } ?: "Login form not recognized")
 
             val actionAttr = form.attr("action").ifBlank { initial.finalUrl }
             val postUrl = resolveUrl(initial.finalUrl, actionAttr)
@@ -227,10 +227,10 @@ object BackgroundAuthHelper {
                 cookieStore = cookieStore,
                 postBody = encodedBody,
                 stopAfterRedirect = true
-            ) ?: return LoginAttempt.Failure("Yhteysvirhe kirjautumisen aikana.")
+            ) ?: return LoginAttempt.Failure(context?.let { DemoModeHelper.str(it, R.string.auth_err_during_login) } ?: "Connection error during login")
 
             if (loginResp.statusCode !in 200..399) {
-                return LoginAttempt.Failure("Palvelinvirhe kirjautumisessa (HTTP ${loginResp.statusCode}).")
+                return LoginAttempt.Failure(context?.let { DemoModeHelper.str(it, R.string.auth_err_http, loginResp.statusCode) } ?: "HTTP ${loginResp.statusCode}")
             }
 
             val respDoc = if (loginResp.body.isNotEmpty()) Jsoup.parse(loginResp.body) else null
@@ -247,16 +247,16 @@ object BackgroundAuthHelper {
                     ?.trim()
                     .orEmpty()
                 return LoginAttempt.InvalidCredentials(
-                    errText.ifEmpty { "Virheellinen käyttäjätunnus tai salasana." }
+                    errText.ifEmpty { context?.let { DemoModeHelper.str(it, R.string.auth_err_invalid_creds) } ?: "Invalid username or password." }
                 )
             }
             if (cookieStore.isEmpty()) {
-                return LoginAttempt.Failure("Virheellinen käyttäjätunnus tai salasana.")
+                return LoginAttempt.Failure(context?.let { DemoModeHelper.str(it, R.string.auth_err_invalid_creds) } ?: "Invalid username or password.")
             }
 
             LoginAttempt.Success
         } catch (e: Exception) {
-            LoginAttempt.Failure("Yhteysvirhe: ${e.message ?: "Palvelimeen ei saatu yhteyttä"}")
+            LoginAttempt.Failure(context?.let { DemoModeHelper.str(it, R.string.auth_err_generic, e.message ?: DemoModeHelper.str(it, R.string.auth_err_no_connection)) } ?: "Connection error: ${e.message}")
         }
     }
 
@@ -327,15 +327,16 @@ object BackgroundAuthHelper {
         return null
     }
 
-    fun testCredentials(baseUrl: String, username: String, password: String): Pair<Boolean, String> {
+    fun testCredentials(context: Context, baseUrl: String, username: String, password: String): Pair<Boolean, String> {
         val cookieStore = LinkedHashMap<String, String>()
-        return when (val attempt = submitLoginForm(baseUrl, username, password, cookieStore)) {
-            is LoginAttempt.Success -> true to "Yhteys ja tunnukset toimivat! ($baseUrl)"
+        val invalidDefault = DemoModeHelper.str(context, R.string.auth_err_invalid_creds)
+        return when (val attempt = submitLoginForm(baseUrl, username, password, cookieStore, context)) {
+            is LoginAttempt.Success -> true to DemoModeHelper.str(context, R.string.auth_test_success, baseUrl)
             is LoginAttempt.InvalidCredentials -> {
-                val msg = if (attempt.reason == "Virheellinen käyttäjätunnus tai salasana.") {
+                val msg = if (attempt.reason == invalidDefault) {
                     attempt.reason
                 } else {
-                    "Kirjautuminen epäonnistui: ${attempt.reason}"
+                    DemoModeHelper.str(context, R.string.auth_test_failed, attempt.reason)
                 }
                 false to msg
             }

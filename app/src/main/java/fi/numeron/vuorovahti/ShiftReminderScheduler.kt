@@ -196,7 +196,7 @@ internal object ShiftReminderScheduler {
                         newReqCodes.add(code.toString())
                         if (startTrigger < earliestNextTriggerMs) {
                             earliestNextTriggerMs = startTrigger
-                            earliestNextLabel = "Sisään (${current.displayTitle}, vuoro klo $startStr)"
+                            earliestNextLabel = DemoModeHelper.str(context, R.string.next_reminder_in_label, current.displayTitle, startStr)
                         }
                     } else if (now <= current.startMs + 10L * 60_000L && current.endMs - now > 30L * 60_000L) {
                         if (!ShiftReminderReceiver.isShiftReminderAlreadyNotified(context, isEnding = false, shiftStartMs = current.startMs, shiftEndMs = current.endMs)) {
@@ -248,7 +248,7 @@ internal object ShiftReminderScheduler {
                         newReqCodes.add(code.toString())
                         if (endTrigger < earliestNextTriggerMs) {
                             earliestNextTriggerMs = endTrigger
-                            earliestNextLabel = "Ulos (${current.displayTitle}, päättyy klo $endStr)"
+                            earliestNextLabel = DemoModeHelper.str(context, R.string.next_reminder_out_label, current.displayTitle, endStr)
                         }
                     } else if (now <= current.endMs + 10L * 60_000L && now >= current.startMs) {
                         if (!ShiftReminderReceiver.isShiftReminderAlreadyNotified(context, isEnding = true, shiftStartMs = current.startMs, shiftEndMs = current.endMs)) {

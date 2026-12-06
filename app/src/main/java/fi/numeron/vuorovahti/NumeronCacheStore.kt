@@ -68,7 +68,7 @@ internal object NumeronCacheStore {
 
     fun updateCachedNextDirection(context: Context, stampedIn: Boolean) {
         val nextDir = if (stampedIn) "OUT" else "IN"
-        val btnText = if (stampedIn) "Ulos" else "Sisään"
+        val btnText = DemoModeHelper.str(context, if (stampedIn) R.string.stamp_dir_out else R.string.stamp_dir_in)
         val existing = loadCachedStampingState(context)
         val updated = if (existing != null) {
             existing.copy(

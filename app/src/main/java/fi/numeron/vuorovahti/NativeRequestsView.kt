@@ -91,7 +91,7 @@ class NativeRequestsView(
         btnRefresh = ImageButton(context).apply {
             scaleType = ImageView.ScaleType.CENTER
             setPadding(0, 0, 0, 0)
-            contentDescription = "Päivitä"
+            contentDescription = DemoModeHelper.str(context, R.string.cd_refresh)
             setOnClickListener {
                 UiStyleHelper.animateRefreshSpin(it)
                 loadRequests(forceNetwork = true, fromSwipe = false)

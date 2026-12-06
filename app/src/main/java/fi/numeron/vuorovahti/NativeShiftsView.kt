@@ -183,7 +183,7 @@ class NativeShiftsView(
         btnList = ImageButton(context).apply {
             scaleType = ImageView.ScaleType.CENTER
             setPadding(0, 0, 0, 0)
-            contentDescription = "Viikkoluettelo"
+            contentDescription = DemoModeHelper.str(context, R.string.cd_week_list)
             setOnClickListener {
                 UiStyleHelper.performTickHaptic(it)
                 val anchor = if (YearMonth.now() == displayedMonth) LocalDate.now() else displayedMonth.atDay(1)
@@ -195,7 +195,7 @@ class NativeShiftsView(
         btnSearch = ImageButton(context).apply {
             scaleType = ImageView.ScaleType.CENTER
             setPadding(0, 0, 0, 0)
-            contentDescription = "Etsi vuoroja ja vapaita"
+            contentDescription = DemoModeHelper.str(context, R.string.cd_search_shifts)
             setOnClickListener {
                 UiStyleHelper.performTickHaptic(it)
                 showShiftSearchSheet()
@@ -211,7 +211,7 @@ class NativeShiftsView(
         btnMore = ImageButton(context).apply {
             scaleType = ImageView.ScaleType.CENTER
             setPadding(0, 0, 0, 0)
-            contentDescription = "Lisää toimintoja"
+            contentDescription = DemoModeHelper.str(context, R.string.cd_more_actions)
             setOnClickListener {
                 UiStyleHelper.performTickHaptic(it)
                 showMoreActionsSheet()
