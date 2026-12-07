@@ -75,7 +75,7 @@ internal object SettingsNotifTabBuilder {
             parent = reminderDetailsContainer,
             title = DemoModeHelper.str(context, R.string.ui_1ec9e937),
             initialMinutes = prefs.getInt("reminder_minutes", 15).coerceIn(1, 240),
-            presets = listOf(5, 10, 15, 30, 45, 60),
+            presets = listOf(5, 10, 15, 20, 30, 45, 60),
             allowCustom = true,
             minVal = 1,
             maxVal = 240

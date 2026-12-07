@@ -24,7 +24,6 @@ import com.google.android.play.core.appupdate.AppUpdateManagerFactory
 import com.google.android.play.core.install.model.UpdateAvailability
 import android.graphics.drawable.Drawable
 import android.text.InputType
-import android.widget.SeekBar
 
 /**
  * Asetusdialogin uudelleenkäytettävät UI-komponentit, animaatiot, vahvistuskortit ja Play-päivitystarkistus.
@@ -627,7 +626,6 @@ internal class SettingsUiKit(private val context: Context) {
         onChanged: ((Int) -> Unit)? = null
     ): MinutesControlHandle {
         var currentMinutes = initialMinutes.coerceIn(minVal, maxVal)
-        var suppressSeek = false
         val (infoBg, infoBd, infoFg) = infoColors
         val infoFgColor = UiStyleHelper.parseColorCached(infoFg)
 
@@ -647,6 +645,7 @@ internal class SettingsUiKit(private val context: Context) {
         val topRow = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, 0, 0, dp(6))
         }
         topRow.addView(
             TextView(context).apply {
@@ -665,21 +664,6 @@ internal class SettingsUiKit(private val context: Context) {
         topRow.addView(valueTv)
         card.addView(topRow)
 
-        val seekBar = SeekBar(context).apply {
-            max = 11 // 5..60 min, 5 min portain
-            progressTintList = ColorStateList.valueOf(accentColor)
-            thumbTintList = ColorStateList.valueOf(accentColor)
-            progressBackgroundTintList = ColorStateList.valueOf(borderColor)
-            setPadding(dp(4), dp(8), dp(4), dp(6))
-        }
-        card.addView(
-            seekBar,
-            LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            )
-        )
-
         val chipsRow = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -688,13 +672,8 @@ internal class SettingsUiKit(private val context: Context) {
         val presetButtons = mutableListOf<Pair<Int, Button>>()
         var customBtn: Button? = null
 
-        fun refreshUi(syncSeekBar: Boolean) {
+        fun refreshUi() {
             valueTv.text = "$currentMinutes min"
-            if (syncSeekBar) {
-                suppressSeek = true
-                seekBar.progress = ((currentMinutes.coerceIn(5, 60) - 5) / 5).coerceIn(0, 11)
-                suppressSeek = false
-            }
             for ((p, btn) in presetButtons) {
                 val active = (currentMinutes == p)
                 btn.background = if (active) {
@@ -722,27 +701,16 @@ internal class SettingsUiKit(private val context: Context) {
             }
         }
 
-        fun applyValue(newVal: Int, syncSeekBar: Boolean) {
+        fun applyValue(newVal: Int) {
             val clamped = newVal.coerceIn(minVal, maxVal)
-            if (clamped != currentMinutes || syncSeekBar) {
+            if (clamped != currentMinutes) {
                 currentMinutes = clamped
-                refreshUi(syncSeekBar = syncSeekBar)
+                refreshUi()
                 onChanged?.invoke(currentMinutes)
+            } else {
+                refreshUi()
             }
         }
-
-        seekBar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-            override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
-                if (!fromUser || suppressSeek) return
-                val snapped = (progress + 1) * 5
-                if (snapped != currentMinutes) {
-                    sb?.let { UiStyleHelper.performTickHaptic(it) }
-                    applyValue(snapped, syncSeekBar = false)
-                }
-            }
-            override fun onStartTrackingTouch(sb: SeekBar?) {}
-            override fun onStopTrackingTouch(sb: SeekBar?) {}
-        })
 
         for (p in presets) {
             val btn = Button(context).apply {
@@ -757,7 +725,7 @@ internal class SettingsUiKit(private val context: Context) {
                 UiStyleHelper.applyTabularNums(this)
                 setOnClickListener {
                     UiStyleHelper.performTickHaptic(it)
-                    applyValue(p, syncSeekBar = true)
+                    applyValue(p)
                 }
             }
             presetButtons.add(p to btn)
@@ -834,7 +802,7 @@ internal class SettingsUiKit(private val context: Context) {
                         setOnClickListener {
                             val parsed = customEt.text.toString().trim().toIntOrNull()
                             if (parsed != null) {
-                                applyValue(parsed, syncSeekBar = true)
+                                applyValue(parsed)
                             }
                             customDlg.dismiss()
                         }
@@ -866,12 +834,12 @@ internal class SettingsUiKit(private val context: Context) {
                 LinearLayout.LayoutParams.WRAP_CONTENT
             )
         )
-        refreshUi(syncSeekBar = true)
+        refreshUi()
         parent.addView(card)
 
         return MinutesControlHandle(
             getValue = { currentMinutes },
-            setValue = { v -> applyValue(v, syncSeekBar = true) }
+            setValue = { v -> applyValue(v) }
         )
     }
 
