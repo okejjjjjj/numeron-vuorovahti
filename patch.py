@@ -1,26 +1,24 @@
 #!/usr/bin/env python3
-# Numeron Vuorovahti - Osa 1: Verkkokutsut, IntraCulture-varmistus & päivämääräparsinta (patch.py)
+# Numeron Vuorovahti - Osa 2: Kalenteritekstien siivous, migraatiolippu &
+# CalendarSyncHelperin muistutus-wrapperien poisto (patch.py)
 #
-# 1. BackgroundAuthHelper.kt:
-#    - Eriyttää IntraCulture-tarkistuksen ja synkronoinnin julkiseksi
-#      ensureDesiredSessionCulture(context)-apumetodiksi ja käyttää sitä myös
-#      fetchAuthenticatedPagesAllowPartial()-metodissa
-# 2. NumeronRequestsApi.kt:
-#    - Kutsuu BackgroundAuthHelper.ensureDesiredSessionCulture(context) fetchRequests()-
-#      ja submitRequestForm()-metodeissa ennen AJAX-POST-kutsuja
-# 3. NumeronParser.kt, NumeronApiClient.kt, ShiftSyncCoordinator.kt & NativeShiftsView.kt:
-#    - Korvaa NumeronParser.fetchHtmlWithCookies()-putken BackgroundAuthHelper.fetchAuthenticatedPages*()-
-#      kutsuilla (Accept-Language, IntraCulture ja automaattinen uudelleenkirjautuminen)
-#    - Yhdistää parseListCommentsHtml()- ja parseDayListRangeHtml()-metodien duplikoidun
-#      div.schedule-day-container[date] -jäsennyksen yhteen parseScheduleContainerDate()-apumetodiin
-#    - Poistaa käyttämättömäksi jäävät importit NumeronParser.kt:stä
-# 4. NativeRequestsFormSheet.kt:
-#    - Yhtenäistää toivetyypin vaihdon päivämäärämuotoilun vastaamaan palvelinlomakkeen
-#      formaattia (MM/dd/yyyy englanninkielisessä istunnossa, dd.MM.yyyy suomenkielisessä)
+# 1. SettingsSystemHelper.kt:
+#    - Siistii CalendarOption.toString()-muotoilun: jättää tyhjän tai kalenterin nimeä
+#      toistavan accountName-kentän pois ("$name [$typeTag]" ilman tyhjiä sulkeita)
+#    - Ohjaa cancelAllShiftReminders-kutsun suoraan ShiftReminderScheduler-objektiin
+# 2. CalendarSyncHelper.kt:
+#    - Lisää @Volatile legacyShiftsMigrated -lipun, jottei loadCachedShifts(),
+#      hasCachedShifts() ja saveCachedShifts() tee toistuvia SharedPreferences-hakuja
+#      vanhalle cached_work_shifts_json-avaimelle
+#    - Poistaa 3 yksirivistä välitysmetodia (canScheduleExactAlarms,
+#      cancelAllShiftReminders, scheduleShiftReminders) ja päivittää sisäisen kutsun
+# 3. Kutsupaikat (CalendarChangeTracker.kt, DemoModeHelper.kt, MainActivity.kt,
+#    NativeShiftsView.kt, SettingsDialogHelper.kt, ShiftReminderReceiver.kt):
+#    - Ohjaa kaikki canScheduleExactAlarms-, cancelAllShiftReminders- ja
+#      scheduleShiftReminders-kutsut suoraan ShiftReminderScheduler-objektiin
 #
 # Huom: app/build.gradle.kts-versiota ei koroteta, koska .github/workflows/build.yml hoitaa versionkorotuksen.
 
-import re
 import sys
 from pathlib import Path
 
@@ -50,623 +48,220 @@ def write_text_keep_nl(path: Path, content: str, nl: str) -> None:
     path.write_bytes(out.encode("utf-8"))
 
 
-def ensure_import_exact(text: str, import_line: str) -> str:
-    if re.search(r"^" + re.escape(import_line) + r"\s*$", text, flags=re.MULTILINE):
-        return text
-    matches = list(re.finditer(r"^import [^\n]+$", text, flags=re.MULTILINE))
-    if matches:
-        last = matches[-1]
-        return text[: last.end()] + "\n" + import_line + text[last.end() :]
-    return import_line + "\n" + text
-
-
-def strip_comments_keep_tpl(code: str) -> str:
-    out = []
-    i = 0
-    n = len(code)
-    in_s = in_t = in_lc = in_bc = False
-    while i < n:
-        if in_lc:
-            if code[i] == "\n":
-                in_lc = False
-                out.append("\n")
-            i += 1
-            continue
-        if in_bc:
-            if code[i : i + 2] == "*/":
-                in_bc = False
-                i += 2
-                continue
-            if code[i] == "\n":
-                out.append("\n")
-            i += 1
-            continue
-        if in_t:
-            if code[i : i + 3] == '"""':
-                in_t = False
-                i += 3
-                out.append(" ")
-                continue
-            if code[i] == "$":
-                if i + 1 < n and code[i + 1] == "{":
-                    depth = 1
-                    j = i + 2
-                    while j < n and depth > 0:
-                        if code[j] == "{":
-                            depth += 1
-                        elif code[j] == "}":
-                            depth -= 1
-                        j += 1
-                    out.append(" " + code[i + 2 : j - 1] + " ")
-                    i = j
-                    continue
-                m = re.match(r"\$([A-Za-z_][A-Za-z0-9_]*)", code[i:])
-                if m:
-                    out.append(" " + m.group(1) + " ")
-                    i += len(m.group(0))
-                    continue
-            if code[i] == "\n":
-                out.append("\n")
-            i += 1
-            continue
-        if in_s:
-            if code[i] == "\\" and i + 1 < n:
-                i += 2
-                continue
-            if code[i] == '"':
-                in_s = False
-                i += 1
-                out.append(" ")
-                continue
-            if code[i] == "$":
-                if i + 1 < n and code[i + 1] == "{":
-                    depth = 1
-                    j = i + 2
-                    while j < n and depth > 0:
-                        if code[j] == "{":
-                            depth += 1
-                        elif code[j] == "}":
-                            depth -= 1
-                        j += 1
-                    out.append(" " + code[i + 2 : j - 1] + " ")
-                    i = j
-                    continue
-                m = re.match(r"\$([A-Za-z_][A-Za-z0-9_]*)", code[i:])
-                if m:
-                    out.append(" " + m.group(1) + " ")
-                    i += len(m.group(0))
-                    continue
-            i += 1
-            continue
-        if code[i : i + 2] == "//":
-            in_lc = True
-            i += 2
-            continue
-        if code[i : i + 2] == "/*":
-            in_bc = True
-            i += 2
-            continue
-        if code[i : i + 3] == '"""':
-            in_t = True
-            i += 3
-            continue
-        if code[i] == '"':
-            in_s = True
-            i += 1
-            continue
-        out.append(code[i])
-        i += 1
-    return "".join(out)
-
-
-def remove_unused_imports_in_text(text: str) -> str:
-    body = strip_comments_keep_tpl(
-        "\n".join(
-            l for l in text.splitlines()
-            if not l.strip().startswith(("import ", "package "))
-        )
-    )
-    out_lines = []
-    for l in text.splitlines(keepends=True):
-        ls = l.strip()
-        if ls.startswith("import ") and not ls.endswith(".*"):
-            sym = ls.split(".")[-1].strip()
-            if " as " in sym:
-                sym = sym.split(" as ")[-1].strip()
-            if not re.search(r"\b" + re.escape(sym) + r"\b", body):
-                continue
-        out_lines.append(l)
-    return "".join(out_lines)
-
-
-# 1. BackgroundAuthHelper.kt
-def patch_background_auth_helper(path: Path) -> bool:
+# 1. SettingsSystemHelper.kt
+def patch_settings_system_helper(path: Path) -> bool:
     text, nl = read_text_keep_nl(path)
     orig = text
 
-    old_resolve_anchor = "    private fun resolveUrl(baseUrl: String, target: String): String {"
-    new_ensure_culture = """    suspend fun ensureDesiredSessionCulture(context: Context): Boolean = withContext(Dispatchers.IO) {
-        if (DemoModeHelper.isDemoEnabled(context)) return@withContext false
-        val baseUrl = UrlNormalizer.getSavedBaseUrl(context)
-        if (baseUrl.isBlank()) return@withContext false
-        val wantEn = DemoModeHelper.isEnglish(context)
-        if (SessionCookieStore.matchesDesiredCulture(context, baseUrl, wantEn)) {
-            return@withContext true
-        }
-        authMutex.withLock {
-            val curStore = SessionCookieStore.getCookieMap(context, baseUrl)
-            if (curStore.isEmpty() || cookieMapMatchesLang(curStore, wantEn)) {
-                return@withLock true
-            }
-            if (applyServerLanguageCookie(context, baseUrl, curStore)) {
-                SessionCookieStore.replaceAll(context, baseUrl, curStore)
-                true
-            } else {
-                ensureIntraCultureCookie(curStore, wantEn)
-                SessionCookieStore.replaceAll(context, baseUrl, curStore)
-                false
-            }
-        }
-    }
+    old_to_string = """    override fun toString(): String {
+        val typeTag = if (accountType == "com.google") "Google" else localTag
+        return "$name ($accountName) [$typeTag]"
+    }"""
 
-    private fun resolveUrl(baseUrl: String, target: String): String {"""
-
-    if "suspend fun ensureDesiredSessionCulture(" not in text and old_resolve_anchor in text:
-        text = text.replace(old_resolve_anchor, new_ensure_culture, 1)
-
-    old_inline_culture = """        } else if (!SessionCookieStore.matchesDesiredCulture(context, baseUrl, wantEn)) {
-            authMutex.withLock {
-                val curStore = SessionCookieStore.getCookieMap(context, baseUrl)
-                if (curStore.isNotEmpty() && !cookieMapMatchesLang(curStore, wantEn)) {
-                    if (applyServerLanguageCookie(context, baseUrl, curStore)) {
-                        SessionCookieStore.replaceAll(context, baseUrl, curStore)
-                    } else {
-                        ensureIntraCultureCookie(curStore, wantEn)
-                        SessionCookieStore.replaceAll(context, baseUrl, curStore)
-                    }
-                }
-            }
-            cookies = readCookiesFromManager()
-        }"""
-
-    new_inline_culture = """        } else if (!SessionCookieStore.matchesDesiredCulture(context, baseUrl, wantEn)) {
-            ensureDesiredSessionCulture(context)
-            cookies = readCookiesFromManager()
-        }"""
-
-    if old_inline_culture in text:
-        text = text.replace(old_inline_culture, new_inline_culture, 1)
-
-    if text != orig:
-        write_text_keep_nl(path, text, nl)
-        print("  [PÄIVITETTY] BackgroundAuthHelper.kt: eriytetty ensureDesiredSessionCulture()")
-        return True
-    print("  [OK - jo sovellettu] BackgroundAuthHelper.kt")
-    return False
-
-
-# 2. NumeronRequestsApi.kt
-def patch_numeron_requests_api(path: Path) -> bool:
-    text, nl = read_text_keep_nl(path)
-    orig = text
-
-    old_submit_start = """        val baseUrl = UrlNormalizer.getSavedBaseUrl(context)
-        if (baseUrl.isBlank()) {
-            return@withContext RequestSubmitResult.Failed(DemoModeHelper.str(context, R.string.ui_59bcb5b4))
-        }"""
-
-    new_submit_start = """        val baseUrl = UrlNormalizer.getSavedBaseUrl(context)
-        if (baseUrl.isBlank()) {
-            return@withContext RequestSubmitResult.Failed(DemoModeHelper.str(context, R.string.ui_59bcb5b4))
-        }
-        BackgroundAuthHelper.ensureDesiredSessionCulture(context)"""
-
-    if "BackgroundAuthHelper.ensureDesiredSessionCulture(context)" not in text and old_submit_start in text:
-        text = text.replace(old_submit_start, new_submit_start, 1)
-
-    old_fetch_auth = """            if (!NumeronApiClient.isSessionLikelyValid(context, baseUrl, isAutoStamping = false)) {
-                BackgroundAuthHelper.ensureAuthenticatedSession(context)
-            }
-
-            var json = executeRequestsPost(context, baseUrl, filter)"""
-
-    new_fetch_auth = """            if (!NumeronApiClient.isSessionLikelyValid(context, baseUrl, isAutoStamping = false)) {
-                BackgroundAuthHelper.ensureAuthenticatedSession(context)
-            } else {
-                BackgroundAuthHelper.ensureDesiredSessionCulture(context)
-            }
-
-            var json = executeRequestsPost(context, baseUrl, filter)"""
-
-    if old_fetch_auth in text:
-        text = text.replace(old_fetch_auth, new_fetch_auth, 1)
-
-    if text != orig:
-        write_text_keep_nl(path, text, nl)
-        print("  [PÄIVITETTY] NumeronRequestsApi.kt: ensureDesiredSessionCulture() toivehakuun & lähetykseen")
-        return True
-    print("  [OK - jo sovellettu] NumeronRequestsApi.kt")
-    return False
-
-
-# 3. NumeronParser.kt
-def patch_numeron_parser(path: Path) -> bool:
-    text, nl = read_text_keep_nl(path)
-    orig = text
-
-    text = ensure_import_exact(text, "import android.content.Context")
-
-    old_comments_date = """    fun parseListCommentsHtml(listHtml: String): Map<Pair<LocalDate, LocalTime?>, String> {
-        val doc = Jsoup.parse(listHtml)
-        val comments = mutableMapOf<Pair<LocalDate, LocalTime?>, String>()
-
-        for (dayContainer in doc.select("div.schedule-day-container[date]")) {
-            val dateAttr = dayContainer.attr("date").trim()
-            val dateParts = dateAttr.split("-")
-            if (dateParts.size != 3) continue
-            val month = dateParts[0].toIntOrNull() ?: continue
-            val day = dateParts[1].toIntOrNull() ?: continue
-            val year = dateParts[2].toIntOrNull() ?: continue
-            val date = try {
-                LocalDate.of(year, month, day)
-            } catch (_: Exception) {
-                continue
-            }"""
-
-    new_comments_date = """    private fun parseScheduleContainerDate(rawDate: String): LocalDate? {
-        val dateParts = rawDate.trim().split("-")
-        if (dateParts.size != 3) return null
-        val month = dateParts[0].toIntOrNull() ?: return null
-        val day = dateParts[1].toIntOrNull() ?: return null
-        val year = dateParts[2].toIntOrNull() ?: return null
-        return try {
-            LocalDate.of(year, month, day)
-        } catch (_: Exception) {
-            null
-        }
-    }
-
-    fun parseListCommentsHtml(listHtml: String): Map<Pair<LocalDate, LocalTime?>, String> {
-        val doc = Jsoup.parse(listHtml)
-        val comments = mutableMapOf<Pair<LocalDate, LocalTime?>, String>()
-
-        for (dayContainer in doc.select("div.schedule-day-container[date]")) {
-            val date = parseScheduleContainerDate(dayContainer.attr("date")) ?: continue"""
-
-    if "private fun parseScheduleContainerDate(" not in text and old_comments_date in text:
-        text = text.replace(old_comments_date, new_comments_date, 1)
-
-    old_range_date = """        for (el in doc.select("div.schedule-day-container[date]")) {
-
-            val dateAttr = el.attr("date").trim()
-            val dateParts = dateAttr.split("-")
-            if (dateParts.size != 3) continue
-            val month = dateParts[0].toIntOrNull() ?: continue
-            val day = dateParts[1].toIntOrNull() ?: continue
-            val year = dateParts[2].toIntOrNull() ?: continue
-            val date = try {
-                LocalDate.of(year, month, day)
-            } catch (_: Exception) {
-                continue
-            }"""
-
-    new_range_date = """        for (el in doc.select("div.schedule-day-container[date]")) {
-            val date = parseScheduleContainerDate(el.attr("date")) ?: continue"""
-
-    if old_range_date in text:
-        text = text.replace(old_range_date, new_range_date, 1)
-
-    old_fetch_and_enrich = """    private fun fetchHtmlWithCookies(targetUrl: String, cookieHeader: String?): String? {
-        var conn: HttpURLConnection? = null
-        return try {
-            conn = (URL(targetUrl).openConnection() as HttpURLConnection).apply {
-                requestMethod = "GET"
-                connectTimeout = 10_000
-                readTimeout = 10_000
-                instanceFollowRedirects = true
-                if (!cookieHeader.isNullOrBlank()) {
-                    setRequestProperty("Cookie", cookieHeader)
-                }
-                setRequestProperty("User-Agent", ShiftDomainUtils.MOBILE_UA)
-            }
-            val code = conn.responseCode
-            if (code !in 200..299 || conn.url.toString().contains("/Login", ignoreCase = true)) {
-                return null
-            }
-            conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
-        } catch (_: Exception) {
-            null
-        } finally {
-            conn?.disconnect()
-        }
-    }
-
-    suspend fun enrichShiftsWithListCommentsFromCircleDates(
-        baseUrl: String,
-        cookieHeader: String?,
-        circleDates: Set<LocalDate>,
-        shifts: List<WorkShift>
-    ): List<WorkShift> {
-        if (baseUrl.isBlank() || shifts.isEmpty() || circleDates.isEmpty()) return shifts
-
-        val relevantDates = shifts
-            .filter { !it.isAllDayLeave && it.start.toLocalDate() in circleDates }
-            .mapTo(mutableSetOf()) { it.start.toLocalDate() }
-        if (relevantDates.isEmpty()) return shifts
-
-        val weekSampleDates = relevantDates
-            .groupBy { it.with(DayOfWeek.MONDAY) }
-            .values
-            .map { it.first() }
-
-        val commentsMap = mutableMapOf<Pair<LocalDate, LocalTime?>, String>()
-        if (weekSampleDates.size == 1) {
-            val listUrl = buildListUrl(baseUrl, weekSampleDates.first())
-            val listHtml = fetchHtmlWithCookies(listUrl, cookieHeader)
-            if (listHtml != null) {
-                commentsMap.putAll(parseListCommentsHtml(listHtml))
-            }
+    new_to_string = """    override fun toString(): String {
+        val typeTag = if (accountType == "com.google") "Google" else localTag
+        val acct = accountName.trim()
+        return if (acct.isEmpty() || acct.equals(name.trim(), ignoreCase = true)) {
+            "$name [$typeTag]"
         } else {
-            val results = coroutineScope {
-                weekSampleDates.map { sampleDate ->
-                    async(Dispatchers.IO) {
-                        val listHtml = fetchHtmlWithCookies(buildListUrl(baseUrl, sampleDate), cookieHeader)
-                        if (listHtml != null) parseListCommentsHtml(listHtml) else emptyMap()
-                    }
-                }.awaitAll()
-            }
-            for (part in results) {
-                commentsMap.putAll(part)
-            }
-        }"""
-
-    new_enrich = """    suspend fun enrichShiftsWithListCommentsFromCircleDates(
-        context: Context,
-        baseUrl: String,
-        circleDates: Set<LocalDate>,
-        shifts: List<WorkShift>
-    ): List<WorkShift> {
-        if (baseUrl.isBlank() || shifts.isEmpty() || circleDates.isEmpty()) return shifts
-
-        val relevantDates = shifts
-            .filter { !it.isAllDayLeave && it.start.toLocalDate() in circleDates }
-            .mapTo(mutableSetOf()) { it.start.toLocalDate() }
-        if (relevantDates.isEmpty()) return shifts
-
-        val weekSampleDates = relevantDates
-            .groupBy { it.with(DayOfWeek.MONDAY) }
-            .values
-            .map { it.first() }
-
-        val urls = weekSampleDates.map { buildListUrl(baseUrl, it) }
-        val pages = BackgroundAuthHelper.fetchAuthenticatedPagesAllowPartial(context, urls).orEmpty()
-        val commentsMap = mutableMapOf<Pair<LocalDate, LocalTime?>, String>()
-        for (listHtml in pages) {
-            if (!listHtml.isNullOrBlank()) {
-                commentsMap.putAll(parseListCommentsHtml(listHtml))
-            }
-        }"""
-
-    if old_fetch_and_enrich in text:
-        text = text.replace(old_fetch_and_enrich, new_enrich, 1)
-
-    old_fetch_day_list = """    fun fetchDayListRange(baseUrl: String, cookieHeader: String?, anchorDate: LocalDate): List<DayListEntry> {
-        if (baseUrl.isBlank()) return emptyList()
-        val weekMonday = anchorDate.with(DayOfWeek.MONDAY)
-        val weekSunday = weekMonday.plusDays(6)
-        val listHtml = fetchHtmlWithCookies(buildListUrl(baseUrl, weekMonday), cookieHeader) ?: return emptyList()
-        return parseDayListRangeHtml(listHtml)
-            .filter { !it.date.isBefore(weekMonday) && !it.date.isAfter(weekSunday) }
-            .sortedBy { it.date }
+            "$name ($acct) [$typeTag]"
+        }
     }"""
 
-    new_fetch_day_list = """    suspend fun fetchDayListRange(context: Context, baseUrl: String, anchorDate: LocalDate): List<DayListEntry> {
-        if (baseUrl.isBlank()) return emptyList()
-        val weekMonday = anchorDate.with(DayOfWeek.MONDAY)
-        val weekSunday = weekMonday.plusDays(6)
-        val listHtml = BackgroundAuthHelper.fetchAuthenticatedPages(
-            context,
-            listOf(buildListUrl(baseUrl, weekMonday))
-        )?.firstOrNull() ?: return emptyList()
-        return parseDayListRangeHtml(listHtml)
-            .filter { !it.date.isBefore(weekMonday) && !it.date.isAfter(weekSunday) }
-            .sortedBy { it.date }
-    }"""
+    if old_to_string in text:
+        text = text.replace(old_to_string, new_to_string, 1)
 
-    if old_fetch_day_list in text:
-        text = text.replace(old_fetch_day_list, new_fetch_day_list, 1)
-
-    text = remove_unused_imports_in_text(text)
+    text = text.replace(
+        "CalendarSyncHelper.cancelAllShiftReminders(",
+        "ShiftReminderScheduler.cancelAllShiftReminders(",
+    )
 
     if text != orig:
         write_text_keep_nl(path, text, nl)
-        print("  [PÄIVITETTY] NumeronParser.kt: fetchHtmlWithCookies poistettu, BackgroundAuthHelper & parseScheduleContainerDate()")
+        print("  [PÄIVITETTY] SettingsSystemHelper.kt: CalendarOption.toString() & ShiftReminderScheduler")
         return True
-    print("  [OK - jo sovellettu] NumeronParser.kt")
+    print("  [OK - jo sovellettu] SettingsSystemHelper.kt")
     return False
 
 
-# 4. NumeronApiClient.kt, ShiftSyncCoordinator.kt, NativeShiftsView.kt & NativeRequestsFormSheet.kt
-SIMPLE_REPLACEMENTS: list[tuple[str, list[tuple[str, str]]]] = [
-    (
-        "NumeronApiClient.kt",
-        [
-            (
-                """                var cookies = SessionCookieStore.getCookieHeader(context, baseUrl)
-                var liveEntries = NumeronParser.fetchDayListRange(baseUrl, cookies, anchorDate)
-                if (liveEntries.isEmpty() && BackgroundAuthHelper.ensureAuthenticatedSession(context, forceRefresh = true)) {
-                    cookies = SessionCookieStore.getCookieHeader(context, baseUrl)
-                    liveEntries = NumeronParser.fetchDayListRange(baseUrl, cookies, anchorDate)
-                }""",
-                """                val liveEntries = NumeronParser.fetchDayListRange(context, baseUrl, anchorDate)""",
-            ),
-        ],
-    ),
-    (
-        "ShiftSyncCoordinator.kt",
-        [
-            (
-                """        val cookies = SessionCookieStore.getCookieHeader(context, baseUrl)
-        val enriched = NumeronParser.enrichShiftsWithListCommentsFromCircleDates(
-            baseUrl = baseUrl,
-            cookieHeader = cookies,
-            circleDates = circleDates,
-            shifts = rawShifts
-        )""",
-                """        val enriched = NumeronParser.enrichShiftsWithListCommentsFromCircleDates(
-            context = context,
-            baseUrl = baseUrl,
-            circleDates = circleDates,
-            shifts = rawShifts
-        )""",
-            ),
-        ],
-    ),
-    (
-        "NativeShiftsView.kt",
-        [
-            (
-                """                                    val cookies = SessionCookieStore.getCookieHeader(appCtx, baseUrlForSync)
-                                    val circleDates = mutableSetOf<LocalDate>().apply {
-                                        parsed.days.values.forEach { day ->
-                                            if (day.hasCommentCircle) add(day.date)
-                                        }
-                                    }
-                                    val enriched = NumeronParser.enrichShiftsWithListCommentsFromCircleDates(
-                                        baseUrl = baseUrlForSync,
-                                        cookieHeader = cookies,
-                                        circleDates = circleDates,
-                                        shifts = parsedWorkShifts
-                                    )""",
-                """                                    val circleDates = mutableSetOf<LocalDate>().apply {
-                                        parsed.days.values.forEach { day ->
-                                            if (day.hasCommentCircle) add(day.date)
-                                        }
-                                    }
-                                    val enriched = NumeronParser.enrichShiftsWithListCommentsFromCircleDates(
-                                        context = appCtx,
-                                        baseUrl = baseUrlForSync,
-                                        circleDates = circleDates,
-                                        shifts = parsedWorkShifts
-                                    )""",
-            ),
-        ],
-    ),
-    (
-        "NativeRequestsFormSheet.kt",
-        [
-            (
-                """                            val fmtSwitchDmy = NativeRequestsView.FMT_DATE
-                            val cachedTypeState = NumeronRequestsApi.getMemoryCachedNewRequestFormTemplate(
-                                context = context,
-                                preselectedDate = dateFrom,
-                                preselectedTypeId = opt.id
-                            )
-                            if (cachedTypeState != null) {
-                                val endStr = if (cachedTypeState.isOneDayOnly || dateTo.isBefore(dateFrom)) {
-                                    dateFrom.format(fmtSwitchDmy)
-                                } else {
-                                    dateTo.format(fmtSwitchDmy)
-                                }
-                                populateForm(
-                                    cachedTypeState.copy(
-                                        dateFromText = dateFrom.format(fmtSwitchDmy),
-                                        dateToText = endStr,
-                                        infoText = preservedInfo
-                                    ),
-                                    minAllowedDate,
-                                    dateFrom
-                                )
-                            } else {
-                                formBox.visibility = View.GONE
-                                loadingBox.visibility = View.VISIBLE
-                                activeFormJob?.cancel()
-                                activeFormJob = scope.launch {
-                                    val diskCached = withContext(Dispatchers.IO) {
-                                        NumeronRequestsApi.getCachedNewRequestFormTemplate(
-                                            context = context,
-                                            preselectedDate = dateFrom,
-                                            preselectedTypeId = opt.id
-                                        )
-                                    }
-                                    val reloaded = diskCached ?: NumeronRequestsApi.fetchRequestFormState(
-                                        context = context,
-                                        requestId = null,
-                                        preselectedDate = dateFrom,
-                                        preselectedTypeId = opt.id
-                                    )
-                                    if (!dialog.isShowing) return@launch
-                                    if (reloaded != null) {
-                                        val endStr = if (reloaded.isOneDayOnly || dateTo.isBefore(dateFrom)) {
-                                            dateFrom.format(fmtSwitchDmy)
-                                        } else {
-                                            dateTo.format(fmtSwitchDmy)
-                                        }
-                                        populateForm(
-                                            reloaded.copy(
-                                                dateFromText = dateFrom.format(fmtSwitchDmy),
-                                                dateToText = endStr,
-                                                infoText = preservedInfo
-                                            ),
-                                            minAllowedDate,
-                                            dateFrom
-                                        )""",
-                """                            fun applySwitchedTypeState(targetState: RequestFormState) {
-                                val useUsFmt = targetState.dateFromText.contains("/") ||
-                                    targetState.hiddenFields["SeriesDateFrom"]?.contains("/") == true
-                                val fmtForState = if (useUsFmt) {
-                                    DateTimeFormatter.ofPattern("MM/dd/yyyy")
-                                } else {
-                                    NativeRequestsView.FMT_DATE
-                                }
-                                val startStr = dateFrom.format(fmtForState)
-                                val endStr = if (targetState.isOneDayOnly || dateTo.isBefore(dateFrom)) {
-                                    startStr
-                                } else {
-                                    dateTo.format(fmtForState)
-                                }
-                                populateForm(
-                                    targetState.copy(
-                                        dateFromText = startStr,
-                                        dateToText = endStr,
-                                        infoText = preservedInfo
-                                    ),
-                                    minAllowedDate,
-                                    dateFrom
-                                )
-                            }
-                            val cachedTypeState = NumeronRequestsApi.getMemoryCachedNewRequestFormTemplate(
-                                context = context,
-                                preselectedDate = dateFrom,
-                                preselectedTypeId = opt.id
-                            )
-                            if (cachedTypeState != null) {
-                                applySwitchedTypeState(cachedTypeState)
-                            } else {
-                                formBox.visibility = View.GONE
-                                loadingBox.visibility = View.VISIBLE
-                                activeFormJob?.cancel()
-                                activeFormJob = scope.launch {
-                                    val diskCached = withContext(Dispatchers.IO) {
-                                        NumeronRequestsApi.getCachedNewRequestFormTemplate(
-                                            context = context,
-                                            preselectedDate = dateFrom,
-                                            preselectedTypeId = opt.id
-                                        )
-                                    }
-                                    val reloaded = diskCached ?: NumeronRequestsApi.fetchRequestFormState(
-                                        context = context,
-                                        requestId = null,
-                                        preselectedDate = dateFrom,
-                                        preselectedTypeId = opt.id
-                                    )
-                                    if (!dialog.isShowing) return@launch
-                                    if (reloaded != null) {
-                                        applySwitchedTypeState(reloaded)""",
-            ),
-        ],
-    ),
+# 2. CalendarSyncHelper.kt
+def patch_calendar_sync_helper(path: Path) -> bool:
+    text, nl = read_text_keep_nl(path)
+    orig = text
+
+    old_fields = """    @Volatile
+    private var cachedShiftsList: List<WorkShift>? = null"""
+    new_fields = """    @Volatile
+    private var cachedShiftsList: List<WorkShift>? = null
+    @Volatile
+    private var legacyShiftsMigrated: Boolean = false"""
+    if "legacyShiftsMigrated" not in text and old_fields in text:
+        text = text.replace(old_fields, new_fields, 1)
+
+    old_clear_legacy = """        try {
+            appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .edit()
+                .remove("cached_work_shifts_json")
+                .apply()
+        } catch (_: Exception) {
+        }"""
+    new_clear_legacy = """        if (!legacyShiftsMigrated) {
+            try {
+                appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                    .edit()
+                    .remove("cached_work_shifts_json")
+                    .apply()
+            } catch (_: Exception) {
+            }
+            legacyShiftsMigrated = true
+        }"""
+    if old_clear_legacy in text:
+        text = text.replace(old_clear_legacy, new_clear_legacy, 1)
+
+    old_save_legacy = """        val prefs = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        if (prefs.contains("cached_work_shifts_json")) {
+            prefs.edit().remove("cached_work_shifts_json").apply()
+        }"""
+    new_save_legacy = """        if (!legacyShiftsMigrated) {
+            val prefs = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            if (prefs.contains("cached_work_shifts_json")) {
+                prefs.edit().remove("cached_work_shifts_json").apply()
+            }
+            legacyShiftsMigrated = true
+        }"""
+    if old_save_legacy in text:
+        text = text.replace(old_save_legacy, new_save_legacy, 1)
+
+    old_has_legacy = """        val legacyRaw = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getString("cached_work_shifts_json", null)
+        return !legacyRaw.isNullOrBlank()"""
+    new_has_legacy = """        if (legacyShiftsMigrated) return false
+        val legacyRaw = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getString("cached_work_shifts_json", null)
+        if (legacyRaw.isNullOrBlank()) {
+            legacyShiftsMigrated = true
+            return false
+        }
+        return true"""
+    if old_has_legacy in text:
+        text = text.replace(old_has_legacy, new_has_legacy, 1)
+
+    old_load_legacy = """            } else {
+                // Kertaluontoinen migraatio vanhasta NumeronPrefs-avaimesta omaan JSON-tiedostoon
+                val prefs = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                val legacyRaw = prefs.getString("cached_work_shifts_json", null)
+                if (legacyRaw != null) {
+                    ShiftDomainUtils.writeFileAtomically(file, legacyRaw)
+                    prefs.edit().remove("cached_work_shifts_json").apply()
+                    loadedModMs = file.lastModified()
+                    loadedFileLen = file.length()
+                    if (legacyRaw == cachedShiftsRawJson && cachedShiftsList != null) {
+                        cachedShiftsModMs = loadedModMs
+                        cachedShiftsFileLen = loadedFileLen
+                        return cachedShiftsList
+                    }
+                    legacyRaw
+                } else {
+                    cachedShiftsModMs = -1L
+                    cachedShiftsFileLen = -1L
+                    cachedShiftsRawJson = null
+                    cachedShiftsList = null
+                    null
+                }
+            }"""
+    new_load_legacy = """            } else if (!legacyShiftsMigrated) {
+                // Kertaluontoinen migraatio vanhasta NumeronPrefs-avaimesta omaan JSON-tiedostoon
+                val prefs = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                val legacyRaw = prefs.getString("cached_work_shifts_json", null)
+                legacyShiftsMigrated = true
+                if (legacyRaw != null) {
+                    ShiftDomainUtils.writeFileAtomically(file, legacyRaw)
+                    prefs.edit().remove("cached_work_shifts_json").apply()
+                    loadedModMs = file.lastModified()
+                    loadedFileLen = file.length()
+                    if (legacyRaw == cachedShiftsRawJson && cachedShiftsList != null) {
+                        cachedShiftsModMs = loadedModMs
+                        cachedShiftsFileLen = loadedFileLen
+                        return cachedShiftsList
+                    }
+                    legacyRaw
+                } else {
+                    cachedShiftsModMs = -1L
+                    cachedShiftsFileLen = -1L
+                    cachedShiftsRawJson = null
+                    cachedShiftsList = null
+                    null
+                }
+            } else {
+                cachedShiftsModMs = -1L
+                cachedShiftsFileLen = -1L
+                cachedShiftsRawJson = null
+                cachedShiftsList = null
+                null
+            }"""
+    if old_load_legacy in text:
+        text = text.replace(old_load_legacy, new_load_legacy, 1)
+
+    old_internal_call = """        if (deletedCount > 0) {
+            CalendarChangeTracker.clearChanges(context)
+            scheduleShiftReminders(context, calendarId)
+        }"""
+    new_internal_call = """        if (deletedCount > 0) {
+            CalendarChangeTracker.clearChanges(context)
+            ShiftReminderScheduler.scheduleShiftReminders(context, calendarId)
+        }"""
+    if old_internal_call in text:
+        text = text.replace(old_internal_call, new_internal_call, 1)
+
+    old_wrappers = """    fun canScheduleExactAlarms(context: Context): Boolean =
+        ShiftReminderScheduler.canScheduleExactAlarms(context)
+
+    fun cancelAllShiftReminders(context: Context) =
+        ShiftReminderScheduler.cancelAllShiftReminders(context)
+
+    fun scheduleShiftReminders(context: Context, calendarId: Long? = getTargetCalendarId(context)) =
+        ShiftReminderScheduler.scheduleShiftReminders(context, calendarId)
+
+"""
+    if old_wrappers in text:
+        text = text.replace(old_wrappers, "", 1)
+
+    if text != orig:
+        write_text_keep_nl(path, text, nl)
+        print("  [PÄIVITETTY] CalendarSyncHelper.kt: legacyShiftsMigrated-lippu & 3 välitysmetodia poistettu")
+        return True
+    print("  [OK - jo sovellettu] CalendarSyncHelper.kt")
+    return False
+
+
+# 3. Kutsupaikat -> suoraan ShiftReminderScheduler
+CALLER_FILES = [
+    "CalendarChangeTracker.kt",
+    "DemoModeHelper.kt",
+    "MainActivity.kt",
+    "NativeShiftsView.kt",
+    "SettingsDialogHelper.kt",
+    "ShiftReminderReceiver.kt",
 ]
+
+REMINDER_REPLACEMENTS = [
+    ("CalendarSyncHelper.canScheduleExactAlarms(", "ShiftReminderScheduler.canScheduleExactAlarms("),
+    ("CalendarSyncHelper.cancelAllShiftReminders(", "ShiftReminderScheduler.cancelAllShiftReminders("),
+    ("CalendarSyncHelper.scheduleShiftReminders(", "ShiftReminderScheduler.scheduleShiftReminders("),
+]
+
+
+def patch_caller_file(path: Path) -> bool:
+    text, nl = read_text_keep_nl(path)
+    orig = text
+    for old_s, new_s in REMINDER_REPLACEMENTS:
+        text = text.replace(old_s, new_s)
+    if text != orig:
+        write_text_keep_nl(path, text, nl)
+        print(f"  [PÄIVITETTY] {path.name}: ShiftReminderScheduler-suorakutsut")
+        return True
+    print(f"  [OK - jo sovellettu] {path.name}")
+    return False
 
 
 def main() -> int:
@@ -679,9 +274,8 @@ def main() -> int:
     changed = 0
 
     for fname, fn in [
-        ("BackgroundAuthHelper.kt", patch_background_auth_helper),
-        ("NumeronRequestsApi.kt", patch_numeron_requests_api),
-        ("NumeronParser.kt", patch_numeron_parser),
+        ("SettingsSystemHelper.kt", patch_settings_system_helper),
+        ("CalendarSyncHelper.kt", patch_calendar_sync_helper),
     ]:
         p = pkg / fname
         if not p.exists():
@@ -690,25 +284,13 @@ def main() -> int:
         if fn(p):
             changed += 1
 
-    for fname, pairs in SIMPLE_REPLACEMENTS:
+    for fname in CALLER_FILES:
         p = pkg / fname
         if not p.exists():
             print(f"[VIRHE] Tiedostoa ei löytynyt: {fname}")
             return 1
-        text, nl = read_text_keep_nl(p)
-        orig = text
-        if fname == "NativeRequestsFormSheet.kt":
-            text = ensure_import_exact(text, "import java.time.format.DateTimeFormatter")
-        for old_s, new_s in pairs:
-            if old_s in text:
-                text = text.replace(old_s, new_s, 1)
-        text = remove_unused_imports_in_text(text)
-        if text != orig:
-            write_text_keep_nl(p, text, nl)
-            print(f"  [PÄIVITETTY] {fname}")
+        if patch_caller_file(p):
             changed += 1
-        else:
-            print(f"  [OK - jo sovellettu] {fname}")
 
     print(f"\nValmis! Muokattuja tiedostoja: {changed}.")
     print("Huom: app/build.gradle.kts-versiota ei korotettu, koska build.yml hoitaa versionkorotuksen.")
