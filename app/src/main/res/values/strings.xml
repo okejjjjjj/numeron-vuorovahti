@@ -893,7 +893,7 @@
         <item>Have a great night shift!</item>
     </string-array>
     <string name="req_empty_hint_active">Create a new request using the + button at the bottom right.</string>
-    <string name="req_filter_title">Search & filter requests</string>
+    <string name="req_filter_title">Search &amp; filter requests</string>
     <string name="req_filter_search_hint">Search by type, note, or approver…</string>
     <string name="req_filter_status">Status</string>
     <string name="req_filter_year">Year</string>
