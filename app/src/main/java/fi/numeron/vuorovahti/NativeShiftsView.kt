@@ -127,7 +127,7 @@ class NativeShiftsView(
     internal val txtSummaryMain: TextView
     internal val txtSummarySub: TextView
     internal val txtSummaryHint: TextView
-    private val sumArrow: ImageView
+    internal val sumArrow: ImageView
 
     init {
         orientation = VERTICAL
