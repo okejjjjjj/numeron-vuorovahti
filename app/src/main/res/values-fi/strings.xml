@@ -146,7 +146,7 @@
     <string name="ui_e4be8b72">Lomat</string>
     <string name="ui_fb0e4405">Lisää</string>
     <string name="ui_42ba9a75">Aktiiviset</string>
-    <string name="ui_257e3942">Myös vanhat</string>
+    <string name="ui_257e3942">Menneet</string>
     <string name="ui_573b3088">Poistetut</string>
     <string name="ui_68f7d08c">Demotila: Toiveen lisäys ei ole käytössä</string>
     <string name="ui_d241e9fb">Haetaan toiveita…</string>
@@ -892,4 +892,15 @@
         <item>Kyllä se siitä rullaa — mukavaa yövuoroa!</item>
         <item>Tasaista ja leppoisaa yövuoroa.</item>
     </string-array>
+    <string name="req_empty_hint_active">Luo uusi toive alakulman +-painikkeesta.</string>
+    <string name="req_filter_title">Hae ja suodata toiveita</string>
+    <string name="req_filter_search_hint">Hae tyypillä, lisätiedolla tai käsittelijällä…</string>
+    <string name="req_filter_status">Tila</string>
+    <string name="req_filter_year">Vuosi</string>
+    <string name="req_filter_type">Tyyppi</string>
+    <string name="req_filter_all">Kaikki</string>
+    <string name="req_filter_clear">Tyhjennä</string>
+    <string name="req_filter_done">Valmis</string>
+    <string name="req_filter_active_count">Näytetään %1$d / %2$d toivetta</string>
+    <string name="req_filter_no_matches">Ei hakuehtoja vastaavia toiveita</string>
 </resources>

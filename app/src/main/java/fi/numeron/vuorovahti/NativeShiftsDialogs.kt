@@ -299,61 +299,25 @@ internal fun NativeShiftsView.showPeriodSummaryDialog(
                 setPadding(0, dp(10), 0, 0)
             }
             fun showBalanceConfirmDialog(isRemove: Boolean) {
-                val cRoot = LinearLayout(context).apply {
-                    orientation = VERTICAL
-                    setPadding(dp(20), dp(4), dp(20), dp(6))
-                }
-                cRoot.addView(
-                    TextView(context).apply {
-                        text = if (isRemove) {
-                            DemoModeHelper.str(context, R.string.ui_cd7983f8)
-                        } else {
-                            DemoModeHelper.str(context, R.string.ui_f4804d6a)
-                        }
-                        setTextColor(
-                            UiStyleHelper.parseColorCached(
-                                if (isRemove) UiStyleHelper.negativeTextHex(context) else UiStyleHelper.accentHex(context)
-                            )
-                        )
-                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-                        setTypeface(null, Typeface.BOLD)
-                        letterSpacing = 0.06f
-                    }
-                )
-                cRoot.addView(
-                    TextView(context).apply {
-                        text = if (isRemove) {
-                            DemoModeHelper.str(context, R.string.ui_949e0355)
-                        } else {
-                            DemoModeHelper.str(context, R.string.ui_5a92e504)
-                        }
-                        setTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.textSecondaryHex(context)))
-                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
-                        setPadding(0, dp(8), 0, dp(14))
-                        UiStyleHelper.applyTabularNums(this)
-                    }
-                )
-                val cDialog = UiStyleHelper.createBottomSheetDialog(context, cRoot)
-                val cRow = LinearLayout(context).apply {
-                    orientation = HORIZONTAL
-                }
-                val btnConfirm = Button(context).apply {
-                    text = if (isRemove) {
+                UiStyleHelper.showConfirmBottomSheet(
+                    context = context,
+                    header = if (isRemove) {
+                        DemoModeHelper.str(context, R.string.ui_cd7983f8)
+                    } else {
+                        DemoModeHelper.str(context, R.string.ui_f4804d6a)
+                    },
+                    message = if (isRemove) {
+                        DemoModeHelper.str(context, R.string.ui_949e0355)
+                    } else {
+                        DemoModeHelper.str(context, R.string.ui_5a92e504)
+                    },
+                    positiveLabel = if (isRemove) {
                         DemoModeHelper.str(context, R.string.ui_c97714bb)
                     } else {
                         DemoModeHelper.str(context, R.string.ui_23e7274c)
-                    }
-                    isAllCaps = false
-                    setTextColor(Color.WHITE)
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
-                    setTypeface(null, Typeface.BOLD)
-                    background = if (isRemove) {
-                        UiStyleHelper.rippleGradientRoundedBg(context, "#DC2626", "#991B1B", 12f)
-                    } else {
-                        UiStyleHelper.rippleGradientRoundedBg(context, "#2090D8", "#1675B5", 12f)
-                    }
-                    setOnClickListener {
-                        cDialog.dismiss()
+                    },
+                    style = if (isRemove) UiStyleHelper.ConfirmStyle.DANGER else UiStyleHelper.ConfirmStyle.ACCENT,
+                    onPositive = {
                         if (isRemove) {
                             PeriodBalanceManager.removeBaseline(context, periodStart)
                             dialog.dismiss()
@@ -373,19 +337,7 @@ internal fun NativeShiftsView.showPeriodSummaryDialog(
                             ).show()
                         }
                     }
-                }
-                val btnCancel = Button(context).apply {
-                    text = DemoModeHelper.str(context, R.string.ui_10cb154e)
-                    isAllCaps = false
-                    setTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.textMutedHex(context)))
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
-                    background = UiStyleHelper.rippleHairlineBg(context, btnBg, 12f)
-                    setOnClickListener { cDialog.dismiss() }
-                }
-                cRow.addView(btnConfirm, LayoutParams(0, dp(42), 1f).apply { marginEnd = dp(8) })
-                cRow.addView(btnCancel, LayoutParams(0, dp(42), 1f))
-                cRoot.addView(cRow)
-                cDialog.show()
+                )
             }
 
             val btnResetBase = Button(context).apply {

@@ -716,44 +716,13 @@ internal fun NativeRequestsView.openRequestFormSheetInternal(
 
         btnDelete.setOnClickListener {
             UiStyleHelper.performTickHaptic(it)
-            val confirmRoot = LinearLayout(context).apply {
-                orientation = VERTICAL
-                setPadding(dp(20), dp(4), dp(20), dp(8))
-            }
-            confirmRoot.addView(
-                TextView(context).apply {
-                    text = DemoModeHelper.str(context, R.string.ui_be4a5692)
-                    setTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.negativeTextHex(context)))
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-                    setTypeface(null, Typeface.BOLD)
-                    letterSpacing = 0.06f
-                }
-            )
-            confirmRoot.addView(
-                TextView(context).apply {
-                    text = DemoModeHelper.str(context, R.string.ui_e417068c)
-                    setTextColor(secondaryColor)
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-                    setPadding(0, dp(8), 0, dp(16))
-                }
-            )
-            val confirmSheet = UiStyleHelper.createBottomSheetDialog(context, confirmRoot)
-            val cRow = LinearLayout(context).apply { orientation = HORIZONTAL }
-            val bNo = Button(context).apply {
-                text = DemoModeHelper.str(context, R.string.ui_10cb154e)
-                isAllCaps = false
-                setTextColor(secondaryColor)
-                background = UiStyleHelper.rippleHairlineBg(context, btnBg, 12f)
-                setOnClickListener { confirmSheet.dismiss() }
-            }
-            val bYes = Button(context).apply {
-                text = DemoModeHelper.str(context, R.string.ui_f8c6aad9)
-                isAllCaps = false
-                setTextColor(Color.WHITE)
-                setTypeface(null, Typeface.BOLD)
-                background = UiStyleHelper.rippleGradientRoundedBg(context, "#DC2626", "#B91C1C", 12f)
-                setOnClickListener {
-                    confirmSheet.dismiss()
+            UiStyleHelper.showConfirmBottomSheet(
+                context = context,
+                header = DemoModeHelper.str(context, R.string.ui_be4a5692),
+                message = DemoModeHelper.str(context, R.string.ui_e417068c),
+                positiveLabel = DemoModeHelper.str(context, R.string.ui_f8c6aad9),
+                style = UiStyleHelper.ConfirmStyle.DANGER,
+                onPositive = {
                     txtErr.visibility = View.GONE
                     setBusy(true)
                     activeFormJob?.cancel()
@@ -797,11 +766,7 @@ internal fun NativeRequestsView.openRequestFormSheetInternal(
                         }
                     }
                 }
-            }
-            cRow.addView(bNo, LayoutParams(0, dp(44), 1f).apply { marginEnd = dp(8) })
-            cRow.addView(bYes, LayoutParams(0, dp(44), 1f))
-            confirmRoot.addView(cRow)
-            confirmSheet.show()
+            )
         }
 
         if (activeState.canSave) {

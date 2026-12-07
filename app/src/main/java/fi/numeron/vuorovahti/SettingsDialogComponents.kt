@@ -852,59 +852,17 @@ internal class SettingsUiKit(private val context: Context) {
         onPositive: () -> Unit,
         onNegative: () -> Unit
     ) {
-        val sheetContent = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(4), dp(20), dp(8))
-        }
-        sheetContent.addView(TextView(context).apply {
-            text = header.uppercase()
-            setTextColor(if (positiveDanger) warnIconColor else accentColor)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-            setTypeface(null, Typeface.BOLD)
-            letterSpacing = 0.06f
-        })
-        sheetContent.addView(TextView(context).apply {
-            text = message
-            setTextColor(softTextColor)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-            setPadding(0, dp(8), 0, dp(16))
-        })
-        val sheet = UiStyleHelper.createBottomSheetDialog(context, sheetContent)
-        sheet.setCancelable(false)
-        sheet.setCanceledOnTouchOutside(false)
-        val row = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
-        val bNeg = Button(context).apply {
-            text = negativeLabel
-            isAllCaps = false
-            setTextColor(secondaryTextColor)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
-            background = UiStyleHelper.rippleHairlineBg(context, themeBtnHex, 12f)
-            setOnClickListener {
-                sheet.dismiss()
-                onNegative()
-            }
-        }
-        val bPos = Button(context).apply {
-            text = positiveLabel
-            isAllCaps = false
-            setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
-            setTypeface(null, Typeface.BOLD)
-            background = if (positiveDanger) {
-                UiStyleHelper.rippleGradientRoundedBg(context, "#DC2626", "#B91C1C", 12f)
-            } else {
-                UiStyleHelper.rippleGradientRoundedBg(context, "#2090D8", "#1675B5", 12f)
-            }
-            UiStyleHelper.attachPressScale(this)
-            setOnClickListener {
-                sheet.dismiss()
-                onPositive()
-            }
-        }
-        row.addView(bNeg, LinearLayout.LayoutParams(0, dp(44), 1f).apply { marginEnd = dp(8) })
-        row.addView(bPos, LinearLayout.LayoutParams(0, dp(44), 1f))
-        sheetContent.addView(row)
-        sheet.show()
+        UiStyleHelper.showConfirmBottomSheet(
+            context = context,
+            header = header,
+            message = message,
+            positiveLabel = positiveLabel,
+            negativeLabel = negativeLabel,
+            style = if (positiveDanger) UiStyleHelper.ConfirmStyle.DANGER else UiStyleHelper.ConfirmStyle.ACCENT,
+            cancelable = false,
+            onPositive = onPositive,
+            onNegative = onNegative
+        )
     }
 
     fun showUnsavedChangesSheet(

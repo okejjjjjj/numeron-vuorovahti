@@ -1548,10 +1548,6 @@ class NativeStampView(
                 earlyClockIn
             )
         if (needConfirm) {
-            val root = LinearLayout(context).apply {
-                orientation = VERTICAL
-                setPadding(dp(20), dp(4), dp(20), dp(8))
-            }
             val headerTxt = when {
                 recentTime != null -> DemoModeHelper.str(context, R.string.ui_5896ebea)
                 completedToday != null -> DemoModeHelper.str(context, R.string.ui_d30f5d41)
@@ -1581,51 +1577,14 @@ class NativeStampView(
                     DemoModeHelper.str(context, R.string.ui_49e624ac)
                 }
             }
-            root.addView(
-                TextView(context).apply {
-                    text = headerTxt
-                    setTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.warningIconHex(context)))
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-                    setTypeface(null, Typeface.BOLD)
-                    letterSpacing = 0.06f
-                }
+            UiStyleHelper.showConfirmBottomSheet(
+                context = context,
+                header = headerTxt,
+                message = bodyTxt,
+                positiveLabel = DemoModeHelper.str(context, R.string.ui_faead0f5),
+                style = UiStyleHelper.ConfirmStyle.WARNING,
+                onPositive = { executePunchNow() }
             )
-            root.addView(
-                TextView(context).apply {
-                    text = bodyTxt
-                    setTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.textSoftHex(context)))
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
-                    setPadding(0, dp(8), 0, dp(16))
-                    UiStyleHelper.applyTabularNums(this)
-                }
-            )
-            val dialog = UiStyleHelper.createBottomSheetDialog(context, root)
-            val btnRow = LinearLayout(context).apply { orientation = HORIZONTAL }
-            val btnCancel = Button(context).apply {
-                text = DemoModeHelper.str(context, R.string.ui_10cb154e)
-                isAllCaps = false
-                setTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.textSecondaryHex(context)))
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-                background = UiStyleHelper.rippleHairlineBg(context, UiStyleHelper.headerCellHex(context), 12f)
-                setOnClickListener { dialog.dismiss() }
-            }
-            val btnConfirm = Button(context).apply {
-                text = DemoModeHelper.str(context, R.string.ui_faead0f5)
-                isAllCaps = false
-                setTextColor(Color.WHITE)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-                setTypeface(null, Typeface.BOLD)
-                background = UiStyleHelper.rippleGradientRoundedBg(context, "#D97706", "#B45309", 12f)
-                UiStyleHelper.attachPressScale(this)
-                setOnClickListener {
-                    dialog.dismiss()
-                    executePunchNow()
-                }
-            }
-            btnRow.addView(btnCancel, LayoutParams(0, dp(44), 1f).apply { marginEnd = dp(8) })
-            btnRow.addView(btnConfirm, LayoutParams(0, dp(44), 1f))
-            root.addView(btnRow)
-            dialog.show()
             return
         }
 

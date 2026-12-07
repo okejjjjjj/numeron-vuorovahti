@@ -146,7 +146,7 @@
     <string name="ui_e4be8b72">Leave</string>
     <string name="ui_fb0e4405">Add</string>
     <string name="ui_42ba9a75">Active</string>
-    <string name="ui_257e3942">All / Old</string>
+    <string name="ui_257e3942">Past</string>
     <string name="ui_573b3088">Removed</string>
     <string name="ui_68f7d08c">Demo mode: Adding requests is disabled</string>
     <string name="ui_d241e9fb">Loading requests…</string>
@@ -892,4 +892,15 @@
         <item>Steady pace and peaceful hours tonight!</item>
         <item>Have a great night shift!</item>
     </string-array>
+    <string name="req_empty_hint_active">Create a new request using the + button at the bottom right.</string>
+    <string name="req_filter_title">Search & filter requests</string>
+    <string name="req_filter_search_hint">Search by type, note, or approver…</string>
+    <string name="req_filter_status">Status</string>
+    <string name="req_filter_year">Year</string>
+    <string name="req_filter_type">Type</string>
+    <string name="req_filter_all">All</string>
+    <string name="req_filter_clear">Clear</string>
+    <string name="req_filter_done">Done</string>
+    <string name="req_filter_active_count">Showing %1$d / %2$d requests</string>
+    <string name="req_filter_no_matches">No requests match the filters</string>
 </resources>

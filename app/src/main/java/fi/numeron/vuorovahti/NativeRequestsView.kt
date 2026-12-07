@@ -27,6 +27,10 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import android.view.MotionEvent
 import android.view.ViewOutlineProvider
+import android.text.Editable
+import android.text.TextWatcher
+import android.widget.EditText
+import android.widget.HorizontalScrollView
 class NativeRequestsView(
     private val context: Context,
     internal val scope: CoroutineScope,
@@ -58,10 +62,15 @@ class NativeRequestsView(
     private val swipeRefresh: SwipeRefreshLayout
     private val txtTitle: TextView
     private val btnAdd: ImageButton
+    private var searchQuery: String = ""
+    private var statusFilterCode: Int? = null
+    private var yearFilter: Int? = null
+    private var typeFilter: String? = null
+
+    private val btnSearch: ImageButton
     private val btnRefresh: ImageButton
     private val btnFilterActive: Button
     private val btnFilterOld: Button
-    private val btnFilterRemoved: Button
     private val txtStatus: TextView
     private val listContainer: LinearLayout
 
@@ -88,6 +97,22 @@ class NativeRequestsView(
         }
         titleRow.addView(txtTitle, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
 
+        btnSearch = ImageButton(context).apply {
+            scaleType = ImageView.ScaleType.CENTER
+            setPadding(0, 0, 0, 0)
+            contentDescription = DemoModeHelper.str(context, R.string.req_filter_title)
+            setOnClickListener {
+                UiStyleHelper.performTickHaptic(it)
+                openFilterSheet()
+            }
+        }
+        titleRow.addView(
+            btnSearch,
+            LayoutParams(dp(38), dp(38)).apply {
+                marginEnd = dp(8)
+            }
+        )
+
         btnRefresh = ImageButton(context).apply {
             scaleType = ImageView.ScaleType.CENTER
             setPadding(0, 0, 0, 0)
@@ -109,11 +134,9 @@ class NativeRequestsView(
 
         btnFilterActive = makeFilterButton("active")
         btnFilterOld = makeFilterButton("old")
-        btnFilterRemoved = makeFilterButton("removed")
 
         filterSegmentBar.addSegmentButton(btnFilterActive, heightDp = 34)
         filterSegmentBar.addSegmentButton(btnFilterOld, heightDp = 34)
-        filterSegmentBar.addSegmentButton(btnFilterRemoved, heightDp = 34)
         headerArea.addView(
             filterSegmentBar,
             LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
@@ -190,6 +213,7 @@ class NativeRequestsView(
         filterSegmentBar.applyTheme(card)
         btnRefresh.setImageDrawable(UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_refresh, accent))
         btnRefresh.background = UiStyleHelper.rippleHairlineBg(context, headerBtn, 99f, strokeHex = null)
+        updateSearchButtonStyle()
         updateFilterStyles(animate = false)
         if (reRenderList) {
             lastRenderedItems?.let { renderRequestsIfChanged(it) }
@@ -234,7 +258,6 @@ class NativeRequestsView(
         txtTitle.text = DemoModeHelper.str(context, R.string.nav_requests)
         btnFilterActive.text = DemoModeHelper.str(context, R.string.ui_42ba9a75)
         btnFilterOld.text = DemoModeHelper.str(context, R.string.ui_257e3942)
-        btnFilterRemoved.text = DemoModeHelper.str(context, R.string.ui_573b3088)
     }
 
     private fun selectFilterBySwipe(targetFilter: String, sourceView: View) {
@@ -256,7 +279,7 @@ class NativeRequestsView(
                 val dx = ev.x - swipeDownX
                 val dy = ev.y - swipeDownY
                 if (kotlin.math.abs(dx) > dp(64) && kotlin.math.abs(dx) > kotlin.math.abs(dy) * 1.8f) {
-                    val order = listOf("active", "old", "removed")
+                    val order = listOf("active", "old")
                     val idx = order.indexOf(currentFilter).coerceAtLeast(0)
                     val nextFilter = if (dx < 0f) {
                         order[(idx + 1).coerceAtMost(order.lastIndex)]
@@ -280,7 +303,6 @@ class NativeRequestsView(
     private fun updateFilterStyles(animate: Boolean = false) {
         val idx = when (currentFilter) {
             "old" -> 1
-            "removed" -> 2
             else -> 0
         }
         filterSegmentBar.selectIndex(idx, animate = animate)
@@ -441,19 +463,313 @@ class NativeRequestsView(
         return "$dow $dStr"
     }
 
-    private fun renderRequests(items: List<PersonRequestItem>) {
+    private fun hasActiveRequestFilters(): Boolean =
+        searchQuery.isNotBlank() || statusFilterCode != null || yearFilter != null || typeFilter != null
+
+    private fun clearRequestFilters() {
+        searchQuery = ""
+        statusFilterCode = null
+        yearFilter = null
+        typeFilter = null
+        updateSearchButtonStyle()
+        lastRenderedItems?.let { renderRequests(it) }
+    }
+
+    private fun updateSearchButtonStyle() {
+        val headerBtn = UiStyleHelper.headerCellHex(context)
+        val accent = UiStyleHelper.accentHex(context)
+        if (hasActiveRequestFilters()) {
+            btnSearch.setImageDrawable(UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_search, "#FFFFFF"))
+            btnSearch.background = UiStyleHelper.rippleGradientRoundedBg(context, "#2090D8", "#1675B5", 99f)
+        } else {
+            btnSearch.setImageDrawable(UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_search, accent))
+            btnSearch.background = UiStyleHelper.rippleHairlineBg(context, headerBtn, 99f, strokeHex = null)
+        }
+    }
+
+    private fun baseTabItems(rawItems: List<PersonRequestItem>): List<PersonRequestItem> {
+        if (currentFilter != "old") return rawItems
+        val activeIds = memoryByFilter["active"]?.first?.mapTo(HashSet()) { it.id }.orEmpty()
+        return if (activeIds.isNotEmpty()) rawItems.filterNot { it.id in activeIds } else rawItems
+    }
+
+    private fun applyRequestFilters(baseItems: List<PersonRequestItem>): List<PersonRequestItem> {
+        val q = searchQuery.trim().lowercase()
+        return baseItems.filter { item ->
+            val okStatus = statusFilterCode == null ||
+                ShiftRequestsHelper.resolveStatusCode(item.statusCode, item.statusDescription) == statusFilterCode
+            val okYear = yearFilter == null ||
+                item.dateFrom?.year == yearFilter ||
+                item.dateTo?.year == yearFilter
+            val okType = typeFilter == null || item.type.equals(typeFilter, ignoreCase = true)
+            val okQuery = q.isEmpty() ||
+                item.type.lowercase().contains(q) ||
+                item.info.lowercase().contains(q) ||
+                item.approvedBy.lowercase().contains(q) ||
+                item.statusDescription.lowercase().contains(q)
+            okStatus && okYear && okType && okQuery
+        }
+    }
+
+    private fun openFilterSheet() {
+        val baseItems = baseTabItems(lastRenderedItems.orEmpty())
+        val accentHex = UiStyleHelper.accentHex(context)
+        val primaryColor = UiStyleHelper.parseColorCached(UiStyleHelper.textPrimaryHex(context))
+        val secondaryColor = UiStyleHelper.parseColorCached(UiStyleHelper.textSecondaryHex(context))
+        val mutedColor = UiStyleHelper.parseColorCached(UiStyleHelper.textMutedHex(context))
+        val chipBg = UiStyleHelper.headerCellHex(context)
+
+        val root = LinearLayout(context).apply {
+            orientation = VERTICAL
+            setPadding(dp(20), dp(4), dp(20), dp(12))
+        }
+
+        val headerRow = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        headerRow.addView(
+            TextView(context).apply {
+                text = DemoModeHelper.str(context, R.string.req_filter_title)
+                setTextColor(primaryColor)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
+                setTypeface(null, Typeface.BOLD)
+            },
+            LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)
+        )
+        val btnClearTop = Button(context).apply {
+            text = DemoModeHelper.str(context, R.string.req_filter_clear)
+            isAllCaps = false
+            setTextColor(UiStyleHelper.parseColorCached(accentHex))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            setTypeface(null, Typeface.BOLD)
+            background = UiStyleHelper.rippleHairlineBg(context, chipBg, 10f)
+            setPadding(dp(12), dp(2), dp(12), dp(2))
+            minHeight = 0
+            minimumHeight = dp(32)
+            visibility = if (hasActiveRequestFilters()) View.VISIBLE else View.GONE
+        }
+        headerRow.addView(btnClearTop, LayoutParams(LayoutParams.WRAP_CONTENT, dp(32)))
+        root.addView(headerRow, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+
+        val editSearch = EditText(context).apply {
+            hint = DemoModeHelper.str(context, R.string.req_filter_search_hint)
+            setText(searchQuery)
+            setSelection(searchQuery.length)
+            setTextColor(primaryColor)
+            setHintTextColor(mutedColor)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            isSingleLine = true
+            background = UiStyleHelper.hairlineBg(context, UiStyleHelper.cardAltHex(context), 12f, UiStyleHelper.hairlineHex(context))
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+        }
+        root.addView(
+            editSearch,
+            LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { topMargin = dp(12) }
+        )
+
+        fun addSectionLabel(textStr: String) {
+            root.addView(
+                TextView(context).apply {
+                    text = textStr.uppercase()
+                    setTextColor(mutedColor)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+                    setTypeface(null, Typeface.BOLD)
+                    letterSpacing = 0.06f
+                    setPadding(dp(2), dp(14), 0, dp(6))
+                }
+            )
+        }
+
+        val chipRefreshers = mutableListOf<() -> Unit>()
+        fun notifyFiltersChanged() {
+            updateSearchButtonStyle()
+            btnClearTop.visibility = if (hasActiveRequestFilters()) View.VISIBLE else View.GONE
+            chipRefreshers.forEach { it() }
+            lastRenderedItems?.let { renderRequests(it) }
+        }
+
+        fun <T> addChipRow(options: List<Pair<T?, String>>, getSelected: () -> T?, onSelect: (T?) -> Unit) {
+            val hsv = HorizontalScrollView(context).apply { isHorizontalScrollBarEnabled = false }
+            val row = LinearLayout(context).apply { orientation = HORIZONTAL }
+            val btns = mutableListOf<Pair<T?, Button>>()
+            for ((value, label) in options) {
+                val b = Button(context).apply {
+                    text = label
+                    isAllCaps = false
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                    setPadding(dp(12), dp(4), dp(12), dp(4))
+                    minHeight = 0
+                    minimumHeight = dp(34)
+                    setOnClickListener {
+                        UiStyleHelper.performTickHaptic(it)
+                        onSelect(value)
+                        notifyFiltersChanged()
+                    }
+                }
+                row.addView(b, LayoutParams(LayoutParams.WRAP_CONTENT, dp(34)).apply { marginEnd = dp(8) })
+                btns.add(value to b)
+            }
+            val refreshRow = {
+                val sel = getSelected()
+                for ((value, b) in btns) {
+                    val active = (value == sel)
+                    b.setTextColor(if (active) Color.WHITE else secondaryColor)
+                    b.setTypeface(null, if (active) Typeface.BOLD else Typeface.NORMAL)
+                    b.background = if (active) {
+                        UiStyleHelper.rippleGradientRoundedBg(context, "#2090D8", "#1675B5", 99f)
+                    } else {
+                        UiStyleHelper.rippleHairlineBg(context, chipBg, 99f)
+                    }
+                }
+            }
+            refreshRow()
+            chipRefreshers.add(refreshRow)
+            hsv.addView(row)
+            root.addView(hsv, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        }
+
+        val allLabel = DemoModeHelper.str(context, R.string.req_filter_all)
+        addSectionLabel(DemoModeHelper.str(context, R.string.req_filter_status))
+        val statusOptions = mutableListOf<Pair<Int?, String>>(
+            null to allLabel,
+            10 to DemoModeHelper.str(context, R.string.req_status_pending),
+            50 to DemoModeHelper.str(context, R.string.req_status_approved),
+            80 to DemoModeHelper.str(context, R.string.req_status_rejected)
+        )
+        if (baseItems.any { ShiftRequestsHelper.resolveStatusCode(it.statusCode, it.statusDescription) == 40 }) {
+            statusOptions.add(40 to DemoModeHelper.str(context, R.string.req_status_partial))
+        }
+        addChipRow(statusOptions, { statusFilterCode }, { statusFilterCode = it })
+
+        val years = baseItems.mapNotNull { it.dateFrom?.year ?: it.dateTo?.year }.distinct().sortedDescending()
+        if (years.isNotEmpty()) {
+            addSectionLabel(DemoModeHelper.str(context, R.string.req_filter_year))
+            val yearOptions = mutableListOf<Pair<Int?, String>>(null to allLabel)
+            years.forEach { y -> yearOptions.add(y to y.toString()) }
+            addChipRow(yearOptions, { yearFilter }, { yearFilter = it })
+        }
+
+        val types = baseItems.map { it.type.trim() }.filter { it.isNotEmpty() }.distinct().sorted()
+        if (types.size > 1) {
+            addSectionLabel(DemoModeHelper.str(context, R.string.req_filter_type))
+            val typeOptions = mutableListOf<Pair<String?, String>>(null to allLabel)
+            types.forEach { t -> typeOptions.add(t to t) }
+            addChipRow(typeOptions, { typeFilter }, { typeFilter = it })
+        }
+
+        val dialog = UiStyleHelper.createBottomSheetDialog(context, root, accentHex = accentHex)
+
+        editSearch.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                searchQuery = s?.toString().orEmpty()
+                notifyFiltersChanged()
+            }
+            override fun afterTextChanged(s: Editable?) {}
+        })
+
+        btnClearTop.setOnClickListener {
+            UiStyleHelper.performTickHaptic(it)
+            searchQuery = ""
+            statusFilterCode = null
+            yearFilter = null
+            typeFilter = null
+            editSearch.setText("")
+            notifyFiltersChanged()
+        }
+
+        val btnDone = Button(context).apply {
+            text = DemoModeHelper.str(context, R.string.req_filter_done)
+            isAllCaps = false
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            setTypeface(null, Typeface.BOLD)
+            background = UiStyleHelper.rippleGradientRoundedBg(context, "#2090D8", "#1675B5", 12f)
+            UiStyleHelper.attachPressScale(this)
+            setOnClickListener { dialog.dismiss() }
+        }
+        root.addView(btnDone, LayoutParams(LayoutParams.MATCH_PARENT, dp(44)).apply { topMargin = dp(18) })
+        dialog.show()
+    }
+
+    private fun renderRequests(rawItems: List<PersonRequestItem>) {
+        val baseItems = baseTabItems(rawItems)
+        val filteredActive = hasActiveRequestFilters()
+        val items = if (filteredActive) applyRequestFilters(baseItems) else baseItems
+
         listContainer.removeAllViews()
         val cardHex = UiStyleHelper.cardHex(context)
         val mutedColor = UiStyleHelper.parseColorCached(UiStyleHelper.textMutedHex(context))
+        val accentHex = UiStyleHelper.accentHex(context)
+
+        if (filteredActive) {
+            val bar = LinearLayout(context).apply {
+                orientation = HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                background = UiStyleHelper.hairlineBg(context, UiStyleHelper.cardAltHex(context), 12f, UiStyleHelper.hairlineHex(context))
+                setPadding(dp(12), dp(8), dp(8), dp(8))
+            }
+            bar.addView(
+                TextView(context).apply {
+                    text = DemoModeHelper.str(context, R.string.req_filter_active_count, items.size, baseItems.size)
+                    setTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.textSecondaryHex(context)))
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                    UiStyleHelper.applyTabularNums(this)
+                },
+                LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)
+            )
+            bar.addView(
+                Button(context).apply {
+                    text = DemoModeHelper.str(context, R.string.req_filter_clear)
+                    isAllCaps = false
+                    setTextColor(UiStyleHelper.parseColorCached(accentHex))
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                    setTypeface(null, Typeface.BOLD)
+                    background = UiStyleHelper.rippleHairlineBg(context, UiStyleHelper.headerCellHex(context), 8f)
+                    setPadding(dp(10), dp(2), dp(10), dp(2))
+                    minHeight = 0
+                    minimumHeight = dp(30)
+                    setOnClickListener {
+                        UiStyleHelper.performTickHaptic(it)
+                        clearRequestFilters()
+                    }
+                },
+                LayoutParams(LayoutParams.WRAP_CONTENT, dp(30))
+            )
+            listContainer.addView(bar, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10) })
+        }
 
         if (items.isEmpty()) {
-            val emptyCard = TextView(context).apply {
-                text = DemoModeHelper.str(context, R.string.ui_e27aa8ff)
-                setTextColor(mutedColor)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-                gravity = Gravity.CENTER
-                background = UiStyleHelper.cardCornerAccentBg(context, cardHex, 16f, UiStyleHelper.accentHex(context), strong = false)
-                setPadding(dp(16), dp(26), dp(16), dp(26))
+            val emptyCard = LinearLayout(context).apply {
+                orientation = VERTICAL
+                gravity = Gravity.CENTER_HORIZONTAL
+                background = UiStyleHelper.cardCornerAccentBg(context, cardHex, 16f, accentHex, strong = false)
+                setPadding(dp(18), dp(24), dp(18), dp(24))
+            }
+            emptyCard.addView(
+                TextView(context).apply {
+                    text = if (filteredActive) {
+                        DemoModeHelper.str(context, R.string.req_filter_no_matches)
+                    } else {
+                        DemoModeHelper.str(context, R.string.ui_e27aa8ff)
+                    }
+                    setTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.textPrimaryHex(context)))
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
+                    setTypeface(null, Typeface.BOLD)
+                    gravity = Gravity.CENTER
+                }
+            )
+            if (!filteredActive && currentFilter == "active") {
+                emptyCard.addView(
+                    TextView(context).apply {
+                        text = DemoModeHelper.str(context, R.string.req_empty_hint_active)
+                        setTextColor(mutedColor)
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                        gravity = Gravity.CENTER
+                        setPadding(0, dp(6), 0, 0)
+                    }
+                )
             }
             listContainer.addView(emptyCard, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
             return

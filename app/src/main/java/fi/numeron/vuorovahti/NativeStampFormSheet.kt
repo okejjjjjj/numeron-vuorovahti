@@ -649,44 +649,13 @@ internal fun NativeStampView.showStampFormSheet(stampId: Long?) {
                 return@setOnClickListener
             }
             UiStyleHelper.performTickHaptic(it)
-            val confirmRoot = LinearLayout(context).apply {
-                orientation = VERTICAL
-                setPadding(dp(20), dp(4), dp(20), dp(8))
-            }
-            confirmRoot.addView(
-                TextView(context).apply {
-                    text = DemoModeHelper.str(context, R.string.ui_12218c3f)
-                    setTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.negativeTextHex(context)))
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-                    setTypeface(null, Typeface.BOLD)
-                    letterSpacing = 0.06f
-                }
-            )
-            confirmRoot.addView(
-                TextView(context).apply {
-                    text = DemoModeHelper.str(context, R.string.ui_df0d8d68)
-                    setTextColor(secondaryColor)
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-                    setPadding(0, dp(8), 0, dp(16))
-                }
-            )
-            val confirmSheet = UiStyleHelper.createBottomSheetDialog(context, confirmRoot)
-            val cRow = LinearLayout(context).apply { orientation = HORIZONTAL }
-            val bNo = Button(context).apply {
-                text = DemoModeHelper.str(context, R.string.ui_10cb154e)
-                isAllCaps = false
-                setTextColor(secondaryColor)
-                background = UiStyleHelper.rippleHairlineBg(context, btnBg, 12f)
-                setOnClickListener { confirmSheet.dismiss() }
-            }
-            val bYes = Button(context).apply {
-                text = DemoModeHelper.str(context, R.string.ui_f8c6aad9)
-                isAllCaps = false
-                setTextColor(Color.WHITE)
-                setTypeface(null, Typeface.BOLD)
-                background = UiStyleHelper.rippleGradientRoundedBg(context, "#DC2626", "#B91C1C", 12f)
-                setOnClickListener {
-                    confirmSheet.dismiss()
+            UiStyleHelper.showConfirmBottomSheet(
+                context = context,
+                header = DemoModeHelper.str(context, R.string.ui_12218c3f),
+                message = DemoModeHelper.str(context, R.string.ui_df0d8d68),
+                positiveLabel = DemoModeHelper.str(context, R.string.ui_f8c6aad9),
+                style = UiStyleHelper.ConfirmStyle.DANGER,
+                onPositive = {
                     txtSheetError.visibility = View.GONE
                     setSheetBusy(true)
                     activeStampSheetJob?.cancel()
@@ -725,11 +694,7 @@ internal fun NativeStampView.showStampFormSheet(stampId: Long?) {
                         }
                     }
                 }
-            }
-            cRow.addView(bNo, LayoutParams(0, dp(44), 1f).apply { marginEnd = dp(8) })
-            cRow.addView(bYes, LayoutParams(0, dp(44), 1f))
-            confirmRoot.addView(cRow)
-            confirmSheet.show()
+            )
         }
 
         formBox.addView(btnSaveSheet, LayoutParams(LayoutParams.MATCH_PARENT, dp(46)))

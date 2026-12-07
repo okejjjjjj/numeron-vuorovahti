@@ -1104,4 +1104,91 @@ object UiStyleHelper {
             timePart
         )
     }
+
+    enum class ConfirmStyle { ACCENT, WARNING, DANGER }
+
+    fun showConfirmBottomSheet(
+        context: Context,
+        header: String,
+        message: String,
+        positiveLabel: String,
+        negativeLabel: String = DemoModeHelper.str(context, R.string.ui_10cb154e),
+        style: ConfirmStyle = ConfirmStyle.ACCENT,
+        cancelable: Boolean = true,
+        onPositive: () -> Unit,
+        onNegative: (() -> Unit)? = null
+    ) {
+        val headerColorHex = when (style) {
+            ConfirmStyle.DANGER -> negativeTextHex(context)
+            ConfirmStyle.WARNING -> warningIconHex(context)
+            ConfirmStyle.ACCENT -> accentHex(context)
+        }
+        val (gradStart, gradEnd) = when (style) {
+            ConfirmStyle.DANGER -> "#DC2626" to "#B91C1C"
+            ConfirmStyle.WARNING -> "#D97706" to "#B45309"
+            ConfirmStyle.ACCENT -> "#2090D8" to "#1675B5"
+        }
+
+        val root = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(context, 20), dp(context, 4), dp(context, 20), dp(context, 8))
+        }
+        root.addView(
+            TextView(context).apply {
+                text = header.uppercase()
+                setTextColor(parseColorCached(headerColorHex))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                setTypeface(null, Typeface.BOLD)
+                letterSpacing = 0.06f
+            }
+        )
+        root.addView(
+            TextView(context).apply {
+                text = message
+                setTextColor(parseColorCached(textSoftHex(context)))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+                setPadding(0, dp(context, 8), 0, dp(context, 16))
+                applyTabularNums(this)
+            }
+        )
+
+        val dialog = createBottomSheetDialog(context, root)
+        if (!cancelable) {
+            dialog.setCancelable(false)
+            dialog.setCanceledOnTouchOutside(false)
+        }
+
+        val row = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
+        val btnNeg = Button(context).apply {
+            text = negativeLabel
+            isAllCaps = false
+            setTextColor(parseColorCached(textSecondaryHex(context)))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+            background = rippleHairlineBg(context, headerCellHex(context), 12f)
+            setOnClickListener {
+                dialog.dismiss()
+                onNegative?.invoke()
+            }
+        }
+        val btnPos = Button(context).apply {
+            text = positiveLabel
+            isAllCaps = false
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+            setTypeface(null, Typeface.BOLD)
+            background = rippleGradientRoundedBg(context, gradStart, gradEnd, 12f)
+            attachPressScale(this)
+            setOnClickListener {
+                dialog.dismiss()
+                onPositive()
+            }
+        }
+        row.addView(
+            btnNeg,
+            LinearLayout.LayoutParams(0, dp(context, 44), 1f).apply { marginEnd = dp(context, 8) }
+        )
+        row.addView(btnPos, LinearLayout.LayoutParams(0, dp(context, 44), 1f))
+        root.addView(row)
+        dialog.show()
+    }
 }
