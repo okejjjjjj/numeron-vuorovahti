@@ -98,7 +98,6 @@ object UiStyleHelper {
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit()
             .putString(PREF_THEME_MODE, normalized)
-            .putBoolean("amoled_black_theme", normalized == THEME_AMOLED)
             .apply()
     }
 
@@ -108,8 +107,6 @@ object UiStyleHelper {
         val saved = prefs.getString(PREF_THEME_MODE, null)?.trim()
         val resolved = if (saved == THEME_SYSTEM || saved == THEME_LIGHT || saved == THEME_DARK || saved == THEME_AMOLED) {
             saved
-        } else if (prefs.getBoolean("amoled_black_theme", false)) {
-            THEME_AMOLED
         } else {
             THEME_SYSTEM
         }

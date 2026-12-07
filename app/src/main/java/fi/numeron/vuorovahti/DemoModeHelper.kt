@@ -345,7 +345,6 @@ object DemoModeHelper {
             .remove("demo_stamped_in")
             .remove("demo_stamp_history")
             .remove("demo_shift_variant")
-            .remove("bulletin_request_deadlines_json")
             .apply()
         AppCoroutines.launchIo {
             try {

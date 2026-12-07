@@ -8,7 +8,7 @@ import java.security.KeyStore
 
 object SecureCredentialManager {
 
-    private const val LEGACY_PREFS_NAME = "NumeronPrefs"
+    private const val PREFS_NAME = "NumeronPrefs"
     private const val PREFS_FILE = "secure_numeron_prefs"
     private const val KEY_USERNAME = "secure_username"
     private const val KEY_PASSWORD = "secure_password"
@@ -59,42 +59,13 @@ object SecureCredentialManager {
         }
     }
 
-    private fun migrateLegacyIfNeeded(context: Context) {
-        val legacyPrefs = context.getSharedPreferences(LEGACY_PREFS_NAME, Context.MODE_PRIVATE)
-        val legacyUser = legacyPrefs.getString("username", null)
-        val legacyPass = legacyPrefs.getString("password", null)
-        if (!legacyUser.isNullOrEmpty() || !legacyPass.isNullOrEmpty()) {
-            val enc = getEncryptedPrefs(context)
-            if (enc != null) {
-                enc.edit().apply {
-                    if (!legacyUser.isNullOrEmpty() && enc.getString(KEY_USERNAME, null).isNullOrEmpty()) {
-                        putString(KEY_USERNAME, legacyUser)
-                    }
-                    if (!legacyPass.isNullOrEmpty() && enc.getString(KEY_PASSWORD, null).isNullOrEmpty()) {
-                        putString(KEY_PASSWORD, legacyPass)
-                    }
-                    apply()
-                }
-                legacyPrefs.edit().remove("username").remove("password").apply()
-            }
-        }
-    }
-
     private fun ensureCredentialsLoaded(context: Context) {
         if (credentialsLoaded) return
         synchronized(this) {
             if (credentialsLoaded) return
-            migrateLegacyIfNeeded(context)
             val enc = getEncryptedPrefs(context)
-            var u = enc?.getString(KEY_USERNAME, null)?.takeIf { it.isNotEmpty() }
-            var p = enc?.getString(KEY_PASSWORD, null)?.takeIf { it.isNotEmpty() }
-            if (u == null || p == null) {
-                val legacyPrefs = context.getSharedPreferences(LEGACY_PREFS_NAME, Context.MODE_PRIVATE)
-                if (u == null) u = legacyPrefs.getString("username", null)?.takeIf { it.isNotEmpty() }
-                if (p == null) p = legacyPrefs.getString("password", null)?.takeIf { it.isNotEmpty() }
-            }
-            cachedUsername = u
-            cachedPassword = p
+            cachedUsername = enc?.getString(KEY_USERNAME, null)?.takeIf { it.isNotEmpty() }
+            cachedPassword = enc?.getString(KEY_PASSWORD, null)?.takeIf { it.isNotEmpty() }
             credentialsLoaded = true
         }
     }
@@ -109,11 +80,6 @@ object SecureCredentialManager {
                 if (password.isEmpty()) remove(KEY_PASSWORD) else putString(KEY_PASSWORD, password)
                 apply()
             }
-            context.getSharedPreferences(LEGACY_PREFS_NAME, Context.MODE_PRIVATE)
-                .edit()
-                .remove("username")
-                .remove("password")
-                .apply()
         }
     }
 
@@ -136,9 +102,7 @@ object SecureCredentialManager {
                 ?.remove(KEY_USERNAME)
                 ?.remove(KEY_PASSWORD)
                 ?.apply()
-            context.getSharedPreferences(LEGACY_PREFS_NAME, Context.MODE_PRIVATE).edit()
-                .remove("username")
-                .remove("password")
+            context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
                 .putBoolean("demo_mode", true)
                 .apply()
         }

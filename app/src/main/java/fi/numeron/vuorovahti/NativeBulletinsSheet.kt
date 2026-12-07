@@ -73,14 +73,6 @@ internal object NativeBulletinsSheet {
         }
     }
 
-    private fun legacyBulletinFingerprint(item: BulletinItem): String {
-        val d = item.dateText.trim()
-        val t = item.title.trim()
-        val b = item.htmlBody.trim()
-        if (d.isEmpty() && t.isEmpty() && b.isEmpty()) return ""
-        return "$d|$t|${b.hashCode()}"
-    }
-
     fun bulletinFingerprint(item: BulletinItem): String {
         val cacheKey = "${item.dateText}\u0000${item.title}\u0000${item.htmlBody}"
         fingerprintCache[cacheKey]?.let { return it }
@@ -99,7 +91,7 @@ internal object NativeBulletinsSheet {
             }
             sb.toString()
         } catch (_: Exception) {
-            legacyBulletinFingerprint(item)
+            "$d|$t|${b.hashCode()}"
         }
         if (fingerprintCache.size >= MAX_BULLETIN_CACHE_SIZE) {
             fingerprintCache.clear()
@@ -127,8 +119,7 @@ internal object NativeBulletinsSheet {
         if (hidden.isEmpty()) return items
         return items.filterNot { item ->
             val fp = bulletinFingerprint(item)
-            val legacy = legacyBulletinFingerprint(item)
-            (fp.isNotEmpty() && fp in hidden) || (legacy.isNotEmpty() && legacy in hidden)
+            fp.isNotEmpty() && fp in hidden
         }
     }
 
@@ -154,8 +145,7 @@ internal object NativeBulletinsSheet {
         val hidden = getHiddenFingerprints(context)
         if (hidden.isEmpty()) return false
         val fp = bulletinFingerprint(item)
-        val legacy = legacyBulletinFingerprint(item)
-        return (fp.isNotEmpty() && fp in hidden) || (legacy.isNotEmpty() && legacy in hidden)
+        return fp.isNotEmpty() && fp in hidden
     }
 
     fun countHiddenBulletins(context: Context, items: List<BulletinItem>): Int {
@@ -165,8 +155,7 @@ internal object NativeBulletinsSheet {
         var count = 0
         for (item in items) {
             val fp = bulletinFingerprint(item)
-            val legacy = legacyBulletinFingerprint(item)
-            if ((fp.isNotEmpty() && fp in hidden) || (legacy.isNotEmpty() && legacy in hidden)) {
+            if (fp.isNotEmpty() && fp in hidden) {
                 count++
             }
         }
@@ -175,23 +164,17 @@ internal object NativeBulletinsSheet {
 
     fun unhideBulletin(context: Context, item: BulletinItem): Boolean {
         val fp = bulletinFingerprint(item)
-        val legacy = legacyBulletinFingerprint(item)
-        if (fp.isEmpty() && legacy.isEmpty()) return false
+        if (fp.isEmpty()) return false
         if (DemoModeHelper.isDemoEnabled(context)) {
             return synchronized(hiddenLock) {
-                var removed = false
-                if (fp.isNotEmpty() && demoHiddenFingerprints.remove(fp)) removed = true
-                if (legacy.isNotEmpty() && demoHiddenFingerprints.remove(legacy)) removed = true
-                removed
+                demoHiddenFingerprints.remove(fp)
             }
         }
         return synchronized(hiddenLock) {
             val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             val current = prefs.getStringSet(PREF_HIDDEN_BULLETINS, null) ?: return@synchronized false
             val updated = HashSet<String>(current)
-            var removed = false
-            if (fp.isNotEmpty() && updated.remove(fp)) removed = true
-            if (legacy.isNotEmpty() && updated.remove(legacy)) removed = true
+            val removed = updated.remove(fp)
             if (removed) {
                 val editor = prefs.edit()
                 if (updated.isEmpty()) {
@@ -230,12 +213,10 @@ internal object NativeBulletinsSheet {
      */
     fun pruneHiddenBulletins(context: Context, liveItems: List<BulletinItem>) {
         if (DemoModeHelper.isDemoEnabled(context)) return
-        val activeFps = HashSet<String>(liveItems.size * 2)
+        val activeFps = HashSet<String>(liveItems.size)
         for (item in liveItems) {
             val fp = bulletinFingerprint(item)
             if (fp.isNotEmpty()) activeFps.add(fp)
-            val legacy = legacyBulletinFingerprint(item)
-            if (legacy.isNotEmpty()) activeFps.add(legacy)
         }
         synchronized(hiddenLock) {
             val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -276,8 +257,7 @@ internal object NativeBulletinsSheet {
                 .getString(PREF_LAST_SEEN_BULLETIN, "")
                 .orEmpty()
         }
-        val legacy = legacyBulletinFingerprint(item)
-        return seen != fp && (legacy.isEmpty() || seen != legacy)
+        return seen != fp
     }
 
     fun markBulletinSeen(context: Context, item: BulletinItem) {

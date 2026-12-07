@@ -22,11 +22,7 @@ internal object NumeronCacheStore {
     private var cachedStampingModMs: Long = -1L
     @Volatile
     private var cachedStampingState: StampingPageState? = null
-    private const val PREFS_NAME = "NumeronPrefs"
-    private const val LEGACY_KEY_BULLETIN_DEADLINES = "bulletin_request_deadlines_json"
     private val deadlinesLock = Any()
-    @Volatile
-    private var legacyDeadlinesCleaned: Boolean = false
     @Volatile
     private var cachedBulletinsModMs: Long = -1L
     @Volatile
@@ -467,18 +463,6 @@ internal object NumeronCacheStore {
     private fun bulletinsCacheFile(context: Context): File =
         File(context.cacheDir, "vv_bulletins.json")
 
-    private fun cleanupLegacyDeadlinesPrefIfNeeded(context: Context) {
-        if (legacyDeadlinesCleaned) return
-        legacyDeadlinesCleaned = true
-        try {
-            val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            if (prefs.contains(LEGACY_KEY_BULLETIN_DEADLINES)) {
-                prefs.edit().remove(LEGACY_KEY_BULLETIN_DEADLINES).apply()
-            }
-        } catch (_: Exception) {
-        }
-    }
-
     @Volatile
     private var deadlinesPreloaded: Boolean = false
 
@@ -487,7 +471,6 @@ internal object NumeronCacheStore {
     }
 
     fun getCurrentBulletinDeadlines(context: Context): List<PeriodRequestDeadline> {
-        cleanupLegacyDeadlinesPrefIfNeeded(context)
         val bulletins = loadCachedBulletins(context)
         if (bulletins == null) {
             synchronized(deadlinesLock) {
@@ -527,8 +510,7 @@ internal object NumeronCacheStore {
             cachedBulletinsList = snapshot
             cachedBulletinsModMs = file.lastModified()
             cachedBulletinsFileLen = file.length()
-            cleanupLegacyDeadlinesPrefIfNeeded(context)
-            val parsedDeadlines = ShiftDomainUtils.parseRequestDeadlinesFromBulletins(snapshot)
+                val parsedDeadlines = ShiftDomainUtils.parseRequestDeadlinesFromBulletins(snapshot)
             synchronized(deadlinesLock) {
                 cachedDeadlinesSource = snapshot
                 cachedDeadlinesList = parsedDeadlines

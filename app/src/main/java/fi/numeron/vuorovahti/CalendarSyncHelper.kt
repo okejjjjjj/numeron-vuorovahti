@@ -37,8 +37,6 @@ object CalendarSyncHelper {
     private var cachedShiftsRawJson: String? = null
     @Volatile
     private var cachedShiftsList: List<WorkShift>? = null
-    @Volatile
-    private var legacyShiftsMigrated: Boolean = false
 
     private val KNOWN_SHIFT_OR_LEAVE_KEYWORDS = listOf(
         "työvuoro", "vuoro", "aamuvuoro", "iltavuoro", "yövuoro", "päivävuoro", "välivuoro",
@@ -701,16 +699,6 @@ object CalendarSyncHelper {
             } catch (_: Exception) {
             }
         }
-        if (!legacyShiftsMigrated) {
-            try {
-                appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-                    .edit()
-                    .remove("cached_work_shifts_json")
-                    .apply()
-            } catch (_: Exception) {
-            }
-            legacyShiftsMigrated = true
-        }
     }
 
     fun saveCachedShifts(context: Context, shifts: List<WorkShift>, updateWidgets: Boolean = true) {
@@ -747,13 +735,6 @@ object CalendarSyncHelper {
             cachedShiftsModMs = file.lastModified()
             cachedShiftsFileLen = file.length()
         }
-        if (!legacyShiftsMigrated) {
-            val prefs = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            if (prefs.contains("cached_work_shifts_json")) {
-                prefs.edit().remove("cached_work_shifts_json").apply()
-            }
-            legacyShiftsMigrated = true
-        }
         if (updateWidgets) {
             ShiftWidgetProvider.updateAllWidgets(appCtx)
         }
@@ -765,15 +746,7 @@ object CalendarSyncHelper {
             if (!cachedShiftsRawJson.isNullOrBlank()) return true
         }
         val file = shiftsCacheFile(appCtx)
-        if (file.exists() && file.length() > 2L) return true
-        if (legacyShiftsMigrated) return false
-        val legacyRaw = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .getString("cached_work_shifts_json", null)
-        if (legacyRaw.isNullOrBlank()) {
-            legacyShiftsMigrated = true
-            return false
-        }
-        return true
+        return file.exists() && file.length() > 2L
     }
 
     fun loadCachedShifts(context: Context): List<WorkShift>? {
@@ -804,29 +777,6 @@ object CalendarSyncHelper {
                     }
                     diskRaw
                 } else {
-                    null
-                }
-            } else if (!legacyShiftsMigrated) {
-                // Kertaluontoinen migraatio vanhasta NumeronPrefs-avaimesta omaan JSON-tiedostoon
-                val prefs = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-                val legacyRaw = prefs.getString("cached_work_shifts_json", null)
-                legacyShiftsMigrated = true
-                if (legacyRaw != null) {
-                    ShiftDomainUtils.writeFileAtomically(file, legacyRaw)
-                    prefs.edit().remove("cached_work_shifts_json").apply()
-                    loadedModMs = file.lastModified()
-                    loadedFileLen = file.length()
-                    if (legacyRaw == cachedShiftsRawJson && cachedShiftsList != null) {
-                        cachedShiftsModMs = loadedModMs
-                        cachedShiftsFileLen = loadedFileLen
-                        return cachedShiftsList
-                    }
-                    legacyRaw
-                } else {
-                    cachedShiftsModMs = -1L
-                    cachedShiftsFileLen = -1L
-                    cachedShiftsRawJson = null
-                    cachedShiftsList = null
                     null
                 }
             } else {
