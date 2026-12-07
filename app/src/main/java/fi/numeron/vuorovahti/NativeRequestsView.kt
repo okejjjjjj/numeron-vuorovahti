@@ -31,6 +31,7 @@ import android.text.Editable
 import android.text.TextWatcher
 import android.widget.EditText
 import android.widget.HorizontalScrollView
+import android.graphics.Color
 class NativeRequestsView(
     private val context: Context,
     internal val scope: CoroutineScope,
@@ -701,7 +702,7 @@ class NativeRequestsView(
         listContainer.removeAllViews()
         val cardHex = UiStyleHelper.cardHex(context)
         val mutedColor = UiStyleHelper.parseColorCached(UiStyleHelper.textMutedHex(context))
-        val accentHex = UiStyleHelper.accentHex(context)
+        val filterAccentHex = UiStyleHelper.accentHex(context)
 
         if (filteredActive) {
             val bar = LinearLayout(context).apply {
@@ -723,7 +724,7 @@ class NativeRequestsView(
                 Button(context).apply {
                     text = DemoModeHelper.str(context, R.string.req_filter_clear)
                     isAllCaps = false
-                    setTextColor(UiStyleHelper.parseColorCached(accentHex))
+                    setTextColor(UiStyleHelper.parseColorCached(filterAccentHex))
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
                     setTypeface(null, Typeface.BOLD)
                     background = UiStyleHelper.rippleHairlineBg(context, UiStyleHelper.headerCellHex(context), 8f)
@@ -744,7 +745,7 @@ class NativeRequestsView(
             val emptyCard = LinearLayout(context).apply {
                 orientation = VERTICAL
                 gravity = Gravity.CENTER_HORIZONTAL
-                background = UiStyleHelper.cardCornerAccentBg(context, cardHex, 16f, accentHex, strong = false)
+                background = UiStyleHelper.cardCornerAccentBg(context, cardHex, 16f, filterAccentHex, strong = false)
                 setPadding(dp(18), dp(24), dp(18), dp(24))
             }
             emptyCard.addView(
