@@ -2,7 +2,6 @@ package fi.numeron.vuorovahti
 
 import android.content.Context
 import android.content.res.ColorStateList
-import android.graphics.Color
 import android.graphics.Typeface
 import android.util.TypedValue
 import android.view.Gravity
@@ -27,6 +26,7 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import android.view.MotionEvent
+import android.view.ViewOutlineProvider
 class NativeRequestsView(
     private val context: Context,
     internal val scope: CoroutineScope,
@@ -57,7 +57,7 @@ class NativeRequestsView(
     private val filterSegmentBar: UiStyleHelper.SlidingSegmentBar
     private val swipeRefresh: SwipeRefreshLayout
     private val txtTitle: TextView
-    private val btnAdd: Button
+    private val btnAdd: ImageButton
     private val btnRefresh: ImageButton
     private val btnFilterActive: Button
     private val btnFilterOld: Button
@@ -99,31 +99,9 @@ class NativeRequestsView(
         }
         titleRow.addView(
             btnRefresh,
-            LayoutParams(dp(38), dp(38)).apply {
-                marginEnd = dp(8)
-            }
+            LayoutParams(dp(38), dp(38))
         )
 
-        btnAdd = Button(context).apply {
-            isAllCaps = false
-            setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
-            setTypeface(null, Typeface.BOLD)
-            background = UiStyleHelper.rippleGradientRoundedBg(context, "#2090D8", "#1675B5", 99f)
-            setPadding(dp(14), dp(4), dp(16), dp(4))
-            minHeight = 0
-            minimumHeight = dp(38)
-            compoundDrawablePadding = dp(4)
-            setCompoundDrawables(
-                UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_plus, "#FFFFFF", 15),
-                null,
-                null,
-                null
-            )
-            UiStyleHelper.attachPressScale(this)
-            setOnClickListener { openNewRequest() }
-        }
-        titleRow.addView(btnAdd, LayoutParams(LayoutParams.WRAP_CONTENT, dp(38)))
         headerArea.addView(titleRow, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
 
         // Yhtenäinen segmenttipalkki liukuvalla valintapillerillä
@@ -152,20 +130,47 @@ class NativeRequestsView(
 
         addView(headerArea, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
 
+        val listHost = FrameLayout(context)
+
         swipeRefresh = SwipeRefreshLayout(context).apply {
             setOnRefreshListener { loadRequests(forceNetwork = true, fromSwipe = true) }
         }
 
         val scroll = ScrollView(context).apply {
             isFillViewport = true
+            clipToPadding = false
         }
         listContainer = LinearLayout(context).apply {
             orientation = VERTICAL
-            setPadding(dp(14), dp(2), dp(14), dp(14))
+            setPadding(dp(14), dp(2), dp(14), dp(88))
         }
         scroll.addView(listContainer, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         swipeRefresh.addView(scroll)
-        addView(swipeRefresh, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
+        listHost.addView(
+            swipeRefresh,
+            FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
+        )
+
+        btnAdd = ImageButton(context).apply {
+            scaleType = ImageView.ScaleType.CENTER
+            contentDescription = DemoModeHelper.str(context, R.string.ui_fb0e4405)
+            setImageDrawable(UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_plus, "#FFFFFF", 22))
+            background = UiStyleHelper.rippleGradientRoundedBg(context, "#259CE8", "#1368A3", 99f)
+            elevation = dp(8).toFloat()
+            outlineProvider = ViewOutlineProvider.BACKGROUND
+            clipToOutline = true
+            UiStyleHelper.attachPressScale(this)
+            setOnClickListener { openNewRequest() }
+        }
+        listHost.addView(
+            btnAdd,
+            FrameLayout.LayoutParams(dp(56), dp(56), Gravity.BOTTOM or Gravity.END).apply {
+                marginEnd = dp(16)
+                bottomMargin = dp(16)
+            }
+        )
+
+        addView(listHost, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
         applyThemeColors(reRenderList = false)
     }
 
@@ -227,7 +232,6 @@ class NativeRequestsView(
 
     private fun updateLocalizedLabels() {
         txtTitle.text = DemoModeHelper.str(context, R.string.nav_requests)
-        btnAdd.text = DemoModeHelper.str(context, R.string.ui_fb0e4405)
         btnFilterActive.text = DemoModeHelper.str(context, R.string.ui_42ba9a75)
         btnFilterOld.text = DemoModeHelper.str(context, R.string.ui_257e3942)
         btnFilterRemoved.text = DemoModeHelper.str(context, R.string.ui_573b3088)
