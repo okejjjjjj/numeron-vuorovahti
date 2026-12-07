@@ -141,14 +141,22 @@ object ShiftSummaryCardsHelper {
         return box
     }
 
-    fun buildRequestsSummaryCardView(
+    internal data class RangeReqEntry(
+        val label: String,
+        val detail: String,
+        val statusCode: Int? = null,
+        val statusDescription: String = "",
+        val targetDate: LocalDate,
+        val endDate: LocalDate? = null
+    )
+
+    internal fun collectRangeRequests(
         context: Context,
         rangeStart: LocalDate,
         rangeEnd: LocalDate,
-        combinedMap: Map<LocalDate, CalendarDisplayDay>,
-        onRequestClick: ((LocalDate, LocalDate?) -> Unit)? = null
-    ): LinearLayout? {
-        if (DemoModeHelper.isDemoEnabled(context)) return null
+        combinedMap: Map<LocalDate, CalendarDisplayDay>
+    ): List<RangeReqEntry> {
+        if (DemoModeHelper.isDemoEnabled(context)) return emptyList()
         val cachedReqs = ShiftRequestsHelper.loadDistinctUserRequests(context)
 
         val overlappingCached = cachedReqs.filter { item ->
@@ -156,14 +164,6 @@ object ShiftSummaryCardsHelper {
             val toD = item.dateTo ?: fromD
             !toD.isBefore(rangeStart) && !fromD.isAfter(rangeEnd)
         }.sortedBy { it.dateFrom ?: LocalDate.MAX }
-
-        data class RangeReqEntry(
-            val label: String,
-            val detail: String,
-            val statusCode: Int? = null,
-            val targetDate: LocalDate,
-            val endDate: LocalDate? = null
-        )
 
         val entries = mutableListOf<RangeReqEntry>()
 
@@ -188,6 +188,7 @@ object ShiftSummaryCardsHelper {
                     label = "$dateRangeStr • ${item.type.ifBlank { DemoModeHelper.str(context, R.string.ui_2b9745b6) }}",
                     detail = detailParts.joinToString(" • "),
                     statusCode = item.statusCode,
+                    statusDescription = item.statusDescription,
                     targetDate = clampedStart,
                     endDate = if (clampedEnd.isAfter(clampedStart)) clampedEnd else null
                 )
@@ -210,6 +211,7 @@ object ShiftSummaryCardsHelper {
                             label = "${d.format(FMT_SHORT_DATE)} • ${req.title}",
                             detail = "",
                             statusCode = null,
+                            statusDescription = "",
                             targetDate = d,
                             endDate = null
                         )
@@ -219,6 +221,39 @@ object ShiftSummaryCardsHelper {
             d = d.plusDays(1)
         }
 
+        return entries
+    }
+
+    internal fun formatRequestStatusBreakdown(context: Context, entries: List<RangeReqEntry>): String {
+        var pending = 0
+        var approved = 0
+        var partial = 0
+        var rejected = 0
+        for (e in entries) {
+            val code = e.statusCode ?: continue
+            when (ShiftRequestsHelper.resolveStatusCode(code, e.statusDescription)) {
+                10 -> pending++
+                50 -> approved++
+                40 -> partial++
+                80 -> rejected++
+            }
+        }
+        val parts = mutableListOf<String>()
+        if (pending > 0) parts.add("$pending ${DemoModeHelper.str(context, R.string.req_status_pending).lowercase()}")
+        if (approved > 0) parts.add("$approved ${DemoModeHelper.str(context, R.string.req_status_approved).lowercase()}")
+        if (partial > 0) parts.add("$partial ${DemoModeHelper.str(context, R.string.req_status_partial).lowercase()}")
+        if (rejected > 0) parts.add("$rejected ${DemoModeHelper.str(context, R.string.req_status_rejected).lowercase()}")
+        return parts.joinToString("  •  ")
+    }
+
+    fun buildRequestsSummaryCardView(
+        context: Context,
+        rangeStart: LocalDate,
+        rangeEnd: LocalDate,
+        combinedMap: Map<LocalDate, CalendarDisplayDay>,
+        onRequestClick: ((LocalDate, LocalDate?) -> Unit)? = null
+    ): LinearLayout? {
+        val entries = collectRangeRequests(context, rangeStart, rangeEnd, combinedMap)
         if (entries.isEmpty()) return null
 
         val altBg = UiStyleHelper.cardAltHex(context)
@@ -326,7 +361,7 @@ object ShiftSummaryCardsHelper {
     fun showAllowanceBottomSheet(
         context: Context,
         periodTitle: String,
-        summary: ShiftAllowanceSummary,
+        summary: ShiftAllowanceSummary?,
         rangeStart: LocalDate,
         rangeEnd: LocalDate,
         combinedMap: Map<LocalDate, CalendarDisplayDay>,
@@ -341,18 +376,32 @@ object ShiftSummaryCardsHelper {
 
         root.addView(
             TextView(context).apply {
-                text = DemoModeHelper.str(context, R.string.ui_99b60cf4)
+                text = DemoModeHelper.str(
+                    context,
+                    if (summary != null) R.string.ui_99b60cf4 else R.string.ui_b12fdc7f
+                )
                 setTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.accentHex(context)))
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
                 setTypeface(null, Typeface.BOLD)
                 letterSpacing = 0.06f
             }
         )
-        val hoursStr = ScheduleShareHelper.formatHours(summary.totalMinutes, en)
-        val word = DemoModeHelper.str(context, if (summary.shiftCount == 1) R.string.shift_word_one else R.string.shift_word_many)
+        val subtitleText = if (summary != null) {
+            val hoursStr = ScheduleShareHelper.formatHours(summary.totalMinutes, en)
+            val word = DemoModeHelper.str(context, if (summary.shiftCount == 1) R.string.shift_word_one else R.string.shift_word_many)
+            "$periodTitle  •  ${summary.shiftCount} $word ($hoursStr h)"
+        } else {
+            val reqCount = collectRangeRequests(context, rangeStart, rangeEnd, combinedMap).size
+            val reqLabel = if (reqCount == 1) {
+                DemoModeHelper.str(context, R.string.req_count_one)
+            } else {
+                DemoModeHelper.str(context, R.string.req_count_many, reqCount)
+            }
+            "$periodTitle  •  $reqLabel"
+        }
         root.addView(
             TextView(context).apply {
-                text = "$periodTitle  •  ${summary.shiftCount} $word ($hoursStr h)"
+                text = subtitleText
                 setTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.textPrimaryHex(context)))
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 16.5f)
                 setTypeface(null, Typeface.BOLD)
@@ -361,12 +410,14 @@ object ShiftSummaryCardsHelper {
             }
         )
 
-        root.addView(
-            buildAllowanceCardView(context, summary),
-            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                bottomMargin = UiStyleHelper.dp(context, 10)
-            }
-        )
+        if (summary != null) {
+            root.addView(
+                buildAllowanceCardView(context, summary),
+                LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                    bottomMargin = UiStyleHelper.dp(context, 10)
+                }
+            )
+        }
 
         val dialog = UiStyleHelper.createBottomSheetDialog(context, root)
         var navigatingToChild = false

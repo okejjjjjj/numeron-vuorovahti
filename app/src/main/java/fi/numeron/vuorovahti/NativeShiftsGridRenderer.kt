@@ -981,14 +981,18 @@ internal fun NativeShiftsView.renderCalendarGridInternal() {
         weekStart = weekStart.plusWeeks(1)
     }
 
-    // Kaksiosainen kuukausikooste + SOTE-TES lisälaskenta napautukselle
+    // Kaksiosainen kuukausikooste + SOTE-TES lisälaskenta tai pelkät toiveet / tyhjä tila
+    val sumPrimaryColor = UiStyleHelper.parseColorCached(UiStyleHelper.textPrimaryHex(context))
+    val sumMutedColor = UiStyleHelper.parseColorCached(UiStyleHelper.textMutedHex(context))
     if (shiftCount > 0) {
         lastMonthAllowance = ShiftAllowanceHelper.computeRangeAllowances(firstOfMonth, lastOfMonth, combinedMap)
+        lastMonthRequestCount = 0
         val hoursStr = ScheduleShareHelper.formatHours(totalMinutes, en)
         val breakdown = formatShiftBreakdown(morningCount, eveningCount, nightCount)
 
         val shiftWord = DemoModeHelper.str(context, if (shiftCount == 1) R.string.shift_word_one else R.string.shift_word_many)
         txtSummaryMain.text = "$shiftCount $shiftWord  •  $hoursStr h"
+        txtSummaryMain.setTextColor(sumPrimaryColor)
         if (breakdown.isNotEmpty()) {
             txtSummarySub.text = breakdown
             txtSummarySub.visibility = View.VISIBLE
@@ -997,9 +1001,45 @@ internal fun NativeShiftsView.renderCalendarGridInternal() {
         }
 
         txtSummaryHint.text = DemoModeHelper.str(context, R.string.ui_56d5a02a)
+        txtSummaryHint.visibility = View.VISIBLE
+        sumArrow.visibility = View.VISIBLE
+        monthSummaryCard.isClickable = true
+        monthSummaryCard.background = UiStyleHelper.rippleCardCornerAccentBg(context, cardHex, 16f, accentHex = accentHex, strong = false)
         monthSummaryCard.visibility = View.VISIBLE
     } else {
         lastMonthAllowance = null
-        monthSummaryCard.visibility = View.GONE
+        val monthReqs = ShiftSummaryCardsHelper.collectRangeRequests(context, firstOfMonth, lastOfMonth, combinedMap)
+        if (monthReqs.isNotEmpty()) {
+            lastMonthRequestCount = monthReqs.size
+            txtSummaryMain.text = if (monthReqs.size == 1) {
+                DemoModeHelper.str(context, R.string.req_count_one)
+            } else {
+                DemoModeHelper.str(context, R.string.req_count_many, monthReqs.size)
+            }
+            txtSummaryMain.setTextColor(sumPrimaryColor)
+            val reqBreakdown = ShiftSummaryCardsHelper.formatRequestStatusBreakdown(context, monthReqs)
+            if (reqBreakdown.isNotEmpty()) {
+                txtSummarySub.text = reqBreakdown
+                txtSummarySub.visibility = View.VISIBLE
+            } else {
+                txtSummarySub.visibility = View.GONE
+            }
+            txtSummaryHint.text = DemoModeHelper.str(context, R.string.nav_requests)
+            txtSummaryHint.visibility = View.VISIBLE
+            sumArrow.visibility = View.VISIBLE
+            monthSummaryCard.isClickable = true
+            monthSummaryCard.background = UiStyleHelper.rippleCardCornerAccentBg(context, cardHex, 16f, accentHex = accentHex, strong = false)
+            monthSummaryCard.visibility = View.VISIBLE
+        } else {
+            lastMonthRequestCount = 0
+            txtSummaryMain.text = DemoModeHelper.str(context, R.string.shifts_month_empty)
+            txtSummaryMain.setTextColor(sumMutedColor)
+            txtSummarySub.visibility = View.GONE
+            txtSummaryHint.visibility = View.GONE
+            sumArrow.visibility = View.GONE
+            monthSummaryCard.isClickable = false
+            monthSummaryCard.background = UiStyleHelper.cardCornerAccentBg(context, cardHex, 16f, accentHex = accentHex, strong = false)
+            monthSummaryCard.visibility = View.VISIBLE
+        }
     }
 }

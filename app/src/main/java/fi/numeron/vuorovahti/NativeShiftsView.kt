@@ -111,6 +111,7 @@ class NativeShiftsView(
     private var swipeDownX: Float = 0f
     private var swipeDownY: Float = 0f
     internal var lastMonthAllowance: ShiftAllowanceSummary? = null
+    internal var lastMonthRequestCount: Int = 0
     private val isSyncingCalendarFromShifts = AtomicBoolean(false)
     private var lastShownChangesFingerprint: String = ""
 
@@ -274,7 +275,8 @@ class NativeShiftsView(
             }
         )
         monthSummaryCard.setOnClickListener {
-            val summary = lastMonthAllowance ?: return@setOnClickListener
+            val summary = lastMonthAllowance
+            if (summary == null && lastMonthRequestCount <= 0) return@setOnClickListener
             val mName = getMonthsFull(context)[displayedMonth.monthValue - 1]
             showAllowanceBottomSheet("$mName ${displayedMonth.year}", summary)
         }
@@ -925,7 +927,7 @@ class NativeShiftsView(
 
     private fun showAllowanceBottomSheet(
         periodTitle: String,
-        summary: ShiftAllowanceSummary,
+        summary: ShiftAllowanceSummary?,
         onDismissReturn: (() -> Unit)? = null
     ) {
         val monthStart = displayedMonth.atDay(1)
