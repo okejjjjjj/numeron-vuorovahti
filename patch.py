@@ -1,12 +1,26 @@
 #!/usr/bin/env python3
-# Numeron Vuorovahti - Toiveet-näkymän Lisää-FAB alaoikealle (patch.py)
+# Numeron Vuorovahti - Kaikkien varmistusdialogien yhtenäistäminen (patch.py)
 #
-# - Siirtää + Lisää -painikkeen otsikkoriviltä pyöreäksi, korkeakontrastiseksi
-#   kelluvaksi toimintopainikkeeksi (FAB) alaoikealle (56dp, elevation 8dp,
-#   selkeä reunus + syvä tausta, jotta erottuu myös pitkän toivelistan päällä)
-# - Lisää listan alareunaan riittävän alapaddingin (dp(88)), jotta viimeinenkin
-#   toivekortti mahtuu rullaamaan FAB-napin yläpuolelle eikä jää sen alle piiloon
-# - Säilyttää päivitysnapin (↻) yläoikealla otsikkorivillä
+# 1. UiStyleHelper.kt:
+#    - Lisää ConfirmStyle (ACCENT, WARNING, DANGER) ja yhteisen
+#      showConfirmBottomSheet()-apumetodin (yhtenäinen otsikko, tekstikoko 14sp,
+#      tabularNums, nappijärjestys aina Peruuta vasemmalla / Vahvista oikealla,
+#      nappikorkeus 44dp ja attachPressScale)
+# 2. NativeStampView.kt:
+#    - Korvaa etuajassa/vapaapäivänä leimauksen varmistusdialogin
+#      UiStyleHelper.showConfirmBottomSheet(style = WARNING) -kutsulla
+# 3. NativeRequestsFormSheet.kt:
+#    - Korvaa toiveen poiston varmistusdialogin
+#      UiStyleHelper.showConfirmBottomSheet(style = DANGER) -kutsulla
+# 4. NativeStampFormSheet.kt:
+#    - Korvaa leimauksen poiston varmistusdialogin
+#      UiStyleHelper.showConfirmBottomSheet(style = DANGER) -kutsulla
+# 5. NativeShiftsDialogs.kt:
+#    - Korvaa jakson perustason nollaus-/poistovarmistuksen
+#      UiStyleHelper.showConfirmBottomSheet()-kutsulla ja korjaa samalla
+#      käänteisen nappijärjestyksen (Peruuta vasemmalle, Vahvista oikealle)
+# 6. SettingsDialogComponents.kt:
+#    - Ohjaa showConfirmSheet()-metodin suoraan UiStyleHelper.showConfirmBottomSheet()-kutsuun
 #
 # Huom: app/build.gradle.kts-versiota ei koroteta, koska .github/workflows/build.yml hoitaa versionkorotuksen.
 
@@ -50,298 +64,1304 @@ def ensure_import_exact(text: str, import_line: str) -> str:
     return import_line + "\n" + text
 
 
-def strip_comments_keep_tpl(code: str) -> str:
-    out = []
-    i = 0
-    n = len(code)
-    in_s = in_t = in_lc = in_bc = False
-    while i < n:
-        if in_lc:
-            if code[i] == "\n":
-                in_lc = False
-                out.append("\n")
-            i += 1
-            continue
-        if in_bc:
-            if code[i : i + 2] == "*/":
-                in_bc = False
-                i += 2
-                continue
-            if code[i] == "\n":
-                out.append("\n")
-            i += 1
-            continue
-        if in_t:
-            if code[i : i + 3] == '"""':
-                in_t = False
-                i += 3
-                out.append(" ")
-                continue
-            if code[i] == "$":
-                if i + 1 < n and code[i + 1] == "{":
-                    depth = 1
-                    j = i + 2
-                    while j < n and depth > 0:
-                        if code[j] == "{":
-                            depth += 1
-                        elif code[j] == "}":
-                            depth -= 1
-                        j += 1
-                    out.append(" " + code[i + 2 : j - 1] + " ")
-                    i = j
-                    continue
-                m = re.match(r"\$([A-Za-z_][A-Za-z0-9_]*)", code[i:])
-                if m:
-                    out.append(" " + m.group(1) + " ")
-                    i += len(m.group(0))
-                    continue
-            if code[i] == "\n":
-                out.append("\n")
-            i += 1
-            continue
-        if in_s:
-            if code[i] == "\\" and i + 1 < n:
-                i += 2
-                continue
-            if code[i] == '"':
-                in_s = False
-                i += 1
-                out.append(" ")
-                continue
-            if code[i] == "$":
-                if i + 1 < n and code[i + 1] == "{":
-                    depth = 1
-                    j = i + 2
-                    while j < n and depth > 0:
-                        if code[j] == "{":
-                            depth += 1
-                        elif code[j] == "}":
-                            depth -= 1
-                        j += 1
-                    out.append(" " + code[i + 2 : j - 1] + " ")
-                    i = j
-                    continue
-                m = re.match(r"\$([A-Za-z_][A-Za-z0-9_]*)", code[i:])
-                if m:
-                    out.append(" " + m.group(1) + " ")
-                    i += len(m.group(0))
-                    continue
-            i += 1
-            continue
-        if code[i : i + 2] == "//":
-            in_lc = True
-            i += 2
-            continue
-        if code[i : i + 2] == "/*":
-            in_bc = True
-            i += 2
-            continue
-        if code[i : i + 3] == '"""':
-            in_t = True
-            i += 3
-            continue
-        if code[i] == '"':
-            in_s = True
-            i += 1
-            continue
-        out.append(code[i])
-        i += 1
-    return "".join(out)
-
-
-def remove_unused_imports_in_text(text: str) -> str:
-    body = strip_comments_keep_tpl(
-        "\n".join(
-            l for l in text.splitlines()
-            if not l.strip().startswith(("import ", "package "))
-        )
-    )
-    out_lines = []
-    for l in text.splitlines(keepends=True):
-        ls = l.strip()
-        if ls.startswith("import ") and not ls.endswith(".*"):
-            sym = ls.split(".")[-1].strip()
-            if " as " in sym:
-                sym = sym.split(" as ")[-1].strip()
-            if not re.search(r"\b" + re.escape(sym) + r"\b", body):
-                continue
-        out_lines.append(l)
-    return "".join(out_lines)
-
-
-def patch_native_requests_view(path: Path) -> bool:
+# 1. UiStyleHelper.kt
+def patch_ui_style_helper(path: Path) -> bool:
     text, nl = read_text_keep_nl(path)
     orig = text
 
-    text = ensure_import_exact(text, "import android.view.ViewOutlineProvider")
+    for imp in [
+        "import android.graphics.Typeface",
+        "import android.util.TypedValue",
+        "import android.widget.Button",
+    ]:
+        text = ensure_import_exact(text, imp)
 
-    old_fields = """    private val txtTitle: TextView
-    private val btnAdd: Button
-    private val btnRefresh: ImageButton"""
-    new_fields = """    private val txtTitle: TextView
-    private val btnAdd: ImageButton
-    private val btnRefresh: ImageButton"""
-    if old_fields in text:
-        text = text.replace(old_fields, new_fields, 1)
+    old_tail = """        return DemoModeHelper.str(
+            context,
+            if (isCache) R.string.status_cached_at else R.string.status_updated_at,
+            timePart
+        )
+    }
+}"""
 
-    old_refresh_add = """        titleRow.addView(
-            btnRefresh,
-            LayoutParams(dp(38), dp(38)).apply {
-                marginEnd = dp(8)
+    new_tail = """        return DemoModeHelper.str(
+            context,
+            if (isCache) R.string.status_cached_at else R.string.status_updated_at,
+            timePart
+        )
+    }
+
+    enum class ConfirmStyle { ACCENT, WARNING, DANGER }
+
+    fun showConfirmBottomSheet(
+        context: Context,
+        header: String,
+        message: String,
+        positiveLabel: String,
+        negativeLabel: String = DemoModeHelper.str(context, R.string.ui_10cb154e),
+        style: ConfirmStyle = ConfirmStyle.ACCENT,
+        cancelable: Boolean = true,
+        onPositive: () -> Unit,
+        onNegative: (() -> Unit)? = null
+    ) {
+        val headerColorHex = when (style) {
+            ConfirmStyle.DANGER -> negativeTextHex(context)
+            ConfirmStyle.WARNING -> warningIconHex(context)
+            ConfirmStyle.ACCENT -> accentHex(context)
+        }
+        val (gradStart, gradEnd) = when (style) {
+            ConfirmStyle.DANGER -> "#DC2626" to "#B91C1C"
+            ConfirmStyle.WARNING -> "#D97706" to "#B45309"
+            ConfirmStyle.ACCENT -> "#2090D8" to "#1675B5"
+        }
+
+        val root = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(context, 20), dp(context, 4), dp(context, 20), dp(context, 8))
+        }
+        root.addView(
+            TextView(context).apply {
+                text = header.uppercase()
+                setTextColor(parseColorCached(headerColorHex))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                setTypeface(null, Typeface.BOLD)
+                letterSpacing = 0.06f
             }
-        )"""
-    new_refresh_add = """        titleRow.addView(
-            btnRefresh,
-            LayoutParams(dp(38), dp(38))
-        )"""
-    if old_refresh_add in text:
-        text = text.replace(old_refresh_add, new_refresh_add, 1)
+        )
+        root.addView(
+            TextView(context).apply {
+                text = message
+                setTextColor(parseColorCached(textSoftHex(context)))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+                setPadding(0, dp(context, 8), 0, dp(context, 16))
+                applyTabularNums(this)
+            }
+        )
 
-    old_btn_add_and_host = """        btnAdd = Button(context).apply {
+        val dialog = createBottomSheetDialog(context, root)
+        if (!cancelable) {
+            dialog.setCancelable(false)
+            dialog.setCanceledOnTouchOutside(false)
+        }
+
+        val row = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
+        val btnNeg = Button(context).apply {
+            text = negativeLabel
+            isAllCaps = false
+            setTextColor(parseColorCached(textSecondaryHex(context)))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+            background = rippleHairlineBg(context, headerCellHex(context), 12f)
+            setOnClickListener {
+                dialog.dismiss()
+                onNegative?.invoke()
+            }
+        }
+        val btnPos = Button(context).apply {
+            text = positiveLabel
             isAllCaps = false
             setTextColor(Color.WHITE)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
             setTypeface(null, Typeface.BOLD)
-            background = UiStyleHelper.rippleGradientRoundedBg(context, "#2090D8", "#1675B5", 99f)
-            setPadding(dp(14), dp(4), dp(16), dp(4))
-            minHeight = 0
-            minimumHeight = dp(38)
-            compoundDrawablePadding = dp(4)
-            setCompoundDrawables(
-                UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_plus, "#FFFFFF", 15),
-                null,
-                null,
-                null
-            )
-            UiStyleHelper.attachPressScale(this)
-            setOnClickListener { openNewRequest() }
-        }
-        titleRow.addView(btnAdd, LayoutParams(LayoutParams.WRAP_CONTENT, dp(38)))
-        headerArea.addView(titleRow, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-
-        // Yhtenäinen segmenttipalkki liukuvalla valintapillerillä
-        filterSegmentBar = UiStyleHelper.SlidingSegmentBar(context, paddingDp = 4)
-
-        btnFilterActive = makeFilterButton("active")
-        btnFilterOld = makeFilterButton("old")
-        btnFilterRemoved = makeFilterButton("removed")
-
-        filterSegmentBar.addSegmentButton(btnFilterActive, heightDp = 34)
-        filterSegmentBar.addSegmentButton(btnFilterOld, heightDp = 34)
-        filterSegmentBar.addSegmentButton(btnFilterRemoved, heightDp = 34)
-        headerArea.addView(
-            filterSegmentBar,
-            LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
-                topMargin = dp(10)
+            background = rippleGradientRoundedBg(context, gradStart, gradEnd, 12f)
+            attachPressScale(this)
+            setOnClickListener {
+                dialog.dismiss()
+                onPositive()
             }
+        }
+        row.addView(
+            btnNeg,
+            LinearLayout.LayoutParams(0, dp(context, 44), 1f).apply { marginEnd = dp(context, 8) }
         )
+        row.addView(btnPos, LinearLayout.LayoutParams(0, dp(context, 44), 1f))
+        root.addView(row)
+        dialog.show()
+    }
+}"""
 
-        txtStatus = TextView(context).apply {
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-            setPadding(dp(2), dp(8), 0, 0)
-            UiStyleHelper.applyTabularNums(this)
-        }
-        headerArea.addView(txtStatus, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-
-        addView(headerArea, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-
-        swipeRefresh = SwipeRefreshLayout(context).apply {
-            setOnRefreshListener { loadRequests(forceNetwork = true, fromSwipe = true) }
-        }
-
-        val scroll = ScrollView(context).apply {
-            isFillViewport = true
-        }
-        listContainer = LinearLayout(context).apply {
-            orientation = VERTICAL
-            setPadding(dp(14), dp(2), dp(14), dp(14))
-        }
-        scroll.addView(listContainer, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-        swipeRefresh.addView(scroll)
-        addView(swipeRefresh, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))"""
-
-    new_btn_add_and_host = """        headerArea.addView(titleRow, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-
-        // Yhtenäinen segmenttipalkki liukuvalla valintapillerillä
-        filterSegmentBar = UiStyleHelper.SlidingSegmentBar(context, paddingDp = 4)
-
-        btnFilterActive = makeFilterButton("active")
-        btnFilterOld = makeFilterButton("old")
-        btnFilterRemoved = makeFilterButton("removed")
-
-        filterSegmentBar.addSegmentButton(btnFilterActive, heightDp = 34)
-        filterSegmentBar.addSegmentButton(btnFilterOld, heightDp = 34)
-        filterSegmentBar.addSegmentButton(btnFilterRemoved, heightDp = 34)
-        headerArea.addView(
-            filterSegmentBar,
-            LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
-                topMargin = dp(10)
-            }
-        )
-
-        txtStatus = TextView(context).apply {
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-            setPadding(dp(2), dp(8), 0, 0)
-            UiStyleHelper.applyTabularNums(this)
-        }
-        headerArea.addView(txtStatus, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-
-        addView(headerArea, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-
-        val listHost = FrameLayout(context)
-
-        swipeRefresh = SwipeRefreshLayout(context).apply {
-            setOnRefreshListener { loadRequests(forceNetwork = true, fromSwipe = true) }
-        }
-
-        val scroll = ScrollView(context).apply {
-            isFillViewport = true
-            clipToPadding = false
-        }
-        listContainer = LinearLayout(context).apply {
-            orientation = VERTICAL
-            setPadding(dp(14), dp(2), dp(14), dp(88))
-        }
-        scroll.addView(listContainer, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-        swipeRefresh.addView(scroll)
-        listHost.addView(
-            swipeRefresh,
-            FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
-        )
-
-        btnAdd = ImageButton(context).apply {
-            scaleType = ImageView.ScaleType.CENTER
-            contentDescription = DemoModeHelper.str(context, R.string.ui_fb0e4405)
-            setImageDrawable(UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_plus, "#FFFFFF", 22))
-            background = UiStyleHelper.rippleGradientRoundedBg(context, "#259CE8", "#1368A3", 99f)
-            elevation = dp(8).toFloat()
-            outlineProvider = ViewOutlineProvider.BACKGROUND
-            clipToOutline = true
-            UiStyleHelper.attachPressScale(this)
-            setOnClickListener { openNewRequest() }
-        }
-        listHost.addView(
-            btnAdd,
-            FrameLayout.LayoutParams(dp(56), dp(56), Gravity.BOTTOM or Gravity.END).apply {
-                marginEnd = dp(16)
-                bottomMargin = dp(16)
-            }
-        )
-
-        addView(listHost, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))"""
-
-    if old_btn_add_and_host in text:
-        text = text.replace(old_btn_add_and_host, new_btn_add_and_host, 1)
-
-    text = text.replace("        btnAdd.text = DemoModeHelper.str(context, R.string.ui_fb0e4405)\n", "")
-
-    text = remove_unused_imports_in_text(text)
+    if "fun showConfirmBottomSheet(" not in text and old_tail in text:
+        text = text.replace(old_tail, new_tail, 1)
 
     if text != orig:
         write_text_keep_nl(path, text, nl)
-        print("  [PÄIVITETTY] NativeRequestsView.kt: + Lisää siirretty pyöreäksi FAB-napiksi alaoikealle")
+        print("  [PÄIVITETTY] UiStyleHelper.kt: lisätty showConfirmBottomSheet()")
+        return True
+    print("  [OK - jo sovellettu] UiStyleHelper.kt")
+    return False
+
+
+# 2. NativeStampView.kt
+def patch_native_stamp_view(path: Path) -> bool:
+    text, nl = read_text_keep_nl(path)
+    orig = text
+
+    old_block = """        if (needConfirm) {
+            val root = LinearLayout(context).apply {
+                orientation = VERTICAL
+                setPadding(dp(20), dp(4), dp(20), dp(8))
+            }
+            val headerTxt = when {
+                recentTime != null -> DemoModeHelper.str(context, R.string.ui_5896ebea)
+                completedToday != null -> DemoModeHelper.str(context, R.string.ui_d30f5d41)
+                earlyClockOut != null -> DemoModeHelper.str(context, R.string.ui_24eafef5)
+                upcomingShiftStart != null -> DemoModeHelper.str(context, R.string.ui_74bab051)
+                else -> DemoModeHelper.str(context, R.string.ui_21710f05)
+            }
+            val outTimeStr = completedToday?.outDt?.format(FMT_TIME).orEmpty()
+            val bodyTxt = when {
+                recentTime != null -> {
+                    DemoModeHelper.str(context, R.string.stamp_confirm_recent, recentTime)
+                }
+                completedToday != null -> {
+                    DemoModeHelper.str(context, R.string.stamp_confirm_completed_today, outTimeStr)
+                }
+                earlyClockOut != null -> {
+                    val (remMins, endDt) = earlyClockOut
+                    val endStr = endDt.format(FMT_TIME)
+                    val remStr = formatDurationCompact(remMins)
+                    DemoModeHelper.str(context, R.string.stamp_confirm_early_out, endStr, remStr)
+                }
+                upcomingShiftStart != null -> {
+                    val startStr = upcomingShiftStart.format(FMT_TIME)
+                    DemoModeHelper.str(context, R.string.stamp_confirm_early_in, startStr)
+                }
+                else -> {
+                    DemoModeHelper.str(context, R.string.ui_49e624ac)
+                }
+            }
+            root.addView(
+                TextView(context).apply {
+                    text = headerTxt
+                    setTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.warningIconHex(context)))
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                    setTypeface(null, Typeface.BOLD)
+                    letterSpacing = 0.06f
+                }
+            )
+            root.addView(
+                TextView(context).apply {
+                    text = bodyTxt
+                    setTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.textSoftHex(context)))
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
+                    setPadding(0, dp(8), 0, dp(16))
+                    UiStyleHelper.applyTabularNums(this)
+                }
+            )
+            val dialog = UiStyleHelper.createBottomSheetDialog(context, root)
+            val btnRow = LinearLayout(context).apply { orientation = HORIZONTAL }
+            val btnCancel = Button(context).apply {
+                text = DemoModeHelper.str(context, R.string.ui_10cb154e)
+                isAllCaps = false
+                setTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.textSecondaryHex(context)))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+                background = UiStyleHelper.rippleHairlineBg(context, UiStyleHelper.headerCellHex(context), 12f)
+                setOnClickListener { dialog.dismiss() }
+            }
+            val btnConfirm = Button(context).apply {
+                text = DemoModeHelper.str(context, R.string.ui_faead0f5)
+                isAllCaps = false
+                setTextColor(Color.WHITE)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+                setTypeface(null, Typeface.BOLD)
+                background = UiStyleHelper.rippleGradientRoundedBg(context, "#D97706", "#B45309", 12f)
+                UiStyleHelper.attachPressScale(this)
+                setOnClickListener {
+                    dialog.dismiss()
+                    executePunchNow()
+                }
+            }
+            btnRow.addView(btnCancel, LayoutParams(0, dp(44), 1f).apply { marginEnd = dp(8) })
+            btnRow.addView(btnConfirm, LayoutParams(0, dp(44), 1f))
+            root.addView(btnRow)
+            dialog.show()
+            return
+        }"""
+
+    new_block = """        if (needConfirm) {
+            val headerTxt = when {
+                recentTime != null -> DemoModeHelper.str(context, R.string.ui_5896ebea)
+                completedToday != null -> DemoModeHelper.str(context, R.string.ui_d30f5d41)
+                earlyClockOut != null -> DemoModeHelper.str(context, R.string.ui_24eafef5)
+                upcomingShiftStart != null -> DemoModeHelper.str(context, R.string.ui_74bab051)
+                else -> DemoModeHelper.str(context, R.string.ui_21710f05)
+            }
+            val outTimeStr = completedToday?.outDt?.format(FMT_TIME).orEmpty()
+            val bodyTxt = when {
+                recentTime != null -> {
+                    DemoModeHelper.str(context, R.string.stamp_confirm_recent, recentTime)
+                }
+                completedToday != null -> {
+                    DemoModeHelper.str(context, R.string.stamp_confirm_completed_today, outTimeStr)
+                }
+                earlyClockOut != null -> {
+                    val (remMins, endDt) = earlyClockOut
+                    val endStr = endDt.format(FMT_TIME)
+                    val remStr = formatDurationCompact(remMins)
+                    DemoModeHelper.str(context, R.string.stamp_confirm_early_out, endStr, remStr)
+                }
+                upcomingShiftStart != null -> {
+                    val startStr = upcomingShiftStart.format(FMT_TIME)
+                    DemoModeHelper.str(context, R.string.stamp_confirm_early_in, startStr)
+                }
+                else -> {
+                    DemoModeHelper.str(context, R.string.ui_49e624ac)
+                }
+            }
+            UiStyleHelper.showConfirmBottomSheet(
+                context = context,
+                header = headerTxt,
+                message = bodyTxt,
+                positiveLabel = DemoModeHelper.str(context, R.string.ui_faead0f5),
+                style = UiStyleHelper.ConfirmStyle.WARNING,
+                onPositive = { executePunchNow() }
+            )
+            return
+        }"""
+
+    if old_block in text:
+        text = text.replace(old_block, new_block, 1)
+
+    if text != orig:
+        write_text_keep_nl(path, text, nl)
+        print("  [PÄIVITETTY] NativeStampView.kt: showConfirmBottomSheet()")
+        return True
+    print("  [OK - jo sovellettu] NativeStampView.kt")
+    return False
+
+
+# 3. NativeRequestsFormSheet.kt
+def patch_native_requests_form_sheet(path: Path) -> bool:
+    text, nl = read_text_keep_nl(path)
+    orig = text
+
+    old_block = """        btnDelete.setOnClickListener {
+            UiStyleHelper.performTickHaptic(it)
+            val confirmRoot = LinearLayout(context).apply {
+                orientation = VERTICAL
+                setPadding(dp(20), dp(4), dp(20), dp(8))
+            }
+            confirmRoot.addView(
+                TextView(context).apply {
+                    text = DemoModeHelper.str(context, R.string.ui_be4a5692)
+                    setTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.negativeTextHex(context)))
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                    setTypeface(null, Typeface.BOLD)
+                    letterSpacing = 0.06f
+                }
+            )
+            confirmRoot.addView(
+                TextView(context).apply {
+                    text = DemoModeHelper.str(context, R.string.ui_e417068c)
+                    setTextColor(secondaryColor)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+                    setPadding(0, dp(8), 0, dp(16))
+                }
+            )
+            val confirmSheet = UiStyleHelper.createBottomSheetDialog(context, confirmRoot)
+            val cRow = LinearLayout(context).apply { orientation = HORIZONTAL }
+            val bNo = Button(context).apply {
+                text = DemoModeHelper.str(context, R.string.ui_10cb154e)
+                isAllCaps = false
+                setTextColor(secondaryColor)
+                background = UiStyleHelper.rippleHairlineBg(context, btnBg, 12f)
+                setOnClickListener { confirmSheet.dismiss() }
+            }
+            val bYes = Button(context).apply {
+                text = DemoModeHelper.str(context, R.string.ui_f8c6aad9)
+                isAllCaps = false
+                setTextColor(Color.WHITE)
+                setTypeface(null, Typeface.BOLD)
+                background = UiStyleHelper.rippleGradientRoundedBg(context, "#DC2626", "#B91C1C", 12f)
+                setOnClickListener {
+                    confirmSheet.dismiss()
+                    txtErr.visibility = View.GONE
+                    setBusy(true)
+                    activeFormJob?.cancel()
+                    activeFormJob = scope.launch {
+                        val delRes = NumeronRequestsApi.submitRequestForm(
+                            context = context,
+                            formState = activeState,
+                            selectedTypeId = selectedTypeId,
+                            isFullDay = isFullDay,
+                            dateFromText = dateFrom.format(fmtDmy),
+                            timeFromText = timeFrom.format(fmtHm),
+                            dateToText = dateTo.format(fmtDmy),
+                            timeToText = timeTo.format(fmtHm),
+                            infoText = editInfo.text?.toString()?.trim().orEmpty(),
+                            isDelete = true
+                        )
+                        if (!dialog.isShowing) return@launch
+                        setBusy(false)
+                        when (delRes) {
+                            is RequestSubmitResult.Success -> {
+                                UiStyleHelper.performStampSuccessHaptic(context)
+                                dialog.dismiss()
+                                refreshAfterWebEdit()
+                                onRequestSaved?.invoke()
+                                Toast.makeText(
+                                    context,
+                                    DemoModeHelper.str(context, R.string.ui_7de7c34c),
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }
+                            is RequestSubmitResult.Rejected -> {
+                                UiStyleHelper.performStampErrorHaptic(context)
+                                txtErr.text = delRes.message
+                                txtErr.visibility = View.VISIBLE
+                            }
+                            is RequestSubmitResult.Failed -> {
+                                UiStyleHelper.performStampErrorHaptic(context)
+                                txtErr.text = delRes.message
+                                txtErr.visibility = View.VISIBLE
+                            }
+                        }
+                    }
+                }
+            }
+            cRow.addView(bNo, LayoutParams(0, dp(44), 1f).apply { marginEnd = dp(8) })
+            cRow.addView(bYes, LayoutParams(0, dp(44), 1f))
+            confirmRoot.addView(cRow)
+            confirmSheet.show()
+        }"""
+
+    new_block = """        btnDelete.setOnClickListener {
+            UiStyleHelper.performTickHaptic(it)
+            UiStyleHelper.showConfirmBottomSheet(
+                context = context,
+                header = DemoModeHelper.str(context, R.string.ui_be4a5692),
+                message = DemoModeHelper.str(context, R.string.ui_e417068c),
+                positiveLabel = DemoModeHelper.str(context, R.string.ui_f8c6aad9),
+                style = UiStyleHelper.ConfirmStyle.DANGER,
+                onPositive = {
+                    txtErr.visibility = View.GONE
+                    setBusy(true)
+                    activeFormJob?.cancel()
+                    activeFormJob = scope.launch {
+                        val delRes = NumeronRequestsApi.submitRequestForm(
+                            context = context,
+                            formState = activeState,
+                            selectedTypeId = selectedTypeId,
+                            isFullDay = isFullDay,
+                            dateFromText = dateFrom.format(fmtDmy),
+                            timeFromText = timeFrom.format(fmtHm),
+                            dateToText = dateTo.format(fmtDmy),
+                            timeToText = timeTo.format(fmtHm),
+                            infoText = editInfo.text?.toString()?.trim().orEmpty(),
+                            isDelete = true
+                        )
+                        if (!dialog.isShowing) return@launch
+                        setBusy(false)
+                        when (delRes) {
+                            is RequestSubmitResult.Success -> {
+                                UiStyleHelper.performStampSuccessHaptic(context)
+                                dialog.dismiss()
+                                refreshAfterWebEdit()
+                                onRequestSaved?.invoke()
+                                Toast.makeText(
+                                    context,
+                                    DemoModeHelper.str(context, R.string.ui_7de7c34c),
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }
+                            is RequestSubmitResult.Rejected -> {
+                                UiStyleHelper.performStampErrorHaptic(context)
+                                txtErr.text = delRes.message
+                                txtErr.visibility = View.VISIBLE
+                            }
+                            is RequestSubmitResult.Failed -> {
+                                UiStyleHelper.performStampErrorHaptic(context)
+                                txtErr.text = delRes.message
+                                txtErr.visibility = View.VISIBLE
+                            }
+                        }
+                    }
+                }
+            )
+        }"""
+
+    if old_block in text:
+        text = text.replace(old_block, new_block, 1)
+
+    if text != orig:
+        write_text_keep_nl(path, text, nl)
+        print("  [PÄIVITETTY] NativeRequestsFormSheet.kt: showConfirmBottomSheet()")
+        return True
+    print("  [OK - jo sovellettu] NativeRequestsFormSheet.kt")
+    return False
+
+
+# 4. NativeStampFormSheet.kt
+def patch_native_stamp_form_sheet(path: Path) -> bool:
+    text, nl = read_text_keep_nl(path)
+    orig = text
+
+    old_block = """            UiStyleHelper.performTickHaptic(it)
+            val confirmRoot = LinearLayout(context).apply {
+                orientation = VERTICAL
+                setPadding(dp(20), dp(4), dp(20), dp(8))
+            }
+            confirmRoot.addView(
+                TextView(context).apply {
+                    text = DemoModeHelper.str(context, R.string.ui_12218c3f)
+                    setTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.negativeTextHex(context)))
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                    setTypeface(null, Typeface.BOLD)
+                    letterSpacing = 0.06f
+                }
+            )
+            confirmRoot.addView(
+                TextView(context).apply {
+                    text = DemoModeHelper.str(context, R.string.ui_df0d8d68)
+                    setTextColor(secondaryColor)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+                    setPadding(0, dp(8), 0, dp(16))
+                }
+            )
+            val confirmSheet = UiStyleHelper.createBottomSheetDialog(context, confirmRoot)
+            val cRow = LinearLayout(context).apply { orientation = HORIZONTAL }
+            val bNo = Button(context).apply {
+                text = DemoModeHelper.str(context, R.string.ui_10cb154e)
+                isAllCaps = false
+                setTextColor(secondaryColor)
+                background = UiStyleHelper.rippleHairlineBg(context, btnBg, 12f)
+                setOnClickListener { confirmSheet.dismiss() }
+            }
+            val bYes = Button(context).apply {
+                text = DemoModeHelper.str(context, R.string.ui_f8c6aad9)
+                isAllCaps = false
+                setTextColor(Color.WHITE)
+                setTypeface(null, Typeface.BOLD)
+                background = UiStyleHelper.rippleGradientRoundedBg(context, "#DC2626", "#B91C1C", 12f)
+                setOnClickListener {
+                    confirmSheet.dismiss()
+                    txtSheetError.visibility = View.GONE
+                    setSheetBusy(true)
+                    activeStampSheetJob?.cancel()
+                    activeStampSheetJob = scope.launch deleteStampJob@{
+                        val delRes = NumeronApiClient.deleteStamp(context, panelState.stampId, note)
+                        if (!dialog.isShowing) return@deleteStampJob
+                        setSheetBusy(false)
+                        when (delRes) {
+                            is StampSubmitResult.Success -> {
+                                UiStyleHelper.performStampSuccessHaptic(context)
+                                dialog.dismiss()
+                                delRes.updatedState?.let {
+                                    currentState = it
+                                    lastNetworkFetchMs = System.currentTimeMillis()
+                                    renderStateIfChanged(it, forceRender = true)
+                                } ?: loadState(forceNetwork = true, fromSwipe = false)
+                                ShiftWidgetProvider.updateAllWidgets(context)
+                                QuickStampTileService.requestTileUpdate(context)
+                                Toast.makeText(
+                                    context,
+                                    DemoModeHelper.str(context, R.string.ui_4d6f1f6b),
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }
+                            is StampSubmitResult.ValidationRejected -> {
+                                UiStyleHelper.performStampErrorHaptic(context)
+                                txtSheetError.text = delRes.message
+                                txtSheetError.visibility = View.VISIBLE
+                            }
+                            is StampSubmitResult.Failed -> {
+                                UiStyleHelper.performStampErrorHaptic(context)
+                                txtSheetError.text = delRes.message
+                                txtSheetError.visibility = View.VISIBLE
+                            }
+                            else -> {}
+                        }
+                    }
+                }
+            }
+            cRow.addView(bNo, LayoutParams(0, dp(44), 1f).apply { marginEnd = dp(8) })
+            cRow.addView(bYes, LayoutParams(0, dp(44), 1f))
+            confirmRoot.addView(cRow)
+            confirmSheet.show()"""
+
+    new_block = """            UiStyleHelper.performTickHaptic(it)
+            UiStyleHelper.showConfirmBottomSheet(
+                context = context,
+                header = DemoModeHelper.str(context, R.string.ui_12218c3f),
+                message = DemoModeHelper.str(context, R.string.ui_df0d8d68),
+                positiveLabel = DemoModeHelper.str(context, R.string.ui_f8c6aad9),
+                style = UiStyleHelper.ConfirmStyle.DANGER,
+                onPositive = {
+                    txtSheetError.visibility = View.GONE
+                    setSheetBusy(true)
+                    activeStampSheetJob?.cancel()
+                    activeStampSheetJob = scope.launch deleteStampJob@{
+                        val delRes = NumeronApiClient.deleteStamp(context, panelState.stampId, note)
+                        if (!dialog.isShowing) return@deleteStampJob
+                        setSheetBusy(false)
+                        when (delRes) {
+                            is StampSubmitResult.Success -> {
+                                UiStyleHelper.performStampSuccessHaptic(context)
+                                dialog.dismiss()
+                                delRes.updatedState?.let {
+                                    currentState = it
+                                    lastNetworkFetchMs = System.currentTimeMillis()
+                                    renderStateIfChanged(it, forceRender = true)
+                                } ?: loadState(forceNetwork = true, fromSwipe = false)
+                                ShiftWidgetProvider.updateAllWidgets(context)
+                                QuickStampTileService.requestTileUpdate(context)
+                                Toast.makeText(
+                                    context,
+                                    DemoModeHelper.str(context, R.string.ui_4d6f1f6b),
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }
+                            is StampSubmitResult.ValidationRejected -> {
+                                UiStyleHelper.performStampErrorHaptic(context)
+                                txtSheetError.text = delRes.message
+                                txtSheetError.visibility = View.VISIBLE
+                            }
+                            is StampSubmitResult.Failed -> {
+                                UiStyleHelper.performStampErrorHaptic(context)
+                                txtSheetError.text = delRes.message
+                                txtSheetError.visibility = View.VISIBLE
+                            }
+                            else -> {}
+                        }
+                    }
+                }
+            )"""
+
+    if old_block in text:
+        text = text.replace(old_block, new_block, 1)
+
+    if text != orig:
+        write_text_keep_nl(path, text, nl)
+        print("  [PÄIVITETTY] NativeStampFormSheet.kt: showConfirmBottomSheet()")
+        return True
+    print("  [OK - jo sovellettu] NativeStampFormSheet.kt")
+    return False
+
+
+# 5. NativeShiftsDialogs.kt
+def patch_native_shifts_dialogs(path: Path) -> bool:
+    text, nl = read_text_keep_nl(path)
+    orig = text
+
+    old_block = """            fun showBalanceConfirmDialog(isRemove: Boolean) {
+                val cRoot = LinearLayout(context).apply {
+                    orientation = VERTICAL
+                    setPadding(dp(20), dp(4), dp(20), dp(6))
+                }
+                cRoot.addView(
+                    TextView(context).apply {
+                        text = if (isRemove) {
+                            DemoModeHelper.str(context, R.string.ui_cd7983f8)
+                        } else {
+                            DemoModeHelper.str(context, R.string.ui_f4804d6a)
+                        }
+                        setTextColor(
+                            UiStyleHelper.parseColorCached(
+                                if (isRemove) UiStyleHelper.negativeTextHex(context) else UiStyleHelper.accentHex(context)
+                            )
+                        )
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                        setTypeface(null, Typeface.BOLD)
+                        letterSpacing = 0.06f
+                    }
+                )
+                cRoot.addView(
+                    TextView(context).apply {
+                        text = if (isRemove) {
+                            DemoModeHelper.str(context, R.string.ui_949e0355)
+                        } else {
+                            DemoModeHelper.str(context, R.string.ui_5a92e504)
+                        }
+                        setTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.textSecondaryHex(context)))
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+                        setPadding(0, dp(8), 0, dp(14))
+                        UiStyleHelper.applyTabularNums(this)
+                    }
+                )
+                val cDialog = UiStyleHelper.createBottomSheetDialog(context, cRoot)
+                val cRow = LinearLayout(context).apply {
+                    orientation = HORIZONTAL
+                }
+                val btnConfirm = Button(context).apply {
+                    text = if (isRemove) {
+                        DemoModeHelper.str(context, R.string.ui_c97714bb)
+                    } else {
+                        DemoModeHelper.str(context, R.string.ui_23e7274c)
+                    }
+                    isAllCaps = false
+                    setTextColor(Color.WHITE)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+                    setTypeface(null, Typeface.BOLD)
+                    background = if (isRemove) {
+                        UiStyleHelper.rippleGradientRoundedBg(context, "#DC2626", "#991B1B", 12f)
+                    } else {
+                        UiStyleHelper.rippleGradientRoundedBg(context, "#2090D8", "#1675B5", 12f)
+                    }
+                    setOnClickListener {
+                        cDialog.dismiss()
+                        if (isRemove) {
+                            PeriodBalanceManager.removeBaseline(context, periodStart)
+                            dialog.dismiss()
+                            renderCalendarGridIfChanged(forceRender = true)
+                            Toast.makeText(
+                                context,
+                                DemoModeHelper.str(context, R.string.ui_55e9c185),
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        } else if (PeriodBalanceManager.saveManualBaseline(context, periodStart, periodEnd, combinedMap)) {
+                            dialog.dismiss()
+                            renderCalendarGridIfChanged(forceRender = true)
+                            Toast.makeText(
+                                context,
+                                DemoModeHelper.str(context, R.string.ui_b05daec9),
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                    }
+                }
+                val btnCancel = Button(context).apply {
+                    text = DemoModeHelper.str(context, R.string.ui_10cb154e)
+                    isAllCaps = false
+                    setTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.textMutedHex(context)))
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+                    background = UiStyleHelper.rippleHairlineBg(context, btnBg, 12f)
+                    setOnClickListener { cDialog.dismiss() }
+                }
+                cRow.addView(btnConfirm, LayoutParams(0, dp(42), 1f).apply { marginEnd = dp(8) })
+                cRow.addView(btnCancel, LayoutParams(0, dp(42), 1f))
+                cRoot.addView(cRow)
+                cDialog.show()
+            }"""
+
+    new_block = """            fun showBalanceConfirmDialog(isRemove: Boolean) {
+                UiStyleHelper.showConfirmBottomSheet(
+                    context = context,
+                    header = if (isRemove) {
+                        DemoModeHelper.str(context, R.string.ui_cd7983f8)
+                    } else {
+                        DemoModeHelper.str(context, R.string.ui_f4804d6a)
+                    },
+                    message = if (isRemove) {
+                        DemoModeHelper.str(context, R.string.ui_949e0355)
+                    } else {
+                        DemoModeHelper.str(context, R.string.ui_5a92e504)
+                    },
+                    positiveLabel = if (isRemove) {
+                        DemoModeHelper.str(context, R.string.ui_c97714bb)
+                    } else {
+                        DemoModeHelper.str(context, R.string.ui_23e7274c)
+                    },
+                    style = if (isRemove) UiStyleHelper.ConfirmStyle.DANGER else UiStyleHelper.ConfirmStyle.ACCENT,
+                    onPositive = {
+                        if (isRemove) {
+                            PeriodBalanceManager.removeBaseline(context, periodStart)
+                            dialog.dismiss()
+                            renderCalendarGridIfChanged(forceRender = true)
+                            Toast.makeText(
+                                context,
+                                DemoModeHelper.str(context, R.string.ui_55e9c185),
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        } else if (PeriodBalanceManager.saveManualBaseline(context, periodStart, periodEnd, combinedMap)) {
+                            dialog.dismiss()
+                            renderCalendarGridIfChanged(forceRender = true)
+                            Toast.makeText(
+                                context,
+                                DemoModeHelper.str(context, R.string.ui_b05daec9),
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                    }
+                )
+            }"""
+
+    if old_block in text:
+        text = text.replace(old_block, new_block, 1)
+
+    if text != orig:
+        write_text_keep_nl(path, text, nl)
+        print("  [PÄIVITETTY] NativeShiftsDialogs.kt: showConfirmBottomSheet() & yhtenäinen nappijärjestys")
+        return True
+    print("  [OK - jo sovellettu] NativeShiftsDialogs.kt")
+    return False
+
+
+# 6. SettingsDialogComponents.kt
+def patch_settings_dialog_components(path: Path) -> bool:
+    text, nl = read_text_keep_nl(path)
+    orig = text
+
+    old_block = """    fun showConfirmSheet(
+        header: String,
+        message: String,
+        positiveLabel: String,
+        negativeLabel: String,
+        positiveDanger: Boolean,
+        onPositive: () -> Unit,
+        onNegative: () -> Unit
+    ) {
+        val sheetContent = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(4), dp(20), dp(8))
+        }
+        sheetContent.addView(TextView(context).apply {
+            text = header.uppercase()
+            setTextColor(if (positiveDanger) warnIconColor else accentColor)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            setTypeface(null, Typeface.BOLD)
+            letterSpacing = 0.06f
+        })
+        sheetContent.addView(TextView(context).apply {
+            text = message
+            setTextColor(softTextColor)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            setPadding(0, dp(8), 0, dp(16))
+        })
+        val sheet = UiStyleHelper.createBottomSheetDialog(context, sheetContent)
+        sheet.setCancelable(false)
+        sheet.setCanceledOnTouchOutside(false)
+        val row = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
+        val bNeg = Button(context).apply {
+            text = negativeLabel
+            isAllCaps = false
+            setTextColor(secondaryTextColor)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+            background = UiStyleHelper.rippleHairlineBg(context, themeBtnHex, 12f)
+            setOnClickListener {
+                sheet.dismiss()
+                onNegative()
+            }
+        }
+        val bPos = Button(context).apply {
+            text = positiveLabel
+            isAllCaps = false
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+            setTypeface(null, Typeface.BOLD)
+            background = if (positiveDanger) {
+                UiStyleHelper.rippleGradientRoundedBg(context, "#DC2626", "#B91C1C", 12f)
+            } else {
+                UiStyleHelper.rippleGradientRoundedBg(context, "#2090D8", "#1675B5", 12f)
+            }
+            UiStyleHelper.attachPressScale(this)
+            setOnClickListener {
+                sheet.dismiss()
+                onPositive()
+            }
+        }
+        row.addView(bNeg, LinearLayout.LayoutParams(0, dp(44), 1f).apply { marginEnd = dp(8) })
+        row.addView(bPos, LinearLayout.LayoutParams(0, dp(44), 1f))
+        sheetContent.addView(row)
+        sheet.show()
+    }"""
+
+    new_block = """    fun showConfirmSheet(
+        header: String,
+        message: String,
+        positiveLabel: String,
+        negativeLabel: String,
+        positiveDanger: Boolean,
+        onPositive: () -> Unit,
+        onNegative: () -> Unit
+    ) {
+        UiStyleHelper.showConfirmBottomSheet(
+            context = context,
+            header = header,
+            message = message,
+            positiveLabel = positiveLabel,
+            negativeLabel = negativeLabel,
+            style = if (positiveDanger) UiStyleHelper.ConfirmStyle.DANGER else UiStyleHelper.ConfirmStyle.ACCENT,
+            cancelable = false,
+            onPositive = onPositive,
+            onNegative = onNegative
+        )
+    }"""
+
+    if old_block in text:
+        text = text.replace(old_block, new_block, 1)
+
+    if text != orig:
+        write_text_keep_nl(path, text, nl)
+        print("  [PÄIVITETTY] SettingsDialogComponents.kt: showConfirmSheet() -> showConfirmBottomSheet()")
+        return True
+    print("  [OK - jo sovellettu] SettingsDialogComponents.kt")
+    return False
+
+
+
+
+# 7. NativeRequestsView.kt: poista Poistetut-välilehti, suodata aktiiviset pois Menneet-välilehdeltä,
+#    tyhjän tilan ohjeistus sekä haku- ja suodatustoiminto (status, vuosi, tyyppi, teksti)
+def patch_native_requests_view_structure(path: Path) -> bool:
+    text, nl = read_text_keep_nl(path)
+    orig = text
+
+    for imp in [
+        "import android.text.Editable",
+        "import android.text.TextWatcher",
+        "import android.widget.EditText",
+        "import android.widget.HorizontalScrollView",
+    ]:
+        text = ensure_import_exact(text, imp)
+
+    text = text.replace("    private val btnFilterRemoved: Button\n", "")
+    text = text.replace('        btnFilterRemoved = makeFilterButton("removed")\n', "")
+    text = text.replace("        filterSegmentBar.addSegmentButton(btnFilterRemoved, heightDp = 34)\n", "")
+    text = text.replace("        btnFilterRemoved.text = DemoModeHelper.str(context, R.string.ui_573b3088)\n", "")
+    text = text.replace('val order = listOf("active", "old", "removed")', 'val order = listOf("active", "old")')
+
+    old_update_styles = """        val idx = when (currentFilter) {
+            "old" -> 1
+            "removed" -> 2
+            else -> 0
+        }"""
+    new_update_styles = """        val idx = when (currentFilter) {
+            "old" -> 1
+            else -> 0
+        }"""
+    if old_update_styles in text:
+        text = text.replace(old_update_styles, new_update_styles, 1)
+
+    # Add search/filter state fields + btnSearch
+    old_state_fields = """    private val btnRefresh: ImageButton"""
+    new_state_fields = """    private var searchQuery: String = ""
+    private var statusFilterCode: Int? = null
+    private var yearFilter: Int? = null
+    private var typeFilter: String? = null
+
+    private val btnSearch: ImageButton
+    private val btnRefresh: ImageButton"""
+    if "private val btnSearch: ImageButton" not in text and old_state_fields in text:
+        text = text.replace(old_state_fields, new_state_fields, 1)
+
+    # Add btnSearch in titleRow right before btnRefresh
+    old_refresh_init = """        btnRefresh = ImageButton(context).apply {"""
+    new_search_and_refresh = """        btnSearch = ImageButton(context).apply {
+            scaleType = ImageView.ScaleType.CENTER
+            setPadding(0, 0, 0, 0)
+            contentDescription = DemoModeHelper.str(context, R.string.req_filter_title)
+            setOnClickListener {
+                UiStyleHelper.performTickHaptic(it)
+                openFilterSheet()
+            }
+        }
+        titleRow.addView(
+            btnSearch,
+            LayoutParams(dp(38), dp(38)).apply {
+                marginEnd = dp(8)
+            }
+        )
+
+        btnRefresh = ImageButton(context).apply {"""
+    if "btnSearch = ImageButton(context)" not in text and old_refresh_init in text:
+        text = text.replace(old_refresh_init, new_search_and_refresh, 1)
+
+    # Style btnSearch in applyThemeColors
+    old_refresh_theme = """        btnRefresh.setImageDrawable(UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_refresh, accent))
+        btnRefresh.background = UiStyleHelper.rippleHairlineBg(context, headerBtn, 99f, strokeHex = null)"""
+    new_refresh_theme = """        btnRefresh.setImageDrawable(UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_refresh, accent))
+        btnRefresh.background = UiStyleHelper.rippleHairlineBg(context, headerBtn, 99f, strokeHex = null)
+        updateSearchButtonStyle()"""
+    if "updateSearchButtonStyle()" not in text and old_refresh_theme in text:
+        text = text.replace(old_refresh_theme, new_refresh_theme, 1)
+
+    # Update renderRequests: filter activeIds on "old", apply search/status/year/type filters,
+    # show filter summary bar + improved empty state
+    old_empty = """    private fun renderRequests(items: List<PersonRequestItem>) {
+        listContainer.removeAllViews()
+        val cardHex = UiStyleHelper.cardHex(context)
+        val mutedColor = UiStyleHelper.parseColorCached(UiStyleHelper.textMutedHex(context))
+
+        if (items.isEmpty()) {
+            val emptyCard = TextView(context).apply {
+                text = DemoModeHelper.str(context, R.string.ui_e27aa8ff)
+                setTextColor(mutedColor)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+                gravity = Gravity.CENTER
+                background = UiStyleHelper.cardCornerAccentBg(context, cardHex, 16f, UiStyleHelper.accentHex(context), strong = false)
+                setPadding(dp(16), dp(26), dp(16), dp(26))
+            }
+            listContainer.addView(emptyCard, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+            return
+        }"""
+
+    new_empty = """    private fun hasActiveRequestFilters(): Boolean =
+        searchQuery.isNotBlank() || statusFilterCode != null || yearFilter != null || typeFilter != null
+
+    private fun clearRequestFilters() {
+        searchQuery = ""
+        statusFilterCode = null
+        yearFilter = null
+        typeFilter = null
+        updateSearchButtonStyle()
+        lastRenderedItems?.let { renderRequests(it) }
+    }
+
+    private fun updateSearchButtonStyle() {
+        val headerBtn = UiStyleHelper.headerCellHex(context)
+        val accent = UiStyleHelper.accentHex(context)
+        if (hasActiveRequestFilters()) {
+            btnSearch.setImageDrawable(UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_search, "#FFFFFF"))
+            btnSearch.background = UiStyleHelper.rippleGradientRoundedBg(context, "#2090D8", "#1675B5", 99f)
+        } else {
+            btnSearch.setImageDrawable(UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_search, accent))
+            btnSearch.background = UiStyleHelper.rippleHairlineBg(context, headerBtn, 99f, strokeHex = null)
+        }
+    }
+
+    private fun baseTabItems(rawItems: List<PersonRequestItem>): List<PersonRequestItem> {
+        if (currentFilter != "old") return rawItems
+        val activeIds = memoryByFilter["active"]?.first?.mapTo(HashSet()) { it.id }.orEmpty()
+        return if (activeIds.isNotEmpty()) rawItems.filterNot { it.id in activeIds } else rawItems
+    }
+
+    private fun applyRequestFilters(baseItems: List<PersonRequestItem>): List<PersonRequestItem> {
+        val q = searchQuery.trim().lowercase()
+        return baseItems.filter { item ->
+            val okStatus = statusFilterCode == null ||
+                ShiftRequestsHelper.resolveStatusCode(item.statusCode, item.statusDescription) == statusFilterCode
+            val okYear = yearFilter == null ||
+                item.dateFrom?.year == yearFilter ||
+                item.dateTo?.year == yearFilter
+            val okType = typeFilter == null || item.type.equals(typeFilter, ignoreCase = true)
+            val okQuery = q.isEmpty() ||
+                item.type.lowercase().contains(q) ||
+                item.info.lowercase().contains(q) ||
+                item.approvedBy.lowercase().contains(q) ||
+                item.statusDescription.lowercase().contains(q)
+            okStatus && okYear && okType && okQuery
+        }
+    }
+
+    private fun openFilterSheet() {
+        val baseItems = baseTabItems(lastRenderedItems.orEmpty())
+        val accentHex = UiStyleHelper.accentHex(context)
+        val primaryColor = UiStyleHelper.parseColorCached(UiStyleHelper.textPrimaryHex(context))
+        val secondaryColor = UiStyleHelper.parseColorCached(UiStyleHelper.textSecondaryHex(context))
+        val mutedColor = UiStyleHelper.parseColorCached(UiStyleHelper.textMutedHex(context))
+        val chipBg = UiStyleHelper.headerCellHex(context)
+
+        val root = LinearLayout(context).apply {
+            orientation = VERTICAL
+            setPadding(dp(20), dp(4), dp(20), dp(12))
+        }
+
+        val headerRow = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        headerRow.addView(
+            TextView(context).apply {
+                text = DemoModeHelper.str(context, R.string.req_filter_title)
+                setTextColor(primaryColor)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
+                setTypeface(null, Typeface.BOLD)
+            },
+            LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)
+        )
+        val btnClearTop = Button(context).apply {
+            text = DemoModeHelper.str(context, R.string.req_filter_clear)
+            isAllCaps = false
+            setTextColor(UiStyleHelper.parseColorCached(accentHex))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            setTypeface(null, Typeface.BOLD)
+            background = UiStyleHelper.rippleHairlineBg(context, chipBg, 10f)
+            setPadding(dp(12), dp(2), dp(12), dp(2))
+            minHeight = 0
+            minimumHeight = dp(32)
+            visibility = if (hasActiveRequestFilters()) View.VISIBLE else View.GONE
+        }
+        headerRow.addView(btnClearTop, LayoutParams(LayoutParams.WRAP_CONTENT, dp(32)))
+        root.addView(headerRow, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+
+        val editSearch = EditText(context).apply {
+            hint = DemoModeHelper.str(context, R.string.req_filter_search_hint)
+            setText(searchQuery)
+            setSelection(searchQuery.length)
+            setTextColor(primaryColor)
+            setHintTextColor(mutedColor)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            isSingleLine = true
+            background = UiStyleHelper.hairlineBg(context, UiStyleHelper.cardAltHex(context), 12f, UiStyleHelper.hairlineHex(context))
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+        }
+        root.addView(
+            editSearch,
+            LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { topMargin = dp(12) }
+        )
+
+        fun addSectionLabel(textStr: String) {
+            root.addView(
+                TextView(context).apply {
+                    text = textStr.uppercase()
+                    setTextColor(mutedColor)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+                    setTypeface(null, Typeface.BOLD)
+                    letterSpacing = 0.06f
+                    setPadding(dp(2), dp(14), 0, dp(6))
+                }
+            )
+        }
+
+        val chipRefreshers = mutableListOf<() -> Unit>()
+        fun notifyFiltersChanged() {
+            updateSearchButtonStyle()
+            btnClearTop.visibility = if (hasActiveRequestFilters()) View.VISIBLE else View.GONE
+            chipRefreshers.forEach { it() }
+            lastRenderedItems?.let { renderRequests(it) }
+        }
+
+        fun <T> addChipRow(options: List<Pair<T?, String>>, getSelected: () -> T?, onSelect: (T?) -> Unit) {
+            val hsv = HorizontalScrollView(context).apply { isHorizontalScrollBarEnabled = false }
+            val row = LinearLayout(context).apply { orientation = HORIZONTAL }
+            val btns = mutableListOf<Pair<T?, Button>>()
+            for ((value, label) in options) {
+                val b = Button(context).apply {
+                    text = label
+                    isAllCaps = false
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                    setPadding(dp(12), dp(4), dp(12), dp(4))
+                    minHeight = 0
+                    minimumHeight = dp(34)
+                    setOnClickListener {
+                        UiStyleHelper.performTickHaptic(it)
+                        onSelect(value)
+                        notifyFiltersChanged()
+                    }
+                }
+                row.addView(b, LayoutParams(LayoutParams.WRAP_CONTENT, dp(34)).apply { marginEnd = dp(8) })
+                btns.add(value to b)
+            }
+            val refreshRow = {
+                val sel = getSelected()
+                for ((value, b) in btns) {
+                    val active = (value == sel)
+                    b.setTextColor(if (active) Color.WHITE else secondaryColor)
+                    b.setTypeface(null, if (active) Typeface.BOLD else Typeface.NORMAL)
+                    b.background = if (active) {
+                        UiStyleHelper.rippleGradientRoundedBg(context, "#2090D8", "#1675B5", 99f)
+                    } else {
+                        UiStyleHelper.rippleHairlineBg(context, chipBg, 99f)
+                    }
+                }
+            }
+            refreshRow()
+            chipRefreshers.add(refreshRow)
+            hsv.addView(row)
+            root.addView(hsv, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        }
+
+        val allLabel = DemoModeHelper.str(context, R.string.req_filter_all)
+        addSectionLabel(DemoModeHelper.str(context, R.string.req_filter_status))
+        val statusOptions = mutableListOf<Pair<Int?, String>>(
+            null to allLabel,
+            10 to DemoModeHelper.str(context, R.string.req_status_pending),
+            50 to DemoModeHelper.str(context, R.string.req_status_approved),
+            80 to DemoModeHelper.str(context, R.string.req_status_rejected)
+        )
+        if (baseItems.any { ShiftRequestsHelper.resolveStatusCode(it.statusCode, it.statusDescription) == 40 }) {
+            statusOptions.add(40 to DemoModeHelper.str(context, R.string.req_status_partial))
+        }
+        addChipRow(statusOptions, { statusFilterCode }, { statusFilterCode = it })
+
+        val years = baseItems.mapNotNull { it.dateFrom?.year ?: it.dateTo?.year }.distinct().sortedDescending()
+        if (years.isNotEmpty()) {
+            addSectionLabel(DemoModeHelper.str(context, R.string.req_filter_year))
+            val yearOptions = mutableListOf<Pair<Int?, String>>(null to allLabel)
+            years.forEach { y -> yearOptions.add(y to y.toString()) }
+            addChipRow(yearOptions, { yearFilter }, { yearFilter = it })
+        }
+
+        val types = baseItems.map { it.type.trim() }.filter { it.isNotEmpty() }.distinct().sorted()
+        if (types.size > 1) {
+            addSectionLabel(DemoModeHelper.str(context, R.string.req_filter_type))
+            val typeOptions = mutableListOf<Pair<String?, String>>(null to allLabel)
+            types.forEach { t -> typeOptions.add(t to t) }
+            addChipRow(typeOptions, { typeFilter }, { typeFilter = it })
+        }
+
+        val dialog = UiStyleHelper.createBottomSheetDialog(context, root, accentHex = accentHex)
+
+        editSearch.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                searchQuery = s?.toString().orEmpty()
+                notifyFiltersChanged()
+            }
+            override fun afterTextChanged(s: Editable?) {}
+        })
+
+        btnClearTop.setOnClickListener {
+            UiStyleHelper.performTickHaptic(it)
+            searchQuery = ""
+            statusFilterCode = null
+            yearFilter = null
+            typeFilter = null
+            editSearch.setText("")
+            notifyFiltersChanged()
+        }
+
+        val btnDone = Button(context).apply {
+            text = DemoModeHelper.str(context, R.string.req_filter_done)
+            isAllCaps = false
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            setTypeface(null, Typeface.BOLD)
+            background = UiStyleHelper.rippleGradientRoundedBg(context, "#2090D8", "#1675B5", 12f)
+            UiStyleHelper.attachPressScale(this)
+            setOnClickListener { dialog.dismiss() }
+        }
+        root.addView(btnDone, LayoutParams(LayoutParams.MATCH_PARENT, dp(44)).apply { topMargin = dp(18) })
+        dialog.show()
+    }
+
+    private fun renderRequests(rawItems: List<PersonRequestItem>) {
+        val baseItems = baseTabItems(rawItems)
+        val filteredActive = hasActiveRequestFilters()
+        val items = if (filteredActive) applyRequestFilters(baseItems) else baseItems
+
+        listContainer.removeAllViews()
+        val cardHex = UiStyleHelper.cardHex(context)
+        val mutedColor = UiStyleHelper.parseColorCached(UiStyleHelper.textMutedHex(context))
+        val accentHex = UiStyleHelper.accentHex(context)
+
+        if (filteredActive) {
+            val bar = LinearLayout(context).apply {
+                orientation = HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                background = UiStyleHelper.hairlineBg(context, UiStyleHelper.cardAltHex(context), 12f, UiStyleHelper.hairlineHex(context))
+                setPadding(dp(12), dp(8), dp(8), dp(8))
+            }
+            bar.addView(
+                TextView(context).apply {
+                    text = DemoModeHelper.str(context, R.string.req_filter_active_count, items.size, baseItems.size)
+                    setTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.textSecondaryHex(context)))
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                    UiStyleHelper.applyTabularNums(this)
+                },
+                LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)
+            )
+            bar.addView(
+                Button(context).apply {
+                    text = DemoModeHelper.str(context, R.string.req_filter_clear)
+                    isAllCaps = false
+                    setTextColor(UiStyleHelper.parseColorCached(accentHex))
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                    setTypeface(null, Typeface.BOLD)
+                    background = UiStyleHelper.rippleHairlineBg(context, UiStyleHelper.headerCellHex(context), 8f)
+                    setPadding(dp(10), dp(2), dp(10), dp(2))
+                    minHeight = 0
+                    minimumHeight = dp(30)
+                    setOnClickListener {
+                        UiStyleHelper.performTickHaptic(it)
+                        clearRequestFilters()
+                    }
+                },
+                LayoutParams(LayoutParams.WRAP_CONTENT, dp(30))
+            )
+            listContainer.addView(bar, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10) })
+        }
+
+        if (items.isEmpty()) {
+            val emptyCard = LinearLayout(context).apply {
+                orientation = VERTICAL
+                gravity = Gravity.CENTER_HORIZONTAL
+                background = UiStyleHelper.cardCornerAccentBg(context, cardHex, 16f, accentHex, strong = false)
+                setPadding(dp(18), dp(24), dp(18), dp(24))
+            }
+            emptyCard.addView(
+                TextView(context).apply {
+                    text = if (filteredActive) {
+                        DemoModeHelper.str(context, R.string.req_filter_no_matches)
+                    } else {
+                        DemoModeHelper.str(context, R.string.ui_e27aa8ff)
+                    }
+                    setTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.textPrimaryHex(context)))
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
+                    setTypeface(null, Typeface.BOLD)
+                    gravity = Gravity.CENTER
+                }
+            )
+            if (!filteredActive && currentFilter == "active") {
+                emptyCard.addView(
+                    TextView(context).apply {
+                        text = DemoModeHelper.str(context, R.string.req_empty_hint_active)
+                        setTextColor(mutedColor)
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                        gravity = Gravity.CENTER
+                        setPadding(0, dp(6), 0, 0)
+                    }
+                )
+            }
+            listContainer.addView(emptyCard, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+            return
+        }"""
+
+    if "private fun openFilterSheet()" not in text and old_empty in text:
+        text = text.replace(old_empty, new_empty, 1)
+
+    if text != orig:
+        write_text_keep_nl(path, text, nl)
+        print("  [PÄIVITETTY] NativeRequestsView.kt: Poistetut poistettu, Menneet suodatettu, tyhjän tilan ohje & haku/suodatus")
         return True
     print("  [OK - jo sovellettu] NativeRequestsView.kt")
+    return False
+
+
+# 8. strings.xml (EN & FI): Myös vanhat -> Menneet/Past, tyhjän tilan ohje & hakutekstit
+def patch_strings_xml(path: Path, is_fi: bool) -> bool:
+    text, nl = read_text_keep_nl(path)
+    orig = text
+
+    tab_label = "Menneet" if is_fi else "Past"
+    text = re.sub(
+        r'<string name="ui_257e3942">[^<]*</string>',
+        f'<string name="ui_257e3942">{tab_label}</string>',
+        text,
+        count=1,
+    )
+
+    new_strings = (
+        [
+            ("req_empty_hint_active", "Luo uusi toive alakulman +-painikkeesta."),
+            ("req_filter_title", "Hae ja suodata toiveita"),
+            ("req_filter_search_hint", "Hae tyypillä, lisätiedolla tai käsittelijällä…"),
+            ("req_filter_status", "Tila"),
+            ("req_filter_year", "Vuosi"),
+            ("req_filter_type", "Tyyppi"),
+            ("req_filter_all", "Kaikki"),
+            ("req_filter_clear", "Tyhjennä"),
+            ("req_filter_done", "Valmis"),
+            ("req_filter_active_count", "Näytetään %1$d / %2$d toivetta"),
+            ("req_filter_no_matches", "Ei hakuehtoja vastaavia toiveita"),
+        ]
+        if is_fi
+        else [
+            ("req_empty_hint_active", "Create a new request using the + button at the bottom right."),
+            ("req_filter_title", "Search & filter requests"),
+            ("req_filter_search_hint", "Search by type, note, or approver…"),
+            ("req_filter_status", "Status"),
+            ("req_filter_year", "Year"),
+            ("req_filter_type", "Type"),
+            ("req_filter_all", "All"),
+            ("req_filter_clear", "Clear"),
+            ("req_filter_done", "Done"),
+            ("req_filter_active_count", "Showing %1$d / %2$d requests"),
+            ("req_filter_no_matches", "No requests match the filters"),
+        ]
+    )
+
+    to_add = []
+    for key, val in new_strings:
+        if f'name="{key}"' not in text:
+            to_add.append(f'    <string name="{key}">{val}</string>')
+    if to_add and "</resources>" in text:
+        text = text.replace("</resources>", "\n".join(to_add) + "\n</resources>", 1)
+
+    if text != orig:
+        write_text_keep_nl(path, text, nl)
+        print(f"  [PÄIVITETTY] {path.parent.name}/{path.name}: {tab_label} & suodatusmerkkijonot")
+        return True
+    print(f"  [OK - jo sovellettu] {path.parent.name}/{path.name}")
     return False
 
 
@@ -351,12 +1371,42 @@ def main() -> int:
         print("[VIRHE] Projektin juurihakemistoa ei löytynyt.")
         return 1
 
-    pkg = root / "app/src/main/java/fi/numeron/vuorovahti/NativeRequestsView.kt"
-    if not pkg.exists():
+    pkg = root / "app/src/main/java/fi/numeron/vuorovahti"
+    changed = 0
+
+    for fname, fn in [
+        ("UiStyleHelper.kt", patch_ui_style_helper),
+        ("NativeStampView.kt", patch_native_stamp_view),
+        ("NativeRequestsFormSheet.kt", patch_native_requests_form_sheet),
+        ("NativeStampFormSheet.kt", patch_native_stamp_form_sheet),
+        ("NativeShiftsDialogs.kt", patch_native_shifts_dialogs),
+        ("SettingsDialogComponents.kt", patch_settings_dialog_components),
+    ]:
+        p = pkg / fname
+        if not p.exists():
+            print(f"[VIRHE] Tiedostoa ei löytynyt: {fname}")
+            return 1
+        if fn(p):
+            changed += 1
+
+    nrv_p = pkg / "NativeRequestsView.kt"
+    if not nrv_p.exists():
         print("[VIRHE] Tiedostoa ei löytynyt: NativeRequestsView.kt")
         return 1
+    if patch_native_requests_view_structure(nrv_p):
+        changed += 1
 
-    changed = 1 if patch_native_requests_view(pkg) else 0
+    for rel, is_fi in [
+        ("app/src/main/res/values/strings.xml", False),
+        ("app/src/main/res/values-fi/strings.xml", True),
+    ]:
+        sp = root / rel
+        if not sp.exists():
+            print(f"[VIRHE] Tiedostoa ei löytynyt: {rel}")
+            return 1
+        if patch_strings_xml(sp, is_fi):
+            changed += 1
+
     print(f"\nValmis! Muokattuja tiedostoja: {changed}.")
     print("Huom: app/build.gradle.kts-versiota ei korotettu, koska build.yml hoitaa versionkorotuksen.")
     return 0
