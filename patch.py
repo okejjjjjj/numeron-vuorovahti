@@ -1,22 +1,22 @@
 #!/usr/bin/env python3
-# Numeron Vuorovahti - Vanhojen versioiden migraatio- ja varapolkujen poisto (patch.py)
+# Numeron Vuorovahti - Viimeistelysiivous: startMs/endMs-varahaarojen poisto,
+# statuskoodipäättelyn yhdistäminen ja minuuttivalitsimen uudelleennimeäminen (patch.py)
 #
-# 1. SecureCredentialManager.kt:
-#    - Poistaa salaamattomien NumeronPrefs-tunnusten migraation (migrateLegacyIfNeeded)
-#      ja varaluvun; säilyttää demo_mode=true -asetuksen clearCredentials()-metodissa
-# 2. CalendarSyncHelper.kt:
-#    - Poistaa vanhan cached_work_shifts_json SharedPreferences -migraation ja
-#      legacyShiftsMigrated-lipun (toimii sekä ennen että jälkeen Osa 2 -patchin)
-# 3. NumeronCacheStore.kt, BackgroundAuthHelper.kt & DemoModeHelper.kt:
-#    - Poistaa vanhan bulletin_request_deadlines_json-avaimen siivouspolun
-#      (cleanupLegacyDeadlinesPrefIfNeeded, LEGACY_KEY_BULLETIN_DEADLINES, PREFS_NAME)
-# 4. NativeBulletinsSheet.kt:
-#    - Poistaa legacyBulletinFingerprint()-funktion ja vanhan muodon sormenjälkitarkistukset
-# 5. UiStyleHelper.kt:
-#    - Poistaa vanhan amoled_black_theme-booleanin luvun ja kirjoituksen (käytetään pelkkää theme_mode-avainta)
+# 1. CalendarSyncHelper.kt:
+#    - Poistaa vanhat startMs/endMs-JSON-kentät saveCachedShifts()-metodista ja
+#      niiden varahaarat loadCachedShifts()-metodista (käytetään pelkkiä startDate/endDate-
+#      ja startLocal/endLocal-kenttiä)
+# 2. ShiftRequestsHelper.kt & NumeronRequestsApi.kt:
+#    - Eriyttää statuskoodin päättelyn ShiftRequestsHelper.resolveStatusCode()-metodiksi
+#    - Poistaa päällekkäiset resolveStatusCode()- ja fallbackStatusLabel()-metodit
+#      NumeronRequestsApi.kt:stä ja käyttää ShiftRequestsHelper-objektia
+# 3. SettingsDialogComponents.kt, SettingsNotifTabBuilder.kt & SettingsDialogHelper.kt:
+#    - Nimeää createMinutesSliderControl -> createMinutesPickerControl sekä
+#      reminderSlider/guardSlider -> reminderPicker/guardPicker
 #
 # Huom: app/build.gradle.kts-versiota ei koroteta, koska .github/workflows/build.yml hoitaa versionkorotuksen.
 
+import re
 import sys
 from pathlib import Path
 
@@ -46,442 +46,345 @@ def write_text_keep_nl(path: Path, content: str, nl: str) -> None:
     path.write_bytes(out.encode("utf-8"))
 
 
-# 1. SecureCredentialManager.kt
-def patch_secure_credential_manager(path: Path) -> bool:
-    text, nl = read_text_keep_nl(path)
-    orig = text
+def strip_comments_keep_tpl(code: str) -> str:
+    out = []
+    i = 0
+    n = len(code)
+    in_s = in_t = in_lc = in_bc = False
+    while i < n:
+        if in_lc:
+            if code[i] == "\n":
+                in_lc = False
+                out.append("\n")
+            i += 1
+            continue
+        if in_bc:
+            if code[i : i + 2] == "*/":
+                in_bc = False
+                i += 2
+                continue
+            if code[i] == "\n":
+                out.append("\n")
+            i += 1
+            continue
+        if in_t:
+            if code[i : i + 3] == '"""':
+                in_t = False
+                i += 3
+                out.append(" ")
+                continue
+            if code[i] == "$":
+                if i + 1 < n and code[i + 1] == "{":
+                    depth = 1
+                    j = i + 2
+                    while j < n and depth > 0:
+                        if code[j] == "{":
+                            depth += 1
+                        elif code[j] == "}":
+                            depth -= 1
+                        j += 1
+                    out.append(" " + code[i + 2 : j - 1] + " ")
+                    i = j
+                    continue
+                m = re.match(r"\$([A-Za-z_][A-Za-z0-9_]*)", code[i:])
+                if m:
+                    out.append(" " + m.group(1) + " ")
+                    i += len(m.group(0))
+                    continue
+            if code[i] == "\n":
+                out.append("\n")
+            i += 1
+            continue
+        if in_s:
+            if code[i] == "\\" and i + 1 < n:
+                i += 2
+                continue
+            if code[i] == '"':
+                in_s = False
+                i += 1
+                out.append(" ")
+                continue
+            if code[i] == "$":
+                if i + 1 < n and code[i + 1] == "{":
+                    depth = 1
+                    j = i + 2
+                    while j < n and depth > 0:
+                        if code[j] == "{":
+                            depth += 1
+                        elif code[j] == "}":
+                            depth -= 1
+                        j += 1
+                    out.append(" " + code[i + 2 : j - 1] + " ")
+                    i = j
+                    continue
+                m = re.match(r"\$([A-Za-z_][A-Za-z0-9_]*)", code[i:])
+                if m:
+                    out.append(" " + m.group(1) + " ")
+                    i += len(m.group(0))
+                    continue
+            i += 1
+            continue
+        if code[i : i + 2] == "//":
+            in_lc = True
+            i += 2
+            continue
+        if code[i : i + 2] == "/*":
+            in_bc = True
+            i += 2
+            continue
+        if code[i : i + 3] == '"""':
+            in_t = True
+            i += 3
+            continue
+        if code[i] == '"':
+            in_s = True
+            i += 1
+            continue
+        out.append(code[i])
+        i += 1
+    return "".join(out)
 
-    text = text.replace(
-        '    private const val LEGACY_PREFS_NAME = "NumeronPrefs"\n',
-        '    private const val PREFS_NAME = "NumeronPrefs"\n',
+
+def remove_unused_imports_in_text(text: str) -> str:
+    body = strip_comments_keep_tpl(
+        "\n".join(
+            l for l in text.splitlines()
+            if not l.strip().startswith(("import ", "package "))
+        )
     )
-
-    old_migrate_and_load = """    private fun migrateLegacyIfNeeded(context: Context) {
-        val legacyPrefs = context.getSharedPreferences(LEGACY_PREFS_NAME, Context.MODE_PRIVATE)
-        val legacyUser = legacyPrefs.getString("username", null)
-        val legacyPass = legacyPrefs.getString("password", null)
-        if (!legacyUser.isNullOrEmpty() || !legacyPass.isNullOrEmpty()) {
-            val enc = getEncryptedPrefs(context)
-            if (enc != null) {
-                enc.edit().apply {
-                    if (!legacyUser.isNullOrEmpty() && enc.getString(KEY_USERNAME, null).isNullOrEmpty()) {
-                        putString(KEY_USERNAME, legacyUser)
-                    }
-                    if (!legacyPass.isNullOrEmpty() && enc.getString(KEY_PASSWORD, null).isNullOrEmpty()) {
-                        putString(KEY_PASSWORD, legacyPass)
-                    }
-                    apply()
-                }
-                legacyPrefs.edit().remove("username").remove("password").apply()
-            }
-        }
-    }
-
-    private fun ensureCredentialsLoaded(context: Context) {
-        if (credentialsLoaded) return
-        synchronized(this) {
-            if (credentialsLoaded) return
-            migrateLegacyIfNeeded(context)
-            val enc = getEncryptedPrefs(context)
-            var u = enc?.getString(KEY_USERNAME, null)?.takeIf { it.isNotEmpty() }
-            var p = enc?.getString(KEY_PASSWORD, null)?.takeIf { it.isNotEmpty() }
-            if (u == null || p == null) {
-                val legacyPrefs = context.getSharedPreferences(LEGACY_PREFS_NAME, Context.MODE_PRIVATE)
-                if (u == null) u = legacyPrefs.getString("username", null)?.takeIf { it.isNotEmpty() }
-                if (p == null) p = legacyPrefs.getString("password", null)?.takeIf { it.isNotEmpty() }
-            }
-            cachedUsername = u
-            cachedPassword = p
-            credentialsLoaded = true
-        }
-    }"""
-
-    new_load = """    private fun ensureCredentialsLoaded(context: Context) {
-        if (credentialsLoaded) return
-        synchronized(this) {
-            if (credentialsLoaded) return
-            val enc = getEncryptedPrefs(context)
-            cachedUsername = enc?.getString(KEY_USERNAME, null)?.takeIf { it.isNotEmpty() }
-            cachedPassword = enc?.getString(KEY_PASSWORD, null)?.takeIf { it.isNotEmpty() }
-            credentialsLoaded = true
-        }
-    }"""
-
-    if old_migrate_and_load in text:
-        text = text.replace(old_migrate_and_load, new_load, 1)
-
-    old_save_legacy = """            context.getSharedPreferences(LEGACY_PREFS_NAME, Context.MODE_PRIVATE)
-                .edit()
-                .remove("username")
-                .remove("password")
-                .apply()
-"""
-    if old_save_legacy in text:
-        text = text.replace(old_save_legacy, "", 1)
-
-    old_clear_legacy = """            context.getSharedPreferences(LEGACY_PREFS_NAME, Context.MODE_PRIVATE).edit()
-                .remove("username")
-                .remove("password")
-                .putBoolean("demo_mode", true)
-                .apply()"""
-    new_clear = """            context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
-                .putBoolean("demo_mode", true)
-                .apply()"""
-    if old_clear_legacy in text:
-        text = text.replace(old_clear_legacy, new_clear, 1)
-
-    if text != orig:
-        write_text_keep_nl(path, text, nl)
-        print("  [PÄIVITETTY] SecureCredentialManager.kt: poistettu vanhojen tunnusten migraatio & varaluku")
-        return True
-    print("  [OK - jo sovellettu] SecureCredentialManager.kt")
-    return False
+    out_lines = []
+    for l in text.splitlines(keepends=True):
+        ls = l.strip()
+        if ls.startswith("import ") and not ls.endswith(".*"):
+            sym = ls.split(".")[-1].strip()
+            if " as " in sym:
+                sym = sym.split(" as ")[-1].strip()
+            if not re.search(r"\b" + re.escape(sym) + r"\b", body):
+                continue
+        out_lines.append(l)
+    return "".join(out_lines)
 
 
-# 2. CalendarSyncHelper.kt
+# 1. CalendarSyncHelper.kt
 def patch_calendar_sync_helper(path: Path) -> bool:
     text, nl = read_text_keep_nl(path)
     orig = text
 
-    text = text.replace("    @Volatile\n    private var legacyShiftsMigrated: Boolean = false\n", "")
-
-    for old_clear_legacy in [
-        """        if (!legacyShiftsMigrated) {
-            try {
-                appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-                    .edit()
-                    .remove("cached_work_shifts_json")
-                    .apply()
-            } catch (_: Exception) {
-            }
-            legacyShiftsMigrated = true
-        }
-""",
-        """        try {
-            appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-                .edit()
-                .remove("cached_work_shifts_json")
-                .apply()
-        } catch (_: Exception) {
-        }
-""",
-    ]:
-        if old_clear_legacy in text:
-            text = text.replace(old_clear_legacy, "", 1)
-
-    for old_save_legacy in [
-        """        if (!legacyShiftsMigrated) {
-            val prefs = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            if (prefs.contains("cached_work_shifts_json")) {
-                prefs.edit().remove("cached_work_shifts_json").apply()
-            }
-            legacyShiftsMigrated = true
-        }
-""",
-        """        val prefs = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        if (prefs.contains("cached_work_shifts_json")) {
-            prefs.edit().remove("cached_work_shifts_json").apply()
-        }
-""",
-    ]:
-        if old_save_legacy in text:
-            text = text.replace(old_save_legacy, "", 1)
-
-    for old_has_legacy in [
-        """        val file = shiftsCacheFile(appCtx)
-        if (file.exists() && file.length() > 2L) return true
-        if (legacyShiftsMigrated) return false
-        val legacyRaw = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .getString("cached_work_shifts_json", null)
-        if (legacyRaw.isNullOrBlank()) {
-            legacyShiftsMigrated = true
-            return false
-        }
-        return true""",
-        """        val file = shiftsCacheFile(appCtx)
-        if (file.exists() && file.length() > 2L) return true
-        val legacyRaw = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .getString("cached_work_shifts_json", null)
-        return !legacyRaw.isNullOrBlank()""",
-    ]:
-        if old_has_legacy in text:
-            text = text.replace(
-                old_has_legacy,
-                "        val file = shiftsCacheFile(appCtx)\n        return file.exists() && file.length() > 2L",
-                1,
-            )
-
-    new_load_else = """            } else {
-                cachedShiftsModMs = -1L
-                cachedShiftsFileLen = -1L
-                cachedShiftsRawJson = null
-                cachedShiftsList = null
-                null
-            }"""
-
-    for old_load_legacy in [
-        """            } else if (!legacyShiftsMigrated) {
-                // Kertaluontoinen migraatio vanhasta NumeronPrefs-avaimesta omaan JSON-tiedostoon
-                val prefs = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-                val legacyRaw = prefs.getString("cached_work_shifts_json", null)
-                legacyShiftsMigrated = true
-                if (legacyRaw != null) {
-                    ShiftDomainUtils.writeFileAtomically(file, legacyRaw)
-                    prefs.edit().remove("cached_work_shifts_json").apply()
-                    loadedModMs = file.lastModified()
-                    loadedFileLen = file.length()
-                    if (legacyRaw == cachedShiftsRawJson && cachedShiftsList != null) {
-                        cachedShiftsModMs = loadedModMs
-                        cachedShiftsFileLen = loadedFileLen
-                        return cachedShiftsList
-                    }
-                    legacyRaw
+    old_save = """    fun saveCachedShifts(context: Context, shifts: List<WorkShift>, updateWidgets: Boolean = true) {
+        val appCtx = context.applicationContext
+        val zone = ZoneId.systemDefault()
+        val arr = JSONArray()
+        for (shift in shifts) {
+            val obj = JSONObject().apply {
+                put("title", shift.title)
+                if (shift.isAllDayLeave) {
+                    put("startDate", shift.start.toLocalDate().toString())
+                    put("endDate", shift.end.toLocalDate().toString())
+                    put("startMs", shift.start.toInstant(ZoneOffset.UTC).toEpochMilli())
+                    put("endMs", shift.end.toInstant(ZoneOffset.UTC).toEpochMilli())
                 } else {
-                    cachedShiftsModMs = -1L
-                    cachedShiftsFileLen = -1L
-                    cachedShiftsRawJson = null
-                    cachedShiftsList = null
-                    null
-                }
-            } else {
-                cachedShiftsModMs = -1L
-                cachedShiftsFileLen = -1L
-                cachedShiftsRawJson = null
-                cachedShiftsList = null
-                null
-            }""",
-        """            } else {
-                // Kertaluontoinen migraatio vanhasta NumeronPrefs-avaimesta omaan JSON-tiedostoon
-                val prefs = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-                val legacyRaw = prefs.getString("cached_work_shifts_json", null)
-                if (legacyRaw != null) {
-                    ShiftDomainUtils.writeFileAtomically(file, legacyRaw)
-                    prefs.edit().remove("cached_work_shifts_json").apply()
-                    loadedModMs = file.lastModified()
-                    loadedFileLen = file.length()
-                    if (legacyRaw == cachedShiftsRawJson && cachedShiftsList != null) {
-                        cachedShiftsModMs = loadedModMs
-                        cachedShiftsFileLen = loadedFileLen
-                        return cachedShiftsList
-                    }
-                    legacyRaw
+                    put("startLocal", shift.start.toString())
+                    put("endLocal", shift.end.toString())
+                    put("startMs", shift.start.atZone(zone).toInstant().toEpochMilli())
+                    put("endMs", shift.end.atZone(zone).toInstant().toEpochMilli())
+                }"""
+
+    new_save = """    fun saveCachedShifts(context: Context, shifts: List<WorkShift>, updateWidgets: Boolean = true) {
+        val appCtx = context.applicationContext
+        val arr = JSONArray()
+        for (shift in shifts) {
+            val obj = JSONObject().apply {
+                put("title", shift.title)
+                if (shift.isAllDayLeave) {
+                    put("startDate", shift.start.toLocalDate().toString())
+                    put("endDate", shift.end.toLocalDate().toString())
                 } else {
-                    cachedShiftsModMs = -1L
-                    cachedShiftsFileLen = -1L
-                    cachedShiftsRawJson = null
-                    cachedShiftsList = null
-                    null
+                    put("startLocal", shift.start.toString())
+                    put("endLocal", shift.end.toString())
+                }"""
+
+    if old_save in text:
+        text = text.replace(old_save, new_save, 1)
+
+    old_load = """        val parsed = try {
+            val zone = ZoneId.systemDefault()
+            val arr = JSONArray(raw)
+            val list = ArrayList<WorkShift>(arr.length())
+            for (i in 0 until arr.length()) {
+                val obj = arr.getJSONObject(i)
+                val isAllDay = obj.optBoolean("isAllDayLeave", false)
+                val startDateStr = obj.optString("startDate", "")
+                val endDateStr = obj.optString("endDate", "")
+                val startLocalStr = obj.optString("startLocal", "")
+                val endLocalStr = obj.optString("endLocal", "")
+                val startDt = when {
+                    isAllDay && startDateStr.isNotEmpty() -> LocalDate.parse(startDateStr).atStartOfDay()
+                    !isAllDay && startLocalStr.isNotEmpty() -> LocalDateTime.parse(startLocalStr)
+                    else -> Instant.ofEpochMilli(obj.getLong("startMs")).atZone(zone).toLocalDateTime()
                 }
-            }""",
-    ]:
-        if old_load_legacy in text:
-            text = text.replace(old_load_legacy, new_load_else, 1)
+                val endDt = when {
+                    isAllDay && endDateStr.isNotEmpty() -> LocalDate.parse(endDateStr).atStartOfDay()
+                    !isAllDay && endLocalStr.isNotEmpty() -> LocalDateTime.parse(endLocalStr)
+                    else -> Instant.ofEpochMilli(obj.getLong("endMs")).atZone(zone).toLocalDateTime()
+                }"""
+
+    new_load = """        val parsed = try {
+            val arr = JSONArray(raw)
+            val list = ArrayList<WorkShift>(arr.length())
+            for (i in 0 until arr.length()) {
+                val obj = arr.getJSONObject(i)
+                val isAllDay = obj.optBoolean("isAllDayLeave", false)
+                val startDt = if (isAllDay) {
+                    LocalDate.parse(obj.getString("startDate")).atStartOfDay()
+                } else {
+                    LocalDateTime.parse(obj.getString("startLocal"))
+                }
+                val endDt = if (isAllDay) {
+                    LocalDate.parse(obj.getString("endDate")).atStartOfDay()
+                } else {
+                    LocalDateTime.parse(obj.getString("endLocal"))
+                }"""
+
+    if old_load in text:
+        text = text.replace(old_load, new_load, 1)
+
+    text = remove_unused_imports_in_text(text)
 
     if text != orig:
         write_text_keep_nl(path, text, nl)
-        print("  [PÄIVITETTY] CalendarSyncHelper.kt: poistettu cached_work_shifts_json-migraatio")
+        print("  [PÄIVITETTY] CalendarSyncHelper.kt: poistettu startMs/endMs-kentät & varahaarat")
         return True
     print("  [OK - jo sovellettu] CalendarSyncHelper.kt")
     return False
 
 
-# 3. NumeronCacheStore.kt
-def patch_numeron_cache_store(path: Path) -> bool:
+# 2. ShiftRequestsHelper.kt
+def patch_shift_requests_helper(path: Path) -> bool:
     text, nl = read_text_keep_nl(path)
     orig = text
 
-    for line in [
-        '    private const val PREFS_NAME = "NumeronPrefs"\n',
-        '    private const val LEGACY_KEY_BULLETIN_DEADLINES = "bulletin_request_deadlines_json"\n',
-        "    @Volatile\n    private var legacyDeadlinesCleaned: Boolean = false\n",
-        "        cleanupLegacyDeadlinesPrefIfNeeded(context)\n",
-        "            cleanupLegacyDeadlinesPrefIfNeeded(context)\n",
-    ]:
-        text = text.replace(line, "")
-
-    old_fn = """    private fun cleanupLegacyDeadlinesPrefIfNeeded(context: Context) {
-        if (legacyDeadlinesCleaned) return
-        legacyDeadlinesCleaned = true
-        try {
-            val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            if (prefs.contains(LEGACY_KEY_BULLETIN_DEADLINES)) {
-                prefs.edit().remove(LEGACY_KEY_BULLETIN_DEADLINES).apply()
+    old_fn = """    fun resolveStatusLabelByCode(context: Context, statusCode: Int, fallbackRaw: String = ""): String {
+        val clean = fallbackRaw.trim().let { if (it.equals("null", ignoreCase = true)) "" else it }
+        val resolvedCode = when {
+            statusCode == 10 || statusCode == 40 || statusCode == 50 || statusCode == 80 -> statusCode
+            clean.isEmpty() -> statusCode
+            else -> {
+                val lower = clean.lowercase()
+                when {
+                    lower.contains("odottaa") || lower.contains("pending") || lower.contains("waiting") || lower.contains("väntar") -> 10
+                    lower.contains("osittain") || lower.contains("partial") || lower.contains("delvis") -> 40
+                    lower.contains("hylätty") || lower.contains("reject") || lower.contains("denied") || lower.contains("avslag") -> 80
+                    lower.contains("hyväksytty") || lower.contains("approved") || lower.contains("godkänd") -> 50
+                    else -> statusCode
+                }
             }
-        } catch (_: Exception) {
+        }
+        return when (resolvedCode) {
+            50 -> DemoModeHelper.str(context, R.string.req_status_approved)
+            40 -> DemoModeHelper.str(context, R.string.req_status_partial)
+            80 -> DemoModeHelper.str(context, R.string.req_status_rejected)
+            10 -> DemoModeHelper.str(context, R.string.req_status_pending)
+            else -> clean
+        }
+    }"""
+
+    new_fn = """    fun resolveStatusCode(rawStatus: Int, statusDesc: String = ""): Int {
+        if (rawStatus == 10 || rawStatus == 40 || rawStatus == 50 || rawStatus == 80) return rawStatus
+        val clean = statusDesc.trim().let { if (it.equals("null", ignoreCase = true)) "" else it }
+        if (clean.isEmpty()) return rawStatus
+        val lower = clean.lowercase()
+        return when {
+            lower.contains("odottaa") || lower.contains("pending") || lower.contains("waiting") || lower.contains("väntar") -> 10
+            lower.contains("osittain") || lower.contains("partial") || lower.contains("delvis") -> 40
+            lower.contains("hylätty") || lower.contains("reject") || lower.contains("denied") || lower.contains("avslag") -> 80
+            lower.contains("hyväksytty") || lower.contains("approved") || lower.contains("godkänd") -> 50
+            else -> rawStatus
         }
     }
 
-"""
-    if old_fn in text:
-        text = text.replace(old_fn, "", 1)
+    fun resolveStatusLabelByCode(context: Context, statusCode: Int, fallbackRaw: String = ""): String {
+        val clean = fallbackRaw.trim().let { if (it.equals("null", ignoreCase = true)) "" else it }
+        return when (resolveStatusCode(statusCode, clean)) {
+            50 -> DemoModeHelper.str(context, R.string.req_status_approved)
+            40 -> DemoModeHelper.str(context, R.string.req_status_partial)
+            80 -> DemoModeHelper.str(context, R.string.req_status_rejected)
+            10 -> DemoModeHelper.str(context, R.string.req_status_pending)
+            else -> clean
+        }
+    }"""
+
+    if "fun resolveStatusCode(" not in text and old_fn in text:
+        text = text.replace(old_fn, new_fn, 1)
 
     if text != orig:
         write_text_keep_nl(path, text, nl)
-        print("  [PÄIVITETTY] NumeronCacheStore.kt: poistettu bulletin_request_deadlines_json-siivous")
+        print("  [PÄIVITETTY] ShiftRequestsHelper.kt: eriytetty resolveStatusCode()")
         return True
-    print("  [OK - jo sovellettu] NumeronCacheStore.kt")
+    print("  [OK - jo sovellettu] ShiftRequestsHelper.kt")
     return False
 
 
-# 4. NativeBulletinsSheet.kt
-def patch_native_bulletins_sheet(path: Path) -> bool:
+# 3. NumeronRequestsApi.kt
+def patch_numeron_requests_api(path: Path) -> bool:
     text, nl = read_text_keep_nl(path)
     orig = text
 
-    old_legacy_fn = """    private fun legacyBulletinFingerprint(item: BulletinItem): String {
-        val d = item.dateText.trim()
-        val t = item.title.trim()
-        val b = item.htmlBody.trim()
-        if (d.isEmpty() && t.isEmpty() && b.isEmpty()) return ""
-        return "$d|$t|${b.hashCode()}"
+    old_call = """                val statusCode = resolveStatusCode(rawStatus, rawDesc)
+                val statusDesc = rawDesc.ifEmpty { fallbackStatusLabel(context, statusCode) }"""
+    new_call = """                val statusCode = ShiftRequestsHelper.resolveStatusCode(rawStatus, rawDesc)
+                val statusDesc = rawDesc.ifEmpty { ShiftRequestsHelper.resolveStatusLabelByCode(context, statusCode) }"""
+    if old_call in text:
+        text = text.replace(old_call, new_call, 1)
+
+    old_dups = """    private fun resolveStatusCode(rawStatus: Int, statusDesc: String): Int {
+        if (rawStatus == 10 || rawStatus == 40 || rawStatus == 50 || rawStatus == 80) return rawStatus
+        val lower = statusDesc.trim().lowercase()
+        if (lower.isEmpty()) return rawStatus
+        return when {
+            lower.contains("odottaa") || lower.contains("pending") || lower.contains("waiting") || lower.contains("väntar") -> 10
+            lower.contains("osittain") || lower.contains("partial") || lower.contains("delvis") -> 40
+            lower.contains("hylätty") || lower.contains("reject") || lower.contains("denied") || lower.contains("avslag") -> 80
+            lower.contains("hyväksytty") || lower.contains("approved") || lower.contains("godkänd") -> 50
+            else -> rawStatus
+        }
+    }
+
+    private fun fallbackStatusLabel(context: Context, statusId: Int): String = when (statusId) {
+        10 -> DemoModeHelper.str(context, R.string.req_status_pending)
+        40 -> DemoModeHelper.str(context, R.string.req_status_partial)
+        50 -> DemoModeHelper.str(context, R.string.req_status_approved)
+        80 -> DemoModeHelper.str(context, R.string.req_status_rejected)
+        else -> ""
     }
 
 """
-    if old_legacy_fn in text:
-        text = text.replace(old_legacy_fn, "", 1)
-
-    text = text.replace(
-        "            legacyBulletinFingerprint(item)",
-        '            "$d|$t|${b.hashCode()}"',
-    )
-
-    replacements = [
-        (
-            """        return items.filterNot { item ->
-            val fp = bulletinFingerprint(item)
-            val legacy = legacyBulletinFingerprint(item)
-            (fp.isNotEmpty() && fp in hidden) || (legacy.isNotEmpty() && legacy in hidden)
-        }""",
-            """        return items.filterNot { item ->
-            val fp = bulletinFingerprint(item)
-            fp.isNotEmpty() && fp in hidden
-        }""",
-        ),
-        (
-            """        val fp = bulletinFingerprint(item)
-        val legacy = legacyBulletinFingerprint(item)
-        return (fp.isNotEmpty() && fp in hidden) || (legacy.isNotEmpty() && legacy in hidden)""",
-            """        val fp = bulletinFingerprint(item)
-        return fp.isNotEmpty() && fp in hidden""",
-        ),
-        (
-            """            val fp = bulletinFingerprint(item)
-            val legacy = legacyBulletinFingerprint(item)
-            if ((fp.isNotEmpty() && fp in hidden) || (legacy.isNotEmpty() && legacy in hidden)) {
-                count++
-            }""",
-            """            val fp = bulletinFingerprint(item)
-            if (fp.isNotEmpty() && fp in hidden) {
-                count++
-            }""",
-        ),
-        (
-            """    fun unhideBulletin(context: Context, item: BulletinItem): Boolean {
-        val fp = bulletinFingerprint(item)
-        val legacy = legacyBulletinFingerprint(item)
-        if (fp.isEmpty() && legacy.isEmpty()) return false
-        if (DemoModeHelper.isDemoEnabled(context)) {
-            return synchronized(hiddenLock) {
-                var removed = false
-                if (fp.isNotEmpty() && demoHiddenFingerprints.remove(fp)) removed = true
-                if (legacy.isNotEmpty() && demoHiddenFingerprints.remove(legacy)) removed = true
-                removed
-            }
-        }
-        return synchronized(hiddenLock) {
-            val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            val current = prefs.getStringSet(PREF_HIDDEN_BULLETINS, null) ?: return@synchronized false
-            val updated = HashSet<String>(current)
-            var removed = false
-            if (fp.isNotEmpty() && updated.remove(fp)) removed = true
-            if (legacy.isNotEmpty() && updated.remove(legacy)) removed = true""",
-            """    fun unhideBulletin(context: Context, item: BulletinItem): Boolean {
-        val fp = bulletinFingerprint(item)
-        if (fp.isEmpty()) return false
-        if (DemoModeHelper.isDemoEnabled(context)) {
-            return synchronized(hiddenLock) {
-                demoHiddenFingerprints.remove(fp)
-            }
-        }
-        return synchronized(hiddenLock) {
-            val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            val current = prefs.getStringSet(PREF_HIDDEN_BULLETINS, null) ?: return@synchronized false
-            val updated = HashSet<String>(current)
-            val removed = updated.remove(fp)""",
-        ),
-        (
-            """        val activeFps = HashSet<String>(liveItems.size * 2)
-        for (item in liveItems) {
-            val fp = bulletinFingerprint(item)
-            if (fp.isNotEmpty()) activeFps.add(fp)
-            val legacy = legacyBulletinFingerprint(item)
-            if (legacy.isNotEmpty()) activeFps.add(legacy)
-        }""",
-            """        val activeFps = HashSet<String>(liveItems.size)
-        for (item in liveItems) {
-            val fp = bulletinFingerprint(item)
-            if (fp.isNotEmpty()) activeFps.add(fp)
-        }""",
-        ),
-        (
-            """        val legacy = legacyBulletinFingerprint(item)
-        return seen != fp && (legacy.isEmpty() || seen != legacy)""",
-            """        return seen != fp""",
-        ),
-    ]
-    for old_s, new_s in replacements:
-        if old_s in text:
-            text = text.replace(old_s, new_s, 1)
+    if old_dups in text:
+        text = text.replace(old_dups, "", 1)
 
     if text != orig:
         write_text_keep_nl(path, text, nl)
-        print("  [PÄIVITETTY] NativeBulletinsSheet.kt: poistettu legacyBulletinFingerprint()")
+        print("  [PÄIVITETTY] NumeronRequestsApi.kt: poistettu päällekkäiset statusmetodit")
         return True
-    print("  [OK - jo sovellettu] NativeBulletinsSheet.kt")
+    print("  [OK - jo sovellettu] NumeronRequestsApi.kt")
     return False
 
 
-# 5. UiStyleHelper.kt
-def patch_ui_style_helper(path: Path) -> bool:
+# 4. Slider-nimeämisen siivous (SettingsDialogComponents, SettingsNotifTabBuilder, SettingsDialogHelper)
+SLIDER_RENAMES = [
+    ("createMinutesSliderControl", "createMinutesPickerControl"),
+    ("reminderSlider", "reminderPicker"),
+    ("guardSlider", "guardPicker"),
+]
+
+
+def patch_slider_names(path: Path) -> bool:
     text, nl = read_text_keep_nl(path)
     orig = text
-
-    text = text.replace(
-        '            .putBoolean("amoled_black_theme", normalized == THEME_AMOLED)\n',
-        "",
-    )
-    old_amoled_fallback = """        val resolved = if (saved == THEME_SYSTEM || saved == THEME_LIGHT || saved == THEME_DARK || saved == THEME_AMOLED) {
-            saved
-        } else if (prefs.getBoolean("amoled_black_theme", false)) {
-            THEME_AMOLED
-        } else {
-            THEME_SYSTEM
-        }"""
-    new_resolved = """        val resolved = if (saved == THEME_SYSTEM || saved == THEME_LIGHT || saved == THEME_DARK || saved == THEME_AMOLED) {
-            saved
-        } else {
-            THEME_SYSTEM
-        }"""
-    if old_amoled_fallback in text:
-        text = text.replace(old_amoled_fallback, new_resolved, 1)
-
+    for old_s, new_s in SLIDER_RENAMES:
+        text = text.replace(old_s, new_s)
     if text != orig:
         write_text_keep_nl(path, text, nl)
-        print("  [PÄIVITETTY] UiStyleHelper.kt: poistettu vanha amoled_black_theme-avain")
-        return True
-    print("  [OK - jo sovellettu] UiStyleHelper.kt")
-    return False
-
-
-# 6. BackgroundAuthHelper.kt & DemoModeHelper.kt
-def patch_remove_legacy_deadlines_key(path: Path) -> bool:
-    text, nl = read_text_keep_nl(path)
-    orig = text
-    text = text.replace('                .remove("bulletin_request_deadlines_json")\n', "")
-    text = text.replace('            .remove("bulletin_request_deadlines_json")\n', "")
-    if text != orig:
-        write_text_keep_nl(path, text, nl)
-        print(f"  [PÄIVITETTY] {path.name}: poistettu bulletin_request_deadlines_json-poisto")
+        print(f"  [PÄIVITETTY] {path.name}: slider-nimeäminen -> picker")
         return True
     print(f"  [OK - jo sovellettu] {path.name}")
     return False
@@ -497,13 +400,12 @@ def main() -> int:
     changed = 0
 
     for fname, fn in [
-        ("SecureCredentialManager.kt", patch_secure_credential_manager),
         ("CalendarSyncHelper.kt", patch_calendar_sync_helper),
-        ("NumeronCacheStore.kt", patch_numeron_cache_store),
-        ("NativeBulletinsSheet.kt", patch_native_bulletins_sheet),
-        ("UiStyleHelper.kt", patch_ui_style_helper),
-        ("BackgroundAuthHelper.kt", patch_remove_legacy_deadlines_key),
-        ("DemoModeHelper.kt", patch_remove_legacy_deadlines_key),
+        ("ShiftRequestsHelper.kt", patch_shift_requests_helper),
+        ("NumeronRequestsApi.kt", patch_numeron_requests_api),
+        ("SettingsDialogComponents.kt", patch_slider_names),
+        ("SettingsNotifTabBuilder.kt", patch_slider_names),
+        ("SettingsDialogHelper.kt", patch_slider_names),
     ]:
         p = pkg / fname
         if not p.exists():
