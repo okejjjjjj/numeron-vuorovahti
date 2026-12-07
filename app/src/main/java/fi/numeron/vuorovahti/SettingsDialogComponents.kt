@@ -615,7 +615,7 @@ internal class SettingsUiKit(private val context: Context) {
         )
     }
 
-    fun createMinutesSliderControl(
+    fun createMinutesPickerControl(
         parent: LinearLayout,
         title: String,
         initialMinutes: Int,

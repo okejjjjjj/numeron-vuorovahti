@@ -55,23 +55,23 @@ object ShiftRequestsHelper {
         }
     }
 
+    fun resolveStatusCode(rawStatus: Int, statusDesc: String = ""): Int {
+        if (rawStatus == 10 || rawStatus == 40 || rawStatus == 50 || rawStatus == 80) return rawStatus
+        val clean = statusDesc.trim().let { if (it.equals("null", ignoreCase = true)) "" else it }
+        if (clean.isEmpty()) return rawStatus
+        val lower = clean.lowercase()
+        return when {
+            lower.contains("odottaa") || lower.contains("pending") || lower.contains("waiting") || lower.contains("väntar") -> 10
+            lower.contains("osittain") || lower.contains("partial") || lower.contains("delvis") -> 40
+            lower.contains("hylätty") || lower.contains("reject") || lower.contains("denied") || lower.contains("avslag") -> 80
+            lower.contains("hyväksytty") || lower.contains("approved") || lower.contains("godkänd") -> 50
+            else -> rawStatus
+        }
+    }
+
     fun resolveStatusLabelByCode(context: Context, statusCode: Int, fallbackRaw: String = ""): String {
         val clean = fallbackRaw.trim().let { if (it.equals("null", ignoreCase = true)) "" else it }
-        val resolvedCode = when {
-            statusCode == 10 || statusCode == 40 || statusCode == 50 || statusCode == 80 -> statusCode
-            clean.isEmpty() -> statusCode
-            else -> {
-                val lower = clean.lowercase()
-                when {
-                    lower.contains("odottaa") || lower.contains("pending") || lower.contains("waiting") || lower.contains("väntar") -> 10
-                    lower.contains("osittain") || lower.contains("partial") || lower.contains("delvis") -> 40
-                    lower.contains("hylätty") || lower.contains("reject") || lower.contains("denied") || lower.contains("avslag") -> 80
-                    lower.contains("hyväksytty") || lower.contains("approved") || lower.contains("godkänd") -> 50
-                    else -> statusCode
-                }
-            }
-        }
-        return when (resolvedCode) {
+        return when (resolveStatusCode(statusCode, clean)) {
             50 -> DemoModeHelper.str(context, R.string.req_status_approved)
             40 -> DemoModeHelper.str(context, R.string.req_status_partial)
             80 -> DemoModeHelper.str(context, R.string.req_status_rejected)

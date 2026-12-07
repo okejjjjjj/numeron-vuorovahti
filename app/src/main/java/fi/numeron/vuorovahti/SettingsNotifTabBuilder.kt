@@ -11,9 +11,9 @@ import android.widget.TextView
 
 internal data class SettingsNotifTabResult(
     val switchShiftReminders: Switch,
-    val reminderSlider: MinutesControlHandle,
+    val reminderPicker: MinutesControlHandle,
     val switchForgottenGuard: Switch,
-    val guardSlider: MinutesControlHandle,
+    val guardPicker: MinutesControlHandle,
     val switchLivePill: Switch?,
     val updateLivePillPermCtaVisibility: (Boolean) -> Unit,
     val switchTrackRequests: Switch,
@@ -71,7 +71,7 @@ internal object SettingsNotifTabBuilder {
             syncLivePillVisibility()
         }
 
-        val reminderSlider = ui.createMinutesSliderControl(
+        val reminderPicker = ui.createMinutesPickerControl(
             parent = reminderDetailsContainer,
             title = DemoModeHelper.str(context, R.string.ui_1ec9e937),
             initialMinutes = prefs.getInt("reminder_minutes", 15).coerceIn(1, 240),
@@ -93,7 +93,7 @@ internal object SettingsNotifTabBuilder {
             ui.animateCollapsibleSection(guardDetailsContainer, enabled)
             syncLivePillVisibility()
         }
-        val guardSlider = ui.createMinutesSliderControl(
+        val guardPicker = ui.createMinutesPickerControl(
             parent = guardDetailsContainer,
             title = DemoModeHelper.str(context, R.string.ui_5e7f8755),
             initialMinutes = prefs.getInt("forgotten_stamp_guard_minutes", 15).coerceIn(5, 60),
@@ -222,9 +222,9 @@ internal object SettingsNotifTabBuilder {
 
         return SettingsNotifTabResult(
             switchShiftReminders = switchShiftReminders,
-            reminderSlider = reminderSlider,
+            reminderPicker = reminderPicker,
             switchForgottenGuard = switchForgottenGuard,
-            guardSlider = guardSlider,
+            guardPicker = guardPicker,
             switchLivePill = switchLivePill,
             updateLivePillPermCtaVisibility = updateLivePillPermCtaVisibility,
             switchTrackRequests = switchTrackRequests,

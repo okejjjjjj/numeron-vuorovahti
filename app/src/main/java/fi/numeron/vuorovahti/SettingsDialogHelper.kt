@@ -427,9 +427,9 @@ object SettingsDialogHelper {
             initialTrackRequests = initialTrackRequests
         )
         val switchShiftReminders = notifTab.switchShiftReminders
-        val reminderSlider = notifTab.reminderSlider
+        val reminderPicker = notifTab.reminderPicker
         val switchForgottenGuard = notifTab.switchForgottenGuard
-        val guardSlider = notifTab.guardSlider
+        val guardPicker = notifTab.guardPicker
         val switchLivePill = notifTab.switchLivePill
         val updateLivePillPermCtaVisibility = notifTab.updateLivePillPermCtaVisibility
         val switchTrackRequests = notifTab.switchTrackRequests
@@ -552,8 +552,8 @@ object SettingsDialogHelper {
             val selCal = if (asyncInitCompleted) calTab.getSelectedCalendarOption() else null
             val initCalId = calTab.getInitialSelectedCalId()
             val calChanged = initCalId != null && selCal != null && selCal.id != initCalId
-            val remMins = reminderSlider.getValue()
-            val grdMins = guardSlider.getValue()
+            val remMins = reminderPicker.getValue()
+            val grdMins = guardPicker.getValue()
 
             return rawOrg != savedOrgPref ||
                 userChanged ||
@@ -727,7 +727,7 @@ object SettingsDialogHelper {
             handleRequestClose { onManageChanges() }
         }
         btnTestNotif.setOnClickListener {
-            val testMins = reminderSlider.getValue()
+            val testMins = reminderPicker.getValue()
             onTestNotification(testMins, switchLivePill?.isChecked)
         }
         var nextPreviewIsEnding = true
@@ -758,7 +758,7 @@ object SettingsDialogHelper {
             val selectedEveningRgb = calTab.getSelectedEveningRgb()
             val selectedNightRgb = calTab.getSelectedNightRgb()
             val userTag = editUserTag.text.toString().trim()
-            val reminderMins = reminderSlider.getValue()
+            val reminderMins = reminderPicker.getValue()
 
             val typedUser = editUser.text.toString().trim()
             val typedPass = editPass.text.toString()
@@ -774,7 +774,7 @@ object SettingsDialogHelper {
             val newHomeUnit = editHomeUnit.text.toString().trim()
             val newTintedShifts = shiftStylePicker.isTinted()
             val newGuardEnabled = switchForgottenGuard.isChecked
-            val guardMins = guardSlider.getValue()
+            val guardMins = guardPicker.getValue()
             val newLivePillChecked = switchLivePill?.isChecked
             val appCtxForSave = context.applicationContext
 

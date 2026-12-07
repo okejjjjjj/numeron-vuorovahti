@@ -788,8 +788,8 @@ internal object NumeronRequestsApi {
                     ?: NumeronApiClient.optCleanString(item, "StatusId").toIntOrNull()
                     ?: item.optInt("Status", -1).let { if (it > 0) it else item.optInt("StatusId", -1) }
                 val rawDesc = NumeronApiClient.optCleanString(item, "StatusDescription")
-                val statusCode = resolveStatusCode(rawStatus, rawDesc)
-                val statusDesc = rawDesc.ifEmpty { fallbackStatusLabel(context, statusCode) }
+                val statusCode = ShiftRequestsHelper.resolveStatusCode(rawStatus, rawDesc)
+                val statusDesc = rawDesc.ifEmpty { ShiftRequestsHelper.resolveStatusLabelByCode(context, statusCode) }
 
                 val type = NumeronApiClient.optCleanString(item, "Type", DemoModeHelper.str(context, R.string.ui_2b9745b6))
                 val dateFrom = parseLocalDate(NumeronApiClient.optCleanString(item, "DateFrom"))
@@ -822,27 +822,6 @@ internal object NumeronRequestsApi {
         } catch (_: Exception) {
             null
         }
-    }
-
-    private fun resolveStatusCode(rawStatus: Int, statusDesc: String): Int {
-        if (rawStatus == 10 || rawStatus == 40 || rawStatus == 50 || rawStatus == 80) return rawStatus
-        val lower = statusDesc.trim().lowercase()
-        if (lower.isEmpty()) return rawStatus
-        return when {
-            lower.contains("odottaa") || lower.contains("pending") || lower.contains("waiting") || lower.contains("väntar") -> 10
-            lower.contains("osittain") || lower.contains("partial") || lower.contains("delvis") -> 40
-            lower.contains("hylätty") || lower.contains("reject") || lower.contains("denied") || lower.contains("avslag") -> 80
-            lower.contains("hyväksytty") || lower.contains("approved") || lower.contains("godkänd") -> 50
-            else -> rawStatus
-        }
-    }
-
-    private fun fallbackStatusLabel(context: Context, statusId: Int): String = when (statusId) {
-        10 -> DemoModeHelper.str(context, R.string.req_status_pending)
-        40 -> DemoModeHelper.str(context, R.string.req_status_partial)
-        50 -> DemoModeHelper.str(context, R.string.req_status_approved)
-        80 -> DemoModeHelper.str(context, R.string.req_status_rejected)
-        else -> ""
     }
 
     private fun parseDotNetDateMs(raw: String): Long? {

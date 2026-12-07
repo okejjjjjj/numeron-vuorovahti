@@ -703,7 +703,6 @@ object CalendarSyncHelper {
 
     fun saveCachedShifts(context: Context, shifts: List<WorkShift>, updateWidgets: Boolean = true) {
         val appCtx = context.applicationContext
-        val zone = ZoneId.systemDefault()
         val arr = JSONArray()
         for (shift in shifts) {
             val obj = JSONObject().apply {
@@ -711,13 +710,9 @@ object CalendarSyncHelper {
                 if (shift.isAllDayLeave) {
                     put("startDate", shift.start.toLocalDate().toString())
                     put("endDate", shift.end.toLocalDate().toString())
-                    put("startMs", shift.start.toInstant(ZoneOffset.UTC).toEpochMilli())
-                    put("endMs", shift.end.toInstant(ZoneOffset.UTC).toEpochMilli())
                 } else {
                     put("startLocal", shift.start.toString())
                     put("endLocal", shift.end.toString())
-                    put("startMs", shift.start.atZone(zone).toInstant().toEpochMilli())
-                    put("endMs", shift.end.atZone(zone).toInstant().toEpochMilli())
                 }
                 put("isAllDayLeave", shift.isAllDayLeave)
                 put("location", shift.location)
@@ -790,25 +785,20 @@ object CalendarSyncHelper {
         if (raw == null) return null
 
         val parsed = try {
-            val zone = ZoneId.systemDefault()
             val arr = JSONArray(raw)
             val list = ArrayList<WorkShift>(arr.length())
             for (i in 0 until arr.length()) {
                 val obj = arr.getJSONObject(i)
                 val isAllDay = obj.optBoolean("isAllDayLeave", false)
-                val startDateStr = obj.optString("startDate", "")
-                val endDateStr = obj.optString("endDate", "")
-                val startLocalStr = obj.optString("startLocal", "")
-                val endLocalStr = obj.optString("endLocal", "")
-                val startDt = when {
-                    isAllDay && startDateStr.isNotEmpty() -> LocalDate.parse(startDateStr).atStartOfDay()
-                    !isAllDay && startLocalStr.isNotEmpty() -> LocalDateTime.parse(startLocalStr)
-                    else -> Instant.ofEpochMilli(obj.getLong("startMs")).atZone(zone).toLocalDateTime()
+                val startDt = if (isAllDay) {
+                    LocalDate.parse(obj.getString("startDate")).atStartOfDay()
+                } else {
+                    LocalDateTime.parse(obj.getString("startLocal"))
                 }
-                val endDt = when {
-                    isAllDay && endDateStr.isNotEmpty() -> LocalDate.parse(endDateStr).atStartOfDay()
-                    !isAllDay && endLocalStr.isNotEmpty() -> LocalDateTime.parse(endLocalStr)
-                    else -> Instant.ofEpochMilli(obj.getLong("endMs")).atZone(zone).toLocalDateTime()
+                val endDt = if (isAllDay) {
+                    LocalDate.parse(obj.getString("endDate")).atStartOfDay()
+                } else {
+                    LocalDateTime.parse(obj.getString("endLocal"))
                 }
                 list.add(
                     WorkShift(
