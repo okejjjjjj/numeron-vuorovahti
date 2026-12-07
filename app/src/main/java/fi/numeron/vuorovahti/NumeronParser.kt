@@ -85,7 +85,7 @@ object NumeronParser {
     private val TIME_DASH_REGEX = Regex("[-–—]")
     private val STYLE_WIDTH_PCT_REGEX = Regex("width\\s*:\\s*(\\d+(?:\\.\\d+)?)%", RegexOption.IGNORE_CASE)
     private val NO_WORK_REGEX = Regex(
-        "^(ei\\s+suunniteltuja\\s+töitä|ei\\s+(työ)?vuoroa|vapaa|vapaapäivä|arkipyhävapaa|arkipyhä|viikkolepo|viikkovapaa|tasausvapaa|saldovapaa|pekkanen|pekkaspäivä|vuosiloma|sairaus|hoitovapaa|poissaolo)",
+        "^(ei\\s+suunniteltuja\\s+töitä|ei\\s+(työ)?vuoroa|no\\s+planned\\s+work|no\\s+scheduled\\s+work|no\\s+shift|vapaa|vapaapäivä|arkipyhävapaa|arkipyhä|viikkolepo|viikkovapaa|tasausvapaa|saldovapaa|pekkanen|pekkaspäivä|vuosiloma|sairaus|hoitovapaa|poissaolo)",
         RegexOption.IGNORE_CASE
     )
     private val SHIFT_KEYWORDS = setOf(
@@ -197,7 +197,10 @@ object NumeronParser {
             lower.startsWith("pekkaspäivä") ||
             lower.startsWith("ei suunniteltuja töitä") ||
             lower == "ei työvuoroa" ||
-            lower == "ei vuoroa"
+            lower == "ei vuoroa" ||
+            lower.startsWith("no planned work") ||
+            lower.startsWith("no scheduled work") ||
+            lower == "no shift"
     }
 
     private fun isIgnoredDayOffOrSick(nameText: String): Boolean {

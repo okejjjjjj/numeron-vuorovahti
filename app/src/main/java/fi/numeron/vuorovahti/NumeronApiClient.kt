@@ -570,15 +570,13 @@ object NumeronApiClient {
 
         if (state == null) {
             return@withContext StampSubmitResult.Failed(
-                DemoModeHelper.str(context, R.string.ui_7c5837bf),
-                fallbackToWebView = true
+                DemoModeHelper.str(context, R.string.ui_7c5837bf)
             )
         }
 
         if (state.nextDirection != "IN" && state.nextDirection != "OUT") {
             return@withContext StampSubmitResult.Failed(
-                DemoModeHelper.str(context, R.string.ui_52d7f36d),
-                fallbackToWebView = true
+                DemoModeHelper.str(context, R.string.ui_52d7f36d)
             )
         }
 
@@ -595,8 +593,7 @@ object NumeronApiClient {
             val token = activeState.verificationToken
             if (token.isBlank()) {
                 return StampSubmitResult.Failed(
-                    DemoModeHelper.str(context, R.string.stamp_err_token_missing),
-                    fallbackToWebView = true
+                    DemoModeHelper.str(context, R.string.stamp_err_token_missing)
                 ) to false
             }
 
@@ -623,8 +620,7 @@ object NumeronApiClient {
             }
             if (valResp == null || valResp.statusCode != 200) {
                 return StampSubmitResult.Failed(
-                    DemoModeHelper.str(context, R.string.stamp_err_validate_failed),
-                    fallbackToWebView = true
+                    DemoModeHelper.str(context, R.string.stamp_err_validate_failed)
                 ) to false
             }
 
@@ -665,8 +661,7 @@ object NumeronApiClient {
             }
             if (saveResp == null || saveResp.statusCode != 200 || saveResp.body.isBlank()) {
                 return StampSubmitResult.Failed(
-                    DemoModeHelper.str(context, R.string.stamp_err_save_failed),
-                    fallbackToWebView = true
+                    DemoModeHelper.str(context, R.string.stamp_err_save_failed)
                 ) to false
             }
 
@@ -722,8 +717,7 @@ object NumeronApiClient {
             }
 
             return StampSubmitResult.Failed(
-                DemoModeHelper.str(context, R.string.stamp_err_confirm_auto),
-                fallbackToWebView = false
+                DemoModeHelper.str(context, R.string.stamp_err_confirm_auto)
             ) to false
         }
 
@@ -743,8 +737,7 @@ object NumeronApiClient {
         }
 
         StampSubmitResult.Failed(
-            DemoModeHelper.str(context, R.string.stamp_err_session_retry),
-            fallbackToWebView = true
+            DemoModeHelper.str(context, R.string.stamp_err_session_retry)
         )
     }
 

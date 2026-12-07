@@ -1,7 +1,6 @@
 package fi.numeron.vuorovahti
 
 import android.content.Context
-import android.webkit.CookieManager
 import org.json.JSONObject
 import java.net.URL
 import java.time.Instant
@@ -9,15 +8,12 @@ import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 
 /**
- * Kevyt natiivi evästevarasto HTTP-kutsuille ilman Chromium/WebView CookieManagerin käynnistystä.
- * Evästeet synkronoidaan CookieManageriin vasta kun WebView todella avataan.
+ * Kevyt natiivi evästevarasto HTTP-kutsuille.
  */
 object SessionCookieStore {
 
-    private const val PREFS_NAME = "NumeronPrefs"
     private const val KEY_HOST = "vv_session_cookie_host"
     private const val KEY_JSON = "vv_session_cookie_json"
-    private const val PREF_WEBVIEW_CLEAR = "webview_cookies_need_clear"
 
     private val lock = Any()
     private var loadedFromDisk: Boolean = false
@@ -212,6 +208,42 @@ object SessionCookieStore {
         }
     }
 
+    fun bumpSessionEpoch() {
+        synchronized(lock) {
+            sessionEpoch++
+        }
+    }
+
+    fun isEnglishCulture(context: Context, baseUrl: String): Boolean {
+        val host = normalizeHost(baseUrl)
+        if (host.isEmpty()) return false
+        return synchronized(lock) {
+            ensureLoadedLocked(context)
+            if (cachedHost != host) return@synchronized false
+            val culture = cachedCookies.entries
+                .firstOrNull { it.key.equals("IntraCulture", ignoreCase = true) }
+                ?.value
+                ?.lowercase()
+                .orEmpty()
+            culture.contains("culture=en")
+        }
+    }
+
+    fun matchesDesiredCulture(context: Context, baseUrl: String, wantEn: Boolean): Boolean {
+        val host = normalizeHost(baseUrl)
+        if (host.isEmpty()) return true
+        return synchronized(lock) {
+            ensureLoadedLocked(context)
+            if (cachedHost != host || cachedCookies.isEmpty()) return@synchronized true
+            val culture = cachedCookies.entries
+                .firstOrNull { it.key.equals("IntraCulture", ignoreCase = true) }
+                ?.value
+                ?.lowercase()
+                .orEmpty()
+            if (wantEn) culture.contains("culture=en") else culture.contains("culture=fi")
+        }
+    }
+
     fun clear(context: Context) {
         synchronized(lock) {
             loadedFromDisk = true
@@ -220,102 +252,6 @@ object SessionCookieStore {
             persistLocked(context)
             sessionEpoch++
         }
-        try {
-            context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-                .edit()
-                .putBoolean(PREF_WEBVIEW_CLEAR, true)
-                .apply()
-        } catch (_: Exception) {
-        }
     }
 
-    private fun writeCookiesToManager(cm: CookieManager, baseUrl: String, cookies: Map<String, String>) {
-        val secureAttr = if (baseUrl.startsWith("https://", ignoreCase = true)) "; Secure" else ""
-        for ((name, value) in cookies) {
-            cm.setCookie(baseUrl, "$name=$value; Path=/$secureAttr")
-        }
-        cm.flush()
-    }
-
-    /**
-     * Kutsutaan VAIN kun WebView oikeasti avataan.
-     */
-    fun syncToWebViewCookieManager(
-        context: Context,
-        baseUrl: String,
-        onReady: (() -> Unit)? = null
-    ) {
-        if (baseUrl.isBlank()) {
-            onReady?.invoke()
-            return
-        }
-        try {
-            val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            val cm = CookieManager.getInstance()
-            cm.setAcceptCookie(true)
-            val cookies = getCookieMap(context, baseUrl)
-            if (prefs.getBoolean(PREF_WEBVIEW_CLEAR, false)) {
-                prefs.edit().putBoolean(PREF_WEBVIEW_CLEAR, false).apply()
-                cm.removeAllCookies {
-                    try {
-                        writeCookiesToManager(cm, baseUrl, cookies)
-                    } catch (_: Exception) {
-                    } finally {
-                        onReady?.invoke()
-                    }
-                }
-            } else {
-                writeCookiesToManager(cm, baseUrl, cookies)
-                onReady?.invoke()
-            }
-        } catch (_: Exception) {
-            onReady?.invoke()
-        }
-    }
-
-    /**
-     * Kutsutaan VAIN kun WebView on jo käynnissä (tuo WebView'n päivitetyt evästeet natiivipuolelle).
-     */
-    fun importFromWebViewCookieManager(context: Context, baseUrl: String) {
-        if (baseUrl.isBlank()) return
-        try {
-            val raw = CookieManager.getInstance().getCookie(baseUrl).orEmpty()
-            if (raw.isBlank()) return
-            val parsed = LinkedHashMap<String, String>()
-            raw.split(";").forEach { part ->
-                val trimmed = part.trim()
-                val eq = trimmed.indexOf('=')
-                if (eq > 0) {
-                    val k = trimmed.substring(0, eq).trim()
-                    val v = trimmed.substring(eq + 1).trim()
-                    if (k.isNotBlank() && v.isNotEmpty()) {
-                        parsed[k] = v
-                    }
-                }
-            }
-            if (parsed.isNotEmpty()) {
-                val host = normalizeHost(baseUrl)
-                synchronized(lock) {
-                    ensureLoadedLocked(context)
-                    var changed = false
-                    if (cachedHost.isNotEmpty() && cachedHost != host) {
-                        cachedCookies.clear()
-                        sessionEpoch++
-                        changed = true
-                    }
-                    cachedHost = host
-                    for ((k, v) in parsed) {
-                        if (cachedCookies[k] != v) {
-                            cachedCookies[k] = v
-                            changed = true
-                        }
-                    }
-                    if (changed) {
-                        persistLocked(context)
-                    }
-                }
-            }
-        } catch (_: Exception) {
-        }
-    }
 }

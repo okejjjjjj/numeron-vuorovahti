@@ -40,6 +40,7 @@ import androidx.core.view.WindowInsetsCompat
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import java.time.YearMonth
+import kotlinx.coroutines.withTimeoutOrNull
 
 object SettingsDialogHelper {
 
@@ -843,6 +844,12 @@ object SettingsDialogHelper {
                     .apply()
                 UiStyleHelper.setThemeMode(appCtxForSave, selectedThemeMode)
                 DemoModeHelper.setAppLanguage(appCtxForSave, selectedAppLanguage)
+                val newLangEn = DemoModeHelper.isEnglish(appCtxForSave)
+                if (!isDemo && !enteringDemo && !authChanged && newLangEn != en) {
+                    withTimeoutOrNull(4_000L) {
+                        BackgroundAuthHelper.syncServerLanguage(appCtxForSave)
+                    }
+                }
 
                 val turnedOnSync = !initialSyncCalendar && newSyncCalendar
                 val calTargetChanged = (initialSelectedCalId != null && selectedCal != null && selectedCal.id != initialSelectedCalId)

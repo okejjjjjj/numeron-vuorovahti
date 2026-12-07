@@ -62,39 +62,26 @@ internal object NumeronCacheStore {
         }
     }
 
-    private fun writeFileAtomically(file: File, content: String) {
-        ShiftDomainUtils.writeFileAtomically(file, content)
+    fun clearLanguageDependentDiskCaches(context: Context) {
+        clearMemoryCaches()
+        try {
+            val cacheDir = context.applicationContext.cacheDir ?: return
+            cacheDir.listFiles()?.forEach { f ->
+                if (!f.isFile) return@forEach
+                val n = f.name
+                if (n == "vv_stamping_state.json" ||
+                    n.startsWith("vv_requests_") ||
+                    n.startsWith("vv_month_")
+                ) {
+                    try { f.delete() } catch (_: Exception) {}
+                }
+            }
+        } catch (_: Exception) {
+        }
     }
 
-    fun updateCachedNextDirection(context: Context, stampedIn: Boolean) {
-        val nextDir = if (stampedIn) "OUT" else "IN"
-        val btnText = DemoModeHelper.str(context, if (stampedIn) R.string.stamp_dir_out else R.string.stamp_dir_in)
-        val existing = loadCachedStampingState(context)
-        val updated = if (existing != null) {
-            existing.copy(
-                nextDirection = nextDir,
-                punchButtonText = btnText
-            )
-        } else {
-            StampingPageState(
-                shiftTimes = "",
-                shiftWorkplace = "",
-                shiftDetails = "",
-                nextDirection = nextDir,
-                punchButtonText = btnText,
-                defaultReasonCode = 0,
-                reasonCodes = emptyList(),
-                latestStamps = emptyList(),
-                hasMoreStamps = false,
-                currentTake = 6,
-                verificationToken = "",
-                saveStampUrl = "/WorktimeStamping/SaveStamp",
-                validateStampSaveUrl = "/WorktimeStamping/ValidateStampSave",
-                getMoreStampsUrl = "/WorktimeStamping/GetMoreStamps",
-                fromCache = true
-            )
-        }
-        saveCachedStampingState(context, updated)
+    private fun writeFileAtomically(file: File, content: String) {
+        ShiftDomainUtils.writeFileAtomically(file, content)
     }
 
     private fun stampingCacheFile(context: Context): File = File(context.cacheDir, "vv_stamping_state.json")

@@ -63,7 +63,7 @@ sealed class StampSubmitResult {
 
     data class AlreadyInDirection(val nextDirection: String) : StampSubmitResult()
     data class ValidationRejected(val message: String) : StampSubmitResult()
-    data class Failed(val message: String, val fallbackToWebView: Boolean = false) : StampSubmitResult()
+    data class Failed(val message: String) : StampSubmitResult()
 }
 
 data class StampEditPanelState(

@@ -49,12 +49,44 @@ internal object ShiftDomainUtils {
     private val UNIT_STOP_WORDS = setOf("ja", "tai", "sekä", "the", "and", "for", "with")
     private val STAMP_TIME_REGEX = Regex("(\\d{1,2}):(\\d{2})")
     private val STAMP_DATE_DMY_REGEX = Regex("(\\d{1,2})\\.(\\d{1,2})\\.(\\d{4})")
+    private val STAMP_DATE_MDY_REGEX = Regex("(\\d{1,2})/(\\d{1,2})/(\\d{4})")
+    private val STAMP_DATE_ISO_REGEX = Regex("(\\d{4})-(\\d{1,2})-(\\d{1,2})")
     private val HTML_TAG_REGEX = Regex("<[^>]+>")
     private val BULLETIN_RANGE_REGEX = Regex("(\\d{1,2})\\.(\\d{1,2})\\.(?:(\\d{4}))?\\s*[-–—]\\s*(\\d{1,2})\\.(\\d{1,2})\\.(\\d{4})")
     private val BULLETIN_PERIOD_LABEL_REGEX = Regex("(?:jakso\\w*|lista\\w*|period)\\s+(\\d{1,2}/\\d{4})", RegexOption.IGNORE_CASE)
     private val BULLETIN_DEADLINE_BEFORE_REGEX = Regex("(\\d{1,2})\\.(\\d{1,2})\\.(?:(\\d{4}))?(?:\\s*(?:klo\\s*\\d{1,2}[:.]\\d{2}))?\\s*mennessä", RegexOption.IGNORE_CASE)
     private val BULLETIN_DEADLINE_AFTER_REGEX = Regex("(?:viimeistään|päättyy|sulkeutuu|lukitt\\w*|lukitaan|by|deadline|until|locks?|locked)\\s+(?:[a-zäöå]+\\s+)?(\\d{1,2})\\.(\\d{1,2})\\.(?:(\\d{4}))?", RegexOption.IGNORE_CASE)
     private val fileIoLock = Any()
+
+    fun parseFlexibleServerDate(raw: String): LocalDate? {
+        val clean = raw.trim()
+        if (clean.isEmpty()) return null
+        val dmy = STAMP_DATE_DMY_REGEX.find(clean)
+        if (dmy != null) {
+            return try {
+                LocalDate.of(dmy.groupValues[3].toInt(), dmy.groupValues[2].toInt(), dmy.groupValues[1].toInt())
+            } catch (_: Exception) {
+                null
+            }
+        }
+        val mdy = STAMP_DATE_MDY_REGEX.find(clean)
+        if (mdy != null) {
+            return try {
+                LocalDate.of(mdy.groupValues[3].toInt(), mdy.groupValues[1].toInt(), mdy.groupValues[2].toInt())
+            } catch (_: Exception) {
+                null
+            }
+        }
+        val iso = STAMP_DATE_ISO_REGEX.find(clean)
+        if (iso != null) {
+            return try {
+                LocalDate.of(iso.groupValues[1].toInt(), iso.groupValues[2].toInt(), iso.groupValues[3].toInt())
+            } catch (_: Exception) {
+                null
+            }
+        }
+        return null
+    }
 
     fun parseStampRowDateTime(row: StampHistoryRow): LocalDateTime? {
         val timeMatch = STAMP_TIME_REGEX.find(row.timeText.trim()) ?: return null
@@ -70,18 +102,7 @@ internal object ShiftDomainUtils {
         val date = when {
             dayClean == "tänään" || dayClean == "today" || dayClean == "idag" -> today
             dayClean == "eilen" || dayClean == "yesterday" || dayClean == "igår" -> today.minusDays(1)
-            else -> {
-                val m = STAMP_DATE_DMY_REGEX.find(dayClean)
-                if (m != null) {
-                    try {
-                        LocalDate.of(m.groupValues[3].toInt(), m.groupValues[2].toInt(), m.groupValues[1].toInt())
-                    } catch (_: Exception) {
-                        null
-                    }
-                } else {
-                    null
-                }
-            }
+            else -> parseFlexibleServerDate(dayClean)
         } ?: return null
         return LocalDateTime.of(date, time)
     }

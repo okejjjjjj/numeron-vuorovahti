@@ -1,10 +1,8 @@
 package fi.numeron.vuorovahti
 
-import android.annotation.SuppressLint
 import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
-import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -17,13 +15,6 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.ViewOutlineProvider
 import android.view.animation.DecelerateInterpolator
-import android.webkit.CookieManager
-import android.webkit.WebResourceError
-import android.webkit.WebResourceRequest
-import android.webkit.WebResourceResponse
-import android.webkit.WebSettings
-import android.webkit.WebView
-import android.webkit.WebViewClient
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -36,8 +27,6 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import org.json.JSONObject
-import java.io.ByteArrayInputStream
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import android.view.WindowManager
@@ -68,12 +57,9 @@ class QuickStampActivity : AppCompatActivity() {
     private lateinit var titleText: TextView
     private lateinit var statusText: TextView
     private lateinit var greetingText: TextView
-    private lateinit var webHolder: FrameLayout
-    private var hiddenWebView: WebView? = null
 
     private var isCompleted = false
     private var isClosing = false
-    private var sessionRetried = false
     private var currentGreetingExtendedRead = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -97,13 +83,11 @@ class QuickStampActivity : AppCompatActivity() {
         if (intent != null) {
             isCompleted = false
             isClosing = false
-            sessionRetried = false
             lastFinalStyle = null
             activeJob?.cancel()
             greetingJob?.cancel()
             mainHandler.removeCallbacksAndMessages(null)
             cancelTimeout()
-            destroyHiddenWebView()
             resetToLoadingUi()
             playEntranceAnimation()
             processIntent(intent)
@@ -240,12 +224,6 @@ class QuickStampActivity : AppCompatActivity() {
 
         cardContainer.addView(body)
 
-        webHolder = FrameLayout(this).apply {
-            visibility = View.INVISIBLE
-            alpha = 0f
-            layoutParams = FrameLayout.LayoutParams(1, 1)
-        }
-        root.addView(webHolder)
         root.addView(cardContainer)
 
         setContentView(root)
@@ -413,7 +391,6 @@ class QuickStampActivity : AppCompatActivity() {
         cancelTimeout()
         indicatorView.stopAnimations()
         cardContainer.cancelAnimations()
-        destroyHiddenWebView()
         if (isFinishing || isDestroyed) return
 
         val doFinish = {
@@ -650,22 +627,12 @@ class QuickStampActivity : AppCompatActivity() {
                     )
                 }
                 is StampSubmitResult.Failed -> {
-                    val blockedNow = if (result.fallbackToWebView) {
-                        withContext(Dispatchers.IO) { BackgroundAuthHelper.isCredentialBlocked(this@QuickStampActivity) }
-                    } else {
-                        true
-                    }
-                    if (result.fallbackToWebView && !blockedNow) {
-                        statusText.text = DemoModeHelper.str(this@QuickStampActivity, R.string.ui_ffffc395)
-                        startHiddenStampingWebView(baseUrl, wantIn = wantIn, targetText = targetText)
-                    } else {
-                        showFinalState(
-                            title = DemoModeHelper.str(this@QuickStampActivity, R.string.ui_49b50607),
-                            subtitle = result.message,
-                            style = ResultStyle.ERROR,
-                            closeDelayMs = 1900L
-                        )
-                    }
+                    showFinalState(
+                        title = DemoModeHelper.str(this@QuickStampActivity, R.string.ui_49b50607),
+                        subtitle = result.message,
+                        style = ResultStyle.ERROR,
+                        closeDelayMs = 1900L
+                    )
                 }
             }
         }
@@ -701,334 +668,6 @@ class QuickStampActivity : AppCompatActivity() {
         }
     }
 
-    @SuppressLint("SetJavaScriptEnabled")
-    private fun startHiddenStampingWebView(baseUrl: String, wantIn: Boolean, targetText: String) {
-        destroyHiddenWebView()
-        scheduleTimeout(25_000L)
-
-        val wv = WebView(this).apply {
-            settings.javaScriptEnabled = true
-            settings.domStorageEnabled = true
-            settings.userAgentString = WebSettings.getDefaultUserAgent(this@QuickStampActivity)
-        }
-        webHolder.addView(wv, ViewGroup.LayoutParams(1, 1))
-        hiddenWebView = wv
-        wv.resumeTimers()
-        wv.onResume()
-
-        CookieManager.getInstance().setAcceptCookie(true)
-        CookieManager.getInstance().setAcceptThirdPartyCookies(wv, true)
-
-        var loginAttempted = false
-        var stampClicked = false
-
-        wv.webViewClient = object : WebViewClient() {
-
-            override fun shouldInterceptRequest(
-                view: WebView?,
-                request: WebResourceRequest?
-            ): WebResourceResponse? {
-                val url = request?.url?.toString()?.lowercase()
-                    ?: return super.shouldInterceptRequest(view, request)
-                if (url.contains("amplitude") || url.contains("eligibility.") || url.endsWith(".css") || url.contains("/content/css/")) {
-                    return WebResourceResponse("text/plain", "UTF-8", ByteArrayInputStream(ByteArray(0)))
-                }
-                return super.shouldInterceptRequest(view, request)
-            }
-
-            override fun onReceivedError(
-                view: WebView?,
-                request: WebResourceRequest?,
-                error: WebResourceError?
-            ) {
-                super.onReceivedError(view, request, error)
-                if (request?.isForMainFrame != true || isCompleted) return
-                val code = error?.errorCode ?: 0
-                if (code == -1 || code == WebViewClient.ERROR_UNKNOWN) return
-                showFinalState(
-                    title = DemoModeHelper.str(this@QuickStampActivity, R.string.ui_ec9e0cb8),
-                    subtitle = DemoModeHelper.str(this@QuickStampActivity, R.string.ui_296ce8ef),
-                    style = ResultStyle.ERROR,
-                    closeDelayMs = 1800L
-                )
-            }
-
-            override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
-                super.onPageStarted(view, url, favicon)
-                if (url == null || isCompleted) return
-                if (url.contains("/Login/Login", ignoreCase = true)) {
-                    statusText.text = DemoModeHelper.str(this@QuickStampActivity, R.string.ui_8254aae7)
-                } else if (url.contains("/WorktimeStamping", ignoreCase = true) && !stampClicked) {
-                    statusText.text = DemoModeHelper.str(this@QuickStampActivity, R.string.ui_0c032b27)
-                }
-            }
-
-            override fun onPageFinished(view: WebView?, url: String?) {
-                super.onPageFinished(view, url)
-                if (url == null || isCompleted) return
-
-                CookieManager.getInstance().flush()
-                if (!url.contains("/Login/", ignoreCase = true)) {
-                    val appCtx = applicationContext
-                    AppCoroutines.launchIo {
-                        SessionCookieStore.importFromWebViewCookieManager(appCtx, baseUrl)
-                    }
-                    getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-                        .edit()
-                        .putLong("last_valid_session_ms", System.currentTimeMillis())
-                        .apply()
-                }
-
-                when {
-                    url.contains("/Login/LogOff", ignoreCase = true) -> {
-                        view?.loadUrl("$baseUrl/Login/Login")
-                    }
-
-                    url.contains("/Login/Login", ignoreCase = true) -> {
-                        if (!loginAttempted) {
-                            loginAttempted = true
-                            statusText.text = DemoModeHelper.str(this@QuickStampActivity, R.string.ui_ecf4799b)
-                            submitAutoLogin(view)
-                        } else {
-                            showFinalState(
-                                title = DemoModeHelper.str(this@QuickStampActivity, R.string.ui_4e2b9e11),
-                                subtitle = DemoModeHelper.str(this@QuickStampActivity, R.string.ui_5163a68f),
-                                style = ResultStyle.ERROR,
-                                closeDelayMs = 1900L
-                            )
-                        }
-                    }
-
-                    url.contains("/WorktimeStamping", ignoreCase = true) -> {
-                        if (!stampClicked) {
-                            triggerStampClick(view, baseUrl, wantIn, targetText, 0) {
-                                stampClicked = true
-                            }
-                        }
-                    }
-
-                    else -> {
-                        view?.loadUrl("$baseUrl/WorktimeStamping")
-                    }
-                }
-            }
-        }
-
-        SessionCookieStore.syncToWebViewCookieManager(this, baseUrl) {
-            if (isCompleted || isClosing || isFinishing || isDestroyed || hiddenWebView !== wv) {
-                return@syncToWebViewCookieManager
-            }
-            wv.post {
-                if (!isCompleted && !isClosing && !isFinishing && !isDestroyed && hiddenWebView === wv) {
-                    wv.loadUrl("$baseUrl/WorktimeStamping")
-                }
-            }
-        }
-    }
-
-    private fun submitAutoLogin(view: WebView?, attempt: Int = 0) {
-        if (view == null || isCompleted) return
-        val appCtx = applicationContext
-        scope.launch {
-            val (userRaw, passRaw) = withContext(Dispatchers.IO) {
-                (SecureCredentialManager.getUsername(appCtx) ?: "") to
-                    (SecureCredentialManager.getPassword(appCtx) ?: "")
-            }
-            if (isCompleted || hiddenWebView !== view) return@launch
-            val userJson = JSONObject.quote(userRaw)
-            val passJson = JSONObject.quote(passRaw)
-
-            val js = """
-                (function() {
-                    var u = document.getElementById('Username');
-                    var p = document.getElementById('Password');
-                    var f = document.getElementById('LoginForm');
-                    if (u && p && f) {
-                        u.value = $userJson;
-                        p.value = $passJson;
-                        u.dispatchEvent(new Event('input', { bubbles: true }));
-                        p.dispatchEvent(new Event('input', { bubbles: true }));
-                        f.submit();
-                        return 'SUBMITTED';
-                    }
-                    return 'WAITING';
-                })();
-            """.trimIndent()
-
-            view.evaluateJavascript(js) { res ->
-                if (res?.contains("WAITING") == true && attempt < 10 && !isCompleted) {
-                    mainHandler.postDelayed({ submitAutoLogin(view, attempt + 1) }, 250L)
-                }
-            }
-        }
-    }
-
-    private fun triggerStampClick(
-        view: WebView?,
-        baseUrl: String,
-        wantIn: Boolean,
-        targetText: String,
-        attempt: Int,
-        onClicked: () -> Unit
-    ) {
-        if (view == null || isCompleted) return
-
-        view.evaluateJavascript(StampingWebHelper.buildClickStampJs(wantIn)) { rawResult ->
-            if (isCompleted) return@evaluateJavascript
-            val obj = StampingWebHelper.parseJsonResult(rawResult)
-            val status = obj?.optString("status", "") ?: ""
-
-            when {
-                status == "CLICKED" -> {
-                    onClicked()
-                    val beforeDir = obj?.optString("dir", "") ?: ""
-                    val beforeBtn = obj?.optString("btn", "") ?: ""
-                    val beforeRow = obj?.optString("row", "") ?: ""
-                    val beforeRowId = obj?.optString("rowId", "") ?: ""
-                    statusText.text = DemoModeHelper.str(this@QuickStampActivity, R.string.stamp_status_sending, targetText)
-                    verifyStampResult(view, baseUrl, wantIn, targetText, beforeDir, beforeBtn, beforeRow, beforeRowId, 0)
-                }
-
-                status == "WRONG_DIRECTION" -> {
-                    showFinalState(
-                        title = DemoModeHelper.str(this@QuickStampActivity, R.string.ui_4ffcb887),
-                        subtitle = DemoModeHelper.str(this@QuickStampActivity, R.string.stamp_already_dir, targetText),
-                        style = ResultStyle.INFO,
-                        closeDelayMs = 1650L
-                    )
-                }
-
-                status == "NO_BUTTON" && attempt < 12 -> {
-                    mainHandler.postDelayed({
-                        triggerStampClick(view, baseUrl, wantIn, targetText, attempt + 1, onClicked)
-                    }, 250L)
-                }
-
-                else -> {
-                    showFinalState(
-                        title = DemoModeHelper.str(this@QuickStampActivity, R.string.ui_49b50607),
-                        subtitle = DemoModeHelper.str(this@QuickStampActivity, R.string.ui_4425f7d9),
-                        style = ResultStyle.ERROR,
-                        closeDelayMs = 1800L
-                    )
-                }
-            }
-        }
-    }
-
-    private fun verifyStampResult(
-        view: WebView?,
-        baseUrl: String,
-        wantIn: Boolean,
-        targetText: String,
-        beforeDir: String,
-        beforeBtn: String,
-        beforeRow: String,
-        beforeRowId: String,
-        checkAttempt: Int
-    ) {
-        if (view == null || isCompleted) return
-
-        mainHandler.postDelayed({
-            if (isCompleted || isFinishing || isDestroyed) return@postDelayed
-            view.evaluateJavascript(StampingWebHelper.buildVerifyStampJs()) { rawResult ->
-                if (isCompleted) return@evaluateJavascript
-                val obj = StampingWebHelper.parseJsonResult(rawResult)
-                val nowDir = obj?.optString("dir", "") ?: ""
-                val nowBtn = obj?.optString("btn", "") ?: ""
-                val nowRow = obj?.optString("row", "") ?: ""
-                val nowRowId = obj?.optString("rowId", "") ?: ""
-                val sessionExpired = obj?.optBoolean("expired", false) ?: false
-
-                if (sessionExpired) {
-                    if (!sessionRetried) {
-                        sessionRetried = true
-                        statusText.text = DemoModeHelper.str(this@QuickStampActivity, R.string.stamp_status_refreshing_session)
-                        getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-                            .edit()
-                            .putLong("last_valid_session_ms", 0L)
-                            .apply()
-                        activeJob?.cancel()
-                        activeJob = scope.launch {
-                            BackgroundAuthHelper.ensureAuthenticatedSession(
-                                this@QuickStampActivity,
-                                forceRefresh = true
-                            )
-                            if (!isCompleted && baseUrl.isNotEmpty()) {
-                                startHiddenStampingWebView(baseUrl, wantIn, targetText)
-                            }
-                        }
-                    } else {
-                        showFinalState(
-                            title = DemoModeHelper.str(this@QuickStampActivity, R.string.req_err_session_expired),
-                            subtitle = DemoModeHelper.str(this@QuickStampActivity, R.string.ui_39487790),
-                            style = ResultStyle.ERROR,
-                            closeDelayMs = 1900L
-                        )
-                    }
-                    return@evaluateJavascript
-                }
-
-                if (StampingWebHelper.isStampConfirmed(
-                        wantIn = wantIn,
-                        beforeDir = beforeDir,
-                        beforeBtn = beforeBtn,
-                        beforeRow = beforeRow,
-                        beforeRowId = beforeRowId,
-                        nowDir = nowDir,
-                        nowBtn = nowBtn,
-                        nowRow = nowRow,
-                        nowRowId = nowRowId
-                    )
-                ) {
-                    CookieManager.getInstance().flush()
-                    val appCtx = applicationContext
-                    ShiftReminderReceiver.recordLocalStampCompleted(appCtx, stampedIn = wantIn)
-                    AppCoroutines.launchIo {
-                        SessionCookieStore.importFromWebViewCookieManager(appCtx, baseUrl)
-                        NumeronCacheStore.updateCachedNextDirection(appCtx, stampedIn = wantIn)
-                        ShiftWidgetProvider.updateAllWidgets(appCtx)
-                        QuickStampTileService.requestTileUpdate(appCtx)
-                    }
-                    val nowTime = LocalTime.now().format(FMT_TIME)
-                    showFinalState(
-                        title = DemoModeHelper.str(this@QuickStampActivity, R.string.ui_6b3c392c),
-                        subtitle = DemoModeHelper.str(this@QuickStampActivity, R.string.qs_sub_time_done, targetText, nowTime),
-                        style = ResultStyle.SUCCESS,
-                        closeDelayMs = successCloseDelayMs()
-                    )
-                } else if (checkAttempt < 25) {
-                    if (checkAttempt == 2) {
-                        statusText.text = DemoModeHelper.str(this@QuickStampActivity, R.string.ui_52b25e79)
-                    }
-                    verifyStampResult(
-                        view, baseUrl, wantIn, targetText, beforeDir, beforeBtn, beforeRow, beforeRowId, checkAttempt + 1
-                    )
-                } else {
-                    showFinalState(
-                        title = DemoModeHelper.str(this@QuickStampActivity, R.string.ui_b4b7e09d),
-                        subtitle = DemoModeHelper.str(this@QuickStampActivity, R.string.ui_7a14b13d),
-                        style = ResultStyle.WARNING,
-                        closeDelayMs = 1900L
-                    )
-                }
-            }
-        }, 280L)
-    }
-
-    private fun destroyHiddenWebView() {
-        try {
-            hiddenWebView?.let { wv ->
-                (wv.parent as? ViewGroup)?.removeView(wv)
-                wv.stopLoading()
-                wv.destroy()
-            }
-        } catch (_: Exception) {
-        } finally {
-            hiddenWebView = null
-        }
-    }
-
     override fun onDestroy() {
         isCompleted = true
         isClosing = true
@@ -1038,13 +677,6 @@ class QuickStampActivity : AppCompatActivity() {
         cancelTimeout()
         if (::indicatorView.isInitialized) indicatorView.stopAnimations()
         if (::cardContainer.isInitialized) cardContainer.cancelAnimations()
-        try {
-            if (hiddenWebView != null) {
-                CookieManager.getInstance().flush()
-            }
-        } catch (_: Exception) {
-        }
-        destroyHiddenWebView()
         scope.cancel()
         super.onDestroy()
     }

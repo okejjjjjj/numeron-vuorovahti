@@ -239,11 +239,7 @@ internal fun NativeStampView.showStampFormSheet(stampId: Long?) {
             }
         }
         var selectedRcId = panelState.selectedReasonCodeId
-        var selectedDate = try {
-            LocalDate.parse(panelState.dateText, FMT_FULL_DATE)
-        } catch (_: Exception) {
-            LocalDate.now()
-        }
+        var selectedDate = ShiftDomainUtils.parseFlexibleServerDate(panelState.dateText) ?: LocalDate.now()
         var selectedTime = try {
             val parts = panelState.timeText.split(":")
             LocalTime.of(parts[0].toInt(), parts[1].toInt())

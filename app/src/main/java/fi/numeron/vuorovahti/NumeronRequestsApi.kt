@@ -11,6 +11,7 @@ import java.time.ZoneId
 import java.util.Locale
 import org.json.JSONArray
 import java.io.File
+import java.time.format.DateTimeFormatter
 
 /**
  * Toiveiden listahaku, lomakkeen parsinta ja tallennus (/PersonRequests).
@@ -24,6 +25,7 @@ internal object NumeronRequestsApi {
     private const val PREFETCH_COOLDOWN_MS = 10L * 60_000L
 
     private val DOTNET_DATE_REGEX = Regex("/Date\\((-?\\d+)\\)/")
+    private val US_DATE_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("MM/dd/yyyy")
     private val ISO_DATE_PREFIX_REGEX = Regex("^(\\d{4}-\\d{2}-\\d{2})")
 
     private val formCacheLock = Any()
@@ -562,8 +564,19 @@ internal object NumeronRequestsApi {
         params.add("PersonRequestTypeId" to selectedTypeId.toString())
         params.add("VacationYearId" to "0")
         params.add("SeriesRequest" to "false")
-        params.add("SeriesDateFrom" to (effectiveHidden["SeriesDateFrom"] ?: "01.01.0001"))
-        params.add("SeriesDateTo" to (effectiveHidden["SeriesDateTo"] ?: "02.01.0001"))
+        val useUsDateFormat = formState.dateFromText.contains("/") ||
+            effectiveHidden["SeriesDateFrom"]?.contains("/") == true ||
+            SessionCookieStore.isEnglishCulture(context, baseUrl)
+        fun formatDateForServer(rawDate: String): String {
+            if (!useUsDateFormat) return rawDate
+            val parsed = ShiftDomainUtils.parseFlexibleServerDate(rawDate) ?: return rawDate
+            return parsed.format(US_DATE_FMT)
+        }
+        val serverDateFrom = formatDateForServer(dateFromText)
+        val serverDateTo = formatDateForServer(effectiveDateTo)
+
+        params.add("SeriesDateFrom" to (effectiveHidden["SeriesDateFrom"] ?: if (useUsDateFormat) "01/01/0001" else "01.01.0001"))
+        params.add("SeriesDateTo" to (effectiveHidden["SeriesDateTo"] ?: if (useUsDateFormat) "01/02/0001" else "02.01.0001"))
         params.add("Monday" to "false")
         params.add("Tuesday" to "false")
         params.add("Wednesday" to "false")
@@ -573,9 +586,9 @@ internal object NumeronRequestsApi {
         params.add("Sunday" to "false")
         params.add("SeriesWeekRecurrence" to "0")
         params.add("FullDay" to fullDayBoolStr)
-        params.add("DateFrom" to dateFromText)
+        params.add("DateFrom" to serverDateFrom)
         params.add("TimeFrom" to if (isFullDay) "00:00:00" else ensureSeconds(timeFromText, "08:00"))
-        params.add("DateTo" to effectiveDateTo)
+        params.add("DateTo" to serverDateTo)
         params.add("TimeTo" to if (isFullDay) "00:00:00" else ensureSeconds(timeToText, "16:00"))
         params.add("Info" to infoText)
         if (isDelete) {

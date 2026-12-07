@@ -154,6 +154,7 @@ object BackgroundAuthHelper {
             val cookieStore = LinkedHashMap<String, String>()
             when (val attempt = submitLoginForm(baseUrl, username, password, cookieStore, context)) {
                 is LoginAttempt.Success -> {
+                    applyServerLanguageCookie(context, baseUrl, cookieStore)
                     SessionCookieStore.replaceAll(context, baseUrl, cookieStore)
                     lastAuthBaseUrl = baseUrl
                     lastAuthSuccessMs = System.currentTimeMillis()
@@ -172,6 +173,112 @@ object BackgroundAuthHelper {
                 is LoginAttempt.Failure -> false
             }
         }
+    }
+
+    private fun desiredServerLangCode(context: Context): String =
+        if (DemoModeHelper.isEnglish(context)) "en" else "fi"
+
+    private fun desiredAcceptLanguage(context: Context): String =
+        if (DemoModeHelper.isEnglish(context)) "en-US,en;q=0.9" else "fi-FI,fi;q=0.9"
+
+    private fun cookieMapMatchesLang(cookieStore: Map<String, String>, wantEn: Boolean): Boolean {
+        val culture = cookieStore.entries
+            .firstOrNull { it.key.equals("IntraCulture", ignoreCase = true) }
+            ?.value
+            ?.lowercase()
+            .orEmpty()
+        return if (wantEn) culture.contains("culture=en") else culture.contains("culture=fi")
+    }
+
+    private fun ensureIntraCultureCookie(cookieStore: MutableMap<String, String>, wantEn: Boolean) {
+        if (cookieMapMatchesLang(cookieStore, wantEn)) return
+        val existingKey = cookieStore.keys.firstOrNull { it.equals("IntraCulture", ignoreCase = true) }
+        if (existingKey != null && existingKey != "IntraCulture") {
+            cookieStore.remove(existingKey)
+        }
+        cookieStore["IntraCulture"] = if (wantEn) {
+            "culture=en-US&uiculture=en-US"
+        } else {
+            "culture=fi-FI&uiculture=fi-FI"
+        }
+    }
+
+    private fun applyServerLanguageCookie(
+        context: Context,
+        baseUrl: String,
+        cookieStore: MutableMap<String, String>
+    ): Boolean {
+        val wantEn = DemoModeHelper.isEnglish(context)
+        val langCode = desiredServerLangCode(context)
+        val cleanBase = baseUrl.trimEnd('/')
+        val url = "$cleanBase/Login/ChangeLanguage?lang=$langCode"
+        return try {
+            val res = executeRequest(
+                urlString = url,
+                method = "GET",
+                cookieStore = cookieStore,
+                stopAfterRedirect = true,
+                refererUrl = "$cleanBase/WorktimeStamping",
+                acceptLanguage = desiredAcceptLanguage(context)
+            )
+            val ok = res != null && res.statusCode in 200..399 && (
+                cookieMapMatchesLang(cookieStore, wantEn) ||
+                    !res.finalUrl.contains("/Login/Login", ignoreCase = true)
+                )
+            if (ok) {
+                ensureIntraCultureCookie(cookieStore, wantEn)
+            }
+            ok
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    suspend fun syncServerLanguage(context: Context): Boolean = withContext(Dispatchers.IO) {
+        if (DemoModeHelper.isDemoEnabled(context)) return@withContext false
+        val baseUrl = UrlNormalizer.getSavedBaseUrl(context)
+        val username = SecureCredentialManager.getUsername(context).orEmpty()
+        val password = SecureCredentialManager.getPassword(context).orEmpty()
+        if (baseUrl.isBlank() || username.isBlank() || password.isBlank()) {
+            return@withContext false
+        }
+
+        val synced = authMutex.withLock {
+            if (isCredentialBlockedFor(context, baseUrl, username, password)) {
+                return@withLock false
+            }
+            val localStore = SessionCookieStore.getCookieMap(context, baseUrl)
+            if (localStore.isNotEmpty() && applyServerLanguageCookie(context, baseUrl, localStore)) {
+                SessionCookieStore.replaceAll(context, baseUrl, localStore)
+                true
+            } else {
+                val freshStore = LinkedHashMap<String, String>()
+                when (val attempt = submitLoginForm(baseUrl, username, password, freshStore, context)) {
+                    is LoginAttempt.Success -> {
+                        applyServerLanguageCookie(context, baseUrl, freshStore)
+                        SessionCookieStore.replaceAll(context, baseUrl, freshStore)
+                        lastAuthBaseUrl = baseUrl
+                        lastAuthSuccessMs = System.currentTimeMillis()
+                        true
+                    }
+                    is LoginAttempt.InvalidCredentials -> {
+                        markCredentialFailed(context, baseUrl, username, password, attempt.reason)
+                        false
+                    }
+                    is LoginAttempt.Failure -> false
+                }
+            }
+        }
+
+        if (synced) {
+            NumeronCacheStore.clearLanguageDependentDiskCaches(context)
+            NumeronApiClient.clearStampPanelCaches(context)
+            NumeronRequestsApi.clearFormTemplateCache(context)
+        } else {
+            NumeronCacheStore.clearMemoryCaches()
+        }
+        SessionCookieStore.bumpSessionEpoch()
+        synced
     }
 
     private fun resolveUrl(baseUrl: String, target: String): String {

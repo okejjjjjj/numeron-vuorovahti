@@ -152,19 +152,11 @@ internal fun NativeRequestsView.openRequestFormSheetInternal(
         val defaultAllowedDate = fallbackDate?.takeIf { minAllowedDate == null || !it.isBefore(minAllowedDate) }
             ?: minAllowedDate
             ?: LocalDate.now()
-        var dateFrom = try {
-            LocalDate.parse(activeState.dateFromText, NativeRequestsView.FMT_DATE)
-        } catch (_: Exception) {
-            defaultAllowedDate
-        }
+        var dateFrom = ShiftDomainUtils.parseFlexibleServerDate(activeState.dateFromText) ?: defaultAllowedDate
         if (!isEdit && minAllowedDate != null && dateFrom.isBefore(minAllowedDate)) {
             dateFrom = defaultAllowedDate
         }
-        var dateTo = try {
-            LocalDate.parse(activeState.dateToText, NativeRequestsView.FMT_DATE)
-        } catch (_: Exception) {
-            dateFrom
-        }
+        var dateTo = ShiftDomainUtils.parseFlexibleServerDate(activeState.dateToText) ?: dateFrom
         if (dateTo.isBefore(dateFrom)) {
             dateTo = dateFrom
         }
