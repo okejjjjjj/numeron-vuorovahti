@@ -11,7 +11,7 @@
     android:paddingTop="8dp"
     android:paddingBottom="8dp">
 
-    <View
+    <FrameLayout
         android:id="@+id/widgetAccentBar"
         android:layout_width="4dp"
         android:layout_height="match_parent"
