@@ -617,7 +617,7 @@
     <string name="notif_guard_title_out">⚠ Forgot to clock out? (%1$s)</string>
     <string name="notif_guard_sub_in">Not clocked in yet • %1$s</string>
     <string name="notif_guard_sub_out">Still clocked in • %1$s</string>
-    <string name="notif_cal_more_changes">...and %1$d more changes</string>
+    <string name="notif_cal_more_changes">…and %1$d more changes</string>
     <string name="notif_cal_updated_title">Google Calendar updated (%1$s)</string>
     <string name="notif_req_processed_title">Request processed: %1$s</string>
     <string name="dst_change_included">DST change included: %1$s (%2$s)</string>

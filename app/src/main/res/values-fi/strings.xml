@@ -242,7 +242,7 @@
     <string name="ui_fb1acf52">Työvuorojen leimausmuistutukset</string>
     <string name="ui_f92cc78b">Ilmoitus ennen vuoron alkua ja loppua pikaleimauspainikkeella</string>
     <string name="ui_1ec9e937">Muistutus ennen vuoroa (min)</string>
-    <string name="ui_d9e98247">Yläpalkin lähtölaskentapilleri</string>
+    <string name="ui_d9e98247">Yläpalkin Live-ilmoitus</string>
     <string name="ui_e8a198c1">Näyttää vuoron lähtölaskennan yläpalkin Live-ilmoituksena (Android 16+)</string>
     <string name="ui_f4190378">Unohditko leimata? -turvavahti</string>
     <string name="ui_e5c4f8d9">Tarkistaa leimaustilan vuoron alun/lopun jälkeen ja muistuttaa jos leimaus puuttuu</string>
@@ -276,10 +276,10 @@
     <string name="ui_dc3dfccc">Napauta avataksesi ilmoitusasetukset</string>
     <string name="ui_d093ad63">Estetty – napauta ottaaksesi käyttöön</string>
     <string name="ui_3c08321a">Vaaditaan leimaus- ja kalenteri-ilmoituksiin</string>
-    <string name="ui_1c5018c7">Käytössä (lähtölaskentapilleri)</string>
+    <string name="ui_1c5018c7">Käytössä (Live-ilmoitus)</string>
     <string name="ui_4afb506d">Napauta avataksesi Live-ilmoitusasetukset</string>
     <string name="ui_115e929e">Ei sallittu – napauta ottaaksesi käyttöön</string>
-    <string name="ui_f1cf2c53">Näyttää vuoron lähtölaskennan yläpalkin pillerissä</string>
+    <string name="ui_f1cf2c53">Näyttää vuoron lähtölaskennan yläpalkin Live-ilmoituksena</string>
     <string name="ui_4bb77aea">Olet muuttanut asetuksia. Haluatko tallentaa muutokset ennen sulkemista?</string>
     <string name="ui_f5022ddc">TALLENTAMATTOMAT MUUTOKSET</string>
     <string name="ui_34468d0c">Hylkää</string>
@@ -516,7 +516,7 @@
     <string name="req_block_deadline_ended">Toiveiden jättöaika on päättynyt</string>
     <string name="req_deadline_compact">Toiveet jaksolle %1$s %2$s mennessä</string>
     <string name="req_deadline_compact_no_label">Toiveet seuraavalle jaksolle %1$s mennessä</string>
-    <string name="req_deadline_by_short">Toiveet %1$s asti</string>
+    <string name="req_deadline_by_short">Toiveet %1$s mennessä</string>
     <string name="req_deadline_today">Toiveiden jättöaika: tänään (%1$s)</string>
     <string name="req_deadline_days_left">Toiveiden jättöaika: %1$s mennessä (%2$d pv jäljellä)</string>
     <string name="req_err_session_expired">Istunto vanhentunut</string>
@@ -610,14 +610,14 @@
     <string name="update_banner_sub">Uudempi versio (koontiversio %1$d) on saatavilla Google Playssa. Päivitä sovellus saadaksesi uusimmat korjaukset.</string>
     <string name="notif_default_shift_title">Työvuoro</string>
     <string name="notif_channel_main">Työvuoro- ja kalenteri-ilmoitukset</string>
-    <string name="notif_channel_live_pill">Työvuoron lähtölaskentapilleri (Live)</string>
+    <string name="notif_channel_live_pill">Työvuoron Live-ilmoitus</string>
     <string name="notif_shift_starts_at">Vuoro alkaa klo %1$s</string>
     <string name="notif_shift_ends_at">Vuoro päättyy klo %1$s</string>
     <string name="notif_guard_title_in">⚠ Unohditko leimata sisään? (%1$s)</string>
     <string name="notif_guard_title_out">⚠ Unohditko leimata ulos? (%1$s)</string>
     <string name="notif_guard_sub_in">Sisäänleimaus puuttuu • %1$s</string>
     <string name="notif_guard_sub_out">Olet yhä leimattuna sisään • %1$s</string>
-    <string name="notif_cal_more_changes">...ja %1$d muuta muutosta</string>
+    <string name="notif_cal_more_changes">…ja %1$d muuta muutosta</string>
     <string name="notif_cal_updated_title">Google-kalenteria päivitetty (%1$s)</string>
     <string name="notif_req_processed_title">Toive käsitelty: %1$s</string>
     <string name="dst_change_included">Kellojen siirto huomioitu: %1$s (%2$s)</string>
