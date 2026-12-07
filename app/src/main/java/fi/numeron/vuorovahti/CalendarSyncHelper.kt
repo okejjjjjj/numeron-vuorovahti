@@ -37,6 +37,8 @@ object CalendarSyncHelper {
     private var cachedShiftsRawJson: String? = null
     @Volatile
     private var cachedShiftsList: List<WorkShift>? = null
+    @Volatile
+    private var legacyShiftsMigrated: Boolean = false
 
     private val KNOWN_SHIFT_OR_LEAVE_KEYWORDS = listOf(
         "työvuoro", "vuoro", "aamuvuoro", "iltavuoro", "yövuoro", "päivävuoro", "välivuoro",
@@ -699,12 +701,15 @@ object CalendarSyncHelper {
             } catch (_: Exception) {
             }
         }
-        try {
-            appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-                .edit()
-                .remove("cached_work_shifts_json")
-                .apply()
-        } catch (_: Exception) {
+        if (!legacyShiftsMigrated) {
+            try {
+                appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                    .edit()
+                    .remove("cached_work_shifts_json")
+                    .apply()
+            } catch (_: Exception) {
+            }
+            legacyShiftsMigrated = true
         }
     }
 
@@ -742,9 +747,12 @@ object CalendarSyncHelper {
             cachedShiftsModMs = file.lastModified()
             cachedShiftsFileLen = file.length()
         }
-        val prefs = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        if (prefs.contains("cached_work_shifts_json")) {
-            prefs.edit().remove("cached_work_shifts_json").apply()
+        if (!legacyShiftsMigrated) {
+            val prefs = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            if (prefs.contains("cached_work_shifts_json")) {
+                prefs.edit().remove("cached_work_shifts_json").apply()
+            }
+            legacyShiftsMigrated = true
         }
         if (updateWidgets) {
             ShiftWidgetProvider.updateAllWidgets(appCtx)
@@ -758,9 +766,14 @@ object CalendarSyncHelper {
         }
         val file = shiftsCacheFile(appCtx)
         if (file.exists() && file.length() > 2L) return true
+        if (legacyShiftsMigrated) return false
         val legacyRaw = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .getString("cached_work_shifts_json", null)
-        return !legacyRaw.isNullOrBlank()
+        if (legacyRaw.isNullOrBlank()) {
+            legacyShiftsMigrated = true
+            return false
+        }
+        return true
     }
 
     fun loadCachedShifts(context: Context): List<WorkShift>? {
@@ -793,10 +806,11 @@ object CalendarSyncHelper {
                 } else {
                     null
                 }
-            } else {
+            } else if (!legacyShiftsMigrated) {
                 // Kertaluontoinen migraatio vanhasta NumeronPrefs-avaimesta omaan JSON-tiedostoon
                 val prefs = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
                 val legacyRaw = prefs.getString("cached_work_shifts_json", null)
+                legacyShiftsMigrated = true
                 if (legacyRaw != null) {
                     ShiftDomainUtils.writeFileAtomically(file, legacyRaw)
                     prefs.edit().remove("cached_work_shifts_json").apply()
@@ -815,6 +829,12 @@ object CalendarSyncHelper {
                     cachedShiftsList = null
                     null
                 }
+            } else {
+                cachedShiftsModMs = -1L
+                cachedShiftsFileLen = -1L
+                cachedShiftsRawJson = null
+                cachedShiftsList = null
+                null
             }
         }
         if (raw == null) return null
@@ -980,19 +1000,10 @@ object CalendarSyncHelper {
         }
         if (deletedCount > 0) {
             CalendarChangeTracker.clearChanges(context)
-            scheduleShiftReminders(context, calendarId)
+            ShiftReminderScheduler.scheduleShiftReminders(context, calendarId)
         }
         return deletedCount
     }
-
-    fun canScheduleExactAlarms(context: Context): Boolean =
-        ShiftReminderScheduler.canScheduleExactAlarms(context)
-
-    fun cancelAllShiftReminders(context: Context) =
-        ShiftReminderScheduler.cancelAllShiftReminders(context)
-
-    fun scheduleShiftReminders(context: Context, calendarId: Long? = getTargetCalendarId(context)) =
-        ShiftReminderScheduler.scheduleShiftReminders(context, calendarId)
 
     private fun isOtherLocationWorkShift(
         context: Context,

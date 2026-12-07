@@ -368,7 +368,7 @@ object CalendarChangeTracker {
     private fun invalidateShiftCacheAndReschedule(context: Context) {
         CalendarSyncHelper.clearCachedShifts(context)
         CalendarSyncHelper.getTargetCalendarId(context)?.let { calId ->
-            CalendarSyncHelper.scheduleShiftReminders(context, calId)
+            ShiftReminderScheduler.scheduleShiftReminders(context, calId)
         }
     }
 

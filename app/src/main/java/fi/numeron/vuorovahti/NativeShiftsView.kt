@@ -735,7 +735,7 @@ class NativeShiftsView(
                                     } else {
                                         emptyList()
                                     }
-                                    CalendarSyncHelper.scheduleShiftReminders(appCtx, calId)
+                                    ShiftReminderScheduler.scheduleShiftReminders(appCtx, calId)
                                     if (detected.isNotEmpty()) {
                                         withContext(Dispatchers.Main) {
                                             val hostAct = context as? Activity

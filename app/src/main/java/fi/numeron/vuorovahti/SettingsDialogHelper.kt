@@ -808,7 +808,7 @@ object SettingsDialogHelper {
                 }
                 if (enteringDemo) {
                     try {
-                        CalendarSyncHelper.cancelAllShiftReminders(appCtxForSave)
+                        ShiftReminderScheduler.cancelAllShiftReminders(appCtxForSave)
                         ShiftReminderReceiver.cancelActiveStampNotifications(appCtxForSave)
                         CalendarSyncHelper.clearCachedShifts(appCtxForSave)
                         NumeronCacheStore.clearMemoryCaches()
@@ -996,7 +996,7 @@ object SettingsDialogHelper {
                 batteryOptSubTv.visibility = View.VISIBLE
             }
 
-            val exactAllowed = CalendarSyncHelper.canScheduleExactAlarms(context)
+            val exactAllowed = ShiftReminderScheduler.canScheduleExactAlarms(context)
             if (exactAllowed) {
                 exactAlarmValueTv.text = DemoModeHelper.str(context, R.string.ui_f3757b59)
                 exactAlarmValueTv.setTextColor(posTextColor)
@@ -1042,17 +1042,17 @@ object SettingsDialogHelper {
 
         refreshSystemPermissionStates()
 
-        var lastExactAllowed = CalendarSyncHelper.canScheduleExactAlarms(context)
+        var lastExactAllowed = ShiftReminderScheduler.canScheduleExactAlarms(context)
         var lastCalPermAllowed = ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CALENDAR) == PackageManager.PERMISSION_GRANTED &&
             ContextCompat.checkSelfPermission(context, Manifest.permission.WRITE_CALENDAR) == PackageManager.PERMISSION_GRANTED
         val focusListener = ViewTreeObserver.OnWindowFocusChangeListener { hasFocus ->
             if (hasFocus) {
                 refreshSystemPermissionStates()
-                val nowExact = CalendarSyncHelper.canScheduleExactAlarms(context)
+                val nowExact = ShiftReminderScheduler.canScheduleExactAlarms(context)
                 if (!lastExactAllowed && nowExact) {
                     val appCtx = context.applicationContext
                     AppCoroutines.launchIo {
-                        CalendarSyncHelper.scheduleShiftReminders(appCtx)
+                        ShiftReminderScheduler.scheduleShiftReminders(appCtx)
                     }
                 }
                 lastExactAllowed = nowExact

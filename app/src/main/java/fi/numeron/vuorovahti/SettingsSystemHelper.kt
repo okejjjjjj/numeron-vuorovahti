@@ -31,7 +31,12 @@ data class CalendarOption(
 ) {
     override fun toString(): String {
         val typeTag = if (accountType == "com.google") "Google" else localTag
-        return "$name ($accountName) [$typeTag]"
+        val acct = accountName.trim()
+        return if (acct.isEmpty() || acct.equals(name.trim(), ignoreCase = true)) {
+            "$name [$typeTag]"
+        } else {
+            "$name ($acct) [$typeTag]"
+        }
     }
 }
 
@@ -184,7 +189,7 @@ internal object SettingsSystemHelper {
 
     fun wipeLocalAppData(appCtx: Context) {
         try {
-            CalendarSyncHelper.cancelAllShiftReminders(appCtx)
+            ShiftReminderScheduler.cancelAllShiftReminders(appCtx)
         } catch (_: Exception) {
         }
         try {

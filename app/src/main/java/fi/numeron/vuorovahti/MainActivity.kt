@@ -155,7 +155,7 @@ class MainActivity : AppCompatActivity() {
             delay(1500L)
             if (!isFinishing && !isDestroyed) {
                 ShiftReminderReceiver.ensureBackgroundSyncScheduled(this@MainActivity)
-                CalendarSyncHelper.scheduleShiftReminders(this@MainActivity)
+                ShiftReminderScheduler.scheduleShiftReminders(this@MainActivity)
                 if (!DemoModeHelper.isDemoEnabled(this@MainActivity)) {
                     SupportBillingHelper.consumeUnfinishedPurchasesInBackground(this@MainActivity)
                     NumeronApiClient.prefetchForgottenStampTemplate(this@MainActivity)
@@ -443,7 +443,7 @@ class MainActivity : AppCompatActivity() {
                 onSaved = {
                     val appCtx = applicationContext
                     AppCoroutines.launchIo {
-                        CalendarSyncHelper.scheduleShiftReminders(appCtx)
+                        ShiftReminderScheduler.scheduleShiftReminders(appCtx)
                         ShiftReminderReceiver.ensureBackgroundSyncScheduled(appCtx)
                         ShiftWidgetProvider.updateAllWidgets(appCtx)
                         QuickStampTileService.requestTileUpdate(appCtx)
@@ -596,7 +596,7 @@ class MainActivity : AppCompatActivity() {
                 val demoShifts = DemoModeHelper.generateDemoWorkShifts(this@MainActivity)
                 CalendarSyncHelper.saveCachedShifts(this@MainActivity, demoShifts)
                 prefs.edit().putLong("last_calendar_sync_ms", System.currentTimeMillis()).apply()
-                CalendarSyncHelper.scheduleShiftReminders(this@MainActivity, null)
+                ShiftReminderScheduler.scheduleShiftReminders(this@MainActivity, null)
 
                 withContext(Dispatchers.Main) {
                     if (isFinishing || isDestroyed) return@withContext
@@ -770,7 +770,7 @@ class MainActivity : AppCompatActivity() {
                             Manifest.permission.WRITE_CALENDAR
                         ) == PackageManager.PERMISSION_GRANTED
                     scope.launch(Dispatchers.IO) {
-                        CalendarSyncHelper.scheduleShiftReminders(appCtx)
+                        ShiftReminderScheduler.scheduleShiftReminders(appCtx)
                         ShiftReminderReceiver.ensureBackgroundSyncScheduled(appCtx)
                         val prefs = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
                         val syncEnabled = prefs.getBoolean("sync_calendar_enabled", false)
@@ -827,7 +827,7 @@ class MainActivity : AppCompatActivity() {
                 prefs.edit().putLong("last_calendar_sync_ms", System.currentTimeMillis()).apply()
                 emptyList()
             }
-            CalendarSyncHelper.scheduleShiftReminders(this@MainActivity, calId)
+            ShiftReminderScheduler.scheduleShiftReminders(this@MainActivity, calId)
             if (prefs.getBoolean("track_requests", true) && baseUrl.isNotBlank()) {
                 ShiftReminderReceiver.syncRequestsAndNotify(this@MainActivity, baseUrl)
             }

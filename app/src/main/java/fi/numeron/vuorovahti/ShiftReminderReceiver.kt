@@ -57,7 +57,7 @@ class ShiftReminderReceiver : BroadcastReceiver() {
             val pendingResult = goAsync()
             AppCoroutines.launchIo {
                 try {
-                    CalendarSyncHelper.scheduleShiftReminders(appCtx)
+                    ShiftReminderScheduler.scheduleShiftReminders(appCtx)
                     ensureBackgroundSyncScheduled(appCtx)
                 } finally {
                     pendingResult.finish()
@@ -173,7 +173,7 @@ class ShiftReminderReceiver : BroadcastReceiver() {
                     AppCoroutines.launchIo {
                         try {
                             try {
-                                CalendarSyncHelper.scheduleShiftReminders(appCtx)
+                                ShiftReminderScheduler.scheduleShiftReminders(appCtx)
                             } catch (_: Exception) {
                             }
                         } finally {
@@ -232,7 +232,7 @@ class ShiftReminderReceiver : BroadcastReceiver() {
                 AppCoroutines.launchIo {
                     try {
                         try {
-                            CalendarSyncHelper.scheduleShiftReminders(appCtx)
+                            ShiftReminderScheduler.scheduleShiftReminders(appCtx)
                         } catch (_: Exception) {
                         }
                     } finally {
@@ -258,7 +258,7 @@ class ShiftReminderReceiver : BroadcastReceiver() {
                 AppCoroutines.launchIo {
                     try {
                         try {
-                            CalendarSyncHelper.scheduleShiftReminders(appCtx)
+                            ShiftReminderScheduler.scheduleShiftReminders(appCtx)
                         } catch (_: Exception) {
                         }
                     } finally {
@@ -279,7 +279,7 @@ class ShiftReminderReceiver : BroadcastReceiver() {
                 AppCoroutines.launchIo {
                     try {
                         try {
-                            CalendarSyncHelper.scheduleShiftReminders(appCtx)
+                            ShiftReminderScheduler.scheduleShiftReminders(appCtx)
                         } catch (_: Exception) {
                         }
                     } finally {
@@ -310,7 +310,7 @@ class ShiftReminderReceiver : BroadcastReceiver() {
                     }
                     markShiftReminderNotified(appCtx, isEnding, shiftStartMs, shiftEndMs)
                     try {
-                        CalendarSyncHelper.scheduleShiftReminders(appCtx)
+                        ShiftReminderScheduler.scheduleShiftReminders(appCtx)
                     } catch (_: Exception) {
                     }
                 } finally {
@@ -727,7 +727,7 @@ class ShiftReminderReceiver : BroadcastReceiver() {
                     intent,
                     PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
                 )
-                if (CalendarSyncHelper.canScheduleExactAlarms(appCtx)) {
+                if (ShiftReminderScheduler.canScheduleExactAlarms(appCtx)) {
                     alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMs, pi)
                 } else {
                     alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMs, pi)
@@ -982,13 +982,13 @@ class ShiftReminderReceiver : BroadcastReceiver() {
             if (Looper.myLooper() == Looper.getMainLooper()) {
                 AppCoroutines.launchIo {
                     try {
-                        CalendarSyncHelper.scheduleShiftReminders(appCtx)
+                        ShiftReminderScheduler.scheduleShiftReminders(appCtx)
                     } catch (_: Exception) {
                     }
                 }
             } else {
                 try {
-                    CalendarSyncHelper.scheduleShiftReminders(appCtx)
+                    ShiftReminderScheduler.scheduleShiftReminders(appCtx)
                 } catch (_: Exception) {
                 }
             }
@@ -1468,10 +1468,10 @@ class BackgroundSyncWorker(
                     prefs.edit().putLong("last_calendar_sync_ms", System.currentTimeMillis()).apply()
                     emptyList()
                 }
-                CalendarSyncHelper.scheduleShiftReminders(appContext, calId)
+                ShiftReminderScheduler.scheduleShiftReminders(appContext, calId)
                 calChanges
             } else {
-                CalendarSyncHelper.scheduleShiftReminders(appContext, calId)
+                ShiftReminderScheduler.scheduleShiftReminders(appContext, calId)
                 emptyList()
             }
 

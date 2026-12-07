@@ -332,7 +332,7 @@ object DemoModeHelper {
 
     fun clearDemoDataOnExit(context: Context, onCleared: (() -> Unit)? = null) {
         val appCtx = context.applicationContext
-        CalendarSyncHelper.cancelAllShiftReminders(appCtx)
+        ShiftReminderScheduler.cancelAllShiftReminders(appCtx)
         CalendarSyncHelper.clearCachedShifts(appCtx)
         NativeBulletinsSheet.clearDemoState()
         val prefs = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
