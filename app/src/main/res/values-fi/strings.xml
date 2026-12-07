@@ -525,6 +525,7 @@
     <string name="req_block_current_list">Et voi esittää toiveita meneillään olevalle jaksolle</string>
     <string name="req_block_deadline_ended">Toiveiden jättöaika on päättynyt</string>
     <string name="req_deadline_compact">Toiveet jaksolle %1$s %2$s mennessä</string>
+    <string name="req_deadline_compact_no_label">Toiveet seuraavalle jaksolle %1$s mennessä</string>
     <string name="req_deadline_by_short">Toiveet %1$s asti</string>
     <string name="req_deadline_today">Toiveiden jättöaika: tänään (%1$s)</string>
     <string name="req_deadline_days_left">Toiveiden jättöaika: %1$s mennessä (%2$d pv jäljellä)</string>

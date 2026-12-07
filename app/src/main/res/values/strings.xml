@@ -525,6 +525,7 @@
     <string name="req_block_current_list">You cannot submit requests for the current period</string>
     <string name="req_block_deadline_ended">Request deadline has ended</string>
     <string name="req_deadline_compact">Requests for period %1$s by %2$s</string>
+    <string name="req_deadline_compact_no_label">Requests for next period by %1$s</string>
     <string name="req_deadline_by_short">Requests by %1$s</string>
     <string name="req_deadline_today">Request deadline: today (%1$s)</string>
     <string name="req_deadline_days_left">Request deadline: %1$s (%2$d d left)</string>

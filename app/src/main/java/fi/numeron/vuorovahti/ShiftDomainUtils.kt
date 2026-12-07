@@ -53,27 +53,8 @@ internal object ShiftDomainUtils {
     private val BULLETIN_RANGE_REGEX = Regex("(\\d{1,2})\\.(\\d{1,2})\\.(?:(\\d{4}))?\\s*[-–—]\\s*(\\d{1,2})\\.(\\d{1,2})\\.(\\d{4})")
     private val BULLETIN_PERIOD_LABEL_REGEX = Regex("(?:jakso\\w*|lista\\w*|period)\\s+(\\d{1,2}/\\d{4})", RegexOption.IGNORE_CASE)
     private val BULLETIN_DEADLINE_BEFORE_REGEX = Regex("(\\d{1,2})\\.(\\d{1,2})\\.(?:(\\d{4}))?(?:\\s*(?:klo\\s*\\d{1,2}[:.]\\d{2}))?\\s*mennessä", RegexOption.IGNORE_CASE)
-    private val BULLETIN_DEADLINE_AFTER_REGEX = Regex("(?:viimeistään|päättyy|sulkeutuu|by|deadline|until)\\s+(?:[a-zäöå]+\\s+)?(\\d{1,2})\\.(\\d{1,2})\\.(?:(\\d{4}))?", RegexOption.IGNORE_CASE)
+    private val BULLETIN_DEADLINE_AFTER_REGEX = Regex("(?:viimeistään|päättyy|sulkeutuu|lukitt\\w*|lukitaan|by|deadline|until|locks?|locked)\\s+(?:[a-zäöå]+\\s+)?(\\d{1,2})\\.(\\d{1,2})\\.(?:(\\d{4}))?", RegexOption.IGNORE_CASE)
     private val fileIoLock = Any()
-
-    fun localizeStampDayText(context: Context, rawDayText: String): String {
-        val trimmed = rawDayText.trim()
-        return when (trimmed.lowercase()) {
-            "tänään", "today", "idag" -> DemoModeHelper.str(context, R.string.ui_0f2d125f)
-            "eilen", "yesterday", "igår" -> DemoModeHelper.str(context, R.string.ui_bf3bc037)
-            "huomenna", "tomorrow", "imorgon" -> DemoModeHelper.str(context, R.string.ui_5e794dcb)
-            else -> trimmed
-        }
-    }
-
-    fun localizeReasonCodeLabel(context: Context, rawLabel: String): String {
-        val trimmed = rawLabel.trim()
-        return when (trimmed.lowercase()) {
-            "normaali työaika", "normal working time", "normal arbetstid" ->
-                DemoModeHelper.str(context, R.string.ui_079a731b)
-            else -> trimmed
-        }
-    }
 
     fun parseStampRowDateTime(row: StampHistoryRow): LocalDateTime? {
         val timeMatch = STAMP_TIME_REGEX.find(row.timeText.trim()) ?: return null
@@ -307,7 +288,7 @@ internal object ShiftDomainUtils {
             .trim()
         val combined = "${item.title} $plainBody".trim()
         val lower = combined.lowercase()
-        if (!lower.contains("toive") && !lower.contains("request")) return null
+        if (!lower.contains("toive") && !lower.contains("request") && !lower.contains("lukit") && !lower.contains("lock")) return null
 
         val rangeMatch = BULLETIN_RANGE_REGEX.find(combined) ?: return null
         val sDay = rangeMatch.groupValues[1].toIntOrNull() ?: return null
@@ -356,9 +337,13 @@ internal object ShiftDomainUtils {
 
     fun formatCompactRequestBulletinHeadline(context: Context, item: BulletinItem): String? {
         val dl = parseRequestDeadlineFromBulletin(item)
-        if (dl != null && dl.periodLabel.isNotBlank()) {
+        if (dl != null) {
             val ddmm = dl.deadlineDate.format(FMT_DAY_MONTH_PADDED)
-            return DemoModeHelper.str(context, R.string.req_deadline_compact, dl.periodLabel, ddmm)
+            return if (dl.periodLabel.isNotBlank()) {
+                DemoModeHelper.str(context, R.string.req_deadline_compact, dl.periodLabel, ddmm)
+            } else {
+                DemoModeHelper.str(context, R.string.req_deadline_compact_no_label, ddmm)
+            }
         }
 
         // Varapolku: tiedotteessa on toive-maininta, jaksonumero ja jättöpäivä, mutta ei suluissa olevaa aikaväliä
@@ -371,7 +356,7 @@ internal object ShiftDomainUtils {
             .trim()
         val combined = "${item.title} $plainBody".trim()
         val lower = combined.lowercase()
-        if (!lower.contains("toive") && !lower.contains("request")) return null
+        if (!lower.contains("toive") && !lower.contains("request") && !lower.contains("lukit") && !lower.contains("lock")) return null
 
         val periodLabel = BULLETIN_PERIOD_LABEL_REGEX.find(combined)?.groupValues?.getOrNull(1).orEmpty()
         if (periodLabel.isBlank()) return null

@@ -391,7 +391,7 @@ internal fun NativeStampView.renderStampsTable(rows: List<StampHistoryRow>) {
         }
 
         val dayTv = TextView(context).apply {
-            text = ShiftDomainUtils.localizeStampDayText(context, row.dayText)
+            text = row.dayText.trim()
             setTextColor(secondaryColor)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
             UiStyleHelper.applyTabularNums(this)

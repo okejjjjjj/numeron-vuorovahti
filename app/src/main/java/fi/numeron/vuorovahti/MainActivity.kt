@@ -85,6 +85,10 @@ class MainActivity : AppCompatActivity() {
         STAMP, REQUESTS, SHIFTS
     }
 
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(DemoModeHelper.wrapLocalizedContext(newBase))
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         appliedLightTheme = UiStyleHelper.isLight(this)
         appliedLangEn = DemoModeHelper.isEnglish(this)

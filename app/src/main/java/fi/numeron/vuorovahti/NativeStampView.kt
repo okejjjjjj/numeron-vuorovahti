@@ -1029,7 +1029,7 @@ class NativeStampView(
         val state = currentState
         val activeRc = state?.reasonCodes?.firstOrNull { it.id == selectedReasonCodeId }
             ?: state?.reasonCodes?.firstOrNull()
-        val rcLabel = activeRc?.label?.let { ShiftDomainUtils.localizeReasonCodeLabel(context, it) } ?: DemoModeHelper.str(context, R.string.ui_079a731b)
+        val rcLabel = activeRc?.label?.trim()?.takeIf { it.isNotEmpty() } ?: DemoModeHelper.str(context, R.string.ui_079a731b)
         val comment = editComment.text?.toString()?.trim().orEmpty()
         btnOptionsToggle.text = if (!isOptionsExpanded && comment.isNotEmpty()) {
             val shortNote = if (comment.length > 18) comment.take(18) + "…" else comment

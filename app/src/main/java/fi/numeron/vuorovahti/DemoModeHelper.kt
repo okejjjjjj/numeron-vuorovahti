@@ -12,6 +12,7 @@ import android.content.res.Configuration
 import androidx.annotation.StringRes
 import android.content.res.Resources
 import androidx.annotation.ArrayRes
+import android.os.LocaleList
 
 object DemoModeHelper {
 
@@ -88,6 +89,16 @@ object DemoModeHelper {
             .edit()
             .putString(PREF_APP_LANGUAGE, normalized)
             .apply()
+    }
+
+    fun wrapLocalizedContext(base: Context): Context {
+        val lang = getAppLanguage(base)
+        if (lang == LANG_SYSTEM) return base
+        val locale = if (lang == LANG_EN) Locale.ENGLISH else Locale.forLanguageTag("fi")
+        val cfg = Configuration(base.resources.configuration)
+        cfg.setLocale(locale)
+        cfg.setLocales(LocaleList(locale))
+        return base.createConfigurationContext(cfg)
     }
 
     fun isEnglish(context: Context): Boolean {
