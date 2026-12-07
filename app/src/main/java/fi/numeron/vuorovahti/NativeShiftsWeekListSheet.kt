@@ -98,20 +98,11 @@ internal fun NativeShiftsView.showSurroundingDaysListSheet(initialDate: LocalDat
         setPadding(dp(18), dp(2), dp(18), dp(6))
     }
 
-    root.addView(
-        TextView(context).apply {
-            text = DemoModeHelper.str(context, R.string.ui_24b39b86)
-            setTextColor(accentColor)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-            setTypeface(null, Typeface.BOLD)
-            letterSpacing = 0.06f
-        }
-    )
     val initMonday = initialDate.with(DayOfWeek.MONDAY)
     val initSunday = initMonday.plusDays(6)
     val headerTitleTv = TextView(context).apply {
         text = "${initMonday.format(FMT_SHORT_DATE)}–${initSunday.format(FMT_DATE_SINGLE)}"
-        setTextColor(primaryColor)
+        setTextColor(accentColor)
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
         setTypeface(null, Typeface.BOLD)
         setPadding(0, dp(2), 0, dp(10))

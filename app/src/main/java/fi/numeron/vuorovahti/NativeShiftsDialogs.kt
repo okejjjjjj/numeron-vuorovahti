@@ -157,20 +157,11 @@ internal fun NativeShiftsView.showPeriodSummaryDialog(
     val cardTitleText = DemoModeHelper.str(context, R.string.list_period_header, pNum.number, pNum.year, fullRange)
     root.addView(
         TextView(context).apply {
-            text = DemoModeHelper.str(context, R.string.ui_8e6557bb)
-            setTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.accentHex(context)))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-            setTypeface(null, Typeface.BOLD)
-            letterSpacing = 0.06f
-        }
-    )
-    root.addView(
-        TextView(context).apply {
             text = cardTitleText
-            setTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.textPrimaryHex(context)))
+            setTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.accentHex(context)))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 17.5f)
             setTypeface(null, Typeface.BOLD)
-            setPadding(0, dp(3), 0, dp(12))
+            setPadding(0, dp(2), 0, dp(12))
             UiStyleHelper.applyTabularNums(this)
         }
     )

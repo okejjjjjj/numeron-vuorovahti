@@ -131,8 +131,8 @@
     <string name="ui_7693efb2">Nykyinen kuukausi</string>
     <string name="ui_84aaccd8">Demovuoro synkronoitu eri näkymiin</string>
     <string name="ui_24b39b86">VIIKKOLUETTELO (MA–SU)</string>
-    <string name="ui_448458fe">← Edellinen viikko</string>
-    <string name="ui_ccadf1b8">Seuraava viikko →</string>
+    <string name="ui_448458fe">← Edellinen</string>
+    <string name="ui_ccadf1b8">Seuraava →</string>
     <string name="ui_0e466331">+ Toive</string>
     <string name="ui_d38cd966">Muu yksikkö</string>
     <string name="ui_be5b76af">Ei vuoroja tai toiveita</string>

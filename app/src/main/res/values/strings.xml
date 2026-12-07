@@ -131,8 +131,8 @@
     <string name="ui_7693efb2">Current month</string>
     <string name="ui_84aaccd8">Demo shift synced across views</string>
     <string name="ui_24b39b86">WEEKLY LIST (MON–SUN)</string>
-    <string name="ui_448458fe">← Prev week</string>
-    <string name="ui_ccadf1b8">Next week →</string>
+    <string name="ui_448458fe">← Previous</string>
+    <string name="ui_ccadf1b8">Next →</string>
     <string name="ui_0e466331">+ Request</string>
     <string name="ui_d38cd966">Other unit</string>
     <string name="ui_be5b76af">No shifts or requests</string>
