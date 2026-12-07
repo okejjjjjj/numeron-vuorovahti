@@ -67,25 +67,17 @@ internal fun NativeRequestsView.openRequestFormSheetInternal(
         setPadding(dp(20), dp(4), dp(20), dp(8))
     }
 
-    root.addView(
-        TextView(context).apply {
-            text = DemoModeHelper.str(context, R.string.ui_c8caa66d)
-            setTextColor(accentColor)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-            setTypeface(null, Typeface.BOLD)
-            letterSpacing = 0.06f
-        }
-    )
     val titleTv = TextView(context).apply {
-        text = if (isEdit) {
+        text = (if (isEdit) {
             DemoModeHelper.str(context, R.string.ui_7011208c)
         } else {
             DemoModeHelper.str(context, R.string.ui_f6333976)
-        }
-        setTextColor(primaryColor)
-        setTextSize(TypedValue.COMPLEX_UNIT_SP, 19f)
+        }).uppercase()
+        setTextColor(accentColor)
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
         setTypeface(null, Typeface.BOLD)
-        setPadding(0, dp(2), 0, dp(10))
+        letterSpacing = 0.06f
+        setPadding(0, 0, 0, dp(10))
     }
     root.addView(titleTv)
 

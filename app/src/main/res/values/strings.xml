@@ -76,7 +76,7 @@
     <string name="ui_f1bb9f37">Set organization ID in settings first</string>
     <string name="ui_bc606d4e">TIME STAMPING</string>
     <string name="ui_81b5c69c">Edit stamp</string>
-    <string name="ui_0d25ae91">New stamp</string>
+    <string name="ui_0d25ae91">Add stamp</string>
     <string name="ui_cc7dfaec">Loading stamp details…</string>
     <string name="ui_a04c0dce">Could not load stamp form. Check connection and try again.</string>
     <string name="ui_539c5e6b">CURRENT STAMP</string>

@@ -142,28 +142,21 @@ internal fun NativeStampView.showStampFormSheet(stampId: Long?) {
         setPadding(dp(20), dp(4), dp(20), dp(8))
     }
 
-    root.addView(
-        TextView(context).apply {
-            text = DemoModeHelper.str(context, R.string.ui_bc606d4e)
-            setTextColor(accentColor)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-            setTypeface(null, Typeface.BOLD)
-            letterSpacing = 0.06f
-        }
-    )
-    root.addView(
-        TextView(context).apply {
-            text = if (isEdit) {
-                DemoModeHelper.str(context, R.string.ui_81b5c69c)
-            } else {
-                DemoModeHelper.str(context, R.string.ui_0d25ae91)
-            }
-            setTextColor(primaryColor)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 19f)
-            setTypeface(null, Typeface.BOLD)
-            setPadding(0, dp(2), 0, dp(10))
-        }
-    )
+    val greenAccentColor = UiStyleHelper.parseColorCached(if (isLight) "#16A34A" else "#22C55E")
+    val redAccentColor = UiStyleHelper.parseColorCached(if (isLight) "#DC2626" else "#EF4444")
+    val stampTitleTv = TextView(context).apply {
+        text = (if (isEdit) {
+            DemoModeHelper.str(context, R.string.ui_81b5c69c)
+        } else {
+            DemoModeHelper.str(context, R.string.ui_0d25ae91)
+        }).uppercase()
+        setTextColor(greenAccentColor)
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+        setTypeface(null, Typeface.BOLD)
+        letterSpacing = 0.06f
+        setPadding(0, 0, 0, dp(10))
+    }
+    root.addView(stampTitleTv)
 
     val loadingBox = LinearLayout(context).apply {
         orientation = VERTICAL
@@ -365,11 +358,14 @@ internal fun NativeStampView.showStampFormSheet(stampId: Long?) {
             }
         }
 
+        var updateDirAccent: (() -> Unit)? = null
+
         btnDirIn.setOnClickListener {
             if (selectedDir != "IN") {
                 UiStyleHelper.performTickHaptic(it)
                 selectedDir = "IN"
                 dirBar.selectIndex(0, animate = true)
+                updateDirAccent?.invoke()
                 reloadReasonCodesForCurrentSelection()
             }
         }
@@ -378,6 +374,7 @@ internal fun NativeStampView.showStampFormSheet(stampId: Long?) {
                 UiStyleHelper.performTickHaptic(it)
                 selectedDir = "OUT"
                 dirBar.selectIndex(1, animate = true)
+                updateDirAccent?.invoke()
                 reloadReasonCodesForCurrentSelection()
             }
         }
@@ -566,6 +563,16 @@ internal fun NativeStampView.showStampFormSheet(stampId: Long?) {
             background = UiStyleHelper.rippleGradientRoundedBg(context, "#16A34A", "#15803D", 12f)
             UiStyleHelper.attachPressScale(this)
         }
+        updateDirAccent = {
+            val isOut = selectedDir.equals("OUT", ignoreCase = true)
+            stampTitleTv.setTextColor(if (isOut) redAccentColor else greenAccentColor)
+            btnSaveSheet.background = if (isOut) {
+                UiStyleHelper.rippleGradientRoundedBg(context, "#DC2626", "#B91C1C", 12f)
+            } else {
+                UiStyleHelper.rippleGradientRoundedBg(context, "#16A34A", "#15803D", 12f)
+            }
+        }
+        updateDirAccent?.invoke()
         val btnDeleteSheet = Button(context).apply {
             val (negBg, negBd, negFg) = UiStyleHelper.negativeColors(context)
             text = DemoModeHelper.str(context, R.string.ui_f8c6aad9)

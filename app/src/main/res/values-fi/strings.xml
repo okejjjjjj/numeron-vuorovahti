@@ -76,7 +76,7 @@
     <string name="ui_f1bb9f37">Aseta ensin organisaatiotunnus asetuksista</string>
     <string name="ui_bc606d4e">TYÖAIKALEIMAUS</string>
     <string name="ui_81b5c69c">Muokkaa leimausta</string>
-    <string name="ui_0d25ae91">Uusi leimaus</string>
+    <string name="ui_0d25ae91">Lisää leimaus</string>
     <string name="ui_cc7dfaec">Haetaan leimauksen tietoja…</string>
     <string name="ui_a04c0dce">Leimauslomakkeen lataus epäonnistui. Tarkista yhteys ja yritä uudelleen.</string>
     <string name="ui_539c5e6b">NYKYINEN LEIMAUS</string>

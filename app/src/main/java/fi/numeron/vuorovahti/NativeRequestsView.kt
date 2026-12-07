@@ -531,10 +531,11 @@ class NativeRequestsView(
         }
         headerRow.addView(
             TextView(context).apply {
-                text = DemoModeHelper.str(context, R.string.req_filter_title)
-                setTextColor(primaryColor)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
+                text = DemoModeHelper.str(context, R.string.req_filter_title).uppercase()
+                setTextColor(UiStyleHelper.parseColorCached(accentHex))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
                 setTypeface(null, Typeface.BOLD)
+                letterSpacing = 0.06f
             },
             LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)
         )
