@@ -134,10 +134,9 @@ internal object ShiftSyncCoordinator {
             }
         }
 
-        val cookies = SessionCookieStore.getCookieHeader(context, baseUrl)
         val enriched = NumeronParser.enrichShiftsWithListCommentsFromCircleDates(
+            context = context,
             baseUrl = baseUrl,
-            cookieHeader = cookies,
             circleDates = circleDates,
             shifts = rawShifts
         )

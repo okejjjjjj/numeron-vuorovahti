@@ -2,8 +2,6 @@ package fi.numeron.vuorovahti
 
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
-import java.net.HttpURLConnection
-import java.net.URL
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -12,10 +10,7 @@ import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.roundToInt
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.coroutineScope
+import android.content.Context
 
 data class WorkShift(
     val title: String,
@@ -366,22 +361,25 @@ object NumeronParser {
         return result
     }
 
+    private fun parseScheduleContainerDate(rawDate: String): LocalDate? {
+        val dateParts = rawDate.trim().split("-")
+        if (dateParts.size != 3) return null
+        val month = dateParts[0].toIntOrNull() ?: return null
+        val day = dateParts[1].toIntOrNull() ?: return null
+        val year = dateParts[2].toIntOrNull() ?: return null
+        return try {
+            LocalDate.of(year, month, day)
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     fun parseListCommentsHtml(listHtml: String): Map<Pair<LocalDate, LocalTime?>, String> {
         val doc = Jsoup.parse(listHtml)
         val comments = mutableMapOf<Pair<LocalDate, LocalTime?>, String>()
 
         for (dayContainer in doc.select("div.schedule-day-container[date]")) {
-            val dateAttr = dayContainer.attr("date").trim()
-            val dateParts = dateAttr.split("-")
-            if (dateParts.size != 3) continue
-            val month = dateParts[0].toIntOrNull() ?: continue
-            val day = dateParts[1].toIntOrNull() ?: continue
-            val year = dateParts[2].toIntOrNull() ?: continue
-            val date = try {
-                LocalDate.of(year, month, day)
-            } catch (_: Exception) {
-                continue
-            }
+            val date = parseScheduleContainerDate(dayContainer.attr("date")) ?: continue
 
             val workItems = dayContainer.select(".schedule-item-container.schedule-item-work")
             for (workItem in workItems) {
@@ -410,34 +408,9 @@ object NumeronParser {
         return comments
     }
 
-    private fun fetchHtmlWithCookies(targetUrl: String, cookieHeader: String?): String? {
-        var conn: HttpURLConnection? = null
-        return try {
-            conn = (URL(targetUrl).openConnection() as HttpURLConnection).apply {
-                requestMethod = "GET"
-                connectTimeout = 10_000
-                readTimeout = 10_000
-                instanceFollowRedirects = true
-                if (!cookieHeader.isNullOrBlank()) {
-                    setRequestProperty("Cookie", cookieHeader)
-                }
-                setRequestProperty("User-Agent", ShiftDomainUtils.MOBILE_UA)
-            }
-            val code = conn.responseCode
-            if (code !in 200..299 || conn.url.toString().contains("/Login", ignoreCase = true)) {
-                return null
-            }
-            conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
-        } catch (_: Exception) {
-            null
-        } finally {
-            conn?.disconnect()
-        }
-    }
-
     suspend fun enrichShiftsWithListCommentsFromCircleDates(
+        context: Context,
         baseUrl: String,
-        cookieHeader: String?,
         circleDates: Set<LocalDate>,
         shifts: List<WorkShift>
     ): List<WorkShift> {
@@ -453,24 +426,12 @@ object NumeronParser {
             .values
             .map { it.first() }
 
+        val urls = weekSampleDates.map { buildListUrl(baseUrl, it) }
+        val pages = BackgroundAuthHelper.fetchAuthenticatedPagesAllowPartial(context, urls).orEmpty()
         val commentsMap = mutableMapOf<Pair<LocalDate, LocalTime?>, String>()
-        if (weekSampleDates.size == 1) {
-            val listUrl = buildListUrl(baseUrl, weekSampleDates.first())
-            val listHtml = fetchHtmlWithCookies(listUrl, cookieHeader)
-            if (listHtml != null) {
+        for (listHtml in pages) {
+            if (!listHtml.isNullOrBlank()) {
                 commentsMap.putAll(parseListCommentsHtml(listHtml))
-            }
-        } else {
-            val results = coroutineScope {
-                weekSampleDates.map { sampleDate ->
-                    async(Dispatchers.IO) {
-                        val listHtml = fetchHtmlWithCookies(buildListUrl(baseUrl, sampleDate), cookieHeader)
-                        if (listHtml != null) parseListCommentsHtml(listHtml) else emptyMap()
-                    }
-                }.awaitAll()
-            }
-            for (part in results) {
-                commentsMap.putAll(part)
             }
         }
 
@@ -648,18 +609,7 @@ object NumeronParser {
         val entries = mutableListOf<DayListEntry>()
 
         for (el in doc.select("div.schedule-day-container[date]")) {
-
-            val dateAttr = el.attr("date").trim()
-            val dateParts = dateAttr.split("-")
-            if (dateParts.size != 3) continue
-            val month = dateParts[0].toIntOrNull() ?: continue
-            val day = dateParts[1].toIntOrNull() ?: continue
-            val year = dateParts[2].toIntOrNull() ?: continue
-            val date = try {
-                LocalDate.of(year, month, day)
-            } catch (_: Exception) {
-                continue
-            }
+            val date = parseScheduleContainerDate(el.attr("date")) ?: continue
 
             val shifts = mutableListOf<CalendarDisplayShift>()
             el.select(".schedule-item-container.schedule-item-work").forEach { wItem ->
@@ -790,11 +740,14 @@ object NumeronParser {
         return entries.sortedBy { it.date }
     }
 
-    fun fetchDayListRange(baseUrl: String, cookieHeader: String?, anchorDate: LocalDate): List<DayListEntry> {
+    suspend fun fetchDayListRange(context: Context, baseUrl: String, anchorDate: LocalDate): List<DayListEntry> {
         if (baseUrl.isBlank()) return emptyList()
         val weekMonday = anchorDate.with(DayOfWeek.MONDAY)
         val weekSunday = weekMonday.plusDays(6)
-        val listHtml = fetchHtmlWithCookies(buildListUrl(baseUrl, weekMonday), cookieHeader) ?: return emptyList()
+        val listHtml = BackgroundAuthHelper.fetchAuthenticatedPages(
+            context,
+            listOf(buildListUrl(baseUrl, weekMonday))
+        )?.firstOrNull() ?: return emptyList()
         return parseDayListRangeHtml(listHtml)
             .filter { !it.date.isBefore(weekMonday) && !it.date.isAfter(weekSunday) }
             .sortedBy { it.date }

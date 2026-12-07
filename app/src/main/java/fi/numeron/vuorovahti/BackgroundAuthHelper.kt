@@ -281,6 +281,30 @@ object BackgroundAuthHelper {
         synced
     }
 
+    suspend fun ensureDesiredSessionCulture(context: Context): Boolean = withContext(Dispatchers.IO) {
+        if (DemoModeHelper.isDemoEnabled(context)) return@withContext false
+        val baseUrl = UrlNormalizer.getSavedBaseUrl(context)
+        if (baseUrl.isBlank()) return@withContext false
+        val wantEn = DemoModeHelper.isEnglish(context)
+        if (SessionCookieStore.matchesDesiredCulture(context, baseUrl, wantEn)) {
+            return@withContext true
+        }
+        authMutex.withLock {
+            val curStore = SessionCookieStore.getCookieMap(context, baseUrl)
+            if (curStore.isEmpty() || cookieMapMatchesLang(curStore, wantEn)) {
+                return@withLock true
+            }
+            if (applyServerLanguageCookie(context, baseUrl, curStore)) {
+                SessionCookieStore.replaceAll(context, baseUrl, curStore)
+                true
+            } else {
+                ensureIntraCultureCookie(curStore, wantEn)
+                SessionCookieStore.replaceAll(context, baseUrl, curStore)
+                false
+            }
+        }
+    }
+
     private fun resolveUrl(baseUrl: String, target: String): String {
         return if (target.startsWith("http://", ignoreCase = true) || target.startsWith("https://", ignoreCase = true)) {
             target
@@ -533,17 +557,7 @@ object BackgroundAuthHelper {
             if (!ensureAuthenticatedSession(context)) return@withContext null
             cookies = readCookiesFromManager()
         } else if (!SessionCookieStore.matchesDesiredCulture(context, baseUrl, wantEn)) {
-            authMutex.withLock {
-                val curStore = SessionCookieStore.getCookieMap(context, baseUrl)
-                if (curStore.isNotEmpty() && !cookieMapMatchesLang(curStore, wantEn)) {
-                    if (applyServerLanguageCookie(context, baseUrl, curStore)) {
-                        SessionCookieStore.replaceAll(context, baseUrl, curStore)
-                    } else {
-                        ensureIntraCultureCookie(curStore, wantEn)
-                        SessionCookieStore.replaceAll(context, baseUrl, curStore)
-                    }
-                }
-            }
+            ensureDesiredSessionCulture(context)
             cookies = readCookiesFromManager()
         }
 

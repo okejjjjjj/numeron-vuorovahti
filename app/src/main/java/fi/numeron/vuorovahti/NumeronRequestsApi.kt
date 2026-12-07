@@ -511,6 +511,7 @@ internal object NumeronRequestsApi {
         if (baseUrl.isBlank()) {
             return@withContext RequestSubmitResult.Failed(DemoModeHelper.str(context, R.string.ui_59bcb5b4))
         }
+        BackgroundAuthHelper.ensureDesiredSessionCulture(context)
 
         fun ensureSeconds(hhmm: String, fallback: String): String {
             val clean = hhmm.trim().ifEmpty { fallback }
@@ -714,6 +715,8 @@ internal object NumeronRequestsApi {
 
             if (!NumeronApiClient.isSessionLikelyValid(context, baseUrl, isAutoStamping = false)) {
                 BackgroundAuthHelper.ensureAuthenticatedSession(context)
+            } else {
+                BackgroundAuthHelper.ensureDesiredSessionCulture(context)
             }
 
             var json = executeRequestsPost(context, baseUrl, filter)

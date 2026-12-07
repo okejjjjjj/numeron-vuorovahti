@@ -715,15 +715,14 @@ class NativeShiftsView(
                             try {
                                 val parsedWorkShifts = NumeronParser.parseCalendarDoc(doc)
                                 if (parsedWorkShifts != null) {
-                                    val cookies = SessionCookieStore.getCookieHeader(appCtx, baseUrlForSync)
                                     val circleDates = mutableSetOf<LocalDate>().apply {
                                         parsed.days.values.forEach { day ->
                                             if (day.hasCommentCircle) add(day.date)
                                         }
                                     }
                                     val enriched = NumeronParser.enrichShiftsWithListCommentsFromCircleDates(
+                                        context = appCtx,
                                         baseUrl = baseUrlForSync,
-                                        cookieHeader = cookies,
                                         circleDates = circleDates,
                                         shifts = parsedWorkShifts
                                     )

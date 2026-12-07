@@ -1363,12 +1363,7 @@ object NumeronApiClient {
         if (!DemoModeHelper.isDemoEnabled(context)) {
             val baseUrl = UrlNormalizer.getSavedBaseUrl(context)
             if (baseUrl.isNotBlank() && !BackgroundAuthHelper.isCredentialBlocked(context)) {
-                var cookies = SessionCookieStore.getCookieHeader(context, baseUrl)
-                var liveEntries = NumeronParser.fetchDayListRange(baseUrl, cookies, anchorDate)
-                if (liveEntries.isEmpty() && BackgroundAuthHelper.ensureAuthenticatedSession(context, forceRefresh = true)) {
-                    cookies = SessionCookieStore.getCookieHeader(context, baseUrl)
-                    liveEntries = NumeronParser.fetchDayListRange(baseUrl, cookies, anchorDate)
-                }
+                val liveEntries = NumeronParser.fetchDayListRange(context, baseUrl, anchorDate)
                 if (liveEntries.isNotEmpty()) {
                     byDate.clear()
                     for (entry in liveEntries) {

@@ -25,6 +25,7 @@ import kotlinx.coroutines.withContext
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 
 /**
  * Toiveiden luonti- ja muokkauslomake (erotettu NativeRequestsView.kt-tiedostosta).
@@ -287,27 +288,37 @@ internal fun NativeRequestsView.openRequestFormSheetInternal(
                         typeDialog.dismiss()
                         if (opt.id != selectedTypeId) {
                             val preservedInfo = editInfoRef?.text?.toString().orEmpty()
-                            val fmtSwitchDmy = NativeRequestsView.FMT_DATE
-                            val cachedTypeState = NumeronRequestsApi.getMemoryCachedNewRequestFormTemplate(
-                                context = context,
-                                preselectedDate = dateFrom,
-                                preselectedTypeId = opt.id
-                            )
-                            if (cachedTypeState != null) {
-                                val endStr = if (cachedTypeState.isOneDayOnly || dateTo.isBefore(dateFrom)) {
-                                    dateFrom.format(fmtSwitchDmy)
+                            fun applySwitchedTypeState(targetState: RequestFormState) {
+                                val useUsFmt = targetState.dateFromText.contains("/") ||
+                                    targetState.hiddenFields["SeriesDateFrom"]?.contains("/") == true
+                                val fmtForState = if (useUsFmt) {
+                                    DateTimeFormatter.ofPattern("MM/dd/yyyy")
                                 } else {
-                                    dateTo.format(fmtSwitchDmy)
+                                    NativeRequestsView.FMT_DATE
+                                }
+                                val startStr = dateFrom.format(fmtForState)
+                                val endStr = if (targetState.isOneDayOnly || dateTo.isBefore(dateFrom)) {
+                                    startStr
+                                } else {
+                                    dateTo.format(fmtForState)
                                 }
                                 populateForm(
-                                    cachedTypeState.copy(
-                                        dateFromText = dateFrom.format(fmtSwitchDmy),
+                                    targetState.copy(
+                                        dateFromText = startStr,
                                         dateToText = endStr,
                                         infoText = preservedInfo
                                     ),
                                     minAllowedDate,
                                     dateFrom
                                 )
+                            }
+                            val cachedTypeState = NumeronRequestsApi.getMemoryCachedNewRequestFormTemplate(
+                                context = context,
+                                preselectedDate = dateFrom,
+                                preselectedTypeId = opt.id
+                            )
+                            if (cachedTypeState != null) {
+                                applySwitchedTypeState(cachedTypeState)
                             } else {
                                 formBox.visibility = View.GONE
                                 loadingBox.visibility = View.VISIBLE
@@ -328,20 +339,7 @@ internal fun NativeRequestsView.openRequestFormSheetInternal(
                                     )
                                     if (!dialog.isShowing) return@launch
                                     if (reloaded != null) {
-                                        val endStr = if (reloaded.isOneDayOnly || dateTo.isBefore(dateFrom)) {
-                                            dateFrom.format(fmtSwitchDmy)
-                                        } else {
-                                            dateTo.format(fmtSwitchDmy)
-                                        }
-                                        populateForm(
-                                            reloaded.copy(
-                                                dateFromText = dateFrom.format(fmtSwitchDmy),
-                                                dateToText = endStr,
-                                                infoText = preservedInfo
-                                            ),
-                                            minAllowedDate,
-                                            dateFrom
-                                        )
+                                        applySwitchedTypeState(reloaded)
                                     } else {
                                         selectedTypeId = opt.id
                                         btnType.text = opt.label
