@@ -240,6 +240,7 @@ class ShiftWidgetProvider : AppWidgetProvider() {
                 putExtra("AUTO_STAMP", true)
                 putExtra("IS_ENDING", snapshot.isClockedIn)
                 putExtra("IS_TEST", false)
+                putExtra("CONFIRM_OFF_HOURS", true)
             }
             val stampPi = PendingIntent.getActivity(
                 context,

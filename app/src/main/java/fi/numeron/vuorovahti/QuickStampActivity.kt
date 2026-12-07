@@ -31,6 +31,14 @@ import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import android.view.WindowManager
 import android.view.animation.AccelerateDecelerateInterpolator
+import android.util.TypedValue
+import android.widget.Button
+import java.time.Duration
+import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.ZoneId
+import kotlin.math.abs
 
 class QuickStampActivity : AppCompatActivity() {
 
@@ -57,9 +65,13 @@ class QuickStampActivity : AppCompatActivity() {
     private lateinit var titleText: TextView
     private lateinit var statusText: TextView
     private lateinit var greetingText: TextView
+    private lateinit var confirmRow: LinearLayout
+    private lateinit var btnConfirmCancel: Button
+    private lateinit var btnConfirmProceed: Button
 
     private var isCompleted = false
     private var isClosing = false
+    private var isAwaitingConfirm = false
     private var currentGreetingExtendedRead = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -83,6 +95,7 @@ class QuickStampActivity : AppCompatActivity() {
         if (intent != null) {
             isCompleted = false
             isClosing = false
+            isAwaitingConfirm = false
             lastFinalStyle = null
             activeJob?.cancel()
             greetingJob?.cancel()
@@ -126,7 +139,7 @@ class QuickStampActivity : AppCompatActivity() {
                 ViewGroup.LayoutParams.MATCH_PARENT
             )
             setOnClickListener {
-                if (isCompleted) {
+                if (isCompleted || isAwaitingConfirm) {
                     finishCleanly()
                 }
             }
@@ -221,6 +234,44 @@ class QuickStampActivity : AppCompatActivity() {
             }
         }
         body.addView(greetingText)
+
+        confirmRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            visibility = View.GONE
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                topMargin = dp(18)
+            }
+        }
+        btnConfirmCancel = Button(this).apply {
+            text = DemoModeHelper.str(this@QuickStampActivity, R.string.ui_10cb154e)
+            isAllCaps = false
+            setTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.textSecondaryHex(this@QuickStampActivity)))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+            background = UiStyleHelper.rippleHairlineBg(
+                this@QuickStampActivity,
+                UiStyleHelper.headerCellHex(this@QuickStampActivity),
+                12f
+            )
+            setOnClickListener {
+                UiStyleHelper.performTickHaptic(it)
+                finishCleanly()
+            }
+        }
+        btnConfirmProceed = Button(this).apply {
+            text = DemoModeHelper.str(this@QuickStampActivity, R.string.ui_faead0f5)
+            isAllCaps = false
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+            setTypeface(null, Typeface.BOLD)
+            background = UiStyleHelper.rippleGradientRoundedBg(this@QuickStampActivity, "#D97706", "#B45309", 12f)
+            UiStyleHelper.attachPressScale(this)
+        }
+        confirmRow.addView(btnConfirmCancel, LinearLayout.LayoutParams(0, dp(42), 1f).apply { marginEnd = dp(8) })
+        confirmRow.addView(btnConfirmProceed, LinearLayout.LayoutParams(0, dp(42), 1f))
+        body.addView(confirmRow)
 
         cardContainer.addView(body)
 
@@ -320,6 +371,10 @@ class QuickStampActivity : AppCompatActivity() {
         greetingText.scaleX = 1f
         greetingText.scaleY = 1f
         greetingText.visibility = View.GONE
+        if (::confirmRow.isInitialized) {
+            confirmRow.visibility = View.GONE
+        }
+        isAwaitingConfirm = false
     }
 
     private fun showFinalState(
@@ -455,6 +510,7 @@ class QuickStampActivity : AppCompatActivity() {
         val isEnding = incoming?.getBooleanExtra("IS_ENDING", false) ?: false
         val isTest = incoming?.getBooleanExtra("IS_TEST", false) ?: false
         val isPreviewOverlay = incoming?.getBooleanExtra("IS_PREVIEW_OVERLAY", false) ?: false
+        val confirmOffHours = incoming?.getBooleanExtra("CONFIRM_OFF_HOURS", false) ?: false
         val targetText = DemoModeHelper.str(this, if (isEnding) R.string.stamp_dir_out else R.string.stamp_dir_in)
         val actionTitle = DemoModeHelper.str(
             this,
@@ -502,22 +558,8 @@ class QuickStampActivity : AppCompatActivity() {
             return
         }
 
-        greetingText.visibility = View.GONE
-        greetingJob?.cancel()
-        greetingJob = scope.launch {
-            val payload = withContext(Dispatchers.IO) {
-                QuickStampGreetingHelper.buildGreeting(this@QuickStampActivity, isEnding)
-            }
-            if (isFinishing || isDestroyed || isClosing) return@launch
-            val finalStyle = lastFinalStyle
-            if (finalStyle == ResultStyle.WARNING || finalStyle == ResultStyle.ERROR) return@launch
-            applyGreetingPayload(payload, forceNeutralWhileLoading = !isCompleted)
-            if (isCompleted && finalStyle == ResultStyle.SUCCESS) {
-                styleGreetingBox(usePositiveStyle = true, animate = true)
-            }
-        }
-
         if (isTest) {
+            startGreetingLoad(isEnding)
             statusText.text = DemoModeHelper.str(this@QuickStampActivity, R.string.qs_status_test_running, targetText)
             activeJob = scope.launch {
                 delay(750L)
@@ -532,6 +574,7 @@ class QuickStampActivity : AppCompatActivity() {
         }
 
         if (DemoModeHelper.isDemoEnabled(this)) {
+            startGreetingLoad(isEnding)
             handleDemoQuickStamp(wantIn = !isEnding, targetText = targetText)
             return
         }
@@ -547,6 +590,229 @@ class QuickStampActivity : AppCompatActivity() {
             return
         }
 
+        val wantIn = !isEnding
+        if (confirmOffHours) {
+            activeJob = scope.launch {
+                val confirmPrompt = withContext(Dispatchers.IO) {
+                    detectOffHoursConfirmPrompt(wantIn)
+                }
+                if (isCompleted || isClosing || isFinishing || isDestroyed) return@launch
+                if (confirmPrompt != null) {
+                    showOffHoursConfirm(
+                        header = confirmPrompt.first,
+                        body = confirmPrompt.second,
+                        onConfirm = {
+                            resetToLoadingUi()
+                            titleText.text = actionTitle
+                            statusText.text = DemoModeHelper.str(this@QuickStampActivity, R.string.ui_0ff63921)
+                            executeRealQuickStamp(isEnding = isEnding, targetText = targetText)
+                        }
+                    )
+                } else {
+                    executeRealQuickStamp(isEnding = isEnding, targetText = targetText)
+                }
+            }
+            return
+        }
+
+        executeRealQuickStamp(isEnding = isEnding, targetText = targetText)
+    }
+
+    private fun startGreetingLoad(isEnding: Boolean) {
+        greetingText.visibility = View.GONE
+        greetingJob?.cancel()
+        greetingJob = scope.launch {
+            val payload = withContext(Dispatchers.IO) {
+                QuickStampGreetingHelper.buildGreeting(this@QuickStampActivity, isEnding)
+            }
+            if (isFinishing || isDestroyed || isClosing || isAwaitingConfirm) return@launch
+            val finalStyle = lastFinalStyle
+            if (finalStyle == ResultStyle.WARNING || finalStyle == ResultStyle.ERROR) return@launch
+            applyGreetingPayload(payload, forceNeutralWhileLoading = !isCompleted)
+            if (isCompleted && finalStyle == ResultStyle.SUCCESS) {
+                styleGreetingBox(usePositiveStyle = true, animate = true)
+            }
+        }
+    }
+
+    private fun formatDurationShort(mins: Long): String {
+        val h = mins / 60L
+        val m = mins % 60L
+        return when {
+            h > 0L && m > 0L -> DemoModeHelper.str(this, R.string.dur_hm, h, m)
+            h > 0L -> DemoModeHelper.str(this, R.string.dur_h, h)
+            else -> DemoModeHelper.str(this, R.string.dur_m, m)
+        }
+    }
+
+    private fun parseShiftBoundsFromText(shiftTimes: String, referenceInDt: LocalDateTime?): Pair<LocalDateTime, LocalDateTime>? {
+        val m = NativeStampView.SHIFT_BOUNDS_REGEX.find(shiftTimes) ?: return null
+        val sTime = try {
+            LocalTime.of(m.groupValues[1].toInt(), m.groupValues[2].toInt())
+        } catch (_: Exception) {
+            return null
+        }
+        val eTime = try {
+            LocalTime.of(m.groupValues[3].toInt(), m.groupValues[4].toInt())
+        } catch (_: Exception) {
+            return null
+        }
+        val baseDate = referenceInDt?.toLocalDate() ?: LocalDate.now()
+        var startDt = LocalDateTime.of(baseDate, sTime)
+        var endDt = LocalDateTime.of(if (eTime.isBefore(sTime)) baseDate.plusDays(1) else baseDate, eTime)
+        if (eTime.isBefore(sTime)) {
+            val refTime = referenceInDt?.toLocalTime() ?: LocalTime.now()
+            val refMin = refTime.hour * 60 + refTime.minute
+            val startMin = sTime.hour * 60 + sTime.minute
+            val endPlus2Min = eTime.hour * 60 + eTime.minute + 120
+            if (refMin < endPlus2Min && refMin < startMin - 60) {
+                startDt = startDt.minusDays(1)
+                endDt = endDt.minusDays(1)
+            }
+        }
+        return startDt to endDt
+    }
+
+    private fun detectOffHoursConfirmPrompt(wantIn: Boolean): Pair<String, String>? {
+        val cachedState = NumeronCacheStore.loadCachedStampingState(this)
+        val shifts = CalendarSyncHelper.loadCachedShifts(this).orEmpty()
+        val now = LocalDateTime.now()
+        val today = now.toLocalDate()
+        val zone = ZoneId.systemDefault()
+
+        // 1. Juuri tehty leimaus (0-4 min sitten)
+        val latest = cachedState?.latestStamps?.firstOrNull()
+        if (latest != null) {
+            val latestDt = ShiftDomainUtils.parseStampRowDateTime(latest)
+            if (latestDt != null) {
+                val diffMins = Duration.between(latestDt, now).toMinutes()
+                if (diffMins in 0L..4L) {
+                    return DemoModeHelper.str(this, R.string.ui_5896ebea) to
+                        DemoModeHelper.str(this, R.string.stamp_confirm_recent, latestDt.format(FMT_TIME))
+                }
+            }
+        }
+
+        if (wantIn) {
+            // 2. Tämän päivän vuoro jo leimattu ulos
+            if (cachedState != null && cachedState.latestStamps.size >= 2) {
+                val s0 = cachedState.latestStamps[0]
+                val s1 = cachedState.latestStamps[1]
+                if (!s0.isIn && s1.isIn) {
+                    val outDt = ShiftDomainUtils.parseStampRowDateTime(s0)
+                    val inDt = ShiftDomainUtils.parseStampRowDateTime(s1)
+                    if (outDt != null && inDt != null &&
+                        outDt.toLocalDate() == today &&
+                        !outDt.isAfter(now.plusMinutes(5))
+                    ) {
+                        val actualMins = Duration.between(inDt.atZone(zone), outDt.atZone(zone)).toMinutes()
+                        if (actualMins in 15L..(20L * 60L)) {
+                            val nextStart = shifts
+                                .filter { !it.isAllDayLeave && it.start.isAfter(outDt.plusMinutes(30)) && it.start.isAfter(now.minusMinutes(30)) }
+                                .minOfOrNull { it.start }
+                            if (nextStart == null || Duration.between(now, nextStart).toMinutes() > 120L) {
+                                return DemoModeHelper.str(this, R.string.ui_d30f5d41) to
+                                    DemoModeHelper.str(this, R.string.stamp_confirm_completed_today, outDt.format(FMT_TIME))
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 3. Etuajassa sisäänleimaus (> 90 min ennen alkua) tai vapaapäivä
+            var upcomingStart: LocalDateTime? = null
+            if (!cachedState?.shiftTimes.isNullOrBlank()) {
+                val bounds = parseShiftBoundsFromText(cachedState!!.shiftTimes, null)
+                if (bounds != null && now.isBefore(bounds.second)) {
+                    upcomingStart = bounds.first
+                }
+            }
+            if (upcomingStart == null) {
+                for (s in shifts) {
+                    if (s.isAllDayLeave) continue
+                    if ((s.start.toLocalDate() == today || (!now.isBefore(s.start.minusHours(4)) && now.isBefore(s.end))) &&
+                        now.isBefore(s.end)
+                    ) {
+                        upcomingStart = s.start
+                        break
+                    }
+                }
+            }
+            if (upcomingStart == null) {
+                return DemoModeHelper.str(this, R.string.ui_21710f05) to
+                    DemoModeHelper.str(this, R.string.ui_49e624ac)
+            }
+            if (now.isBefore(upcomingStart.minusMinutes(90))) {
+                return DemoModeHelper.str(this, R.string.ui_74bab051) to
+                    DemoModeHelper.str(this, R.string.stamp_confirm_early_in, upcomingStart.format(FMT_TIME))
+            }
+        } else {
+            // 4. Etuajassa ulosleimaus (>= 30 min ennen vuoron loppua)
+            val latestIn = cachedState?.latestStamps?.firstOrNull { it.isIn }
+            val inDt = latestIn?.let { ShiftDomainUtils.parseStampRowDateTime(it) }
+            var bounds = if (!cachedState?.shiftTimes.isNullOrBlank()) {
+                parseShiftBoundsFromText(cachedState!!.shiftTimes, inDt)
+            } else {
+                null
+            }
+            if (bounds == null) {
+                val matched = shifts
+                    .filter { !it.isAllDayLeave }
+                    .firstOrNull { s ->
+                        if (inDt != null) {
+                            abs(Duration.between(s.start, inDt).toMinutes()) <= 4L * 60L
+                        } else {
+                            !now.isBefore(s.start.minusHours(1)) && now.isBefore(s.end.plusHours(2))
+                        }
+                    }
+                if (matched != null) {
+                    bounds = matched.start to matched.end
+                }
+            }
+            if (bounds != null) {
+                val remainingMins = Duration.between(Instant.now().atZone(zone), bounds.second.atZone(zone)).toMinutes()
+                if (remainingMins in 30L..(16L * 60L)) {
+                    return DemoModeHelper.str(this, R.string.ui_24eafef5) to
+                        DemoModeHelper.str(
+                            this,
+                            R.string.stamp_confirm_early_out,
+                            bounds.second.format(FMT_TIME),
+                            formatDurationShort(remainingMins)
+                        )
+                }
+            }
+        }
+
+        return null
+    }
+
+    private fun showOffHoursConfirm(header: String, body: String, onConfirm: () -> Unit) {
+        if (isCompleted || isClosing || isFinishing || isDestroyed) return
+        isAwaitingConfirm = true
+        cancelTimeout()
+        greetingJob?.cancel()
+        greetingText.visibility = View.GONE
+        UiStyleHelper.performStampInfoHaptic(this)
+
+        val (warnBg, warnStroke, warnFg) = UiStyleHelper.warningColors(this)
+        cardContainer.animateAccentColor(UiStyleHelper.parseColorCached("#F59E0B"), durationMs = 260L)
+        indicatorView.animateToResult(
+            isSuccess = false,
+            fillColor = UiStyleHelper.parseColorCached(warnBg),
+            strokeColor = UiStyleHelper.parseColorCached(warnStroke),
+            iconColor = UiStyleHelper.parseColorCached(warnFg)
+        )
+        animateTextSwap(titleText, header)
+        animateTextSwap(statusText, body)
+        btnConfirmProceed.setOnClickListener {
+            UiStyleHelper.performTickHaptic(it, strong = true)
+            onConfirm()
+        }
+        confirmRow.visibility = View.VISIBLE
+    }
+
+    private fun executeRealQuickStamp(isEnding: Boolean, targetText: String) {
+        startGreetingLoad(isEnding)
         scheduleTimeout(22_000L)
 
         activeJob = scope.launch {
