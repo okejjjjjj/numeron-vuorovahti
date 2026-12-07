@@ -1,12 +1,18 @@
 #!/usr/bin/env python3
-# Numeron Vuorovahti - Korjaa sumArrow-näkyvyys NativeShiftsView.kt:ssä (patch.py)
+# Numeron Vuorovahti - Turhan toiston poisto jakso- ja viikkodialogien otsikoista + korostusväri otsikoihin (patch.py)
 #
-# - Muuttaa NativeShiftsView.kt:n kentän `private val sumArrow: ImageView`
-#   näkyvyyden `internal val sumArrow: ImageView`, jotta NativeShiftsGridRenderer.kt
-#   pääsee muuttamaan sen näkyvyyttä kuukausikoostekortissa.
+# 1. NativeShiftsWeekListSheet.kt:
+#    - Poistaa turhan "VIIKKOLUETTELO (MA–SU)" -yläotsikon (R.string.ui_24b39b86)
+#    - Asettaa jäljelle jäävän "Vko XX • pvm–pvm" -otsikon korostusvärille (accentColor)
+# 2. NativeShiftsDialogs.kt:
+#    - Poistaa turhan "3 VIIKON JAKSO" -yläotsikon (R.string.ui_8e6557bb)
+#    - Asettaa jäljelle jäävän "Jakso X/YYYY (pvm – pvm)" -otsikon korostusvärille (accentHex)
+# 3. values-fi/strings.xml & values/strings.xml:
+#    - Lyhentää viikkonavigointinapit: "← Edellinen" / "Seuraava →" (EN: "← Previous" / "Next →")
 #
 # Huom: app/build.gradle.kts-versiota ei koroteta, koska .github/workflows/build.yml hoitaa versionkorotuksen.
 
+import re
 import sys
 from pathlib import Path
 
@@ -36,21 +42,124 @@ def write_text_keep_nl(path: Path, content: str, nl: str) -> None:
     path.write_bytes(out.encode("utf-8"))
 
 
-def patch_native_shifts_view(path: Path) -> bool:
+def replace_string_value(text: str, key: str, new_value: str) -> str:
+    return re.sub(
+        rf'(<string name="{re.escape(key)}">)[^<]*(</string>)',
+        lambda m: f"{m.group(1)}{new_value}{m.group(2)}",
+        text,
+        count=1,
+    )
+
+
+def patch_week_list_sheet(path: Path) -> bool:
     text, nl = read_text_keep_nl(path)
     orig = text
 
-    old_line = "    private val sumArrow: ImageView"
-    new_line = "    internal val sumArrow: ImageView"
+    old_top = """    root.addView(
+        TextView(context).apply {
+            text = DemoModeHelper.str(context, R.string.ui_24b39b86)
+            setTextColor(accentColor)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            setTypeface(null, Typeface.BOLD)
+            letterSpacing = 0.06f
+        }
+    )
+    val initMonday = initialDate.with(DayOfWeek.MONDAY)"""
+    if old_top in text:
+        text = text.replace(old_top, "    val initMonday = initialDate.with(DayOfWeek.MONDAY)", 1)
 
-    if old_line in text:
-        text = text.replace(old_line, new_line, 1)
+    old_title = """    val headerTitleTv = TextView(context).apply {
+        text = "${initMonday.format(FMT_SHORT_DATE)}–${initSunday.format(FMT_DATE_SINGLE)}"
+        setTextColor(primaryColor)"""
+    new_title = """    val headerTitleTv = TextView(context).apply {
+        text = "${initMonday.format(FMT_SHORT_DATE)}–${initSunday.format(FMT_DATE_SINGLE)}"
+        setTextColor(accentColor)"""
+    if old_title in text:
+        text = text.replace(old_title, new_title, 1)
 
     if text != orig:
         write_text_keep_nl(path, text, nl)
-        print("  [PÄIVITETTY] NativeShiftsView.kt: sumArrow -> internal")
+        print("  [PÄIVITETTY] NativeShiftsWeekListSheet.kt: yläotsikko poistettu & otsikko korostusvärillä")
         return True
-    print("  [OK - jo sovellettu] NativeShiftsView.kt")
+    print("  [OK - jo sovellettu] NativeShiftsWeekListSheet.kt")
+    return False
+
+
+def patch_native_shifts_dialogs(path: Path) -> bool:
+    text, nl = read_text_keep_nl(path)
+    orig = text
+
+    old_block = """    root.addView(
+        TextView(context).apply {
+            text = DemoModeHelper.str(context, R.string.ui_8e6557bb)
+            setTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.accentHex(context)))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            setTypeface(null, Typeface.BOLD)
+            letterSpacing = 0.06f
+        }
+    )
+    root.addView(
+        TextView(context).apply {
+            text = cardTitleText
+            setTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.textPrimaryHex(context)))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 17.5f)
+            setTypeface(null, Typeface.BOLD)
+            setPadding(0, dp(3), 0, dp(12))
+            UiStyleHelper.applyTabularNums(this)
+        }
+    )"""
+
+    prev_patched_block = """    root.addView(
+        TextView(context).apply {
+            text = cardTitleText
+            setTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.textPrimaryHex(context)))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 17.5f)
+            setTypeface(null, Typeface.BOLD)
+            setPadding(0, dp(2), 0, dp(12))
+            UiStyleHelper.applyTabularNums(this)
+        }
+    )"""
+
+    new_block = """    root.addView(
+        TextView(context).apply {
+            text = cardTitleText
+            setTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.accentHex(context)))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 17.5f)
+            setTypeface(null, Typeface.BOLD)
+            setPadding(0, dp(2), 0, dp(12))
+            UiStyleHelper.applyTabularNums(this)
+        }
+    )"""
+
+    if old_block in text:
+        text = text.replace(old_block, new_block, 1)
+    elif prev_patched_block in text:
+        text = text.replace(prev_patched_block, new_block, 1)
+
+    if text != orig:
+        write_text_keep_nl(path, text, nl)
+        print("  [PÄIVITETTY] NativeShiftsDialogs.kt: yläotsikko poistettu & otsikko korostusvärillä")
+        return True
+    print("  [OK - jo sovellettu] NativeShiftsDialogs.kt")
+    return False
+
+
+def patch_strings(path: Path, is_fi: bool) -> bool:
+    text, nl = read_text_keep_nl(path)
+    orig = text
+
+    if is_fi:
+        text = replace_string_value(text, "ui_448458fe", "← Edellinen")
+        text = replace_string_value(text, "ui_ccadf1b8", "Seuraava →")
+    else:
+        text = replace_string_value(text, "ui_448458fe", "← Previous")
+        text = replace_string_value(text, "ui_ccadf1b8", "Next →")
+
+    if text != orig:
+        write_text_keep_nl(path, text, nl)
+        print(f"  [PÄIVITETTY] {path.parent.name}/{path.name}: lyhennetty viikkonavigointinapit")
+        return True
+    print(f"  [OK - jo sovellettu] {path.parent.name}/{path.name}")
     return False
 
 
@@ -60,12 +169,31 @@ def main() -> int:
         print("[VIRHE] Projektin juurihakemistoa ei löytynyt.")
         return 1
 
-    p = root / "app/src/main/java/fi/numeron/vuorovahti/NativeShiftsView.kt"
-    if not p.exists():
-        print("[VIRHE] Tiedostoa ei löytynyt: NativeShiftsView.kt")
-        return 1
+    pkg = root / "app/src/main/java/fi/numeron/vuorovahti"
+    changed = 0
 
-    changed = 1 if patch_native_shifts_view(p) else 0
+    for fname, fn in [
+        ("NativeShiftsWeekListSheet.kt", patch_week_list_sheet),
+        ("NativeShiftsDialogs.kt", patch_native_shifts_dialogs),
+    ]:
+        p = pkg / fname
+        if not p.exists():
+            print(f"[VIRHE] Tiedostoa ei löytynyt: {fname}")
+            return 1
+        if fn(p):
+            changed += 1
+
+    for rel, is_fi in [
+        ("app/src/main/res/values-fi/strings.xml", True),
+        ("app/src/main/res/values/strings.xml", False),
+    ]:
+        sp = root / rel
+        if not sp.exists():
+            print(f"[VIRHE] Tiedostoa ei löytynyt: {rel}")
+            return 1
+        if patch_strings(sp, is_fi):
+            changed += 1
+
     print(f"\nValmis! Muokattuja tiedostoja: {changed}.")
     print("Huom: app/build.gradle.kts-versiota ei korotettu, koska build.yml hoitaa versionkorotuksen.")
     return 0
