@@ -273,7 +273,9 @@ object BackgroundAuthHelper {
         cookieStore: MutableMap<String, String>,
         postBody: String? = null,
         maxRedirects: Int = 5,
-        stopAfterRedirect: Boolean = false
+        stopAfterRedirect: Boolean = false,
+        refererUrl: String? = null,
+        acceptLanguage: String? = null
     ): HttpResult? {
         var currentUrl = urlString
         var currentMethod = method
@@ -286,6 +288,12 @@ object BackgroundAuthHelper {
                 connectTimeout = 15000
                 readTimeout = 15000
                 setRequestProperty("User-Agent", ShiftDomainUtils.MOBILE_UA)
+                if (!refererUrl.isNullOrBlank()) {
+                    setRequestProperty("Referer", refererUrl)
+                }
+                if (!acceptLanguage.isNullOrBlank()) {
+                    setRequestProperty("Accept-Language", acceptLanguage)
+                }
 
                 if (cookieStore.isNotEmpty()) {
                     val cookieHeader = cookieStore.entries.joinToString("; ") { "${it.key}=${it.value}" }
@@ -392,11 +400,19 @@ object BackgroundAuthHelper {
                 res.body.contains("id=\"LoginForm\"", ignoreCase = true)
         }
 
+        val wantEn = DemoModeHelper.isEnglish(context)
+        val acceptLang = desiredAcceptLanguage(context)
+
         suspend fun fetchAllParallel(baseCookies: Map<String, String>): List<HttpResult?> = coroutineScope {
             urls.map { targetUrl ->
                 async(Dispatchers.IO) {
                     val localStore = LinkedHashMap(baseCookies)
-                    val res = executeRequest(targetUrl, "GET", localStore)
+                    val res = executeRequest(
+                        urlString = targetUrl,
+                        method = "GET",
+                        cookieStore = localStore,
+                        acceptLanguage = acceptLang
+                    )
                     if (res != null) {
                         persistUpdatedCookies(localStore, baseCookies)
                     }
@@ -408,6 +424,19 @@ object BackgroundAuthHelper {
         var cookies = readCookiesFromManager()
         if (cookies.isEmpty()) {
             if (!ensureAuthenticatedSession(context)) return@withContext null
+            cookies = readCookiesFromManager()
+        } else if (!SessionCookieStore.matchesDesiredCulture(context, baseUrl, wantEn)) {
+            authMutex.withLock {
+                val curStore = SessionCookieStore.getCookieMap(context, baseUrl)
+                if (curStore.isNotEmpty() && !cookieMapMatchesLang(curStore, wantEn)) {
+                    if (applyServerLanguageCookie(context, baseUrl, curStore)) {
+                        SessionCookieStore.replaceAll(context, baseUrl, curStore)
+                    } else {
+                        ensureIntraCultureCookie(curStore, wantEn)
+                        SessionCookieStore.replaceAll(context, baseUrl, curStore)
+                    }
+                }
+            }
             cookies = readCookiesFromManager()
         }
 

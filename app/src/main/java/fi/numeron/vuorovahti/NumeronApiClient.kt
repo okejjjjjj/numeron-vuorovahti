@@ -386,6 +386,10 @@ object NumeronApiClient {
                 setRequestProperty("X-Requested-With", "XMLHttpRequest")
                 setRequestProperty("Referer", resolveAbsoluteUrl(baseUrl, refererPath))
                 setRequestProperty("User-Agent", ShiftDomainUtils.MOBILE_UA)
+                setRequestProperty(
+                    "Accept-Language",
+                    if (DemoModeHelper.isEnglish(context)) "en-US,en;q=0.9" else "fi-FI,fi;q=0.9"
+                )
                 connectTimeout = 15_000
                 readTimeout = 15_000
 
