@@ -103,9 +103,11 @@ internal fun NativeShiftsView.showSurroundingDaysListSheet(initialDate: LocalDat
     val headerTitleTv = TextView(context).apply {
         text = "${initMonday.format(FMT_SHORT_DATE)}–${initSunday.format(FMT_DATE_SINGLE)}"
         setTextColor(accentColor)
-        setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
         setTypeface(null, Typeface.BOLD)
-        setPadding(0, dp(2), 0, dp(10))
+        isAllCaps = true
+        letterSpacing = 0.06f
+        setPadding(0, 0, 0, dp(10))
         UiStyleHelper.applyTabularNums(this)
     }
     root.addView(headerTitleTv)

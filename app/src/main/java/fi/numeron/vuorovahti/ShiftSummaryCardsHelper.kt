@@ -391,9 +391,11 @@ object ShiftSummaryCardsHelper {
             TextView(context).apply {
                 text = subtitleText
                 setTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.accentHex(context)))
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 16.5f)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
                 setTypeface(null, Typeface.BOLD)
-                setPadding(0, UiStyleHelper.dp(context, 2), 0, UiStyleHelper.dp(context, 12))
+                isAllCaps = true
+                letterSpacing = 0.06f
+                setPadding(0, 0, 0, UiStyleHelper.dp(context, 12))
                 UiStyleHelper.applyTabularNums(this)
             }
         )

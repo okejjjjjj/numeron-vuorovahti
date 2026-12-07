@@ -159,9 +159,11 @@ internal fun NativeShiftsView.showPeriodSummaryDialog(
         TextView(context).apply {
             text = cardTitleText
             setTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.accentHex(context)))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 17.5f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
             setTypeface(null, Typeface.BOLD)
-            setPadding(0, dp(2), 0, dp(12))
+            isAllCaps = true
+            letterSpacing = 0.06f
+            setPadding(0, 0, 0, dp(12))
             UiStyleHelper.applyTabularNums(this)
         }
     )
