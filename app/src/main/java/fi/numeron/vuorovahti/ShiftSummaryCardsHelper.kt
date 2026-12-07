@@ -374,18 +374,6 @@ object ShiftSummaryCardsHelper {
             setPadding(UiStyleHelper.dp(context, 20), UiStyleHelper.dp(context, 4), UiStyleHelper.dp(context, 20), UiStyleHelper.dp(context, 6))
         }
 
-        root.addView(
-            TextView(context).apply {
-                text = DemoModeHelper.str(
-                    context,
-                    if (summary != null) R.string.ui_99b60cf4 else R.string.ui_b12fdc7f
-                )
-                setTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.accentHex(context)))
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-                setTypeface(null, Typeface.BOLD)
-                letterSpacing = 0.06f
-            }
-        )
         val subtitleText = if (summary != null) {
             val hoursStr = ScheduleShareHelper.formatHours(summary.totalMinutes, en)
             val word = DemoModeHelper.str(context, if (summary.shiftCount == 1) R.string.shift_word_one else R.string.shift_word_many)
@@ -402,10 +390,10 @@ object ShiftSummaryCardsHelper {
         root.addView(
             TextView(context).apply {
                 text = subtitleText
-                setTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.textPrimaryHex(context)))
+                setTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.accentHex(context)))
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 16.5f)
                 setTypeface(null, Typeface.BOLD)
-                setPadding(0, UiStyleHelper.dp(context, 4), 0, UiStyleHelper.dp(context, 12))
+                setPadding(0, UiStyleHelper.dp(context, 2), 0, UiStyleHelper.dp(context, 12))
                 UiStyleHelper.applyTabularNums(this)
             }
         )
