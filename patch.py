@@ -1,23 +1,24 @@
 #!/usr/bin/env python3
-# Numeron Vuorovahti - Palvelintekstien käännösten poisto, jakson lukituksen etusivukäännös
-# ja järjestelmän päivä-/aikavalitsimien kielituki (patch.py)
+# Numeron Vuorovahti - Palvelimen kielenvaihdon korjaus (Referer, Accept-Language,
+# IntraCulture-tarkistus olemassa olevassa istunnossa) (patch.py)
 #
-# 1. ShiftDomainUtils.kt, NativeStampShiftLogic.kt, NativeStampFormSheet.kt & NativeStampView.kt:
-#    - Poistaa palvelimen tekstien käännösfunktiot localizeStampDayText() ja localizeReasonCodeLabel()
-#      (palvelimen palauttamat päivä- ja syykooditekstit näytetään sellaisinaan)
-#    - Säilyttää monikielisen parsinnan (parseStampRowDateTime) palvelimen kielestä riippumattomana
-# 2. ShiftDomainUtils.kt, values/strings.xml & values-fi/strings.xml:
-#    - Laajentaa tiedotteiden seuraavan jakson lukituksen/toiveajan tunnistusta (lukit*/lock*)
-#      ja lisää etusivukortin varapolun (req_deadline_compact_no_label) myös tiedotteille ilman
-#      jaksonumeroa (X/YYYY); korttia avattaessa näytetään alkuperäinen teksti sellaisenaan
-# 3. DemoModeHelper.kt & MainActivity.kt:
-#    - Lisää DemoModeHelper.wrapLocalizedContext()-apumetodin ja MainActivity.attachBaseContext()-
-#      ylikirjoituksen, jolloin Androidin DatePickerDialog ja TimePickerDialog noudattavat sovelluksen
-#      kielivalintaa
+# Korjaa syyt, joiden vuoksi Numeron palautti edelleen suomenkielisiä tekstejä
+# englanninkielisessä tilassa:
+# 1. SessionCookieStore.kt:
+#    - Lisää matchesDesiredCulture(context, baseUrl, wantEn) -tarkistuksen IntraCulture-evästeelle
+# 2. BackgroundAuthHelper.kt:
+#    - Lisää executeRequest()-metodiin valinnaiset Referer- ja Accept-Language-otsikot
+#    - Lähettää GET /Login/ChangeLanguage?lang=en|fi -kutsussa Referer- (/WorktimeStamping) ja
+#      Accept-Language-otsikot, jotta ASP.NET-palvelin ei ohjaa pyyntöä /Login/Login-sivulle
+#    - Varmistaa IntraCulture-evästeen (culture=en-US&uiculture=en-US / culture=fi-FI&uiculture=fi-FI)
+#      ja tarkistaa automaattisesti fetchAuthenticatedPagesAllowPartial()-kutsussa, vastaako
+#      olemassa olevan istunnon IntraCulture sovelluksen kieltä (korjaa myös tilanteen, jossa
+#      englanti oli valittu jo ennen päivitystä)
+# 3. NumeronApiClient.kt:
+#    - Lisää Accept-Language-otsikon executeAjaxRequest()-kutsuihin
 #
 # Huom: app/build.gradle.kts-versiota ei koroteta, koska .github/workflows/build.yml hoitaa versionkorotuksen.
 
-import re
 import sys
 from pathlib import Path
 
@@ -47,187 +48,285 @@ def write_text_keep_nl(path: Path, content: str, nl: str) -> None:
     path.write_bytes(out.encode("utf-8"))
 
 
-def ensure_import_exact(text: str, import_line: str) -> str:
-    if re.search(r"^" + re.escape(import_line) + r"\s*$", text, flags=re.MULTILINE):
-        return text
-    matches = list(re.finditer(r"^import [^\n]+$", text, flags=re.MULTILINE))
-    if matches:
-        last = matches[-1]
-        return text[: last.end()] + "\n" + import_line + text[last.end() :]
-    return import_line + "\n" + text
-
-
-# 1. ShiftDomainUtils.kt
-def patch_shift_domain_utils(path: Path) -> bool:
+# 1. SessionCookieStore.kt
+def patch_session_cookie_store(path: Path) -> bool:
     text, nl = read_text_keep_nl(path)
     orig = text
 
-    old_dl_regex = '    private val BULLETIN_DEADLINE_AFTER_REGEX = Regex("(?:viimeistään|päättyy|sulkeutuu|by|deadline|until)\\\\s+(?:[a-zäöå]+\\\\s+)?(\\\\d{1,2})\\\\.(\\\\d{1,2})\\\\.(?:(\\\\d{4}))?", RegexOption.IGNORE_CASE)'
-    new_dl_regex = '    private val BULLETIN_DEADLINE_AFTER_REGEX = Regex("(?:viimeistään|päättyy|sulkeutuu|lukitt\\\\w*|lukitaan|by|deadline|until|locks?|locked)\\\\s+(?:[a-zäöå]+\\\\s+)?(\\\\d{1,2})\\\\.(\\\\d{1,2})\\\\.(?:(\\\\d{4}))?", RegexOption.IGNORE_CASE)'
-    if old_dl_regex in text:
-        text = text.replace(old_dl_regex, new_dl_regex, 1)
+    old_fn = """    fun isEnglishCulture(context: Context, baseUrl: String): Boolean {
+        val host = normalizeHost(baseUrl)
+        if (host.isEmpty()) return false
+        return synchronized(lock) {
+            ensureLoadedLocked(context)
+            if (cachedHost != host) return@synchronized false
+            val culture = cachedCookies.entries
+                .firstOrNull { it.key.equals("IntraCulture", ignoreCase = true) }
+                ?.value
+                ?.lowercase()
+                .orEmpty()
+            culture.contains("culture=en")
+        }
+    }"""
 
-    old_localize_fns = """    fun localizeStampDayText(context: Context, rawDayText: String): String {
-        val trimmed = rawDayText.trim()
-        return when (trimmed.lowercase()) {
-            "tänään", "today", "idag" -> DemoModeHelper.str(context, R.string.ui_0f2d125f)
-            "eilen", "yesterday", "igår" -> DemoModeHelper.str(context, R.string.ui_bf3bc037)
-            "huomenna", "tomorrow", "imorgon" -> DemoModeHelper.str(context, R.string.ui_5e794dcb)
-            else -> trimmed
+    new_fn = """    fun isEnglishCulture(context: Context, baseUrl: String): Boolean {
+        val host = normalizeHost(baseUrl)
+        if (host.isEmpty()) return false
+        return synchronized(lock) {
+            ensureLoadedLocked(context)
+            if (cachedHost != host) return@synchronized false
+            val culture = cachedCookies.entries
+                .firstOrNull { it.key.equals("IntraCulture", ignoreCase = true) }
+                ?.value
+                ?.lowercase()
+                .orEmpty()
+            culture.contains("culture=en")
         }
     }
 
-    fun localizeReasonCodeLabel(context: Context, rawLabel: String): String {
-        val trimmed = rawLabel.trim()
-        return when (trimmed.lowercase()) {
-            "normaali työaika", "normal working time", "normal arbetstid" ->
-                DemoModeHelper.str(context, R.string.ui_079a731b)
-            else -> trimmed
+    fun matchesDesiredCulture(context: Context, baseUrl: String, wantEn: Boolean): Boolean {
+        val host = normalizeHost(baseUrl)
+        if (host.isEmpty()) return true
+        return synchronized(lock) {
+            ensureLoadedLocked(context)
+            if (cachedHost != host || cachedCookies.isEmpty()) return@synchronized true
+            val culture = cachedCookies.entries
+                .firstOrNull { it.key.equals("IntraCulture", ignoreCase = true) }
+                ?.value
+                ?.lowercase()
+                .orEmpty()
+            if (wantEn) culture.contains("culture=en") else culture.contains("culture=fi")
+        }
+    }"""
+
+    if "fun matchesDesiredCulture(" not in text and old_fn in text:
+        text = text.replace(old_fn, new_fn, 1)
+
+    if text != orig:
+        write_text_keep_nl(path, text, nl)
+        print("  [PÄIVITETTY] SessionCookieStore.kt: lisätty matchesDesiredCulture()")
+        return True
+    print("  [OK - jo sovellettu] SessionCookieStore.kt")
+    return False
+
+
+# 2. BackgroundAuthHelper.kt
+def patch_background_auth_helper(path: Path) -> bool:
+    text, nl = read_text_keep_nl(path)
+    orig = text
+
+    old_apply = """    private fun desiredServerLangCode(context: Context): String =
+        if (DemoModeHelper.isEnglish(context)) "en" else "fi"
+
+    private fun applyServerLanguageCookie(
+        context: Context,
+        baseUrl: String,
+        cookieStore: MutableMap<String, String>
+    ): Boolean {
+        val langCode = desiredServerLangCode(context)
+        val url = "${baseUrl.trimEnd('/')}/Login/ChangeLanguage?lang=$langCode"
+        return try {
+            val res = executeRequest(
+                urlString = url,
+                method = "GET",
+                cookieStore = cookieStore,
+                stopAfterRedirect = true
+            )
+            res != null && res.statusCode in 200..399 && !res.finalUrl.contains("/Login/Login", ignoreCase = true)
+        } catch (_: Exception) {
+            false
+        }
+    }"""
+
+    new_apply = """    private fun desiredServerLangCode(context: Context): String =
+        if (DemoModeHelper.isEnglish(context)) "en" else "fi"
+
+    private fun desiredAcceptLanguage(context: Context): String =
+        if (DemoModeHelper.isEnglish(context)) "en-US,en;q=0.9" else "fi-FI,fi;q=0.9"
+
+    private fun cookieMapMatchesLang(cookieStore: Map<String, String>, wantEn: Boolean): Boolean {
+        val culture = cookieStore.entries
+            .firstOrNull { it.key.equals("IntraCulture", ignoreCase = true) }
+            ?.value
+            ?.lowercase()
+            .orEmpty()
+        return if (wantEn) culture.contains("culture=en") else culture.contains("culture=fi")
+    }
+
+    private fun ensureIntraCultureCookie(cookieStore: MutableMap<String, String>, wantEn: Boolean) {
+        if (cookieMapMatchesLang(cookieStore, wantEn)) return
+        val existingKey = cookieStore.keys.firstOrNull { it.equals("IntraCulture", ignoreCase = true) }
+        if (existingKey != null && existingKey != "IntraCulture") {
+            cookieStore.remove(existingKey)
+        }
+        cookieStore["IntraCulture"] = if (wantEn) {
+            "culture=en-US&uiculture=en-US"
+        } else {
+            "culture=fi-FI&uiculture=fi-FI"
         }
     }
 
-"""
-    if old_localize_fns in text:
-        text = text.replace(old_localize_fns, "", 1)
-
-    old_kw = '        if (!lower.contains("toive") && !lower.contains("request")) return null'
-    new_kw = '        if (!lower.contains("toive") && !lower.contains("request") && !lower.contains("lukit") && !lower.contains("lock")) return null'
-    if old_kw in text:
-        text = text.replace(old_kw, new_kw)
-
-    old_compact = """        val dl = parseRequestDeadlineFromBulletin(item)
-        if (dl != null && dl.periodLabel.isNotBlank()) {
-            val ddmm = dl.deadlineDate.format(FMT_DAY_MONTH_PADDED)
-            return DemoModeHelper.str(context, R.string.req_deadline_compact, dl.periodLabel, ddmm)
-        }"""
-    new_compact = """        val dl = parseRequestDeadlineFromBulletin(item)
-        if (dl != null) {
-            val ddmm = dl.deadlineDate.format(FMT_DAY_MONTH_PADDED)
-            return if (dl.periodLabel.isNotBlank()) {
-                DemoModeHelper.str(context, R.string.req_deadline_compact, dl.periodLabel, ddmm)
-            } else {
-                DemoModeHelper.str(context, R.string.req_deadline_compact_no_label, ddmm)
+    private fun applyServerLanguageCookie(
+        context: Context,
+        baseUrl: String,
+        cookieStore: MutableMap<String, String>
+    ): Boolean {
+        val wantEn = DemoModeHelper.isEnglish(context)
+        val langCode = desiredServerLangCode(context)
+        val cleanBase = baseUrl.trimEnd('/')
+        val url = "$cleanBase/Login/ChangeLanguage?lang=$langCode"
+        return try {
+            val res = executeRequest(
+                urlString = url,
+                method = "GET",
+                cookieStore = cookieStore,
+                stopAfterRedirect = true,
+                refererUrl = "$cleanBase/WorktimeStamping",
+                acceptLanguage = desiredAcceptLanguage(context)
+            )
+            val ok = res != null && res.statusCode in 200..399 && (
+                cookieMapMatchesLang(cookieStore, wantEn) ||
+                    !res.finalUrl.contains("/Login/Login", ignoreCase = true)
+                )
+            if (ok) {
+                ensureIntraCultureCookie(cookieStore, wantEn)
             }
+            ok
+        } catch (_: Exception) {
+            false
+        }
+    }"""
+
+    if "private fun ensureIntraCultureCookie(" not in text and old_apply in text:
+        text = text.replace(old_apply, new_apply, 1)
+
+    old_exec_sig = """    private fun executeRequest(
+        urlString: String,
+        method: String,
+        cookieStore: MutableMap<String, String>,
+        postBody: String? = null,
+        maxRedirects: Int = 5,
+        stopAfterRedirect: Boolean = false
+    ): HttpResult? {"""
+
+    new_exec_sig = """    private fun executeRequest(
+        urlString: String,
+        method: String,
+        cookieStore: MutableMap<String, String>,
+        postBody: String? = null,
+        maxRedirects: Int = 5,
+        stopAfterRedirect: Boolean = false,
+        refererUrl: String? = null,
+        acceptLanguage: String? = null
+    ): HttpResult? {"""
+
+    if "refererUrl: String? = null" not in text and old_exec_sig in text:
+        text = text.replace(old_exec_sig, new_exec_sig, 1)
+
+    old_ua = '                setRequestProperty("User-Agent", ShiftDomainUtils.MOBILE_UA)'
+    new_ua = (
+        '                setRequestProperty("User-Agent", ShiftDomainUtils.MOBILE_UA)\n'
+        '                if (!refererUrl.isNullOrBlank()) {\n'
+        '                    setRequestProperty("Referer", refererUrl)\n'
+        '                }\n'
+        '                if (!acceptLanguage.isNullOrBlank()) {\n'
+        '                    setRequestProperty("Accept-Language", acceptLanguage)\n'
+        '                }'
+    )
+    if 'setRequestProperty("Accept-Language", acceptLanguage)' not in text and old_ua in text:
+        text = text.replace(old_ua, new_ua, 1)
+
+    old_fetch_parallel = """        suspend fun fetchAllParallel(baseCookies: Map<String, String>): List<HttpResult?> = coroutineScope {
+            urls.map { targetUrl ->
+                async(Dispatchers.IO) {
+                    val localStore = LinkedHashMap(baseCookies)
+                    val res = executeRequest(targetUrl, "GET", localStore)
+                    if (res != null) {
+                        persistUpdatedCookies(localStore, baseCookies)
+                    }
+                    res
+                }
+            }.awaitAll()
+        }
+
+        var cookies = readCookiesFromManager()
+        if (cookies.isEmpty()) {
+            if (!ensureAuthenticatedSession(context)) return@withContext null
+            cookies = readCookiesFromManager()
         }"""
-    if old_compact in text:
-        text = text.replace(old_compact, new_compact, 1)
+
+    new_fetch_parallel = """        val wantEn = DemoModeHelper.isEnglish(context)
+        val acceptLang = desiredAcceptLanguage(context)
+
+        suspend fun fetchAllParallel(baseCookies: Map<String, String>): List<HttpResult?> = coroutineScope {
+            urls.map { targetUrl ->
+                async(Dispatchers.IO) {
+                    val localStore = LinkedHashMap(baseCookies)
+                    val res = executeRequest(
+                        urlString = targetUrl,
+                        method = "GET",
+                        cookieStore = localStore,
+                        acceptLanguage = acceptLang
+                    )
+                    if (res != null) {
+                        persistUpdatedCookies(localStore, baseCookies)
+                    }
+                    res
+                }
+            }.awaitAll()
+        }
+
+        var cookies = readCookiesFromManager()
+        if (cookies.isEmpty()) {
+            if (!ensureAuthenticatedSession(context)) return@withContext null
+            cookies = readCookiesFromManager()
+        } else if (!SessionCookieStore.matchesDesiredCulture(context, baseUrl, wantEn)) {
+            authMutex.withLock {
+                val curStore = SessionCookieStore.getCookieMap(context, baseUrl)
+                if (curStore.isNotEmpty() && !cookieMapMatchesLang(curStore, wantEn)) {
+                    if (applyServerLanguageCookie(context, baseUrl, curStore)) {
+                        SessionCookieStore.replaceAll(context, baseUrl, curStore)
+                    } else {
+                        ensureIntraCultureCookie(curStore, wantEn)
+                        SessionCookieStore.replaceAll(context, baseUrl, curStore)
+                    }
+                }
+            }
+            cookies = readCookiesFromManager()
+        }"""
+
+    if "matchesDesiredCulture(context, baseUrl, wantEn)" not in text and old_fetch_parallel in text:
+        text = text.replace(old_fetch_parallel, new_fetch_parallel, 1)
 
     if text != orig:
         write_text_keep_nl(path, text, nl)
-        print("  [PÄIVITETTY] ShiftDomainUtils.kt: poistettu palvelintekstien käännökset & laajennettu lukitustiedotteen tunnistusta")
+        print("  [PÄIVITETTY] BackgroundAuthHelper.kt: Referer, Accept-Language & automaattinen IntraCulture-synkronointi")
         return True
-    print("  [OK - jo sovellettu] ShiftDomainUtils.kt")
+    print("  [OK - jo sovellettu] BackgroundAuthHelper.kt")
     return False
 
 
-# 2. DemoModeHelper.kt
-def patch_demo_mode_helper(path: Path) -> bool:
+# 3. NumeronApiClient.kt
+def patch_numeron_api_client(path: Path) -> bool:
     text, nl = read_text_keep_nl(path)
     orig = text
 
-    text = ensure_import_exact(text, "import android.os.LocaleList")
-
-    old_anchor = "    fun isEnglish(context: Context): Boolean {"
-    new_helper = """    fun wrapLocalizedContext(base: Context): Context {
-        val lang = getAppLanguage(base)
-        if (lang == LANG_SYSTEM) return base
-        val locale = if (lang == LANG_EN) Locale.ENGLISH else Locale.forLanguageTag("fi")
-        val cfg = Configuration(base.resources.configuration)
-        cfg.setLocale(locale)
-        cfg.setLocales(LocaleList(locale))
-        return base.createConfigurationContext(cfg)
-    }
-
-    fun isEnglish(context: Context): Boolean {"""
-
-    if "fun wrapLocalizedContext(" not in text and old_anchor in text:
-        text = text.replace(old_anchor, new_helper, 1)
+    old_ajax_ua = '                setRequestProperty("User-Agent", ShiftDomainUtils.MOBILE_UA)'
+    new_ajax_ua = (
+        '                setRequestProperty("User-Agent", ShiftDomainUtils.MOBILE_UA)\n'
+        '                setRequestProperty(\n'
+        '                    "Accept-Language",\n'
+        '                    if (DemoModeHelper.isEnglish(context)) "en-US,en;q=0.9" else "fi-FI,fi;q=0.9"\n'
+        '                )'
+    )
+    if 'setRequestProperty(\n                    "Accept-Language",' not in text and old_ajax_ua in text:
+        text = text.replace(old_ajax_ua, new_ajax_ua, 1)
 
     if text != orig:
         write_text_keep_nl(path, text, nl)
-        print("  [PÄIVITETTY] DemoModeHelper.kt: lisätty wrapLocalizedContext()")
+        print("  [PÄIVITETTY] NumeronApiClient.kt: lisätty Accept-Language-otsikko AJAX-pyyntöihin")
         return True
-    print("  [OK - jo sovellettu] DemoModeHelper.kt")
+    print("  [OK - jo sovellettu] NumeronApiClient.kt")
     return False
-
-
-# 3. MainActivity.kt
-def patch_main_activity(path: Path) -> bool:
-    text, nl = read_text_keep_nl(path)
-    orig = text
-
-    old_oncreate = "    override fun onCreate(savedInstanceState: Bundle?) {"
-    new_oncreate = """    override fun attachBaseContext(newBase: Context) {
-        super.attachBaseContext(DemoModeHelper.wrapLocalizedContext(newBase))
-    }
-
-    override fun onCreate(savedInstanceState: Bundle?) {"""
-
-    if "override fun attachBaseContext(" not in text and old_oncreate in text:
-        text = text.replace(old_oncreate, new_oncreate, 1)
-
-    if text != orig:
-        write_text_keep_nl(path, text, nl)
-        print("  [PÄIVITETTY] MainActivity.kt: attachBaseContext() päivä-/aikavalitsimien kielelle")
-        return True
-    print("  [OK - jo sovellettu] MainActivity.kt")
-    return False
-
-
-# 4. Call sites + strings.xml
-SIMPLE_REPLACEMENTS: list[tuple[str, list[tuple[str, str]]]] = [
-    (
-        "app/src/main/java/fi/numeron/vuorovahti/NativeStampShiftLogic.kt",
-        [
-            (
-                "text = ShiftDomainUtils.localizeStampDayText(context, row.dayText)",
-                "text = row.dayText.trim()",
-            ),
-        ],
-    ),
-    (
-        "app/src/main/java/fi/numeron/vuorovahti/NativeStampFormSheet.kt",
-        [
-            (
-                "text = ShiftDomainUtils.localizeReasonCodeLabel(context, code.label)",
-                "text = code.label.trim()",
-            ),
-            (
-                "btnRc.text = ShiftDomainUtils.localizeReasonCodeLabel(context, cur.label)",
-                "btnRc.text = cur.label.trim()",
-            ),
-        ],
-    ),
-    (
-        "app/src/main/java/fi/numeron/vuorovahti/NativeStampView.kt",
-        [
-            (
-                "val rcLabel = activeRc?.label?.let { ShiftDomainUtils.localizeReasonCodeLabel(context, it) } ?: DemoModeHelper.str(context, R.string.ui_079a731b)",
-                "val rcLabel = activeRc?.label?.trim()?.takeIf { it.isNotEmpty() } ?: DemoModeHelper.str(context, R.string.ui_079a731b)",
-            ),
-        ],
-    ),
-    (
-        "app/src/main/res/values/strings.xml",
-        [
-            (
-                '    <string name="req_deadline_compact">Requests for period %1$s by %2$s</string>',
-                '    <string name="req_deadline_compact">Requests for period %1$s by %2$s</string>\n'
-                '    <string name="req_deadline_compact_no_label">Requests for next period by %1$s</string>',
-            ),
-        ],
-    ),
-    (
-        "app/src/main/res/values-fi/strings.xml",
-        [
-            (
-                '    <string name="req_deadline_compact">Toiveet jaksolle %1$s %2$s mennessä</string>',
-                '    <string name="req_deadline_compact">Toiveet jaksolle %1$s %2$s mennessä</string>\n'
-                '    <string name="req_deadline_compact_no_label">Toiveet seuraavalle jaksolle %1$s mennessä</string>',
-            ),
-        ],
-    ),
-]
 
 
 def main() -> int:
@@ -240,9 +339,9 @@ def main() -> int:
     changed = 0
 
     for fname, fn in [
-        ("ShiftDomainUtils.kt", patch_shift_domain_utils),
-        ("DemoModeHelper.kt", patch_demo_mode_helper),
-        ("MainActivity.kt", patch_main_activity),
+        ("SessionCookieStore.kt", patch_session_cookie_store),
+        ("BackgroundAuthHelper.kt", patch_background_auth_helper),
+        ("NumeronApiClient.kt", patch_numeron_api_client),
     ]:
         p = pkg / fname
         if not p.exists():
@@ -250,25 +349,6 @@ def main() -> int:
             return 1
         if fn(p):
             changed += 1
-
-    for rel, pairs in SIMPLE_REPLACEMENTS:
-        p = root / rel
-        if not p.exists():
-            print(f"[VIRHE] Tiedostoa ei löytynyt: {rel}")
-            return 1
-        text, nl = read_text_keep_nl(p)
-        orig = text
-        for old_s, new_s in pairs:
-            if new_s in text:
-                continue
-            if old_s in text:
-                text = text.replace(old_s, new_s)
-        if text != orig:
-            write_text_keep_nl(p, text, nl)
-            print(f"  [PÄIVITETTY] {p.name}")
-            changed += 1
-        else:
-            print(f"  [OK - jo sovellettu] {p.name}")
 
     print(f"\nValmis! Muokattuja tiedostoja: {changed}.")
     print("Huom: app/build.gradle.kts-versiota ei korotettu, koska build.yml hoitaa versionkorotuksen.")
