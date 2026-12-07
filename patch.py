@@ -1,18 +1,13 @@
 #!/usr/bin/env python3
-# Numeron Vuorovahti - Turhan toiston poisto jakso- ja viikkodialogien otsikoista + korostusväri otsikoihin (patch.py)
+# Numeron Vuorovahti - Kuukausikoostekortin otsikon yhtenäistäminen (patch.py)
 #
-# 1. NativeShiftsWeekListSheet.kt:
-#    - Poistaa turhan "VIIKKOLUETTELO (MA–SU)" -yläotsikon (R.string.ui_24b39b86)
-#    - Asettaa jäljelle jäävän "Vko XX • pvm–pvm" -otsikon korostusvärille (accentColor)
-# 2. NativeShiftsDialogs.kt:
-#    - Poistaa turhan "3 VIIKON JAKSO" -yläotsikon (R.string.ui_8e6557bb)
-#    - Asettaa jäljelle jäävän "Jakso X/YYYY (pvm – pvm)" -otsikon korostusvärille (accentHex)
-# 3. values-fi/strings.xml & values/strings.xml:
-#    - Lyhentää viikkonavigointinapit: "← Edellinen" / "Seuraava →" (EN: "← Previous" / "Next →")
+# - ShiftSummaryCardsHelper.kt (showAllowanceBottomSheet):
+#   Poistaa ylemmän pienen yläotsikon ("KUUKAUDEN TUNNIT JA LISÄT" / "ESITETYT TOIVEET JA TILA")
+#   ja vaihtaa jäljelle jäävän pääotsikon ("Joulukuu 2026 • 16 vuoroa (122,3 h)" /
+#   "Toukokuu 2027 • 1 toive") korostusvärille (accentHex).
 #
 # Huom: app/build.gradle.kts-versiota ei koroteta, koska .github/workflows/build.yml hoitaa versionkorotuksen.
 
-import re
 import sys
 from pathlib import Path
 
@@ -42,124 +37,117 @@ def write_text_keep_nl(path: Path, content: str, nl: str) -> None:
     path.write_bytes(out.encode("utf-8"))
 
 
-def replace_string_value(text: str, key: str, new_value: str) -> str:
-    return re.sub(
-        rf'(<string name="{re.escape(key)}">)[^<]*(</string>)',
-        lambda m: f"{m.group(1)}{new_value}{m.group(2)}",
-        text,
-        count=1,
-    )
-
-
-def patch_week_list_sheet(path: Path) -> bool:
+def patch_shift_summary_cards_helper(path: Path) -> bool:
     text, nl = read_text_keep_nl(path)
     orig = text
 
-    old_top = """    root.addView(
-        TextView(context).apply {
-            text = DemoModeHelper.str(context, R.string.ui_24b39b86)
-            setTextColor(accentColor)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-            setTypeface(null, Typeface.BOLD)
-            letterSpacing = 0.06f
+    # Case A: repo where nullable summary patch (patch_8) is already applied
+    old_block_a = """        root.addView(
+            TextView(context).apply {
+                text = DemoModeHelper.str(
+                    context,
+                    if (summary != null) R.string.ui_99b60cf4 else R.string.ui_b12fdc7f
+                )
+                setTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.accentHex(context)))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                setTypeface(null, Typeface.BOLD)
+                letterSpacing = 0.06f
+            }
+        )
+        val subtitleText = if (summary != null) {
+            val hoursStr = ScheduleShareHelper.formatHours(summary.totalMinutes, en)
+            val word = DemoModeHelper.str(context, if (summary.shiftCount == 1) R.string.shift_word_one else R.string.shift_word_many)
+            "$periodTitle  •  ${summary.shiftCount} $word ($hoursStr h)"
+        } else {
+            val reqCount = collectRangeRequests(context, rangeStart, rangeEnd, combinedMap).size
+            val reqLabel = if (reqCount == 1) {
+                DemoModeHelper.str(context, R.string.req_count_one)
+            } else {
+                DemoModeHelper.str(context, R.string.req_count_many, reqCount)
+            }
+            "$periodTitle  •  $reqLabel"
         }
-    )
-    val initMonday = initialDate.with(DayOfWeek.MONDAY)"""
-    if old_top in text:
-        text = text.replace(old_top, "    val initMonday = initialDate.with(DayOfWeek.MONDAY)", 1)
+        root.addView(
+            TextView(context).apply {
+                text = subtitleText
+                setTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.textPrimaryHex(context)))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 16.5f)
+                setTypeface(null, Typeface.BOLD)
+                setPadding(0, UiStyleHelper.dp(context, 4), 0, UiStyleHelper.dp(context, 12))
+                UiStyleHelper.applyTabularNums(this)
+            }
+        )"""
 
-    old_title = """    val headerTitleTv = TextView(context).apply {
-        text = "${initMonday.format(FMT_SHORT_DATE)}–${initSunday.format(FMT_DATE_SINGLE)}"
-        setTextColor(primaryColor)"""
-    new_title = """    val headerTitleTv = TextView(context).apply {
-        text = "${initMonday.format(FMT_SHORT_DATE)}–${initSunday.format(FMT_DATE_SINGLE)}"
-        setTextColor(accentColor)"""
-    if old_title in text:
-        text = text.replace(old_title, new_title, 1)
+    new_block_a = """        val subtitleText = if (summary != null) {
+            val hoursStr = ScheduleShareHelper.formatHours(summary.totalMinutes, en)
+            val word = DemoModeHelper.str(context, if (summary.shiftCount == 1) R.string.shift_word_one else R.string.shift_word_many)
+            "$periodTitle  •  ${summary.shiftCount} $word ($hoursStr h)"
+        } else {
+            val reqCount = collectRangeRequests(context, rangeStart, rangeEnd, combinedMap).size
+            val reqLabel = if (reqCount == 1) {
+                DemoModeHelper.str(context, R.string.req_count_one)
+            } else {
+                DemoModeHelper.str(context, R.string.req_count_many, reqCount)
+            }
+            "$periodTitle  •  $reqLabel"
+        }
+        root.addView(
+            TextView(context).apply {
+                text = subtitleText
+                setTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.accentHex(context)))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 16.5f)
+                setTypeface(null, Typeface.BOLD)
+                setPadding(0, UiStyleHelper.dp(context, 2), 0, UiStyleHelper.dp(context, 12))
+                UiStyleHelper.applyTabularNums(this)
+            }
+        )"""
+
+    # Case B: fallback if original ShiftSummaryCardsHelper.kt without nullable summary
+    old_block_b = """        root.addView(
+            TextView(context).apply {
+                text = DemoModeHelper.str(context, R.string.ui_99b60cf4)
+                setTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.accentHex(context)))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                setTypeface(null, Typeface.BOLD)
+                letterSpacing = 0.06f
+            }
+        )
+        val hoursStr = ScheduleShareHelper.formatHours(summary.totalMinutes, en)
+        val word = DemoModeHelper.str(context, if (summary.shiftCount == 1) R.string.shift_word_one else R.string.shift_word_many)
+        root.addView(
+            TextView(context).apply {
+                text = "$periodTitle  •  ${summary.shiftCount} $word ($hoursStr h)"
+                setTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.textPrimaryHex(context)))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 16.5f)
+                setTypeface(null, Typeface.BOLD)
+                setPadding(0, UiStyleHelper.dp(context, 4), 0, UiStyleHelper.dp(context, 12))
+                UiStyleHelper.applyTabularNums(this)
+            }
+        )"""
+
+    new_block_b = """        val hoursStr = ScheduleShareHelper.formatHours(summary.totalMinutes, en)
+        val word = DemoModeHelper.str(context, if (summary.shiftCount == 1) R.string.shift_word_one else R.string.shift_word_many)
+        root.addView(
+            TextView(context).apply {
+                text = "$periodTitle  •  ${summary.shiftCount} $word ($hoursStr h)"
+                setTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.accentHex(context)))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 16.5f)
+                setTypeface(null, Typeface.BOLD)
+                setPadding(0, UiStyleHelper.dp(context, 2), 0, UiStyleHelper.dp(context, 12))
+                UiStyleHelper.applyTabularNums(this)
+            }
+        )"""
+
+    if old_block_a in text:
+        text = text.replace(old_block_a, new_block_a, 1)
+    elif old_block_b in text:
+        text = text.replace(old_block_b, new_block_b, 1)
 
     if text != orig:
         write_text_keep_nl(path, text, nl)
-        print("  [PÄIVITETTY] NativeShiftsWeekListSheet.kt: yläotsikko poistettu & otsikko korostusvärillä")
+        print("  [PÄIVITETTY] ShiftSummaryCardsHelper.kt: yläotsikko poistettu & pääotsikko korostusvärillä")
         return True
-    print("  [OK - jo sovellettu] NativeShiftsWeekListSheet.kt")
-    return False
-
-
-def patch_native_shifts_dialogs(path: Path) -> bool:
-    text, nl = read_text_keep_nl(path)
-    orig = text
-
-    old_block = """    root.addView(
-        TextView(context).apply {
-            text = DemoModeHelper.str(context, R.string.ui_8e6557bb)
-            setTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.accentHex(context)))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-            setTypeface(null, Typeface.BOLD)
-            letterSpacing = 0.06f
-        }
-    )
-    root.addView(
-        TextView(context).apply {
-            text = cardTitleText
-            setTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.textPrimaryHex(context)))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 17.5f)
-            setTypeface(null, Typeface.BOLD)
-            setPadding(0, dp(3), 0, dp(12))
-            UiStyleHelper.applyTabularNums(this)
-        }
-    )"""
-
-    prev_patched_block = """    root.addView(
-        TextView(context).apply {
-            text = cardTitleText
-            setTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.textPrimaryHex(context)))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 17.5f)
-            setTypeface(null, Typeface.BOLD)
-            setPadding(0, dp(2), 0, dp(12))
-            UiStyleHelper.applyTabularNums(this)
-        }
-    )"""
-
-    new_block = """    root.addView(
-        TextView(context).apply {
-            text = cardTitleText
-            setTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.accentHex(context)))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 17.5f)
-            setTypeface(null, Typeface.BOLD)
-            setPadding(0, dp(2), 0, dp(12))
-            UiStyleHelper.applyTabularNums(this)
-        }
-    )"""
-
-    if old_block in text:
-        text = text.replace(old_block, new_block, 1)
-    elif prev_patched_block in text:
-        text = text.replace(prev_patched_block, new_block, 1)
-
-    if text != orig:
-        write_text_keep_nl(path, text, nl)
-        print("  [PÄIVITETTY] NativeShiftsDialogs.kt: yläotsikko poistettu & otsikko korostusvärillä")
-        return True
-    print("  [OK - jo sovellettu] NativeShiftsDialogs.kt")
-    return False
-
-
-def patch_strings(path: Path, is_fi: bool) -> bool:
-    text, nl = read_text_keep_nl(path)
-    orig = text
-
-    if is_fi:
-        text = replace_string_value(text, "ui_448458fe", "← Edellinen")
-        text = replace_string_value(text, "ui_ccadf1b8", "Seuraava →")
-    else:
-        text = replace_string_value(text, "ui_448458fe", "← Previous")
-        text = replace_string_value(text, "ui_ccadf1b8", "Next →")
-
-    if text != orig:
-        write_text_keep_nl(path, text, nl)
-        print(f"  [PÄIVITETTY] {path.parent.name}/{path.name}: lyhennetty viikkonavigointinapit")
-        return True
-    print(f"  [OK - jo sovellettu] {path.parent.name}/{path.name}")
+    print("  [OK - jo sovellettu] ShiftSummaryCardsHelper.kt")
     return False
 
 
@@ -169,31 +157,12 @@ def main() -> int:
         print("[VIRHE] Projektin juurihakemistoa ei löytynyt.")
         return 1
 
-    pkg = root / "app/src/main/java/fi/numeron/vuorovahti"
-    changed = 0
+    p = root / "app/src/main/java/fi/numeron/vuorovahti/ShiftSummaryCardsHelper.kt"
+    if not p.exists():
+        print("[VIRHE] Tiedostoa ei löytynyt: ShiftSummaryCardsHelper.kt")
+        return 1
 
-    for fname, fn in [
-        ("NativeShiftsWeekListSheet.kt", patch_week_list_sheet),
-        ("NativeShiftsDialogs.kt", patch_native_shifts_dialogs),
-    ]:
-        p = pkg / fname
-        if not p.exists():
-            print(f"[VIRHE] Tiedostoa ei löytynyt: {fname}")
-            return 1
-        if fn(p):
-            changed += 1
-
-    for rel, is_fi in [
-        ("app/src/main/res/values-fi/strings.xml", True),
-        ("app/src/main/res/values/strings.xml", False),
-    ]:
-        sp = root / rel
-        if not sp.exists():
-            print(f"[VIRHE] Tiedostoa ei löytynyt: {rel}")
-            return 1
-        if patch_strings(sp, is_fi):
-            changed += 1
-
+    changed = 1 if patch_shift_summary_cards_helper(p) else 0
     print(f"\nValmis! Muokattuja tiedostoja: {changed}.")
     print("Huom: app/build.gradle.kts-versiota ei korotettu, koska build.yml hoitaa versionkorotuksen.")
     return 0
