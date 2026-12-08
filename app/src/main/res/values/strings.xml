@@ -74,7 +74,6 @@
     <string name="ui_48e8be2d">SELECT REASON CODE</string>
     <string name="ui_62f690b8">Demo mode: Stamp editing is disabled</string>
     <string name="ui_f1bb9f37">Set organization ID in settings first</string>
-    <string name="ui_bc606d4e">TIME STAMPING</string>
     <string name="ui_81b5c69c">Edit stamp</string>
     <string name="ui_0d25ae91">Add stamp</string>
     <string name="ui_cc7dfaec">Loading stamp details…</string>
@@ -106,7 +105,6 @@
     <string name="ui_c19b91c2">Jump to today</string>
     <string name="ui_d3ad06ae">Refresh month</string>
     <string name="ui_1940a576">Share shifts</string>
-    <string name="ui_8e6557bb">3-WEEK SHIFT PERIOD</string>
     <string name="ui_9829ac52">No shifts loaded for this period yet</string>
     <string name="ui_8bc33fe1">" (archived)"</string>
     <string name="ui_cd7983f8">REMOVE BALANCE TRACKING</string>
@@ -130,7 +128,6 @@
     <string name="ui_994ab9b1">JUMP TO MONTH &amp; YEAR</string>
     <string name="ui_7693efb2">Current month</string>
     <string name="ui_84aaccd8">Demo shift synced across views</string>
-    <string name="ui_24b39b86">WEEKLY LIST (MON–SUN)</string>
     <string name="ui_448458fe">← Previous</string>
     <string name="ui_ccadf1b8">Next →</string>
     <string name="ui_0e466331">+ Request</string>
@@ -147,7 +144,6 @@
     <string name="ui_fb0e4405">Add</string>
     <string name="ui_42ba9a75">Active</string>
     <string name="ui_257e3942">Past</string>
-    <string name="ui_573b3088">Removed</string>
     <string name="ui_68f7d08c">Demo mode: Adding requests is disabled</string>
     <string name="ui_d241e9fb">Loading requests…</string>
     <string name="ui_c7b2d390">Failed to load</string>
@@ -155,7 +151,6 @@
     <string name="ui_f64895e6">Demo mode: Editing is disabled</string>
     <string name="ui_de11ad1c">Recurring</string>
     <string name="ui_1d904340">Demo mode: Request editing is disabled</string>
-    <string name="ui_c8caa66d">REQUESTS</string>
     <string name="ui_7011208c">Edit request</string>
     <string name="ui_f6333976">New request</string>
     <string name="ui_1e846da7">Loading request form…</string>
@@ -341,7 +336,6 @@
     <string name="ui_e266d7a5">summer time</string>
     <string name="ui_2b9745b6">Request</string>
     <string name="ui_b12fdc7f">MY REQUESTS &amp; STATUS</string>
-    <string name="ui_99b60cf4">MONTHLY HOURS &amp; ALLOWANCES</string>
     <string name="chars_left">Characters left: %1$d</string>
     <string name="ui_0ff63921">Preparing connection…</string>
     <string name="ui_86fff094">Timed out</string>

@@ -45,7 +45,8 @@ import java.util.concurrent.atomic.AtomicBoolean
 class NativeShiftsView(
     context: Context,
     internal val scope: CoroutineScope,
-    internal val onOpenRequestSheet: (preselectedDate: LocalDate, preselectedTypeId: Int?, title: String) -> Unit
+    internal val onOpenRequestSheet: (preselectedDate: LocalDate, preselectedTypeId: Int?, title: String) -> Unit,
+    internal val onEditRequest: ((requestId: Int) -> Unit)? = null
 ) : LinearLayout(context) {
 
     internal enum class ShiftKind { MORNING, EVENING, NIGHT }

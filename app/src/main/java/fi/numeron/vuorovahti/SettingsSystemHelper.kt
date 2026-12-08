@@ -196,8 +196,14 @@ internal object SettingsSystemHelper {
             WorkManager.getInstance(appCtx).cancelAllWork()
         } catch (_: Exception) {
         }
+        appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .clear()
+            .apply()
         SecureCredentialManager.clearCredentials(appCtx)
         BackgroundAuthHelper.clearSessionCache(appCtx)
+        NumeronApiClient.clearStampPanelCaches(appCtx)
+        NumeronRequestsApi.clearFormTemplateCache(appCtx)
         NativeBulletinsSheet.clearDemoState()
         PeriodBalanceManager.clearAllBaselines(appCtx)
         CalendarSyncHelper.clearCachedShifts(appCtx)
@@ -212,10 +218,6 @@ internal object SettingsSystemHelper {
         File(appCtx.cacheDir, "shared_schedules").listFiles()?.forEach { f ->
             try { f.delete() } catch (_: Exception) {}
         }
-        appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .edit()
-            .clear()
-            .apply()
         DemoModeHelper.invalidateLanguageCache()
         UiStyleHelper.invalidateThemeCache()
         ShiftWidgetProvider.updateAllWidgets(appCtx)

@@ -74,7 +74,6 @@
     <string name="ui_48e8be2d">VALITSE SYYKOODI</string>
     <string name="ui_62f690b8">Demotila: Leimauksen muokkaus ei ole käytössä</string>
     <string name="ui_f1bb9f37">Aseta ensin organisaatiotunnus asetuksista</string>
-    <string name="ui_bc606d4e">TYÖAIKALEIMAUS</string>
     <string name="ui_81b5c69c">Muokkaa leimausta</string>
     <string name="ui_0d25ae91">Lisää leimaus</string>
     <string name="ui_cc7dfaec">Haetaan leimauksen tietoja…</string>
@@ -106,7 +105,6 @@
     <string name="ui_c19b91c2">Siirry tähän kuukauteen</string>
     <string name="ui_d3ad06ae">Päivitä kuukausi</string>
     <string name="ui_1940a576">Jaa työvuorot</string>
-    <string name="ui_8e6557bb">3 VIIKON JAKSO</string>
     <string name="ui_9829ac52">Ei ladattuja vuoroja tälle jaksolle</string>
     <string name="ui_8bc33fe1">" (arkistoitu)"</string>
     <string name="ui_cd7983f8">POISTA SALDOSEURANTA</string>
@@ -130,7 +128,6 @@
     <string name="ui_994ab9b1">SIIRRY KUUKAUTEEN JA VUOTEEN</string>
     <string name="ui_7693efb2">Nykyinen kuukausi</string>
     <string name="ui_84aaccd8">Demovuoro synkronoitu eri näkymiin</string>
-    <string name="ui_24b39b86">VIIKKOLUETTELO (MA–SU)</string>
     <string name="ui_448458fe">← Edellinen</string>
     <string name="ui_ccadf1b8">Seuraava →</string>
     <string name="ui_0e466331">+ Toive</string>
@@ -147,7 +144,6 @@
     <string name="ui_fb0e4405">Lisää</string>
     <string name="ui_42ba9a75">Aktiiviset</string>
     <string name="ui_257e3942">Menneet</string>
-    <string name="ui_573b3088">Poistetut</string>
     <string name="ui_68f7d08c">Demotila: Toiveen lisäys ei ole käytössä</string>
     <string name="ui_d241e9fb">Haetaan toiveita…</string>
     <string name="ui_c7b2d390">Haku epäonnistui</string>
@@ -155,7 +151,6 @@
     <string name="ui_f64895e6">Demotila: Muokkaus ei ole käytössä</string>
     <string name="ui_de11ad1c">Jatkuva</string>
     <string name="ui_1d904340">Demotila: Toiveen muokkaus ei ole käytössä</string>
-    <string name="ui_c8caa66d">TOIVEET</string>
     <string name="ui_7011208c">Muokkaa toivetta</string>
     <string name="ui_f6333976">Uusi toive</string>
     <string name="ui_1e846da7">Haetaan toivelomaketta…</string>
@@ -341,7 +336,6 @@
     <string name="ui_e266d7a5">kesäaika</string>
     <string name="ui_2b9745b6">Toive</string>
     <string name="ui_b12fdc7f">ESITETYT TOIVEET JA TILA</string>
-    <string name="ui_99b60cf4">KUUKAUDEN TUNNIT JA LISÄT</string>
     <string name="chars_left">Merkkejä jäljellä: %1$d</string>
     <string name="ui_0ff63921">Valmistellaan yhteyttä…</string>
     <string name="ui_86fff094">Aikakatkaisu</string>

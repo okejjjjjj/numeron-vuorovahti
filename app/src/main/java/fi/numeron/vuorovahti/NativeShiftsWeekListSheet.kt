@@ -569,15 +569,28 @@ internal fun NativeShiftsView.showSurroundingDaysListSheet(initialDate: LocalDat
                     matchedReq.statusCode == 80 -> UiStyleHelper.negativeColors(context)
                     else -> UiStyleHelper.infoColors(context)
                 }
+                val editReqId = matchedReq?.id?.takeIf { it > 0 }
+                val canEditReq = editReqId != null && onEditRequest != null
                 dayCard.addView(
                     TextView(context).apply {
                         text = displayText
                         setTextColor(UiStyleHelper.parseColorCached(rFg))
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
                         setTypeface(null, Typeface.BOLD)
-                        background = UiStyleHelper.hairlineBg(context, rBg, 8f, rBd)
+                        background = if (canEditReq) {
+                            UiStyleHelper.rippleHairlineBg(context, rBg, 8f, strokeHex = rBd)
+                        } else {
+                            UiStyleHelper.hairlineBg(context, rBg, 8f, rBd)
+                        }
                         setPadding(dp(10), dp(6), dp(10), dp(6))
                         UiStyleHelper.applyTabularNums(this)
+                        if (canEditReq && editReqId != null) {
+                            setOnClickListener {
+                                UiStyleHelper.performTickHaptic(it)
+                                dialog.dismiss()
+                                onEditRequest?.invoke(editReqId)
+                            }
+                        }
                     },
                     LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6) }
                 )

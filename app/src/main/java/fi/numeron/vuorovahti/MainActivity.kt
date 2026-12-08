@@ -216,6 +216,9 @@ class MainActivity : AppCompatActivity() {
                     preselectedDate = preselectedDate,
                     preselectedTypeId = preselectedTypeId
                 )
+            },
+            onEditRequest = { reqId ->
+                ensureNativeRequestsView().openRequestFormSheet(requestId = reqId)
             }
         )
         nativeShiftsContainer.removeAllViews()
