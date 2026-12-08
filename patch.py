@@ -1,24 +1,25 @@
 #!/usr/bin/env python3
-# Numeron Vuorovahti - Auditointikorjaukset & viikkoluettelon toivepillerin linkitys (patch.py)
+# Numeron Vuorovahti - Etusivun napin alkutila, värihäivytykset, splash-häivytys & varoitusten siivous (patch.py)
 #
-# 1. SettingsSystemHelper.kt:
-#    - Lisää wipeLocalAppData()-metodiin puuttuvat muistivälimuistien tyhjennykset:
-#      NumeronApiClient.clearStampPanelCaches(appCtx) & NumeronRequestsApi.clearFormTemplateCache(appCtx)
-#    - Siirtää NumeronPrefs.edit().clear().apply() ennen SecureCredentialManager.clearCredentials(appCtx) -kutsua,
-#      jotta demo_mode = true jää siististi voimaan ilman turhaa ylikirjoitusta
-# 2. values-fi/strings.xml & values/strings.xml:
-#    - Poistaa 6 käyttämätöntä merkkijonoa:
-#      ui_bc606d4e, ui_8e6557bb, ui_24b39b86, ui_573b3088, ui_c8caa66d, ui_99b60cf4
-# 3. NativeShiftsView.kt & MainActivity.kt:
-#    - Lisää NativeShiftsView-konstruktoriin onEditRequest: ((Int) -> Unit)? = null -kutsun,
-#      joka avaa ensureNativeRequestsView().openRequestFormSheet(requestId = id) muokkaustilassa
-# 4. NativeShiftsWeekListSheet.kt:
-#    - Linkittää viikkoluettelon toivepillerin suoraan toiveen muokkauslomakkeeseen,
-#      kun matchedReq != null && matchedReq.id > 0 (rippleHairlineBg + klikkauskuuntelija)
+# 1. NativeStampView.kt:
+#    - Alustaa leimausnapin (btnPunch) neutraalilla harmaalla/passiivisella taustalla vihreän sijaan,
+#      jolloin käynnistyksessä ei enää vilahda vihreä nappi vapaapäivänä
+#    - Tallentaa alkutilan lastPunchVisualMode/lastPunchColors-kenttiin ja animoi sekä taustan että
+#      tekstin värimuutoksen (260 ms) pehmeästi harmaasta vihreäksi/punaiseksi (ohittaa turhan
+#      animaation jos alkutila ja lopputila ovat samanväriset)
+# 2. NativeStampFormSheet.kt:
+#    - Animoi leimauslomakkeen otsikon ja Tallenna-napin värimuutoksen (vihreä <-> punainen, 200 ms)
+#      suuntaa vaihtaessa (Sisään / Ulos)
+#    - Siivoaa käyttämättömän btnBg-muuttujan ja tarpeettoman safe call -varoituksen
+# 3. NativeRequestsFormSheet.kt:
+#    - Siivoaa käyttämättömän btnBg-muuttujan (kääntäjän varoitus pois)
+# 4. MainActivity.kt:
+#    - Lisää nopean splash screen -häivytyksen käynnistykseen:
+#      Android 12+ (API 31+): splashScreen.setOnExitAnimationListener (180 ms fade-out)
+#      Android 8–11: juurinäkymän pehmeä fade-in (160 ms) ensikäynnistyksessä
 #
 # Huom: app/build.gradle.kts-versiota ei koroteta, koska .github/workflows/build.yml hoitaa versionkorotuksen.
 
-import re
 import sys
 from pathlib import Path
 
@@ -48,118 +49,393 @@ def write_text_keep_nl(path: Path, content: str, nl: str) -> None:
     path.write_bytes(out.encode("utf-8"))
 
 
-# 1. SettingsSystemHelper.kt
-def patch_settings_system_helper(path: Path) -> bool:
+def ensure_imports(text: str, imports: list[str]) -> str:
+    missing = [imp for imp in imports if f"import {imp}" not in text]
+    if not missing:
+        return text
+    lines = text.splitlines()
+    last_imp_idx = -1
+    for idx, line in enumerate(lines):
+        if line.startswith("import "):
+            last_imp_idx = idx
+    if last_imp_idx >= 0:
+        ins = [f"import {imp}" for imp in missing]
+        lines = lines[: last_imp_idx + 1] + ins + lines[last_imp_idx + 1 :]
+        return "\n".join(lines) + ("\n" if text.endswith("\n") else "")
+    return text
+
+
+# 1. NativeStampView.kt
+def patch_native_stamp_view(path: Path) -> bool:
     text, nl = read_text_keep_nl(path)
     orig = text
 
-    old_block = """        SecureCredentialManager.clearCredentials(appCtx)
-        BackgroundAuthHelper.clearSessionCache(appCtx)
-        NativeBulletinsSheet.clearDemoState()
-        PeriodBalanceManager.clearAllBaselines(appCtx)
-        CalendarSyncHelper.clearCachedShifts(appCtx)
-        CalendarChangeTracker.clearChanges(appCtx)
-        ShiftReminderReceiver.cancelActiveStampNotifications(appCtx)
-        appCtx.cacheDir?.listFiles()?.forEach { f ->
-            if (f.isFile && (f.name.endsWith(".json") || f.name.endsWith(".tmp"))) {
-                try { f.delete() } catch (_: Exception) {}
-            }
-        }
-        NumeronCacheStore.clearMemoryCaches()
-        File(appCtx.cacheDir, "shared_schedules").listFiles()?.forEach { f ->
-            try { f.delete() } catch (_: Exception) {}
-        }
-        appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .edit()
-            .clear()
-            .apply()"""
-
-    new_block = """        appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .edit()
-            .clear()
-            .apply()
-        SecureCredentialManager.clearCredentials(appCtx)
-        BackgroundAuthHelper.clearSessionCache(appCtx)
-        NumeronApiClient.clearStampPanelCaches(appCtx)
-        NumeronRequestsApi.clearFormTemplateCache(appCtx)
-        NativeBulletinsSheet.clearDemoState()
-        PeriodBalanceManager.clearAllBaselines(appCtx)
-        CalendarSyncHelper.clearCachedShifts(appCtx)
-        CalendarChangeTracker.clearChanges(appCtx)
-        ShiftReminderReceiver.cancelActiveStampNotifications(appCtx)
-        appCtx.cacheDir?.listFiles()?.forEach { f ->
-            if (f.isFile && (f.name.endsWith(".json") || f.name.endsWith(".tmp"))) {
-                try { f.delete() } catch (_: Exception) {}
-            }
-        }
-        NumeronCacheStore.clearMemoryCaches()
-        File(appCtx.cacheDir, "shared_schedules").listFiles()?.forEach { f ->
-            try { f.delete() } catch (_: Exception) {}
+    old_init_btn = """        btnPunch = Button(context).apply {
+            isAllCaps = false
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
+            setTypeface(null, Typeface.BOLD)
+            background = UiStyleHelper.rippleGradientRoundedBg(context, "#16A34A", "#15803D", 12f)
+            setPadding(dp(14), dp(15), dp(14), dp(15))
+            minHeight = dp(56)
+            minimumHeight = dp(56)
+            UiStyleHelper.attachPressScale(this)
+            setOnClickListener { handlePunchClick() }
         }"""
 
-    if old_block in text:
-        text = text.replace(old_block, new_block, 1)
+    new_init_btn = """        val initNeutralHex = UiStyleHelper.headerCellHex(context)
+        val initBorderHex = UiStyleHelper.borderHex(context)
+        val initNeutralColor = UiStyleHelper.parseColorCached(initNeutralHex)
+        btnPunch = Button(context).apply {
+            isAllCaps = false
+            isEnabled = false
+            setTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.textSecondaryHex(context)))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
+            setTypeface(null, Typeface.BOLD)
+            background = UiStyleHelper.hairlineBg(context, initNeutralHex, 12f, initBorderHex)
+            setPadding(dp(14), dp(15), dp(14), dp(15))
+            minHeight = dp(56)
+            minimumHeight = dp(56)
+            UiStyleHelper.attachPressScale(this)
+            setOnClickListener { handlePunchClick() }
+        }
+        lastPunchVisualMode = "INIT"
+        lastPunchColors = initNeutralColor to initNeutralColor"""
+
+    if old_init_btn in text:
+        text = text.replace(old_init_btn, new_init_btn, 1)
+
+    old_apply_style = """        btnPunch.setTextColor(textColor)
+        val prevMode = lastPunchVisualMode
+        val prevColors = lastPunchColors
+        lastPunchVisualMode = mode
+        lastPunchColors = startColor to endColor
+        punchColorAnimator?.cancel()
+        punchColorAnimator = null
+
+        if (prevMode != null && prevMode != mode && prevColors != null && isAttachedToWindow) {
+            val radiusPx = UiStyleHelper.dpF(context, 12f)
+            val strokeCol = strokeHex?.takeIf { it.isNotEmpty() }?.let { UiStyleHelper.parseColorCached(it) }
+            val animGrad = GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(prevColors.first, prevColors.second)
+            ).apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = radiusPx
+                if (strokeCol != null) setStroke(1, strokeCol)
+            }
+            val mask = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = radiusPx
+                setColor(Color.WHITE)
+            }
+            btnPunch.background = RippleDrawable(ColorStateList.valueOf(UiStyleHelper.parseColorCached(rippleHex)), animGrad, mask)
+
+            var cancelled = false
+            punchColorAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+                duration = 260L
+                interpolator = DecelerateInterpolator()
+                addUpdateListener { va ->
+                    val f = va.animatedFraction
+                    animGrad.colors = intArrayOf(
+                        ColorUtils.blendARGB(prevColors.first, startColor, f),
+                        ColorUtils.blendARGB(prevColors.second, endColor, f)
+                    )
+                }
+                addListener(object : AnimatorListenerAdapter() {
+                    override fun onAnimationCancel(animation: Animator) {
+                        cancelled = true
+                    }
+                    override fun onAnimationEnd(animation: Animator) {
+                        punchColorAnimator = null
+                        if (!cancelled) {
+                            btnPunch.background = finalDrawable
+                        }
+                    }
+                })
+                start()
+            }
+        } else {
+            btnPunch.background = finalDrawable
+        }"""
+
+    new_apply_style = """        val prevTextColor = btnPunch.currentTextColor
+        val prevMode = lastPunchVisualMode
+        val prevColors = lastPunchColors
+        lastPunchVisualMode = mode
+        lastPunchColors = startColor to endColor
+        punchColorAnimator?.cancel()
+        punchColorAnimator = null
+
+        val colorsDiffer = prevColors != null && (prevColors.first != startColor || prevColors.second != endColor)
+        if (prevMode != null && prevMode != mode && colorsDiffer && isAttachedToWindow) {
+            val radiusPx = UiStyleHelper.dpF(context, 12f)
+            val strokeCol = strokeHex?.takeIf { it.isNotEmpty() }?.let { UiStyleHelper.parseColorCached(it) }
+            val animGrad = GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(prevColors.first, prevColors.second)
+            ).apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = radiusPx
+                if (strokeCol != null) setStroke(1, strokeCol)
+            }
+            val mask = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = radiusPx
+                setColor(Color.WHITE)
+            }
+            btnPunch.background = RippleDrawable(ColorStateList.valueOf(UiStyleHelper.parseColorCached(rippleHex)), animGrad, mask)
+
+            var cancelled = false
+            punchColorAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+                duration = 260L
+                interpolator = DecelerateInterpolator()
+                addUpdateListener { va ->
+                    val f = va.animatedFraction
+                    animGrad.colors = intArrayOf(
+                        ColorUtils.blendARGB(prevColors.first, startColor, f),
+                        ColorUtils.blendARGB(prevColors.second, endColor, f)
+                    )
+                    if (prevTextColor != textColor) {
+                        btnPunch.setTextColor(ColorUtils.blendARGB(prevTextColor, textColor, f))
+                    }
+                }
+                addListener(object : AnimatorListenerAdapter() {
+                    override fun onAnimationCancel(animation: Animator) {
+                        cancelled = true
+                    }
+                    override fun onAnimationEnd(animation: Animator) {
+                        punchColorAnimator = null
+                        if (!cancelled) {
+                            btnPunch.setTextColor(textColor)
+                            btnPunch.background = finalDrawable
+                        }
+                    }
+                })
+                start()
+            }
+        } else {
+            btnPunch.setTextColor(textColor)
+            btnPunch.background = finalDrawable
+        }"""
+
+    if old_apply_style in text:
+        text = text.replace(old_apply_style, new_apply_style, 1)
 
     if text != orig:
         write_text_keep_nl(path, text, nl)
-        print("  [PÄIVITETTY] SettingsSystemHelper.kt: muistivälimuistien tyhjennys & prefs-järjestys")
+        print("  [PÄIVITETTY] NativeStampView.kt: neutraali alkutila & animoitu tausta+tekstiväri")
         return True
-    print("  [OK - jo sovellettu] SettingsSystemHelper.kt")
+    print("  [OK - jo sovellettu] NativeStampView.kt")
     return False
 
 
-# 2. values-fi/strings.xml & values/strings.xml
-UNUSED_KEYS = [
-    "ui_bc606d4e",
-    "ui_8e6557bb",
-    "ui_24b39b86",
-    "ui_573b3088",
-    "ui_c8caa66d",
-    "ui_99b60cf4",
-]
-
-
-def patch_strings(path: Path) -> bool:
+# 2. NativeStampFormSheet.kt
+def patch_stamp_form_sheet(path: Path) -> bool:
     text, nl = read_text_keep_nl(path)
     orig = text
 
-    for key in UNUSED_KEYS:
-        text = re.sub(rf'^[ \t]*<string name="{re.escape(key)}">.*?</string>[ \t]*\n', "", text, flags=re.MULTILINE)
+    text = ensure_imports(
+        text,
+        [
+            "android.animation.Animator",
+            "android.animation.AnimatorListenerAdapter",
+            "android.animation.ValueAnimator",
+            "android.graphics.drawable.RippleDrawable",
+            "android.view.animation.DecelerateInterpolator",
+            "androidx.core.graphics.ColorUtils",
+        ],
+    )
+
+    unused_btn_bg = "    val btnBg = UiStyleHelper.headerCellHex(context)\n"
+    if unused_btn_bg in text and text.count("btnBg") == 1:
+        text = text.replace(unused_btn_bg, "", 1)
+
+    old_dismiss = """    var activeStampSheetJob: Job? = null
+    var silentRefreshJob: Job? = null
+    var reasonCodesJob: Job? = null
+    dialog.setOnDismissListener {
+        activeStampSheetJob?.cancel()
+        activeStampSheetJob = null
+        silentRefreshJob?.cancel()
+        silentRefreshJob = null
+        reasonCodesJob?.cancel()
+        reasonCodesJob = null
+    }"""
+
+    new_dismiss = """    var activeStampSheetJob: Job? = null
+    var silentRefreshJob: Job? = null
+    var reasonCodesJob: Job? = null
+    var dirAccentAnimator: ValueAnimator? = null
+    dialog.setOnDismissListener {
+        dirAccentAnimator?.cancel()
+        dirAccentAnimator = null
+        activeStampSheetJob?.cancel()
+        activeStampSheetJob = null
+        silentRefreshJob?.cancel()
+        silentRefreshJob = null
+        reasonCodesJob?.cancel()
+        reasonCodesJob = null
+    }"""
+
+    if "var dirAccentAnimator:" not in text and old_dismiss in text:
+        text = text.replace(old_dismiss, new_dismiss, 1)
+
+    old_dir_clicks = """        var updateDirAccent: (() -> Unit)? = null
+
+        btnDirIn.setOnClickListener {
+            if (selectedDir != "IN") {
+                UiStyleHelper.performTickHaptic(it)
+                selectedDir = "IN"
+                dirBar.selectIndex(0, animate = true)
+                updateDirAccent?.invoke()
+                reloadReasonCodesForCurrentSelection()
+            }
+        }
+        btnDirOut.setOnClickListener {
+            if (selectedDir != "OUT") {
+                UiStyleHelper.performTickHaptic(it)
+                selectedDir = "OUT"
+                dirBar.selectIndex(1, animate = true)
+                updateDirAccent?.invoke()
+                reloadReasonCodesForCurrentSelection()
+            }
+        }"""
+
+    new_dir_clicks = """        var updateDirAccent: ((Boolean) -> Unit)? = null
+
+        btnDirIn.setOnClickListener {
+            if (selectedDir != "IN") {
+                UiStyleHelper.performTickHaptic(it)
+                selectedDir = "IN"
+                dirBar.selectIndex(0, animate = true)
+                updateDirAccent?.invoke(true)
+                reloadReasonCodesForCurrentSelection()
+            }
+        }
+        btnDirOut.setOnClickListener {
+            if (selectedDir != "OUT") {
+                UiStyleHelper.performTickHaptic(it)
+                selectedDir = "OUT"
+                dirBar.selectIndex(1, animate = true)
+                updateDirAccent?.invoke(true)
+                reloadReasonCodesForCurrentSelection()
+            }
+        }"""
+
+    if old_dir_clicks in text:
+        text = text.replace(old_dir_clicks, new_dir_clicks, 1)
+
+    old_accent_impl = """        updateDirAccent = {
+            val isOut = selectedDir.equals("OUT", ignoreCase = true)
+            stampTitleTv.setTextColor(if (isOut) redAccentColor else greenAccentColor)
+            btnSaveSheet.background = if (isOut) {
+                UiStyleHelper.rippleGradientRoundedBg(context, "#DC2626", "#B91C1C", 12f)
+            } else {
+                UiStyleHelper.rippleGradientRoundedBg(context, "#16A34A", "#15803D", 12f)
+            }
+        }
+        updateDirAccent?.invoke()"""
+
+    new_accent_impl = """        var lastDirOut: Boolean? = null
+        val applyDirAccent: (Boolean) -> Unit = { animate ->
+            val isOut = selectedDir.equals("OUT", ignoreCase = true)
+            val prevOut = lastDirOut
+            lastDirOut = isOut
+
+            val targetTitleCol = if (isOut) redAccentColor else greenAccentColor
+            val targetStartCol = UiStyleHelper.parseColorCached(if (isOut) "#DC2626" else "#16A34A")
+            val targetEndCol = UiStyleHelper.parseColorCached(if (isOut) "#B91C1C" else "#15803D")
+            val finalSaveBg = if (isOut) {
+                UiStyleHelper.rippleGradientRoundedBg(context, "#DC2626", "#B91C1C", 12f)
+            } else {
+                UiStyleHelper.rippleGradientRoundedBg(context, "#16A34A", "#15803D", 12f)
+            }
+
+            dirAccentAnimator?.cancel()
+            dirAccentAnimator = null
+
+            if (animate && prevOut != null && prevOut != isOut) {
+                val fromTitleCol = stampTitleTv.currentTextColor
+                val fromStartCol = UiStyleHelper.parseColorCached(if (prevOut) "#DC2626" else "#16A34A")
+                val fromEndCol = UiStyleHelper.parseColorCached(if (prevOut) "#B91C1C" else "#15803D")
+                val radiusPx = UiStyleHelper.dpF(context, 12f)
+                val animGrad = GradientDrawable(
+                    GradientDrawable.Orientation.TOP_BOTTOM,
+                    intArrayOf(fromStartCol, fromEndCol)
+                ).apply {
+                    shape = GradientDrawable.RECTANGLE
+                    cornerRadius = radiusPx
+                }
+                val mask = GradientDrawable().apply {
+                    shape = GradientDrawable.RECTANGLE
+                    cornerRadius = radiusPx
+                    setColor(Color.WHITE)
+                }
+                btnSaveSheet.background = RippleDrawable(
+                    ColorStateList.valueOf(UiStyleHelper.parseColorCached("#44FFFFFF")),
+                    animGrad,
+                    mask
+                )
+                var cancelled = false
+                dirAccentAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+                    duration = 200L
+                    interpolator = DecelerateInterpolator()
+                    addUpdateListener { va ->
+                        val f = va.animatedFraction
+                        stampTitleTv.setTextColor(ColorUtils.blendARGB(fromTitleCol, targetTitleCol, f))
+                        animGrad.colors = intArrayOf(
+                            ColorUtils.blendARGB(fromStartCol, targetStartCol, f),
+                            ColorUtils.blendARGB(fromEndCol, targetEndCol, f)
+                        )
+                    }
+                    addListener(object : AnimatorListenerAdapter() {
+                        override fun onAnimationCancel(animation: Animator) {
+                            cancelled = true
+                        }
+                        override fun onAnimationEnd(animation: Animator) {
+                            dirAccentAnimator = null
+                            if (!cancelled) {
+                                stampTitleTv.setTextColor(targetTitleCol)
+                                btnSaveSheet.background = finalSaveBg
+                            }
+                        }
+                    })
+                    start()
+                }
+            } else {
+                stampTitleTv.setTextColor(targetTitleCol)
+                btnSaveSheet.background = finalSaveBg
+            }
+        }
+        updateDirAccent = applyDirAccent
+        applyDirAccent(false)"""
+
+    if old_accent_impl in text:
+        text = text.replace(old_accent_impl, new_accent_impl, 1)
 
     if text != orig:
         write_text_keep_nl(path, text, nl)
-        print(f"  [PÄIVITETTY] {path.parent.name}/{path.name}: poistettu 6 käyttämätöntä merkkijonoa")
+        print("  [PÄIVITETTY] NativeStampFormSheet.kt: animoitu suuntaväri (200 ms) & varoitusten siivous")
         return True
-    print(f"  [OK - jo sovellettu] {path.parent.name}/{path.name}")
+    print("  [OK - jo sovellettu] NativeStampFormSheet.kt")
     return False
 
 
-# 3. NativeShiftsView.kt
-def patch_native_shifts_view(path: Path) -> bool:
+# 3. NativeRequestsFormSheet.kt
+def patch_requests_form_sheet(path: Path) -> bool:
     text, nl = read_text_keep_nl(path)
     orig = text
 
-    old_ctor = """class NativeShiftsView(
-    context: Context,
-    internal val scope: CoroutineScope,
-    internal val onOpenRequestSheet: (preselectedDate: LocalDate, preselectedTypeId: Int?, title: String) -> Unit
-) : LinearLayout(context) {"""
-
-    new_ctor = """class NativeShiftsView(
-    context: Context,
-    internal val scope: CoroutineScope,
-    internal val onOpenRequestSheet: (preselectedDate: LocalDate, preselectedTypeId: Int?, title: String) -> Unit,
-    internal val onEditRequest: ((requestId: Int) -> Unit)? = null
-) : LinearLayout(context) {"""
-
-    if old_ctor in text:
-        text = text.replace(old_ctor, new_ctor, 1)
+    unused_btn_bg = "    val btnBg = UiStyleHelper.headerCellHex(context)\n"
+    if unused_btn_bg in text and text.count("btnBg") == 1:
+        text = text.replace(unused_btn_bg, "", 1)
 
     if text != orig:
         write_text_keep_nl(path, text, nl)
-        print("  [PÄIVITETTY] NativeShiftsView.kt: lisätty onEditRequest-callback")
+        print("  [PÄIVITETTY] NativeRequestsFormSheet.kt: poistettu käyttämätön btnBg")
         return True
-    print("  [OK - jo sovellettu] NativeShiftsView.kt")
+    print("  [OK - jo sovellettu] NativeRequestsFormSheet.kt")
     return False
 
 
@@ -168,96 +444,51 @@ def patch_main_activity(path: Path) -> bool:
     text, nl = read_text_keep_nl(path)
     orig = text
 
-    old_init = """        val v = NativeShiftsView(
-            context = this,
-            scope = scope,
-            onOpenRequestSheet = { preselectedDate, preselectedTypeId, _ ->
-                ensureNativeRequestsView().openRequestFormSheet(
-                    requestId = null,
-                    preselectedDate = preselectedDate,
-                    preselectedTypeId = preselectedTypeId
-                )
-            }
-        )"""
+    text = ensure_imports(text, ["android.view.animation.DecelerateInterpolator"])
 
-    new_init = """        val v = NativeShiftsView(
-            context = this,
-            scope = scope,
-            onOpenRequestSheet = { preselectedDate, preselectedTypeId, _ ->
-                ensureNativeRequestsView().openRequestFormSheet(
-                    requestId = null,
-                    preselectedDate = preselectedDate,
-                    preselectedTypeId = preselectedTypeId
-                )
-            },
-            onEditRequest = { reqId ->
-                ensureNativeRequestsView().openRequestFormSheet(requestId = reqId)
-            }
-        )"""
+    old_oncreate = """        super.onCreate(savedInstanceState)
+        savedInstanceState?.getString("current_tab")?.let { savedName ->"""
 
-    if old_init in text:
-        text = text.replace(old_init, new_init, 1)
+    new_oncreate = """        super.onCreate(savedInstanceState)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            splashScreen.setOnExitAnimationListener { splashScreenView ->
+                splashScreenView.animate()
+                    .alpha(0f)
+                    .setDuration(180L)
+                    .setInterpolator(DecelerateInterpolator())
+                    .withEndAction { splashScreenView.remove() }
+                    .start()
+            }
+        }
+        savedInstanceState?.getString("current_tab")?.let { savedName ->"""
+
+    if "setOnExitAnimationListener" not in text and old_oncreate in text:
+        text = text.replace(old_oncreate, new_oncreate, 1)
+
+    old_root_end = """        handleIncomingIntent(intent)
+        handleNavigationExtras(intent, isInitialLaunch = true)"""
+
+    new_root_end = """        handleIncomingIntent(intent)
+        handleNavigationExtras(intent, isInitialLaunch = true)
+        if (savedInstanceState == null && Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+            activityRootView?.let { root ->
+                root.alpha = 0f
+                root.animate()
+                    .alpha(1f)
+                    .setDuration(160L)
+                    .setInterpolator(DecelerateInterpolator())
+                    .start()
+            }
+        }"""
+
+    if "root.alpha = 0f" not in text and old_root_end in text:
+        text = text.replace(old_root_end, new_root_end, 1)
 
     if text != orig:
         write_text_keep_nl(path, text, nl)
-        print("  [PÄIVITETTY] MainActivity.kt: kytketty onEditRequest -> openRequestFormSheet(requestId)")
+        print("  [PÄIVITETTY] MainActivity.kt: splash screenin nopea häivytys (180 ms / 160 ms)")
         return True
     print("  [OK - jo sovellettu] MainActivity.kt")
-    return False
-
-
-# 5. NativeShiftsWeekListSheet.kt
-def patch_week_list_sheet(path: Path) -> bool:
-    text, nl = read_text_keep_nl(path)
-    orig = text
-
-    old_pill = """                dayCard.addView(
-                    TextView(context).apply {
-                        text = displayText
-                        setTextColor(UiStyleHelper.parseColorCached(rFg))
-                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
-                        setTypeface(null, Typeface.BOLD)
-                        background = UiStyleHelper.hairlineBg(context, rBg, 8f, rBd)
-                        setPadding(dp(10), dp(6), dp(10), dp(6))
-                        UiStyleHelper.applyTabularNums(this)
-                    },
-                    LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6) }
-                )"""
-
-    new_pill = """                val editReqId = matchedReq?.id?.takeIf { it > 0 }
-                val canEditReq = editReqId != null && onEditRequest != null
-                dayCard.addView(
-                    TextView(context).apply {
-                        text = displayText
-                        setTextColor(UiStyleHelper.parseColorCached(rFg))
-                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
-                        setTypeface(null, Typeface.BOLD)
-                        background = if (canEditReq) {
-                            UiStyleHelper.rippleHairlineBg(context, rBg, 8f, strokeHex = rBd)
-                        } else {
-                            UiStyleHelper.hairlineBg(context, rBg, 8f, rBd)
-                        }
-                        setPadding(dp(10), dp(6), dp(10), dp(6))
-                        UiStyleHelper.applyTabularNums(this)
-                        if (canEditReq && editReqId != null) {
-                            setOnClickListener {
-                                UiStyleHelper.performTickHaptic(it)
-                                dialog.dismiss()
-                                onEditRequest?.invoke(editReqId)
-                            }
-                        }
-                    },
-                    LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6) }
-                )"""
-
-    if old_pill in text:
-        text = text.replace(old_pill, new_pill, 1)
-
-    if text != orig:
-        write_text_keep_nl(path, text, nl)
-        print("  [PÄIVITETTY] NativeShiftsWeekListSheet.kt: toivepilleri linkitetty muokkauslomakkeeseen")
-        return True
-    print("  [OK - jo sovellettu] NativeShiftsWeekListSheet.kt")
     return False
 
 
@@ -271,27 +502,16 @@ def main() -> int:
     changed = 0
 
     for fname, fn in [
-        ("SettingsSystemHelper.kt", patch_settings_system_helper),
-        ("NativeShiftsView.kt", patch_native_shifts_view),
+        ("NativeStampView.kt", patch_native_stamp_view),
+        ("NativeStampFormSheet.kt", patch_stamp_form_sheet),
+        ("NativeRequestsFormSheet.kt", patch_requests_form_sheet),
         ("MainActivity.kt", patch_main_activity),
-        ("NativeShiftsWeekListSheet.kt", patch_week_list_sheet),
     ]:
         p = pkg / fname
         if not p.exists():
             print(f"[VIRHE] Tiedostoa ei löytynyt: {fname}")
             return 1
         if fn(p):
-            changed += 1
-
-    for rel in [
-        "app/src/main/res/values-fi/strings.xml",
-        "app/src/main/res/values/strings.xml",
-    ]:
-        sp = root / rel
-        if not sp.exists():
-            print(f"[VIRHE] Tiedostoa ei löytynyt: {rel}")
-            return 1
-        if patch_strings(sp):
             changed += 1
 
     print(f"\nValmis! Muokattuja tiedostoja: {changed}.")
