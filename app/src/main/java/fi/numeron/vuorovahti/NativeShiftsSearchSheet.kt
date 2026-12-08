@@ -26,6 +26,8 @@ import java.time.YearMonth
 import java.time.temporal.TemporalAdjusters
 import java.time.temporal.WeekFields
 import kotlinx.coroutines.Job
+import android.widget.FrameLayout
+import android.widget.ScrollView
 
 internal data class SearchRow(
     val date: LocalDate,
@@ -53,18 +55,7 @@ internal fun NativeShiftsView.showShiftSearchSheet() {
         }
     )
 
-    val filterRow = LinearLayout(context).apply { orientation = HORIZONTAL }
-    val filterScroll = HorizontalScrollView(context).apply {
-        isHorizontalScrollBarEnabled = false
-        addView(filterRow)
-    }
-    root.addView(
-        filterScroll,
-        LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
-            bottomMargin = dp(10)
-        }
-    )
-
+    val resultsMaxH = (resources.displayMetrics.heightPixels * 0.48f).toInt().coerceAtLeast(dp(220))
     val resultsHost = LinearLayout(context).apply { orientation = VERTICAL }
     resultsHost.addView(
         TextView(context).apply {
@@ -74,9 +65,36 @@ internal fun NativeShiftsView.showShiftSearchSheet() {
             setPadding(dp(4), dp(12), dp(4), dp(12))
         }
     )
-    root.addView(resultsHost, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+    val resultsScroll = object : ScrollView(context) {
+        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+            val capped = View.MeasureSpec.makeMeasureSpec(resultsMaxH, View.MeasureSpec.AT_MOST)
+            super.onMeasure(widthMeasureSpec, capped)
+        }
+    }.apply {
+        overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
+        addView(resultsHost, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+    }
+    root.addView(resultsScroll, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
 
-    val dialog = UiStyleHelper.createBottomSheetDialog(context, root)
+    val filterRow = LinearLayout(context).apply { orientation = HORIZONTAL }
+    val filterScroll = HorizontalScrollView(context).apply {
+        isHorizontalScrollBarEnabled = false
+        addView(filterRow)
+    }
+    root.addView(
+        filterScroll,
+        LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+            topMargin = dp(10)
+            bottomMargin = dp(4)
+        }
+    )
+
+    val dialog = UiStyleHelper.createBottomSheetDialog(
+        context = context,
+        contentView = root,
+        wrapInScrollView = false,
+        canChildScrollUp = { resultsScroll.scrollY > 0 }
+    )
     var searchLoadJob: Job? = null
     dialog.setOnDismissListener {
         searchLoadJob?.cancel()
@@ -94,7 +112,8 @@ internal fun NativeShiftsView.showShiftSearchSheet() {
         "MORNING" to (DemoModeHelper.str(context, R.string.ui_7aa8f1bd)),
         "EVENING" to (DemoModeHelper.str(context, R.string.ui_cd7d34c7)),
         "NIGHT" to (DemoModeHelper.str(context, R.string.ui_98f9b672)),
-        "LEAVES" to (DemoModeHelper.str(context, R.string.ui_e4be8b72))
+        "LEAVES" to (DemoModeHelper.str(context, R.string.ui_e4be8b72)),
+        "REQUESTS" to (DemoModeHelper.str(context, R.string.nav_requests))
     )
     val filterButtons = mutableMapOf<String, Button>()
     var loadedDaysMap: Map<LocalDate, CalendarDisplayDay> = emptyMap()
@@ -127,6 +146,7 @@ internal fun NativeShiftsView.showShiftSearchSheet() {
         }
 
         resultsHost.removeAllViews()
+        resultsScroll.scrollTo(0, 0)
         val today = LocalDate.now()
         val rows = mutableListOf<SearchRow>()
 
@@ -232,6 +252,44 @@ internal fun NativeShiftsView.showShiftSearchSheet() {
                     )
                 )
             }
+        } else if (selectedFilter == "REQUESTS") {
+            if (!DemoModeHelper.isDemoEnabled(context)) {
+                val cachedReqs = ShiftRequestsHelper.loadDistinctUserRequests(context)
+                    .filter { item ->
+                        val fromD = item.dateFrom ?: return@filter false
+                        val toD = item.dateTo ?: fromD
+                        !toD.isBefore(today)
+                    }
+                    .sortedBy { it.dateFrom ?: LocalDate.MAX }
+                val weekdaysShort = ShiftDomainUtils.getWeekdaysShort(context)
+                for (item in cachedReqs.take(14)) {
+                    val sDate = item.dateFrom ?: continue
+                    val eDate = item.dateTo ?: sDate
+                    val dowStart = weekdaysShort[sDate.dayOfWeek.value - 1]
+                    val dowEnd = weekdaysShort[eDate.dayOfWeek.value - 1]
+                    val rangeTitle = if (sDate == eDate) {
+                        "$dowStart ${sDate.format(FMT_DATE_SINGLE)}"
+                    } else {
+                        "$dowStart ${sDate.format(FMT_SHORT_DATE)} – $dowEnd ${eDate.format(FMT_SHORT_DATE)}"
+                    }
+                    val typeLabel = item.type.ifBlank { DemoModeHelper.str(context, R.string.ui_2b9745b6) }
+                    val timeStr = ShiftRequestsHelper.formatTimeRange(item)
+                    val statusStr = ShiftRequestsHelper.resolveStatusLabel(context, item)
+                    val sub = if (statusStr.isNotEmpty()) {
+                        "$typeLabel$timeStr • $statusStr"
+                    } else {
+                        "$typeLabel$timeStr"
+                    }
+                    val badgeHex = when (ShiftRequestsHelper.resolveStatusCode(item.statusCode, item.statusDescription)) {
+                        50 -> "#22C55E"
+                        40 -> "#F59E0B"
+                        80 -> "#EF4444"
+                        else -> UiStyleHelper.accentHex(context)
+                    }
+                    val targetJump = if (sDate.isBefore(today)) today else sDate
+                    rows.add(SearchRow(targetJump, rangeTitle, sub, badgeHex))
+                }
+            }
         } else {
             val prefs = context.getSharedPreferences("NumeronPrefs", Context.MODE_PRIVATE)
             val morningRgb = prefs.getInt("color_morning_rgb", SettingsDialogHelper.DEFAULT_MORNING_RGB)
@@ -259,9 +317,18 @@ internal fun NativeShiftsView.showShiftSearchSheet() {
         }
 
         if (rows.isEmpty()) {
+            val emptyRes = when (selectedFilter) {
+                "FREE_WEEKENDS" -> R.string.search_empty_free_weekends
+                "MORNING" -> R.string.search_empty_morning
+                "EVENING" -> R.string.search_empty_evening
+                "NIGHT" -> R.string.search_empty_night
+                "LEAVES" -> R.string.search_empty_leaves
+                "REQUESTS" -> R.string.search_empty_requests
+                else -> R.string.ui_f9a1c7c7
+            }
             resultsHost.addView(
                 TextView(context).apply {
-                    text = DemoModeHelper.str(context, R.string.ui_f9a1c7c7)
+                    text = DemoModeHelper.str(context, emptyRes)
                     setTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.textMutedHex(context)))
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
                     setPadding(dp(4), dp(12), dp(4), dp(12))

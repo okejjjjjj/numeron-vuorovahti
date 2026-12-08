@@ -134,7 +134,7 @@
     <string name="ui_d38cd966">Muu yksikkö</string>
     <string name="ui_be5b76af">Ei vuoroja tai toiveita</string>
     <string name="ui_f9a1c7c7">Ei osumia ladatuista kuukausista. Selaa kalenteria eteenpäin ladataksesi tulevia listoja.</string>
-    <string name="ui_5a61bd57">VUOROJEN JA VAPAAVIIKONLOPPUJEN HAKU</string>
+    <string name="ui_5a61bd57">KALENTERIHAKU</string>
     <string name="ui_4b96051f">Haetaan ladatuista kuukausista…</string>
     <string name="ui_fba74a9e">Vapaat vkl</string>
     <string name="ui_7aa8f1bd">Aamut</string>
@@ -898,4 +898,10 @@
     <string name="req_filter_active_count">Näytetään %1$d / %2$d toivetta</string>
     <string name="req_filter_no_matches">Ei hakuehtoja vastaavia toiveita</string>
     <string name="shifts_month_empty">Ei vuoroja tai toiveita</string>
+    <string name="search_empty_free_weekends">Ei tulevia vapaita viikonloppuja</string>
+    <string name="search_empty_morning">Ei tulevia aamuvuoroja</string>
+    <string name="search_empty_evening">Ei tulevia iltavuoroja</string>
+    <string name="search_empty_night">Ei tulevia yövuoroja</string>
+    <string name="search_empty_leaves">Ei tulevia lomia</string>
+    <string name="search_empty_requests">Ei tulevia toiveita</string>
 </resources>

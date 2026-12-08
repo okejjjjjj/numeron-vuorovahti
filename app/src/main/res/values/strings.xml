@@ -134,7 +134,7 @@
     <string name="ui_d38cd966">Other unit</string>
     <string name="ui_be5b76af">No shifts or requests</string>
     <string name="ui_f9a1c7c7">No matches found in loaded months. Browse forward in the calendar to load future schedules.</string>
-    <string name="ui_5a61bd57">QUICK SHIFT &amp; FREE WEEKEND FINDER</string>
+    <string name="ui_5a61bd57">CALENDAR SEARCH</string>
     <string name="ui_4b96051f">Searching cached months…</string>
     <string name="ui_fba74a9e">Free weekends</string>
     <string name="ui_7aa8f1bd">Morning</string>
@@ -898,4 +898,10 @@
     <string name="req_filter_active_count">Showing %1$d / %2$d requests</string>
     <string name="req_filter_no_matches">No requests match the filters</string>
     <string name="shifts_month_empty">No shifts or requests</string>
+    <string name="search_empty_free_weekends">No upcoming free weekends</string>
+    <string name="search_empty_morning">No upcoming morning shifts</string>
+    <string name="search_empty_evening">No upcoming evening shifts</string>
+    <string name="search_empty_night">No upcoming night shifts</string>
+    <string name="search_empty_leaves">No upcoming leaves</string>
+    <string name="search_empty_requests">No upcoming requests</string>
 </resources>
