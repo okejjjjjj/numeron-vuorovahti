@@ -32,6 +32,7 @@ jobs:
           fi
 
       - name: Bump versions
+        if: inputs.build_type != 'release'
         run: |
           python3 -c '
           from pathlib import Path
@@ -124,3 +125,4 @@ jobs:
         with:
           name: google-play-release-aab
           path: app/build/outputs/bundle/release/*.aab
+          
