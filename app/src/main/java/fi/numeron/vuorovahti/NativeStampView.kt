@@ -800,8 +800,7 @@ class NativeStampView(
         punchColorAnimator?.cancel()
         punchColorAnimator = null
 
-        val colorsDiffer = prevColors != null && (prevColors.first != startColor || prevColors.second != endColor)
-        if (prevMode != null && prevMode != mode && colorsDiffer && isAttachedToWindow) {
+        if (prevMode != null && prevMode != mode && prevColors != null && (prevColors.first != startColor || prevColors.second != endColor) && isAttachedToWindow) {
             val radiusPx = UiStyleHelper.dpF(context, 12f)
             val strokeCol = strokeHex?.takeIf { it.isNotEmpty() }?.let { UiStyleHelper.parseColorCached(it) }
             val animGrad = GradientDrawable(
