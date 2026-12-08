@@ -310,18 +310,38 @@ object UiStyleHelper {
         private val strokeWidthPx = dpF(context, strokeDp)
         private val cornerRadiusPx = dpF(context, radiusDp)
         private val maxLeftFadePx = dpF(context, maxLeftFadeDp)
-        private val solidColor = Color.argb(
-            alphaInt.coerceIn(0, 255),
+        private val alphaClamped = alphaInt.coerceIn(0, 255)
+        private var solidColor = Color.argb(
+            alphaClamped,
             Color.red(accentRgb),
             Color.green(accentRgb),
             Color.blue(accentRgb)
         )
-        private val transparentColor = Color.argb(
+        private var transparentColor = Color.argb(
             0,
             Color.red(accentRgb),
             Color.green(accentRgb),
             Color.blue(accentRgb)
         )
+
+        fun updateAccentRgb(newAccentRgb: Int) {
+            solidColor = Color.argb(
+                alphaClamped,
+                Color.red(newAccentRgb),
+                Color.green(newAccentRgb),
+                Color.blue(newAccentRgb)
+            )
+            transparentColor = Color.argb(
+                0,
+                Color.red(newAccentRgb),
+                Color.green(newAccentRgb),
+                Color.blue(newAccentRgb)
+            )
+            if (!bounds.isEmpty) {
+                onBoundsChange(bounds)
+            }
+            invalidateSelf()
+        }
 
         private val borderPath = Path()
         private val arcRect = RectF()
@@ -754,6 +774,22 @@ object UiStyleHelper {
             updateButtonTextStyles()
         }
 
+        fun setIndicatorColors(startColor: Int, endColor: Int) {
+            val bg = indicatorView.background
+            if (bg is GradientDrawable) {
+                bg.mutate()
+                bg.colors = intArrayOf(startColor, endColor)
+            } else {
+                indicatorView.background = GradientDrawable(
+                    GradientDrawable.Orientation.TOP_BOTTOM,
+                    intArrayOf(startColor, endColor)
+                ).apply {
+                    shape = GradientDrawable.RECTANGLE
+                    cornerRadius = dpF(context, 9f)
+                }
+            }
+        }
+
         fun selectIndex(index: Int, animate: Boolean = true) {
             if (buttons.isEmpty()) return
             selectedIndex = index.coerceIn(0, buttons.lastIndex)
@@ -936,6 +972,19 @@ object UiStyleHelper {
                 }
             }
             return super.onTouchEvent(ev)
+        }
+    }
+
+    fun updateBottomSheetAccentColor(dialog: Dialog, accentRgb: Int) {
+        val contentRoot = dialog.window?.findViewById<ViewGroup>(android.R.id.content)?.getChildAt(0) ?: return
+        val bg = contentRoot.background
+        if (bg is LayerDrawable) {
+            for (i in 0 until bg.numberOfLayers) {
+                val layer = bg.getDrawable(i)
+                if (layer is CornerAccentDrawable) {
+                    layer.updateAccentRgb(accentRgb)
+                }
+            }
         }
     }
 

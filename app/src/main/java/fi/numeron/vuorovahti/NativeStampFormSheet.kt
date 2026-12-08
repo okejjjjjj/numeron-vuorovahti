@@ -617,11 +617,13 @@ internal fun NativeStampView.showStampFormSheet(stampId: Long?) {
                     interpolator = DecelerateInterpolator()
                     addUpdateListener { va ->
                         val f = va.animatedFraction
-                        stampTitleTv.setTextColor(ColorUtils.blendARGB(fromTitleCol, targetTitleCol, f))
-                        animGrad.colors = intArrayOf(
-                            ColorUtils.blendARGB(fromStartCol, targetStartCol, f),
-                            ColorUtils.blendARGB(fromEndCol, targetEndCol, f)
-                        )
+                        val blendedTitle = ColorUtils.blendARGB(fromTitleCol, targetTitleCol, f)
+                        val blendedStart = ColorUtils.blendARGB(fromStartCol, targetStartCol, f)
+                        val blendedEnd = ColorUtils.blendARGB(fromEndCol, targetEndCol, f)
+                        stampTitleTv.setTextColor(blendedTitle)
+                        UiStyleHelper.updateBottomSheetAccentColor(dialog, blendedTitle)
+                        dirBar.setIndicatorColors(blendedStart, blendedEnd)
+                        animGrad.colors = intArrayOf(blendedStart, blendedEnd)
                     }
                     addListener(object : AnimatorListenerAdapter() {
                         override fun onAnimationCancel(animation: Animator) {
@@ -631,6 +633,8 @@ internal fun NativeStampView.showStampFormSheet(stampId: Long?) {
                             dirAccentAnimator = null
                             if (!cancelled) {
                                 stampTitleTv.setTextColor(targetTitleCol)
+                                UiStyleHelper.updateBottomSheetAccentColor(dialog, targetTitleCol)
+                                dirBar.setIndicatorColors(targetStartCol, targetEndCol)
                                 btnSaveSheet.background = finalSaveBg
                             }
                         }
@@ -639,6 +643,8 @@ internal fun NativeStampView.showStampFormSheet(stampId: Long?) {
                 }
             } else {
                 stampTitleTv.setTextColor(targetTitleCol)
+                UiStyleHelper.updateBottomSheetAccentColor(dialog, targetTitleCol)
+                dirBar.setIndicatorColors(targetStartCol, targetEndCol)
                 btnSaveSheet.background = finalSaveBg
             }
         }
