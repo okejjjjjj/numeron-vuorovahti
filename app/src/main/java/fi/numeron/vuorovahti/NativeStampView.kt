@@ -344,18 +344,24 @@ class NativeStampView(
         }
         stampCard.addView(txtStampCaption, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
 
+        val initNeutralHex = UiStyleHelper.headerCellHex(context)
+        val initBorderHex = UiStyleHelper.borderHex(context)
+        val initNeutralColor = UiStyleHelper.parseColorCached(initNeutralHex)
         btnPunch = Button(context).apply {
             isAllCaps = false
-            setTextColor(Color.WHITE)
+            isEnabled = false
+            setTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.textSecondaryHex(context)))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
             setTypeface(null, Typeface.BOLD)
-            background = UiStyleHelper.rippleGradientRoundedBg(context, "#16A34A", "#15803D", 12f)
+            background = UiStyleHelper.hairlineBg(context, initNeutralHex, 12f, initBorderHex)
             setPadding(dp(14), dp(15), dp(14), dp(15))
             minHeight = dp(56)
             minimumHeight = dp(56)
             UiStyleHelper.attachPressScale(this)
             setOnClickListener { handlePunchClick() }
         }
+        lastPunchVisualMode = "INIT"
+        lastPunchColors = initNeutralColor to initNeutralColor
         stampCard.addView(btnPunch, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
 
         optionsContainer = LinearLayout(context).apply {
@@ -786,7 +792,7 @@ class NativeStampView(
         strokeHex: String?,
         finalDrawable: Drawable
     ) {
-        btnPunch.setTextColor(textColor)
+        val prevTextColor = btnPunch.currentTextColor
         val prevMode = lastPunchVisualMode
         val prevColors = lastPunchColors
         lastPunchVisualMode = mode
@@ -794,7 +800,8 @@ class NativeStampView(
         punchColorAnimator?.cancel()
         punchColorAnimator = null
 
-        if (prevMode != null && prevMode != mode && prevColors != null && isAttachedToWindow) {
+        val colorsDiffer = prevColors != null && (prevColors.first != startColor || prevColors.second != endColor)
+        if (prevMode != null && prevMode != mode && colorsDiffer && isAttachedToWindow) {
             val radiusPx = UiStyleHelper.dpF(context, 12f)
             val strokeCol = strokeHex?.takeIf { it.isNotEmpty() }?.let { UiStyleHelper.parseColorCached(it) }
             val animGrad = GradientDrawable(
@@ -822,6 +829,9 @@ class NativeStampView(
                         ColorUtils.blendARGB(prevColors.first, startColor, f),
                         ColorUtils.blendARGB(prevColors.second, endColor, f)
                     )
+                    if (prevTextColor != textColor) {
+                        btnPunch.setTextColor(ColorUtils.blendARGB(prevTextColor, textColor, f))
+                    }
                 }
                 addListener(object : AnimatorListenerAdapter() {
                     override fun onAnimationCancel(animation: Animator) {
@@ -830,6 +840,7 @@ class NativeStampView(
                     override fun onAnimationEnd(animation: Animator) {
                         punchColorAnimator = null
                         if (!cancelled) {
+                            btnPunch.setTextColor(textColor)
                             btnPunch.background = finalDrawable
                         }
                     }
@@ -837,6 +848,7 @@ class NativeStampView(
                 start()
             }
         } else {
+            btnPunch.setTextColor(textColor)
             btnPunch.background = finalDrawable
         }
     }

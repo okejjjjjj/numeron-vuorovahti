@@ -35,6 +35,7 @@ import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import android.graphics.drawable.ColorDrawable
 import kotlinx.coroutines.Job
+import android.view.animation.DecelerateInterpolator
 
 class MainActivity : AppCompatActivity() {
 
@@ -97,6 +98,16 @@ class MainActivity : AppCompatActivity() {
             else androidx.appcompat.R.style.Theme_AppCompat_NoActionBar
         )
         super.onCreate(savedInstanceState)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            splashScreen.setOnExitAnimationListener { splashScreenView ->
+                splashScreenView.animate()
+                    .alpha(0f)
+                    .setDuration(180L)
+                    .setInterpolator(DecelerateInterpolator())
+                    .withEndAction { splashScreenView.remove() }
+                    .start()
+            }
+        }
         savedInstanceState?.getString("current_tab")?.let { savedName ->
             try { currentTab = Tab.valueOf(savedName) } catch (_: Exception) {}
         }
@@ -135,6 +146,16 @@ class MainActivity : AppCompatActivity() {
         setupBackNavigation()
         handleIncomingIntent(intent)
         handleNavigationExtras(intent, isInitialLaunch = true)
+        if (savedInstanceState == null && Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+            activityRootView?.let { root ->
+                root.alpha = 0f
+                root.animate()
+                    .alpha(1f)
+                    .setDuration(160L)
+                    .setInterpolator(DecelerateInterpolator())
+                    .start()
+            }
+        }
         if (shouldRequestPermsAfterRecreate) {
             window.decorView.post {
                 if (!isFinishing && !isDestroyed) {

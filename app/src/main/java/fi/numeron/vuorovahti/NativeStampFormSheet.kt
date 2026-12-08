@@ -26,6 +26,12 @@ import android.app.TimePickerDialog
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
+import android.animation.ValueAnimator
+import android.graphics.drawable.RippleDrawable
+import android.view.animation.DecelerateInterpolator
+import androidx.core.graphics.ColorUtils
 
 internal fun NativeStampView.showReasonCodeDialog() {
     val codes = currentState?.reasonCodes.orEmpty()
@@ -131,7 +137,6 @@ internal fun NativeStampView.showStampFormSheet(stampId: Long?) {
     val isLight = UiStyleHelper.isLight(context)
     val sheetAccentHex = if (isEdit) UiStyleHelper.accentHex(context) else (if (isLight) "#16A34A" else "#22C55E")
     val altBg = UiStyleHelper.cardAltHex(context)
-    val btnBg = UiStyleHelper.headerCellHex(context)
     val primaryColor = UiStyleHelper.parseColorCached(UiStyleHelper.textPrimaryHex(context))
     val secondaryColor = UiStyleHelper.parseColorCached(UiStyleHelper.textSecondaryHex(context))
     val mutedColor = UiStyleHelper.parseColorCached(UiStyleHelper.textMutedHex(context))
@@ -190,7 +195,10 @@ internal fun NativeStampView.showStampFormSheet(stampId: Long?) {
     var activeStampSheetJob: Job? = null
     var silentRefreshJob: Job? = null
     var reasonCodesJob: Job? = null
+    var dirAccentAnimator: ValueAnimator? = null
     dialog.setOnDismissListener {
+        dirAccentAnimator?.cancel()
+        dirAccentAnimator = null
         activeStampSheetJob?.cancel()
         activeStampSheetJob = null
         silentRefreshJob?.cancel()
@@ -358,14 +366,14 @@ internal fun NativeStampView.showStampFormSheet(stampId: Long?) {
             }
         }
 
-        var updateDirAccent: (() -> Unit)? = null
+        var updateDirAccent: ((Boolean) -> Unit)? = null
 
         btnDirIn.setOnClickListener {
             if (selectedDir != "IN") {
                 UiStyleHelper.performTickHaptic(it)
                 selectedDir = "IN"
                 dirBar.selectIndex(0, animate = true)
-                updateDirAccent?.invoke()
+                updateDirAccent?.invoke(true)
                 reloadReasonCodesForCurrentSelection()
             }
         }
@@ -374,7 +382,7 @@ internal fun NativeStampView.showStampFormSheet(stampId: Long?) {
                 UiStyleHelper.performTickHaptic(it)
                 selectedDir = "OUT"
                 dirBar.selectIndex(1, animate = true)
-                updateDirAccent?.invoke()
+                updateDirAccent?.invoke(true)
                 reloadReasonCodesForCurrentSelection()
             }
         }
@@ -563,16 +571,79 @@ internal fun NativeStampView.showStampFormSheet(stampId: Long?) {
             background = UiStyleHelper.rippleGradientRoundedBg(context, "#16A34A", "#15803D", 12f)
             UiStyleHelper.attachPressScale(this)
         }
-        updateDirAccent = {
+        var lastDirOut: Boolean? = null
+        val applyDirAccent: (Boolean) -> Unit = { animate ->
             val isOut = selectedDir.equals("OUT", ignoreCase = true)
-            stampTitleTv.setTextColor(if (isOut) redAccentColor else greenAccentColor)
-            btnSaveSheet.background = if (isOut) {
+            val prevOut = lastDirOut
+            lastDirOut = isOut
+
+            val targetTitleCol = if (isOut) redAccentColor else greenAccentColor
+            val targetStartCol = UiStyleHelper.parseColorCached(if (isOut) "#DC2626" else "#16A34A")
+            val targetEndCol = UiStyleHelper.parseColorCached(if (isOut) "#B91C1C" else "#15803D")
+            val finalSaveBg = if (isOut) {
                 UiStyleHelper.rippleGradientRoundedBg(context, "#DC2626", "#B91C1C", 12f)
             } else {
                 UiStyleHelper.rippleGradientRoundedBg(context, "#16A34A", "#15803D", 12f)
             }
+
+            dirAccentAnimator?.cancel()
+            dirAccentAnimator = null
+
+            if (animate && prevOut != null && prevOut != isOut) {
+                val fromTitleCol = stampTitleTv.currentTextColor
+                val fromStartCol = UiStyleHelper.parseColorCached(if (prevOut) "#DC2626" else "#16A34A")
+                val fromEndCol = UiStyleHelper.parseColorCached(if (prevOut) "#B91C1C" else "#15803D")
+                val radiusPx = UiStyleHelper.dpF(context, 12f)
+                val animGrad = GradientDrawable(
+                    GradientDrawable.Orientation.TOP_BOTTOM,
+                    intArrayOf(fromStartCol, fromEndCol)
+                ).apply {
+                    shape = GradientDrawable.RECTANGLE
+                    cornerRadius = radiusPx
+                }
+                val mask = GradientDrawable().apply {
+                    shape = GradientDrawable.RECTANGLE
+                    cornerRadius = radiusPx
+                    setColor(Color.WHITE)
+                }
+                btnSaveSheet.background = RippleDrawable(
+                    ColorStateList.valueOf(UiStyleHelper.parseColorCached("#44FFFFFF")),
+                    animGrad,
+                    mask
+                )
+                var cancelled = false
+                dirAccentAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+                    duration = 200L
+                    interpolator = DecelerateInterpolator()
+                    addUpdateListener { va ->
+                        val f = va.animatedFraction
+                        stampTitleTv.setTextColor(ColorUtils.blendARGB(fromTitleCol, targetTitleCol, f))
+                        animGrad.colors = intArrayOf(
+                            ColorUtils.blendARGB(fromStartCol, targetStartCol, f),
+                            ColorUtils.blendARGB(fromEndCol, targetEndCol, f)
+                        )
+                    }
+                    addListener(object : AnimatorListenerAdapter() {
+                        override fun onAnimationCancel(animation: Animator) {
+                            cancelled = true
+                        }
+                        override fun onAnimationEnd(animation: Animator) {
+                            dirAccentAnimator = null
+                            if (!cancelled) {
+                                stampTitleTv.setTextColor(targetTitleCol)
+                                btnSaveSheet.background = finalSaveBg
+                            }
+                        }
+                    })
+                    start()
+                }
+            } else {
+                stampTitleTv.setTextColor(targetTitleCol)
+                btnSaveSheet.background = finalSaveBg
+            }
         }
-        updateDirAccent?.invoke()
+        updateDirAccent = applyDirAccent
+        applyDirAccent(false)
         val btnDeleteSheet = Button(context).apply {
             val (negBg, negBd, negFg) = UiStyleHelper.negativeColors(context)
             text = DemoModeHelper.str(context, R.string.ui_f8c6aad9)

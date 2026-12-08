@@ -56,7 +56,6 @@ internal fun NativeRequestsView.openRequestFormSheetInternal(
     val isEdit = requestId != null && requestId > 0
     val accentHex = UiStyleHelper.accentHex(context)
     val altBg = UiStyleHelper.cardAltHex(context)
-    val btnBg = UiStyleHelper.headerCellHex(context)
     val primaryColor = UiStyleHelper.parseColorCached(UiStyleHelper.textPrimaryHex(context))
     val secondaryColor = UiStyleHelper.parseColorCached(UiStyleHelper.textSecondaryHex(context))
     val mutedColor = UiStyleHelper.parseColorCached(UiStyleHelper.textMutedHex(context))
