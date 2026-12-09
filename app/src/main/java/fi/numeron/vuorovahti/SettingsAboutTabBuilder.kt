@@ -120,6 +120,10 @@ internal object SettingsAboutTabBuilder {
             setPadding(0, ui.dp(10), 0, ui.dp(2))
         })
 
+        secAbout.removeAllViews()
+        secAbout.addView(aboutCard)
+        secAbout.addView(supportCard)
+
         return SettingsAboutTabResult(
             billingHelper = billingHelper,
             versionSubTv = versionSubTv

@@ -574,6 +574,12 @@ internal object SettingsCalendarTabBuilder {
         otherDetailsContainer.addView(homeUnitChipsBox)
         displayCard.addView(otherDetailsContainer)
 
+        secCal.removeAllViews()
+        secCal.addView(calActionsCard)
+        secCal.addView(displayCard)
+        secCal.addView(colorsCard)
+        secCal.addView(calCard)
+
         return SettingsCalendarTabResult(
             switchSyncCalendar = switchSyncCalendar,
             getSelectedCalendarOption = { selectedCalendarOption },

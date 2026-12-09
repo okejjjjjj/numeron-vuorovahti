@@ -420,12 +420,7 @@ internal object SettingsConnectionTabBuilder {
                 )
             }
         }
-        authCard.addView(
-            btnDeleteAllData,
-            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                topMargin = dp(10)
-            }
-        )
+
 
         val statusCard = ui.createSectionCard(secConn, DemoModeHelper.str(context, R.string.ui_bbffaf25))
         val lastSyncMs = prefs.getLong("last_calendar_sync_ms", 0L)
@@ -504,6 +499,19 @@ internal object SettingsConnectionTabBuilder {
                 else -> DemoModeHelper.str(context, R.string.bulletins_open_btn)
             }
         }
+
+        secConn.removeAllViews()
+        secConn.addView(authCard)
+        secConn.addView(themeCard)
+        secConn.addView(bulletinsSettingsCard)
+        secConn.addView(statusCard)
+        secConn.addView(
+            btnDeleteAllData,
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = dp(4)
+                bottomMargin = dp(12)
+            }
+        )
 
         return SettingsConnectionTabResult(
             initialThemeMode = initialThemeMode,
