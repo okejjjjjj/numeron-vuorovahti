@@ -1,135 +1,20 @@
 #!/usr/bin/env python3
-# Numeron Vuorovahti - Suomen paikkakunnat & kotiosaston paikkakunnan suodatus vuoronäkymistä (patch.py)
+# Numeron Vuorovahti - Arkipyhävapaiden näyttö jakso- ja kuukausiyhteenvetokorteissa (patch.py)
 #
-# 1. FinnishMunicipalities.kt:
-#    - Lisää kattavan listan Suomen kunnista/paikkakunnista (308 kuntaa) sekä apufunktiot
-#      paikkakunnan tunnistamiseen ja poistamiseen yksikkönimestä.
-# 2. ShiftDomainUtils.kt:
-#    - Lisää formatDisplayLocation(context, locationRaw, homeUnitRaw) -funktion:
-#      * Jos kotiosastoa ei ole määritetty -> palauttaa sijainnin sellaisenaan.
-#      * Jos sijainnin paikkakunta on sama kuin kotiosaston paikkakunta -> poistaa
-#        paikkakunnan näytettävästä tekstistä (esim. "Outokumpu Onni" -> "Onni").
-#      * Jos paikkakunta eroaa kotiosastosta (tai poistaminen jättäisi tekstin tyhjäksi)
-#        -> palauttaa sijainnin sellaisenaan.
-# 3. Vuoronäkymät (NativeStampView.kt, NativeStampShiftLogic.kt, NativeShiftsWeekListSheet.kt,
-#    NativeShiftsSearchSheet.kt, ScheduleShareHelper.kt, ShiftWidgetProvider.kt):
-#    - Käyttää formatDisplayLocation()-funktiota kaikissa vuoronäkymissä.
+# 1. ShiftSummaryCardsHelper.kt:
+#    - Lisää collectWeekdayHolidays(context, rangeStart, rangeEnd) ja
+#      formatWeekdayHolidaysLabel(context, holidays) -apurifunktiot, jotka poimivat
+#      ma–pe-päiville osuvat Suomen arkipyhät (mukaan lukien joulu- ja juhannusaatto).
+#    - Näyttää kuukausiyhteenvedon (showAllowanceBottomSheet) yläosassa arkipyhävapaat,
+#      jos kuukaudella on ma–pe-arkipyhiä.
+# 2. NativeShiftsDialogs.kt:
+#    - Näyttää jaksoyhteenvedon (showPeriodSummaryDialog) ylimmässä osiossa heti
+#      vuorojakauman alapuolella jakson arkipyhävapaat, jos niitä osuu listalle.
 #
 # Huom: app/build.gradle.kts-versiota ei koroteta, koska .github/workflows/build.yml hoitaa versionkorotuksen.
 
 import sys
 from pathlib import Path
-
-FINNISH_MUNICIPALITIES_KT = r"""package fi.numeron.vuorovahti
-
-object FinnishMunicipalities {
-    // Suomen kunnat (308 kuntaa) aakkosjärjestyksessä
-    val ALL: Set<String> = setOf(
-        "Akaa", "Alajärvi", "Alavieska", "Alavus", "Asikkala", "Askola", "Aura",
-        "Brändö",
-        "Eckerö", "Enonkoski", "Enontekiö", "Espoo", "Eura", "Eurajoki", "Evijärvi",
-        "Finström", "Forssa", "Föglö",
-        "Geta",
-        "Haapajärvi", "Haapavesi", "Hailuoto", "Halsua", "Hamina", "Hammarland", "Hankasalmi",
-        "Hanko", "Harjavalta", "Hartola", "Hattula", "Hausjärvi", "Heinola", "Heinävesi",
-        "Helsinki", "Hirvensalmi", "Hollola", "Huittinen", "Humppila", "Hyrynsalmi", "Hyvinkää",
-        "Hämeenkyrö", "Hämeenlinna",
-        "Ii", "Iisalmi", "Iitti", "Ikaalinen", "Ilmajoki", "Ilomantsi", "Imatra", "Inari",
-        "Inkoo", "Isojoki", "Isokyrö",
-        "Janakkala", "Joensuu", "Jokioinen", "Jomala", "Joroinen", "Joutsa", "Juuka",
-        "Juupajoki", "Juva", "Jyväskylä", "Jämijärvi", "Jämsä", "Järvenpää",
-        "Kaarina", "Kaavi", "Kajaani", "Kalajoki", "Kangasala", "Kangasniemi", "Kankaanpää",
-        "Kannonkoski", "Kannus", "Karijoki", "Karkkila", "Karstula", "Karvia", "Kaskinen",
-        "Kauhajoki", "Kauhava", "Kauniainen", "Kaustinen", "Keitele", "Kemi", "Kemijärvi",
-        "Keminmaa", "Kemiönsaari", "Kempele", "Kerava", "Keuruu", "Kihniö", "Kinnula",
-        "Kirkkonummi", "Kitee", "Kittilä", "Kiuruvesi", "Kivijärvi", "Kokemäki", "Kokkola",
-        "Kolari", "Konnevesi", "Kontiolahti", "Korsnäs", "Koski Tl", "Kotka", "Kouvola",
-        "Kristiinankaupunki", "Kruunupyy", "Kuhmo", "Kuhmoinen", "Kumlinge", "Kuopio",
-        "Kuortane", "Kurikka", "Kustavi", "Kuusamo", "Kyyjärvi", "Kärkölä", "Kärsämäki",
-        "Kökar",
-        "Lahti", "Laihia", "Laitila", "Lapinjärvi", "Lapinlahti", "Lappajärvi", "Lappeenranta",
-        "Lapua", "Laukaa", "Lemi", "Lemland", "Lempäälä", "Leppävirta", "Lestijärvi",
-        "Lieksa", "Lieto", "Liminka", "Liperi", "Lohja", "Loimaa", "Loppi", "Loviisa",
-        "Luhanka", "Lumijoki", "Lumparland", "Luoto", "Luumäki",
-        "Maalahti", "Maarianhamina", "Marttila", "Masku", "Merijärvi", "Merikarvia",
-        "Miehikkälä", "Mikkeli", "Muhos", "Multia", "Muonio", "Mustasaari", "Muurame",
-        "Mynämäki", "Myrskylä", "Mäntsälä", "Mänttä-Vilppula", "Mäntyharju",
-        "Naantali", "Nakkila", "Nivala", "Nokia", "Nousiainen", "Nurmes", "Nurmijärvi",
-        "Närpiö",
-        "Orimattila", "Oripää", "Orivesi", "Oulainen", "Oulu", "Outokumpu",
-        "Padasjoki", "Paimio", "Paltamo", "Parainen", "Parikkala", "Parkano", "Pedersören kunta",
-        "Pelkosenniemi", "Pello", "Perho", "Petäjävesi", "Pieksämäki", "Pielavesi",
-        "Pietarsaari", "Pihtipudas", "Pirkkala", "Polvijärvi", "Pomarkku", "Pori", "Pornainen",
-        "Porvoo", "Posio", "Pudasjärvi", "Pukkila", "Punkalaidun", "Puolanka", "Puumala",
-        "Pyhtää", "Pyhäjoki", "Pyhäjärvi", "Pyhäntä", "Pyhäranta", "Pälkäne", "Pöytyä",
-        "Raahe", "Raasepori", "Raisio", "Rantasalmi", "Ranua", "Rauma", "Rautalampi",
-        "Rautavaara", "Rautjärvi", "Reisjärvi", "Riihimäki", "Ristijärvi", "Rovaniemi",
-        "Ruokolahti", "Ruovesi", "Rusko", "Rääkkylä",
-        "Saarijärvi", "Salla", "Salo", "Saltvik", "Sastamala", "Sauvo", "Savitaipale",
-        "Savonlinna", "Savukoski", "Seinäjoki", "Sievi", "Siikainen", "Siikajoki",
-        "Siikalatva", "Siilinjärvi", "Simo", "Sipoo", "Siuntio", "Sodankylä", "Soini",
-        "Somero", "Sonkajärvi", "Sotkamo", "Sottunga", "Sulkava", "Sund", "Suomussalmi",
-        "Suonenjoki", "Sysmä", "Säkylä",
-        "Taipalsaari", "Taivalkoski", "Taivassalo", "Tammela", "Tampere", "Tervo", "Tervola",
-        "Teuva", "Tohmajärvi", "Toholampi", "Toivakka", "Tornio", "Turku", "Tuusniemi",
-        "Tuusula", "Tyrnävä",
-        "Ulvila", "Urjala", "Utajärvi", "Utsjoki", "Uurainen", "Uusikaarlepyy", "Uusikaupunki",
-        "Vaala", "Vaasa", "Valkeakoski", "Vantaa", "Varkaus", "Vehmaa", "Vesanto", "Vesilahti",
-        "Veteli", "Vieremä", "Vihti", "Viitasaari", "Vimpeli", "Virolahti", "Virrat", "Vårdö",
-        "Vöyri",
-        "Ylitornio", "Ylivieska", "Ylöjärvi", "Ypäjä",
-        "Ähtäri", "Äänekoski"
-    )
-
-    private val LOWER_SET: Set<String> = ALL.map { it.lowercase() }.toSet()
-    private val MULTI_WORD_LOWER: List<String> = LOWER_SET
-        .filter { it.contains(" ") }
-        .sortedByDescending { it.length }
-    private val WORD_SPLIT_REGEX = Regex("[^\\p{L}\\p{N}-]+")
-    private val LEADING_SEP_REGEX = Regex("^[\\s,;:|/–—-]+")
-    private val TRAILING_SEP_REGEX = Regex("[\\s,;:|/–—-]+$")
-    private val MULTI_SPACE_REGEX = Regex("\\s{2,}")
-
-    fun extractMunicipalities(text: String): Set<String> {
-        val trimmed = text.trim()
-        if (trimmed.isEmpty()) return emptySet()
-        val lower = trimmed.lowercase()
-        val found = LinkedHashSet<String>()
-
-        for (mw in MULTI_WORD_LOWER) {
-            if (Regex("(?<![\\p{L}\\p{N}])${Regex.escape(mw)}(?![\\p{L}\\p{N}])").containsMatchIn(lower)) {
-                found.add(mw)
-            }
-        }
-        for (token in lower.split(WORD_SPLIT_REGEX)) {
-            if (token.length >= 2 && token in LOWER_SET) {
-                found.add(token)
-            }
-        }
-        return found
-    }
-
-    fun stripMunicipalities(locationRaw: String, municipalitiesToStrip: Set<String>): String {
-        val trimmed = locationRaw.trim()
-        if (trimmed.isEmpty() || municipalitiesToStrip.isEmpty()) return trimmed
-
-        var result = trimmed
-        for (m in municipalitiesToStrip.sortedByDescending { it.length }) {
-            val re = Regex(
-                "(?i)(?<![\\p{L}\\p{N}])${Regex.escape(m)}(?![\\p{L}\\p{N}])"
-            )
-            result = re.replace(result, " ")
-        }
-        result = result
-            .replace(MULTI_SPACE_REGEX, " ")
-            .replace(LEADING_SEP_REGEX, "")
-            .replace(TRAILING_SEP_REGEX, "")
-            .trim()
-
-        return result.ifEmpty { trimmed }
-    }
-}
-"""
 
 
 def find_repo_root() -> Path | None:
@@ -157,63 +42,125 @@ def write_text_keep_nl(path: Path, content: str, nl: str) -> None:
     path.write_bytes(out.encode("utf-8"))
 
 
-def patch_municipalities_file(path: Path) -> bool:
-    if path.exists() and path.read_text(encoding="utf-8").strip() == FINNISH_MUNICIPALITIES_KT.strip():
-        print("  [OK - jo sovellettu] FinnishMunicipalities.kt")
-        return False
-    path.write_text(FINNISH_MUNICIPALITIES_KT, encoding="utf-8", newline="\n")
-    print("  [PÄIVITETTY] FinnishMunicipalities.kt")
-    return True
-
-
-def patch_shift_domain_utils(path: Path) -> bool:
+def patch_summary_cards_helper(path: Path) -> bool:
     text, nl = read_text_keep_nl(path)
     orig = text
 
-    if "fun formatDisplayLocation(" not in text:
-        anchor = "    fun isOtherLocation(homeUnitRaw: String, vararg candidatesRaw: String): Boolean {"
-        helper = """    fun formatDisplayLocation(
+    if "fun collectWeekdayHolidays(" not in text:
+        anchor = "    private val FMT_SHORT_DATE: DateTimeFormatter = ShiftDomainUtils.FMT_SHORT_DATE"
+        helpers = """    private val FMT_SHORT_DATE: DateTimeFormatter = ShiftDomainUtils.FMT_SHORT_DATE
+
+    internal fun collectWeekdayHolidays(
         context: Context,
-        locationRaw: String,
-        homeUnitRaw: String = DemoModeHelper.resolveHomeUnitName(context)
-    ): String {
-        val trimmed = locationRaw.trim()
-        if (trimmed.isEmpty()) return ""
-        val homeTrimmed = homeUnitRaw.trim()
-        if (homeTrimmed.isEmpty()) return trimmed
-
-        val homeMunicipalities = FinnishMunicipalities.extractMunicipalities(homeTrimmed)
-        if (homeMunicipalities.isEmpty()) return trimmed
-
-        val locMunicipalities = FinnishMunicipalities.extractMunicipalities(trimmed)
-        val matching = locMunicipalities.intersect(homeMunicipalities)
-        if (matching.isEmpty()) return trimmed
-
-        return FinnishMunicipalities.stripMunicipalities(trimmed, matching)
+        rangeStart: LocalDate,
+        rangeEnd: LocalDate
+    ): List<Pair<LocalDate, String>> {
+        val result = mutableListOf<Pair<LocalDate, String>>()
+        var d = rangeStart
+        while (!d.isAfter(rangeEnd)) {
+            if (d.dayOfWeek.value in 1..5) {
+                val name = FinnishHolidays.getHolidayName(context, d)
+                if (!name.isNullOrBlank()) {
+                    result.add(d to name)
+                }
+            }
+            d = d.plusDays(1)
+        }
+        return result
     }
 
-    fun isOtherLocation(homeUnitRaw: String, vararg candidatesRaw: String): Boolean {"""
+    internal fun formatWeekdayHolidaysLabel(
+        context: Context,
+        holidays: List<Pair<LocalDate, String>>
+    ): String {
+        if (holidays.isEmpty()) return ""
+        val en = DemoModeHelper.isEnglish(context)
+        val weekdays = ShiftDomainUtils.getWeekdaysShort(context)
+        val itemsText = holidays.joinToString(", ") { (date, name) ->
+            val dow = weekdays[date.dayOfWeek.value - 1]
+            "$dow ${date.format(FMT_SHORT_DATE)} $name"
+        }
+        val prefix = if (en) {
+            if (holidays.size == 1) "Weekday holiday (1)" else "Weekday holidays (${holidays.size})"
+        } else {
+            if (holidays.size == 1) "Arkipyhävapaa (1)" else "Arkipyhävapaat (${holidays.size})"
+        }
+        return "$prefix: $itemsText"
+    }"""
         if anchor in text:
-            text = text.replace(anchor, helper, 1)
+            text = text.replace(anchor, helpers, 1)
+
+    old_sheet_top = """        if (summary != null) {
+            root.addView(
+                buildAllowanceCardView(context, summary),"""
+
+    new_sheet_top = """        val weekdayHolidays = collectWeekdayHolidays(context, rangeStart, rangeEnd)
+        if (weekdayHolidays.isNotEmpty()) {
+            val holidayBox = LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                background = UiStyleHelper.hairlineBg(context, UiStyleHelper.cardAltHex(context), 14f)
+                setPadding(UiStyleHelper.dp(context, 14), UiStyleHelper.dp(context, 10), UiStyleHelper.dp(context, 14), UiStyleHelper.dp(context, 10))
+            }
+            holidayBox.addView(
+                TextView(context).apply {
+                    text = formatWeekdayHolidaysLabel(context, weekdayHolidays)
+                    setTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.holidayTextHex(context)))
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                    setTypeface(typeface, Typeface.BOLD)
+                    UiStyleHelper.applyTabularNums(this)
+                }
+            )
+            root.addView(
+                holidayBox,
+                LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                    bottomMargin = UiStyleHelper.dp(context, 10)
+                }
+            )
+        }
+
+        if (summary != null) {
+            root.addView(
+                buildAllowanceCardView(context, summary),"""
+
+    if "val weekdayHolidays = collectWeekdayHolidays(context, rangeStart, rangeEnd)" not in text and old_sheet_top in text:
+        text = text.replace(old_sheet_top, new_sheet_top, 1)
 
     if text != orig:
         write_text_keep_nl(path, text, nl)
-        print("  [PÄIVITETTY] ShiftDomainUtils.kt")
+        print("  [PÄIVITETTY] ShiftSummaryCardsHelper.kt")
         return True
-    print("  [OK - jo sovellettu] ShiftDomainUtils.kt")
+    print("  [OK - jo sovellettu] ShiftSummaryCardsHelper.kt")
     return False
 
 
-def patch_simple_replace(path: Path, old: str, new: str, label: str) -> bool:
+def patch_shifts_dialogs(path: Path) -> bool:
     text, nl = read_text_keep_nl(path)
     orig = text
-    if new not in text and old in text:
-        text = text.replace(old, new, 1)
+
+    old_anchor = """    val periodDeadline = ShiftDomainUtils.findRequestDeadlineForDate(context, periodStart)"""
+    new_block = """    val periodWeekdayHolidays = ShiftSummaryCardsHelper.collectWeekdayHolidays(context, periodStart, periodEnd)
+    if (periodWeekdayHolidays.isNotEmpty()) {
+        summaryBox.addView(
+            TextView(context).apply {
+                text = ShiftSummaryCardsHelper.formatWeekdayHolidaysLabel(context, periodWeekdayHolidays)
+                setTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.holidayTextHex(context)))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                setTypeface(typeface, Typeface.BOLD)
+                setPadding(0, dp(6), 0, 0)
+                UiStyleHelper.applyTabularNums(this)
+            }
+        )
+    }
+    val periodDeadline = ShiftDomainUtils.findRequestDeadlineForDate(context, periodStart)"""
+
+    if "val periodWeekdayHolidays = ShiftSummaryCardsHelper.collectWeekdayHolidays(" not in text and old_anchor in text:
+        text = text.replace(old_anchor, new_block, 1)
+
     if text != orig:
         write_text_keep_nl(path, text, nl)
-        print(f"  [PÄIVITETTY] {label}")
+        print("  [PÄIVITETTY] NativeShiftsDialogs.kt")
         return True
-    print(f"  [OK - jo sovellettu] {label}")
+    print("  [OK - jo sovellettu] NativeShiftsDialogs.kt")
     return False
 
 
@@ -225,51 +172,15 @@ def main() -> int:
 
     pkg = root / "app/src/main/java/fi/numeron/vuorovahti"
     changed = 0
-
-    if patch_municipalities_file(pkg / "FinnishMunicipalities.kt"):
-        changed += 1
-    if patch_shift_domain_utils(pkg / "ShiftDomainUtils.kt"):
-        changed += 1
-
-    patches = [
-        (
-            "NativeStampView.kt",
-            "            txtShiftWorkplace.text = state.shiftWorkplace",
-            "            txtShiftWorkplace.text = ShiftDomainUtils.formatDisplayLocation(context, state.shiftWorkplace)",
-        ),
-        (
-            "NativeStampShiftLogic.kt",
-            '    val locPart = model.location.takeIf { it.isNotBlank() }?.let { " • $it" }.orEmpty()',
-            '    val displayLoc = ShiftDomainUtils.formatDisplayLocation(context, model.location)\n    val locPart = displayLoc.takeIf { it.isNotBlank() }?.let { " • $it" }.orEmpty()',
-        ),
-        (
-            "NativeShiftsWeekListSheet.kt",
-            '                val locClean = sh.location.replace(NativeShiftsView.LEADING_NUMS_REGEX, "").trim()',
-            '                val locRawClean = sh.location.replace(NativeShiftsView.LEADING_NUMS_REGEX, "").trim()\n                val locClean = ShiftDomainUtils.formatDisplayLocation(context, locRawClean, homeUnit)',
-        ),
-        (
-            "NativeShiftsSearchSheet.kt",
-            '                        val loc = s.location.takeIf { it.isNotBlank() }?.let { " • $it" }.orEmpty()',
-            '                        val displayLoc = ShiftDomainUtils.formatDisplayLocation(context, s.location, homeUnit)\n                        val loc = displayLoc.takeIf { it.isNotBlank() }?.let { " • $it" }.orEmpty()',
-        ),
-        (
-            "ScheduleShareHelper.kt",
-            '                    val loc = s.location.takeIf { it.isNotBlank() }?.let { " ($it)" }.orEmpty()',
-            '                    val displayLoc = ShiftDomainUtils.formatDisplayLocation(context, s.location, homeUnit)\n                    val loc = displayLoc.takeIf { it.isNotBlank() }?.let { " ($it)" }.orEmpty()',
-        ),
-        (
-            "ShiftWidgetProvider.kt",
-            "                    displayShift.location.trim(),",
-            "                    ShiftDomainUtils.formatDisplayLocation(context, displayShift.location.trim()),",
-        ),
-    ]
-
-    for fname, old, new in patches:
+    for fname, fn in [
+        ("ShiftSummaryCardsHelper.kt", patch_summary_cards_helper),
+        ("NativeShiftsDialogs.kt", patch_shifts_dialogs),
+    ]:
         p = pkg / fname
         if not p.exists():
             print(f"[VIRHE] Tiedostoa ei löytynyt: {fname}")
             return 1
-        if patch_simple_replace(p, old, new, fname):
+        if fn(p):
             changed += 1
 
     print(f"\nValmis! Muokattuja tiedostoja: {changed}.")
