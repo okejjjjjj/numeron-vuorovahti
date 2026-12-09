@@ -906,7 +906,7 @@
     <string name="search_empty_requests">Ei tulevia toiveita</string>
     <string name="demo_req_type_evening">Iltavuoro</string>
     <string name="demo_req_type_night">Yövuoro</string>
-    <string name="demo_req_saved_toast">Demotoive tallennettu — ilmoitus käsittelystä tulee 5 min kuluttua</string>
-    <string name="demo_req_setup_note">Demotila: toive käsitellään automaattisesti 5 minuutin kuluttua ja siitä lähetetään ilmoitus.</string>
+    <string name="demo_req_saved_toast">Demotoive tallennettu — käsitellään demotilassa 5 min sisällä (ei vastaa oikeaa tilannetta)</string>
+    <string name="demo_req_setup_note">Demotila: toive käsitellään 5 minuutin sisällä ja siitä lähetetään ilmoitus. Tämä ei vastaa oikeaa tilannetta.</string>
     <string name="demo_stamp_hint">Demotila: muutokset tallennetaan paikallisesti laitteelle.</string>
 </resources>

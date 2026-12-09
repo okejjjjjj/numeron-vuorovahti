@@ -906,7 +906,7 @@
     <string name="search_empty_requests">No upcoming requests</string>
     <string name="demo_req_type_evening">Evening shift</string>
     <string name="demo_req_type_night">Night shift</string>
-    <string name="demo_req_saved_toast">Demo request saved — decision notification in 5 min</string>
-    <string name="demo_req_setup_note">Demo mode: the request is processed automatically in 5 minutes with a notification.</string>
+    <string name="demo_req_saved_toast">Demo request saved — processed within 5 min in demo mode (does not reflect real-life processing)</string>
+    <string name="demo_req_setup_note">Demo mode: this request will be processed within 5 minutes with a notification. This does not reflect real-life processing.</string>
     <string name="demo_stamp_hint">Demo mode: changes are saved locally on this device.</string>
 </resources>
