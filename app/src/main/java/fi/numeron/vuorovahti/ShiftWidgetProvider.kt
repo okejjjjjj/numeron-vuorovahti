@@ -178,7 +178,7 @@ class ShiftWidgetProvider : AppWidgetProvider() {
                 val isOtherLoc = isOtherLocationWidgetShift(context, displayShift)
                 mainLine = if (isOtherLoc) "↗ $dayPrefix $timePart" else "$dayPrefix $timePart"
                 val detailParts = listOf(
-                    displayShift.location.trim(),
+                    ShiftDomainUtils.formatDisplayLocation(context, displayShift.location.trim()),
                     displayShift.description.lineSequence().firstOrNull()?.trim().orEmpty()
                 ).filter { it.isNotEmpty() }
                 subLine = if (detailParts.isNotEmpty()) {

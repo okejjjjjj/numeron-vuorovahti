@@ -363,7 +363,8 @@ internal fun NativeShiftsView.showShiftSearchSheet() {
                         val col = String.format(java.util.Locale.US, "#%06X", 0xFFFFFF and rgb)
                         val isOtherLoc = highlightOther && isOtherLocationShift(s, homeUnit)
                         val otherPrefix = if (isOtherLoc) "↗ " else ""
-                        val loc = s.location.takeIf { it.isNotBlank() }?.let { " • $it" }.orEmpty()
+                        val displayLoc = ShiftDomainUtils.formatDisplayLocation(context, s.location, homeUnit)
+                        val loc = displayLoc.takeIf { it.isNotBlank() }?.let { " • $it" }.orEmpty()
                         rows.add(SearchRow(d, "$dow ${d.format(FMT_DATE_SINGLE)}", "$otherPrefix${s.startText}–${s.endText}$loc", col))
                     }
                 }

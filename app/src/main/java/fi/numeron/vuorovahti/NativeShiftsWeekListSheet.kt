@@ -387,7 +387,8 @@ internal fun NativeShiftsView.showSurroundingDaysListSheet(initialDate: LocalDat
                 val bgRgb = pickShiftRgb(sh, morningRgb, eveningRgb, nightRgb)
                 val fgCol = UiStyleHelper.shiftBadgeTextColor(context, bgRgb)
                 val isOtherLocList = highlightOther && isOtherLocationShift(sh, homeUnit)
-                val locClean = sh.location.replace(NativeShiftsView.LEADING_NUMS_REGEX, "").trim()
+                val locRawClean = sh.location.replace(NativeShiftsView.LEADING_NUMS_REGEX, "").trim()
+                val locClean = ShiftDomainUtils.formatDisplayLocation(context, locRawClean, homeUnit)
                 val locWithTag = if (isOtherLocList) {
                     val tag = DemoModeHelper.str(context, R.string.ui_d38cd966)
                     if (locClean.isNotEmpty()) "$locClean ($tag)" else tag

@@ -1444,7 +1444,7 @@ class NativeStampView(
 
         if (state.shiftWorkplace.isNotEmpty()) {
             txtShiftWorkplace.visibility = View.VISIBLE
-            txtShiftWorkplace.text = state.shiftWorkplace
+            txtShiftWorkplace.text = ShiftDomainUtils.formatDisplayLocation(context, state.shiftWorkplace)
             txtShiftWorkplace.setTextColor(UiStyleHelper.parseColorCached(if (dimDisplayedShift) UiStyleHelper.accentSoftHex(context) else UiStyleHelper.accentHex(context)))
             txtShiftWorkplace.alpha = if (dimDisplayedShift) 0.75f else 1f
         } else if (state.shiftTimes.isEmpty()) {

@@ -251,6 +251,26 @@ internal object ShiftDomainUtils {
             .take(maxCount)
     }
 
+    fun formatDisplayLocation(
+        context: Context,
+        locationRaw: String,
+        homeUnitRaw: String = DemoModeHelper.resolveHomeUnitName(context)
+    ): String {
+        val trimmed = locationRaw.trim()
+        if (trimmed.isEmpty()) return ""
+        val homeTrimmed = homeUnitRaw.trim()
+        if (homeTrimmed.isEmpty()) return trimmed
+
+        val homeMunicipalities = FinnishMunicipalities.extractMunicipalities(homeTrimmed)
+        if (homeMunicipalities.isEmpty()) return trimmed
+
+        val locMunicipalities = FinnishMunicipalities.extractMunicipalities(trimmed)
+        val matching = locMunicipalities.intersect(homeMunicipalities)
+        if (matching.isEmpty()) return trimmed
+
+        return FinnishMunicipalities.stripMunicipalities(trimmed, matching)
+    }
+
     fun isOtherLocation(homeUnitRaw: String, vararg candidatesRaw: String): Boolean {
         val homeTokens = homeUnitRaw
             .split(",", ";", "|")

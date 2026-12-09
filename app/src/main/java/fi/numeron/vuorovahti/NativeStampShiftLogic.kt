@@ -278,7 +278,8 @@ internal fun NativeStampView.formatNextUpcomingShiftText(model: NextShiftDisplay
         "$dow ${model.startDate.format(NativeStampView.FMT_SHORT_DATE)}"
     }
     val timePart = "${model.startTime.format(NativeStampView.FMT_TIME)}–${model.endTimeText}"
-    val locPart = model.location.takeIf { it.isNotBlank() }?.let { " • $it" }.orEmpty()
+    val displayLoc = ShiftDomainUtils.formatDisplayLocation(context, model.location)
+    val locPart = displayLoc.takeIf { it.isNotBlank() }?.let { " • $it" }.orEmpty()
     return DemoModeHelper.str(context, R.string.stamp_next_shift, whenPart, timePart, locPart)
 }
 

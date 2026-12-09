@@ -219,7 +219,8 @@ object ScheduleShareHelper {
                     val isOtherLoc = highlightOther && s.location.isNotBlank() &&
                         ShiftDomainUtils.isOtherLocation(homeUnit, s.location, s.rawTitle)
                     val prefix = if (isOtherLoc) "↗ " else ""
-                    val loc = s.location.takeIf { it.isNotBlank() }?.let { " ($it)" }.orEmpty()
+                    val displayLoc = ShiftDomainUtils.formatDisplayLocation(context, s.location, homeUnit)
+                    val loc = displayLoc.takeIf { it.isNotBlank() }?.let { " ($it)" }.orEmpty()
                     items.add("$prefix${s.startText}–${s.endText}$loc")
                 }
                 day?.absences?.forEach { a ->
