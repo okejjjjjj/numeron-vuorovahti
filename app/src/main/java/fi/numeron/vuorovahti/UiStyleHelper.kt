@@ -149,14 +149,14 @@ object UiStyleHelper {
         }
 
     // === Pinnat ===
-    fun bgHex(context: Context): String = pickSurface(context, "#F4F6FA", "#000000", "#0B111A")
+    fun bgHex(context: Context): String = pickSurface(context, "#E8EEF5", "#000000", "#0B111A")
     fun barHex(context: Context): String = pickSurface(context, "#FFFFFF", "#000000", "#090E16")
     fun cardHex(context: Context): String = pickSurface(context, "#FFFFFF", "#0C1017", "#141E2C")
     fun cardAltHex(context: Context): String = pickSurface(context, "#F1F5F9", "#06080C", "#0F1722")
     fun headerCellHex(context: Context): String = pickSurface(context, "#E2E8F0", "#141B26", "#1C2838")
     fun weekendHeaderHex(context: Context): String = pickSurface(context, "#E0ECFF", "#0D141F", "#162232")
-    fun borderHex(context: Context): String = pickSurface(context, "#CBD5E1", "#182230", "#1E2C3E")
-    fun hairlineHex(context: Context): String = pickSurface(context, "#1A0F172A", "#16FFFFFF", "#18FFFFFF")
+    fun borderHex(context: Context): String = pickSurface(context, "#B8C7D9", "#182230", "#1E2C3E")
+    fun hairlineHex(context: Context): String = pickSurface(context, "#240F172A", "#16FFFFFF", "#18FFFFFF")
     fun gridDividerHex(context: Context): String = pickSurface(context, "#140F172A", "#12FFFFFF", "#14FFFFFF")
     fun weekendCellHex(context: Context): String = pickSurface(context, "#EDF4FF", "#070B11", "#111A27")
     fun pastCellHex(context: Context): String = pickSurface(context, "#F1F5F9", "#030508", "#0C131D")
@@ -166,8 +166,8 @@ object UiStyleHelper {
     fun periodBarMidHex(context: Context): String = pickSurface(context, "#E8EEF5", "#080D14", "#101A28")
     fun holidayCellHex(context: Context): String = pickSurface(context, "#FEF2F2", "#160A0E", "#1D1520")
     fun todayCellHex(context: Context): String = pickSurface(context, "#E0F2FE", "#0C1B2E", "#14273E")
-    fun heroStartHex(context: Context): String = pickSurface(context, "#FFFFFF", "#111824", "#19283D")
-    fun heroEndHex(context: Context): String = pickSurface(context, "#EFF6FF", "#090C12", "#121B28")
+    fun heroStartHex(context: Context): String = pickSurface(context, "#E6F4FE", "#111824", "#19283D")
+    fun heroEndHex(context: Context): String = pickSurface(context, "#ECFDF5", "#090C12", "#121B28")
 
     // === Tekstit & korostus ===
     fun textPrimaryHex(context: Context): String = if (isLight(context)) "#0F172A" else "#F1F5F9"
@@ -446,7 +446,18 @@ object UiStyleHelper {
         accentHex: String = accentHex(context),
         strong: Boolean = false
     ): Drawable {
-        val base = hairlineBg(context, fillHex, radiusDp)
+        val base = if (isLight(context) && fillHex.equals("#FFFFFF", ignoreCase = true)) {
+            gradientRoundedBg(
+                context = context,
+                startHex = "#FFFFFF",
+                endHex = "#F7FAFD",
+                radiusDp = radiusDp,
+                orientation = GradientDrawable.Orientation.TOP_BOTTOM,
+                strokeHex = hairlineHex(context)
+            )
+        } else {
+            hairlineBg(context, fillHex, radiusDp)
+        }
         val accent = CornerAccentDrawable(
             context = context,
             accentRgb = parseColorCached(accentHex),
