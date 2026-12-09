@@ -45,6 +45,9 @@ import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import android.graphics.drawable.Drawable
 import android.text.TextUtils
+import android.text.Spannable
+import android.text.SpannableStringBuilder
+import android.text.style.ImageSpan
 
 class NativeStampView(
     context: Context,
@@ -127,6 +130,7 @@ class NativeStampView(
     private val bulletinLatestRow: LinearLayout
     private val txtBulletinLatestTitle: TextView
     private val txtBulletinLatestMeta: TextView
+    private val imgBulletinIcon: ImageView
     private val imgBulletinChevron: ImageView
     private val btnDismissLatestBulletin: ImageButton
 
@@ -163,6 +167,7 @@ class NativeStampView(
 
     private val txtLatestCaption: TextView
     internal val stampsListContainer: LinearLayout
+    private val showMoreDivider: View
     private val btnShowMore: Button
 
     init {
@@ -312,6 +317,8 @@ class NativeStampView(
 
         txtNextShift = TextView(context).apply {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            gravity = Gravity.CENTER_VERTICAL
+            compoundDrawablePadding = dp(8)
             setPadding(dp(12), dp(9), dp(12), dp(9))
             visibility = View.GONE
             UiStyleHelper.applyTabularNums(this)
@@ -340,6 +347,8 @@ class NativeStampView(
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
             setTypeface(null, Typeface.BOLD)
             letterSpacing = 0.08f
+            gravity = Gravity.CENTER_VERTICAL
+            compoundDrawablePadding = dp(6)
             setPadding(0, 0, 0, dp(10))
         }
         stampCard.addView(txtStampCaption, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
@@ -495,19 +504,29 @@ class NativeStampView(
         }
         historyCard.addView(stampsListContainer, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
 
+        showMoreDivider = View(context).apply {
+            visibility = View.GONE
+        }
+        historyCard.addView(
+            showMoreDivider,
+            LayoutParams(LayoutParams.MATCH_PARENT, dp(1)).apply {
+                topMargin = dp(2)
+            }
+        )
+
         btnShowMore = Button(context).apply {
             isAllCaps = false
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
             setTypeface(null, Typeface.BOLD)
             background = UiStyleHelper.rippleTransparentBg(context, 10f)
             gravity = Gravity.START or Gravity.CENTER_VERTICAL
-            setPadding(dp(4), dp(8), dp(10), dp(4))
+            setPadding(dp(4), dp(10), dp(4), dp(4))
             minHeight = 0
-            minimumHeight = dp(38)
+            minimumHeight = dp(40)
             visibility = View.GONE
             setOnClickListener { loadMoreStamps() }
         }
-        historyCard.addView(btnShowMore, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
+        historyCard.addView(btnShowMore, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
 
         content.addView(
             historyCard,
@@ -587,6 +606,17 @@ class NativeStampView(
             }
         }
 
+        imgBulletinIcon = ImageView(context).apply {
+            scaleType = ImageView.ScaleType.CENTER_INSIDE
+            setPadding(dp(8), dp(8), dp(8), dp(8))
+        }
+        bulletinLatestRow.addView(
+            imgBulletinIcon,
+            LayoutParams(dp(38), dp(38)).apply {
+                marginEnd = dp(12)
+            }
+        )
+
         val bulletinTextCol = LinearLayout(context).apply {
             orientation = VERTICAL
         }
@@ -607,16 +637,6 @@ class NativeStampView(
 
         bulletinLatestRow.addView(bulletinTextCol, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
 
-        imgBulletinChevron = ImageView(context).apply {
-            scaleType = ImageView.ScaleType.CENTER_INSIDE
-        }
-        bulletinLatestRow.addView(
-            imgBulletinChevron,
-            LayoutParams(dp(18), dp(18)).apply {
-                marginStart = dp(6)
-            }
-        )
-
         btnDismissLatestBulletin = ImageButton(context).apply {
             scaleType = ImageView.ScaleType.CENTER_INSIDE
             setOnClickListener {
@@ -635,7 +655,17 @@ class NativeStampView(
         bulletinLatestRow.addView(
             btnDismissLatestBulletin,
             LayoutParams(dp(34), dp(34)).apply {
-                marginStart = dp(4)
+                marginStart = dp(6)
+            }
+        )
+
+        imgBulletinChevron = ImageView(context).apply {
+            scaleType = ImageView.ScaleType.CENTER_INSIDE
+        }
+        bulletinLatestRow.addView(
+            imgBulletinChevron,
+            LayoutParams(dp(18), dp(18)).apply {
+                marginStart = dp(2)
             }
         )
         bulletinsCard.addView(bulletinLatestRow, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
@@ -716,8 +746,32 @@ class NativeStampView(
             null
         )
 
+        val borderHex = UiStyleHelper.borderHex(context)
+        val mutedHex = UiStyleHelper.textMutedHex(context)
+        val (infoBgHex, infoBdHex, infoFgHex) = UiStyleHelper.infoColors(context)
+
+        txtStampCaption.setCompoundDrawables(
+            UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_nav_stamp, mutedHex, 13),
+            null,
+            null,
+            null
+        )
+        txtNextShift.setCompoundDrawables(
+            UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_nav_shifts, mutedHex, 15),
+            null,
+            null,
+            null
+        )
+
         txtLatestCaption.setTextColor(mutedColor)
+        showMoreDivider.setBackgroundColor(UiStyleHelper.parseColorCached(UiStyleHelper.gridDividerHex(context)))
         btnShowMore.setTextColor(accentColor)
+        btnShowMore.setCompoundDrawables(
+            null,
+            null,
+            UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_chevron_right, mutedHex, 16),
+            null
+        )
         txtBulletinsCaption.setTextColor(mutedColor)
         btnAllBulletins.setTextColor(accentColor)
         txtBulletinLatestTitle.setTextColor(strongColor)
@@ -726,19 +780,23 @@ class NativeStampView(
             shape = GradientDrawable.OVAL
             setColor(accentColor)
         }
+        imgBulletinIcon.setImageDrawable(
+            UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_bulletin_megaphone, infoFgHex, 20)
+        )
+        imgBulletinIcon.background = UiStyleHelper.hairlineBg(context, infoBgHex, 10f, infoBdHex)
         imgBulletinChevron.setImageDrawable(
-            UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_chevron_small, UiStyleHelper.textMutedHex(context))
+            UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_chevron_small, mutedHex)
         )
         btnDismissLatestBulletin.setImageDrawable(
-            UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_nav_close, UiStyleHelper.textMutedHex(context), 15)
+            UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_nav_close, mutedHex, 15)
         )
         btnDismissLatestBulletin.background = UiStyleHelper.rippleTransparentBg(context, 99f)
 
         btnRefresh.setImageDrawable(UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_refresh, accent))
-        btnRefresh.background = UiStyleHelper.rippleHairlineBg(context, headerBtn, 99f, strokeHex = null)
-        txtNextShift.background = UiStyleHelper.hairlineBg(context, cardAlt, 12f, strokeHex = null)
-        btnOptionsToggle.background = UiStyleHelper.rippleHairlineBg(context, cardAlt, 12f, strokeHex = null)
-        btnReasonSelector.background = UiStyleHelper.rippleHairlineBg(context, cardAlt, 12f)
+        btnRefresh.background = UiStyleHelper.rippleHairlineBg(context, headerBtn, 99f, strokeHex = borderHex)
+        txtNextShift.background = UiStyleHelper.hairlineBg(context, headerBtn, 12f, strokeHex = borderHex)
+        btnOptionsToggle.background = UiStyleHelper.rippleHairlineBg(context, headerBtn, 12f, strokeHex = borderHex)
+        btnReasonSelector.background = UiStyleHelper.rippleHairlineBg(context, headerBtn, 12f, strokeHex = borderHex)
         editComment.background = UiStyleHelper.hairlineBg(context, cardAlt, 12f)
         shiftProgressTrack.background = UiStyleHelper.roundedBg(context, cardAlt, "#00000000", 99f, 0)
 
@@ -1425,12 +1483,23 @@ class NativeStampView(
 
         val isOutNext = state.nextDirection.equals("OUT", ignoreCase = true)
         btnPunch.isEnabled = !isSubmitting && (state.nextDirection == "IN" || state.nextDirection == "OUT")
-        btnPunch.text = if (state.nextDirection == "IN" || state.nextDirection == "OUT") {
+        val punchLabel = if (state.nextDirection == "IN" || state.nextDirection == "OUT") {
             DemoModeHelper.str(context, if (isOutNext) R.string.stamp_btn_clock_out else R.string.stamp_btn_clock_in)
         } else {
             state.punchButtonText.ifEmpty {
                 DemoModeHelper.str(context, if (isOutNext) R.string.stamp_btn_clock_out else R.string.stamp_btn_clock_in)
             }
+        }
+        val punchIconRes = if (isOutNext) R.drawable.ic_notif_stamp_out else R.drawable.ic_notif_stamp_in
+        val punchIconHex = if (isOutNext || completed == null) "#FFFFFF" else UiStyleHelper.textSecondaryHex(context)
+        val punchIcon = UiStyleHelper.tintedIconDrawable(context, punchIconRes, punchIconHex, 19)
+        if (punchIcon != null) {
+            val ssb = SpannableStringBuilder("  ").append(punchLabel)
+            val align = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) ImageSpan.ALIGN_CENTER else ImageSpan.ALIGN_BOTTOM
+            ssb.setSpan(ImageSpan(punchIcon, align), 0, 1, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+            btnPunch.text = ssb
+        } else {
+            btnPunch.text = punchLabel
         }
         val isLightTheme = UiStyleHelper.isLight(context)
         val stampCardHex = UiStyleHelper.cardHex(context)
@@ -1522,6 +1591,7 @@ class NativeStampView(
 
         renderStampsTable(state.latestStamps.take(visibleStampsLimit))
         val hasMoreToReveal = state.latestStamps.size > visibleStampsLimit || state.hasMoreStamps
+        showMoreDivider.visibility = if (hasMoreToReveal) View.VISIBLE else View.GONE
         btnShowMore.visibility = if (hasMoreToReveal) View.VISIBLE else View.GONE
     }
 

@@ -377,7 +377,7 @@ internal fun NativeStampView.renderStampsTable(rows: List<StampHistoryRow>) {
             val divider = View(context).apply {
                 setBackgroundColor(dividerColor)
             }
-            stampsListContainer.addView(divider, LayoutParams(LayoutParams.MATCH_PARENT, 1))
+            stampsListContainer.addView(divider, LayoutParams(LayoutParams.MATCH_PARENT, dp(1)))
         }
 
         val rowView = LinearLayout(context).apply {
@@ -407,18 +407,35 @@ internal fun NativeStampView.renderStampsTable(rows: List<StampHistoryRow>) {
         }
         rowView.addView(timeTv, LayoutParams(0, LayoutParams.WRAP_CONTENT, 0.8f))
 
-        val (badgeBg, badgeBorder, badgeFgColor) = if (row.isIn) {
-            Triple(posColors.first, posColors.second, posFgColor)
+        val isLight = UiStyleHelper.isLight(context)
+        val badgeBg = if (row.isIn) {
+            if (isLight) "#DCFCE7" else "#15382B"
         } else {
-            Triple(negColors.first, negColors.second, negFgColor)
+            if (isLight) "#FEE2E2" else "#3B1B22"
         }
+        val badgeBorder = if (row.isIn) {
+            if (isLight) "#4ADE80" else "#34D399"
+        } else {
+            if (isLight) "#F87171" else "#F87171"
+        }
+        val badgeFgHex = if (row.isIn) posColors.third else negColors.third
+        val badgeFgColor = if (row.isIn) posFgColor else negFgColor
+        val dirIconRes = if (row.isIn) R.drawable.ic_notif_stamp_in else R.drawable.ic_notif_stamp_out
         val dirBadge = TextView(context).apply {
             text = DemoModeHelper.str(context, if (row.isIn) R.string.stamp_dir_in else R.string.stamp_dir_out)
             setTextColor(badgeFgColor)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
             setTypeface(null, Typeface.BOLD)
-            background = UiStyleHelper.hairlineBg(context, badgeBg, 99f, badgeBorder)
-            setPadding(dp(10), dp(4), dp(10), dp(4))
+            gravity = Gravity.CENTER_VERTICAL
+            compoundDrawablePadding = dp(5)
+            setCompoundDrawables(
+                UiStyleHelper.tintedIconDrawable(context, dirIconRes, badgeFgHex, 13),
+                null,
+                null,
+                null
+            )
+            background = UiStyleHelper.hairlineBg(context, badgeBg, 9f, badgeBorder)
+            setPadding(dp(9), dp(4), dp(10), dp(4))
         }
         rowView.addView(dirBadge, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
 
