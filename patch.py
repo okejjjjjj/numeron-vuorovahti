@@ -1,6 +1,24 @@
 #!/usr/bin/env python3
 # Numeron Vuorovahti - Demotilan laajennus (vuorolista, toiveet + 5 min ilmoitus, leimauslomake, FI/EN)
 #
+# 1. DemoModeHelper.kt:
+#    - Pidempi demovuorolista (-7..+27 pv) ja kellonaikakohtainen tämän päivän vuoro
+#    - Paikallinen tallennus, muokkaus ja poisto demotoiveille (5 min viiveellä hyväksyntä/hylkäys)
+#    - Paikallinen tallennus, muokkaus ja poisto puuttuville/olemassa oleville demoleimauksille
+#    - Siivoaa kaikki demotoiveet clearDemoDataOnExit()-kutsussa
+# 2. ShiftReminderReceiver.kt:
+#    - Ajastettu ACTION_DEMO_REQUEST_DECISION -hälytys ja normaali tilamuutosilmoitus 5 min kuluttua
+# 3. NativeRequestsView.kt & NativeRequestsFormSheet.kt:
+#    - Sallii uuden toiveen luonnin ja olemassa olevan toiveen muokkauksen/poiston demotilassa
+#    - Näyttää lomakkeen yläosassa ja tallennus-toastissa huomautuksen 5 min demokäsittelystä
+#      (ei vastaa oikeaa tilannetta)
+# 4. NativeStampView.kt, NativeStampShiftLogic.kt & NativeStampFormSheet.kt:
+#    - Sallii puuttuvan leimauksen lisäyksen ja yksittäisen demoleimauksen muokkauksen/poiston
+# 5. NativeShiftsSearchSheet.kt:
+#    - Näyttää demotoiveet myös kalenterihaun Toiveet-suodattimessa
+# 6. values-fi/strings.xml & values/strings.xml:
+#    - Lisää/päivittää demotilan merkkijonot suomeksi ja englanniksi
+#
 # Huom: app/build.gradle.kts-versiota ei koroteta, koska .github/workflows/build.yml hoitaa versionkorotuksen.
 
 import re
@@ -46,6 +64,15 @@ def ensure_imports(text: str, imports: list[str]) -> str:
         ins = [f"import {imp}" for imp in missing]
         lines = lines[: last_imp_idx + 1] + ins + lines[last_imp_idx + 1 :]
         return "\n".join(lines) + ("\n" if text.endswith("\n") else "")
+    return text
+
+
+def upsert_string(text: str, key: str, value: str) -> str:
+    pattern = rf'(<string name="{re.escape(key)}">)[^<]*(</string>)'
+    if re.search(pattern, text):
+        return re.sub(pattern, lambda m: f"{m.group(1)}{value}{m.group(2)}", text, count=1)
+    if "</resources>" in text:
+        return text.replace("</resources>", f'    <string name="{key}">{value}</string>\n</resources>', 1)
     return text
 
 
@@ -1197,16 +1224,16 @@ def patch_search_sheet(path: Path) -> bool:
 STRINGS_FI = [
     ("demo_req_type_evening", "Iltavuoro"),
     ("demo_req_type_night", "Yövuoro"),
-    ("demo_req_saved_toast", "Demotoive tallennettu — ilmoitus käsittelystä tulee 5 min kuluttua"),
-    ("demo_req_setup_note", "Demotila: toive käsitellään automaattisesti 5 minuutin kuluttua ja siitä lähetetään ilmoitus."),
+    ("demo_req_saved_toast", "Demotoive tallennettu — käsitellään demotilassa 5 min sisällä (ei vastaa oikeaa tilannetta)"),
+    ("demo_req_setup_note", "Demotila: toive käsitellään 5 minuutin sisällä ja siitä lähetetään ilmoitus. Tämä ei vastaa oikeaa tilannetta."),
     ("demo_stamp_hint", "Demotila: muutokset tallennetaan paikallisesti laitteelle."),
 ]
 
 STRINGS_EN = [
     ("demo_req_type_evening", "Evening shift"),
     ("demo_req_type_night", "Night shift"),
-    ("demo_req_saved_toast", "Demo request saved — decision notification in 5 min"),
-    ("demo_req_setup_note", "Demo mode: the request is processed automatically in 5 minutes with a notification."),
+    ("demo_req_saved_toast", "Demo request saved — processed within 5 min in demo mode (does not reflect real-life processing)"),
+    ("demo_req_setup_note", "Demo mode: this request will be processed within 5 minutes with a notification. This does not reflect real-life processing."),
     ("demo_stamp_hint", "Demo mode: changes are saved locally on this device."),
 ]
 
@@ -1216,12 +1243,8 @@ def patch_strings(path: Path, is_fi: bool) -> bool:
     orig = text
 
     pairs = STRINGS_FI if is_fi else STRINGS_EN
-    to_add = []
     for key, val in pairs:
-        if f'name="{key}"' not in text:
-            to_add.append(f'    <string name="{key}">{val}</string>')
-    if to_add and "</resources>" in text:
-        text = text.replace("</resources>", "\n".join(to_add) + "\n</resources>", 1)
+        text = upsert_string(text, key, val)
 
     if text != orig:
         write_text_keep_nl(path, text, nl)
