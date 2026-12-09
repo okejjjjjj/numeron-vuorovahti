@@ -87,7 +87,7 @@ internal fun NativeShiftsView.renderCalendarGridInternal() {
     val commentDotColor = UiStyleHelper.parseColorCached("#F59E0B")
     val sickSubTextColor = UiStyleHelper.parseColorCached("#FECACA")
     val vacBgColor = UiStyleHelper.parseColorCached("#15803D")
-    val sickBgColor = UiStyleHelper.parseColorCached("#B91C1C")
+    val sickBgColor = UiStyleHelper.parseColorCached("#993A3A")
     val otherAbsBgColor = UiStyleHelper.parseColorCached("#334155")
     val otherAbsFgColor = UiStyleHelper.parseColorCached("#F1F5F9")
 
@@ -683,7 +683,7 @@ internal fun NativeShiftsView.renderCalendarGridInternal() {
                     val sickBox = LinearLayout(context).apply {
                         orientation = VERTICAL
                         gravity = Gravity.CENTER
-                        background = UiStyleHelper.hairlineBg(context, "#991B1B", 6f, "#66F87171")
+                        background = UiStyleHelper.hairlineBg(context, "#853232", 6f, "#66F87171")
                         setPadding(dp(2), dp(3), dp(2), dp(3))
                         alpha = contentAlpha
                     }

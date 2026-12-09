@@ -182,8 +182,8 @@ object UiStyleHelper {
     fun accentAltHex(context: Context): String = if (isLight(context)) "#D97706" else "#F59E0B"
 
     fun weekendTextHex(context: Context): String = if (isLight(context)) "#2563EB" else "#93C5FD"
-    fun holidayTextHex(context: Context): String = if (isLight(context)) "#DC2626" else "#F87171"
-    fun holidaySubTextHex(context: Context): String = if (isLight(context)) "#B91C1C" else "#FCA5A5"
+    fun holidayTextHex(context: Context): String = if (isLight(context)) "#B84A4A" else "#F87171"
+    fun holidaySubTextHex(context: Context): String = if (isLight(context)) "#993A3A" else "#FCA5A5"
     fun otherMonthTextHex(context: Context): String = if (isLight(context)) "#94A3B8" else "#64748B"
     fun otherMonthWeekendTextHex(context: Context): String = if (isLight(context)) "#93B4E8" else "#556B85"
     fun otherMonthHolidayTextHex(context: Context): String = if (isLight(context)) "#DBA0A6" else "#8C4A52"
@@ -197,7 +197,7 @@ object UiStyleHelper {
         else Triple("#102C24", "#4422C55E", "#4ADE80")
 
     fun negativeColors(context: Context): Triple<String, String, String> =
-        if (isLight(context)) Triple("#FEE2E2", "#FCA5A5", "#B91C1C")
+        if (isLight(context)) Triple("#FEE2E2", "#FCA5A5", "#993A3A")
         else Triple("#321820", "#44F87171", "#F87171")
 
     fun warningColors(context: Context): Triple<String, String, String> =
@@ -220,7 +220,7 @@ object UiStyleHelper {
         else Triple("#152A44", "#5538BDF8", "#7DD3FC")
 
     fun positiveTextHex(context: Context): String = if (isLight(context)) "#15803D" else "#4ADE80"
-    fun negativeTextHex(context: Context): String = if (isLight(context)) "#DC2626" else "#F87171"
+    fun negativeTextHex(context: Context): String = if (isLight(context)) "#B84A4A" else "#F87171"
 
     fun dp(context: Context, value: Int): Int {
         return TypedValue.applyDimension(
@@ -1195,7 +1195,7 @@ object UiStyleHelper {
             ConfirmStyle.ACCENT -> accentHex(context)
         }
         val (gradStart, gradEnd) = when (style) {
-            ConfirmStyle.DANGER -> "#DC2626" to "#B91C1C"
+            ConfirmStyle.DANGER -> "#B84A4A" to "#993A3A"
             ConfirmStyle.WARNING -> "#D97706" to "#B45309"
             ConfirmStyle.ACCENT -> "#2090D8" to "#1675B5"
         }

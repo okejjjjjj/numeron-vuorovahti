@@ -804,7 +804,7 @@ class NativeRequestsView(
             val barAccentHex = when (item.statusCode) {
                 50 -> "#22C55E"
                 40 -> "#F59E0B"
-                80 -> "#EF4444"
+                80 -> "#C95B5B"
                 else -> accentHex
             }
 

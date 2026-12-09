@@ -248,7 +248,7 @@ internal fun NativeShiftsView.showShiftSearchSheet() {
                         targetJump,
                         rangeTitle,
                         displayTitle,
-                        if (kind == "sick") "#EF4444" else "#22C55E"
+                        if (kind == "sick") "#C95B5B" else "#22C55E"
                     )
                 )
             }
@@ -283,7 +283,7 @@ internal fun NativeShiftsView.showShiftSearchSheet() {
                     val badgeHex = when (ShiftRequestsHelper.resolveStatusCode(item.statusCode, item.statusDescription)) {
                         50 -> "#22C55E"
                         40 -> "#F59E0B"
-                        80 -> "#EF4444"
+                        80 -> "#C95B5B"
                         else -> UiStyleHelper.accentHex(context)
                     }
                     val targetJump = if (sDate.isBefore(today)) today else sDate

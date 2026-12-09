@@ -405,7 +405,7 @@ class QuickStampActivity : AppCompatActivity() {
             ResultStyle.SUCCESS -> if (UiStyleHelper.isLight(this)) "#16A34A" else "#22C55E"
             ResultStyle.INFO -> UiStyleHelper.accentHex(this)
             ResultStyle.WARNING -> "#F59E0B"
-            ResultStyle.ERROR -> "#EF4444"
+            ResultStyle.ERROR -> "#C95B5B"
         }
         val targetAccentColor = UiStyleHelper.parseColorCached(barColorHex)
         cardContainer.animateAccentColor(targetAccentColor, durationMs = 340L)

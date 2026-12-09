@@ -381,7 +381,7 @@ object ScheduleShareHelper {
         val holidaySubTextColor = UiStyleHelper.parseColorCached(UiStyleHelper.holidaySubTextHex(context))
         val darkBadgeTextColor = UiStyleHelper.parseColorCached("#0B111A")
         val vacBgColor = UiStyleHelper.parseColorCached("#15803D")
-        val sickBgColor = UiStyleHelper.parseColorCached("#B91C1C")
+        val sickBgColor = UiStyleHelper.parseColorCached("#993A3A")
         val otherAbsBgColor = UiStyleHelper.parseColorCached("#334155")
 
         val gridStart = startDate.with(DayOfWeek.MONDAY)

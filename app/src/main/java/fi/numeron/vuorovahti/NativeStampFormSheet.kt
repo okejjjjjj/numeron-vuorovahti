@@ -150,7 +150,7 @@ internal fun NativeStampView.showStampFormSheet(stampId: Long?) {
     }
 
     val greenAccentColor = UiStyleHelper.parseColorCached(if (isLight) "#16A34A" else "#22C55E")
-    val redAccentColor = UiStyleHelper.parseColorCached(if (isLight) "#DC2626" else "#EF4444")
+    val redAccentColor = UiStyleHelper.parseColorCached(if (isLight) "#B84A4A" else "#C95B5B")
     val stampTitleTv = TextView(context).apply {
         text = (if (isEdit) {
             DemoModeHelper.str(context, R.string.ui_81b5c69c)
@@ -604,10 +604,10 @@ internal fun NativeStampView.showStampFormSheet(stampId: Long?) {
             lastDirOut = isOut
 
             val targetTitleCol = if (isOut) redAccentColor else greenAccentColor
-            val targetStartCol = UiStyleHelper.parseColorCached(if (isOut) "#DC2626" else "#16A34A")
-            val targetEndCol = UiStyleHelper.parseColorCached(if (isOut) "#B91C1C" else "#15803D")
+            val targetStartCol = UiStyleHelper.parseColorCached(if (isOut) "#B84A4A" else "#16A34A")
+            val targetEndCol = UiStyleHelper.parseColorCached(if (isOut) "#993A3A" else "#15803D")
             val finalSaveBg = if (isOut) {
-                UiStyleHelper.rippleGradientRoundedBg(context, "#DC2626", "#B91C1C", 12f)
+                UiStyleHelper.rippleGradientRoundedBg(context, "#B84A4A", "#993A3A", 12f)
             } else {
                 UiStyleHelper.rippleGradientRoundedBg(context, "#16A34A", "#15803D", 12f)
             }
@@ -617,8 +617,8 @@ internal fun NativeStampView.showStampFormSheet(stampId: Long?) {
 
             if (animate && prevOut != null && prevOut != isOut) {
                 val fromTitleCol = stampTitleTv.currentTextColor
-                val fromStartCol = UiStyleHelper.parseColorCached(if (prevOut) "#DC2626" else "#16A34A")
-                val fromEndCol = UiStyleHelper.parseColorCached(if (prevOut) "#B91C1C" else "#15803D")
+                val fromStartCol = UiStyleHelper.parseColorCached(if (prevOut) "#B84A4A" else "#16A34A")
+                val fromEndCol = UiStyleHelper.parseColorCached(if (prevOut) "#993A3A" else "#15803D")
                 val radiusPx = UiStyleHelper.dpF(context, 12f)
                 val animGrad = GradientDrawable(
                     GradientDrawable.Orientation.TOP_BOTTOM,

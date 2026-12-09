@@ -1511,18 +1511,18 @@ class NativeStampView(
         if (isOutNext) {
             applyPunchButtonStyle(
                 mode = "OUT",
-                startColor = UiStyleHelper.parseColorCached("#DC2626"),
-                endColor = UiStyleHelper.parseColorCached("#B91C1C"),
+                startColor = UiStyleHelper.parseColorCached("#B84A4A"),
+                endColor = UiStyleHelper.parseColorCached("#993A3A"),
                 textColor = Color.WHITE,
                 rippleHex = "#44FFFFFF",
                 strokeHex = "#26FFFFFF",
-                finalDrawable = UiStyleHelper.rippleGradientRoundedBg(context, "#DC2626", "#B91C1C", 12f)
+                finalDrawable = UiStyleHelper.rippleGradientRoundedBg(context, "#B84A4A", "#993A3A", 12f)
             )
             stampCard.background = UiStyleHelper.cardCornerAccentBg(
                 context = context,
                 fillHex = stampCardHex,
                 radiusDp = 16f,
-                accentHex = if (isLightTheme) "#DC2626" else "#F87171",
+                accentHex = if (isLightTheme) "#B84A4A" else "#F87171",
                 strong = true
             )
         } else if (completed != null) {
