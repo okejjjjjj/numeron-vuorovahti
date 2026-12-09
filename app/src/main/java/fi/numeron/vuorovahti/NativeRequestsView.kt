@@ -32,6 +32,8 @@ import android.text.TextWatcher
 import android.widget.EditText
 import android.widget.HorizontalScrollView
 import android.graphics.Color
+import android.os.Build
+import android.text.TextUtils
 class NativeRequestsView(
     private val context: Context,
     internal val scope: CoroutineScope,
@@ -180,7 +182,12 @@ class NativeRequestsView(
             contentDescription = DemoModeHelper.str(context, R.string.ui_fb0e4405)
             setImageDrawable(UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_plus, "#FFFFFF", 22))
             background = UiStyleHelper.rippleGradientRoundedBg(context, "#259CE8", "#1368A3", 99f)
-            elevation = dp(8).toFloat()
+            elevation = dp(12).toFloat()
+            translationZ = dp(4).toFloat()
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                outlineSpotShadowColor = UiStyleHelper.parseColorCached("#990284C7")
+                outlineAmbientShadowColor = UiStyleHelper.parseColorCached("#550284C7")
+            }
             outlineProvider = ViewOutlineProvider.BACKGROUND
             clipToOutline = true
             UiStyleHelper.attachPressScale(this)
@@ -189,8 +196,8 @@ class NativeRequestsView(
         listHost.addView(
             btnAdd,
             FrameLayout.LayoutParams(dp(56), dp(56), Gravity.BOTTOM or Gravity.END).apply {
-                marginEnd = dp(16)
-                bottomMargin = dp(16)
+                marginEnd = dp(18)
+                bottomMargin = dp(20)
             }
         )
 
@@ -827,11 +834,17 @@ class NativeRequestsView(
                 gravity = Gravity.CENTER_VERTICAL
             }
 
+            val strongColor = UiStyleHelper.parseColorCached(UiStyleHelper.textStrongHex(context))
+            val secondaryHex = UiStyleHelper.textSecondaryHex(context)
+
             val typeTv = TextView(context).apply {
                 text = item.type
-                setTextColor(primaryColor)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.5f)
+                setTextColor(strongColor)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 16.5f)
                 setTypeface(typeface, Typeface.BOLD)
+                setLineSpacing(0f, 1.12f)
+                maxLines = 2
+                ellipsize = TextUtils.TruncateAt.END
             }
             topRow.addView(typeTv, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
 
@@ -846,12 +859,12 @@ class NativeRequestsView(
             topRow.addView(
                 statusTv,
                 LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
-                    marginStart = dp(8)
+                    marginStart = dp(10)
                 }
             )
             cardBody.addView(topRow, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
 
-            val dateLine = buildString {
+            val dateText = buildString {
                 if (item.dateFrom != null) {
                     if (item.dateTo != null && item.dateTo != item.dateFrom) {
                         val sameYear = item.dateFrom.year == item.dateTo.year
@@ -862,28 +875,59 @@ class NativeRequestsView(
                         append(formatDateWithDow(item.dateFrom, includeYear = true))
                     }
                 }
-                if (item.timeFromText.isNotEmpty() || item.timeToText.isNotEmpty()) {
-                    if (isNotEmpty()) append("  •  ")
-                    append(item.timeFromText)
-                    if (item.timeToText.isNotEmpty()) {
-                        append("–")
-                        append(item.timeToText)
-                    }
-                }
                 if (item.belongsToSeries) {
                     if (isNotEmpty()) append("  •  ")
                     append(DemoModeHelper.str(context, R.string.ui_de11ad1c))
                 }
             }
 
-            if (dateLine.isNotEmpty()) {
+            if (dateText.isNotEmpty()) {
                 cardBody.addView(
                     TextView(context).apply {
-                        text = dateLine
+                        text = dateText
                         setTextColor(accentColor)
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
                         setTypeface(typeface, Typeface.BOLD)
-                        setPadding(0, dp(6), 0, 0)
+                        gravity = Gravity.CENTER_VERTICAL
+                        compoundDrawablePadding = dp(7)
+                        setCompoundDrawables(
+                            UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_nav_shifts, accentHex, 14),
+                            null,
+                            null,
+                            null
+                        )
+                        setPadding(0, dp(9), 0, 0)
+                        UiStyleHelper.applyTabularNums(this)
+                    }
+                )
+            }
+
+            val timeText = buildString {
+                if (item.timeFromText.isNotEmpty() || item.timeToText.isNotEmpty()) {
+                    append(item.timeFromText)
+                    if (item.timeToText.isNotEmpty()) {
+                        append("–")
+                        append(item.timeToText)
+                    }
+                }
+            }
+
+            if (timeText.isNotEmpty()) {
+                cardBody.addView(
+                    TextView(context).apply {
+                        text = timeText
+                        setTextColor(secondaryColor)
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                        setTypeface(typeface, Typeface.BOLD)
+                        gravity = Gravity.CENTER_VERTICAL
+                        compoundDrawablePadding = dp(7)
+                        setCompoundDrawables(
+                            UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_nav_stamp, secondaryHex, 13),
+                            null,
+                            null,
+                            null
+                        )
+                        setPadding(0, dp(5), 0, 0)
                         UiStyleHelper.applyTabularNums(this)
                     }
                 )
@@ -895,7 +939,7 @@ class NativeRequestsView(
                         text = item.info
                         setTextColor(secondaryColor)
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-                        setPadding(0, dp(4), 0, 0)
+                        setPadding(0, dp(6), 0, 0)
                     }
                 )
             }
@@ -916,8 +960,11 @@ class NativeRequestsView(
                     TextView(context).apply {
                         text = metaParts.joinToString(" • ")
                         setTextColor(mutedColor)
-                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-                        setPadding(0, dp(6), 0, 0)
+                        alpha = 0.72f
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+                        maxLines = 1
+                        ellipsize = TextUtils.TruncateAt.END
+                        setPadding(0, dp(8), 0, 0)
                         UiStyleHelper.applyTabularNums(this)
                     }
                 )
