@@ -407,18 +407,7 @@ internal fun NativeStampView.renderStampsTable(rows: List<StampHistoryRow>) {
         }
         rowView.addView(timeTv, LayoutParams(0, LayoutParams.WRAP_CONTENT, 0.8f))
 
-        val isLight = UiStyleHelper.isLight(context)
-        val badgeBg = if (row.isIn) {
-            if (isLight) "#DCFCE7" else "#15382B"
-        } else {
-            if (isLight) "#FEE2E2" else "#3B1B22"
-        }
-        val badgeBorder = if (row.isIn) {
-            if (isLight) "#4ADE80" else "#34D399"
-        } else {
-            if (isLight) "#F87171" else "#F87171"
-        }
-        val badgeFgHex = if (row.isIn) posColors.third else negColors.third
+        val (badgeBg, badgeBorder, badgeFgHex) = if (row.isIn) posColors else negColors
         val badgeFgColor = if (row.isIn) posFgColor else negFgColor
         val dirIconRes = if (row.isIn) R.drawable.ic_notif_stamp_in else R.drawable.ic_notif_stamp_out
         val dirBadge = TextView(context).apply {

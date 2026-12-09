@@ -221,6 +221,24 @@ class NativeRequestsView(
         filterSegmentBar.applyTheme(card)
         btnRefresh.setImageDrawable(UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_refresh, accent))
         btnRefresh.background = UiStyleHelper.rippleHairlineBg(context, headerBtn, 99f, strokeHex = null)
+        val isAmoled = UiStyleHelper.isAmoled(context)
+        val isLight = UiStyleHelper.isLight(context)
+        val fabStrokeHex = if (isAmoled) "#55FFFFFF" else "#26FFFFFF"
+        btnAdd.background = UiStyleHelper.rippleGradientRoundedBg(
+            context = context,
+            startHex = "#259CE8",
+            endHex = "#1368A3",
+            radiusDp = 99f,
+            strokeHex = fabStrokeHex
+        )
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            btnAdd.outlineSpotShadowColor = UiStyleHelper.parseColorCached(
+                if (isLight) "#990284C7" else "#CC0284C7"
+            )
+            btnAdd.outlineAmbientShadowColor = UiStyleHelper.parseColorCached(
+                if (isLight) "#550284C7" else "#660284C7"
+            )
+        }
         updateSearchButtonStyle()
         updateFilterStyles(animate = false)
         if (reRenderList) {

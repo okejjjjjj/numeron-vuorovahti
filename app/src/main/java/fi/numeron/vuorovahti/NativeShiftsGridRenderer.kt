@@ -680,17 +680,25 @@ internal fun NativeShiftsView.renderCalendarGridInternal() {
                     dayBalance.plannedStartText.isNotEmpty() &&
                     dayData.shifts.isEmpty()
                 ) {
+                    val isLightSick = UiStyleHelper.isLight(context)
+                    val (negBg, negBd, negFg) = UiStyleHelper.negativeColors(context)
+                    val sickMainColor = if (isLightSick) UiStyleHelper.parseColorCached(negFg) else Color.WHITE
+                    val sickLabelColor = if (isLightSick) sickMainColor else sickSubTextColor
                     val sickBox = LinearLayout(context).apply {
                         orientation = VERTICAL
                         gravity = Gravity.CENTER
-                        background = UiStyleHelper.hairlineBg(context, "#853232", 6f, "#66F87171")
+                        background = if (isLightSick) {
+                            UiStyleHelper.hairlineBg(context, negBg, 6f, negBd)
+                        } else {
+                            UiStyleHelper.hairlineBg(context, "#853232", 6f, "#66F87171")
+                        }
                         setPadding(dp(2), dp(3), dp(2), dp(3))
                         alpha = contentAlpha
                     }
                     sickBox.addView(
                         TextView(context).apply {
                             text = "${dayBalance.plannedStartText}\n${dayBalance.plannedEndText}"
-                            setTextColor(Color.WHITE)
+                            setTextColor(sickMainColor)
                             UiStyleHelper.applyCappedTextSize(this, 9.5f)
                             setTypeface(typeface, Typeface.BOLD)
                             gravity = Gravity.CENTER
@@ -703,7 +711,7 @@ internal fun NativeShiftsView.renderCalendarGridInternal() {
                     sickBox.addView(
                         TextView(context).apply {
                             text = DemoModeHelper.str(context, R.string.ui_12b7fd53)
-                            setTextColor(sickSubTextColor)
+                            setTextColor(sickLabelColor)
                             UiStyleHelper.applyCappedTextSize(this, 8f)
                             setTypeface(typeface, Typeface.BOLD)
                             gravity = Gravity.CENTER

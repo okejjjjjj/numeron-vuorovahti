@@ -1495,8 +1495,13 @@ class NativeStampView(
                 DemoModeHelper.str(context, if (isOutNext) R.string.stamp_btn_clock_out else R.string.stamp_btn_clock_in)
             }
         }
+        val isUnscheduledIn = !isOutNext && completed == null &&
+            !DemoModeHelper.isDemoEnabled(context) &&
+            state.nextDirection.equals("IN", ignoreCase = true) &&
+            !isClockInReadyWindow(state)
+        val isNeutralPunchBtn = !isOutNext && (completed != null || isUnscheduledIn)
         val punchIconRes = if (isOutNext) R.drawable.ic_notif_stamp_out else R.drawable.ic_notif_stamp_in
-        val punchIconHex = if (isOutNext || completed == null) "#FFFFFF" else UiStyleHelper.textSecondaryHex(context)
+        val punchIconHex = if (isNeutralPunchBtn) UiStyleHelper.textSecondaryHex(context) else "#FFFFFF"
         val punchIcon = UiStyleHelper.tintedIconDrawable(context, punchIconRes, punchIconHex, 19)
         if (punchIcon != null) {
             val ssb = SpannableStringBuilder("  ").append(punchLabel)
@@ -1550,7 +1555,7 @@ class NativeStampView(
                 accentHex = UiStyleHelper.accentHex(context),
                 strong = false
             )
-        } else if (!DemoModeHelper.isDemoEnabled(context) && state.nextDirection.equals("IN", ignoreCase = true) && !isClockInReadyWindow(state)) {
+        } else if (isUnscheduledIn) {
             val neutralColor = UiStyleHelper.parseColorCached(UiStyleHelper.headerCellHex(context))
             val borderHex = UiStyleHelper.borderHex(context)
             applyPunchButtonStyle(
