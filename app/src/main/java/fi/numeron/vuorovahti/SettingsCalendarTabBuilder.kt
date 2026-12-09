@@ -433,7 +433,7 @@ internal object SettingsCalendarTabBuilder {
             initialChecked = initialShortRest
         )
 
-        val initialHighlightOther = prefs.getBoolean("highlight_other_location_shifts", false)
+        val initialHighlightOther = DemoModeHelper.isHighlightOtherLocationEnabled(context)
         val otherDetailsContainer = ui.createCollapsibleContainer(initialHighlightOther)
         val switchHighlightOther = ui.createToggleRow(
             parent = displayCard,
@@ -448,7 +448,7 @@ internal object SettingsCalendarTabBuilder {
         )
         val editHomeUnit = EditText(context).apply {
             hint = DemoModeHelper.str(context, R.string.ui_3bf6949d)
-            setText(prefs.getString("home_unit_name", ""))
+            setText(DemoModeHelper.resolveHomeUnitName(context))
             inputType = InputType.TYPE_CLASS_TEXT
             isSingleLine = true
             ui.styleEditText(this)

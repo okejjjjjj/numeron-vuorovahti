@@ -49,8 +49,8 @@ internal fun NativeShiftsView.renderCalendarGridInternal() {
     val showShiftPeriods = prefs.getBoolean("show_shift_periods", true)
     val showHolidays = prefs.getBoolean("show_finnish_holidays", true)
     val showShortRest = prefs.getBoolean("show_short_rest_warning", true)
-    val highlightOther = prefs.getBoolean("highlight_other_location_shifts", false)
-    val homeUnit = prefs.getString("home_unit_name", "").orEmpty()
+    val highlightOther = DemoModeHelper.isHighlightOtherLocationEnabled(context)
+    val homeUnit = DemoModeHelper.resolveHomeUnitName(context)
     val anchorMonday = ShiftDomainUtils.resolvePeriodAnchorMonday(context)
 
     // Ratkaistaan teemavärit kerran ennen viikko- ja päiväsilmukoita
@@ -137,11 +137,7 @@ internal fun NativeShiftsView.renderCalendarGridInternal() {
     val cachedUserRequests = ShiftRequestsHelper.loadDistinctUserRequests(context)
 
     val systemZone = ZoneId.systemDefault()
-    val openCalendarChanges = if (!DemoModeHelper.isDemoEnabled(context)) {
-        CalendarChangeTracker.getLastChanges(context)
-    } else {
-        emptyList()
-    }
+    val openCalendarChanges = CalendarChangeTracker.getLastChanges(context)
     val movedOrModifiedDates = HashSet<LocalDate>()
     for (ch in openCalendarChanges) {
         val zone = if (ch.isAllDay) ZoneOffset.UTC else systemZone

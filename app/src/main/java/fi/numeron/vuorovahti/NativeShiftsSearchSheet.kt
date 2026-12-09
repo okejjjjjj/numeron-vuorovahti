@@ -295,8 +295,8 @@ internal fun NativeShiftsView.showShiftSearchSheet() {
             val morningRgb = prefs.getInt("color_morning_rgb", SettingsDialogHelper.DEFAULT_MORNING_RGB)
             val eveningRgb = prefs.getInt("color_evening_rgb", SettingsDialogHelper.DEFAULT_EVENING_RGB)
             val nightRgb = prefs.getInt("color_night_rgb", SettingsDialogHelper.DEFAULT_NIGHT_RGB)
-            val highlightOther = prefs.getBoolean("highlight_other_location_shifts", false)
-            val homeUnit = prefs.getString("home_unit_name", "").orEmpty()
+            val highlightOther = DemoModeHelper.isHighlightOtherLocationEnabled(context)
+            val homeUnit = DemoModeHelper.resolveHomeUnitName(context)
             val sortedDates = loadedDaysMap.keys.filter { !it.isBefore(today) }.sorted()
             for (d in sortedDates) {
                 if (rows.size >= 14) break

@@ -15,6 +15,9 @@ import androidx.annotation.ArrayRes
 import android.os.LocaleList
 import org.json.JSONArray
 import org.json.JSONObject
+import java.time.Duration
+import java.time.ZoneId
+import java.util.UUID
 
 object DemoModeHelper {
 
@@ -168,18 +171,26 @@ object DemoModeHelper {
 
         val shiftTitle = str(context, R.string.notif_default_shift_title)
         val unitName = str(context, R.string.ui_121a8b54)
+        val otherUnitName = str(context, R.string.demo_other_unit_name)
         val morningDesc = str(context, R.string.ui_386c8914)
         val eveningDesc = str(context, R.string.ui_f50d4143)
         val nightDesc = str(context, R.string.ui_86486bfe)
         val leaveTitle = str(context, R.string.ui_7682b2ff)
 
-        fun demoShift(startDayOffset: Long, startHour: Int, endDayOffset: Long, endHour: Int, desc: String): WorkShift =
+        fun demoShift(
+            startDayOffset: Long,
+            startHour: Int,
+            endDayOffset: Long,
+            endHour: Int,
+            desc: String,
+            loc: String = unitName
+        ): WorkShift =
             WorkShift(
                 title = shiftTitle,
                 start = LocalDateTime.of(today.plusDays(startDayOffset), LocalTime.of(startHour, 0)),
                 end = LocalDateTime.of(today.plusDays(endDayOffset), LocalTime.of(endHour, 0)),
                 isAllDayLeave = false,
-                location = unitName,
+                location = loc,
                 description = desc
             )
 
@@ -215,10 +226,10 @@ object DemoModeHelper {
             str(context, R.string.ui_db9d273d)
         )
 
-        return if ((variant and 1) == 0) {
+        val baseList = if ((variant and 1) == 0) {
             listOf(
                 demoShift(-7, 7, -7, 15, morningDesc),
-                demoShift(-6, 13, -6, 21, eveningDesc),
+                demoShift(-6, 13, -6, 21, eveningDesc, otherUnitName),
                 pastSickLeave,
                 pastMorning,
                 todayShift,
@@ -227,7 +238,7 @@ object DemoModeHelper {
                 demoShift(3, 21, 4, 7, nightDesc),
                 sharedLeave,
                 demoShift(10, 7, 10, 15, morningDesc),
-                demoShift(11, 13, 11, 21, eveningDesc),
+                demoShift(11, 13, 11, 21, eveningDesc, otherUnitName),
                 demoShift(12, 7, 12, 15, morningDesc),
                 demoShift(15, 13, 15, 21, eveningDesc),
                 demoShift(16, 7, 16, 15, morningDesc),
@@ -241,7 +252,7 @@ object DemoModeHelper {
         } else {
             listOf(
                 demoShift(-7, 13, -7, 21, eveningDesc),
-                demoShift(-6, 7, -6, 15, morningDesc),
+                demoShift(-6, 7, -6, 15, morningDesc, otherUnitName),
                 pastSickLeave,
                 demoShift(-3, 13, -3, 21, eveningDesc),
                 todayShift,
@@ -250,7 +261,7 @@ object DemoModeHelper {
                 demoShift(4, 7, 4, 15, morningDesc),
                 sharedLeave,
                 demoShift(10, 21, 11, 7, nightDesc),
-                demoShift(13, 7, 13, 15, morningDesc),
+                demoShift(13, 7, 13, 15, morningDesc, otherUnitName),
                 demoShift(14, 13, 14, 21, eveningDesc),
                 demoShift(17, 7, 17, 15, morningDesc),
                 demoShift(18, 13, 18, 21, eveningDesc),
@@ -260,6 +271,7 @@ object DemoModeHelper {
                 demoShift(26, 13, 26, 21, eveningDesc)
             )
         }
+        return applyDemoShiftOverrides(context, baseList, shiftTitle, unitName)
     }
 
     fun defaultDemoStampHistory(context: Context): String {
@@ -298,10 +310,376 @@ object DemoModeHelper {
         return nowTime
     }
 
-    const val DEMO_REQUEST_DECISION_DELAY_MS = 5L * 60_000L
+    const val DEMO_REQUEST_DECISION_DELAY_MS = 30_000L
     private const val KEY_DEMO_CUSTOM_REQUESTS = "demo_custom_requests_json"
     private const val KEY_DEMO_DELETED_REQUESTS = "demo_deleted_request_ids"
     private const val KEY_DEMO_REQ_SEQ = "demo_request_submit_seq"
+    private const val KEY_DEMO_SHIFT_OVERRIDES = "demo_shift_overrides_json"
+    private const val KEY_DEMO_HIGHLIGHT_OTHER = "demo_highlight_other_location_shifts"
+    private const val KEY_DEMO_HOME_UNIT = "demo_home_unit_name"
+
+    fun isHighlightOtherLocationEnabled(context: Context): Boolean {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        return if (isDemoEnabled(context)) {
+            prefs.getBoolean(KEY_DEMO_HIGHLIGHT_OTHER, true)
+        } else {
+            prefs.getBoolean("highlight_other_location_shifts", false)
+        }
+    }
+
+    fun resolveHomeUnitName(context: Context): String {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        return if (isDemoEnabled(context)) {
+            prefs.getString(KEY_DEMO_HOME_UNIT, null)?.takeIf { it.isNotBlank() }
+                ?: str(context, R.string.ui_121a8b54)
+        } else {
+            prefs.getString("home_unit_name", "").orEmpty()
+        }
+    }
+
+    fun saveHighlightOtherLocationSetting(context: Context, enabled: Boolean, homeUnit: String) {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        if (isDemoEnabled(context)) {
+            prefs.edit()
+                .putBoolean(KEY_DEMO_HIGHLIGHT_OTHER, enabled)
+                .putString(KEY_DEMO_HOME_UNIT, homeUnit)
+                .apply()
+        } else {
+            prefs.edit()
+                .putBoolean("highlight_other_location_shifts", enabled)
+                .putString("home_unit_name", homeUnit)
+                .apply()
+        }
+    }
+
+    private fun applyDemoShiftOverrides(
+        context: Context,
+        baseList: List<WorkShift>,
+        shiftTitle: String,
+        defaultUnit: String
+    ): List<WorkShift> {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val raw = prefs.getString(KEY_DEMO_SHIFT_OVERRIDES, null) ?: return baseList
+        val rootObj = try { JSONObject(raw) } catch (_: Exception) { return baseList }
+        if (rootObj.length() == 0) return baseList
+
+        val result = mutableListOf<WorkShift>()
+        val handledDates = HashSet<String>()
+        for (ws in baseList) {
+            if (ws.isAllDayLeave) {
+                result.add(ws)
+                continue
+            }
+            val dateKey = ws.start.toLocalDate().toString()
+            val ov = rootObj.optJSONObject(dateKey)
+            if (ov == null) {
+                result.add(ws)
+            } else {
+                handledDates.add(dateKey)
+                if (!ov.optBoolean("removed", false)) {
+                    val d = ws.start.toLocalDate()
+                    val sh = ov.optInt("startHour", ws.start.hour).coerceIn(0, 23)
+                    val eh = ov.optInt("endHour", ws.end.hour).coerceIn(0, 23)
+                    val endOff = ov.optInt("endDayOffset", 0).coerceIn(0, 1)
+                    val desc = ov.optString("desc", ws.description)
+                    val loc = ov.optString("loc", ws.location).ifBlank { defaultUnit }
+                    result.add(
+                        WorkShift(
+                            title = shiftTitle,
+                            start = LocalDateTime.of(d, LocalTime.of(sh, 0)),
+                            end = LocalDateTime.of(d.plusDays(endOff.toLong()), LocalTime.of(eh, 0)),
+                            isAllDayLeave = false,
+                            location = loc,
+                            description = desc
+                        )
+                    )
+                }
+            }
+        }
+        val keysIter = rootObj.keys()
+        while (keysIter.hasNext()) {
+            val dateKey = keysIter.next()
+            if (dateKey in handledDates) continue
+            val ov = rootObj.optJSONObject(dateKey) ?: continue
+            if (ov.optBoolean("removed", false)) continue
+            val d = try { LocalDate.parse(dateKey) } catch (_: Exception) { null } ?: continue
+            val sh = ov.optInt("startHour", 7).coerceIn(0, 23)
+            val eh = ov.optInt("endHour", 15).coerceIn(0, 23)
+            val endOff = ov.optInt("endDayOffset", 0).coerceIn(0, 1)
+            val desc = ov.optString("desc", str(context, R.string.ui_386c8914))
+            val loc = ov.optString("loc", defaultUnit).ifBlank { defaultUnit }
+            result.add(
+                WorkShift(
+                    title = shiftTitle,
+                    start = LocalDateTime.of(d, LocalTime.of(sh, 0)),
+                    end = LocalDateTime.of(d.plusDays(endOff.toLong()), LocalTime.of(eh, 0)),
+                    isAllDayLeave = false,
+                    location = loc,
+                    description = desc
+                )
+            )
+        }
+        return result.sortedBy { it.start }
+    }
+
+    private fun applyApprovedDemoRequestToCalendar(context: Context, item: PersonRequestItem, typeId: Int) {
+        if (item.statusCode != 50) return
+        val startDate = item.dateFrom ?: return
+        val endDate = item.dateTo ?: startDate
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val overrides = try {
+            JSONObject(prefs.getString(KEY_DEMO_SHIFT_OVERRIDES, "{}") ?: "{}")
+        } catch (_: Exception) {
+            JSONObject()
+        }
+        val currentShifts = generateDemoWorkShifts(context).toMutableList()
+        val zone = ZoneId.systemDefault()
+        val anchorMonday = ShiftDomainUtils.resolvePeriodAnchorMonday(context)
+        val today = LocalDate.now()
+        val shiftTitle = str(context, R.string.notif_default_shift_title)
+        val unitName = str(context, R.string.ui_121a8b54)
+        val morningDesc = str(context, R.string.ui_386c8914)
+        val eveningDesc = str(context, R.string.ui_f50d4143)
+        val nightDesc = str(context, R.string.ui_86486bfe)
+        val changes = mutableListOf<CalendarChangeItem>()
+
+        fun toMs(ldt: LocalDateTime): Long = ldt.atZone(zone).toInstant().toEpochMilli()
+
+        fun isDayOccupied(d: LocalDate): Boolean = currentShifts.any { ws ->
+            if (ws.isAllDayLeave) {
+                val s = ws.start.toLocalDate()
+                val e = ws.end.toLocalDate().minusDays(1).coerceAtLeast(s)
+                !d.isBefore(s) && !d.isAfter(e)
+            } else {
+                ws.start.toLocalDate() == d
+            }
+        }
+
+        fun findNearestFreeDayInPeriod(refDate: LocalDate): LocalDate? {
+            val period = ShiftDomainUtils.resolvePeriodRange(refDate, anchorMonday)
+            val candidates = mutableListOf<LocalDate>()
+            var cur = period.start
+            while (!cur.isAfter(period.end)) {
+                if (cur != refDate && !cur.isBefore(today) && !isDayOccupied(cur)) {
+                    candidates.add(cur)
+                }
+                cur = cur.plusDays(1)
+            }
+            return candidates.minByOrNull { kotlin.math.abs(java.time.temporal.ChronoUnit.DAYS.between(refDate, it)) }
+        }
+
+        fun findNearestDonorShiftInPeriod(refDate: LocalDate): WorkShift? {
+            val period = ShiftDomainUtils.resolvePeriodRange(refDate, anchorMonday)
+            return currentShifts
+                .filter { ws ->
+                    !ws.isAllDayLeave &&
+                        ws.start.toLocalDate() != refDate &&
+                        !ws.start.toLocalDate().isBefore(today) &&
+                        !ws.start.toLocalDate().isBefore(period.start) &&
+                        !ws.start.toLocalDate().isAfter(period.end)
+                }
+                .minByOrNull { kotlin.math.abs(java.time.temporal.ChronoUnit.DAYS.between(refDate, it.start.toLocalDate())) }
+        }
+
+        var cursor = startDate
+        var guard = 0
+        while (!cursor.isAfter(endDate) && guard < 14) {
+            guard++
+            val d = cursor
+            cursor = cursor.plusDays(1)
+            val existingShift = currentShifts.firstOrNull { !it.isAllDayLeave && it.start.toLocalDate() == d }
+
+            if (typeId == 1) {
+                // Vapaapäivätoive työvuoron päälle -> siirretään vuoro lähimmälle vapaalle päivälle samassa jaksossa
+                if (existingShift != null) {
+                    val targetFree = findNearestFreeDayInPeriod(d)
+                    overrides.put(d.toString(), JSONObject().put("removed", true))
+                    currentShifts.remove(existingShift)
+                    changes.add(
+                        CalendarChangeItem(
+                            id = "demo_${UUID.randomUUID()}",
+                            type = ChangeType.REMOVED,
+                            calendarId = -1L,
+                            eventId = null,
+                            title = existingShift.title,
+                            startMs = toMs(existingShift.start),
+                            endMs = toMs(existingShift.end),
+                            isAllDay = false,
+                            location = existingShift.location,
+                            description = existingShift.description,
+                            prevTitle = existingShift.title,
+                            prevStartMs = toMs(existingShift.start),
+                            prevEndMs = toMs(existingShift.end),
+                            prevLocation = existingShift.location,
+                            prevDescription = existingShift.description
+                        )
+                    )
+                    if (targetFree != null) {
+                        val sh = existingShift.start.hour
+                        val eh = existingShift.end.hour
+                        val endOff = if (existingShift.end.toLocalDate().isAfter(existingShift.start.toLocalDate())) 1 else 0
+                        val moved = WorkShift(
+                            title = shiftTitle,
+                            start = LocalDateTime.of(targetFree, LocalTime.of(sh, 0)),
+                            end = LocalDateTime.of(targetFree.plusDays(endOff.toLong()), LocalTime.of(eh, 0)),
+                            isAllDayLeave = false,
+                            location = existingShift.location,
+                            description = existingShift.description
+                        )
+                        overrides.put(
+                            targetFree.toString(),
+                            JSONObject()
+                                .put("startHour", sh)
+                                .put("endHour", eh)
+                                .put("endDayOffset", endOff)
+                                .put("desc", existingShift.description)
+                                .put("loc", existingShift.location)
+                        )
+                        currentShifts.add(moved)
+                        changes.add(
+                            CalendarChangeItem(
+                                id = "demo_${UUID.randomUUID()}",
+                                type = ChangeType.ADDED,
+                                calendarId = -1L,
+                                eventId = null,
+                                title = moved.title,
+                                startMs = toMs(moved.start),
+                                endMs = toMs(moved.end),
+                                isAllDay = false,
+                                location = moved.location,
+                                description = moved.description
+                            )
+                        )
+                    }
+                }
+            } else {
+                // Vuorotoive (2=Aamu, 3=Ilta, 4=Yö)
+                val (wantStartH, defaultDurH, wantDesc) = when (typeId) {
+                    2 -> Triple(7, 8, morningDesc)
+                    3 -> Triple(13, 8, eveningDesc)
+                    else -> Triple(21, 10, nightDesc)
+                }
+                if (existingShift != null) {
+                    if (existingShift.start.hour != wantStartH) {
+                        val durH = Duration.between(existingShift.start, existingShift.end).toHours().toInt().coerceIn(4, 12)
+                        val endTotal = wantStartH + durH
+                        val eh = endTotal % 24
+                        val endOff = if (endTotal >= 24) 1 else 0
+                        val modified = WorkShift(
+                            title = shiftTitle,
+                            start = LocalDateTime.of(d, LocalTime.of(wantStartH, 0)),
+                            end = LocalDateTime.of(d.plusDays(endOff.toLong()), LocalTime.of(eh, 0)),
+                            isAllDayLeave = false,
+                            location = existingShift.location,
+                            description = wantDesc
+                        )
+                        overrides.put(
+                            d.toString(),
+                            JSONObject()
+                                .put("startHour", wantStartH)
+                                .put("endHour", eh)
+                                .put("endDayOffset", endOff)
+                                .put("desc", wantDesc)
+                                .put("loc", existingShift.location)
+                        )
+                        currentShifts.remove(existingShift)
+                        currentShifts.add(modified)
+                        changes.add(
+                            CalendarChangeItem(
+                                id = "demo_${UUID.randomUUID()}",
+                                type = ChangeType.MODIFIED,
+                                calendarId = -1L,
+                                eventId = null,
+                                title = modified.title,
+                                startMs = toMs(modified.start),
+                                endMs = toMs(modified.end),
+                                isAllDay = false,
+                                location = modified.location,
+                                description = modified.description,
+                                prevTitle = existingShift.title,
+                                prevStartMs = toMs(existingShift.start),
+                                prevEndMs = toMs(existingShift.end),
+                                prevLocation = existingShift.location,
+                                prevDescription = existingShift.description
+                            )
+                        )
+                    }
+                } else if (!isDayOccupied(d)) {
+                    // Vapaapäivälle toivottu vuoro -> lisätään vuoro ja siirretään toinen vuoro pois samasta jaksosta
+                    val donor = findNearestDonorShiftInPeriod(d)
+                    val durH = if (donor != null) {
+                        Duration.between(donor.start, donor.end).toHours().toInt().coerceIn(4, 12)
+                    } else {
+                        defaultDurH
+                    }
+                    val endTotal = wantStartH + durH
+                    val eh = endTotal % 24
+                    val endOff = if (endTotal >= 24) 1 else 0
+                    val added = WorkShift(
+                        title = shiftTitle,
+                        start = LocalDateTime.of(d, LocalTime.of(wantStartH, 0)),
+                        end = LocalDateTime.of(d.plusDays(endOff.toLong()), LocalTime.of(eh, 0)),
+                        isAllDayLeave = false,
+                        location = unitName,
+                        description = wantDesc
+                    )
+                    overrides.put(
+                        d.toString(),
+                        JSONObject()
+                            .put("startHour", wantStartH)
+                            .put("endHour", eh)
+                            .put("endDayOffset", endOff)
+                            .put("desc", wantDesc)
+                            .put("loc", unitName)
+                    )
+                    currentShifts.add(added)
+                    changes.add(
+                        CalendarChangeItem(
+                            id = "demo_${UUID.randomUUID()}",
+                            type = ChangeType.ADDED,
+                            calendarId = -1L,
+                            eventId = null,
+                            title = added.title,
+                            startMs = toMs(added.start),
+                            endMs = toMs(added.end),
+                            isAllDay = false,
+                            location = added.location,
+                            description = added.description
+                        )
+                    )
+                    if (donor != null) {
+                        val donorDate = donor.start.toLocalDate()
+                        overrides.put(donorDate.toString(), JSONObject().put("removed", true))
+                        currentShifts.remove(donor)
+                        changes.add(
+                            CalendarChangeItem(
+                                id = "demo_${UUID.randomUUID()}",
+                                type = ChangeType.REMOVED,
+                                calendarId = -1L,
+                                eventId = null,
+                                title = donor.title,
+                                startMs = toMs(donor.start),
+                                endMs = toMs(donor.end),
+                                isAllDay = false,
+                                location = donor.location,
+                                description = donor.description,
+                                prevTitle = donor.title,
+                                prevStartMs = toMs(donor.start),
+                                prevEndMs = toMs(donor.end),
+                                prevLocation = donor.location,
+                                prevDescription = donor.description
+                            )
+                        )
+                    }
+                }
+            }
+        }
+
+        if (changes.isNotEmpty()) {
+            prefs.edit().putString(KEY_DEMO_SHIFT_OVERRIDES, overrides.toString()).apply()
+            CalendarChangeTracker.mergeChanges(context, changes)
+        }
+    }
 
     fun getDemoRequestTypes(context: Context): List<RequestTypeOption> = listOf(
         RequestTypeOption(1, str(context, R.string.ui_165e7136)),
@@ -368,6 +746,12 @@ object DemoModeHelper {
                         val target = obj.optInt("targetStatusCode", 50)
                         obj.put("statusCode", target)
                         obj.put("approvedDateMs", nowMs)
+                        if (target == 50 && !obj.optBoolean("calendarApplied", false)) {
+                            obj.put("calendarApplied", true)
+                            demoRequestFromJson(context, obj)?.let { approvedItem ->
+                                applyApprovedDemoRequestToCalendar(context, approvedItem, obj.optInt("typeId", 1))
+                            }
+                        }
                         mutated = true
                     }
                     demoRequestFromJson(context, obj)?.let { item ->
@@ -585,8 +969,16 @@ object DemoModeHelper {
             obj.put("statusCode", target)
             obj.put("approvedDateMs", nowMs)
             obj.put("notified", true)
+            val shouldApplyCal = target == 50 && !obj.optBoolean("calendarApplied", false)
+            if (shouldApplyCal) {
+                obj.put("calendarApplied", true)
+            }
             prefs.edit().putString(KEY_DEMO_CUSTOM_REQUESTS, arr.toString()).apply()
-            return demoRequestFromJson(context, obj)
+            val item = demoRequestFromJson(context, obj)
+            if (shouldApplyCal && item != null) {
+                applyApprovedDemoRequestToCalendar(context, item, obj.optInt("typeId", 1))
+            }
+            return item
         }
         return null
     }
@@ -743,6 +1135,9 @@ object DemoModeHelper {
             .remove(KEY_DEMO_CUSTOM_REQUESTS)
             .remove(KEY_DEMO_DELETED_REQUESTS)
             .remove(KEY_DEMO_REQ_SEQ)
+            .remove(KEY_DEMO_SHIFT_OVERRIDES)
+            .remove(KEY_DEMO_HIGHLIGHT_OTHER)
+            .remove(KEY_DEMO_HOME_UNIT)
             .apply()
         AppCoroutines.launchIo {
             try {

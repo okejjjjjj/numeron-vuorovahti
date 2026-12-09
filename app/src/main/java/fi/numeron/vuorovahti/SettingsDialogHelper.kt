@@ -538,7 +538,7 @@ object SettingsDialogHelper {
         dialogRef = dialog
 
         val initialUserTag = prefs.getString("calendar_user_tag", "").orEmpty().trim()
-        val initialHomeUnit = prefs.getString("home_unit_name", "").orEmpty().trim()
+        val initialHomeUnit = DemoModeHelper.resolveHomeUnitName(context).trim()
         val initialReminderMins = prefs.getInt("reminder_minutes", 15)
         val initialGuardMinutes = prefs.getInt("forgotten_stamp_guard_minutes", 15)
         val initialLivePill = ShiftReminderReceiver.isLivePillEnabled(context)
@@ -829,8 +829,7 @@ object SettingsDialogHelper {
                     .putBoolean(PeriodBalanceManager.PREF_ENABLED, newPeriodBalance)
                     .putBoolean("show_finnish_holidays", newShowHolidays)
                     .putBoolean("show_short_rest_warning", newShortRest)
-                    .putBoolean("highlight_other_location_shifts", newHighlightOther)
-                    .putString("home_unit_name", newHomeUnit)
+
                     .putBoolean(UiStyleHelper.PREF_TINTED_SHIFTS, newTintedShifts)
                     .putBoolean("forgotten_stamp_guard_enabled", newGuardEnabled)
                     .putInt("forgotten_stamp_guard_minutes", guardMins)
@@ -842,6 +841,7 @@ object SettingsDialogHelper {
                     .also { if (newLivePillChecked != null) it.putBoolean(ShiftReminderReceiver.PREF_LIVE_PILL_ENABLED, newLivePillChecked) }
                     .also { if (selectedCal != null) it.putLong("calendar_id", selectedCal.id) }
                     .apply()
+                DemoModeHelper.saveHighlightOtherLocationSetting(context, newHighlightOther, newHomeUnit)
                 UiStyleHelper.setThemeMode(appCtxForSave, selectedThemeMode)
                 DemoModeHelper.setAppLanguage(appCtxForSave, selectedAppLanguage)
                 val newLangEn = DemoModeHelper.isEnglish(appCtxForSave)

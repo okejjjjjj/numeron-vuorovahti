@@ -273,8 +273,8 @@ internal object ShiftDomainUtils {
 
     fun isOtherLocation(context: Context, vararg candidatesRaw: String): Boolean {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        if (!prefs.getBoolean("highlight_other_location_shifts", false)) return false
-        val homeUnitRaw = prefs.getString("home_unit_name", "").orEmpty()
+        if (!DemoModeHelper.isHighlightOtherLocationEnabled(context)) return false
+        val homeUnitRaw = DemoModeHelper.resolveHomeUnitName(context)
         return isOtherLocation(homeUnitRaw, *candidatesRaw)
     }
 
