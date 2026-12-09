@@ -755,7 +755,7 @@ class NativeStampView(
         txtShiftTimes.setTextColor(strongColor)
         txtShiftWorkplace.setTextColor(accentColor)
         txtShiftDetails.setTextColor(secondaryColor)
-        shiftHeroDivider.background = UiStyleHelper.roundedBg(context, borderHex, "#00000000", 99f, 0)
+        shiftHeroDivider.background = UiStyleHelper.roundedBg(context, UiStyleHelper.borderHex(context), "#00000000", 99f, 0)
         txtShiftRemaining.setTextColor(secondaryColor)
         txtNextShift.setTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.textSoftHex(context)))
 
@@ -1462,7 +1462,7 @@ class NativeStampView(
 
         if (state.shiftTimes.isNotEmpty()) {
             txtShiftTimes.visibility = View.VISIBLE
-            val timeParts = state.shiftTimes.split(Regex("\s*[–—-]\s*"), limit = 2)
+            val timeParts = state.shiftTimes.split(Regex("\\s*[–—-]\\s*"), limit = 2)
             txtShiftTimes.text = if (timeParts.size == 2 && timeParts[0].contains(':') && timeParts[1].contains(':')) {
                 "${timeParts[0].trim()}\n${timeParts[1].trim()}"
             } else {
