@@ -922,4 +922,9 @@
     <string name="demo_welcome_ok">Selvä</string>
     <string name="settings_notify_shift_changes_title">Ilmoita uusista ja muuttuneista vuoroista</string>
     <string name="settings_notify_shift_changes_sub">Lähettää ilmoituksen uusista, muuttuneista tai poistuneista työvuoroista myös ilman kalenterisynkronointia.</string>
+    <string name="notif_shifts_updated_title">Työvuoroja päivitetty (%1$s)</string>
+    <string name="notif_shifts_updated_sub_fallback">Napauta nähdäksesi havaitut työvuoromuutokset</string>
+    <string name="notif_shifts_view_changes">Näytä muutokset</string>
+    <string name="cal_chg_local_header">TYÖVUOROMUUTOKSET</string>
+    <string name="cal_chg_local_sub">Havaitut uudet ja muuttuneet työvuorot:</string>
 </resources>

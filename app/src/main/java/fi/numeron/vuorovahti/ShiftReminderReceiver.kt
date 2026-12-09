@@ -1157,10 +1157,14 @@ class ShiftReminderReceiver : BroadcastReceiver() {
                 )
             }
             val detailsLines = shownItems.joinToString("\n")
+            val hasCalendarRevertible = changes.any { it.calendarId != 0L }
             val collapsedText = shownItems.firstOrNull()
-                ?: DemoModeHelper.str(context, R.string.ui_957dc1cb)
+                ?: DemoModeHelper.str(
+                    context,
+                    if (hasCalendarRevertible) R.string.ui_957dc1cb else R.string.notif_shifts_updated_sub_fallback
+                )
 
-            // Avaa sovelluksessa suoraan muutosten muokkaus- ja perumisikkunan
+            // Avaa sovelluksessa muutosten tarkasteluikkunan
             val manageIntent = Intent(context, MainActivity::class.java).apply {
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
                 putExtra("OPEN_CALENDAR_CHANGES", true)
@@ -1172,30 +1176,43 @@ class ShiftReminderReceiver : BroadcastReceiver() {
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
 
-            // Suora pikatoiminto ilmoituksesta: Peru kaikki muutokset
-            val revertAllIntent = Intent(context, InternalReceiver::class.java).apply {
-                action = ACTION_REVERT_ALL_CALENDAR_CHANGES
-            }
-            val revertAllPi = PendingIntent.getBroadcast(
+            val titleText = DemoModeHelper.str(
                 context,
-                NOTIF_ID_CALENDAR_CHANGES + 1,
-                revertAllIntent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                if (hasCalendarRevertible) R.string.notif_cal_updated_title else R.string.notif_shifts_updated_title,
+                summary
             )
 
-            val notification = NotificationCompat.Builder(context, CHANNEL_ID)
+            val builder = NotificationCompat.Builder(context, CHANNEL_ID)
                 .setSmallIcon(android.R.drawable.ic_menu_my_calendar)
-                .setContentTitle(
-                    DemoModeHelper.str(context, R.string.notif_cal_updated_title, summary)
-                )
+                .setContentTitle(titleText)
                 .setContentText(collapsedText)
                 .setStyle(NotificationCompat.BigTextStyle().bigText(detailsLines))
                 .setPriority(NotificationCompat.PRIORITY_HIGH)
                 .setAutoCancel(true)
                 .setContentIntent(managePi)
-                .addAction(android.R.drawable.ic_menu_edit, DemoModeHelper.str(context, R.string.ui_18bbaf38), managePi)
-                .addAction(android.R.drawable.ic_menu_revert, DemoModeHelper.str(context, R.string.ui_7c373b8f), revertAllPi)
-                .build()
+
+            if (hasCalendarRevertible) {
+                val revertAllIntent = Intent(context, InternalReceiver::class.java).apply {
+                    action = ACTION_REVERT_ALL_CALENDAR_CHANGES
+                }
+                val revertAllPi = PendingIntent.getBroadcast(
+                    context,
+                    NOTIF_ID_CALENDAR_CHANGES + 1,
+                    revertAllIntent,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
+                builder
+                    .addAction(android.R.drawable.ic_menu_edit, DemoModeHelper.str(context, R.string.ui_18bbaf38), managePi)
+                    .addAction(android.R.drawable.ic_menu_revert, DemoModeHelper.str(context, R.string.ui_7c373b8f), revertAllPi)
+            } else {
+                builder.addAction(
+                    android.R.drawable.ic_menu_view,
+                    DemoModeHelper.str(context, R.string.notif_shifts_view_changes),
+                    managePi
+                )
+            }
+
+            val notification = builder.build()
 
             nm.notify(NOTIF_ID_CALENDAR_CHANGES, notification)
         }

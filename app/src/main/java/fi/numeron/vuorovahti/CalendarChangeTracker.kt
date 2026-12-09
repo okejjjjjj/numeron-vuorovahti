@@ -578,8 +578,13 @@ object CalendarChangeTracker {
             setPadding(dp(20), dp(4), dp(20), dp(8))
         }
 
+        val allLocalOnly = changes.isNotEmpty() && changes.none { it.calendarId != 0L }
+
         rootLayout.addView(TextView(context).apply {
-            text = DemoModeHelper.str(context, R.string.ui_2d75348a)
+            text = DemoModeHelper.str(
+                context,
+                if (allLocalOnly) R.string.cal_chg_local_header else R.string.ui_2d75348a
+            )
             textSize = 11.5f
             letterSpacing = 0.06f
             setTypeface(null, Typeface.BOLD)
@@ -620,7 +625,10 @@ object CalendarChangeTracker {
             )
         } else {
             rootLayout.addView(TextView(context).apply {
-                text = DemoModeHelper.str(context, R.string.ui_af7df873)
+                text = DemoModeHelper.str(
+                    context,
+                    if (allLocalOnly) R.string.cal_chg_local_sub else R.string.ui_af7df873
+                )
                 setTextColor(textMutedColor)
                 textSize = 12.5f
                 setPadding(0, 0, 0, dp(10))
