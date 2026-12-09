@@ -68,6 +68,11 @@ object FinnishMunicipalities {
     private val TRAILING_SEP_REGEX = Regex("[\\s,;:|/–—-]+$")
     private val MULTI_SPACE_REGEX = Regex("\\s{2,}")
 
+    fun isMunicipality(text: String): Boolean {
+        val norm = text.trim().lowercase()
+        return norm.isNotEmpty() && norm in LOWER_SET
+    }
+
     fun extractMunicipalities(text: String): Set<String> {
         val trimmed = text.trim()
         if (trimmed.isEmpty()) return emptySet()

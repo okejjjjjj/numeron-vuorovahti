@@ -207,6 +207,7 @@ internal object ShiftDomainUtils {
                     .trim()
                 val norm = normalizeUnitToken(trimmed)
                 if (trimmed.length < 2 || norm.length < 2) return
+                if (FinnishMunicipalities.isMunicipality(trimmed)) return
                 if (isSingleWord) {
                     if (norm in UNIT_STOP_WORDS) return
                     if (norm.length < 3 && norm.none { it.isDigit() }) return
@@ -251,6 +252,63 @@ internal object ShiftDomainUtils {
             .take(maxCount)
     }
 
+    @Volatile
+    private var cachedInferredHomeKey: String = ""
+    @Volatile
+    private var cachedInferredHomeAtMs: Long = 0L
+    @Volatile
+    private var cachedInferredHomeMunicipalities: Set<String> = emptySet()
+
+    private fun resolveHomeMunicipalities(context: Context, homeUnitRaw: String): Set<String> {
+        val homeTrimmed = homeUnitRaw.trim()
+        if (homeTrimmed.isEmpty()) return emptySet()
+
+        val direct = FinnishMunicipalities.extractMunicipalities(homeTrimmed)
+        if (direct.isNotEmpty()) return direct
+
+        val isDemo = DemoModeHelper.isDemoEnabled(context)
+        val cacheKey = "$isDemo|${homeTrimmed.lowercase()}"
+        val nowMs = System.currentTimeMillis()
+        if (cachedInferredHomeKey == cacheKey && (nowMs - cachedInferredHomeAtMs) < 30_000L) {
+            return cachedInferredHomeMunicipalities
+        }
+
+        val found = LinkedHashSet<String>()
+        try {
+            val shifts = if (isDemo) {
+                DemoModeHelper.generateDemoWorkShifts(context)
+            } else {
+                CalendarSyncHelper.loadCachedShifts(context).orEmpty()
+            }
+            for (sh in shifts) {
+                if (sh.isAllDayLeave || sh.location.isBlank()) continue
+                if (!isOtherLocation(homeTrimmed, sh.location, sh.title)) {
+                    found.addAll(FinnishMunicipalities.extractMunicipalities(sh.location))
+                }
+            }
+            if (!isDemo && found.isEmpty()) {
+                val curYm = java.time.YearMonth.now()
+                for (ym in listOf(curYm.minusMonths(1), curYm, curYm.plusMonths(1))) {
+                    val mc = NumeronCacheStore.loadMonthDisplayCache(context, ym.year, ym.monthValue) ?: continue
+                    for (day in mc.days.values) {
+                        for (sh in day.shifts) {
+                            if (sh.location.isBlank()) continue
+                            if (!isOtherLocation(homeTrimmed, sh.location, sh.rawTitle)) {
+                                found.addAll(FinnishMunicipalities.extractMunicipalities(sh.location))
+                            }
+                        }
+                    }
+                }
+            }
+        } catch (_: Exception) {
+        }
+
+        cachedInferredHomeKey = cacheKey
+        cachedInferredHomeAtMs = nowMs
+        cachedInferredHomeMunicipalities = found
+        return found
+    }
+
     fun formatDisplayLocation(
         context: Context,
         locationRaw: String,
@@ -261,7 +319,7 @@ internal object ShiftDomainUtils {
         val homeTrimmed = homeUnitRaw.trim()
         if (homeTrimmed.isEmpty()) return trimmed
 
-        val homeMunicipalities = FinnishMunicipalities.extractMunicipalities(homeTrimmed)
+        val homeMunicipalities = resolveHomeMunicipalities(context, homeTrimmed)
         if (homeMunicipalities.isEmpty()) return trimmed
 
         val locMunicipalities = FinnishMunicipalities.extractMunicipalities(trimmed)
