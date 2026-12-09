@@ -775,7 +775,7 @@ class ShiftReminderReceiver : BroadcastReceiver() {
             val nowMs = System.currentTimeMillis()
             val hasTargetTime = targetTimeMs > 0L
             val remainingMs = targetTimeMs - nowMs
-            val hasFutureCountdown = hasTargetTime && remainingMs > 15_000L
+            val hasFutureCountdown = hasTargetTime && remainingMs > 30_000L
             val showLiveCountdownInPill = hasFutureCountdown && remainingMs <= LIVE_PILL_COUNTDOWN_WINDOW_MS
             val defaultWindowStartMs = if (isTest || !hasTargetTime) {
                 nowMs
@@ -823,9 +823,11 @@ class ShiftReminderReceiver : BroadcastReceiver() {
                 .addAction(Notification.Action.Builder(null, dismissLabel, dismissPi).build())
 
             if (showLiveCountdownInPill) {
-                // Viimeisen 5 minuutin aikana jätetään setShortCriticalText pois,
-                // jolloin pillerissä näkyy suoraan juokseva alaspäinlaskuri.
+                // Asetetaan lyhyt minuuttilaskuri setShortCriticalText-kenttään, jotta
+                // myös OxygenOS/OnePlus Live Alerts -pilleri näyttää laskurin eikä katkeavaa otsikkoa.
+                val minsLeft = ((remainingMs + 59_999L) / 60_000L).coerceAtLeast(1L)
                 builder
+                    .setShortCriticalText("$minsLeft min")
                     .setWhen(targetTimeMs)
                     .setShowWhen(true)
                     .setUsesChronometer(true)
@@ -865,7 +867,7 @@ class ShiftReminderReceiver : BroadcastReceiver() {
                 }
                 scheduleLivePillUpdateAlarm(
                     context = context,
-                    triggerAtMs = maxOf(nowMs + 15_000L, nextUpdateMs),
+                    triggerAtMs = maxOf(nowMs + 10_000L, nextUpdateMs),
                     notifId = notifId,
                     smallIconRes = smallIconRes,
                     contentTitle = contentTitle,
