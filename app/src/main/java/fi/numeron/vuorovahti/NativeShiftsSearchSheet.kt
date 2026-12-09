@@ -253,7 +253,7 @@ internal fun NativeShiftsView.showShiftSearchSheet() {
                 )
             }
         } else if (selectedFilter == "REQUESTS") {
-            if (!DemoModeHelper.isDemoEnabled(context)) {
+            run {
                 val cachedReqs = ShiftRequestsHelper.loadDistinctUserRequests(context)
                     .filter { item ->
                         val fromD = item.dateFrom ?: return@filter false

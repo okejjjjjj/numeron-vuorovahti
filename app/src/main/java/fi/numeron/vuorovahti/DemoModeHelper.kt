@@ -13,6 +13,8 @@ import androidx.annotation.StringRes
 import android.content.res.Resources
 import androidx.annotation.ArrayRes
 import android.os.LocaleList
+import org.json.JSONArray
+import org.json.JSONObject
 
 object DemoModeHelper {
 
@@ -189,8 +191,13 @@ object DemoModeHelper {
             location = unitName,
             description = str(context, R.string.ui_0b6cfdee)
         )
+        val nowHour = LocalTime.now().hour
+        val todayShift = when {
+            nowHour < 13 -> demoShift(0, 7, 0, 15, morningDesc)
+            nowHour < 21 -> demoShift(0, 13, 0, 21, eveningDesc)
+            else -> demoShift(0, 21, 1, 7, nightDesc)
+        }
         val pastMorning = demoShift(-2, 7, -2, 15, morningDesc)
-        val todayShift = demoShift(0, 7, 0, 15, morningDesc)
         val partialShift = demoShift(
             1,
             8,
@@ -201,8 +208,8 @@ object DemoModeHelper {
         val sharedEvening = demoShift(2, 13, 2, 21, eveningDesc)
         val sharedLeave = WorkShift(
             leaveTitle,
-            today.plusDays(5).atStartOfDay(),
-            today.plusDays(7).atStartOfDay(),
+            today.plusDays(6).atStartOfDay(),
+            today.plusDays(9).atStartOfDay(),
             true,
             unitName,
             str(context, R.string.ui_db9d273d)
@@ -210,6 +217,8 @@ object DemoModeHelper {
 
         return if ((variant and 1) == 0) {
             listOf(
+                demoShift(-7, 7, -7, 15, morningDesc),
+                demoShift(-6, 13, -6, 21, eveningDesc),
                 pastSickLeave,
                 pastMorning,
                 todayShift,
@@ -217,20 +226,38 @@ object DemoModeHelper {
                 sharedEvening,
                 demoShift(3, 21, 4, 7, nightDesc),
                 sharedLeave,
-                demoShift(8, 12, 8, 20, eveningDesc),
-                demoShift(10, 7, 10, 15, morningDesc)
+                demoShift(10, 7, 10, 15, morningDesc),
+                demoShift(11, 13, 11, 21, eveningDesc),
+                demoShift(12, 7, 12, 15, morningDesc),
+                demoShift(15, 13, 15, 21, eveningDesc),
+                demoShift(16, 7, 16, 15, morningDesc),
+                demoShift(18, 21, 19, 7, nightDesc),
+                demoShift(22, 7, 22, 15, morningDesc),
+                demoShift(23, 13, 23, 21, eveningDesc),
+                demoShift(24, 7, 24, 15, morningDesc),
+                demoShift(26, 13, 26, 21, eveningDesc),
+                demoShift(27, 7, 27, 15, morningDesc)
             )
         } else {
             listOf(
+                demoShift(-7, 13, -7, 21, eveningDesc),
+                demoShift(-6, 7, -6, 15, morningDesc),
                 pastSickLeave,
                 demoShift(-3, 13, -3, 21, eveningDesc),
                 todayShift,
-                demoShift(1, 13, 1, 21, eveningDesc),
                 partialShift,
                 sharedEvening,
                 demoShift(4, 7, 4, 15, morningDesc),
                 sharedLeave,
-                demoShift(9, 21, 10, 7, nightDesc)
+                demoShift(10, 21, 11, 7, nightDesc),
+                demoShift(13, 7, 13, 15, morningDesc),
+                demoShift(14, 13, 14, 21, eveningDesc),
+                demoShift(17, 7, 17, 15, morningDesc),
+                demoShift(18, 13, 18, 21, eveningDesc),
+                demoShift(21, 7, 21, 15, morningDesc),
+                demoShift(22, 21, 23, 7, nightDesc),
+                demoShift(25, 7, 25, 15, morningDesc),
+                demoShift(26, 13, 26, 21, eveningDesc)
             )
         }
     }
@@ -271,9 +298,93 @@ object DemoModeHelper {
         return nowTime
     }
 
+    const val DEMO_REQUEST_DECISION_DELAY_MS = 5L * 60_000L
+    private const val KEY_DEMO_CUSTOM_REQUESTS = "demo_custom_requests_json"
+    private const val KEY_DEMO_DELETED_REQUESTS = "demo_deleted_request_ids"
+    private const val KEY_DEMO_REQ_SEQ = "demo_request_submit_seq"
+
+    fun getDemoRequestTypes(context: Context): List<RequestTypeOption> = listOf(
+        RequestTypeOption(1, str(context, R.string.ui_165e7136)),
+        RequestTypeOption(2, str(context, R.string.notif_default_subtitle)),
+        RequestTypeOption(3, str(context, R.string.demo_req_type_evening)),
+        RequestTypeOption(4, str(context, R.string.demo_req_type_night))
+    )
+
+    private fun resolveDemoRequestTypeLabel(context: Context, typeId: Int): String =
+        getDemoRequestTypes(context).firstOrNull { it.id == typeId }?.label
+            ?: str(context, R.string.ui_165e7136)
+
+    private fun resolveDemoStatusDescription(context: Context, statusCode: Int): String = when (statusCode) {
+        50 -> str(context, R.string.req_status_approved)
+        80 -> str(context, R.string.req_status_rejected)
+        else -> str(context, R.string.req_status_pending)
+    }
+
+    private fun demoRequestFromJson(context: Context, obj: JSONObject): PersonRequestItem? {
+        val id = obj.optInt("id", 0)
+        if (id <= 0) return null
+        val typeId = obj.optInt("typeId", 1)
+        val df = try { LocalDate.parse(obj.optString("dateFrom", "")) } catch (_: Exception) { null } ?: return null
+        val dt = try { LocalDate.parse(obj.optString("dateTo", "")) } catch (_: Exception) { df }
+        val statusCode = obj.optInt("statusCode", 10)
+        val approvedMs = obj.optLong("approvedDateMs", 0L).takeIf { it > 0L }
+        val approvedBy = if (statusCode == 50 || statusCode == 80) "esimies@organisaatio.fi" else ""
+        return PersonRequestItem(
+            id = id,
+            type = resolveDemoRequestTypeLabel(context, typeId),
+            dateFrom = df,
+            dateTo = dt,
+            timeFromText = obj.optString("timeFrom", ""),
+            timeToText = obj.optString("timeTo", ""),
+            info = obj.optString("info", ""),
+            statusCode = statusCode,
+            statusDescription = resolveDemoStatusDescription(context, statusCode),
+            belongsToSeries = false,
+            approvedBy = approvedBy,
+            approvedDateMs = approvedMs
+        )
+    }
+
     fun generateDemoRequests(context: Context): List<PersonRequestItem> {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val today = LocalDate.now()
-        return listOf(
+        val nowMs = System.currentTimeMillis()
+        val deletedIds = prefs.getStringSet(KEY_DEMO_DELETED_REQUESTS, emptySet()).orEmpty()
+            .mapNotNull { it.toIntOrNull() }
+            .toSet()
+
+        val customList = mutableListOf<PersonRequestItem>()
+        val customIds = HashSet<Int>()
+        val rawJson = prefs.getString(KEY_DEMO_CUSTOM_REQUESTS, null)
+        if (!rawJson.isNullOrBlank()) {
+            try {
+                val arr = JSONArray(rawJson)
+                var mutated = false
+                for (i in 0 until arr.length()) {
+                    val obj = arr.optJSONObject(i) ?: continue
+                    val status = obj.optInt("statusCode", 10)
+                    val decisionAt = obj.optLong("decisionAtMs", 0L)
+                    if (status == 10 && decisionAt in 1L..nowMs) {
+                        val target = obj.optInt("targetStatusCode", 50)
+                        obj.put("statusCode", target)
+                        obj.put("approvedDateMs", nowMs)
+                        mutated = true
+                    }
+                    demoRequestFromJson(context, obj)?.let { item ->
+                        if (item.id !in deletedIds) {
+                            customList.add(item)
+                            customIds.add(item.id)
+                        }
+                    }
+                }
+                if (mutated) {
+                    prefs.edit().putString(KEY_DEMO_CUSTOM_REQUESTS, arr.toString()).apply()
+                }
+            } catch (_: Exception) {
+            }
+        }
+
+        val defaults = listOf(
             PersonRequestItem(
                 id = 1,
                 type = str(context, R.string.ui_165e7136),
@@ -286,7 +397,7 @@ object DemoModeHelper {
                 statusDescription = str(context, R.string.req_status_approved),
                 belongsToSeries = false,
                 approvedBy = "esimies@organisaatio.fi",
-                approvedDateMs = System.currentTimeMillis() - 3600_000L * 5
+                approvedDateMs = nowMs - 3600_000L * 5
             ),
             PersonRequestItem(
                 id = 2,
@@ -302,7 +413,292 @@ object DemoModeHelper {
                 approvedBy = "",
                 approvedDateMs = null
             )
+        ).filter { it.id !in deletedIds && it.id !in customIds }
+
+        return (defaults + customList).sortedBy { it.dateFrom ?: LocalDate.MAX }
+    }
+
+    fun buildDemoRequestFormState(
+        context: Context,
+        requestId: Int?,
+        preselectedDate: LocalDate?,
+        preselectedTypeId: Int?
+    ): RequestFormState {
+        val types = getDemoRequestTypes(context)
+        val existing = requestId?.takeIf { it > 0 }?.let { id ->
+            generateDemoRequests(context).firstOrNull { it.id == id }
+        }
+        val isEdit = existing != null
+        val selectedType = when {
+            existing != null -> types.firstOrNull { it.label.equals(existing.type, ignoreCase = true) }?.id ?: 1
+            preselectedTypeId != null && types.any { it.id == preselectedTypeId } -> preselectedTypeId
+            else -> types.first().id
+        }
+        val df = existing?.dateFrom ?: preselectedDate ?: LocalDate.now().plusDays(1)
+        val dt = existing?.dateTo ?: df
+        val isFullDay = existing == null || (existing.timeFromText.isBlank() && existing.timeToText.isBlank())
+        val statusCode = existing?.statusCode ?: 10
+        return RequestFormState(
+            actionUrl = "",
+            hiddenFields = emptyMap(),
+            rowId = existing?.id ?: 0,
+            statusCode = statusCode,
+            statusText = resolveDemoStatusDescription(context, statusCode),
+            requestTypes = types,
+            selectedTypeId = selectedType,
+            isTypeReadOnly = false,
+            isFullDay = isFullDay,
+            showFullDaySwitch = true,
+            isFullDayOnly = false,
+            isOneDayOnly = false,
+            isDateToReadOnly = false,
+            isTimeFromReadOnly = false,
+            isTimeToReadOnly = false,
+            dateFromText = df.format(FMT_FULL_DATE),
+            timeFromText = existing?.timeFromText?.ifBlank { "07:00" } ?: "07:00",
+            dateToText = dt.format(FMT_FULL_DATE),
+            timeToText = existing?.timeToText?.ifBlank { "15:00" } ?: "15:00",
+            infoText = existing?.info.orEmpty(),
+            setupMessage = str(context, R.string.demo_req_setup_note),
+            paymentLockMessage = "",
+            canSave = true,
+            canDelete = isEdit
         )
+    }
+
+    fun saveDemoRequest(
+        context: Context,
+        existingId: Int,
+        typeId: Int,
+        isFullDay: Boolean,
+        dateFrom: LocalDate,
+        timeFrom: String,
+        dateTo: LocalDate,
+        timeTo: String,
+        info: String
+    ): PersonRequestItem {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val arr = try {
+            JSONArray(prefs.getString(KEY_DEMO_CUSTOM_REQUESTS, "[]") ?: "[]")
+        } catch (_: Exception) {
+            JSONArray()
+        }
+        val nowMs = System.currentTimeMillis()
+        val seq = prefs.getInt(KEY_DEMO_REQ_SEQ, 0) + 1
+        val assignedId = if (existingId > 0) {
+            existingId
+        } else {
+            var maxId = 1000
+            for (i in 0 until arr.length()) {
+                val oid = arr.optJSONObject(i)?.optInt("id", 0) ?: 0
+                if (oid > maxId) maxId = oid
+            }
+            maxId + 1
+        }
+        val targetStatus = if (seq % 3 == 0) 80 else 50
+        val decisionAtMs = nowMs + DEMO_REQUEST_DECISION_DELAY_MS
+        val newObj = JSONObject().apply {
+            put("id", assignedId)
+            put("typeId", typeId)
+            put("dateFrom", dateFrom.toString())
+            put("dateTo", dateTo.toString())
+            put("timeFrom", if (isFullDay) "" else timeFrom)
+            put("timeTo", if (isFullDay) "" else timeTo)
+            put("info", info)
+            put("statusCode", 10)
+            put("targetStatusCode", targetStatus)
+            put("decisionAtMs", decisionAtMs)
+            put("approvedDateMs", 0L)
+            put("notified", false)
+        }
+        val updatedArr = JSONArray()
+        for (i in 0 until arr.length()) {
+            val obj = arr.optJSONObject(i) ?: continue
+            if (obj.optInt("id", 0) != assignedId) {
+                updatedArr.put(obj)
+            }
+        }
+        updatedArr.put(newObj)
+
+        val deletedSet = prefs.getStringSet(KEY_DEMO_DELETED_REQUESTS, emptySet())?.toMutableSet() ?: mutableSetOf()
+        deletedSet.remove(assignedId.toString())
+
+        prefs.edit()
+            .putInt(KEY_DEMO_REQ_SEQ, seq)
+            .putString(KEY_DEMO_CUSTOM_REQUESTS, updatedArr.toString())
+            .putStringSet(KEY_DEMO_DELETED_REQUESTS, deletedSet)
+            .apply()
+
+        ShiftReminderReceiver.scheduleDemoRequestDecisionAlarm(context, assignedId, decisionAtMs)
+        return demoRequestFromJson(context, newObj) ?: PersonRequestItem(
+            id = assignedId,
+            type = resolveDemoRequestTypeLabel(context, typeId),
+            dateFrom = dateFrom,
+            dateTo = dateTo,
+            timeFromText = if (isFullDay) "" else timeFrom,
+            timeToText = if (isFullDay) "" else timeTo,
+            info = info,
+            statusCode = 10,
+            statusDescription = resolveDemoStatusDescription(context, 10),
+            belongsToSeries = false,
+            approvedBy = "",
+            approvedDateMs = null
+        )
+    }
+
+    fun deleteDemoRequest(context: Context, requestId: Int): Boolean {
+        if (requestId <= 0) return false
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val arr = try {
+            JSONArray(prefs.getString(KEY_DEMO_CUSTOM_REQUESTS, "[]") ?: "[]")
+        } catch (_: Exception) {
+            JSONArray()
+        }
+        val kept = JSONArray()
+        for (i in 0 until arr.length()) {
+            val obj = arr.optJSONObject(i) ?: continue
+            if (obj.optInt("id", 0) != requestId) {
+                kept.put(obj)
+            }
+        }
+        val deletedSet = prefs.getStringSet(KEY_DEMO_DELETED_REQUESTS, emptySet())?.toMutableSet() ?: mutableSetOf()
+        deletedSet.add(requestId.toString())
+        prefs.edit()
+            .putString(KEY_DEMO_CUSTOM_REQUESTS, kept.toString())
+            .putStringSet(KEY_DEMO_DELETED_REQUESTS, deletedSet)
+            .apply()
+        ShiftReminderReceiver.cancelDemoRequestDecisionAlarm(context, requestId)
+        return true
+    }
+
+    fun processPendingDemoRequestDecision(context: Context, requestId: Int): PersonRequestItem? {
+        if (requestId <= 0 || !isDemoEnabled(context)) return null
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val raw = prefs.getString(KEY_DEMO_CUSTOM_REQUESTS, null) ?: return null
+        val arr = try { JSONArray(raw) } catch (_: Exception) { return null }
+        val nowMs = System.currentTimeMillis()
+        for (i in 0 until arr.length()) {
+            val obj = arr.optJSONObject(i) ?: continue
+            if (obj.optInt("id", 0) != requestId) continue
+            if (obj.optBoolean("notified", false)) return null
+            val target = obj.optInt("targetStatusCode", 50)
+            obj.put("statusCode", target)
+            obj.put("approvedDateMs", nowMs)
+            obj.put("notified", true)
+            prefs.edit().putString(KEY_DEMO_CUSTOM_REQUESTS, arr.toString()).apply()
+            return demoRequestFromJson(context, obj)
+        }
+        return null
+    }
+
+    private fun readDemoStampEntries(context: Context): MutableList<Triple<LocalDate, LocalTime, Boolean>> {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val defaultHist = defaultDemoStampHistory(context)
+        val rawHist = prefs.getString("demo_stamp_history", defaultHist) ?: defaultHist
+        val out = mutableListOf<Triple<LocalDate, LocalTime, Boolean>>()
+        rawHist.lineSequence()
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .forEach { line ->
+                val parts = line.split("|").map { it.trim() }
+                if (parts.size < 3) return@forEach
+                val d = try { LocalDate.parse(parts[0], FMT_FULL_DATE) } catch (_: Exception) { null } ?: return@forEach
+                val t = try { LocalTime.parse(parts[1], FMT_TIME) } catch (_: Exception) { null } ?: return@forEach
+                val isIn = parts[2].equals("Sisään", true) || parts[2].equals("In", true)
+                out.add(Triple(d, t, isIn))
+            }
+        return out
+    }
+
+    private fun writeDemoStampEntries(context: Context, entries: List<Triple<LocalDate, LocalTime, Boolean>>) {
+        val sorted = entries
+            .sortedByDescending { LocalDateTime.of(it.first, it.second) }
+            .take(MAX_DEMO_HISTORY_ROWS)
+        val raw = sorted.joinToString("
+") { (d, t, isIn) ->
+            "${d.format(FMT_FULL_DATE)} | ${t.format(FMT_TIME)} | ${if (isIn) "Sisään" else "Ulos"}"
+        }
+        val latestIn = sorted.firstOrNull()?.third ?: false
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putString("demo_stamp_history", raw)
+            .putBoolean("demo_stamped_in", latestIn)
+            .apply()
+    }
+
+    fun getDemoStampHistoryRows(context: Context): List<StampHistoryRow> {
+        val today = LocalDate.now()
+        return readDemoStampEntries(context).mapIndexed { idx, (d, t, isIn) ->
+            val dayDisplay = if (d == today) str(context, R.string.ui_0f2d125f) else d.format(FMT_FULL_DATE)
+            val dirLabel = str(context, if (isIn) R.string.stamp_dir_in else R.string.stamp_dir_out)
+            StampHistoryRow(
+                rowId = (idx + 1).toString(),
+                dayText = dayDisplay,
+                timeText = t.format(FMT_TIME),
+                directionText = dirLabel,
+                isIn = isIn,
+                typeText = ""
+            )
+        }
+    }
+
+    fun buildDemoStampEditPanelState(context: Context, stampId: Long): StampEditPanelState {
+        val entries = readDemoStampEntries(context)
+        val idx = (stampId - 1L).toInt()
+        val existing = if (stampId > 0L && idx in entries.indices) entries[idx] else null
+        val isInNext = !context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getBoolean("demo_stamped_in", false)
+        val dir = existing?.let { if (it.third) "IN" else "OUT" } ?: if (isInNext) "IN" else "OUT"
+        val date = existing?.first ?: LocalDate.now()
+        val time = existing?.second ?: LocalTime.now().withSecond(0).withNano(0)
+        val summary = existing?.let {
+            val dirLabel = str(context, if (it.third) R.string.stamp_dir_in else R.string.stamp_dir_out)
+            "${it.first.format(FMT_FULL_DATE)} ${it.second.format(FMT_TIME)} • $dirLabel"
+        }.orEmpty()
+        return StampEditPanelState(
+            stampId = if (existing != null) stampId else 0L,
+            currentSummary = summary,
+            direction = dir,
+            reasonCodes = listOf(
+                StampReasonCode(0, str(context, R.string.ui_079a731b)),
+                StampReasonCode(7, str(context, R.string.ui_3ad5a658))
+            ),
+            selectedReasonCodeId = 0,
+            dateText = date.format(FMT_FULL_DATE),
+            isDateLocked = false,
+            timeText = time.format(FMT_TIME),
+            commentText = "",
+            timeWindowHint = str(context, R.string.demo_stamp_hint),
+            canDelete = existing != null,
+            verificationToken = ""
+        )
+    }
+
+    fun saveDemoEditedOrMissingStamp(
+        context: Context,
+        stampId: Long,
+        direction: String,
+        date: LocalDate,
+        time: LocalTime
+    ) {
+        val entries = readDemoStampEntries(context)
+        val isIn = !direction.equals("OUT", ignoreCase = true)
+        val idx = (stampId - 1L).toInt()
+        if (stampId > 0L && idx in entries.indices) {
+            entries[idx] = Triple(date, time, isIn)
+        } else {
+            entries.add(0, Triple(date, time, isIn))
+        }
+        writeDemoStampEntries(context, entries)
+    }
+
+    fun deleteDemoStamp(context: Context, stampId: Long) {
+        val entries = readDemoStampEntries(context)
+        val idx = (stampId - 1L).toInt()
+        if (stampId > 0L && idx in entries.indices) {
+            entries.removeAt(idx)
+            writeDemoStampEntries(context, entries)
+        }
     }
 
     fun generateDemoBulletins(context: Context): List<BulletinItem> {
@@ -345,6 +741,9 @@ object DemoModeHelper {
             .remove("demo_stamped_in")
             .remove("demo_stamp_history")
             .remove("demo_shift_variant")
+            .remove(KEY_DEMO_CUSTOM_REQUESTS)
+            .remove(KEY_DEMO_DELETED_REQUESTS)
+            .remove(KEY_DEMO_REQ_SEQ)
             .apply()
         AppCoroutines.launchIo {
             try {

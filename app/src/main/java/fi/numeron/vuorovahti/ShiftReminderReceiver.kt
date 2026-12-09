@@ -135,6 +135,29 @@ class ShiftReminderReceiver : BroadcastReceiver() {
                 return
             }
 
+            if (action == ACTION_DEMO_REQUEST_DECISION) {
+                val appCtx = context.applicationContext
+                val reqId = intent.getIntExtra("DEMO_REQ_ID", -1)
+                if (reqId > 0 && DemoModeHelper.isDemoEnabled(appCtx)) {
+                    val updated = DemoModeHelper.processPendingDemoRequestDecision(appCtx, reqId)
+                    if (updated != null) {
+                        val dateStr = updated.dateFrom?.format(FMT_DATE_DMY).orEmpty()
+                        val bodyText = if (dateStr.isNotEmpty()) "${updated.type} ($dateStr)" else updated.type
+                        showRequestDecisionNotification(
+                            appCtx,
+                            DemoModeHelper.str(
+                                appCtx,
+                                R.string.notif_req_processed_title,
+                                ShiftRequestsHelper.resolveStatusLabel(appCtx, updated)
+                            ),
+                            bodyText,
+                            updated.id
+                        )
+                    }
+                }
+                return
+            }
+
             if (action == ACTION_REVERT_ALL_CALENDAR_CHANGES) {
                 val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
                 nm.cancel(NOTIF_ID_CALENDAR_CHANGES)
@@ -347,6 +370,7 @@ class ShiftReminderReceiver : BroadcastReceiver() {
         const val ACTION_REVERT_ALL_CALENDAR_CHANGES = "fi.numeron.vuorovahti.ACTION_REVERT_ALL_CALENDAR_CHANGES"
         const val ACTION_DISMISS_STAMP_NOTIF = "fi.numeron.vuorovahti.ACTION_DISMISS_STAMP_NOTIF"
         const val ACTION_LIVE_PILL_UPDATE = "fi.numeron.vuorovahti.ACTION_LIVE_PILL_UPDATE"
+        const val ACTION_DEMO_REQUEST_DECISION = "fi.numeron.vuorovahti.ACTION_DEMO_REQUEST_DECISION"
         private const val LIVE_PILL_COUNTDOWN_WINDOW_MS = 5L * 60_000L
         const val NOTIF_ID_REMINDER_IN = 1001
         const val NOTIF_ID_REMINDER_OUT = 2002
@@ -1270,6 +1294,52 @@ class ShiftReminderReceiver : BroadcastReceiver() {
                 ExistingWorkPolicy.REPLACE,
                 immediateRequest
             )
+        }
+
+        fun scheduleDemoRequestDecisionAlarm(context: Context, requestId: Int, triggerAtMs: Long) {
+            try {
+                val appCtx = context.applicationContext
+                val alarmManager = appCtx.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+                val intent = Intent(appCtx, InternalReceiver::class.java).apply {
+                    action = ACTION_DEMO_REQUEST_DECISION
+                    putExtra("DEMO_REQ_ID", requestId)
+                }
+                val reqCode = 900_000 + (requestId and 0x7FFF)
+                val pi = PendingIntent.getBroadcast(
+                    appCtx,
+                    reqCode,
+                    intent,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
+                if (ShiftReminderScheduler.canScheduleExactAlarms(appCtx)) {
+                    alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMs, pi)
+                } else {
+                    alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMs, pi)
+                }
+            } catch (_: Exception) {
+            }
+        }
+
+        fun cancelDemoRequestDecisionAlarm(context: Context, requestId: Int) {
+            try {
+                val appCtx = context.applicationContext
+                val alarmManager = appCtx.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+                val intent = Intent(appCtx, InternalReceiver::class.java).apply {
+                    action = ACTION_DEMO_REQUEST_DECISION
+                }
+                val reqCode = 900_000 + (requestId and 0x7FFF)
+                val pi = PendingIntent.getBroadcast(
+                    appCtx,
+                    reqCode,
+                    intent,
+                    PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE
+                )
+                if (pi != null) {
+                    alarmManager.cancel(pi)
+                    pi.cancel()
+                }
+            } catch (_: Exception) {
+            }
         }
 
         fun showRequestDecisionNotification(context: Context, title: String, body: String, id: Int) {

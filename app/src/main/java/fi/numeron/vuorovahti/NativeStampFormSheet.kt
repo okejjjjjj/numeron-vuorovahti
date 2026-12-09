@@ -114,22 +114,17 @@ internal fun NativeStampView.showReasonCodeDialog() {
 }
 
 internal fun NativeStampView.showStampFormSheet(stampId: Long?) {
-    if (DemoModeHelper.isDemoEnabled(context)) {
-        Toast.makeText(
-            context,
-            DemoModeHelper.str(context, R.string.ui_62f690b8),
-            Toast.LENGTH_SHORT
-        ).show()
-        return
-    }
-    val baseUrl = UrlNormalizer.getSavedBaseUrl(context)
-    if (baseUrl.isBlank()) {
-        Toast.makeText(
-            context,
-            DemoModeHelper.str(context, R.string.ui_f1bb9f37),
-            Toast.LENGTH_LONG
-        ).show()
-        return
+    val isDemo = DemoModeHelper.isDemoEnabled(context)
+    if (!isDemo) {
+        val baseUrl = UrlNormalizer.getSavedBaseUrl(context)
+        if (baseUrl.isBlank()) {
+            Toast.makeText(
+                context,
+                DemoModeHelper.str(context, R.string.ui_f1bb9f37),
+                Toast.LENGTH_LONG
+            ).show()
+            return
+        }
     }
 
     val targetId = stampId ?: 0L
@@ -676,6 +671,27 @@ internal fun NativeStampView.showStampFormSheet(stampId: Long?) {
                 txtSheetError.visibility = View.VISIBLE
                 return@setOnClickListener
             }
+            if (isDemo) {
+                txtSheetError.visibility = View.GONE
+                DemoModeHelper.saveDemoEditedOrMissingStamp(
+                    context = context,
+                    stampId = panelState.stampId,
+                    direction = selectedDir,
+                    date = selectedDate,
+                    time = selectedTime
+                )
+                UiStyleHelper.performStampSuccessHaptic(context)
+                dialog.dismiss()
+                loadState(forceNetwork = false, fromSwipe = false)
+                ShiftWidgetProvider.updateAllWidgets(context)
+                QuickStampTileService.requestTileUpdate(context)
+                Toast.makeText(
+                    context,
+                    DemoModeHelper.str(context, R.string.ui_2d93a757),
+                    Toast.LENGTH_SHORT
+                ).show()
+                return@setOnClickListener
+            }
             txtSheetError.visibility = View.GONE
             setSheetBusy(true)
             activeStampSheetJob?.cancel()
@@ -740,6 +756,20 @@ internal fun NativeStampView.showStampFormSheet(stampId: Long?) {
                 positiveLabel = DemoModeHelper.str(context, R.string.ui_f8c6aad9),
                 style = UiStyleHelper.ConfirmStyle.DANGER,
                 onPositive = {
+                    if (isDemo) {
+                        DemoModeHelper.deleteDemoStamp(context, panelState.stampId)
+                        UiStyleHelper.performStampSuccessHaptic(context)
+                        dialog.dismiss()
+                        loadState(forceNetwork = false, fromSwipe = false)
+                        ShiftWidgetProvider.updateAllWidgets(context)
+                        QuickStampTileService.requestTileUpdate(context)
+                        Toast.makeText(
+                            context,
+                            DemoModeHelper.str(context, R.string.ui_4d6f1f6b),
+                            Toast.LENGTH_SHORT
+                        ).show()
+                        return@showConfirmBottomSheet
+                    }
                     txtSheetError.visibility = View.GONE
                     setSheetBusy(true)
                     activeStampSheetJob?.cancel()
@@ -815,6 +845,14 @@ internal fun NativeStampView.showStampFormSheet(stampId: Long?) {
     }
 
     dialog.show()
+
+    if (isDemo) {
+        renderStampForm(
+            panelState = DemoModeHelper.buildDemoStampEditPanelState(context, targetId),
+            refreshForgottenInBg = false
+        )
+        return
+    }
 
     val memCachedPanel = NumeronApiClient.getMemoryCachedStampPanel(context, targetId)
     if (memCachedPanel != null) {

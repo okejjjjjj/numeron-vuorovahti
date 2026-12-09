@@ -310,22 +310,16 @@ class NativeRequestsView(
     }
 
     private fun openNewRequest() {
-        if (DemoModeHelper.isDemoEnabled(context)) {
-            Toast.makeText(
-                context,
-                DemoModeHelper.str(context, R.string.ui_68f7d08c),
-                Toast.LENGTH_SHORT
-            ).show()
-            return
-        }
-        val baseUrl = UrlNormalizer.getSavedBaseUrl(context)
-        if (baseUrl.isBlank()) {
-            Toast.makeText(
-                context,
-                DemoModeHelper.str(context, R.string.ui_f1bb9f37),
-                Toast.LENGTH_LONG
-            ).show()
-            return
+        if (!DemoModeHelper.isDemoEnabled(context)) {
+            val baseUrl = UrlNormalizer.getSavedBaseUrl(context)
+            if (baseUrl.isBlank()) {
+                Toast.makeText(
+                    context,
+                    DemoModeHelper.str(context, R.string.ui_f1bb9f37),
+                    Toast.LENGTH_LONG
+                ).show()
+                return
+            }
         }
         openRequestFormSheet(requestId = null)
     }
@@ -818,13 +812,7 @@ class NativeRequestsView(
                 )
                 setPadding(dp(15), dp(14), dp(15), dp(14))
                 setOnClickListener {
-                    if (isDemo) {
-                        Toast.makeText(
-                            context,
-                            DemoModeHelper.str(context, R.string.ui_f64895e6),
-                            Toast.LENGTH_SHORT
-                        ).show()
-                    } else if (baseUrl.isNotBlank()) {
+                    if (isDemo || baseUrl.isNotBlank()) {
                         openRequestFormSheet(requestId = item.id)
                     }
                 }

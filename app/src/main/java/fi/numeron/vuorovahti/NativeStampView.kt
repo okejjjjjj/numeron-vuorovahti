@@ -459,15 +459,7 @@ class NativeStampView(
             minimumHeight = dp(38)
             compoundDrawablePadding = dp(5)
             setOnClickListener {
-                if (DemoModeHelper.isDemoEnabled(context)) {
-                    Toast.makeText(
-                        context,
-                        DemoModeHelper.str(context, R.string.ui_53ac5bd8),
-                        Toast.LENGTH_SHORT
-                    ).show()
-                } else {
-                    showStampFormSheet(stampId = null)
-                }
+                showStampFormSheet(stampId = null)
             }
         }
         stampCard.addView(
@@ -1864,23 +1856,8 @@ class NativeStampView(
     private fun buildDemoState(): StampingPageState {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val isIn = prefs.getBoolean("demo_stamped_in", false)
-        val defaultHist = DemoModeHelper.defaultDemoStampHistory(context)
-        val rawHist = prefs.getString("demo_stamp_history", defaultHist) ?: defaultHist
         val today = LocalDate.now()
-        val todayStr = today.format(FMT_FULL_DATE)
-
-        val rows = rawHist.lineSequence()
-            .map { it.trim() }
-            .filter { it.isNotEmpty() }
-            .mapNotNull { line ->
-                val parts = line.split("|").map { it.trim() }
-                if (parts.size < 3) return@mapNotNull null
-                val dayDisplay = if (parts[0] == todayStr) (DemoModeHelper.str(context, R.string.ui_0f2d125f)) else parts[0]
-                val isRowIn = parts[2].equals("Sisään", true) || parts[2].equals("In", true)
-                val dirLabel = DemoModeHelper.str(context, if (isRowIn) R.string.stamp_dir_in else R.string.stamp_dir_out)
-                StampHistoryRow("", dayDisplay, parts[1], dirLabel, isRowIn, "")
-            }
-            .toList()
+        val rows = DemoModeHelper.getDemoStampHistoryRows(context)
 
         val todayDemoShift = (cachedWorkShifts ?: DemoModeHelper.generateDemoWorkShifts(context))
             .firstOrNull { !it.isAllDayLeave && it.start.toLocalDate() == today }

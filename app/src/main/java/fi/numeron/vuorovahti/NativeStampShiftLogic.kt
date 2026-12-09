@@ -384,7 +384,7 @@ internal fun NativeStampView.renderStampsTable(rows: List<StampHistoryRow>) {
             orientation = HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(4), dp(12), dp(2), dp(12))
-            if (!isDemo && row.rowId.isNotEmpty()) {
+            if (row.rowId.isNotEmpty()) {
                 background = UiStyleHelper.rippleTransparentBg(context, 10f)
                 setOnClickListener { showStampFormSheet(stampId = row.rowId.toLongOrNull()) }
             }
@@ -422,7 +422,7 @@ internal fun NativeStampView.renderStampsTable(rows: List<StampHistoryRow>) {
         }
         rowView.addView(dirBadge, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
 
-        if (!isDemo && row.rowId.isNotEmpty()) {
+        if (row.rowId.isNotEmpty()) {
             val arrow = ImageView(context).apply {
                 setImageDrawable(UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_chevron_small, mutedHex))
                 scaleType = ImageView.ScaleType.CENTER_INSIDE

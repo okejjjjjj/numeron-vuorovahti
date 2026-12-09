@@ -35,22 +35,17 @@ internal fun NativeRequestsView.openRequestFormSheetInternal(
     preselectedDate: LocalDate? = null,
     preselectedTypeId: Int? = null
 ) {
-    if (DemoModeHelper.isDemoEnabled(context)) {
-        Toast.makeText(
-            context,
-            DemoModeHelper.str(context, R.string.ui_1d904340),
-            Toast.LENGTH_SHORT
-        ).show()
-        return
-    }
-    val baseUrl = UrlNormalizer.getSavedBaseUrl(context)
-    if (baseUrl.isBlank()) {
-        Toast.makeText(
-            context,
-            DemoModeHelper.str(context, R.string.ui_f1bb9f37),
-            Toast.LENGTH_LONG
-        ).show()
-        return
+    val isDemo = DemoModeHelper.isDemoEnabled(context)
+    if (!isDemo) {
+        val baseUrl = UrlNormalizer.getSavedBaseUrl(context)
+        if (baseUrl.isBlank()) {
+            Toast.makeText(
+                context,
+                DemoModeHelper.str(context, R.string.ui_f1bb9f37),
+                Toast.LENGTH_LONG
+            ).show()
+            return
+        }
     }
 
     val isEdit = requestId != null && requestId > 0
@@ -278,6 +273,11 @@ internal fun NativeRequestsView.openRequestFormSheetInternal(
                         UiStyleHelper.performTickHaptic(it)
                         typeDialog.dismiss()
                         if (opt.id != selectedTypeId) {
+                            if (isDemo) {
+                                selectedTypeId = opt.id
+                                btnType.text = opt.label
+                                return@setOnClickListener
+                            }
                             val preservedInfo = editInfoRef?.text?.toString().orEmpty()
                             fun applySwitchedTypeState(targetState: RequestFormState) {
                                 val useUsFmt = targetState.dateFromText.contains("/") ||
@@ -642,6 +642,30 @@ internal fun NativeRequestsView.openRequestFormSheetInternal(
                 txtErr.visibility = View.VISIBLE
                 return@setOnClickListener
             }
+            if (isDemo) {
+                txtErr.visibility = View.GONE
+                DemoModeHelper.saveDemoRequest(
+                    context = context,
+                    existingId = activeState.rowId,
+                    typeId = selectedTypeId,
+                    isFullDay = isFullDay,
+                    dateFrom = dateFrom,
+                    timeFrom = timeFrom.format(fmtHm),
+                    dateTo = effectiveEnd,
+                    timeTo = timeTo.format(fmtHm),
+                    info = editInfo.text?.toString()?.trim().orEmpty()
+                )
+                UiStyleHelper.performStampSuccessHaptic(context)
+                dialog.dismiss()
+                refreshAfterWebEdit()
+                onRequestSaved?.invoke()
+                Toast.makeText(
+                    context,
+                    DemoModeHelper.str(context, R.string.demo_req_saved_toast),
+                    Toast.LENGTH_LONG
+                ).show()
+                return@setOnClickListener
+            }
             if (!isEdit) {
                 val anchorMonday = ShiftDomainUtils.resolvePeriodAnchorMonday(context)
                 var blockMsg: String? = null
@@ -714,6 +738,19 @@ internal fun NativeRequestsView.openRequestFormSheetInternal(
                 positiveLabel = DemoModeHelper.str(context, R.string.ui_f8c6aad9),
                 style = UiStyleHelper.ConfirmStyle.DANGER,
                 onPositive = {
+                    if (isDemo) {
+                        DemoModeHelper.deleteDemoRequest(context, activeState.rowId)
+                        UiStyleHelper.performStampSuccessHaptic(context)
+                        dialog.dismiss()
+                        refreshAfterWebEdit()
+                        onRequestSaved?.invoke()
+                        Toast.makeText(
+                            context,
+                            DemoModeHelper.str(context, R.string.ui_7de7c34c),
+                            Toast.LENGTH_SHORT
+                        ).show()
+                        return@showConfirmBottomSheet
+                    }
                     txtErr.visibility = View.GONE
                     setBusy(true)
                     activeFormJob?.cancel()
@@ -805,6 +842,17 @@ internal fun NativeRequestsView.openRequestFormSheetInternal(
     }
 
     dialog.show()
+
+    if (isDemo) {
+        val demoForm = DemoModeHelper.buildDemoRequestFormState(
+            context = context,
+            requestId = requestId,
+            preselectedDate = preselectedDate,
+            preselectedTypeId = preselectedTypeId
+        )
+        populateForm(demoForm, null, preselectedDate)
+        return
+    }
 
     if (memCachedNewForm != null) {
         populateForm(memCachedNewForm, instantMinDate, instantDate)
