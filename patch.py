@@ -1,13 +1,20 @@
 #!/usr/bin/env python3
-# Numeron Vuorovahti - Valmiiksi muuttunut vuoro demotilaan (patch.py)
+# Numeron Vuorovahti - Työvuoromuutosilmoitus ilman kalenterisynkronointia (ilman perumis-/hylkäysnappeja) (patch.py)
 #
-# - Lisää DemoModeHelper.ensureDemoSessionInitialized()-kutsuun yhden valmiiksi muuttuneen
-#   työvuoron (today + 2 pv: 07:00-15:00 -> 13:00-21:00) CalendarChangeTracker.mergeChanges()-listaan,
-#   jotta vuoromuutoskorostus ja Hallitse muutoksia -näkymä näkyvät heti demotilassa.
-# - Siivoaa demo_initial_change_seeded -avaimen clearDemoDataOnExit()-kutsussa.
+# 1. ShiftReminderReceiver.kt:
+#    - showCalendarChangesNotification(): jos kaikki muutokset ovat paikallisia (calendarId == 0L,
+#      eli kalenterisynkronointi ei ole päällä), käyttää otsikkoa "Työvuoroja päivitetty (%1$s)"
+#      eikä lisää "Muokkaa / Peru"- tai "Peru kaikki"-toimintopainikkeita ilmoitukseen
+#      (vain "Näytä muutokset" -painike / ilmoituksen napautus).
+# 2. CalendarChangeTracker.kt:
+#    - showManageChangesDialog(): näyttää paikallisille työvuoromuutoksille otsikon "TYÖVUOROMUUTOKSET"
+#      ja kuvaustekstin "Havaitut muutokset työvuoroissasi:" ilman perumis-/muokkausohjeita.
+# 3. values-fi/strings.xml & values/strings.xml:
+#    - Lisää/päivittää tarvittavat tekstit suomeksi ja englanniksi.
 #
 # Huom: app/build.gradle.kts-versiota ei koroteta, koska .github/workflows/build.yml hoitaa versionkorotuksen.
 
+import re
 import sys
 from pathlib import Path
 
@@ -37,90 +44,204 @@ def write_text_keep_nl(path: Path, content: str, nl: str) -> None:
     path.write_bytes(out.encode("utf-8"))
 
 
-def patch_demo_mode_helper(path: Path) -> bool:
+def upsert_string(text: str, key: str, value: str) -> str:
+    pattern = rf'(<string name="{re.escape(key)}">)[^<]*(</string>)'
+    if re.search(pattern, text):
+        return re.sub(pattern, lambda m: f"{m.group(1)}{value}{m.group(2)}", text, count=1)
+    if "</resources>" in text:
+        return text.replace("</resources>", f'    <string name="{key}">{value}</string>\n</resources>', 1)
+    return text
+
+
+# 1. ShiftReminderReceiver.kt
+def patch_shift_reminder_receiver(path: Path) -> bool:
     text, nl = read_text_keep_nl(path)
     orig = text
 
-    old_key = '    private const val KEY_DEMO_REQUESTS_REV = "demo_requests_rev"'
-    new_key = (
-        '    private const val KEY_DEMO_REQUESTS_REV = "demo_requests_rev"\n'
-        '    private const val KEY_DEMO_INITIAL_CHANGE_SEEDED = "demo_initial_change_seeded"'
-    )
-    if "KEY_DEMO_INITIAL_CHANGE_SEEDED" not in text and old_key in text:
-        text = text.replace(old_key, new_key, 1)
+    old_notif_block = """            val collapsedText = shownItems.firstOrNull()
+                ?: DemoModeHelper.str(context, R.string.ui_957dc1cb)
 
-    old_reset = """            prefs.edit()
-                .putLong(KEY_DEMO_SESSION_START_MS, startMs)
-                .putBoolean(KEY_DEMO_INITIAL_NOTIF_POSTED, false)
-                .apply()"""
-    new_reset = """            prefs.edit()
-                .putLong(KEY_DEMO_SESSION_START_MS, startMs)
-                .putBoolean(KEY_DEMO_INITIAL_NOTIF_POSTED, false)
-                .putBoolean(KEY_DEMO_INITIAL_CHANGE_SEEDED, false)
-                .apply()"""
-    if "putBoolean(KEY_DEMO_INITIAL_CHANGE_SEEDED, false)" not in text and old_reset in text:
-        text = text.replace(old_reset, new_reset, 1)
-
-    old_anchor = """                    ShiftReminderReceiver.scheduleDemoRequestDecisionAlarm(context, 2, decisionAtMs)
-                }
+            // Avaa sovelluksessa suoraan muutosten muokkaus- ja perumisikkunan
+            val manageIntent = Intent(context, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                putExtra("OPEN_CALENDAR_CHANGES", true)
             }
-        }
-        return startMs"""
+            val managePi = PendingIntent.getActivity(
+                context,
+                NOTIF_ID_CALENDAR_CHANGES,
+                manageIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
 
-    new_block = """                    ShiftReminderReceiver.scheduleDemoRequestDecisionAlarm(context, 2, decisionAtMs)
-                }
+            // Suora pikatoiminto ilmoituksesta: Peru kaikki muutokset
+            val revertAllIntent = Intent(context, InternalReceiver::class.java).apply {
+                action = ACTION_REVERT_ALL_CALENDAR_CHANGES
             }
-            if (!prefs.getBoolean(KEY_DEMO_INITIAL_CHANGE_SEEDED, false)) {
-                val changeDate = today.plusDays(2)
-                val shiftTitle = str(context, R.string.notif_default_shift_title)
-                val unitName = str(context, R.string.ui_121a8b54)
-                val morningDesc = str(context, R.string.ui_386c8914)
-                val eveningDesc = str(context, R.string.ui_f50d4143)
-                val prevStartMs = LocalDateTime.of(changeDate, LocalTime.of(7, 0)).atZone(zone).toInstant().toEpochMilli()
-                val prevEndMs = LocalDateTime.of(changeDate, LocalTime.of(15, 0)).atZone(zone).toInstant().toEpochMilli()
-                val newStartMs = LocalDateTime.of(changeDate, LocalTime.of(13, 0)).atZone(zone).toInstant().toEpochMilli()
-                val newEndMs = LocalDateTime.of(changeDate, LocalTime.of(21, 0)).atZone(zone).toInstant().toEpochMilli()
-                val initialChange = CalendarChangeItem(
-                    id = "demo_initial_modified_shift",
-                    type = ChangeType.MODIFIED,
-                    calendarId = -1L,
-                    eventId = null,
-                    title = shiftTitle,
-                    startMs = newStartMs,
-                    endMs = newEndMs,
-                    isAllDay = false,
-                    location = unitName,
-                    description = eveningDesc,
-                    prevTitle = shiftTitle,
-                    prevStartMs = prevStartMs,
-                    prevEndMs = prevEndMs,
-                    prevIsAllDay = false,
-                    prevLocation = unitName,
-                    prevDescription = morningDesc
+            val revertAllPi = PendingIntent.getBroadcast(
+                context,
+                NOTIF_ID_CALENDAR_CHANGES + 1,
+                revertAllIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+
+            val notification = NotificationCompat.Builder(context, CHANNEL_ID)
+                .setSmallIcon(android.R.drawable.ic_menu_my_calendar)
+                .setContentTitle(
+                    DemoModeHelper.str(context, R.string.notif_cal_updated_title, summary)
                 )
-                CalendarChangeTracker.mergeChanges(context, listOf(initialChange))
-                prefs.edit().putBoolean(KEY_DEMO_INITIAL_CHANGE_SEEDED, true).apply()
+                .setContentText(collapsedText)
+                .setStyle(NotificationCompat.BigTextStyle().bigText(detailsLines))
+                .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .setAutoCancel(true)
+                .setContentIntent(managePi)
+                .addAction(android.R.drawable.ic_menu_edit, DemoModeHelper.str(context, R.string.ui_18bbaf38), managePi)
+                .addAction(android.R.drawable.ic_menu_revert, DemoModeHelper.str(context, R.string.ui_7c373b8f), revertAllPi)
+                .build()"""
+
+    new_notif_block = """            val hasCalendarRevertible = changes.any { it.calendarId != 0L }
+            val collapsedText = shownItems.firstOrNull()
+                ?: DemoModeHelper.str(
+                    context,
+                    if (hasCalendarRevertible) R.string.ui_957dc1cb else R.string.notif_shifts_updated_sub_fallback
+                )
+
+            // Avaa sovelluksessa muutosten tarkasteluikkunan
+            val manageIntent = Intent(context, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                putExtra("OPEN_CALENDAR_CHANGES", true)
             }
-        }
-        return startMs"""
+            val managePi = PendingIntent.getActivity(
+                context,
+                NOTIF_ID_CALENDAR_CHANGES,
+                manageIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
 
-    if "demo_initial_modified_shift" not in text and old_anchor in text:
-        text = text.replace(old_anchor, new_block, 1)
+            val titleText = DemoModeHelper.str(
+                context,
+                if (hasCalendarRevertible) R.string.notif_cal_updated_title else R.string.notif_shifts_updated_title,
+                summary
+            )
 
-    old_clear = "            .remove(KEY_DEMO_REQUESTS_REV)\n            .apply()"
-    new_clear = (
-        "            .remove(KEY_DEMO_REQUESTS_REV)\n"
-        "            .remove(KEY_DEMO_INITIAL_CHANGE_SEEDED)\n"
-        "            .apply()"
-    )
-    if "remove(KEY_DEMO_INITIAL_CHANGE_SEEDED)" not in text and old_clear in text:
-        text = text.replace(old_clear, new_clear, 1)
+            val builder = NotificationCompat.Builder(context, CHANNEL_ID)
+                .setSmallIcon(android.R.drawable.ic_menu_my_calendar)
+                .setContentTitle(titleText)
+                .setContentText(collapsedText)
+                .setStyle(NotificationCompat.BigTextStyle().bigText(detailsLines))
+                .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .setAutoCancel(true)
+                .setContentIntent(managePi)
+
+            if (hasCalendarRevertible) {
+                val revertAllIntent = Intent(context, InternalReceiver::class.java).apply {
+                    action = ACTION_REVERT_ALL_CALENDAR_CHANGES
+                }
+                val revertAllPi = PendingIntent.getBroadcast(
+                    context,
+                    NOTIF_ID_CALENDAR_CHANGES + 1,
+                    revertAllIntent,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
+                builder
+                    .addAction(android.R.drawable.ic_menu_edit, DemoModeHelper.str(context, R.string.ui_18bbaf38), managePi)
+                    .addAction(android.R.drawable.ic_menu_revert, DemoModeHelper.str(context, R.string.ui_7c373b8f), revertAllPi)
+            } else {
+                builder.addAction(
+                    android.R.drawable.ic_menu_view,
+                    DemoModeHelper.str(context, R.string.notif_shifts_view_changes),
+                    managePi
+                )
+            }
+
+            val notification = builder.build()"""
+
+    if "val hasCalendarRevertible = changes.any { it.calendarId != 0L }" not in text and old_notif_block in text:
+        text = text.replace(old_notif_block, new_notif_block, 1)
 
     if text != orig:
         write_text_keep_nl(path, text, nl)
-        print("  [PÄIVITETTY] DemoModeHelper.kt: valmiiksi muuttunut demovuoro lisätty")
+        print("  [PÄIVITETTY] ShiftReminderReceiver.kt")
         return True
-    print("  [OK - jo sovellettu] DemoModeHelper.kt")
+    print("  [OK - jo sovellettu] ShiftReminderReceiver.kt")
+    return False
+
+
+# 2. CalendarChangeTracker.kt
+def patch_change_tracker(path: Path) -> bool:
+    text, nl = read_text_keep_nl(path)
+    orig = text
+
+    old_header = """        rootLayout.addView(TextView(context).apply {
+            text = DemoModeHelper.str(context, R.string.ui_2d75348a)
+            textSize = 11.5f"""
+
+    new_header = """        val allLocalOnly = changes.isNotEmpty() && changes.none { it.calendarId != 0L }
+
+        rootLayout.addView(TextView(context).apply {
+            text = DemoModeHelper.str(
+                context,
+                if (allLocalOnly) R.string.cal_chg_local_header else R.string.ui_2d75348a
+            )
+            textSize = 11.5f"""
+
+    if "val allLocalOnly =" not in text and old_header in text:
+        text = text.replace(old_header, new_header, 1)
+
+    old_sub = """        } else {
+            rootLayout.addView(TextView(context).apply {
+                text = DemoModeHelper.str(context, R.string.ui_af7df873)
+                setTextColor(textMutedColor)"""
+
+    new_sub = """        } else {
+            rootLayout.addView(TextView(context).apply {
+                text = DemoModeHelper.str(
+                    context,
+                    if (allLocalOnly) R.string.cal_chg_local_sub else R.string.ui_af7df873
+                )
+                setTextColor(textMutedColor)"""
+
+    if "R.string.cal_chg_local_sub" not in text and old_sub in text:
+        text = text.replace(old_sub, new_sub, 1)
+
+    if text != orig:
+        write_text_keep_nl(path, text, nl)
+        print("  [PÄIVITETTY] CalendarChangeTracker.kt")
+        return True
+    print("  [OK - jo sovellettu] CalendarChangeTracker.kt")
+    return False
+
+
+# 3. strings.xml (FI & EN)
+STRINGS_FI = [
+    ("notif_shifts_updated_title", "Työvuoroja päivitetty (%1$s)"),
+    ("notif_shifts_updated_sub_fallback", "Napauta nähdäksesi havaitut työvuoromuutokset"),
+    ("notif_shifts_view_changes", "Näytä muutokset"),
+    ("cal_chg_local_header", "TYÖVUOROMUUTOKSET"),
+    ("cal_chg_local_sub", "Havaitut uudet ja muuttuneet työvuorot:"),
+]
+
+STRINGS_EN = [
+    ("notif_shifts_updated_title", "Work shifts updated (%1$s)"),
+    ("notif_shifts_updated_sub_fallback", "Tap to view detected shift changes"),
+    ("notif_shifts_view_changes", "View changes"),
+    ("cal_chg_local_header", "SHIFT CHANGES"),
+    ("cal_chg_local_sub", "Detected new and modified work shifts:"),
+]
+
+
+def patch_strings(path: Path, is_fi: bool) -> bool:
+    text, nl = read_text_keep_nl(path)
+    orig = text
+
+    pairs = STRINGS_FI if is_fi else STRINGS_EN
+    for key, val in pairs:
+        text = upsert_string(text, key, val)
+
+    if text != orig:
+        write_text_keep_nl(path, text, nl)
+        print(f"  [PÄIVITETTY] {path.parent.name}/{path.name}")
+        return True
+    print(f"  [OK - jo sovellettu] {path.parent.name}/{path.name}")
     return False
 
 
@@ -130,12 +251,31 @@ def main() -> int:
         print("[VIRHE] Projektin juurihakemistoa ei löytynyt.")
         return 1
 
-    dmh = root / "app/src/main/java/fi/numeron/vuorovahti/DemoModeHelper.kt"
-    if not dmh.exists():
-        print("[VIRHE] Tiedostoa ei löytynyt: DemoModeHelper.kt")
-        return 1
+    pkg = root / "app/src/main/java/fi/numeron/vuorovahti"
+    changed = 0
 
-    changed = 1 if patch_demo_mode_helper(dmh) else 0
+    for fname, fn in [
+        ("ShiftReminderReceiver.kt", patch_shift_reminder_receiver),
+        ("CalendarChangeTracker.kt", patch_change_tracker),
+    ]:
+        p = pkg / fname
+        if not p.exists():
+            print(f"[VIRHE] Tiedostoa ei löytynyt: {fname}")
+            return 1
+        if fn(p):
+            changed += 1
+
+    for rel, is_fi in [
+        ("app/src/main/res/values-fi/strings.xml", True),
+        ("app/src/main/res/values/strings.xml", False),
+    ]:
+        sp = root / rel
+        if not sp.exists():
+            print(f"[VIRHE] Tiedostoa ei löytynyt: {rel}")
+            return 1
+        if patch_strings(sp, is_fi):
+            changed += 1
+
     print(f"\nValmis! Muokattuja tiedostoja: {changed}.")
     print("Huom: app/build.gradle.kts-versiota ei korotettu, koska build.yml hoitaa versionkorotuksen.")
     return 0
