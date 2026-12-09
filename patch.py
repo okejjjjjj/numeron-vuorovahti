@@ -1,31 +1,24 @@
 #!/usr/bin/env python3
-# Numeron Vuorovahti - Demotilan ensiavaus (5 min vuoro, 3 min toive, tervetulokortti) & demotilan auditointikorjaukset (patch.py)
+# Numeron Vuorovahti - MainActivity.kt-korjaus & vuoromuutosilmoitukset ilman kalenterisynkronointia (patch.py)
 #
-# 1. DemoModeHelper.kt:
-#    - Ankkuroi demosession alun (demo_session_start_ms): tämän päivän demovuoro alkaa 5 min päästä
-#      (kesto 8 h) ja kuluu oikeasti nollaan
-#    - Ajastaa valmiin odottavan toiveen (id=2) hyväksyttäväksi varmasti 3 min kuluttua ilmoituksen
-#      ja kalenterimuutoksen kera
-#    - Pitää leimausmuistutukset oletuksena päällä demossa (erillisellä demo-avaimella) ja käynnistää
-#      heti 5 min alkavan vuoron Live-ilmoituksen, kun ilmoituslupa on kunnossa
-#    - Lisää getDemoRequestsRevision / bumpDemoRequestsRevision ja revertDemoCalendarChange
-#    - Siivoaa kaikki uudet demo-avaimet, hälytykset ja demoilmoitukset clearDemoDataOnExit()-kutsussa
-# 2. MainActivity.kt:
-#    - Näyttää ensimmäisellä avauksella demotilassa tervetulokortin (5 min vuoro, 3 min toive,
-#      valinnainen ilmoituslupapyyntö pikaleimauksen testaamiseen)
-#    - Käynnistää alkavan demovuoron ilmoituksen heti kun ilmoituslupa myönnetään
-# 3. ShiftReminderScheduler.kt:
-#    - Käyttää demotilassa DemoModeHelper.generateDemoWorkShifts() ja isShiftRemindersEnabled()
-# 4. ShiftSummaryCardsHelper.kt:
-#    - Näyttää demotoiveet myös kuukausi- ja jaksokoosteissa
-# 5. NativeShiftsWeekListSheet.kt:
-#    - Sallii "+ Toive" -pikalisäyksen viikkoluettelossa myös demotilassa
-# 6. ShiftRequestsHelper.kt:
-#    - Palauttaa DemoModeHelper.getDemoRequestsRevision() demotilassa, jotta kalenteri päivittyy heti
-# 7. CalendarChangeTracker.kt:
-#    - Tukee demokalenterimuutosten kumoamista (calendarId == -1L) Hallitse muutoksia -dialogissa
-# 8. values-fi/strings.xml & values/strings.xml:
-#    - Lisää tervetulokortin tekstit suomeksi ja englanniksi
+# 1. MainActivity.kt:
+#    - Korjaa maybeShowDemoWelcomeCard()-funktion:
+#      * UiStyleHelper.createBottomSheetDialog(this, root) (contentView annetaan kutsussa, ei setContentView)
+#      * UiStyleHelper.rippleHairlineBg(..., strokeHex = null) (poistaa virheellisen rippleRoundedBg-viittauksen)
+#    - Huomioi notify_shift_changes_enabled ilmoituslupapyynnössä
+# 2. ShiftReminderReceiver.kt:
+#    - Lisää notify_shift_changes_enabled (oletus true) taustasynkronoinnin ehtoihin
+#    - Kun kalenterisynkronointi on pois päältä, vertaa taustahaussa uusia vuoroja aiemmin välimuistiin
+#      tallennettuihin vuoroihin, kirjaa muutokset CalendarChangeTracker.mergeChanges()-metodilla
+#      (calendarId = 0L) ja lähettää normaalin muutosilmoituksen
+# 3. CalendarChangeTracker.kt:
+#    - Piilottaa Hallitse muutoksia -dialogissa Muokkaa/Kumoa-napit paikallisilta (calendarId == 0L)
+#      muutoksilta, joilla ei ole tapahtumaa Androidin kalenterissa
+# 4. SettingsNotifTabBuilder.kt & SettingsDialogHelper.kt:
+#    - Lisää Ilmoitukset-välilehdelle kytkimen "Ilmoita uusista ja muuttuneista vuoroista"
+#      (notify_shift_changes_enabled, oletus päällä)
+# 5. values-fi/strings.xml & values/strings.xml:
+#    - Lisää uuden asetuskytkimen tekstit suomeksi ja englanniksi
 #
 # Huom: app/build.gradle.kts-versiota ei koroteta, koska .github/workflows/build.yml hoitaa versionkorotuksen.
 
@@ -84,414 +77,13 @@ def upsert_string(text: str, key: str, value: str) -> str:
     return text
 
 
-# 1. DemoModeHelper.kt
-def patch_demo_mode_helper(path: Path) -> bool:
-    text, nl = read_text_keep_nl(path)
-    orig = text
-
-    text = ensure_imports(
-        text,
-        [
-            "android.app.NotificationManager",
-            "java.time.Instant",
-        ],
-    )
-
-    # 1a. Anchor todayShift to demo_session_start_ms + 5 min
-    old_today_shift = """        val nowHour = LocalTime.now().hour
-        val todayShift = when {
-            nowHour < 13 -> demoShift(0, 7, 0, 15, morningDesc)
-            nowHour < 21 -> demoShift(0, 13, 0, 21, eveningDesc)
-            else -> demoShift(0, 21, 1, 7, nightDesc)
-        }"""
-
-    new_today_shift = """        val todayStart = getDemoTodayShiftStart(context)
-        val todayDesc = when {
-            todayStart.hour < 13 -> morningDesc
-            todayStart.hour < 21 -> eveningDesc
-            else -> nightDesc
-        }
-        val todayShift = WorkShift(
-            title = shiftTitle,
-            start = todayStart,
-            end = todayStart.plusHours(8),
-            isAllDayLeave = false,
-            location = unitName,
-            description = todayDesc
-        )"""
-
-    if "getDemoTodayShiftStart(context)" not in text and old_today_shift in text:
-        text = text.replace(old_today_shift, new_today_shift, 1)
-
-    # 1b. Add demo session & notification helpers right after KEY_DEMO_HOME_UNIT
-    old_home_key = '    private const val KEY_DEMO_HOME_UNIT = "demo_home_unit_name"'
-    new_session_helpers = """    private const val KEY_DEMO_HOME_UNIT = "demo_home_unit_name"
-    private const val KEY_DEMO_SESSION_START_MS = "demo_session_start_ms"
-    private const val KEY_DEMO_WELCOME_DISMISSED = "demo_welcome_dismissed"
-    private const val KEY_DEMO_INITIAL_NOTIF_POSTED = "demo_initial_notif_posted"
-    private const val KEY_DEMO_SHIFT_REMINDERS = "demo_shift_reminders_enabled"
-    private const val KEY_DEMO_REQUESTS_REV = "demo_requests_rev"
-    private const val DEMO_INITIAL_SHIFT_LEAD_MS = 5L * 60_000L
-    private const val DEMO_INITIAL_REQUEST_DECISION_DELAY_MS = 3L * 60_000L
-
-    fun isShiftRemindersEnabled(context: Context): Boolean {
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        return if (isDemoEnabled(context)) {
-            prefs.getBoolean(KEY_DEMO_SHIFT_REMINDERS, true)
-        } else {
-            prefs.getBoolean("shift_reminders_enabled", true)
-        }
-    }
-
-    fun getDemoRequestsRevision(context: Context): Long =
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getLong(KEY_DEMO_REQUESTS_REV, 1L)
-
-    private fun bumpDemoRequestsRevision(context: Context) {
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val next = prefs.getLong(KEY_DEMO_REQUESTS_REV, 1L) + 1L
-        prefs.edit().putLong(KEY_DEMO_REQUESTS_REV, next).apply()
-    }
-
-    fun ensureDemoSessionInitialized(context: Context): Long {
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val nowMs = System.currentTimeMillis()
-        val zone = ZoneId.systemDefault()
-        val today = LocalDate.now()
-        var startMs = prefs.getLong(KEY_DEMO_SESSION_START_MS, 0L)
-        val sameDay = startMs > 0L && Instant.ofEpochMilli(startMs).atZone(zone).toLocalDate() == today
-        if (!sameDay) {
-            startMs = nowMs
-            prefs.edit()
-                .putLong(KEY_DEMO_SESSION_START_MS, startMs)
-                .putBoolean(KEY_DEMO_INITIAL_NOTIF_POSTED, false)
-                .apply()
-        }
-
-        if (isDemoEnabled(context)) {
-            val deletedIds = prefs.getStringSet(KEY_DEMO_DELETED_REQUESTS, emptySet()).orEmpty()
-            if ("2" !in deletedIds) {
-                val arr = try {
-                    JSONArray(prefs.getString(KEY_DEMO_CUSTOM_REQUESTS, "[]") ?: "[]")
-                } catch (_: Exception) {
-                    JSONArray()
-                }
-                var hasDefaultPending = false
-                for (i in 0 until arr.length()) {
-                    if (arr.optJSONObject(i)?.optInt("id", 0) == 2) {
-                        hasDefaultPending = true
-                        break
-                    }
-                }
-                if (!hasDefaultPending) {
-                    val decisionAtMs = startMs + DEMO_INITIAL_REQUEST_DECISION_DELAY_MS
-                    val reqDate = today.plusDays(14)
-                    val pendingObj = JSONObject().apply {
-                        put("id", 2)
-                        put("typeId", 2)
-                        put("dateFrom", reqDate.toString())
-                        put("dateTo", reqDate.toString())
-                        put("timeFrom", "")
-                        put("timeTo", "")
-                        put("info", "")
-                        put("statusCode", 10)
-                        put("targetStatusCode", 50)
-                        put("decisionAtMs", decisionAtMs)
-                        put("approvedDateMs", 0L)
-                        put("notified", false)
-                    }
-                    arr.put(pendingObj)
-                    prefs.edit().putString(KEY_DEMO_CUSTOM_REQUESTS, arr.toString()).apply()
-                    bumpDemoRequestsRevision(context)
-                    ShiftReminderReceiver.scheduleDemoRequestDecisionAlarm(context, 2, decisionAtMs)
-                }
-            }
-        }
-        return startMs
-    }
-
-    fun getDemoTodayShiftStart(context: Context): LocalDateTime {
-        val startMs = ensureDemoSessionInitialized(context)
-        val zone = ZoneId.systemDefault()
-        return Instant.ofEpochMilli(startMs + DEMO_INITIAL_SHIFT_LEAD_MS)
-            .atZone(zone)
-            .toLocalDateTime()
-            .withSecond(0)
-            .withNano(0)
-    }
-
-    fun shouldShowDemoWelcome(context: Context): Boolean {
-        if (!isDemoEnabled(context)) return false
-        return !context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .getBoolean(KEY_DEMO_WELCOME_DISMISSED, false)
-    }
-
-    fun markDemoWelcomeDismissed(context: Context) {
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .edit()
-            .putBoolean(KEY_DEMO_WELCOME_DISMISSED, true)
-            .apply()
-    }
-
-    fun triggerDemoUpcomingShiftNotificationIfReady(context: Context): Boolean {
-        if (!isDemoEnabled(context)) return false
-        if (!ShiftReminderReceiver.canPostNotifications(context)) return false
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        if (prefs.getBoolean(KEY_DEMO_INITIAL_NOTIF_POSTED, false)) return false
-        if (prefs.getBoolean("demo_stamped_in", false)) return false
-
-        val startDt = getDemoTodayShiftStart(context)
-        val zone = ZoneId.systemDefault()
-        val targetMs = startDt.atZone(zone).toInstant().toEpochMilli()
-        val remainingMs = targetMs - System.currentTimeMillis()
-        if (remainingMs !in 15_000L..(10L * 60_000L)) return false
-
-        prefs.edit().putBoolean(KEY_DEMO_INITIAL_NOTIF_POSTED, true).apply()
-        ShiftReminderReceiver().showReminderNotification(
-            context = context,
-            shiftTitle = str(context, R.string.ui_121a8b54),
-            timeStr = startDt.toLocalTime().format(FMT_TIME),
-            isEnding = false,
-            isTest = false,
-            rescheduleNext = false,
-            targetTimeMs = targetMs,
-            overrideLivePill = true
-        )
-        return true
-    }
-
-    fun revertDemoCalendarChange(context: Context, item: CalendarChangeItem): Boolean {
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val overrides = try {
-            JSONObject(prefs.getString(KEY_DEMO_SHIFT_OVERRIDES, "{}") ?: "{}")
-        } catch (_: Exception) {
-            JSONObject()
-        }
-        val zone = ZoneId.systemDefault()
-        val dateKey = Instant.ofEpochMilli(item.startMs).atZone(zone).toLocalDate().toString()
-        when (item.type) {
-            ChangeType.ADDED -> {
-                overrides.remove(dateKey)
-            }
-            ChangeType.MODIFIED, ChangeType.REMOVED -> {
-                val prevStart = item.prevStartMs
-                val prevEnd = item.prevEndMs
-                if (prevStart != null && prevEnd != null && prevStart > 0L && prevEnd > 0L) {
-                    val ps = Instant.ofEpochMilli(prevStart).atZone(zone).toLocalDateTime()
-                    val pe = Instant.ofEpochMilli(prevEnd).atZone(zone).toLocalDateTime()
-                    val endOff = if (pe.toLocalDate().isAfter(ps.toLocalDate())) 1 else 0
-                    overrides.put(
-                        dateKey,
-                        JSONObject()
-                            .put("startHour", ps.hour)
-                            .put("endHour", pe.hour)
-                            .put("endDayOffset", endOff)
-                            .put("desc", item.prevDescription ?: item.description)
-                            .put("loc", item.prevLocation ?: item.location)
-                    )
-                } else {
-                    overrides.remove(dateKey)
-                }
-            }
-        }
-        prefs.edit().putString(KEY_DEMO_SHIFT_OVERRIDES, overrides.toString()).apply()
-        return true
-    }"""
-
-    if "KEY_DEMO_SESSION_START_MS" not in text and old_home_key in text:
-        text = text.replace(old_home_key, new_session_helpers, 1)
-
-    # 1c. Ensure generateDemoRequests initializes demo session & bumps revision on mutation
-    old_gen_req_start = """    fun generateDemoRequests(context: Context): List<PersonRequestItem> {
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)"""
-
-    new_gen_req_start = """    fun generateDemoRequests(context: Context): List<PersonRequestItem> {
-        ensureDemoSessionInitialized(context)
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)"""
-
-    if "ensureDemoSessionInitialized(context)\n        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)" not in text and old_gen_req_start in text:
-        text = text.replace(old_gen_req_start, new_gen_req_start, 1)
-
-    old_gen_mutated = """                if (mutated) {
-                    prefs.edit().putString(KEY_DEMO_CUSTOM_REQUESTS, arr.toString()).apply()
-                }"""
-
-    new_gen_mutated = """                if (mutated) {
-                    prefs.edit().putString(KEY_DEMO_CUSTOM_REQUESTS, arr.toString()).apply()
-                    bumpDemoRequestsRevision(context)
-                }"""
-
-    if "bumpDemoRequestsRevision(context)\n                }" not in text and old_gen_mutated in text:
-        text = text.replace(old_gen_mutated, new_gen_mutated, 1)
-
-    # 1d. Bump revision on saveDemoRequest, deleteDemoRequest, processPendingDemoRequestDecision
-    old_save_alarm = "        ShiftReminderReceiver.scheduleDemoRequestDecisionAlarm(context, assignedId, decisionAtMs)"
-    new_save_alarm = "        bumpDemoRequestsRevision(context)\n        ShiftReminderReceiver.scheduleDemoRequestDecisionAlarm(context, assignedId, decisionAtMs)"
-    if "bumpDemoRequestsRevision(context)\n        ShiftReminderReceiver.scheduleDemoRequestDecisionAlarm" not in text and old_save_alarm in text:
-        text = text.replace(old_save_alarm, new_save_alarm, 1)
-
-    old_del_alarm = "        ShiftReminderReceiver.cancelDemoRequestDecisionAlarm(context, requestId)"
-    new_del_alarm = "        bumpDemoRequestsRevision(context)\n        ShiftReminderReceiver.cancelDemoRequestDecisionAlarm(context, requestId)"
-    if "bumpDemoRequestsRevision(context)\n        ShiftReminderReceiver.cancelDemoRequestDecisionAlarm" not in text and old_del_alarm in text:
-        text = text.replace(old_del_alarm, new_del_alarm, 1)
-
-    old_proc_save = """            prefs.edit().putString(KEY_DEMO_CUSTOM_REQUESTS, arr.toString()).apply()
-            val item = demoRequestFromJson(context, obj)"""
-    new_proc_save = """            prefs.edit().putString(KEY_DEMO_CUSTOM_REQUESTS, arr.toString()).apply()
-            bumpDemoRequestsRevision(context)
-            val item = demoRequestFromJson(context, obj)"""
-    if "bumpDemoRequestsRevision(context)\n            val item = demoRequestFromJson(context, obj)" not in text and old_proc_save in text:
-        text = text.replace(old_proc_save, new_proc_save, 1)
-
-    # 1e. Clear all new keys + cancel demo request alarms + dismiss demo notifications in clearDemoDataOnExit
-    old_clear_block = """        val prefs = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        prefs.edit()
-            .remove("last_calendar_sync_ms")
-            .remove("scheduled_alarm_req_codes")
-            .remove("scheduled_guard_req_codes")
-            .remove("next_reminder_ms")
-            .remove("next_reminder_label")
-            .remove("demo_stamped_in")
-            .remove("demo_stamp_history")
-            .remove("demo_shift_variant")
-            .remove(KEY_DEMO_CUSTOM_REQUESTS)
-            .remove(KEY_DEMO_DELETED_REQUESTS)
-            .remove(KEY_DEMO_REQ_SEQ)
-            .remove(KEY_DEMO_SHIFT_OVERRIDES)
-            .remove(KEY_DEMO_HIGHLIGHT_OTHER)
-            .remove(KEY_DEMO_HOME_UNIT)
-            .apply()"""
-
-    new_clear_block = """        val prefs = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        try {
-            ShiftReminderReceiver.cancelDemoRequestDecisionAlarm(appCtx, 2)
-            val rawReqs = prefs.getString(KEY_DEMO_CUSTOM_REQUESTS, null)
-            if (!rawReqs.isNullOrBlank()) {
-                val arr = JSONArray(rawReqs)
-                for (i in 0 until arr.length()) {
-                    val rid = arr.optJSONObject(i)?.optInt("id", 0) ?: 0
-                    if (rid > 0) ShiftReminderReceiver.cancelDemoRequestDecisionAlarm(appCtx, rid)
-                }
-            }
-            val nm = appCtx.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
-            nm?.cancel(ShiftReminderReceiver.NOTIF_ID_REMINDER_IN)
-            nm?.cancel(ShiftReminderReceiver.NOTIF_ID_REMINDER_OUT)
-            ShiftReminderReceiver.cancelLivePillUpdateAlarm(appCtx, ShiftReminderReceiver.NOTIF_ID_REMINDER_IN)
-            ShiftReminderReceiver.cancelLivePillUpdateAlarm(appCtx, ShiftReminderReceiver.NOTIF_ID_REMINDER_OUT)
-        } catch (_: Exception) {
-        }
-        prefs.edit()
-            .remove("last_calendar_sync_ms")
-            .remove("scheduled_alarm_req_codes")
-            .remove("scheduled_guard_req_codes")
-            .remove("next_reminder_ms")
-            .remove("next_reminder_label")
-            .remove("demo_stamped_in")
-            .remove("demo_stamp_history")
-            .remove("demo_shift_variant")
-            .remove(KEY_DEMO_CUSTOM_REQUESTS)
-            .remove(KEY_DEMO_DELETED_REQUESTS)
-            .remove(KEY_DEMO_REQ_SEQ)
-            .remove(KEY_DEMO_SHIFT_OVERRIDES)
-            .remove(KEY_DEMO_HIGHLIGHT_OTHER)
-            .remove(KEY_DEMO_HOME_UNIT)
-            .remove(KEY_DEMO_SESSION_START_MS)
-            .remove(KEY_DEMO_WELCOME_DISMISSED)
-            .remove(KEY_DEMO_INITIAL_NOTIF_POSTED)
-            .remove(KEY_DEMO_SHIFT_REMINDERS)
-            .remove(KEY_DEMO_REQUESTS_REV)
-            .apply()"""
-
-    if "remove(KEY_DEMO_SESSION_START_MS)" not in text and old_clear_block in text:
-        text = text.replace(old_clear_block, new_clear_block, 1)
-
-    if text != orig:
-        write_text_keep_nl(path, text, nl)
-        print("  [PÄIVITETTY] DemoModeHelper.kt")
-        return True
-    print("  [OK - jo sovellettu] DemoModeHelper.kt")
-    return False
-
-
-# 2. MainActivity.kt
+# 1. MainActivity.kt
 def patch_main_activity(path: Path) -> bool:
     text, nl = read_text_keep_nl(path)
     orig = text
 
-    text = ensure_imports(
-        text,
-        [
-            "android.util.TypedValue",
-            "android.widget.LinearLayout",
-        ],
-    )
-
-    old_req_const = "        private const val REQ_PERMS_MANUAL_SYNC = 103"
-    new_req_const = (
-        "        private const val REQ_PERMS_MANUAL_SYNC = 103\n"
-        "        private const val REQ_PERMS_DEMO_WELCOME = 104"
-    )
-    if "REQ_PERMS_DEMO_WELCOME" not in text and old_req_const in text:
-        text = text.replace(old_req_const, new_req_const, 1)
-
-    old_oncreate_post = """        if (shouldRequestPermsAfterRecreate) {
-            window.decorView.post {
-                if (!isFinishing && !isDestroyed) {
-                    requestNeededPermissionsForSettings()
-                }
-            }
-        }"""
-
-    new_oncreate_post = """        window.decorView.post {
-            if (!isFinishing && !isDestroyed) {
-                if (shouldRequestPermsAfterRecreate) {
-                    requestNeededPermissionsForSettings()
-                }
-                maybeShowDemoWelcomeCard()
-            }
-        }"""
-
-    if "maybeShowDemoWelcomeCard()" not in text and old_oncreate_post in text:
-        text = text.replace(old_oncreate_post, new_oncreate_post, 1)
-
-    old_onsaved = """                    navigateToTab(currentTab)
-                    requestNeededPermissionsForSettings()"""
-    new_onsaved = """                    navigateToTab(currentTab)
-                    requestNeededPermissionsForSettings()
-                    maybeShowDemoWelcomeCard()"""
-    if "requestNeededPermissionsForSettings()\n                    maybeShowDemoWelcomeCard()" not in text and old_onsaved in text:
-        text = text.replace(old_onsaved, new_onsaved, 1)
-
-    old_perm_branch = """            REQ_PERMS_MANUAL_SYNC -> {
-                startCalendarSync(allowPermissionPrompt = false)
-            }"""
-
-    new_perm_branch = """            REQ_PERMS_MANUAL_SYNC -> {
-                startCalendarSync(allowPermissionPrompt = false)
-            }
-            REQ_PERMS_DEMO_WELCOME -> {
-                if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) {
-                    DemoModeHelper.triggerDemoUpcomingShiftNotificationIfReady(this)
-                    val appCtx = applicationContext
-                    scope.launch(Dispatchers.IO) {
-                        ShiftReminderScheduler.scheduleShiftReminders(appCtx)
-                    }
-                }
-            }"""
-
-    if "REQ_PERMS_DEMO_WELCOME ->" not in text and old_perm_branch in text:
-        text = text.replace(old_perm_branch, new_perm_branch, 1)
-
-    old_req_helper = "    private fun requestNeededPermissionsForSettings() {"
-    new_welcome_fn = """    private fun maybeShowDemoWelcomeCard() {
-        if (!DemoModeHelper.isDemoEnabled(this)) return
-        DemoModeHelper.ensureDemoSessionInitialized(this)
-        val hasNotifPerm = ShiftReminderReceiver.canPostNotifications(this)
-        if (hasNotifPerm) {
-            DemoModeHelper.triggerDemoUpcomingShiftNotificationIfReady(this)
-        }
-        if (!DemoModeHelper.shouldShowDemoWelcome(this)) return
-
-        fun dp(v: Int): Int = UiStyleHelper.dp(this, v)
+    # 1a. Fix createBottomSheetDialog(this) -> createBottomSheetDialog(this, root)
+    old_dialog_init = """        fun dp(v: Int): Int = UiStyleHelper.dp(this, v)
         val dialog = UiStyleHelper.createBottomSheetDialog(this)
         val primaryColor = UiStyleHelper.parseColorCached(UiStyleHelper.textPrimaryHex(this))
         val secondaryColor = UiStyleHelper.parseColorCached(UiStyleHelper.textSecondaryHex(this))
@@ -501,114 +93,48 @@ def patch_main_activity(path: Path) -> bool:
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(20), dp(8), dp(20), dp(16))
+        }"""
+
+    new_dialog_init = """        fun dp(v: Int): Int = UiStyleHelper.dp(this, v)
+        val primaryColor = UiStyleHelper.parseColorCached(UiStyleHelper.textPrimaryHex(this))
+        val secondaryColor = UiStyleHelper.parseColorCached(UiStyleHelper.textSecondaryHex(this))
+        val accentHex = UiStyleHelper.accentHex(this)
+        val altBg = UiStyleHelper.cardAltHex(this)
+
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(8), dp(20), dp(16))
         }
+        val dialog = UiStyleHelper.createBottomSheetDialog(this, root)"""
 
-        val titleTv = TextView(this).apply {
-            text = DemoModeHelper.str(this@MainActivity, R.string.demo_welcome_title)
-            setTextColor(primaryColor)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
-            setTypeface(null, Typeface.BOLD)
-            setPadding(0, 0, 0, dp(10))
-        }
-        root.addView(titleTv)
+    if old_dialog_init in text:
+        text = text.replace(old_dialog_init, new_dialog_init, 1)
 
-        val bodyText = buildString {
-            append(DemoModeHelper.str(this@MainActivity, R.string.demo_welcome_body))
-            if (!hasNotifPerm && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                append("\\n\\n")
-                append(DemoModeHelper.str(this@MainActivity, R.string.demo_welcome_perm_note))
-            }
-        }
-        val bodyTv = TextView(this).apply {
-            text = bodyText
-            setTextColor(secondaryColor)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-            setLineSpacing(0f, 1.25f)
-            setPadding(0, 0, 0, dp(16))
-        }
-        root.addView(bodyTv)
+    text = text.replace(
+        "        dialog.setContentView(root)\n        dialog.show()",
+        "        dialog.show()",
+    )
 
-        if (!hasNotifPerm && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            val btnAllow = Button(this).apply {
-                text = DemoModeHelper.str(this@MainActivity, R.string.demo_welcome_allow_notif)
-                isAllCaps = false
-                setTextColor(UiStyleHelper.parseColorCached("#FFFFFF"))
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
-                setTypeface(null, Typeface.BOLD)
-                background = UiStyleHelper.rippleRoundedBg(this@MainActivity, accentHex, 12f)
-                setOnClickListener {
-                    UiStyleHelper.performTickHaptic(it)
-                    DemoModeHelper.markDemoWelcomeDismissed(this@MainActivity)
-                    dialog.dismiss()
-                    requestPermissionsIfMissing(
-                        needCalendar = false,
-                        needNotifications = true,
-                        requestCode = REQ_PERMS_DEMO_WELCOME
-                    )
-                }
-            }
-            root.addView(
-                btnAllow,
-                LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    dp(46)
-                )
-            )
+    # 1b. Fix rippleRoundedBg -> rippleHairlineBg(..., rippleHex = "#44FFFFFF", strokeHex = null)
+    text = text.replace(
+        "UiStyleHelper.rippleRoundedBg(this@MainActivity, accentHex, 12f)",
+        'UiStyleHelper.rippleHairlineBg(this@MainActivity, accentHex, 12f, rippleHex = "#44FFFFFF", strokeHex = null)',
+    )
 
-            val btnSkip = Button(this).apply {
-                text = DemoModeHelper.str(this@MainActivity, R.string.demo_welcome_continue_no_notif)
-                isAllCaps = false
-                setTextColor(secondaryColor)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-                setTypeface(null, Typeface.BOLD)
-                background = UiStyleHelper.rippleHairlineBg(this@MainActivity, altBg, 12f)
-                setOnClickListener {
-                    UiStyleHelper.performTickHaptic(it)
-                    DemoModeHelper.markDemoWelcomeDismissed(this@MainActivity)
-                    dialog.dismiss()
-                }
-            }
-            root.addView(
-                btnSkip,
-                LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    dp(44)
-                ).apply { topMargin = dp(8) }
-            )
-        } else {
-            val btnOk = Button(this).apply {
-                text = DemoModeHelper.str(this@MainActivity, R.string.demo_welcome_ok)
-                isAllCaps = false
-                setTextColor(UiStyleHelper.parseColorCached("#FFFFFF"))
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
-                setTypeface(null, Typeface.BOLD)
-                background = UiStyleHelper.rippleRoundedBg(this@MainActivity, accentHex, 12f)
-                setOnClickListener {
-                    UiStyleHelper.performTickHaptic(it)
-                    DemoModeHelper.markDemoWelcomeDismissed(this@MainActivity)
-                    dialog.dismiss()
-                }
-            }
-            root.addView(
-                btnOk,
-                LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    dp(46)
-                )
-            )
-        }
+    # 1c. Include notify_shift_changes_enabled in requestNeededPermissionsForSettings
+    old_need_notif = """        val needNotifications = prefs.getBoolean("shift_reminders_enabled", true) ||
+            prefs.getBoolean("forgotten_stamp_guard_enabled", true) ||
+            prefs.getBoolean("track_requests", true) ||
+            needCalendar"""
 
-        dialog.setOnCancelListener {
-            DemoModeHelper.markDemoWelcomeDismissed(this@MainActivity)
-        }
-        dialog.setContentView(root)
-        dialog.show()
-    }
+    new_need_notif = """        val needNotifications = prefs.getBoolean("shift_reminders_enabled", true) ||
+            prefs.getBoolean("forgotten_stamp_guard_enabled", true) ||
+            prefs.getBoolean("track_requests", true) ||
+            prefs.getBoolean("notify_shift_changes_enabled", true) ||
+            needCalendar"""
 
-    private fun requestNeededPermissionsForSettings() {"""
-
-    if "private fun maybeShowDemoWelcomeCard()" not in text and old_req_helper in text:
-        text = text.replace(old_req_helper, new_welcome_fn, 1)
+    if "notify_shift_changes_enabled" not in text and old_need_notif in text:
+        text = text.replace(old_need_notif, new_need_notif, 1)
 
     if text != orig:
         write_text_keep_nl(path, text, nl)
@@ -618,110 +144,302 @@ def patch_main_activity(path: Path) -> bool:
     return False
 
 
-# 3. ShiftReminderScheduler.kt
-def patch_reminder_scheduler(path: Path) -> bool:
+# 2. ShiftReminderReceiver.kt
+def patch_shift_reminder_receiver(path: Path) -> bool:
     text, nl = read_text_keep_nl(path)
     orig = text
 
-    old_enabled = '        val remindersEnabled = prefs.getBoolean("shift_reminders_enabled", true)'
-    new_enabled = '        val remindersEnabled = DemoModeHelper.isShiftRemindersEnabled(context)'
-    if old_enabled in text:
-        text = text.replace(old_enabled, new_enabled, 1)
+    text = ensure_imports(
+        text,
+        [
+            "java.time.YearMonth",
+            "java.time.ZoneOffset",
+            "java.util.UUID",
+        ],
+    )
 
-    old_cached = "        val cachedShifts = CalendarSyncHelper.loadCachedShifts(context)"
-    new_cached = """        val cachedShifts = if (DemoModeHelper.isDemoEnabled(context)) {
-            DemoModeHelper.generateDemoWorkShifts(context)
-        } else {
-            CalendarSyncHelper.loadCachedShifts(context)
-        }"""
-    if "if (DemoModeHelper.isDemoEnabled(context)) {\n            DemoModeHelper.generateDemoWorkShifts(context)" not in text and old_cached in text:
-        text = text.replace(old_cached, new_cached, 1)
+    # 2a. ensureBackgroundSyncScheduled: include notify_shift_changes_enabled
+    old_sched_flags = """            val syncCalendar = prefs.getBoolean("sync_calendar_enabled", false)
+            val shiftReminders = prefs.getBoolean("shift_reminders_enabled", true)
+            val forgottenGuard = prefs.getBoolean("forgotten_stamp_guard_enabled", true)
+            val trackRequests = prefs.getBoolean("track_requests", true)
+
+            if (!syncCalendar && !shiftReminders && !forgottenGuard && !trackRequests) {"""
+
+    new_sched_flags = """            val syncCalendar = prefs.getBoolean("sync_calendar_enabled", false)
+            val shiftReminders = prefs.getBoolean("shift_reminders_enabled", true)
+            val forgottenGuard = prefs.getBoolean("forgotten_stamp_guard_enabled", true)
+            val trackRequests = prefs.getBoolean("track_requests", true)
+            val notifyShiftChanges = prefs.getBoolean("notify_shift_changes_enabled", true)
+
+            if (!syncCalendar && !shiftReminders && !forgottenGuard && !trackRequests && !notifyShiftChanges) {"""
+
+    if old_sched_flags in text:
+        text = text.replace(old_sched_flags, new_sched_flags, 1)
+
+    # 2b. BackgroundSyncWorker: include notify_shift_changes_enabled & local diff when !syncCalendar
+    old_worker_flags = """        val syncCalendar = prefs.getBoolean("sync_calendar_enabled", false)
+        val shiftReminders = prefs.getBoolean("shift_reminders_enabled", true)
+        val forgottenGuard = prefs.getBoolean("forgotten_stamp_guard_enabled", true)
+        val trackRequests = prefs.getBoolean("track_requests", true)
+
+        if (!syncCalendar && !shiftReminders && !forgottenGuard && !trackRequests) {"""
+
+    new_worker_flags = """        val syncCalendar = prefs.getBoolean("sync_calendar_enabled", false)
+        val shiftReminders = prefs.getBoolean("shift_reminders_enabled", true)
+        val forgottenGuard = prefs.getBoolean("forgotten_stamp_guard_enabled", true)
+        val trackRequests = prefs.getBoolean("track_requests", true)
+        val notifyShiftChanges = prefs.getBoolean("notify_shift_changes_enabled", true)
+
+        if (!syncCalendar && !shiftReminders && !forgottenGuard && !trackRequests && !notifyShiftChanges) {"""
+
+    if old_worker_flags in text:
+        text = text.replace(old_worker_flags, new_worker_flags, 1)
+
+    old_need_shifts = "        val needShifts = syncCalendar || shiftReminders || forgottenGuard"
+    new_need_shifts = "        val needShifts = syncCalendar || shiftReminders || forgottenGuard || notifyShiftChanges"
+    if new_need_shifts not in text and old_need_shifts in text:
+        text = text.replace(old_need_shifts, new_need_shifts, 1)
+
+    old_detect_block = """        if (syncResult != null) {
+            val detectedChanges = if (needShifts) {
+                val mergedShifts = CalendarSyncHelper.mergeAndSaveCachedShifts(
+                    appContext,
+                    syncResult.fetchedMonths,
+                    syncResult.shifts,
+                    updateWidgets = false
+                )
+                val calChanges = if (syncCalendar && calId != null) {
+                    CalendarSyncHelper.syncShiftsToCalendar(
+                        appContext,
+                        calId,
+                        mergedShifts,
+                        syncedMonths = syncResult.fetchedMonths
+                    )
+                } else {
+                    prefs.edit().putLong("last_calendar_sync_ms", System.currentTimeMillis()).apply()
+                    emptyList()
+                }
+                ShiftReminderScheduler.scheduleShiftReminders(appContext, calId)
+                calChanges
+            } else {
+                ShiftReminderScheduler.scheduleShiftReminders(appContext, calId)
+                emptyList()
+            }
+
+            if (detectedChanges.isNotEmpty()) {
+                ShiftReminderReceiver.showCalendarChangesNotification(appContext, detectedChanges)
+            }"""
+
+    new_detect_block = """        if (syncResult != null) {
+            val detectedChanges = if (needShifts) {
+                val previousShifts = if (!syncCalendar && notifyShiftChanges) {
+                    CalendarSyncHelper.loadCachedShifts(appContext)
+                } else {
+                    null
+                }
+                val mergedShifts = CalendarSyncHelper.mergeAndSaveCachedShifts(
+                    appContext,
+                    syncResult.fetchedMonths,
+                    syncResult.shifts,
+                    updateWidgets = false
+                )
+                val calChanges = if (syncCalendar && calId != null) {
+                    CalendarSyncHelper.syncShiftsToCalendar(
+                        appContext,
+                        calId,
+                        mergedShifts,
+                        syncedMonths = syncResult.fetchedMonths
+                    )
+                } else {
+                    prefs.edit().putLong("last_calendar_sync_ms", System.currentTimeMillis()).apply()
+                    if (previousShifts != null && notifyShiftChanges) {
+                        val localDiff = detectLocalShiftChanges(
+                            previousShifts = previousShifts,
+                            newShifts = mergedShifts,
+                            fetchedMonths = syncResult.fetchedMonths
+                        )
+                        if (localDiff.isNotEmpty()) {
+                            CalendarChangeTracker.mergeChanges(appContext, localDiff)
+                        }
+                        localDiff
+                    } else {
+                        emptyList()
+                    }
+                }
+                ShiftReminderScheduler.scheduleShiftReminders(appContext, calId)
+                calChanges
+            } else {
+                ShiftReminderScheduler.scheduleShiftReminders(appContext, calId)
+                emptyList()
+            }
+
+            if (detectedChanges.isNotEmpty() && notifyShiftChanges) {
+                ShiftReminderReceiver.showCalendarChangesNotification(appContext, detectedChanges)
+            }"""
+
+    if "detectLocalShiftChanges(" not in text and old_detect_block in text:
+        text = text.replace(old_detect_block, new_detect_block, 1)
+
+    old_cleanup_anchor = "    private fun cleanupAppCaches(context: Context) {"
+    new_diff_helper = """    private fun detectLocalShiftChanges(
+        previousShifts: List<WorkShift>,
+        newShifts: List<WorkShift>,
+        fetchedMonths: Set<YearMonth>
+    ): List<CalendarChangeItem> {
+        if (fetchedMonths.isEmpty()) return emptyList()
+        val zone = ZoneId.systemDefault()
+        val today = java.time.LocalDate.now()
+
+        fun shiftKey(ws: WorkShift): String =
+            "${ws.start.toLocalDate()}|${if (ws.isAllDayLeave) "L" else "W"}"
+
+        fun toEpochMs(ws: WorkShift): Pair<Long, Long> {
+            return if (ws.isAllDayLeave) {
+                val s = ws.start.toLocalDate().atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+                val e = ws.end.toLocalDate().atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+                s to e
+            } else {
+                val s = ws.start.atZone(zone).toInstant().toEpochMilli()
+                val e = ws.end.atZone(zone).toInstant().toEpochMilli()
+                s to e
+            }
+        }
+
+        fun inScope(ws: WorkShift): Boolean {
+            val d = ws.start.toLocalDate()
+            return !d.isBefore(today) && YearMonth.from(d) in fetchedMonths
+        }
+
+        val prevMap = previousShifts.filter(::inScope).groupBy(::shiftKey)
+        val newMap = newShifts.filter(::inScope).groupBy(::shiftKey)
+        val allKeys = (prevMap.keys + newMap.keys).sorted()
+        val changes = mutableListOf<CalendarChangeItem>()
+
+        for (key in allKeys) {
+            val prevList = prevMap[key].orEmpty().sortedBy { it.start }
+            val newList = newMap[key].orEmpty().sortedBy { it.start }
+            val maxLen = maxOf(prevList.size, newList.size)
+            for (i in 0 until maxLen) {
+                val p = prevList.getOrNull(i)
+                val n = newList.getOrNull(i)
+                when {
+                    p == null && n != null -> {
+                        val (sMs, eMs) = toEpochMs(n)
+                        changes.add(
+                            CalendarChangeItem(
+                                id = "local_${UUID.randomUUID()}",
+                                type = ChangeType.ADDED,
+                                calendarId = 0L,
+                                eventId = null,
+                                title = n.title,
+                                startMs = sMs,
+                                endMs = eMs,
+                                isAllDay = n.isAllDayLeave,
+                                location = n.location,
+                                description = n.description
+                            )
+                        )
+                    }
+                    p != null && n == null -> {
+                        val (sMs, eMs) = toEpochMs(p)
+                        changes.add(
+                            CalendarChangeItem(
+                                id = "local_${UUID.randomUUID()}",
+                                type = ChangeType.REMOVED,
+                                calendarId = 0L,
+                                eventId = null,
+                                title = p.title,
+                                startMs = sMs,
+                                endMs = eMs,
+                                isAllDay = p.isAllDayLeave,
+                                location = p.location,
+                                description = p.description,
+                                prevTitle = p.title,
+                                prevStartMs = sMs,
+                                prevEndMs = eMs,
+                                prevIsAllDay = p.isAllDayLeave,
+                                prevLocation = p.location,
+                                prevDescription = p.description
+                            )
+                        )
+                    }
+                    p != null && n != null -> {
+                        val changed = p.start != n.start ||
+                            p.end != n.end ||
+                            p.title.trim() != n.title.trim() ||
+                            p.location.trim() != n.location.trim()
+                        if (changed) {
+                            val (psMs, peMs) = toEpochMs(p)
+                            val (nsMs, neMs) = toEpochMs(n)
+                            changes.add(
+                                CalendarChangeItem(
+                                    id = "local_${UUID.randomUUID()}",
+                                    type = ChangeType.MODIFIED,
+                                    calendarId = 0L,
+                                    eventId = null,
+                                    title = n.title,
+                                    startMs = nsMs,
+                                    endMs = neMs,
+                                    isAllDay = n.isAllDayLeave,
+                                    location = n.location,
+                                    description = n.description,
+                                    prevTitle = p.title,
+                                    prevStartMs = psMs,
+                                    prevEndMs = peMs,
+                                    prevIsAllDay = p.isAllDayLeave,
+                                    prevLocation = p.location,
+                                    prevDescription = p.description
+                                )
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        return changes
+    }
+
+    private fun cleanupAppCaches(context: Context) {"""
+
+    if "private fun detectLocalShiftChanges(" not in text and old_cleanup_anchor in text:
+        text = text.replace(old_cleanup_anchor, new_diff_helper, 1)
 
     if text != orig:
         write_text_keep_nl(path, text, nl)
-        print("  [PÄIVITETTY] ShiftReminderScheduler.kt")
+        print("  [PÄIVITETTY] ShiftReminderReceiver.kt")
         return True
-    print("  [OK - jo sovellettu] ShiftReminderScheduler.kt")
+    print("  [OK - jo sovellettu] ShiftReminderReceiver.kt")
     return False
 
 
-# 4. ShiftSummaryCardsHelper.kt
-def patch_summary_cards(path: Path) -> bool:
-    text, nl = read_text_keep_nl(path)
-    orig = text
-
-    old_line = "        if (DemoModeHelper.isDemoEnabled(context)) return emptyList()\n        val cachedReqs = ShiftRequestsHelper.loadDistinctUserRequests(context)"
-    new_line = "        val cachedReqs = ShiftRequestsHelper.loadDistinctUserRequests(context)"
-    if old_line in text:
-        text = text.replace(old_line, new_line, 1)
-
-    if text != orig:
-        write_text_keep_nl(path, text, nl)
-        print("  [PÄIVITETTY] ShiftSummaryCardsHelper.kt")
-        return True
-    print("  [OK - jo sovellettu] ShiftSummaryCardsHelper.kt")
-    return False
-
-
-# 5. NativeShiftsWeekListSheet.kt
-def patch_week_list(path: Path) -> bool:
-    text, nl = read_text_keep_nl(path)
-    orig = text
-
-    old_cond = """            if (!DemoModeHelper.isDemoEnabled(context) &&
-                UrlNormalizer.getSavedBaseUrl(context).isNotBlank() &&
-                !isNewRequestBlockedForPeriod(entry.date)
-            ) {"""
-
-    new_cond = """            if ((DemoModeHelper.isDemoEnabled(context) || UrlNormalizer.getSavedBaseUrl(context).isNotBlank()) &&
-                !isNewRequestBlockedForPeriod(entry.date)
-            ) {"""
-
-    if old_cond in text:
-        text = text.replace(old_cond, new_cond, 1)
-
-    if text != orig:
-        write_text_keep_nl(path, text, nl)
-        print("  [PÄIVITETTY] NativeShiftsWeekListSheet.kt")
-        return True
-    print("  [OK - jo sovellettu] NativeShiftsWeekListSheet.kt")
-    return False
-
-
-# 6. ShiftRequestsHelper.kt
-def patch_requests_helper(path: Path) -> bool:
-    text, nl = read_text_keep_nl(path)
-    orig = text
-
-    old_ts = "        if (DemoModeHelper.isDemoEnabled(context)) return 0L"
-    new_ts = "        if (DemoModeHelper.isDemoEnabled(context)) return DemoModeHelper.getDemoRequestsRevision(context)"
-    if old_ts in text:
-        text = text.replace(old_ts, new_ts, 1)
-
-    if text != orig:
-        write_text_keep_nl(path, text, nl)
-        print("  [PÄIVITETTY] ShiftRequestsHelper.kt")
-        return True
-    print("  [OK - jo sovellettu] ShiftRequestsHelper.kt")
-    return False
-
-
-# 7. CalendarChangeTracker.kt
+# 3. CalendarChangeTracker.kt
 def patch_change_tracker(path: Path) -> bool:
     text, nl = read_text_keep_nl(path)
     orig = text
 
-    old_revert = """    fun revertSingleChange(context: Context, item: CalendarChangeItem): Boolean {
-        return try {"""
+    old_btn_add = """                if (item.type != ChangeType.REMOVED) {
+                    btnRow.addView(btnEdit)
+                }
+                btnRow.addView(btnRevert)
+                card.addView(btnRow)"""
 
-    new_revert = """    fun revertSingleChange(context: Context, item: CalendarChangeItem): Boolean {
-        if (item.calendarId == -1L || DemoModeHelper.isDemoEnabled(context)) {
-            return DemoModeHelper.revertDemoCalendarChange(context, item)
-        }
-        return try {"""
+    new_btn_add = """                val isLocalOnly = item.calendarId == 0L
+                if (!isLocalOnly) {
+                    if (item.type != ChangeType.REMOVED && item.calendarId > 0L) {
+                        btnRow.addView(btnEdit)
+                    }
+                    btnRow.addView(btnRevert)
+                    card.addView(btnRow)
+                }"""
 
-    if "DemoModeHelper.revertDemoCalendarChange(context, item)" not in text and old_revert in text:
-        text = text.replace(old_revert, new_revert, 1)
+    if "val isLocalOnly = item.calendarId == 0L" not in text and old_btn_add in text:
+        text = text.replace(old_btn_add, new_btn_add, 1)
+
+    old_revert_all_cond = "        if (changes.isNotEmpty()) {\n            val btnRevertAll = Button(context).apply {"
+    new_revert_all_cond = "        if (changes.any { it.calendarId != 0L }) {\n            val btnRevertAll = Button(context).apply {"
+    if old_revert_all_cond in text:
+        text = text.replace(old_revert_all_cond, new_revert_all_cond, 1)
 
     if text != orig:
         write_text_keep_nl(path, text, nl)
@@ -731,35 +449,141 @@ def patch_change_tracker(path: Path) -> bool:
     return False
 
 
-# 8. strings.xml (FI & EN)
+# 4. SettingsNotifTabBuilder.kt
+def patch_notif_tab_builder(path: Path) -> bool:
+    text, nl = read_text_keep_nl(path)
+    orig = text
+
+    old_res_field = "    val switchTrackRequests: Switch,"
+    new_res_field = (
+        "    val switchTrackRequests: Switch,\n"
+        "    val switchNotifyShiftChanges: Switch,"
+    )
+    if "val switchNotifyShiftChanges: Switch," not in text and old_res_field in text:
+        text = text.replace(old_res_field, new_res_field, 1)
+
+    old_param = "        initialTrackRequests: Boolean\n    ): SettingsNotifTabResult {"
+    new_param = (
+        "        initialTrackRequests: Boolean,\n"
+        "        initialNotifyShiftChanges: Boolean\n"
+        "    ): SettingsNotifTabResult {"
+    )
+    if "initialNotifyShiftChanges: Boolean" not in text and old_param in text:
+        text = text.replace(old_param, new_param, 1)
+
+    old_toggle = """        val switchTrackRequests = ui.createToggleRow(
+            parent = actionCard,
+            title = DemoModeHelper.str(context, R.string.ui_7e45b109),
+            subtitle = DemoModeHelper.str(context, R.string.ui_b2fed4a5),
+            initialChecked = initialTrackRequests
+        )"""
+
+    new_toggle = """        val switchTrackRequests = ui.createToggleRow(
+            parent = actionCard,
+            title = DemoModeHelper.str(context, R.string.ui_7e45b109),
+            subtitle = DemoModeHelper.str(context, R.string.ui_b2fed4a5),
+            initialChecked = initialTrackRequests
+        )
+
+        val switchNotifyShiftChanges = ui.createToggleRow(
+            parent = actionCard,
+            title = DemoModeHelper.str(context, R.string.settings_notify_shift_changes_title),
+            subtitle = DemoModeHelper.str(context, R.string.settings_notify_shift_changes_sub),
+            initialChecked = initialNotifyShiftChanges
+        )"""
+
+    if "val switchNotifyShiftChanges = ui.createToggleRow(" not in text and old_toggle in text:
+        text = text.replace(old_toggle, new_toggle, 1)
+
+    old_ret = "            switchTrackRequests = switchTrackRequests,"
+    new_ret = (
+        "            switchTrackRequests = switchTrackRequests,\n"
+        "            switchNotifyShiftChanges = switchNotifyShiftChanges,"
+    )
+    if "switchNotifyShiftChanges = switchNotifyShiftChanges," not in text and old_ret in text:
+        text = text.replace(old_ret, new_ret, 1)
+
+    if text != orig:
+        write_text_keep_nl(path, text, nl)
+        print("  [PÄIVITETTY] SettingsNotifTabBuilder.kt")
+        return True
+    print("  [OK - jo sovellettu] SettingsNotifTabBuilder.kt")
+    return False
+
+
+# 5. SettingsDialogHelper.kt
+def patch_settings_dialog_helper(path: Path) -> bool:
+    text, nl = read_text_keep_nl(path)
+    orig = text
+
+    old_init = """        val initialTrackRequests = prefs.getBoolean("track_requests", true)
+        val anyBackgroundEnabled = initialSyncCalendar || initialShiftReminders || initialGuardEnabled || initialTrackRequests"""
+
+    new_init = """        val initialTrackRequests = prefs.getBoolean("track_requests", true)
+        val initialNotifyShiftChanges = prefs.getBoolean("notify_shift_changes_enabled", true)
+        val anyBackgroundEnabled = initialSyncCalendar || initialShiftReminders || initialGuardEnabled || initialTrackRequests || initialNotifyShiftChanges"""
+
+    if "initialNotifyShiftChanges" not in text and old_init in text:
+        text = text.replace(old_init, new_init, 1)
+
+    old_call = "            initialTrackRequests = initialTrackRequests\n        )"
+    new_call = (
+        "            initialTrackRequests = initialTrackRequests,\n"
+        "            initialNotifyShiftChanges = initialNotifyShiftChanges\n"
+        "        )"
+    )
+    if "initialNotifyShiftChanges = initialNotifyShiftChanges" not in text and old_call in text:
+        text = text.replace(old_call, new_call, 1)
+
+    old_extract = "        val switchTrackRequests = notifTab.switchTrackRequests"
+    new_extract = (
+        "        val switchTrackRequests = notifTab.switchTrackRequests\n"
+        "        val switchNotifyShiftChanges = notifTab.switchNotifyShiftChanges"
+    )
+    if "val switchNotifyShiftChanges = notifTab.switchNotifyShiftChanges" not in text and old_extract in text:
+        text = text.replace(old_extract, new_extract, 1)
+
+    old_unsaved = "                switchTrackRequests.isChecked != initialTrackRequests ||"
+    new_unsaved = (
+        "                switchTrackRequests.isChecked != initialTrackRequests ||\n"
+        "                switchNotifyShiftChanges.isChecked != initialNotifyShiftChanges ||"
+    )
+    if "switchNotifyShiftChanges.isChecked != initialNotifyShiftChanges" not in text and old_unsaved in text:
+        text = text.replace(old_unsaved, new_unsaved, 1)
+
+    old_new_val = "            val newTrackRequests = switchTrackRequests.isChecked"
+    new_new_val = (
+        "            val newTrackRequests = switchTrackRequests.isChecked\n"
+        "            val newNotifyShiftChanges = switchNotifyShiftChanges.isChecked"
+    )
+    if "val newNotifyShiftChanges = switchNotifyShiftChanges.isChecked" not in text and old_new_val in text:
+        text = text.replace(old_new_val, new_new_val, 1)
+
+    old_put = '                    .putBoolean("track_requests", newTrackRequests)'
+    new_put = (
+        '                    .putBoolean("track_requests", newTrackRequests)\n'
+        '                    .putBoolean("notify_shift_changes_enabled", newNotifyShiftChanges)'
+    )
+    if 'putBoolean("notify_shift_changes_enabled"' not in text and old_put in text:
+        text = text.replace(old_put, new_put, 1)
+
+    if text != orig:
+        write_text_keep_nl(path, text, nl)
+        print("  [PÄIVITETTY] SettingsDialogHelper.kt")
+        return True
+    print("  [OK - jo sovellettu] SettingsDialogHelper.kt")
+    return False
+
+
+# 6. strings.xml (FI & EN)
 STRINGS_FI = [
-    ("demo_welcome_title", "Tervetuloa demotilaan"),
-    (
-        "demo_welcome_body",
-        "Demotilan työvuoro on alkamassa 5 minuutin päästä, joten pääset kokeilemaan ilmoitusta ja pikaleimausta heti. Lisäksi yksi valmiiksi esitetty työvuorotoive käsitellään noin 3 minuutin kuluttua.",
-    ),
-    (
-        "demo_welcome_perm_note",
-        "Jos haluat testata pikaleimausta ja ilmoituksia, salli ilmoitusoikeudet alta. Voit myös halutessasi kieltäytyä ja jatkaa sovelluksen kokeilua ilman ilmoituksia.",
-    ),
-    ("demo_welcome_allow_notif", "Salli ilmoitukset"),
-    ("demo_welcome_continue_no_notif", "Jatka ilman ilmoituksia"),
-    ("demo_welcome_ok", "Selvä"),
+    ("settings_notify_shift_changes_title", "Ilmoita uusista ja muuttuneista vuoroista"),
+    ("settings_notify_shift_changes_sub", "Lähettää ilmoituksen uusista, muuttuneista tai poistuneista työvuoroista myös ilman kalenterisynkronointia."),
 ]
 
 STRINGS_EN = [
-    ("demo_welcome_title", "Welcome to demo mode"),
-    (
-        "demo_welcome_body",
-        "Your demo work shift starts in 5 minutes so you can test the notification and quick stamping right away. In addition, a pre-submitted shift request will be processed in about 3 minutes.",
-    ),
-    (
-        "demo_welcome_perm_note",
-        "To test quick stamping and notifications, allow notification permissions below. Declining is completely fine — you can still explore the app without notifications.",
-    ),
-    ("demo_welcome_allow_notif", "Allow notifications"),
-    ("demo_welcome_continue_no_notif", "Continue without notifications"),
-    ("demo_welcome_ok", "Got it"),
+    ("settings_notify_shift_changes_title", "Notify about new and changed shifts"),
+    ("settings_notify_shift_changes_sub", "Sends a notification when shifts are added, modified, or removed — even without calendar sync."),
 ]
 
 
@@ -789,13 +613,11 @@ def main() -> int:
     changed = 0
 
     for fname, fn in [
-        ("DemoModeHelper.kt", patch_demo_mode_helper),
         ("MainActivity.kt", patch_main_activity),
-        ("ShiftReminderScheduler.kt", patch_reminder_scheduler),
-        ("ShiftSummaryCardsHelper.kt", patch_summary_cards),
-        ("NativeShiftsWeekListSheet.kt", patch_week_list),
-        ("ShiftRequestsHelper.kt", patch_requests_helper),
+        ("ShiftReminderReceiver.kt", patch_shift_reminder_receiver),
         ("CalendarChangeTracker.kt", patch_change_tracker),
+        ("SettingsNotifTabBuilder.kt", patch_notif_tab_builder),
+        ("SettingsDialogHelper.kt", patch_settings_dialog_helper),
     ]:
         p = pkg / fname
         if not p.exists():
