@@ -614,8 +614,7 @@ object DemoModeHelper {
         val sorted = entries
             .sortedByDescending { LocalDateTime.of(it.first, it.second) }
             .take(MAX_DEMO_HISTORY_ROWS)
-        val raw = sorted.joinToString("
-") { (d, t, isIn) ->
+        val raw = sorted.joinToString("\n") { (d, t, isIn) ->
             "${d.format(FMT_FULL_DATE)} | ${t.format(FMT_TIME)} | ${if (isIn) "Sisään" else "Ulos"}"
         }
         val latestIn = sorted.firstOrNull()?.third ?: false
