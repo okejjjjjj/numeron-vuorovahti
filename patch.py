@@ -1,12 +1,21 @@
 #!/usr/bin/env python3
-# Numeron Vuorovahti - Kalenterihaun dynaaminen korkeus + pehmeä korkeusanimaatio (patch.py)
+# Numeron Vuorovahti - Alakorttien (BottomSheet) alareunan täydellinen lukitus (patch.py)
 #
-# - NativeShiftsSearchSheet.kt:
-#   1. Poistaa kiinteän korkeuden lukituksen (resultsMaxH), jotta 1 tuloksella ei jää
-#      turhaa tyhjää tilaa.
-#   2. Animoi tulosalueen (resultsScroll) korkeuden muutoksen pehmeästi (180 ms ValueAnimator),
-#      jolloin alaosan suodatinpillerit ja Sulje-nappi pysyvät vakaasti paikallaan ilman
-#      hyppimistä ja vain kortin yläreuna liukuu sulavasti sisällön mukaan.
+# Syy alareunan nappien liikkumiseen välilehteä vaihtaessa:
+# - Dialog-ikkunan korkeus oli WRAP_CONTENT, jolloin jokainen korkeusanimaation ruutu
+#   pakotti Androidin WindowManagerin muuttamaan koko ikkunan kokoa asynkronisesti.
+#   Tämä sai alareunan painikkeet tärisemään ja hyppimään.
+#
+# Korjaus:
+# 1. UiStyleHelper.kt (createBottomSheetDialog):
+#    - Asettaa Dialog-ikkunan korkeudeksi MATCH_PARENT ja sijoittaa sheetRoot-kortin
+#      läpinäkyvän FrameLayout-säiliön alareunaan (Gravity.BOTTOM).
+#    - Ikkuna ei enää koskaan muuta kokoaan, joten kortti kasvaa ja kutistuu puhtaasti
+#      ylöspäin ja alareunan napit pysyvät pikselintarkasti paikallaan.
+#    - Tyhjän yläalueen napautus sulkee kortin normaalisti.
+# 2. NativeShiftsSearchSheet.kt:
+#    - Lisää onAnimationCancel-suojauksen korkeusanimaatioon, jotta nopea välilehden
+#      vaihto kesken animaation ei nollaa korkeutta kesken siirtymän.
 #
 # Huom: app/build.gradle.kts-versiota ei koroteta, koska .github/workflows/build.yml hoitaa versionkorotuksen.
 
@@ -39,145 +48,96 @@ def write_text_keep_nl(path: Path, content: str, nl: str) -> None:
     path.write_bytes(out.encode("utf-8"))
 
 
-def ensure_import(text: str, imp: str) -> str:
-    if f"import {imp}" in text:
-        return text
-    lines = text.splitlines()
-    last_imp_idx = -1
-    for idx, line in enumerate(lines):
-        if line.startswith("import "):
-            last_imp_idx = idx
-    if last_imp_idx >= 0:
-        lines = lines[: last_imp_idx + 1] + [f"import {imp}"] + lines[last_imp_idx + 1 :]
-        return "\n".join(lines) + ("\n" if text.endswith("\n") else "")
-    return text
+def patch_ui_style_helper(path: Path) -> bool:
+    text, nl = read_text_keep_nl(path)
+    orig = text
+
+    old_dialog_setup = """        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
+        dialog.setContentView(sheetRoot)
+        dialog.setCancelable(true)
+        dialog.setCanceledOnTouchOutside(true)
+
+        val dimAmount = when (resolveSurfaceStyle(context)) {
+            SurfaceStyle.LIGHT -> 0.42f
+            SurfaceStyle.AMOLED -> 0.72f
+            SurfaceStyle.DARK -> 0.62f
+        }
+        dialog.window?.apply {
+            setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+            setGravity(Gravity.BOTTOM)
+            setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.WRAP_CONTENT)"""
+
+    new_dialog_setup = """        sheetRoot.isClickable = true
+        val backdrop = FrameLayout(context).apply {
+            setOnClickListener {
+                if (dialog.isShowing) dialog.dismiss()
+            }
+            addView(
+                sheetRoot,
+                FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    FrameLayout.LayoutParams.WRAP_CONTENT,
+                    Gravity.BOTTOM
+                )
+            )
+        }
+
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
+        dialog.setContentView(backdrop)
+        dialog.setCancelable(true)
+        dialog.setCanceledOnTouchOutside(true)
+
+        val dimAmount = when (resolveSurfaceStyle(context)) {
+            SurfaceStyle.LIGHT -> 0.42f
+            SurfaceStyle.AMOLED -> 0.72f
+            SurfaceStyle.DARK -> 0.62f
+        }
+        dialog.window?.apply {
+            setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+            setGravity(Gravity.BOTTOM)
+            setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT)"""
+
+    if "val backdrop = FrameLayout(context).apply" not in text and old_dialog_setup in text:
+        text = text.replace(old_dialog_setup, new_dialog_setup, 1)
+
+    if text != orig:
+        write_text_keep_nl(path, text, nl)
+        print("  [PÄIVITETTY] UiStyleHelper.kt")
+        return True
+    print("  [OK - jo sovellettu] UiStyleHelper.kt")
+    return False
 
 
 def patch_search_sheet(path: Path) -> bool:
     text, nl = read_text_keep_nl(path)
     orig = text
 
-    text = ensure_import(text, "android.animation.ValueAnimator")
-    text = ensure_import(text, "android.view.animation.DecelerateInterpolator")
-
-    # 1. Restore dynamic height with AT_MOST resultsMaxH
-    old_fixed_scroll = """    val resultsScroll = ScrollView(context).apply {
-        overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
-        isFillViewport = true
-        addView(resultsHost, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-    }
-    root.addView(resultsScroll, LayoutParams(LayoutParams.MATCH_PARENT, resultsMaxH))"""
-
-    new_dynamic_scroll = """    val resultsScroll = object : ScrollView(context) {
-        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-            val capped = View.MeasureSpec.makeMeasureSpec(resultsMaxH, View.MeasureSpec.AT_MOST)
-            super.onMeasure(widthMeasureSpec, capped)
-        }
-    }.apply {
-        overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
-        addView(resultsHost, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-    }
-    root.addView(resultsScroll, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))"""
-
-    if old_fixed_scroll in text:
-        text = text.replace(old_fixed_scroll, new_dynamic_scroll, 1)
-
-    # 2. Add resultsHeightAnimator and cancel on dismiss
-    old_dismiss = """    var searchLoadJob: Job? = null
-    dialog.setOnDismissListener {
-        resultsHost.animate().cancel()
-        searchLoadJob?.cancel()
-        searchLoadJob = null
-    }"""
-
-    new_dismiss = """    var searchLoadJob: Job? = null
-    var resultsHeightAnimator: ValueAnimator? = null
-    dialog.setOnDismissListener {
-        resultsHeightAnimator?.cancel()
-        resultsHeightAnimator = null
-        resultsHost.animate().cancel()
-        searchLoadJob?.cancel()
-        searchLoadJob = null
-    }"""
-
-    if "var resultsHeightAnimator: ValueAnimator? = null" not in text and old_dismiss in text:
-        text = text.replace(old_dismiss, new_dismiss, 1)
-
-    # 3. Animate height smoothly when switching filter tabs
-    old_clear = """        resultsHost.animate().cancel()
-        if (animate) {
-            resultsHost.alpha = 0f
-        } else {
-            resultsHost.alpha = 1f
-        }
-        resultsHost.removeAllViews()
-        resultsScroll.scrollTo(0, 0)"""
-
-    new_clear = """        val prevScrollH = resultsScroll.height
-        resultsHeightAnimator?.cancel()
-        resultsHost.animate().cancel()
-        if (animate) {
-            resultsHost.alpha = 0f
-        } else {
-            resultsHost.alpha = 1f
-            resultsScroll.layoutParams = resultsScroll.layoutParams.apply { height = LayoutParams.WRAP_CONTENT }
-        }
-        resultsHost.removeAllViews()
-        resultsScroll.scrollTo(0, 0)
-
-        fun finishResultsTransition() {
-            if (!animate) return
-            val w = resultsScroll.width
-            if (w > 0 && prevScrollH > 0) {
-                val wSpec = View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY)
-                val hSpec = View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
-                resultsHost.measure(wSpec, hSpec)
-                val targetH = resultsHost.measuredHeight.coerceAtMost(resultsMaxH)
-                if (targetH > 0 && targetH != prevScrollH) {
-                    resultsHeightAnimator = ValueAnimator.ofInt(prevScrollH, targetH).apply {
-                        duration = 180L
-                        interpolator = DecelerateInterpolator()
-                        addUpdateListener { anim ->
-                            resultsScroll.layoutParams = resultsScroll.layoutParams.apply {
-                                height = anim.animatedValue as Int
-                            }
-                            resultsScroll.requestLayout()
-                        }
-                        addListener(object : android.animation.AnimatorListenerAdapter() {
+    old_listener = """                        addListener(object : android.animation.AnimatorListenerAdapter() {
                             override fun onAnimationEnd(animation: android.animation.Animator) {
                                 resultsScroll.layoutParams = resultsScroll.layoutParams.apply {
                                     height = LayoutParams.WRAP_CONTENT
                                 }
                                 resultsScroll.requestLayout()
                             }
-                        })
-                        start()
-                    }
-                }
-            }
-            resultsHost.animate().alpha(1f).setDuration(150L).start()
-        }"""
+                        })"""
 
-    if "fun finishResultsTransition()" not in text and old_clear in text:
-        text = text.replace(old_clear, new_clear, 1)
+    new_listener = """                        var animCancelled = false
+                        addListener(object : android.animation.AnimatorListenerAdapter() {
+                            override fun onAnimationCancel(animation: android.animation.Animator) {
+                                animCancelled = true
+                            }
+                            override fun onAnimationEnd(animation: android.animation.Animator) {
+                                if (!animCancelled) {
+                                    resultsScroll.layoutParams = resultsScroll.layoutParams.apply {
+                                        height = LayoutParams.WRAP_CONTENT
+                                    }
+                                    resultsScroll.requestLayout()
+                                }
+                            }
+                        })"""
 
-    old_empty_fade = """            if (animate) {
-                resultsHost.animate().alpha(1f).setDuration(150L).start()
-            }
-            return"""
-    new_empty_fade = """            finishResultsTransition()
-            return"""
-    if old_empty_fade in text:
-        text = text.replace(old_empty_fade, new_empty_fade, 1)
-
-    old_end_fade = """        if (animate) {
-            resultsHost.animate().alpha(1f).setDuration(150L).start()
-        }
-    }"""
-    new_end_fade = """        finishResultsTransition()
-    }"""
-    if old_end_fade in text:
-        text = text.replace(old_end_fade, new_end_fade, 1)
+    if "var animCancelled = false" not in text and old_listener in text:
+        text = text.replace(old_listener, new_listener, 1)
 
     if text != orig:
         write_text_keep_nl(path, text, nl)
@@ -193,12 +153,19 @@ def main() -> int:
         print("[VIRHE] Projektin juurihakemistoa ei löytynyt.")
         return 1
 
-    target = root / "app/src/main/java/fi/numeron/vuorovahti/NativeShiftsSearchSheet.kt"
-    if not target.exists():
-        print("[VIRHE] Tiedostoa ei löytynyt: NativeShiftsSearchSheet.kt")
-        return 1
+    pkg = root / "app/src/main/java/fi/numeron/vuorovahti"
+    changed = 0
+    for fname, fn in [
+        ("UiStyleHelper.kt", patch_ui_style_helper),
+        ("NativeShiftsSearchSheet.kt", patch_search_sheet),
+    ]:
+        p = pkg / fname
+        if not p.exists():
+            print(f"[VIRHE] Tiedostoa ei löytynyt: {fname}")
+            return 1
+        if fn(p):
+            changed += 1
 
-    changed = 1 if patch_search_sheet(target) else 0
     print(f"\nValmis! Muokattuja tiedostoja: {changed}.")
     print("Huom: app/build.gradle.kts-versiota ei korotettu, koska build.yml hoitaa versionkorotuksen.")
     return 0
