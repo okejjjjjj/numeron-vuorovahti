@@ -803,7 +803,7 @@ object UiStyleHelper {
                 val active = (i == selectedIndex)
                 val b = buttons[i]
                 b.setTextColor(if (active) Color.WHITE else mutedColor)
-                b.setTypeface(null, if (active) Typeface.BOLD else Typeface.NORMAL)
+                b.setTypeface(b.typeface, if (active) Typeface.BOLD else Typeface.NORMAL)
             }
         }
 
@@ -1187,7 +1187,7 @@ object UiStyleHelper {
                 text = header.uppercase()
                 setTextColor(parseColorCached(headerColorHex))
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-                setTypeface(null, Typeface.BOLD)
+                setTypeface(typeface, Typeface.BOLD)
                 letterSpacing = 0.06f
             }
         )
@@ -1224,7 +1224,7 @@ object UiStyleHelper {
             isAllCaps = false
             setTextColor(Color.WHITE)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
-            setTypeface(null, Typeface.BOLD)
+            setTypeface(typeface, Typeface.BOLD)
             background = rippleGradientRoundedBg(context, gradStart, gradEnd, 12f)
             attachPressScale(this)
             setOnClickListener {

@@ -103,7 +103,7 @@ object SettingsDialogHelper {
         headerTitleCol.addView(TextView(context).apply {
             text = DemoModeHelper.str(context, R.string.nav_settings)
             textSize = 20f
-            setTypeface(null, Typeface.BOLD)
+            setTypeface(typeface, Typeface.BOLD)
             setTextColor(primaryTextColor)
         })
         headerTitleCol.addView(TextView(context).apply {
@@ -310,7 +310,7 @@ object SettingsDialogHelper {
             text = DemoModeHelper.str(context, R.string.ui_6f472e7e)
             textSize = 11f
             letterSpacing = 0.06f
-            setTypeface(null, Typeface.BOLD)
+            setTypeface(typeface, Typeface.BOLD)
             setTextColor(warnIconColor)
         })
         val updateBannerSubTv = TextView(context).apply {
@@ -485,7 +485,7 @@ object SettingsDialogHelper {
             setTextColor(Color.WHITE)
             isAllCaps = false
             textSize = 14f
-            setTypeface(null, Typeface.BOLD)
+            setTypeface(typeface, Typeface.BOLD)
             setPadding(dp(26), dp(10), dp(26), dp(10))
             UiStyleHelper.attachPressScale(this)
         }

@@ -146,7 +146,7 @@ internal object SettingsCalendarTabBuilder {
                     text = DemoModeHelper.str(context, R.string.ui_4bb0a19c)
                     setTextColor(ui.accentColor)
                     textSize = 11.5f
-                    setTypeface(null, Typeface.BOLD)
+                    setTypeface(typeface, Typeface.BOLD)
                     letterSpacing = 0.06f
                     setPadding(0, 0, 0, dp(10))
                 })
@@ -159,7 +159,7 @@ internal object SettingsCalendarTabBuilder {
                         gravity = Gravity.START or Gravity.CENTER_VERTICAL
                         setTextColor(if (active) ui.primaryTextColor else ui.secondaryTextColor)
                         textSize = 14f
-                        setTypeface(null, if (active) Typeface.BOLD else Typeface.NORMAL)
+                        setTypeface(typeface, if (active) Typeface.BOLD else Typeface.NORMAL)
                         background = if (active) {
                             UiStyleHelper.rippleHairlineBg(context, themeInfoBg, 12f, strokeHex = themeInfoBd)
                         } else {
@@ -340,7 +340,7 @@ internal object SettingsCalendarTabBuilder {
                 text = DemoModeHelper.str(context, R.string.settings_colors_reset)
                 setTextColor(ui.accentColor)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-                setTypeface(null, Typeface.BOLD)
+                setTypeface(typeface, Typeface.BOLD)
                 background = UiStyleHelper.rippleTransparentBg(context, 8f)
                 setPadding(dp(8), dp(4), dp(6), dp(4))
                 setOnClickListener {
@@ -507,7 +507,7 @@ internal object SettingsCalendarTabBuilder {
                     UiStyleHelper.rippleHairlineBg(context, ui.themeCardAltHex, 99f, strokeHex = ui.themeBorderHex)
                 }
                 btn.setTextColor(if (active) homeUnitInfoFgColor else ui.secondaryTextColor)
-                btn.setTypeface(null, if (active) Typeface.BOLD else Typeface.NORMAL)
+                btn.setTypeface(btn.typeface, if (active) Typeface.BOLD else Typeface.NORMAL)
             }
         }
 

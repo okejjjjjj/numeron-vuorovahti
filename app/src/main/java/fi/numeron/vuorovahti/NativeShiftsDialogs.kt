@@ -36,7 +36,7 @@ internal fun NativeShiftsView.showMoreActionsSheet() {
             text = DemoModeHelper.str(context, R.string.ui_791b57fd)
             setTextColor(UiStyleHelper.parseColorCached(accentHex))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-            setTypeface(null, Typeface.BOLD)
+            setTypeface(typeface, Typeface.BOLD)
             letterSpacing = 0.06f
         }
     )
@@ -83,7 +83,7 @@ internal fun NativeShiftsView.showMoreActionsSheet() {
                 text = label
                 setTextColor(primaryColor)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
-                setTypeface(null, Typeface.BOLD)
+                setTypeface(typeface, Typeface.BOLD)
             },
             LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)
         )
@@ -160,7 +160,7 @@ internal fun NativeShiftsView.showPeriodSummaryDialog(
             text = cardTitleText
             setTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.accentHex(context)))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-            setTypeface(null, Typeface.BOLD)
+            setTypeface(typeface, Typeface.BOLD)
             isAllCaps = true
             letterSpacing = 0.06f
             setPadding(0, 0, 0, dp(12))
@@ -182,7 +182,7 @@ internal fun NativeShiftsView.showPeriodSummaryDialog(
                 text = "${stats.shiftCount} $word  •  $hoursStr h"
                 setTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.textStrongHex(context)))
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
-                setTypeface(null, Typeface.BOLD)
+                setTypeface(typeface, Typeface.BOLD)
                 UiStyleHelper.applyTabularNums(this)
             }
         )
@@ -228,7 +228,7 @@ internal fun NativeShiftsView.showPeriodSummaryDialog(
                     text = dlText
                     setTextColor(UiStyleHelper.parseColorCached(dlColorHex))
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-                    setTypeface(null, Typeface.BOLD)
+                    setTypeface(typeface, Typeface.BOLD)
                     setPadding(0, dp(6), 0, 0)
                     UiStyleHelper.applyTabularNums(this)
                 }
@@ -267,7 +267,7 @@ internal fun NativeShiftsView.showPeriodSummaryDialog(
                     text = DemoModeHelper.str(context, R.string.period_balance_title, diffExact) + frozenTag
                     setTextColor(UiStyleHelper.parseColorCached(diffColor))
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.5f)
-                    setTypeface(null, Typeface.BOLD)
+                    setTypeface(typeface, Typeface.BOLD)
                     UiStyleHelper.applyTabularNums(this)
                 }
             )
@@ -338,7 +338,7 @@ internal fun NativeShiftsView.showPeriodSummaryDialog(
                 isAllCaps = false
                 setTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.accentHex(context)))
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-                setTypeface(null, Typeface.BOLD)
+                setTypeface(typeface, Typeface.BOLD)
                 background = UiStyleHelper.rippleHairlineBg(context, btnBg, 10f)
                 setPadding(dp(8), dp(4), dp(8), dp(4))
                 minHeight = 0
@@ -351,7 +351,7 @@ internal fun NativeShiftsView.showPeriodSummaryDialog(
                 isAllCaps = false
                 setTextColor(UiStyleHelper.parseColorCached(negFg))
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-                setTypeface(null, Typeface.BOLD)
+                setTypeface(typeface, Typeface.BOLD)
                 background = UiStyleHelper.rippleHairlineBg(context, negBg, 10f, "#33F87171", negBd)
                 setPadding(dp(8), dp(4), dp(8), dp(4))
                 minHeight = 0
@@ -380,7 +380,7 @@ internal fun NativeShiftsView.showPeriodSummaryDialog(
                     isAllCaps = false
                     setTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.accentHex(context)))
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
-                    setTypeface(null, Typeface.BOLD)
+                    setTypeface(typeface, Typeface.BOLD)
                     background = UiStyleHelper.rippleHairlineBg(context, btnBg, 10f)
                     setPadding(dp(10), dp(6), dp(10), dp(6))
                     minHeight = 0
@@ -470,7 +470,7 @@ internal fun NativeShiftsView.showPeriodSummaryDialog(
         isAllCaps = false
         setTextColor(Color.WHITE)
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
-        setTypeface(null, Typeface.BOLD)
+        setTypeface(typeface, Typeface.BOLD)
         background = UiStyleHelper.rippleGradientRoundedBg(context, "#2090D8", "#1675B5", 12f)
         UiStyleHelper.attachPressScale(this)
         setOnClickListener {
@@ -483,7 +483,7 @@ internal fun NativeShiftsView.showPeriodSummaryDialog(
         isAllCaps = false
         setTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.textSoftHex(context)))
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
-        setTypeface(null, Typeface.BOLD)
+        setTypeface(typeface, Typeface.BOLD)
         background = UiStyleHelper.rippleHairlineBg(context, btnBg, 12f)
         setOnClickListener {
             dialog.dismiss()
@@ -565,7 +565,7 @@ internal fun NativeShiftsView.showMonthJumpDialog() {
             text = DemoModeHelper.str(context, R.string.ui_994ab9b1)
             setTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.accentHex(context)))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-            setTypeface(null, Typeface.BOLD)
+            setTypeface(typeface, Typeface.BOLD)
             letterSpacing = 0.06f
             gravity = Gravity.CENTER
             setPadding(0, 0, 0, dp(12))
@@ -583,7 +583,7 @@ internal fun NativeShiftsView.showMonthJumpDialog() {
         text = selectedYear.toString()
         setTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.textPrimaryHex(context)))
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
-        setTypeface(null, Typeface.BOLD)
+        setTypeface(typeface, Typeface.BOLD)
         gravity = Gravity.CENTER
         UiStyleHelper.applyTabularNums(this)
     }
@@ -611,7 +611,7 @@ internal fun NativeShiftsView.showMonthJumpDialog() {
                     isAllCaps = false
                     setTextColor(if (isSelected) Color.WHITE else UiStyleHelper.parseColorCached(UiStyleHelper.textSoftHex(context)))
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
-                    setTypeface(null, Typeface.BOLD)
+                    setTypeface(typeface, Typeface.BOLD)
                     background = if (isSelected) {
                         UiStyleHelper.rippleGradientRoundedBg(context, "#2090D8", "#1675B5", 10f)
                     } else if (isCurrent) {
@@ -670,7 +670,7 @@ internal fun NativeShiftsView.showMonthJumpDialog() {
         isAllCaps = false
         setTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.accentHex(context)))
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
-        setTypeface(null, Typeface.BOLD)
+        setTypeface(typeface, Typeface.BOLD)
         background = UiStyleHelper.rippleHairlineBg(context, btnBg, 12f)
         setOnClickListener {
             dialog.dismiss()

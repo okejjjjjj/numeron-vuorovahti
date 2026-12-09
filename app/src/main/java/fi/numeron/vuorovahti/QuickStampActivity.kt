@@ -195,7 +195,7 @@ class QuickStampActivity : AppCompatActivity() {
         titleText = TextView(this).apply {
             text = DemoModeHelper.str(this@QuickStampActivity, R.string.qs_title_preview)
             textSize = 19f
-            setTypeface(null, Typeface.BOLD)
+            setTypeface(typeface, Typeface.BOLD)
             setTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.textStrongHex(this@QuickStampActivity)))
             gravity = Gravity.CENTER
             layoutParams = LinearLayout.LayoutParams(
@@ -222,7 +222,7 @@ class QuickStampActivity : AppCompatActivity() {
 
         greetingText = TextView(this).apply {
             textSize = 15f
-            setTypeface(null, Typeface.BOLD)
+            setTypeface(typeface, Typeface.BOLD)
             gravity = Gravity.CENTER
             setLineSpacing(dp(3).toFloat(), 1f)
             setPadding(dp(16), dp(13), dp(16), dp(13))
@@ -265,7 +265,7 @@ class QuickStampActivity : AppCompatActivity() {
             isAllCaps = false
             setTextColor(Color.WHITE)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
-            setTypeface(null, Typeface.BOLD)
+            setTypeface(typeface, Typeface.BOLD)
             background = UiStyleHelper.rippleGradientRoundedBg(this@QuickStampActivity, "#D97706", "#B45309", 12f)
             UiStyleHelper.attachPressScale(this)
         }

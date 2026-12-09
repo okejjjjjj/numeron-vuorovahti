@@ -231,7 +231,7 @@ internal class SettingsUiKit(private val context: Context) {
             text = title.uppercase()
             textSize = 11f
             letterSpacing = 0.06f
-            setTypeface(null, Typeface.BOLD)
+            setTypeface(typeface, Typeface.BOLD)
             setTextColor(accentColor)
             setPadding(0, 0, 0, dp(8))
         }
@@ -265,7 +265,7 @@ internal class SettingsUiKit(private val context: Context) {
         btn.setTextColor(UiStyleHelper.parseColorCached(textHex))
         btn.isAllCaps = false
         btn.textSize = 14f
-        btn.setTypeface(null, Typeface.BOLD)
+        btn.setTypeface(btn.typeface, Typeface.BOLD)
         btn.setPadding(dp(14), dp(11), dp(14), dp(11))
         btn.layoutParams = LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT,
@@ -305,7 +305,7 @@ internal class SettingsUiKit(private val context: Context) {
         textCol.addView(TextView(context).apply {
             text = title
             textSize = 14f
-            setTypeface(null, Typeface.BOLD)
+            setTypeface(typeface, Typeface.BOLD)
             setTextColor(primaryTextColor)
         })
         textCol.addView(TextView(context).apply {
@@ -369,7 +369,7 @@ internal class SettingsUiKit(private val context: Context) {
         val valueTv = TextView(context).apply {
             text = value
             textSize = 14f
-            setTypeface(null, Typeface.BOLD)
+            setTypeface(typeface, Typeface.BOLD)
             setTextColor(primaryTextColor)
             setPadding(0, dp(2), 0, 0)
             UiStyleHelper.applyTabularNums(this)
@@ -543,9 +543,9 @@ internal class SettingsUiKit(private val context: Context) {
             }
 
             solidLbl.setTextColor(if (!selectedTinted) primaryTextColor else mutedTextColor)
-            solidLbl.setTypeface(null, if (!selectedTinted) Typeface.BOLD else Typeface.NORMAL)
+            solidLbl.setTypeface(solidLbl.typeface, if (!selectedTinted) Typeface.BOLD else Typeface.NORMAL)
             tintedLbl.setTextColor(if (selectedTinted) primaryTextColor else mutedTextColor)
-            tintedLbl.setTypeface(null, if (selectedTinted) Typeface.BOLD else Typeface.NORMAL)
+            tintedLbl.setTypeface(tintedLbl.typeface, if (selectedTinted) Typeface.BOLD else Typeface.NORMAL)
         }
 
         fun makePreviewOption(tintedOption: Boolean, labelText: String): Triple<LinearLayout, TextView, TextView> {
@@ -565,7 +565,7 @@ internal class SettingsUiKit(private val context: Context) {
                 text = sampleTime
                 gravity = Gravity.CENTER
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-                setTypeface(null, Typeface.BOLD)
+                setTypeface(typeface, Typeface.BOLD)
                 setPadding(dp(10), dp(6), dp(10), dp(6))
                 UiStyleHelper.applyTabularNums(this)
             }
@@ -657,7 +657,7 @@ internal class SettingsUiKit(private val context: Context) {
         )
         val valueTv = TextView(context).apply {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
-            setTypeface(null, Typeface.BOLD)
+            setTypeface(typeface, Typeface.BOLD)
             setTextColor(accentColor)
             UiStyleHelper.applyTabularNums(this)
         }
@@ -682,7 +682,7 @@ internal class SettingsUiKit(private val context: Context) {
                     UiStyleHelper.rippleHairlineBg(context, themeCardHex, 99f, strokeHex = themeBorderHex)
                 }
                 btn.setTextColor(if (active) infoFgColor else secondaryTextColor)
-                btn.setTypeface(null, if (active) Typeface.BOLD else Typeface.NORMAL)
+                btn.setTypeface(btn.typeface, if (active) Typeface.BOLD else Typeface.NORMAL)
             }
             customBtn?.let { cb ->
                 val isCustomActive = currentMinutes !in presets
@@ -697,7 +697,7 @@ internal class SettingsUiKit(private val context: Context) {
                     UiStyleHelper.rippleHairlineBg(context, themeCardHex, 99f, strokeHex = themeBorderHex)
                 }
                 cb.setTextColor(if (isCustomActive) infoFgColor else secondaryTextColor)
-                cb.setTypeface(null, if (isCustomActive) Typeface.BOLD else Typeface.NORMAL)
+                cb.setTypeface(cb.typeface, if (isCustomActive) Typeface.BOLD else Typeface.NORMAL)
             }
         }
 
@@ -758,7 +758,7 @@ internal class SettingsUiKit(private val context: Context) {
                         text = DemoModeHelper.str(context, R.string.settings_custom_minutes_title)
                         setTextColor(primaryTextColor)
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
-                        setTypeface(null, Typeface.BOLD)
+                        setTypeface(typeface, Typeface.BOLD)
                         setPadding(0, 0, 0, dp(4))
                     })
                     sheetRoot.addView(TextView(context).apply {
@@ -797,7 +797,7 @@ internal class SettingsUiKit(private val context: Context) {
                         isAllCaps = false
                         setTextColor(Color.WHITE)
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
-                        setTypeface(null, Typeface.BOLD)
+                        setTypeface(typeface, Typeface.BOLD)
                         background = UiStyleHelper.rippleGradientRoundedBg(context, "#2090D8", "#1675B5", 12f)
                         setOnClickListener {
                             val parsed = customEt.text.toString().trim().toIntOrNull()
@@ -879,7 +879,7 @@ internal class SettingsUiKit(private val context: Context) {
             text = DemoModeHelper.str(context, R.string.ui_f5022ddc)
             setTextColor(warnIconColor)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-            setTypeface(null, Typeface.BOLD)
+            setTypeface(typeface, Typeface.BOLD)
             letterSpacing = 0.06f
         })
         sheetContent.addView(TextView(context).apply {
@@ -898,7 +898,7 @@ internal class SettingsUiKit(private val context: Context) {
             isAllCaps = false
             setTextColor(negTextColor)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
-            setTypeface(null, Typeface.BOLD)
+            setTypeface(typeface, Typeface.BOLD)
             background = UiStyleHelper.rippleHairlineBg(context, themeNegBg, 12f, "#33F87171", themeNegBd)
             setOnClickListener {
                 sheet.dismiss()
@@ -910,7 +910,7 @@ internal class SettingsUiKit(private val context: Context) {
             isAllCaps = false
             setTextColor(Color.WHITE)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
-            setTypeface(null, Typeface.BOLD)
+            setTypeface(typeface, Typeface.BOLD)
             background = UiStyleHelper.rippleGradientRoundedBg(context, "#16A34A", "#15803D", 12f)
             UiStyleHelper.attachPressScale(this)
             setOnClickListener {

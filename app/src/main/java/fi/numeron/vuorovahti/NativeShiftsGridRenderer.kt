@@ -110,7 +110,7 @@ internal fun NativeShiftsView.renderCalendarGridInternal() {
                 }
             )
             setTextSize(TypedValue.COMPLEX_UNIT_SP, if (i == 0) 9.5f else 11.5f)
-            setTypeface(null, Typeface.BOLD)
+            setTypeface(typeface, Typeface.BOLD)
         }
         val lp = if (i == 0) LayoutParams(dp(24), LayoutParams.WRAP_CONTENT) else LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)
         headerRow.addView(tv, lp)
@@ -238,7 +238,7 @@ internal fun NativeShiftsView.renderCalendarGridInternal() {
                 text = listHeaderText
                 setTextColor(if (isPeriodStartRow) periodAccentColor else textMutedColor)
                 UiStyleHelper.applyCappedTextSize(this, 10.5f)
-                setTypeface(null, if (isPeriodStartRow) Typeface.BOLD else Typeface.NORMAL)
+                setTypeface(typeface, if (isPeriodStartRow) Typeface.BOLD else Typeface.NORMAL)
                 maxLines = 1
                 UiStyleHelper.applyTabularNums(this)
             }
@@ -255,7 +255,7 @@ internal fun NativeShiftsView.renderCalendarGridInternal() {
                     gravity = Gravity.END
                     setTextColor(if (isPeriodStartRow) textSoftColor else textMutedColor)
                     UiStyleHelper.applyCappedTextSize(this, 10f)
-                    setTypeface(null, Typeface.BOLD)
+                    setTypeface(typeface, Typeface.BOLD)
                     maxLines = 1
                     ellipsize = TextUtils.TruncateAt.END
                     UiStyleHelper.applyTabularNums(this)
@@ -282,7 +282,7 @@ internal fun NativeShiftsView.renderCalendarGridInternal() {
                         gravity = Gravity.END
                         setTextColor(dlColor)
                         UiStyleHelper.applyCappedTextSize(this, 10f)
-                        setTypeface(null, Typeface.BOLD)
+                        setTypeface(typeface, Typeface.BOLD)
                         maxLines = 1
                         ellipsize = TextUtils.TruncateAt.END
                         UiStyleHelper.applyTabularNums(this)
@@ -331,7 +331,7 @@ internal fun NativeShiftsView.renderCalendarGridInternal() {
                     text = DemoModeHelper.str(context, R.string.grid_balance_short, signedStr)
                     setTextColor(balColor)
                     UiStyleHelper.applyCappedTextSize(this, 10f)
-                    setTypeface(null, Typeface.BOLD)
+                    setTypeface(typeface, Typeface.BOLD)
                     maxLines = 1
                     UiStyleHelper.applyTabularNums(this)
                 }
@@ -545,7 +545,7 @@ internal fun NativeShiftsView.renderCalendarGridInternal() {
                 if (isToday) {
                     setTextColor(todayCircleTextColor)
                     UiStyleHelper.applyCappedTextSize(this, 11f)
-                    setTypeface(null, Typeface.BOLD)
+                    setTypeface(typeface, Typeface.BOLD)
                     background = GradientDrawable().apply {
                         shape = GradientDrawable.OVAL
                         setColor(accentColor)
@@ -562,7 +562,7 @@ internal fun NativeShiftsView.renderCalendarGridInternal() {
                         }
                     )
                     UiStyleHelper.applyCappedTextSize(this, 11.5f)
-                    setTypeface(null, Typeface.BOLD)
+                    setTypeface(typeface, Typeface.BOLD)
                     setPadding(dp(2), 0, 0, 0)
                 }
             }
@@ -626,7 +626,7 @@ internal fun NativeShiftsView.renderCalendarGridInternal() {
                     text = label
                     setTextColor(fgColor)
                     UiStyleHelper.applyCappedTextSize(this, 10f)
-                    setTypeface(null, Typeface.BOLD)
+                    setTypeface(typeface, Typeface.BOLD)
                     gravity = Gravity.CENTER
                     maxLines = 2
                     includeFontPadding = false
@@ -654,7 +654,7 @@ internal fun NativeShiftsView.renderCalendarGridInternal() {
                     text = "${dayBalance.plannedStartText}\n${dayBalance.plannedEndText}"
                     setTextColor(textMutedColor)
                     UiStyleHelper.applyCappedTextSize(this, 9.5f)
-                    setTypeface(null, Typeface.NORMAL)
+                    setTypeface(typeface, Typeface.NORMAL)
                     paintFlags = paintFlags or Paint.STRIKE_THRU_TEXT_FLAG
                     gravity = Gravity.CENTER
                     maxLines = 2
@@ -692,7 +692,7 @@ internal fun NativeShiftsView.renderCalendarGridInternal() {
                             text = "${dayBalance.plannedStartText}\n${dayBalance.plannedEndText}"
                             setTextColor(Color.WHITE)
                             UiStyleHelper.applyCappedTextSize(this, 9.5f)
-                            setTypeface(null, Typeface.BOLD)
+                            setTypeface(typeface, Typeface.BOLD)
                             gravity = Gravity.CENTER
                             maxLines = 2
                             includeFontPadding = false
@@ -705,7 +705,7 @@ internal fun NativeShiftsView.renderCalendarGridInternal() {
                             text = DemoModeHelper.str(context, R.string.ui_12b7fd53)
                             setTextColor(sickSubTextColor)
                             UiStyleHelper.applyCappedTextSize(this, 8f)
-                            setTypeface(null, Typeface.BOLD)
+                            setTypeface(typeface, Typeface.BOLD)
                             gravity = Gravity.CENTER
                             maxLines = 1
                             includeFontPadding = false
@@ -729,7 +729,7 @@ internal fun NativeShiftsView.renderCalendarGridInternal() {
                     val placeholder = TextView(context).apply {
                         text = "A"
                         UiStyleHelper.applyCappedTextSize(this, 9.5f)
-                        setTypeface(null, Typeface.BOLD)
+                        setTypeface(typeface, Typeface.BOLD)
                         maxLines = 1
                         includeFontPadding = false
                         setPadding(0, dp(2), 0, dp(2))
@@ -779,7 +779,7 @@ internal fun NativeShiftsView.renderCalendarGridInternal() {
                         text = if (connectedLeft && offset > 0) " " else absItem.title
                         setTextColor(fgColor)
                         UiStyleHelper.applyCappedTextSize(this, 9.5f)
-                        setTypeface(null, Typeface.BOLD)
+                        setTypeface(typeface, Typeface.BOLD)
                         maxLines = 1
                         ellipsize = TextUtils.TruncateAt.END
                         includeFontPadding = false
@@ -807,7 +807,7 @@ internal fun NativeShiftsView.renderCalendarGridInternal() {
                     text = holidayName
                     setTextColor(holidaySubTextColor)
                     UiStyleHelper.applyCappedTextSize(this, 8.5f)
-                    setTypeface(null, Typeface.BOLD)
+                    setTypeface(typeface, Typeface.BOLD)
                     maxLines = 1
                     ellipsize = TextUtils.TruncateAt.END
                     includeFontPadding = false
@@ -850,7 +850,7 @@ internal fun NativeShiftsView.renderCalendarGridInternal() {
                         text = "✦"
                         setTextColor(UiStyleHelper.parseColorCached(markerFgHex))
                         UiStyleHelper.applyCappedTextSize(this, 10.5f)
-                        setTypeface(null, Typeface.BOLD)
+                        setTypeface(typeface, Typeface.BOLD)
                         maxLines = 1
                         includeFontPadding = false
                         setPadding(0, 0, dp(2), 0)
@@ -901,7 +901,7 @@ internal fun NativeShiftsView.renderCalendarGridInternal() {
                     text = span.title
                     setTextColor(fgColor)
                     UiStyleHelper.applyCappedTextSize(this, 9.5f)
-                    setTypeface(null, Typeface.BOLD)
+                    setTypeface(typeface, Typeface.BOLD)
                     gravity = Gravity.CENTER_VERTICAL or Gravity.START
                     maxLines = 1
                     ellipsize = TextUtils.TruncateAt.END

@@ -145,7 +145,7 @@ class NativeShiftsView(
 
         txtMonthTitle = TextView(context).apply {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f)
-            setTypeface(null, Typeface.BOLD)
+            setTypeface(typeface, Typeface.BOLD)
             gravity = Gravity.START or Gravity.CENTER_VERTICAL
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
@@ -244,7 +244,7 @@ class NativeShiftsView(
         }
         txtSummaryMain = TextView(context).apply {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
-            setTypeface(null, Typeface.BOLD)
+            setTypeface(typeface, Typeface.BOLD)
             UiStyleHelper.applyTabularNums(this)
         }
         txtSummarySub = TextView(context).apply {
@@ -258,7 +258,7 @@ class NativeShiftsView(
 
         txtSummaryHint = TextView(context).apply {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-            setTypeface(null, Typeface.BOLD)
+            setTypeface(typeface, Typeface.BOLD)
         }
         monthSummaryCard.addView(
             txtSummaryHint,

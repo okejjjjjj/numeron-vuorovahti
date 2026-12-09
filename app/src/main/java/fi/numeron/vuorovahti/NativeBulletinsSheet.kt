@@ -383,7 +383,7 @@ internal object NativeBulletinsSheet {
                 text = DemoModeHelper.str(context, R.string.ui_7853113a)
                 setTextColor(accentColor)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-                setTypeface(null, Typeface.BOLD)
+                setTypeface(typeface, Typeface.BOLD)
                 letterSpacing = 0.08f
             },
             LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)
@@ -405,7 +405,7 @@ internal object NativeBulletinsSheet {
                 text = item.title.ifBlank { DemoModeHelper.str(context, R.string.ui_37bb6ee3) }
                 setTextColor(strongColor)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
-                setTypeface(null, Typeface.BOLD)
+                setTypeface(typeface, Typeface.BOLD)
                 setPadding(0, dp(6), 0, dp(14))
             },
             LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
@@ -456,7 +456,7 @@ internal object NativeBulletinsSheet {
         val btnHide = Button(context).apply {
             isAllCaps = false
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-            setTypeface(null, Typeface.BOLD)
+            setTypeface(typeface, Typeface.BOLD)
             if (isHiddenNow) {
                 text = DemoModeHelper.str(context, R.string.bulletins_restore_to_home)
                 setTextColor(UiStyleHelper.parseColorCached(posFg))
@@ -498,7 +498,7 @@ internal object NativeBulletinsSheet {
             isAllCaps = false
             setTextColor(secondaryColor)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-            setTypeface(null, Typeface.BOLD)
+            setTypeface(typeface, Typeface.BOLD)
             background = UiStyleHelper.rippleHairlineBg(context, btnBgHex, 12f)
             setOnClickListener {
                 UiStyleHelper.performTickHaptic(it)
@@ -538,7 +538,7 @@ internal object NativeBulletinsSheet {
         val headerTv = TextView(context).apply {
             setTextColor(accentColor)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-            setTypeface(null, Typeface.BOLD)
+            setTypeface(typeface, Typeface.BOLD)
             letterSpacing = 0.08f
             setPadding(0, 0, 0, dp(10))
         }
@@ -588,7 +588,7 @@ internal object NativeBulletinsSheet {
                         text = item.title.ifBlank { DemoModeHelper.str(context, R.string.ui_37bb6ee3) }
                         setTextColor(strongColor)
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
-                        setTypeface(null, Typeface.BOLD)
+                        setTypeface(typeface, Typeface.BOLD)
                         maxLines = 2
                         ellipsize = TextUtils.TruncateAt.END
                     },
@@ -669,7 +669,7 @@ internal object NativeBulletinsSheet {
             isAllCaps = false
             setTextColor(secondaryColor)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-            setTypeface(null, Typeface.BOLD)
+            setTypeface(typeface, Typeface.BOLD)
             background = UiStyleHelper.rippleHairlineBg(context, btnBgHex, 12f)
             setOnClickListener {
                 UiStyleHelper.performTickHaptic(it)
@@ -717,7 +717,7 @@ internal object NativeBulletinsSheet {
                 text = DemoModeHelper.str(context, R.string.bulletins_section_title)
                 setTextColor(strongColor)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 18.5f)
-                setTypeface(null, Typeface.BOLD)
+                setTypeface(typeface, Typeface.BOLD)
             },
             LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)
         )
@@ -759,7 +759,7 @@ internal object NativeBulletinsSheet {
             isAllCaps = false
             setTextColor(infoFgColor)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
-            setTypeface(null, Typeface.BOLD)
+            setTypeface(typeface, Typeface.BOLD)
             background = UiStyleHelper.rippleHairlineBg(context, infoBg, 12f, strokeHex = infoBd)
             visibility = View.GONE
         }
@@ -773,7 +773,7 @@ internal object NativeBulletinsSheet {
             isAllCaps = false
             setTextColor(secondaryColor)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-            setTypeface(null, Typeface.BOLD)
+            setTypeface(typeface, Typeface.BOLD)
             background = UiStyleHelper.rippleHairlineBg(context, btnBgHex, 12f)
         }
         root.addView(btnClose, LayoutParams(LayoutParams.MATCH_PARENT, dp(44)))
@@ -834,7 +834,7 @@ internal object NativeBulletinsSheet {
                             text = fetchErrorText
                             setTextColor(negFgColor)
                             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
-                            setTypeface(null, Typeface.BOLD)
+                            setTypeface(typeface, Typeface.BOLD)
                             background = UiStyleHelper.hairlineBg(context, negBg, 12f, negBd)
                             setPadding(dp(14), dp(12), dp(14), dp(12))
                         },
@@ -893,7 +893,7 @@ internal object NativeBulletinsSheet {
                         text = item.title.ifBlank { DemoModeHelper.str(context, R.string.ui_37bb6ee3) }
                         setTextColor(if (isHidden) secondaryColor else strongColor)
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
-                        setTypeface(null, Typeface.BOLD)
+                        setTypeface(typeface, Typeface.BOLD)
                         maxLines = 2
                         ellipsize = TextUtils.TruncateAt.END
                     },
@@ -913,7 +913,7 @@ internal object NativeBulletinsSheet {
                     }
                     setTextColor(if (isHidden) warnFgColor else posFgColor)
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
-                    setTypeface(null, Typeface.BOLD)
+                    setTypeface(typeface, Typeface.BOLD)
                     background = UiStyleHelper.hairlineBg(
                         context,
                         if (isHidden) warnBg else posBg,
@@ -959,7 +959,7 @@ internal object NativeBulletinsSheet {
                         isAllCaps = false
                         setTextColor(posFgColor)
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-                        setTypeface(null, Typeface.BOLD)
+                        setTypeface(typeface, Typeface.BOLD)
                         background = UiStyleHelper.rippleHairlineBg(context, posBg, 10f, strokeHex = posBd)
                         setPadding(dp(10), dp(4), dp(10), dp(4))
                         minWidth = 0

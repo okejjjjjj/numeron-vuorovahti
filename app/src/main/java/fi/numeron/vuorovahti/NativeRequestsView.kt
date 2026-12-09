@@ -94,7 +94,7 @@ class NativeRequestsView(
 
         txtTitle = TextView(context).apply {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f)
-            setTypeface(null, Typeface.BOLD)
+            setTypeface(typeface, Typeface.BOLD)
         }
         titleRow.addView(txtTitle, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
 
@@ -528,7 +528,7 @@ class NativeRequestsView(
                 text = DemoModeHelper.str(context, R.string.req_filter_title).uppercase()
                 setTextColor(UiStyleHelper.parseColorCached(accentHex))
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-                setTypeface(null, Typeface.BOLD)
+                setTypeface(typeface, Typeface.BOLD)
                 letterSpacing = 0.06f
             },
             LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)
@@ -538,7 +538,7 @@ class NativeRequestsView(
             isAllCaps = false
             setTextColor(UiStyleHelper.parseColorCached(accentHex))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
-            setTypeface(null, Typeface.BOLD)
+            setTypeface(typeface, Typeface.BOLD)
             background = UiStyleHelper.rippleHairlineBg(context, chipBg, 10f)
             setPadding(dp(12), dp(2), dp(12), dp(2))
             minHeight = 0
@@ -570,7 +570,7 @@ class NativeRequestsView(
                     text = textStr.uppercase()
                     setTextColor(mutedColor)
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
-                    setTypeface(null, Typeface.BOLD)
+                    setTypeface(typeface, Typeface.BOLD)
                     letterSpacing = 0.06f
                     setPadding(dp(2), dp(14), 0, dp(6))
                 }
@@ -611,7 +611,7 @@ class NativeRequestsView(
                 for ((value, b) in btns) {
                     val active = (value == sel)
                     b.setTextColor(if (active) Color.WHITE else secondaryColor)
-                    b.setTypeface(null, if (active) Typeface.BOLD else Typeface.NORMAL)
+                    b.setTypeface(b.typeface, if (active) Typeface.BOLD else Typeface.NORMAL)
                     b.background = if (active) {
                         UiStyleHelper.rippleGradientRoundedBg(context, "#2090D8", "#1675B5", 99f)
                     } else {
@@ -680,7 +680,7 @@ class NativeRequestsView(
             isAllCaps = false
             setTextColor(Color.WHITE)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-            setTypeface(null, Typeface.BOLD)
+            setTypeface(typeface, Typeface.BOLD)
             background = UiStyleHelper.rippleGradientRoundedBg(context, "#2090D8", "#1675B5", 12f)
             UiStyleHelper.attachPressScale(this)
             setOnClickListener { dialog.dismiss() }
@@ -721,7 +721,7 @@ class NativeRequestsView(
                     isAllCaps = false
                     setTextColor(UiStyleHelper.parseColorCached(filterAccentHex))
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-                    setTypeface(null, Typeface.BOLD)
+                    setTypeface(typeface, Typeface.BOLD)
                     background = UiStyleHelper.rippleHairlineBg(context, UiStyleHelper.headerCellHex(context), 8f)
                     setPadding(dp(10), dp(2), dp(10), dp(2))
                     minHeight = 0
@@ -752,7 +752,7 @@ class NativeRequestsView(
                     }
                     setTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.textPrimaryHex(context)))
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
-                    setTypeface(null, Typeface.BOLD)
+                    setTypeface(typeface, Typeface.BOLD)
                     gravity = Gravity.CENTER
                 }
             )
@@ -831,7 +831,7 @@ class NativeRequestsView(
                 text = item.type
                 setTextColor(primaryColor)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.5f)
-                setTypeface(null, Typeface.BOLD)
+                setTypeface(typeface, Typeface.BOLD)
             }
             topRow.addView(typeTv, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
 
@@ -839,7 +839,7 @@ class NativeRequestsView(
                 text = ShiftRequestsHelper.resolveStatusLabel(context, item)
                 setTextColor(badgeFgColor)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-                setTypeface(null, Typeface.BOLD)
+                setTypeface(typeface, Typeface.BOLD)
                 background = UiStyleHelper.hairlineBg(context, badgeBg, 99f, badgeBorder)
                 setPadding(dp(10), dp(4), dp(10), dp(4))
             }
@@ -882,7 +882,7 @@ class NativeRequestsView(
                         text = dateLine
                         setTextColor(accentColor)
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
-                        setTypeface(null, Typeface.BOLD)
+                        setTypeface(typeface, Typeface.BOLD)
                         setPadding(0, dp(6), 0, 0)
                         UiStyleHelper.applyTabularNums(this)
                     }

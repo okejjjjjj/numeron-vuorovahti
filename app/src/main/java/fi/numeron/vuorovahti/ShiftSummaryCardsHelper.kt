@@ -35,7 +35,7 @@ object ShiftSummaryCardsHelper {
                 text = DemoModeHelper.str(context, R.string.ui_87284bea)
                 setTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.accentHex(context)))
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
-                setTypeface(null, Typeface.BOLD)
+                setTypeface(typeface, Typeface.BOLD)
                 letterSpacing = 0.06f
                 setPadding(0, 0, 0, UiStyleHelper.dp(context, 8))
             }
@@ -75,7 +75,7 @@ object ShiftSummaryCardsHelper {
                     text = ShiftAllowanceHelper.formatMinutesAsHoursAndMins(context, mins)
                     setTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.textPrimaryHex(context)))
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-                    setTypeface(null, Typeface.BOLD)
+                    setTypeface(typeface, Typeface.BOLD)
                     UiStyleHelper.applyTabularNums(this)
                 }
             )
@@ -111,7 +111,7 @@ object ShiftSummaryCardsHelper {
                     text = DemoModeHelper.str(context, R.string.dst_change_included, dstDeltaStr, dstSeasonLabel)
                     setTextColor(UiStyleHelper.parseColorCached(iFg))
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-                    setTypeface(null, Typeface.BOLD)
+                    setTypeface(typeface, Typeface.BOLD)
                     background = UiStyleHelper.hairlineBg(context, iBg, 8f, iBd)
                     setPadding(
                         UiStyleHelper.dp(context, 10),
@@ -273,7 +273,7 @@ object ShiftSummaryCardsHelper {
                 text = DemoModeHelper.str(context, R.string.ui_b12fdc7f)
                 setTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.accentHex(context)))
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
-                setTypeface(null, Typeface.BOLD)
+                setTypeface(typeface, Typeface.BOLD)
                 letterSpacing = 0.06f
                 setPadding(0, 0, 0, UiStyleHelper.dp(context, 8))
             }
@@ -309,7 +309,7 @@ object ShiftSummaryCardsHelper {
                     text = entry.label
                     setTextColor(itemFgColor)
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
-                    setTypeface(null, Typeface.BOLD)
+                    setTypeface(typeface, Typeface.BOLD)
                     UiStyleHelper.applyTabularNums(this)
                 },
                 LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
@@ -320,7 +320,7 @@ object ShiftSummaryCardsHelper {
                         text = entry.detail
                         setTextColor(itemFgColor)
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-                        setTypeface(null, Typeface.BOLD)
+                        setTypeface(typeface, Typeface.BOLD)
                         setPadding(UiStyleHelper.dp(context, 8), 0, 0, 0)
                         UiStyleHelper.applyTabularNums(this)
                     }
@@ -332,7 +332,7 @@ object ShiftSummaryCardsHelper {
                         text = ">"
                         setTextColor(itemFgColor)
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-                        setTypeface(null, Typeface.BOLD)
+                        setTypeface(typeface, Typeface.BOLD)
                         setPadding(UiStyleHelper.dp(context, 8), 0, 0, 0)
                     }
                 )
@@ -391,7 +391,7 @@ object ShiftSummaryCardsHelper {
                 text = subtitleText
                 setTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.accentHex(context)))
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-                setTypeface(null, Typeface.BOLD)
+                setTypeface(typeface, Typeface.BOLD)
                 isAllCaps = true
                 letterSpacing = 0.06f
                 setPadding(0, 0, 0, UiStyleHelper.dp(context, 12))

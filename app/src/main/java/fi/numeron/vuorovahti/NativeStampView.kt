@@ -202,7 +202,7 @@ class NativeStampView(
 
         txtTodayCaption = TextView(context).apply {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-            setTypeface(null, Typeface.BOLD)
+            setTypeface(typeface, Typeface.BOLD)
             letterSpacing = 0.08f
         }
         todayTopRow.addView(txtTodayCaption, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
@@ -244,7 +244,7 @@ class NativeStampView(
         )
         txtWorkingPill = TextView(context).apply {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
-            setTypeface(null, Typeface.BOLD)
+            setTypeface(typeface, Typeface.BOLD)
             UiStyleHelper.applyTabularNums(this)
         }
         workingPillBox.addView(txtWorkingPill, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
@@ -258,7 +258,7 @@ class NativeStampView(
 
         txtShiftTimes = TextView(context).apply {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 26f)
-            setTypeface(null, Typeface.BOLD)
+            setTypeface(typeface, Typeface.BOLD)
             setPadding(0, dp(6), 0, dp(2))
             UiStyleHelper.applyTabularNums(this)
         }
@@ -266,7 +266,7 @@ class NativeStampView(
 
         txtShiftWorkplace = TextView(context).apply {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.5f)
-            setTypeface(null, Typeface.BOLD)
+            setTypeface(typeface, Typeface.BOLD)
             setPadding(0, dp(2), 0, 0)
         }
         todayCard.addView(txtShiftWorkplace, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
@@ -285,7 +285,7 @@ class NativeStampView(
         }
         txtShiftRemaining = TextView(context).apply {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-            setTypeface(null, Typeface.BOLD)
+            setTypeface(typeface, Typeface.BOLD)
             setPadding(0, 0, 0, dp(6))
             UiStyleHelper.applyTabularNums(this)
         }
@@ -304,7 +304,7 @@ class NativeStampView(
 
         txtPeriodBalance = TextView(context).apply {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
-            setTypeface(null, Typeface.BOLD)
+            setTypeface(typeface, Typeface.BOLD)
             setPadding(dp(12), dp(8), dp(12), dp(8))
             visibility = View.GONE
             UiStyleHelper.applyTabularNums(this)
@@ -346,7 +346,7 @@ class NativeStampView(
 
         txtStampCaption = TextView(context).apply {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-            setTypeface(null, Typeface.BOLD)
+            setTypeface(typeface, Typeface.BOLD)
             letterSpacing = 0.08f
             gravity = Gravity.CENTER_VERTICAL
             compoundDrawablePadding = dp(6)
@@ -362,7 +362,7 @@ class NativeStampView(
             isEnabled = false
             setTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.textSecondaryHex(context)))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
-            setTypeface(null, Typeface.BOLD)
+            setTypeface(typeface, Typeface.BOLD)
             background = UiStyleHelper.hairlineBg(context, initNeutralHex, 12f, initBorderHex)
             setPadding(dp(14), dp(15), dp(14), dp(15))
             minHeight = dp(56)
@@ -461,7 +461,7 @@ class NativeStampView(
         btnForgotten = Button(context).apply {
             isAllCaps = false
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
-            setTypeface(null, Typeface.BOLD)
+            setTypeface(typeface, Typeface.BOLD)
             background = UiStyleHelper.rippleTransparentBg(context, 10f)
             gravity = Gravity.START or Gravity.CENTER_VERTICAL
             setPadding(dp(4), dp(8), dp(10), dp(4))
@@ -494,7 +494,7 @@ class NativeStampView(
 
         txtLatestCaption = TextView(context).apply {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-            setTypeface(null, Typeface.BOLD)
+            setTypeface(typeface, Typeface.BOLD)
             letterSpacing = 0.08f
             setPadding(0, 0, 0, dp(8))
         }
@@ -518,7 +518,7 @@ class NativeStampView(
         btnShowMore = Button(context).apply {
             isAllCaps = false
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
-            setTypeface(null, Typeface.BOLD)
+            setTypeface(typeface, Typeface.BOLD)
             background = UiStyleHelper.rippleTransparentBg(context, 10f)
             gravity = Gravity.START or Gravity.CENTER_VERTICAL
             setPadding(dp(4), dp(10), dp(4), dp(4))
@@ -550,7 +550,7 @@ class NativeStampView(
         }
         txtBulletinsCaption = TextView(context).apply {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-            setTypeface(null, Typeface.BOLD)
+            setTypeface(typeface, Typeface.BOLD)
             letterSpacing = 0.08f
         }
         bulletinsHeader.addView(txtBulletinsCaption, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
@@ -571,7 +571,7 @@ class NativeStampView(
             visibility = View.GONE
             isAllCaps = false
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
-            setTypeface(null, Typeface.BOLD)
+            setTypeface(typeface, Typeface.BOLD)
             background = UiStyleHelper.rippleTransparentBg(context, 10f)
             setPadding(dp(8), dp(4), dp(4), dp(4))
             minHeight = 0
@@ -623,7 +623,7 @@ class NativeStampView(
         }
         txtBulletinLatestTitle = TextView(context).apply {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
-            setTypeface(null, Typeface.BOLD)
+            setTypeface(typeface, Typeface.BOLD)
             maxLines = 2
             ellipsize = TextUtils.TruncateAt.END
         }
@@ -1748,7 +1748,7 @@ class NativeStampView(
                             text = DemoModeHelper.str(context, R.string.ui_4fe7881f)
                             setTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.negativeTextHex(context)))
                             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-                            setTypeface(null, Typeface.BOLD)
+                            setTypeface(typeface, Typeface.BOLD)
                             letterSpacing = 0.06f
                         }
                     )
@@ -1766,7 +1766,7 @@ class NativeStampView(
                         isAllCaps = false
                         setTextColor(Color.WHITE)
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-                        setTypeface(null, Typeface.BOLD)
+                        setTypeface(typeface, Typeface.BOLD)
                         background = UiStyleHelper.rippleGradientRoundedBg(context, "#2090D8", "#1675B5", 12f)
                         setOnClickListener { dialog.dismiss() }
                     }

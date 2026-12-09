@@ -402,7 +402,7 @@ internal fun NativeStampView.renderStampsTable(rows: List<StampHistoryRow>) {
             text = row.timeText
             setTextColor(strongColor)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
-            setTypeface(null, Typeface.BOLD)
+            setTypeface(typeface, Typeface.BOLD)
             UiStyleHelper.applyTabularNums(this)
         }
         rowView.addView(timeTv, LayoutParams(0, LayoutParams.WRAP_CONTENT, 0.8f))
@@ -425,7 +425,7 @@ internal fun NativeStampView.renderStampsTable(rows: List<StampHistoryRow>) {
             text = DemoModeHelper.str(context, if (row.isIn) R.string.stamp_dir_in else R.string.stamp_dir_out)
             setTextColor(badgeFgColor)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-            setTypeface(null, Typeface.BOLD)
+            setTypeface(typeface, Typeface.BOLD)
             gravity = Gravity.CENTER_VERTICAL
             compoundDrawablePadding = dp(5)
             setCompoundDrawables(

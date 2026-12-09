@@ -52,7 +52,7 @@ internal fun NativeStampView.showReasonCodeDialog() {
             text = DemoModeHelper.str(context, R.string.ui_48e8be2d)
             setTextColor(accentColor)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-            setTypeface(null, Typeface.BOLD)
+            setTypeface(typeface, Typeface.BOLD)
             letterSpacing = 0.06f
             setPadding(0, 0, 0, dp(12))
         }
@@ -89,7 +89,7 @@ internal fun NativeStampView.showReasonCodeDialog() {
                 text = code.label.trim()
                 setTextColor(if (isSelected) strongColor else secondaryColor)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
-                setTypeface(null, if (isSelected) Typeface.BOLD else Typeface.NORMAL)
+                setTypeface(typeface, if (isSelected) Typeface.BOLD else Typeface.NORMAL)
             },
             LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)
         )
@@ -152,7 +152,7 @@ internal fun NativeStampView.showStampFormSheet(stampId: Long?) {
         }).uppercase()
         setTextColor(greenAccentColor)
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-        setTypeface(null, Typeface.BOLD)
+        setTypeface(typeface, Typeface.BOLD)
         letterSpacing = 0.06f
         setPadding(0, 0, 0, dp(10))
     }
@@ -216,7 +216,7 @@ internal fun NativeStampView.showStampFormSheet(stampId: Long?) {
                 text = DemoModeHelper.str(context, R.string.ui_a04c0dce)
                 setTextColor(UiStyleHelper.parseColorCached(errFg))
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
-                setTypeface(null, Typeface.BOLD)
+                setTypeface(typeface, Typeface.BOLD)
                 background = UiStyleHelper.hairlineBg(context, errBg, 12f, errBd)
                 setPadding(dp(14), dp(12), dp(14), dp(12))
             }
@@ -254,7 +254,7 @@ internal fun NativeStampView.showStampFormSheet(stampId: Long?) {
                     text = DemoModeHelper.str(context, R.string.ui_539c5e6b)
                     setTextColor(mutedColor)
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
-                    setTypeface(null, Typeface.BOLD)
+                    setTypeface(typeface, Typeface.BOLD)
                     letterSpacing = 0.05f
                 }
             )
@@ -263,7 +263,7 @@ internal fun NativeStampView.showStampFormSheet(stampId: Long?) {
                     text = panelState.currentSummary
                     setTextColor(primaryColor)
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-                    setTypeface(null, Typeface.BOLD)
+                    setTypeface(typeface, Typeface.BOLD)
                     setPadding(0, dp(2), 0, 0)
                     UiStyleHelper.applyTabularNums(this)
                 }
@@ -278,7 +278,7 @@ internal fun NativeStampView.showStampFormSheet(stampId: Long?) {
             text = label
             setTextColor(mutedColor)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
-            setTypeface(null, Typeface.BOLD)
+            setTypeface(typeface, Typeface.BOLD)
             setPadding(dp(2), dp(6), 0, dp(4))
         }
 
@@ -393,7 +393,7 @@ internal fun NativeStampView.showStampFormSheet(stampId: Long?) {
                     text = DemoModeHelper.str(context, R.string.ui_48e8be2d)
                     setTextColor(accentColor)
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-                    setTypeface(null, Typeface.BOLD)
+                    setTypeface(typeface, Typeface.BOLD)
                     letterSpacing = 0.06f
                     setPadding(0, 0, 0, dp(10))
                 }
@@ -408,7 +408,7 @@ internal fun NativeStampView.showStampFormSheet(stampId: Long?) {
                     gravity = Gravity.START or Gravity.CENTER_VERTICAL
                     setTextColor(if (active) primaryColor else secondaryColor)
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-                    setTypeface(null, if (active) Typeface.BOLD else Typeface.NORMAL)
+                    setTypeface(typeface, if (active) Typeface.BOLD else Typeface.NORMAL)
                     background = if (active) {
                         UiStyleHelper.rippleHairlineBg(context, infoBg, 12f, strokeHex = infoBd)
                     } else {
@@ -547,7 +547,7 @@ internal fun NativeStampView.showStampFormSheet(stampId: Long?) {
             val (errBg, errBd, errFg) = UiStyleHelper.negativeColors(context)
             setTextColor(UiStyleHelper.parseColorCached(errFg))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
-            setTypeface(null, Typeface.BOLD)
+            setTypeface(typeface, Typeface.BOLD)
             background = UiStyleHelper.hairlineBg(context, errBg, 10f, errBd)
             setPadding(dp(12), dp(9), dp(12), dp(9))
             visibility = View.GONE
@@ -562,7 +562,7 @@ internal fun NativeStampView.showStampFormSheet(stampId: Long?) {
             isAllCaps = false
             setTextColor(Color.WHITE)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
-            setTypeface(null, Typeface.BOLD)
+            setTypeface(typeface, Typeface.BOLD)
             background = UiStyleHelper.rippleGradientRoundedBg(context, "#16A34A", "#15803D", 12f)
             UiStyleHelper.attachPressScale(this)
         }
@@ -651,7 +651,7 @@ internal fun NativeStampView.showStampFormSheet(stampId: Long?) {
             isAllCaps = false
             setTextColor(UiStyleHelper.parseColorCached(negFg))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-            setTypeface(null, Typeface.BOLD)
+            setTypeface(typeface, Typeface.BOLD)
             background = UiStyleHelper.rippleHairlineBg(context, negBg, 12f, "#33F87171", negBd)
             visibility = if (panelState.canDelete) View.VISIBLE else View.GONE
         }

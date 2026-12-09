@@ -97,8 +97,8 @@ class MainActivity : AppCompatActivity() {
         appliedLightTheme = UiStyleHelper.isLight(this)
         appliedLangEn = DemoModeHelper.isEnglish(this)
         setTheme(
-            if (appliedLightTheme) androidx.appcompat.R.style.Theme_AppCompat_Light_NoActionBar
-            else androidx.appcompat.R.style.Theme_AppCompat_NoActionBar
+            if (appliedLightTheme) R.style.Theme_Vuorovahti_Light
+            else R.style.Theme_Vuorovahti_Dark
         )
         super.onCreate(savedInstanceState)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -559,12 +559,12 @@ class MainActivity : AppCompatActivity() {
             if (btn == activeBtn) {
                 btn.setBackgroundResource(activeBg)
                 btn.setTextColor(activeText)
-                btn.setTypeface(null, Typeface.BOLD)
+                btn.setTypeface(btn.typeface, Typeface.BOLD)
                 TextViewCompat.setCompoundDrawableTintList(btn, activeIconTint)
             } else {
                 btn.setBackgroundResource(R.drawable.nav_btn_inactive)
                 btn.setTextColor(inactiveColor)
-                btn.setTypeface(null, Typeface.NORMAL)
+                btn.setTypeface(btn.typeface, Typeface.NORMAL)
                 TextViewCompat.setCompoundDrawableTintList(btn, inactiveIconTint)
             }
         }
@@ -769,7 +769,7 @@ class MainActivity : AppCompatActivity() {
             text = DemoModeHelper.str(this@MainActivity, R.string.demo_welcome_title)
             setTextColor(primaryColor)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
-            setTypeface(null, Typeface.BOLD)
+            setTypeface(typeface, Typeface.BOLD)
             setPadding(0, 0, 0, dp(10))
         }
         root.addView(titleTv)
@@ -796,7 +796,7 @@ class MainActivity : AppCompatActivity() {
                 isAllCaps = false
                 setTextColor(UiStyleHelper.parseColorCached("#FFFFFF"))
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
-                setTypeface(null, Typeface.BOLD)
+                setTypeface(typeface, Typeface.BOLD)
                 background = UiStyleHelper.rippleHairlineBg(this@MainActivity, accentHex, 12f, rippleHex = "#44FFFFFF", strokeHex = null)
                 setOnClickListener {
                     UiStyleHelper.performTickHaptic(it)
@@ -822,7 +822,7 @@ class MainActivity : AppCompatActivity() {
                 isAllCaps = false
                 setTextColor(secondaryColor)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-                setTypeface(null, Typeface.BOLD)
+                setTypeface(typeface, Typeface.BOLD)
                 background = UiStyleHelper.rippleHairlineBg(this@MainActivity, altBg, 12f)
                 setOnClickListener {
                     UiStyleHelper.performTickHaptic(it)
@@ -843,7 +843,7 @@ class MainActivity : AppCompatActivity() {
                 isAllCaps = false
                 setTextColor(UiStyleHelper.parseColorCached("#FFFFFF"))
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
-                setTypeface(null, Typeface.BOLD)
+                setTypeface(typeface, Typeface.BOLD)
                 background = UiStyleHelper.rippleHairlineBg(this@MainActivity, accentHex, 12f, rippleHex = "#44FFFFFF", strokeHex = null)
                 setOnClickListener {
                     UiStyleHelper.performTickHaptic(it)

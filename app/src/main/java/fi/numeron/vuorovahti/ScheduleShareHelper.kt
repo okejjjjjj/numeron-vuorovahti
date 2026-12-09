@@ -67,7 +67,7 @@ object ScheduleShareHelper {
                 text = DemoModeHelper.str(context, R.string.ui_c8784115)
                 setTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.accentHex(context)))
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-                setTypeface(null, Typeface.BOLD)
+                setTypeface(typeface, Typeface.BOLD)
                 letterSpacing = 0.06f
                 setPadding(0, 0, 0, dp(12))
             }
@@ -85,7 +85,7 @@ object ScheduleShareHelper {
                 isAllCaps = false
                 setTextColor(if (primary) Color.WHITE else softTextColor)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-                setTypeface(null, Typeface.BOLD)
+                setTypeface(typeface, Typeface.BOLD)
                 background = if (primary) {
                     UiStyleHelper.rippleGradientRoundedBg(context, "#2090D8", "#1675B5", 12f)
                 } else {

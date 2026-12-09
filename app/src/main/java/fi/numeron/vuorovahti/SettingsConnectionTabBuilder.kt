@@ -331,7 +331,7 @@ internal object SettingsConnectionTabBuilder {
         authCard.addView(TextView(context).apply {
             text = DemoModeHelper.str(context, R.string.ui_81489e67)
             textSize = 12.5f
-            setTypeface(null, Typeface.BOLD)
+            setTypeface(typeface, Typeface.BOLD)
             setTextColor(ui.accentColor)
             paintFlags = paintFlags or Paint.UNDERLINE_TEXT_FLAG
             setPadding(0, dp(4), 0, dp(2))

@@ -69,7 +69,7 @@ internal fun NativeRequestsView.openRequestFormSheetInternal(
         }).uppercase()
         setTextColor(accentColor)
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-        setTypeface(null, Typeface.BOLD)
+        setTypeface(typeface, Typeface.BOLD)
         letterSpacing = 0.06f
         setPadding(0, 0, 0, dp(10))
     }
@@ -164,7 +164,7 @@ internal fun NativeRequestsView.openRequestFormSheetInternal(
             text = label
             setTextColor(mutedColor)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
-            setTypeface(null, Typeface.BOLD)
+            setTypeface(typeface, Typeface.BOLD)
             setPadding(dp(2), dp(6), 0, dp(4))
         }
 
@@ -180,7 +180,7 @@ internal fun NativeRequestsView.openRequestFormSheetInternal(
                     text = ShiftRequestsHelper.resolveStatusLabelByCode(context, activeState.statusCode, activeState.statusText)
                     setTextColor(UiStyleHelper.parseColorCached(sFg))
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
-                    setTypeface(null, Typeface.BOLD)
+                    setTypeface(typeface, Typeface.BOLD)
                     background = UiStyleHelper.hairlineBg(context, sBg, 10f, sBd)
                     setPadding(dp(12), dp(8), dp(12), dp(8))
                 },
@@ -247,7 +247,7 @@ internal fun NativeRequestsView.openRequestFormSheetInternal(
                     text = DemoModeHelper.str(context, R.string.ui_70843fd1)
                     setTextColor(accentColor)
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-                    setTypeface(null, Typeface.BOLD)
+                    setTypeface(typeface, Typeface.BOLD)
                     letterSpacing = 0.06f
                     setPadding(0, 0, 0, dp(10))
                 }
@@ -262,7 +262,7 @@ internal fun NativeRequestsView.openRequestFormSheetInternal(
                     gravity = Gravity.START or Gravity.CENTER_VERTICAL
                     setTextColor(if (active) primaryColor else secondaryColor)
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-                    setTypeface(null, if (active) Typeface.BOLD else Typeface.NORMAL)
+                    setTypeface(typeface, if (active) Typeface.BOLD else Typeface.NORMAL)
                     background = if (active) {
                         UiStyleHelper.rippleHairlineBg(context, infoBg, 12f, strokeHex = infoBd)
                     } else {
@@ -377,7 +377,7 @@ internal fun NativeRequestsView.openRequestFormSheetInternal(
                     text = DemoModeHelper.str(context, R.string.ui_7cd482c7)
                     setTextColor(primaryColor)
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-                    setTypeface(null, Typeface.BOLD)
+                    setTypeface(typeface, Typeface.BOLD)
                 },
                 LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)
             )
@@ -595,7 +595,7 @@ internal fun NativeRequestsView.openRequestFormSheetInternal(
             val (errBg, errBd, errFg) = UiStyleHelper.negativeColors(context)
             setTextColor(UiStyleHelper.parseColorCached(errFg))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
-            setTypeface(null, Typeface.BOLD)
+            setTypeface(typeface, Typeface.BOLD)
             background = UiStyleHelper.hairlineBg(context, errBg, 10f, errBd)
             setPadding(dp(12), dp(9), dp(12), dp(9))
             visibility = View.GONE
@@ -610,7 +610,7 @@ internal fun NativeRequestsView.openRequestFormSheetInternal(
             isAllCaps = false
             setTextColor(Color.WHITE)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
-            setTypeface(null, Typeface.BOLD)
+            setTypeface(typeface, Typeface.BOLD)
             background = UiStyleHelper.rippleGradientRoundedBg(context, "#2090D8", "#1675B5", 12f)
             UiStyleHelper.attachPressScale(this)
             visibility = if (activeState.canSave) View.VISIBLE else View.GONE
@@ -621,7 +621,7 @@ internal fun NativeRequestsView.openRequestFormSheetInternal(
             isAllCaps = false
             setTextColor(UiStyleHelper.parseColorCached(negFg))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-            setTypeface(null, Typeface.BOLD)
+            setTypeface(typeface, Typeface.BOLD)
             background = UiStyleHelper.rippleHairlineBg(context, negBg, 12f, "#33F87171", negBd)
             visibility = if (activeState.canDelete) View.VISIBLE else View.GONE
         }
@@ -906,7 +906,7 @@ internal fun NativeRequestsView.openRequestFormSheetInternal(
                         text = DemoModeHelper.str(context, R.string.ui_42c00669)
                         setTextColor(UiStyleHelper.parseColorCached(errFg))
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
-                        setTypeface(null, Typeface.BOLD)
+                        setTypeface(typeface, Typeface.BOLD)
                         background = UiStyleHelper.hairlineBg(context, errBg, 12f, errBd)
                         setPadding(dp(14), dp(12), dp(14), dp(12))
                     }

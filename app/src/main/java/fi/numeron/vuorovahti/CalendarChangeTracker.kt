@@ -587,14 +587,14 @@ object CalendarChangeTracker {
             )
             textSize = 11.5f
             letterSpacing = 0.06f
-            setTypeface(null, Typeface.BOLD)
+            setTypeface(typeface, Typeface.BOLD)
             setTextColor(accentColor)
         })
         if (changes.isNotEmpty()) {
             rootLayout.addView(TextView(context).apply {
                 text = DemoModeHelper.str(context, R.string.cal_chg_summary_line, formatSummary(context, changes))
                 textSize = 16.5f
-                setTypeface(null, Typeface.BOLD)
+                setTypeface(typeface, Typeface.BOLD)
                 setTextColor(textPrimaryColor)
                 setPadding(0, dp(3), 0, dp(12))
             })
@@ -661,7 +661,7 @@ object CalendarChangeTracker {
                     }
                     textSize = 10.5f
                     letterSpacing = 0.06f
-                    setTypeface(null, Typeface.BOLD)
+                    setTypeface(typeface, Typeface.BOLD)
                     setTextColor(badgeColor)
                     setPadding(0, 0, 0, dp(4))
                 })
@@ -683,7 +683,7 @@ object CalendarChangeTracker {
                     text = DemoModeHelper.str(context, R.string.ui_01d2493b)
                     isAllCaps = false
                     textSize = 13f
-                    setTypeface(null, Typeface.BOLD)
+                    setTypeface(typeface, Typeface.BOLD)
                     background = UiStyleHelper.rippleHairlineBg(context, infoBg, 10f, strokeHex = infoBd)
                     setTextColor(infoFgColor)
                     setPadding(dp(12), dp(8), dp(12), dp(8))
@@ -698,7 +698,7 @@ object CalendarChangeTracker {
                     text = DemoModeHelper.str(context, R.string.ui_f6f20626)
                     isAllCaps = false
                     textSize = 13f
-                    setTypeface(null, Typeface.BOLD)
+                    setTypeface(typeface, Typeface.BOLD)
                     background = UiStyleHelper.rippleHairlineBg(context, negBg, 10f, "#33F87171", negBd)
                     setTextColor(negFgColor)
                     setPadding(dp(12), dp(8), dp(12), dp(8))
@@ -766,7 +766,7 @@ object CalendarChangeTracker {
                 text = DemoModeHelper.str(context, R.string.cal_chg_revert_all_btn, changes.size)
                 isAllCaps = false
                 textSize = 13f
-                setTypeface(null, Typeface.BOLD)
+                setTypeface(typeface, Typeface.BOLD)
                 background = UiStyleHelper.rippleHairlineBg(context, negBg, 12f, "#33F87171", negBd)
                 setTextColor(negFgColor)
                 setPadding(dp(12), dp(10), dp(12), dp(10))
@@ -796,7 +796,7 @@ object CalendarChangeTracker {
             text = DemoModeHelper.str(context, R.string.ui_8a5d11dc)
             isAllCaps = false
             textSize = 13.5f
-            setTypeface(null, Typeface.BOLD)
+            setTypeface(typeface, Typeface.BOLD)
             background = UiStyleHelper.rippleGradientRoundedBg(context, "#16A34A", "#15803D", 12f)
             setTextColor(Color.WHITE)
             UiStyleHelper.attachPressScale(this)
@@ -848,7 +848,7 @@ object CalendarChangeTracker {
             text = DemoModeHelper.str(context, R.string.ui_c020026b)
             textSize = 11.5f
             letterSpacing = 0.06f
-            setTypeface(null, Typeface.BOLD)
+            setTypeface(typeface, Typeface.BOLD)
             setTextColor(accentColor)
             setPadding(0, 0, 0, dp(10))
         })
@@ -894,7 +894,7 @@ object CalendarChangeTracker {
             btn.setTextColor(accentColor)
             btn.isAllCaps = false
             btn.textSize = 14f
-            btn.setTypeface(null, Typeface.BOLD)
+            btn.setTypeface(btn.typeface, Typeface.BOLD)
             btn.setPadding(dp(14), dp(11), dp(14), dp(11))
             UiStyleHelper.applyTabularNums(btn)
             btn.layoutParams = LinearLayout.LayoutParams(
@@ -989,7 +989,7 @@ object CalendarChangeTracker {
         val btnSave = Button(context).apply {
             text = DemoModeHelper.str(context, R.string.ui_0cf2248b)
             isAllCaps = false
-            setTypeface(null, Typeface.BOLD)
+            setTypeface(typeface, Typeface.BOLD)
             background = UiStyleHelper.rippleGradientRoundedBg(context, "#2090D8", "#1675B5", 12f)
             setTextColor(Color.WHITE)
             setPadding(dp(20), dp(10), dp(20), dp(10))

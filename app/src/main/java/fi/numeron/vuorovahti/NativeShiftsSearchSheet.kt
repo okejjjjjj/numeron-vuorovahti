@@ -49,7 +49,7 @@ internal fun NativeShiftsView.showShiftSearchSheet() {
             text = DemoModeHelper.str(context, R.string.ui_5a61bd57)
             setTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.accentHex(context)))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-            setTypeface(null, Typeface.BOLD)
+            setTypeface(typeface, Typeface.BOLD)
             letterSpacing = 0.06f
             setPadding(0, 0, 0, dp(10))
         }
@@ -359,7 +359,7 @@ internal fun NativeShiftsView.showShiftSearchSheet() {
                     text = r.title
                     setTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.textPrimaryHex(context)))
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-                    setTypeface(null, Typeface.BOLD)
+                    setTypeface(typeface, Typeface.BOLD)
                     UiStyleHelper.applyTabularNums(this)
                 }
             )
@@ -391,7 +391,7 @@ internal fun NativeShiftsView.showShiftSearchSheet() {
             text = label
             isAllCaps = false
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-            setTypeface(null, Typeface.BOLD)
+            setTypeface(typeface, Typeface.BOLD)
             setPadding(dp(12), dp(2), dp(12), dp(2))
             minWidth = 0
             minimumWidth = 0

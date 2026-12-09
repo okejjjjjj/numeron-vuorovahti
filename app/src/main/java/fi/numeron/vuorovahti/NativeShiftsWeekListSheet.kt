@@ -104,7 +104,7 @@ internal fun NativeShiftsView.showSurroundingDaysListSheet(initialDate: LocalDat
         text = "${initMonday.format(FMT_SHORT_DATE)}–${initSunday.format(FMT_DATE_SINGLE)}"
         setTextColor(accentColor)
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-        setTypeface(null, Typeface.BOLD)
+        setTypeface(typeface, Typeface.BOLD)
         isAllCaps = true
         letterSpacing = 0.06f
         setPadding(0, 0, 0, dp(10))
@@ -121,7 +121,7 @@ internal fun NativeShiftsView.showSurroundingDaysListSheet(initialDate: LocalDat
         isAllCaps = false
         setTextColor(softColor)
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
-        setTypeface(null, Typeface.BOLD)
+        setTypeface(typeface, Typeface.BOLD)
         background = UiStyleHelper.rippleHairlineBg(context, btnBg, 10f)
         setPadding(dp(8), dp(4), dp(8), dp(4))
         minHeight = 0
@@ -132,7 +132,7 @@ internal fun NativeShiftsView.showSurroundingDaysListSheet(initialDate: LocalDat
         isAllCaps = false
         setTextColor(softColor)
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
-        setTypeface(null, Typeface.BOLD)
+        setTypeface(typeface, Typeface.BOLD)
         background = UiStyleHelper.rippleHairlineBg(context, btnBg, 10f)
         setPadding(dp(8), dp(4), dp(8), dp(4))
         minHeight = 0
@@ -261,7 +261,7 @@ internal fun NativeShiftsView.showSurroundingDaysListSheet(initialDate: LocalDat
                     text = "$dow ${entry.date.format(FMT_SHORT_DATE)}"
                     setTextColor(if (isSelectedDay) accentColor else primaryColor)
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-                    setTypeface(null, Typeface.BOLD)
+                    setTypeface(typeface, Typeface.BOLD)
                     UiStyleHelper.applyTabularNums(this)
                 }
             )
@@ -271,7 +271,7 @@ internal fun NativeShiftsView.showSurroundingDaysListSheet(initialDate: LocalDat
                         text = holiday
                         setTextColor(holidayColor)
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-                        setTypeface(null, Typeface.BOLD)
+                        setTypeface(typeface, Typeface.BOLD)
                         setPadding(dp(8), 0, 0, 0)
                     },
                     LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)
@@ -289,7 +289,7 @@ internal fun NativeShiftsView.showSurroundingDaysListSheet(initialDate: LocalDat
                     text = DemoModeHelper.str(context, R.string.ui_0e466331)
                     setTextColor(softColor)
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
-                    setTypeface(null, Typeface.BOLD)
+                    setTypeface(typeface, Typeface.BOLD)
                     background = UiStyleHelper.rippleHairlineBg(context, btnBg, 99f)
                     setPadding(dp(8), dp(3), dp(8), dp(3))
                     setOnClickListener {
@@ -344,7 +344,7 @@ internal fun NativeShiftsView.showSurroundingDaysListSheet(initialDate: LocalDat
                         text = DemoModeHelper.str(context, R.string.short_rest_banner, durStr)
                         setTextColor(UiStyleHelper.parseColorCached(wFg))
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-                        setTypeface(null, Typeface.BOLD)
+                        setTypeface(typeface, Typeface.BOLD)
                         compoundDrawablePadding = dp(6)
                         setCompoundDrawables(
                             UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_warning, UiStyleHelper.warningIconHex(context), 14),
@@ -374,7 +374,7 @@ internal fun NativeShiftsView.showSurroundingDaysListSheet(initialDate: LocalDat
                         text = DemoModeHelper.str(context, R.string.credited_sick_banner, timesPart, credH)
                         setTextColor(UiStyleHelper.parseColorCached(nFg))
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-                        setTypeface(null, Typeface.BOLD)
+                        setTypeface(typeface, Typeface.BOLD)
                         background = UiStyleHelper.hairlineBg(context, nBg, 8f, nBd)
                         setPadding(dp(10), dp(6), dp(10), dp(6))
                         UiStyleHelper.applyTabularNums(this)
@@ -414,7 +414,7 @@ internal fun NativeShiftsView.showSurroundingDaysListSheet(initialDate: LocalDat
                         text = detailLine
                         setTextColor(fgCol)
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
-                        setTypeface(null, Typeface.BOLD)
+                        setTypeface(typeface, Typeface.BOLD)
                         background = if (isOtherLocList) wrapOtherLocationDrawable(context, baseListBg, 8f) else baseListBg
                         setPadding(dp(10), dp(6), dp(10), dp(6))
                         UiStyleHelper.applyTabularNums(this)
@@ -454,7 +454,7 @@ internal fun NativeShiftsView.showSurroundingDaysListSheet(initialDate: LocalDat
                         text = DemoModeHelper.str(context, R.string.week_actual_line, entry.shifts.first().startText, entry.shifts.last().endText, actualDur, diffStr)
                         setTextColor(UiStyleHelper.parseColorCached(cFg))
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-                        setTypeface(null, Typeface.BOLD)
+                        setTypeface(typeface, Typeface.BOLD)
                         setPadding(0, dp(1), 0, 0)
                         UiStyleHelper.applyTabularNums(this)
                     }
@@ -497,7 +497,7 @@ internal fun NativeShiftsView.showSurroundingDaysListSheet(initialDate: LocalDat
                             text = chNote
                             setTextColor(UiStyleHelper.parseColorCached(iFg))
                             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-                            setTypeface(null, Typeface.BOLD)
+                            setTypeface(typeface, Typeface.BOLD)
                             background = UiStyleHelper.hairlineBg(context, iBg, 8f, iBd)
                             setPadding(dp(10), dp(5), dp(10), dp(5))
                             UiStyleHelper.applyTabularNums(this)
@@ -519,7 +519,7 @@ internal fun NativeShiftsView.showSurroundingDaysListSheet(initialDate: LocalDat
                         text = absItem.title
                         setTextColor(UiStyleHelper.parseColorCached(abFg))
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
-                        setTypeface(null, Typeface.BOLD)
+                        setTypeface(typeface, Typeface.BOLD)
                         background = UiStyleHelper.hairlineBg(context, abBg, 8f, abBd)
                         setPadding(dp(10), dp(6), dp(10), dp(6))
                     },
@@ -575,7 +575,7 @@ internal fun NativeShiftsView.showSurroundingDaysListSheet(initialDate: LocalDat
                         text = displayText
                         setTextColor(UiStyleHelper.parseColorCached(rFg))
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
-                        setTypeface(null, Typeface.BOLD)
+                        setTypeface(typeface, Typeface.BOLD)
                         background = if (canEditReq) {
                             UiStyleHelper.rippleHairlineBg(context, rBg, 8f, strokeHex = rBd)
                         } else {
@@ -608,7 +608,7 @@ internal fun NativeShiftsView.showSurroundingDaysListSheet(initialDate: LocalDat
                             text = entry.otherDepartmentTitle
                             setTextColor(mutedColor)
                             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
-                            setTypeface(null, Typeface.BOLD)
+                            setTypeface(typeface, Typeface.BOLD)
                             setPadding(0, 0, 0, dp(4))
                         }
                     )
@@ -636,7 +636,7 @@ internal fun NativeShiftsView.showSurroundingDaysListSheet(initialDate: LocalDat
                             text = oReq.typeName
                             setTextColor(UiStyleHelper.parseColorCached(rFg))
                             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
-                            setTypeface(null, Typeface.BOLD)
+                            setTypeface(typeface, Typeface.BOLD)
                         },
                         LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)
                     )
@@ -645,7 +645,7 @@ internal fun NativeShiftsView.showSurroundingDaysListSheet(initialDate: LocalDat
                             text = oReq.count.toString()
                             setTextColor(UiStyleHelper.parseColorCached(rFg))
                             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-                            setTypeface(null, Typeface.BOLD)
+                            setTypeface(typeface, Typeface.BOLD)
                             UiStyleHelper.applyTabularNums(this)
                         }
                     )
