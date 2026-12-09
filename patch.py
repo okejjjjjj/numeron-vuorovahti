@@ -1,20 +1,16 @@
 #!/usr/bin/env python3
-# Numeron Vuorovahti - Työvuoromuutosilmoitus ilman kalenterisynkronointia (ilman perumis-/hylkäysnappeja) (patch.py)
+# Numeron Vuorovahti - Asetussivujen järjestyksen selkeytys (patch.py)
 #
-# 1. ShiftReminderReceiver.kt:
-#    - showCalendarChangesNotification(): jos kaikki muutokset ovat paikallisia (calendarId == 0L,
-#      eli kalenterisynkronointi ei ole päällä), käyttää otsikkoa "Työvuoroja päivitetty (%1$s)"
-#      eikä lisää "Muokkaa / Peru"- tai "Peru kaikki"-toimintopainikkeita ilmoitukseen
-#      (vain "Näytä muutokset" -painike / ilmoituksen napautus).
-# 2. CalendarChangeTracker.kt:
-#    - showManageChangesDialog(): näyttää paikallisille työvuoromuutoksille otsikon "TYÖVUOROMUUTOKSET"
-#      ja kuvaustekstin "Havaitut muutokset työvuoroissasi:" ilman perumis-/muokkausohjeita.
-# 3. values-fi/strings.xml & values/strings.xml:
-#    - Lisää/päivittää tarvittavat tekstit suomeksi ja englanniksi.
+# 1. SettingsConnectionTabBuilder.kt (Yhteys):
+#    - Järjestys: Kirjautuminen ja yhteys -> Ulkoasu -> Numeronin tiedotteet -> Tila ja aikataulut
+#    - Siirtää "Poista kaikki tietoni sovelluksesta" -painikkeen erilleen sivun alareunaan
+# 2. SettingsCalendarTabBuilder.kt (Kalenteri):
+#    - Järjestys: Kalenteritoiminnot -> Jaksot, saldo ja korostukset -> Vuorovärit ja tyyli -> Kalenterisynkronointi
+# 3. SettingsAboutTabBuilder.kt (Tietoja):
+#    - Järjestys: Tietoja ja tietoturva -> Tue sovelluksen kehitystä
 #
 # Huom: app/build.gradle.kts-versiota ei koroteta, koska .github/workflows/build.yml hoitaa versionkorotuksen.
 
-import re
 import sys
 from pathlib import Path
 
@@ -44,204 +40,90 @@ def write_text_keep_nl(path: Path, content: str, nl: str) -> None:
     path.write_bytes(out.encode("utf-8"))
 
 
-def upsert_string(text: str, key: str, value: str) -> str:
-    pattern = rf'(<string name="{re.escape(key)}">)[^<]*(</string>)'
-    if re.search(pattern, text):
-        return re.sub(pattern, lambda m: f"{m.group(1)}{value}{m.group(2)}", text, count=1)
-    if "</resources>" in text:
-        return text.replace("</resources>", f'    <string name="{key}">{value}</string>\n</resources>', 1)
-    return text
-
-
-# 1. ShiftReminderReceiver.kt
-def patch_shift_reminder_receiver(path: Path) -> bool:
+def patch_connection_tab(path: Path) -> bool:
     text, nl = read_text_keep_nl(path)
     orig = text
 
-    old_notif_block = """            val collapsedText = shownItems.firstOrNull()
-                ?: DemoModeHelper.str(context, R.string.ui_957dc1cb)
-
-            // Avaa sovelluksessa suoraan muutosten muokkaus- ja perumisikkunan
-            val manageIntent = Intent(context, MainActivity::class.java).apply {
-                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-                putExtra("OPEN_CALENDAR_CHANGES", true)
+    old_del_add = """        authCard.addView(
+            btnDeleteAllData,
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = dp(10)
             }
-            val managePi = PendingIntent.getActivity(
-                context,
-                NOTIF_ID_CALENDAR_CHANGES,
-                manageIntent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-            )
+        )"""
 
-            // Suora pikatoiminto ilmoituksesta: Peru kaikki muutokset
-            val revertAllIntent = Intent(context, InternalReceiver::class.java).apply {
-                action = ACTION_REVERT_ALL_CALENDAR_CHANGES
+    if old_del_add in text:
+        text = text.replace(old_del_add, "", 1)
+
+    old_ret = "        return SettingsConnectionTabResult("
+    new_ret = """        secConn.removeAllViews()
+        secConn.addView(authCard)
+        secConn.addView(themeCard)
+        secConn.addView(bulletinsSettingsCard)
+        secConn.addView(statusCard)
+        secConn.addView(
+            btnDeleteAllData,
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = dp(4)
+                bottomMargin = dp(12)
             }
-            val revertAllPi = PendingIntent.getBroadcast(
-                context,
-                NOTIF_ID_CALENDAR_CHANGES + 1,
-                revertAllIntent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-            )
+        )
 
-            val notification = NotificationCompat.Builder(context, CHANNEL_ID)
-                .setSmallIcon(android.R.drawable.ic_menu_my_calendar)
-                .setContentTitle(
-                    DemoModeHelper.str(context, R.string.notif_cal_updated_title, summary)
-                )
-                .setContentText(collapsedText)
-                .setStyle(NotificationCompat.BigTextStyle().bigText(detailsLines))
-                .setPriority(NotificationCompat.PRIORITY_HIGH)
-                .setAutoCancel(true)
-                .setContentIntent(managePi)
-                .addAction(android.R.drawable.ic_menu_edit, DemoModeHelper.str(context, R.string.ui_18bbaf38), managePi)
-                .addAction(android.R.drawable.ic_menu_revert, DemoModeHelper.str(context, R.string.ui_7c373b8f), revertAllPi)
-                .build()"""
+        return SettingsConnectionTabResult("""
 
-    new_notif_block = """            val hasCalendarRevertible = changes.any { it.calendarId != 0L }
-            val collapsedText = shownItems.firstOrNull()
-                ?: DemoModeHelper.str(
-                    context,
-                    if (hasCalendarRevertible) R.string.ui_957dc1cb else R.string.notif_shifts_updated_sub_fallback
-                )
-
-            // Avaa sovelluksessa muutosten tarkasteluikkunan
-            val manageIntent = Intent(context, MainActivity::class.java).apply {
-                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-                putExtra("OPEN_CALENDAR_CHANGES", true)
-            }
-            val managePi = PendingIntent.getActivity(
-                context,
-                NOTIF_ID_CALENDAR_CHANGES,
-                manageIntent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-            )
-
-            val titleText = DemoModeHelper.str(
-                context,
-                if (hasCalendarRevertible) R.string.notif_cal_updated_title else R.string.notif_shifts_updated_title,
-                summary
-            )
-
-            val builder = NotificationCompat.Builder(context, CHANNEL_ID)
-                .setSmallIcon(android.R.drawable.ic_menu_my_calendar)
-                .setContentTitle(titleText)
-                .setContentText(collapsedText)
-                .setStyle(NotificationCompat.BigTextStyle().bigText(detailsLines))
-                .setPriority(NotificationCompat.PRIORITY_HIGH)
-                .setAutoCancel(true)
-                .setContentIntent(managePi)
-
-            if (hasCalendarRevertible) {
-                val revertAllIntent = Intent(context, InternalReceiver::class.java).apply {
-                    action = ACTION_REVERT_ALL_CALENDAR_CHANGES
-                }
-                val revertAllPi = PendingIntent.getBroadcast(
-                    context,
-                    NOTIF_ID_CALENDAR_CHANGES + 1,
-                    revertAllIntent,
-                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-                )
-                builder
-                    .addAction(android.R.drawable.ic_menu_edit, DemoModeHelper.str(context, R.string.ui_18bbaf38), managePi)
-                    .addAction(android.R.drawable.ic_menu_revert, DemoModeHelper.str(context, R.string.ui_7c373b8f), revertAllPi)
-            } else {
-                builder.addAction(
-                    android.R.drawable.ic_menu_view,
-                    DemoModeHelper.str(context, R.string.notif_shifts_view_changes),
-                    managePi
-                )
-            }
-
-            val notification = builder.build()"""
-
-    if "val hasCalendarRevertible = changes.any { it.calendarId != 0L }" not in text and old_notif_block in text:
-        text = text.replace(old_notif_block, new_notif_block, 1)
+    if "secConn.removeAllViews()" not in text and old_ret in text:
+        text = text.replace(old_ret, new_ret, 1)
 
     if text != orig:
         write_text_keep_nl(path, text, nl)
-        print("  [PÄIVITETTY] ShiftReminderReceiver.kt")
+        print("  [PÄIVITETTY] SettingsConnectionTabBuilder.kt")
         return True
-    print("  [OK - jo sovellettu] ShiftReminderReceiver.kt")
+    print("  [OK - jo sovellettu] SettingsConnectionTabBuilder.kt")
     return False
 
 
-# 2. CalendarChangeTracker.kt
-def patch_change_tracker(path: Path) -> bool:
+def patch_calendar_tab(path: Path) -> bool:
     text, nl = read_text_keep_nl(path)
     orig = text
 
-    old_header = """        rootLayout.addView(TextView(context).apply {
-            text = DemoModeHelper.str(context, R.string.ui_2d75348a)
-            textSize = 11.5f"""
+    old_ret = "        return SettingsCalendarTabResult("
+    new_ret = """        secCal.removeAllViews()
+        secCal.addView(calActionsCard)
+        secCal.addView(displayCard)
+        secCal.addView(colorsCard)
+        secCal.addView(calCard)
 
-    new_header = """        val allLocalOnly = changes.isNotEmpty() && changes.none { it.calendarId != 0L }
+        return SettingsCalendarTabResult("""
 
-        rootLayout.addView(TextView(context).apply {
-            text = DemoModeHelper.str(
-                context,
-                if (allLocalOnly) R.string.cal_chg_local_header else R.string.ui_2d75348a
-            )
-            textSize = 11.5f"""
-
-    if "val allLocalOnly =" not in text and old_header in text:
-        text = text.replace(old_header, new_header, 1)
-
-    old_sub = """        } else {
-            rootLayout.addView(TextView(context).apply {
-                text = DemoModeHelper.str(context, R.string.ui_af7df873)
-                setTextColor(textMutedColor)"""
-
-    new_sub = """        } else {
-            rootLayout.addView(TextView(context).apply {
-                text = DemoModeHelper.str(
-                    context,
-                    if (allLocalOnly) R.string.cal_chg_local_sub else R.string.ui_af7df873
-                )
-                setTextColor(textMutedColor)"""
-
-    if "R.string.cal_chg_local_sub" not in text and old_sub in text:
-        text = text.replace(old_sub, new_sub, 1)
+    if "secCal.removeAllViews()" not in text and old_ret in text:
+        text = text.replace(old_ret, new_ret, 1)
 
     if text != orig:
         write_text_keep_nl(path, text, nl)
-        print("  [PÄIVITETTY] CalendarChangeTracker.kt")
+        print("  [PÄIVITETTY] SettingsCalendarTabBuilder.kt")
         return True
-    print("  [OK - jo sovellettu] CalendarChangeTracker.kt")
+    print("  [OK - jo sovellettu] SettingsCalendarTabBuilder.kt")
     return False
 
 
-# 3. strings.xml (FI & EN)
-STRINGS_FI = [
-    ("notif_shifts_updated_title", "Työvuoroja päivitetty (%1$s)"),
-    ("notif_shifts_updated_sub_fallback", "Napauta nähdäksesi havaitut työvuoromuutokset"),
-    ("notif_shifts_view_changes", "Näytä muutokset"),
-    ("cal_chg_local_header", "TYÖVUOROMUUTOKSET"),
-    ("cal_chg_local_sub", "Havaitut uudet ja muuttuneet työvuorot:"),
-]
-
-STRINGS_EN = [
-    ("notif_shifts_updated_title", "Work shifts updated (%1$s)"),
-    ("notif_shifts_updated_sub_fallback", "Tap to view detected shift changes"),
-    ("notif_shifts_view_changes", "View changes"),
-    ("cal_chg_local_header", "SHIFT CHANGES"),
-    ("cal_chg_local_sub", "Detected new and modified work shifts:"),
-]
-
-
-def patch_strings(path: Path, is_fi: bool) -> bool:
+def patch_about_tab(path: Path) -> bool:
     text, nl = read_text_keep_nl(path)
     orig = text
 
-    pairs = STRINGS_FI if is_fi else STRINGS_EN
-    for key, val in pairs:
-        text = upsert_string(text, key, val)
+    old_ret = "        return SettingsAboutTabResult("
+    new_ret = """        secAbout.removeAllViews()
+        secAbout.addView(aboutCard)
+        secAbout.addView(supportCard)
+
+        return SettingsAboutTabResult("""
+
+    if "secAbout.removeAllViews()" not in text and old_ret in text:
+        text = text.replace(old_ret, new_ret, 1)
 
     if text != orig:
         write_text_keep_nl(path, text, nl)
-        print(f"  [PÄIVITETTY] {path.parent.name}/{path.name}")
+        print("  [PÄIVITETTY] SettingsAboutTabBuilder.kt")
         return True
-    print(f"  [OK - jo sovellettu] {path.parent.name}/{path.name}")
+    print("  [OK - jo sovellettu] SettingsAboutTabBuilder.kt")
     return False
 
 
@@ -255,25 +137,15 @@ def main() -> int:
     changed = 0
 
     for fname, fn in [
-        ("ShiftReminderReceiver.kt", patch_shift_reminder_receiver),
-        ("CalendarChangeTracker.kt", patch_change_tracker),
+        ("SettingsConnectionTabBuilder.kt", patch_connection_tab),
+        ("SettingsCalendarTabBuilder.kt", patch_calendar_tab),
+        ("SettingsAboutTabBuilder.kt", patch_about_tab),
     ]:
         p = pkg / fname
         if not p.exists():
             print(f"[VIRHE] Tiedostoa ei löytynyt: {fname}")
             return 1
         if fn(p):
-            changed += 1
-
-    for rel, is_fi in [
-        ("app/src/main/res/values-fi/strings.xml", True),
-        ("app/src/main/res/values/strings.xml", False),
-    ]:
-        sp = root / rel
-        if not sp.exists():
-            print(f"[VIRHE] Tiedostoa ei löytynyt: {rel}")
-            return 1
-        if patch_strings(sp, is_fi):
             changed += 1
 
     print(f"\nValmis! Muokattuja tiedostoja: {changed}.")
