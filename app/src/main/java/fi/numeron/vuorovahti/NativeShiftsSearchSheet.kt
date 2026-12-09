@@ -181,12 +181,18 @@ internal fun NativeShiftsView.showShiftSearchSheet() {
                             }
                             resultsScroll.requestLayout()
                         }
+                        var animCancelled = false
                         addListener(object : android.animation.AnimatorListenerAdapter() {
+                            override fun onAnimationCancel(animation: android.animation.Animator) {
+                                animCancelled = true
+                            }
                             override fun onAnimationEnd(animation: android.animation.Animator) {
-                                resultsScroll.layoutParams = resultsScroll.layoutParams.apply {
-                                    height = LayoutParams.WRAP_CONTENT
+                                if (!animCancelled) {
+                                    resultsScroll.layoutParams = resultsScroll.layoutParams.apply {
+                                        height = LayoutParams.WRAP_CONTENT
+                                    }
+                                    resultsScroll.requestLayout()
                                 }
-                                resultsScroll.requestLayout()
                             }
                         })
                         start()

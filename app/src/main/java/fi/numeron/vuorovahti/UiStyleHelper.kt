@@ -1118,8 +1118,23 @@ object UiStyleHelper {
             )
         }
 
+        sheetRoot.isClickable = true
+        val backdrop = FrameLayout(context).apply {
+            setOnClickListener {
+                if (dialog.isShowing) dialog.dismiss()
+            }
+            addView(
+                sheetRoot,
+                FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    FrameLayout.LayoutParams.WRAP_CONTENT,
+                    Gravity.BOTTOM
+                )
+            )
+        }
+
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
-        dialog.setContentView(sheetRoot)
+        dialog.setContentView(backdrop)
         dialog.setCancelable(true)
         dialog.setCanceledOnTouchOutside(true)
 
@@ -1131,7 +1146,7 @@ object UiStyleHelper {
         dialog.window?.apply {
             setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
             setGravity(Gravity.BOTTOM)
-            setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.WRAP_CONTENT)
+            setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT)
             @Suppress("DEPRECATION")
             setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
             setDimAmount(dimAmount)
