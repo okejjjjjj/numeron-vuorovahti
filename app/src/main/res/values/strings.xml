@@ -910,4 +910,8 @@
     <string name="demo_req_setup_note">Demo mode: this request will be processed within 30 seconds with a notification. This does not reflect real-life processing.</string>
     <string name="demo_stamp_hint">Demo mode: changes are saved locally on this device.</string>
     <string name="demo_other_unit_name">Care Home Mäntylä</string>
+    <string name="demo_bulletin_tips_1_title">Demo tips: time stamps and requests</string>
+    <string name="demo_bulletin_tips_1_html">&lt;p&gt;&lt;b&gt;Time stamps:&lt;/b&gt; Try the main clock-in/out button, the &lt;i&gt;Add missing stamp&lt;/i&gt; form, and editing or deleting individual stamps from the history list.&lt;/p&gt;&lt;p&gt;&lt;b&gt;Requests and shift changes:&lt;/b&gt; Add a new request on the &lt;i&gt;Requests&lt;/i&gt; tab. In demo mode it is processed within 30 seconds with a notification (does not reflect real-life processing), and approved requests update the calendar with change highlights.&lt;/p&gt;</string>
+    <string name="demo_bulletin_tips_2_title">Tips for calendar, search and settings</string>
+    <string name="demo_bulletin_tips_2_html">&lt;p&gt;&lt;b&gt;Calendar and search:&lt;/b&gt; Other-location highlighting (↗, Care Home Mäntylä) is enabled by default in demo mode. Try the top-bar search (free weekends, mornings, evenings, nights, leaves, requests), the week list, and sharing shifts as an image or text.&lt;/p&gt;&lt;p&gt;&lt;b&gt;Settings and themes:&lt;/b&gt; Try Light, Dark, and AMOLED themes, custom shift colors, language switching (FI/EN), and the Live stamp notification in Settings. All demo data is fictional and cleared automatically when exiting demo mode.&lt;/p&gt;</string>
 </resources>

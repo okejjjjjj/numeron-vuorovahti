@@ -1105,14 +1105,14 @@ object DemoModeHelper {
                 htmlBody = str(context, R.string.demo_bulletin_req_html, rangeStr, dlStr)
             ),
             BulletinItem(
-                title = str(context, R.string.ui_e97111fd),
-                dateText = today.minusDays(6).format(FMT_FULL_DATE),
-                htmlBody = str(context, R.string.ui_e910d5f3)
+                title = str(context, R.string.demo_bulletin_tips_1_title),
+                dateText = today.minusDays(2).format(FMT_FULL_DATE),
+                htmlBody = str(context, R.string.demo_bulletin_tips_1_html)
             ),
             BulletinItem(
-                title = str(context, R.string.ui_6b731233),
-                dateText = today.minusDays(14).format(FMT_FULL_DATE),
-                htmlBody = str(context, R.string.ui_1caa24d7)
+                title = str(context, R.string.demo_bulletin_tips_2_title),
+                dateText = today.minusDays(4).format(FMT_FULL_DATE),
+                htmlBody = str(context, R.string.demo_bulletin_tips_2_html)
             )
         )
     }
