@@ -847,7 +847,9 @@ object SettingsDialogHelper {
                     .also { if (newLivePillChecked != null) it.putBoolean(ShiftReminderReceiver.PREF_LIVE_PILL_ENABLED, newLivePillChecked) }
                     .also { if (selectedCal != null) it.putLong("calendar_id", selectedCal.id) }
                     .apply()
-                DemoModeHelper.saveHighlightOtherLocationSetting(context, newHighlightOther, newHomeUnit)
+                if (isDemo == isDemoActive) {
+                    DemoModeHelper.saveHighlightOtherLocationSetting(context, newHighlightOther, newHomeUnit)
+                }
                 UiStyleHelper.setThemeMode(appCtxForSave, selectedThemeMode)
                 DemoModeHelper.setAppLanguage(appCtxForSave, selectedAppLanguage)
                 val newLangEn = DemoModeHelper.isEnglish(appCtxForSave)
