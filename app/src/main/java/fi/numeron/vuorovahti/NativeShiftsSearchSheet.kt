@@ -65,16 +65,12 @@ internal fun NativeShiftsView.showShiftSearchSheet() {
             setPadding(dp(4), dp(12), dp(4), dp(12))
         }
     )
-    val resultsScroll = object : ScrollView(context) {
-        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-            val capped = View.MeasureSpec.makeMeasureSpec(resultsMaxH, View.MeasureSpec.AT_MOST)
-            super.onMeasure(widthMeasureSpec, capped)
-        }
-    }.apply {
+    val resultsScroll = ScrollView(context).apply {
         overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
+        isFillViewport = true
         addView(resultsHost, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
     }
-    root.addView(resultsScroll, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+    root.addView(resultsScroll, LayoutParams(LayoutParams.MATCH_PARENT, resultsMaxH))
 
     val filterRow = LinearLayout(context).apply { orientation = HORIZONTAL }
     val filterScroll = HorizontalScrollView(context).apply {
@@ -97,6 +93,7 @@ internal fun NativeShiftsView.showShiftSearchSheet() {
     )
     var searchLoadJob: Job? = null
     dialog.setOnDismissListener {
+        resultsHost.animate().cancel()
         searchLoadJob?.cancel()
         searchLoadJob = null
     }
@@ -134,7 +131,7 @@ internal fun NativeShiftsView.showShiftSearchSheet() {
         }, 140L)
     }
 
-    fun renderFilterResults() {
+    fun renderFilterResults(animate: Boolean = false) {
         for ((k, b) in filterButtons) {
             val active = (k == selectedFilter)
             b.background = if (active) {
@@ -145,6 +142,12 @@ internal fun NativeShiftsView.showShiftSearchSheet() {
             b.setTextColor(if (active) Color.WHITE else UiStyleHelper.parseColorCached(UiStyleHelper.textSecondaryHex(context)))
         }
 
+        resultsHost.animate().cancel()
+        if (animate) {
+            resultsHost.alpha = 0f
+        } else {
+            resultsHost.alpha = 1f
+        }
         resultsHost.removeAllViews()
         resultsScroll.scrollTo(0, 0)
         val today = LocalDate.now()
@@ -334,6 +337,9 @@ internal fun NativeShiftsView.showShiftSearchSheet() {
                     setPadding(dp(4), dp(12), dp(4), dp(12))
                 }
             )
+            if (animate) {
+                resultsHost.animate().alpha(1f).setDuration(150L).start()
+            }
             return
         }
 
@@ -384,6 +390,9 @@ internal fun NativeShiftsView.showShiftSearchSheet() {
                 }
             )
         }
+        if (animate) {
+            resultsHost.animate().alpha(1f).setDuration(150L).start()
+        }
     }
 
     for ((key, label) in filterDefs) {
@@ -398,8 +407,10 @@ internal fun NativeShiftsView.showShiftSearchSheet() {
             minHeight = 0
             minimumHeight = dp(32)
             setOnClickListener {
-                selectedFilter = key
-                renderFilterResults()
+                if (selectedFilter != key) {
+                    selectedFilter = key
+                    renderFilterResults(animate = true)
+                }
             }
         }
         filterButtons[key] = btn
