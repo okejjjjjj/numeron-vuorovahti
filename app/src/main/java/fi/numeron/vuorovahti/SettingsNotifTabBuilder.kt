@@ -17,6 +17,7 @@ internal data class SettingsNotifTabResult(
     val switchLivePill: Switch?,
     val updateLivePillPermCtaVisibility: (Boolean) -> Unit,
     val switchTrackRequests: Switch,
+    val switchNotifyShiftChanges: Switch,
     val btnTestNotif: Button,
     val btnTestQuickStamp: Button,
     val exactAlarmValueTv: TextView,
@@ -40,7 +41,8 @@ internal object SettingsNotifTabBuilder {
         en: Boolean,
         initialShiftReminders: Boolean,
         initialGuardEnabled: Boolean,
-        initialTrackRequests: Boolean
+        initialTrackRequests: Boolean,
+        initialNotifyShiftChanges: Boolean
     ): SettingsNotifTabResult {
         val (themeInfoBg, themeInfoBd, themeInfoFg) = ui.infoColors
         val (themeWarnBg, _, themeWarnFg) = ui.warningColors
@@ -150,6 +152,13 @@ internal object SettingsNotifTabBuilder {
             initialChecked = initialTrackRequests
         )
 
+        val switchNotifyShiftChanges = ui.createToggleRow(
+            parent = actionCard,
+            title = DemoModeHelper.str(context, R.string.settings_notify_shift_changes_title),
+            subtitle = DemoModeHelper.str(context, R.string.settings_notify_shift_changes_sub),
+            initialChecked = initialNotifyShiftChanges
+        )
+
         val btnTestNotif = Button(context).apply {
             text = DemoModeHelper.str(context, R.string.ui_fc160e5e)
             ui.styleButton(this, ui.themeBtnHex, ui.themeBorderHex, ui.themeTextPrimary)
@@ -228,6 +237,7 @@ internal object SettingsNotifTabBuilder {
             switchLivePill = switchLivePill,
             updateLivePillPermCtaVisibility = updateLivePillPermCtaVisibility,
             switchTrackRequests = switchTrackRequests,
+            switchNotifyShiftChanges = switchNotifyShiftChanges,
             btnTestNotif = btnTestNotif,
             btnTestQuickStamp = btnTestQuickStamp,
             exactAlarmValueTv = exactAlarmValueTv,

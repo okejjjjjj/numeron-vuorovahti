@@ -338,7 +338,8 @@ object SettingsDialogHelper {
         val initialShiftReminders = prefs.getBoolean("shift_reminders_enabled", true)
         val initialGuardEnabled = prefs.getBoolean("forgotten_stamp_guard_enabled", true)
         val initialTrackRequests = prefs.getBoolean("track_requests", true)
-        val anyBackgroundEnabled = initialSyncCalendar || initialShiftReminders || initialGuardEnabled || initialTrackRequests
+        val initialNotifyShiftChanges = prefs.getBoolean("notify_shift_changes_enabled", true)
+        val anyBackgroundEnabled = initialSyncCalendar || initialShiftReminders || initialGuardEnabled || initialTrackRequests || initialNotifyShiftChanges
 
         var asyncInitCompleted = false
         var initialUser = ""
@@ -424,7 +425,8 @@ object SettingsDialogHelper {
             en = en,
             initialShiftReminders = initialShiftReminders,
             initialGuardEnabled = initialGuardEnabled,
-            initialTrackRequests = initialTrackRequests
+            initialTrackRequests = initialTrackRequests,
+            initialNotifyShiftChanges = initialNotifyShiftChanges
         )
         val switchShiftReminders = notifTab.switchShiftReminders
         val reminderPicker = notifTab.reminderPicker
@@ -433,6 +435,7 @@ object SettingsDialogHelper {
         val switchLivePill = notifTab.switchLivePill
         val updateLivePillPermCtaVisibility = notifTab.updateLivePillPermCtaVisibility
         val switchTrackRequests = notifTab.switchTrackRequests
+        val switchNotifyShiftChanges = notifTab.switchNotifyShiftChanges
         val btnTestNotif = notifTab.btnTestNotif
         val btnTestQuickStamp = notifTab.btnTestQuickStamp
         val exactAlarmValueTv = notifTab.exactAlarmValueTv
@@ -578,6 +581,7 @@ object SettingsDialogHelper {
                 switchForgottenGuard.isChecked != initialGuardEnabled ||
                 grdMins != initialGuardMinutes ||
                 switchTrackRequests.isChecked != initialTrackRequests ||
+                switchNotifyShiftChanges.isChecked != initialNotifyShiftChanges ||
                 (switchLivePill != null && switchLivePill.isChecked != initialLivePill)
         }
 
@@ -766,6 +770,7 @@ object SettingsDialogHelper {
             val newSyncCalendar = switchSyncCalendar.isChecked
             val newShiftReminders = switchShiftReminders.isChecked
             val newTrackRequests = switchTrackRequests.isChecked
+            val newNotifyShiftChanges = switchNotifyShiftChanges.isChecked
             val newShowShiftPeriods = switchShowShiftPeriods.isChecked
             val newPeriodBalance = switchPeriodBalance.isChecked
             val newShowHolidays = switchShowHolidays.isChecked
@@ -825,6 +830,7 @@ object SettingsDialogHelper {
                     .putBoolean("sync_calendar_enabled", newSyncCalendar)
                     .putBoolean("shift_reminders_enabled", newShiftReminders)
                     .putBoolean("track_requests", newTrackRequests)
+                    .putBoolean("notify_shift_changes_enabled", newNotifyShiftChanges)
                     .putBoolean("show_shift_periods", newShowShiftPeriods)
                     .putBoolean(PeriodBalanceManager.PREF_ENABLED, newPeriodBalance)
                     .putBoolean("show_finnish_holidays", newShowHolidays)

@@ -920,4 +920,6 @@
     <string name="demo_welcome_allow_notif">Allow notifications</string>
     <string name="demo_welcome_continue_no_notif">Continue without notifications</string>
     <string name="demo_welcome_ok">Got it</string>
+    <string name="settings_notify_shift_changes_title">Notify about new and changed shifts</string>
+    <string name="settings_notify_shift_changes_sub">Sends a notification when shifts are added, modified, or removed — even without calendar sync.</string>
 </resources>

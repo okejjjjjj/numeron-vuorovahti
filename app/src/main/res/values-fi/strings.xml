@@ -920,4 +920,6 @@
     <string name="demo_welcome_allow_notif">Salli ilmoitukset</string>
     <string name="demo_welcome_continue_no_notif">Jatka ilman ilmoituksia</string>
     <string name="demo_welcome_ok">Selvä</string>
+    <string name="settings_notify_shift_changes_title">Ilmoita uusista ja muuttuneista vuoroista</string>
+    <string name="settings_notify_shift_changes_sub">Lähettää ilmoituksen uusista, muuttuneista tai poistuneista työvuoroista myös ilman kalenterisynkronointia.</string>
 </resources>

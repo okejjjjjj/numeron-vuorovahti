@@ -699,11 +699,14 @@ object CalendarChangeTracker {
                     layoutParams = LinearLayout.LayoutParams(0, dp(38), 1f)
                 }
 
-                if (item.type != ChangeType.REMOVED) {
-                    btnRow.addView(btnEdit)
+                val isLocalOnly = item.calendarId == 0L
+                if (!isLocalOnly) {
+                    if (item.type != ChangeType.REMOVED && item.calendarId > 0L) {
+                        btnRow.addView(btnEdit)
+                    }
+                    btnRow.addView(btnRevert)
+                    card.addView(btnRow)
                 }
-                btnRow.addView(btnRevert)
-                card.addView(btnRow)
                 rootLayout.addView(card)
 
                 btnEdit.setOnClickListener {
@@ -750,7 +753,7 @@ object CalendarChangeTracker {
             setPadding(0, dp(4), 0, 0)
         }
 
-        if (changes.isNotEmpty()) {
+        if (changes.any { it.calendarId != 0L }) {
             val btnRevertAll = Button(context).apply {
                 text = DemoModeHelper.str(context, R.string.cal_chg_revert_all_btn, changes.size)
                 isAllCaps = false

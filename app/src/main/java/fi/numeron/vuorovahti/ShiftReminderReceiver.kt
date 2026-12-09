@@ -45,6 +45,9 @@ import java.util.concurrent.TimeUnit
 import kotlin.random.Random
 import android.os.Looper
 import kotlin.math.abs
+import java.time.YearMonth
+import java.time.ZoneOffset
+import java.util.UUID
 
 class ShiftReminderReceiver : BroadcastReceiver() {
 
@@ -1240,8 +1243,9 @@ class ShiftReminderReceiver : BroadcastReceiver() {
             val shiftReminders = prefs.getBoolean("shift_reminders_enabled", true)
             val forgottenGuard = prefs.getBoolean("forgotten_stamp_guard_enabled", true)
             val trackRequests = prefs.getBoolean("track_requests", true)
+            val notifyShiftChanges = prefs.getBoolean("notify_shift_changes_enabled", true)
 
-            if (!syncCalendar && !shiftReminders && !forgottenGuard && !trackRequests) {
+            if (!syncCalendar && !shiftReminders && !forgottenGuard && !trackRequests && !notifyShiftChanges) {
                 WorkManager.getInstance(context).cancelUniqueWork("NumeronVuorovahtiSync")
                 prefs.edit().remove("next_calendar_sync_ms").apply()
                 return
@@ -1465,8 +1469,9 @@ class BackgroundSyncWorker(
         val shiftReminders = prefs.getBoolean("shift_reminders_enabled", true)
         val forgottenGuard = prefs.getBoolean("forgotten_stamp_guard_enabled", true)
         val trackRequests = prefs.getBoolean("track_requests", true)
+        val notifyShiftChanges = prefs.getBoolean("notify_shift_changes_enabled", true)
 
-        if (!syncCalendar && !shiftReminders && !forgottenGuard && !trackRequests) {
+        if (!syncCalendar && !shiftReminders && !forgottenGuard && !trackRequests && !notifyShiftChanges) {
             ShiftReminderReceiver.ensureBackgroundSyncScheduled(appContext)
             return@withContext Result.success()
         }
@@ -1486,7 +1491,7 @@ class BackgroundSyncWorker(
             return@withContext Result.success()
         }
 
-        val needShifts = syncCalendar || shiftReminders || forgottenGuard
+        val needShifts = syncCalendar || shiftReminders || forgottenGuard || notifyShiftChanges
         val calId = if (syncCalendar) CalendarSyncHelper.getTargetCalendarId(appContext) else null
 
         // Tarkistetaan toiveet ensin: jos uusi lomatoive hyväksyttiin, laajennettu 4 kk haku
@@ -1523,6 +1528,11 @@ class BackgroundSyncWorker(
 
         if (syncResult != null) {
             val detectedChanges = if (needShifts) {
+                val previousShifts = if (!syncCalendar && notifyShiftChanges) {
+                    CalendarSyncHelper.loadCachedShifts(appContext)
+                } else {
+                    null
+                }
                 val mergedShifts = CalendarSyncHelper.mergeAndSaveCachedShifts(
                     appContext,
                     syncResult.fetchedMonths,
@@ -1538,7 +1548,19 @@ class BackgroundSyncWorker(
                     )
                 } else {
                     prefs.edit().putLong("last_calendar_sync_ms", System.currentTimeMillis()).apply()
-                    emptyList()
+                    if (previousShifts != null && notifyShiftChanges) {
+                        val localDiff = detectLocalShiftChanges(
+                            previousShifts = previousShifts,
+                            newShifts = mergedShifts,
+                            fetchedMonths = syncResult.fetchedMonths
+                        )
+                        if (localDiff.isNotEmpty()) {
+                            CalendarChangeTracker.mergeChanges(appContext, localDiff)
+                        }
+                        localDiff
+                    } else {
+                        emptyList()
+                    }
                 }
                 ShiftReminderScheduler.scheduleShiftReminders(appContext, calId)
                 calChanges
@@ -1547,7 +1569,7 @@ class BackgroundSyncWorker(
                 emptyList()
             }
 
-            if (detectedChanges.isNotEmpty()) {
+            if (detectedChanges.isNotEmpty() && notifyShiftChanges) {
                 ShiftReminderReceiver.showCalendarChangesNotification(appContext, detectedChanges)
             }
             prefs.edit()
@@ -1575,6 +1597,124 @@ class BackgroundSyncWorker(
                 Result.retry()
             }
         }
+    }
+
+    private fun detectLocalShiftChanges(
+        previousShifts: List<WorkShift>,
+        newShifts: List<WorkShift>,
+        fetchedMonths: Set<YearMonth>
+    ): List<CalendarChangeItem> {
+        if (fetchedMonths.isEmpty()) return emptyList()
+        val zone = ZoneId.systemDefault()
+        val today = java.time.LocalDate.now()
+
+        fun shiftKey(ws: WorkShift): String =
+            "${ws.start.toLocalDate()}|${if (ws.isAllDayLeave) "L" else "W"}"
+
+        fun toEpochMs(ws: WorkShift): Pair<Long, Long> {
+            return if (ws.isAllDayLeave) {
+                val s = ws.start.toLocalDate().atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+                val e = ws.end.toLocalDate().atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+                s to e
+            } else {
+                val s = ws.start.atZone(zone).toInstant().toEpochMilli()
+                val e = ws.end.atZone(zone).toInstant().toEpochMilli()
+                s to e
+            }
+        }
+
+        fun inScope(ws: WorkShift): Boolean {
+            val d = ws.start.toLocalDate()
+            return !d.isBefore(today) && YearMonth.from(d) in fetchedMonths
+        }
+
+        val prevMap = previousShifts.filter(::inScope).groupBy(::shiftKey)
+        val newMap = newShifts.filter(::inScope).groupBy(::shiftKey)
+        val allKeys = (prevMap.keys + newMap.keys).sorted()
+        val changes = mutableListOf<CalendarChangeItem>()
+
+        for (key in allKeys) {
+            val prevList = prevMap[key].orEmpty().sortedBy { it.start }
+            val newList = newMap[key].orEmpty().sortedBy { it.start }
+            val maxLen = maxOf(prevList.size, newList.size)
+            for (i in 0 until maxLen) {
+                val p = prevList.getOrNull(i)
+                val n = newList.getOrNull(i)
+                when {
+                    p == null && n != null -> {
+                        val (sMs, eMs) = toEpochMs(n)
+                        changes.add(
+                            CalendarChangeItem(
+                                id = "local_${UUID.randomUUID()}",
+                                type = ChangeType.ADDED,
+                                calendarId = 0L,
+                                eventId = null,
+                                title = n.title,
+                                startMs = sMs,
+                                endMs = eMs,
+                                isAllDay = n.isAllDayLeave,
+                                location = n.location,
+                                description = n.description
+                            )
+                        )
+                    }
+                    p != null && n == null -> {
+                        val (sMs, eMs) = toEpochMs(p)
+                        changes.add(
+                            CalendarChangeItem(
+                                id = "local_${UUID.randomUUID()}",
+                                type = ChangeType.REMOVED,
+                                calendarId = 0L,
+                                eventId = null,
+                                title = p.title,
+                                startMs = sMs,
+                                endMs = eMs,
+                                isAllDay = p.isAllDayLeave,
+                                location = p.location,
+                                description = p.description,
+                                prevTitle = p.title,
+                                prevStartMs = sMs,
+                                prevEndMs = eMs,
+                                prevIsAllDay = p.isAllDayLeave,
+                                prevLocation = p.location,
+                                prevDescription = p.description
+                            )
+                        )
+                    }
+                    p != null && n != null -> {
+                        val changed = p.start != n.start ||
+                            p.end != n.end ||
+                            p.title.trim() != n.title.trim() ||
+                            p.location.trim() != n.location.trim()
+                        if (changed) {
+                            val (psMs, peMs) = toEpochMs(p)
+                            val (nsMs, neMs) = toEpochMs(n)
+                            changes.add(
+                                CalendarChangeItem(
+                                    id = "local_${UUID.randomUUID()}",
+                                    type = ChangeType.MODIFIED,
+                                    calendarId = 0L,
+                                    eventId = null,
+                                    title = n.title,
+                                    startMs = nsMs,
+                                    endMs = neMs,
+                                    isAllDay = n.isAllDayLeave,
+                                    location = n.location,
+                                    description = n.description,
+                                    prevTitle = p.title,
+                                    prevStartMs = psMs,
+                                    prevEndMs = peMs,
+                                    prevIsAllDay = p.isAllDayLeave,
+                                    prevLocation = p.location,
+                                    prevDescription = p.description
+                                )
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        return changes
     }
 
     private fun cleanupAppCaches(context: Context) {

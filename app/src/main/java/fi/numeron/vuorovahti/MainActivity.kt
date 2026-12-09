@@ -754,7 +754,6 @@ class MainActivity : AppCompatActivity() {
         if (!DemoModeHelper.shouldShowDemoWelcome(this)) return
 
         fun dp(v: Int): Int = UiStyleHelper.dp(this, v)
-        val dialog = UiStyleHelper.createBottomSheetDialog(this)
         val primaryColor = UiStyleHelper.parseColorCached(UiStyleHelper.textPrimaryHex(this))
         val secondaryColor = UiStyleHelper.parseColorCached(UiStyleHelper.textSecondaryHex(this))
         val accentHex = UiStyleHelper.accentHex(this)
@@ -764,6 +763,7 @@ class MainActivity : AppCompatActivity() {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(20), dp(8), dp(20), dp(16))
         }
+        val dialog = UiStyleHelper.createBottomSheetDialog(this, root)
 
         val titleTv = TextView(this).apply {
             text = DemoModeHelper.str(this@MainActivity, R.string.demo_welcome_title)
@@ -797,7 +797,7 @@ class MainActivity : AppCompatActivity() {
                 setTextColor(UiStyleHelper.parseColorCached("#FFFFFF"))
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
                 setTypeface(null, Typeface.BOLD)
-                background = UiStyleHelper.rippleRoundedBg(this@MainActivity, accentHex, 12f)
+                background = UiStyleHelper.rippleHairlineBg(this@MainActivity, accentHex, 12f, rippleHex = "#44FFFFFF", strokeHex = null)
                 setOnClickListener {
                     UiStyleHelper.performTickHaptic(it)
                     DemoModeHelper.markDemoWelcomeDismissed(this@MainActivity)
@@ -844,7 +844,7 @@ class MainActivity : AppCompatActivity() {
                 setTextColor(UiStyleHelper.parseColorCached("#FFFFFF"))
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
                 setTypeface(null, Typeface.BOLD)
-                background = UiStyleHelper.rippleRoundedBg(this@MainActivity, accentHex, 12f)
+                background = UiStyleHelper.rippleHairlineBg(this@MainActivity, accentHex, 12f, rippleHex = "#44FFFFFF", strokeHex = null)
                 setOnClickListener {
                     UiStyleHelper.performTickHaptic(it)
                     DemoModeHelper.markDemoWelcomeDismissed(this@MainActivity)
@@ -863,7 +863,6 @@ class MainActivity : AppCompatActivity() {
         dialog.setOnCancelListener {
             DemoModeHelper.markDemoWelcomeDismissed(this@MainActivity)
         }
-        dialog.setContentView(root)
         dialog.show()
     }
 
@@ -874,6 +873,7 @@ class MainActivity : AppCompatActivity() {
         val needNotifications = prefs.getBoolean("shift_reminders_enabled", true) ||
             prefs.getBoolean("forgotten_stamp_guard_enabled", true) ||
             prefs.getBoolean("track_requests", true) ||
+            prefs.getBoolean("notify_shift_changes_enabled", true) ||
             needCalendar
         requestPermissionsIfMissing(
             needCalendar = needCalendar,
