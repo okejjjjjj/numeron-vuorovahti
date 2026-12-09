@@ -576,7 +576,7 @@
     <string name="stamp_remaining_pct">Remaining %1$s • %2$d%%</string>
     <string name="stamp_overtime_dur">Overtime +%1$s</string>
     <string name="stamp_pill_clocked_in">Clocked in • %1$s • %2$s</string>
-    <string name="stamp_next_shift">Next shift: %1$s %2$s %3$s%4$s</string>
+    <string name="stamp_next_shift">Next shift: %1$s %2$s%3$s</string>
     <string name="stamp_demo_clocked">Demo mode: Clocked %1$s</string>
     <string name="stamp_demo_already">Demo mode: Already clocked %1$s</string>
     <string name="stamp_demo_recorded">Demo stamp recorded (%1$s)</string>

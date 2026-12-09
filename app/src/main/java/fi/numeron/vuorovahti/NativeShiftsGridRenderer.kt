@@ -251,7 +251,11 @@ internal fun NativeShiftsView.renderCalendarGridInternal() {
                 val pBreakdownSuffix = if (pBreakdown.isNotEmpty()) " • $pBreakdown" else ""
 
                 val hTv = TextView(context).apply {
-                    text = "${pStats.shiftCount} $unitShort • $pHours h$pBreakdownSuffix"
+                    text = if (periodBalance != null) {
+                        "${pStats.shiftCount} $unitShort$pBreakdownSuffix"
+                    } else {
+                        "${pStats.shiftCount} $unitShort • $pHours h$pBreakdownSuffix"
+                    }
                     gravity = Gravity.END
                     setTextColor(if (isPeriodStartRow) textSoftColor else textMutedColor)
                     UiStyleHelper.applyCappedTextSize(this, 10f)

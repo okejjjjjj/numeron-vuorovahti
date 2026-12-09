@@ -19,6 +19,7 @@ import java.time.Instant
 import java.time.YearMonth
 import java.time.ZoneId
 import kotlin.math.abs
+import java.time.temporal.ChronoUnit
 
 /**
  * Leimausnäkymän vuoroaikalaskenta, edistymispalkki, tilapilleri, leimaushistoriataulukko
@@ -269,11 +270,16 @@ internal data class NextShiftDisplayModel(
 
 internal fun NativeStampView.formatNextUpcomingShiftText(model: NextShiftDisplayModel?): String? {
     if (model == null) return null
+    val daysAhead = ChronoUnit.DAYS.between(LocalDate.now(), model.startDate)
     val dow = ShiftDomainUtils.getWeekdaysShort(context)[model.startDate.dayOfWeek.value - 1]
-    val datePart = model.startDate.format(NativeStampView.FMT_SHORT_DATE)
+    val whenPart = if (daysAhead in 0L..6L) {
+        dow
+    } else {
+        "$dow ${model.startDate.format(NativeStampView.FMT_SHORT_DATE)}"
+    }
     val timePart = "${model.startTime.format(NativeStampView.FMT_TIME)}–${model.endTimeText}"
     val locPart = model.location.takeIf { it.isNotBlank() }?.let { " • $it" }.orEmpty()
-    return DemoModeHelper.str(context, R.string.stamp_next_shift, dow, datePart, timePart, locPart)
+    return DemoModeHelper.str(context, R.string.stamp_next_shift, whenPart, timePart, locPart)
 }
 
 internal fun NativeStampView.findNextUpcomingShiftModel(
@@ -396,16 +402,22 @@ internal fun NativeStampView.renderStampsTable(rows: List<StampHistoryRow>) {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
             UiStyleHelper.applyTabularNums(this)
         }
-        rowView.addView(dayTv, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1.2f))
+        rowView.addView(dayTv, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
 
         val timeTv = TextView(context).apply {
             text = row.timeText
+            gravity = Gravity.END
             setTextColor(strongColor)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
             setTypeface(typeface, Typeface.BOLD)
             UiStyleHelper.applyTabularNums(this)
         }
-        rowView.addView(timeTv, LayoutParams(0, LayoutParams.WRAP_CONTENT, 0.8f))
+        rowView.addView(
+            timeTv,
+            LayoutParams(dp(56), LayoutParams.WRAP_CONTENT).apply {
+                marginEnd = dp(14)
+            }
+        )
 
         val (badgeBg, badgeBorder, badgeFgHex) = if (row.isIn) posColors else negColors
         val badgeFgColor = if (row.isIn) posFgColor else negFgColor
@@ -415,7 +427,7 @@ internal fun NativeStampView.renderStampsTable(rows: List<StampHistoryRow>) {
             setTextColor(badgeFgColor)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
             setTypeface(typeface, Typeface.BOLD)
-            gravity = Gravity.CENTER_VERTICAL
+            gravity = Gravity.CENTER
             compoundDrawablePadding = dp(5)
             setCompoundDrawables(
                 UiStyleHelper.tintedIconDrawable(context, dirIconRes, badgeFgHex, 13),
@@ -424,9 +436,9 @@ internal fun NativeStampView.renderStampsTable(rows: List<StampHistoryRow>) {
                 null
             )
             background = UiStyleHelper.hairlineBg(context, badgeBg, 9f, badgeBorder)
-            setPadding(dp(9), dp(4), dp(10), dp(4))
+            setPadding(dp(8), dp(4), dp(8), dp(4))
         }
-        rowView.addView(dirBadge, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
+        rowView.addView(dirBadge, LayoutParams(dp(78), LayoutParams.WRAP_CONTENT))
 
         if (row.rowId.isNotEmpty()) {
             val arrow = ImageView(context).apply {

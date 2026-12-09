@@ -576,7 +576,7 @@
     <string name="stamp_remaining_pct">Jäljellä %1$s • %2$d %%</string>
     <string name="stamp_overtime_dur">Ylitöillä +%1$s</string>
     <string name="stamp_pill_clocked_in">Töissä • sisään klo %1$s • %2$s</string>
-    <string name="stamp_next_shift">Seuraava vuoro: %1$s %2$s klo %3$s%4$s</string>
+    <string name="stamp_next_shift">Seuraava vuoro: %1$s %2$s%3$s</string>
     <string name="stamp_demo_clocked">Demotila: Leimattu (%1$s)</string>
     <string name="stamp_demo_already">Demotila: Olet jo leimannut tilaan %1$s</string>
     <string name="stamp_demo_recorded">Demoleimaus tallennettu (%1$s)</string>
