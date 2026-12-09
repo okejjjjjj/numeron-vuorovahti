@@ -155,9 +155,9 @@ object UiStyleHelper {
     fun cardAltHex(context: Context): String = pickSurface(context, "#F1F5F9", "#06080C", "#0F1722")
     fun headerCellHex(context: Context): String = pickSurface(context, "#E2E8F0", "#141B26", "#1C2838")
     fun weekendHeaderHex(context: Context): String = pickSurface(context, "#E0ECFF", "#0D141F", "#162232")
-    fun borderHex(context: Context): String = pickSurface(context, "#B8C7D9", "#182230", "#1E2C3E")
-    fun hairlineHex(context: Context): String = pickSurface(context, "#240F172A", "#16FFFFFF", "#18FFFFFF")
-    fun gridDividerHex(context: Context): String = pickSurface(context, "#140F172A", "#12FFFFFF", "#14FFFFFF")
+    fun borderHex(context: Context): String = pickSurface(context, "#B8C7D9", "#2B3B52", "#334763")
+    fun hairlineHex(context: Context): String = pickSurface(context, "#280F172A", "#26FFFFFF", "#28FFFFFF")
+    fun gridDividerHex(context: Context): String = pickSurface(context, "#1A0F172A", "#1CFFFFFF", "#1EFFFFFF")
     fun weekendCellHex(context: Context): String = pickSurface(context, "#EDF4FF", "#070B11", "#111A27")
     fun pastCellHex(context: Context): String = pickSurface(context, "#F1F5F9", "#030508", "#0C131D")
     fun pastWeekendCellHex(context: Context): String = pickSurface(context, "#E8F0FC", "#05080D", "#0E1621")
@@ -509,7 +509,7 @@ object UiStyleHelper {
             cornerRadius = dpF(context, radiusDp)
             setColor(parseColorCached(fillHex))
             if (!strokeHex.isNullOrEmpty()) {
-                setStroke(1, parseColorCached(strokeHex))
+                setStroke(dp(context, 1).coerceAtLeast(1), parseColorCached(strokeHex))
             }
         }
     }
@@ -537,7 +537,7 @@ object UiStyleHelper {
             shape = GradientDrawable.RECTANGLE
             cornerRadius = dpF(context, radiusDp)
             if (!strokeHex.isNullOrEmpty()) {
-                setStroke(1, parseColorCached(strokeHex))
+                setStroke(dp(context, 1).coerceAtLeast(1), parseColorCached(strokeHex))
             }
         }
     }
