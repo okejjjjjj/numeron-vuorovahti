@@ -1,107 +1,18 @@
 #!/usr/bin/env python3
-# Numeron Vuorovahti - Kotiosaston paikkakunnan automaattinen päättely & paikkakuntien suodatus ehdotuksista (patch.py)
+# Numeron Vuorovahti - Tänään-kortin kellonajat kahdelle riville & suorituspaikka viereen (patch.py)
 #
-# 1. FinnishMunicipalities.kt:
-#    - Lisää isMunicipality(text: String): Boolean -tarkistuksen.
-# 2. ShiftDomainUtils.kt:
-#    - extractSuggestedUnitTokens(): suodattaa pelkät Suomen paikkakunnat pois kotiosaston
-#      ehdotuksista (esim. "Outokumpu" ei enää näy omana kotiosastoehdotuksena).
-#    - resolveHomeMunicipalities(): jos kotiosasto-kentässä ei ole kunnan nimeä (esim. pelkkä
-#      "Onni"), päättelee kotipaikkakunnan automaattisesti kotiosastoon osuvista vuoroista
-#      (esim. "Outokumpu Onni" -> "outokumpu") kevyellä muistivälimuistilla.
-#    - formatDisplayLocation(): käyttää resolveHomeMunicipalities()-funktiota, jolloin
-#      kotipaikkakunta suodattuu pois kaikista vuoronäkymistä myös silloin, kun kotiosastoksi
-#      on asetettu pelkkä yksikön nimi.
+# - NativeStampView.kt:
+#   1. Sijoittaa Tänään-kortin vuoron kellonajat (txtShiftTimes) ja suorituspaikan/lisätiedot
+#      (txtShiftWorkplace + txtShiftDetails) rinnakkain vaakasuuntaiseen riviin, jossa välissä
+#      on hienovarainen pystysuora erotinviiva (shiftHeroDivider).
+#   2. Muotoilee kellonaikavälin (esim. "07:00 - 15:00") kahdelle riville ("07:00\n15:00")
+#      tiiviillä rivivälillä (0.95x) ja pitää erotinviivan näkyvissä vain, kun molemmin puolin
+#      on sisältöä.
 #
 # Huom: app/build.gradle.kts-versiota ei koroteta, koska .github/workflows/build.yml hoitaa versionkorotuksen.
 
-import re
 import sys
 from pathlib import Path
-
-IS_MUNICIPALITY_FN = """    fun isMunicipality(text: String): Boolean {
-        val norm = text.trim().lowercase()
-        return norm.isNotEmpty() && norm in LOWER_SET
-    }
-
-"""
-
-INFER_HELPERS = """    @Volatile
-    private var cachedInferredHomeKey: String = ""
-    @Volatile
-    private var cachedInferredHomeAtMs: Long = 0L
-    @Volatile
-    private var cachedInferredHomeMunicipalities: Set<String> = emptySet()
-
-    private fun resolveHomeMunicipalities(context: Context, homeUnitRaw: String): Set<String> {
-        val homeTrimmed = homeUnitRaw.trim()
-        if (homeTrimmed.isEmpty()) return emptySet()
-
-        val direct = FinnishMunicipalities.extractMunicipalities(homeTrimmed)
-        if (direct.isNotEmpty()) return direct
-
-        val isDemo = DemoModeHelper.isDemoEnabled(context)
-        val cacheKey = "$isDemo|${homeTrimmed.lowercase()}"
-        val nowMs = System.currentTimeMillis()
-        if (cachedInferredHomeKey == cacheKey && (nowMs - cachedInferredHomeAtMs) < 30_000L) {
-            return cachedInferredHomeMunicipalities
-        }
-
-        val found = LinkedHashSet<String>()
-        try {
-            val shifts = if (isDemo) {
-                DemoModeHelper.generateDemoWorkShifts(context)
-            } else {
-                CalendarSyncHelper.loadCachedShifts(context).orEmpty()
-            }
-            for (sh in shifts) {
-                if (sh.isAllDayLeave || sh.location.isBlank()) continue
-                if (!isOtherLocation(homeTrimmed, sh.location, sh.title)) {
-                    found.addAll(FinnishMunicipalities.extractMunicipalities(sh.location))
-                }
-            }
-            if (!isDemo && found.isEmpty()) {
-                val curYm = java.time.YearMonth.now()
-                for (ym in listOf(curYm.minusMonths(1), curYm, curYm.plusMonths(1))) {
-                    val mc = NumeronCacheStore.loadMonthDisplayCache(context, ym.year, ym.monthValue) ?: continue
-                    for (day in mc.days.values) {
-                        for (sh in day.shifts) {
-                            if (sh.location.isBlank()) continue
-                            if (!isOtherLocation(homeTrimmed, sh.location, sh.rawTitle)) {
-                                found.addAll(FinnishMunicipalities.extractMunicipalities(sh.location))
-                            }
-                        }
-                    }
-                }
-            }
-        } catch (_: Exception) {
-        }
-
-        cachedInferredHomeKey = cacheKey
-        cachedInferredHomeAtMs = nowMs
-        cachedInferredHomeMunicipalities = found
-        return found
-    }
-
-    fun formatDisplayLocation(
-        context: Context,
-        locationRaw: String,
-        homeUnitRaw: String = DemoModeHelper.resolveHomeUnitName(context)
-    ): String {
-        val trimmed = locationRaw.trim()
-        if (trimmed.isEmpty()) return ""
-        val homeTrimmed = homeUnitRaw.trim()
-        if (homeTrimmed.isEmpty()) return trimmed
-
-        val homeMunicipalities = resolveHomeMunicipalities(context, homeTrimmed)
-        if (homeMunicipalities.isEmpty()) return trimmed
-
-        val locMunicipalities = FinnishMunicipalities.extractMunicipalities(trimmed)
-        val matching = locMunicipalities.intersect(homeMunicipalities)
-        if (matching.isEmpty()) return trimmed
-
-        return FinnishMunicipalities.stripMunicipalities(trimmed, matching)
-    }"""
 
 
 def find_repo_root() -> Path | None:
@@ -129,56 +40,130 @@ def write_text_keep_nl(path: Path, content: str, nl: str) -> None:
     path.write_bytes(out.encode("utf-8"))
 
 
-def patch_municipalities(path: Path) -> bool:
-    text, nl = read_text_keep_nl(path)
-    orig = text
-    if "fun isMunicipality(" not in text:
-        anchor = "    fun extractMunicipalities(text: String): Set<String>"
-        if anchor in text:
-            text = text.replace(anchor, IS_MUNICIPALITY_FN + anchor, 1)
-    if text != orig:
-        write_text_keep_nl(path, text, nl)
-        print("  [PÄIVITETTY] FinnishMunicipalities.kt")
-        return True
-    print("  [OK - jo sovellettu] FinnishMunicipalities.kt")
-    return False
-
-
-def patch_shift_domain_utils(path: Path) -> bool:
+def patch_native_stamp_view(path: Path) -> bool:
     text, nl = read_text_keep_nl(path)
     orig = text
 
-    # 1. Suodata pelkät paikkakunnat pois kotiosaston ehdotuksista
-    old_reg_check = """                val norm = normalizeUnitToken(trimmed)
-                if (trimmed.length < 2 || norm.length < 2) return"""
-    new_reg_check = """                val norm = normalizeUnitToken(trimmed)
-                if (trimmed.length < 2 || norm.length < 2) return
-                if (FinnishMunicipalities.isMunicipality(trimmed)) return"""
-    if "if (FinnishMunicipalities.isMunicipality(trimmed)) return" not in text and old_reg_check in text:
-        text = text.replace(old_reg_check, new_reg_check, 1)
+    # 1. Add shiftHeroDivider field
+    old_field = "    private val txtShiftDetails: TextView"
+    new_field = "    private val txtShiftDetails: TextView\n    private val shiftHeroDivider: View"
+    if "private val shiftHeroDivider: View" not in text and old_field in text:
+        text = text.replace(old_field, new_field, 1)
 
-    # 2. Päivitä tai lisää resolveHomeMunicipalities + formatDisplayLocation
-    if "private fun resolveHomeMunicipalities(" not in text:
-        existing_fmt_re = re.compile(
-            r"""    fun formatDisplayLocation\(
-        context: Context,
-        locationRaw: String,
-        homeUnitRaw: String = DemoModeHelper\.resolveHomeUnitName\(context\)
-    \): String \{.*?    \}""",
-            re.DOTALL,
+    # 2. Replace stacked views with side-by-side hero row
+    old_layout = """        txtShiftTimes = TextView(context).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 26f)
+            setTypeface(typeface, Typeface.BOLD)
+            setPadding(0, dp(6), 0, dp(2))
+            UiStyleHelper.applyTabularNums(this)
+        }
+        todayCard.addView(txtShiftTimes, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+
+        txtShiftWorkplace = TextView(context).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.5f)
+            setTypeface(typeface, Typeface.BOLD)
+            setPadding(0, dp(2), 0, 0)
+        }
+        todayCard.addView(txtShiftWorkplace, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+
+        txtShiftDetails = TextView(context).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+            setPadding(0, dp(2), 0, 0)
+        }
+        todayCard.addView(txtShiftDetails, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))"""
+
+    new_layout = """        val shiftHeroRow = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(10), 0, dp(2))
+        }
+
+        txtShiftTimes = TextView(context).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 24f)
+            setTypeface(typeface, Typeface.BOLD)
+            setLineSpacing(0f, 0.96f)
+            includeFontPadding = false
+            UiStyleHelper.applyTabularNums(this)
+        }
+        shiftHeroRow.addView(txtShiftTimes, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
+
+        shiftHeroDivider = View(context).apply {
+            visibility = View.GONE
+        }
+        shiftHeroRow.addView(
+            shiftHeroDivider,
+            LayoutParams(dp(2), dp(38)).apply {
+                marginStart = dp(14)
+                marginEnd = dp(14)
+            }
         )
-        if existing_fmt_re.search(text):
-            text = existing_fmt_re.sub(lambda _: INFER_HELPERS, text, count=1)
-        else:
-            anchor = "    fun isOtherLocation(homeUnitRaw: String, vararg candidatesRaw: String): Boolean {"
-            if anchor in text:
-                text = text.replace(anchor, INFER_HELPERS + "\n\n" + anchor, 1)
+
+        val shiftMetaCol = LinearLayout(context).apply {
+            orientation = VERTICAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        txtShiftWorkplace = TextView(context).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+            setTypeface(typeface, Typeface.BOLD)
+            maxLines = 2
+        }
+        shiftMetaCol.addView(txtShiftWorkplace, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+
+        txtShiftDetails = TextView(context).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+            setPadding(0, dp(3), 0, 0)
+        }
+        shiftMetaCol.addView(txtShiftDetails, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+
+        shiftHeroRow.addView(shiftMetaCol, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+        todayCard.addView(shiftHeroRow, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))"""
+
+    if "val shiftHeroRow = LinearLayout(context).apply" not in text and old_layout in text:
+        text = text.replace(old_layout, new_layout, 1)
+
+    # 3. Theme color for divider
+    old_theme = "        txtShiftDetails.setTextColor(secondaryColor)"
+    new_theme = (
+        "        txtShiftDetails.setTextColor(secondaryColor)\n"
+        "        shiftHeroDivider.background = UiStyleHelper.roundedBg(context, borderHex, \"#00000000\", 99f, 0)"
+    )
+    if "shiftHeroDivider.background =" not in text and old_theme in text:
+        text = text.replace(old_theme, new_theme, 1)
+
+    # 4. Hide divider in logged-out placeholder
+    old_logged_out = """            txtShiftDetails.visibility = View.GONE
+            txtShiftDetails.alpha = 1f"""
+    new_logged_out = """            txtShiftDetails.visibility = View.GONE
+            txtShiftDetails.alpha = 1f
+            shiftHeroDivider.visibility = View.GONE"""
+    if "shiftHeroDivider.visibility = View.GONE" not in text and old_logged_out in text:
+        text = text.replace(old_logged_out, new_logged_out, 1)
+
+    # 5. Format shiftTimes onto two lines in renderState and toggle divider visibility
+    old_times_set = "            txtShiftTimes.text = state.shiftTimes"
+    new_times_set = """            val timeParts = state.shiftTimes.split(Regex("\\s*[–—-]\\s*"), limit = 2)
+            txtShiftTimes.text = if (timeParts.size == 2 && timeParts[0].contains(':') && timeParts[1].contains(':')) {
+                "${timeParts[0].trim()}\\n${timeParts[1].trim()}"
+            } else {
+                state.shiftTimes
+            }"""
+    if "val timeParts = state.shiftTimes.split(" not in text and old_times_set in text:
+        text = text.replace(old_times_set, new_times_set, 1)
+
+    old_after_details = """        val showNextShift = state.shiftTimes.isEmpty() || dimDisplayedShift"""
+    new_after_details = """        val hasRightMeta = txtShiftWorkplace.visibility == View.VISIBLE || txtShiftDetails.visibility == View.VISIBLE
+        shiftHeroDivider.visibility = if (txtShiftTimes.visibility == View.VISIBLE && hasRightMeta) View.VISIBLE else View.GONE
+        shiftHeroDivider.alpha = if (dimDisplayedShift) 0.55f else 0.85f
+
+        val showNextShift = state.shiftTimes.isEmpty() || dimDisplayedShift"""
+    if "val hasRightMeta =" not in text and old_after_details in text:
+        text = text.replace(old_after_details, new_after_details, 1)
 
     if text != orig:
         write_text_keep_nl(path, text, nl)
-        print("  [PÄIVITETTY] ShiftDomainUtils.kt")
+        print("  [PÄIVITETTY] NativeStampView.kt")
         return True
-    print("  [OK - jo sovellettu] ShiftDomainUtils.kt")
+    print("  [OK - jo sovellettu] NativeStampView.kt")
     return False
 
 
@@ -188,23 +173,12 @@ def main() -> int:
         print("[VIRHE] Projektin juurihakemistoa ei löytynyt.")
         return 1
 
-    pkg = root / "app/src/main/java/fi/numeron/vuorovahti"
-    changed = 0
-
-    m_path = pkg / "FinnishMunicipalities.kt"
-    if not m_path.exists():
-        print("[VIRHE] FinnishMunicipalities.kt ei löytynyt.")
+    target = root / "app/src/main/java/fi/numeron/vuorovahti/NativeStampView.kt"
+    if not target.exists():
+        print("[VIRHE] Tiedostoa ei löytynyt: NativeStampView.kt")
         return 1
-    if patch_municipalities(m_path):
-        changed += 1
 
-    s_path = pkg / "ShiftDomainUtils.kt"
-    if not s_path.exists():
-        print("[VIRHE] ShiftDomainUtils.kt ei löytynyt.")
-        return 1
-    if patch_shift_domain_utils(s_path):
-        changed += 1
-
+    changed = 1 if patch_native_stamp_view(target) else 0
     print(f"\nValmis! Muokattuja tiedostoja: {changed}.")
     print("Huom: app/build.gradle.kts-versiota ei korotettu, koska build.yml hoitaa versionkorotuksen.")
     return 0
