@@ -28,6 +28,8 @@ import java.time.temporal.WeekFields
 import kotlinx.coroutines.Job
 import android.widget.FrameLayout
 import android.widget.ScrollView
+import android.animation.ValueAnimator
+import android.view.animation.DecelerateInterpolator
 
 internal data class SearchRow(
     val date: LocalDate,
@@ -65,12 +67,16 @@ internal fun NativeShiftsView.showShiftSearchSheet() {
             setPadding(dp(4), dp(12), dp(4), dp(12))
         }
     )
-    val resultsScroll = ScrollView(context).apply {
+    val resultsScroll = object : ScrollView(context) {
+        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+            val capped = View.MeasureSpec.makeMeasureSpec(resultsMaxH, View.MeasureSpec.AT_MOST)
+            super.onMeasure(widthMeasureSpec, capped)
+        }
+    }.apply {
         overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
-        isFillViewport = true
         addView(resultsHost, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
     }
-    root.addView(resultsScroll, LayoutParams(LayoutParams.MATCH_PARENT, resultsMaxH))
+    root.addView(resultsScroll, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
 
     val filterRow = LinearLayout(context).apply { orientation = HORIZONTAL }
     val filterScroll = HorizontalScrollView(context).apply {
@@ -92,7 +98,10 @@ internal fun NativeShiftsView.showShiftSearchSheet() {
         canChildScrollUp = { resultsScroll.scrollY > 0 }
     )
     var searchLoadJob: Job? = null
+    var resultsHeightAnimator: ValueAnimator? = null
     dialog.setOnDismissListener {
+        resultsHeightAnimator?.cancel()
+        resultsHeightAnimator = null
         resultsHost.animate().cancel()
         searchLoadJob?.cancel()
         searchLoadJob = null
@@ -142,14 +151,50 @@ internal fun NativeShiftsView.showShiftSearchSheet() {
             b.setTextColor(if (active) Color.WHITE else UiStyleHelper.parseColorCached(UiStyleHelper.textSecondaryHex(context)))
         }
 
+        val prevScrollH = resultsScroll.height
+        resultsHeightAnimator?.cancel()
         resultsHost.animate().cancel()
         if (animate) {
             resultsHost.alpha = 0f
         } else {
             resultsHost.alpha = 1f
+            resultsScroll.layoutParams = resultsScroll.layoutParams.apply { height = LayoutParams.WRAP_CONTENT }
         }
         resultsHost.removeAllViews()
         resultsScroll.scrollTo(0, 0)
+
+        fun finishResultsTransition() {
+            if (!animate) return
+            val w = resultsScroll.width
+            if (w > 0 && prevScrollH > 0) {
+                val wSpec = View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY)
+                val hSpec = View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+                resultsHost.measure(wSpec, hSpec)
+                val targetH = resultsHost.measuredHeight.coerceAtMost(resultsMaxH)
+                if (targetH > 0 && targetH != prevScrollH) {
+                    resultsHeightAnimator = ValueAnimator.ofInt(prevScrollH, targetH).apply {
+                        duration = 180L
+                        interpolator = DecelerateInterpolator()
+                        addUpdateListener { anim ->
+                            resultsScroll.layoutParams = resultsScroll.layoutParams.apply {
+                                height = anim.animatedValue as Int
+                            }
+                            resultsScroll.requestLayout()
+                        }
+                        addListener(object : android.animation.AnimatorListenerAdapter() {
+                            override fun onAnimationEnd(animation: android.animation.Animator) {
+                                resultsScroll.layoutParams = resultsScroll.layoutParams.apply {
+                                    height = LayoutParams.WRAP_CONTENT
+                                }
+                                resultsScroll.requestLayout()
+                            }
+                        })
+                        start()
+                    }
+                }
+            }
+            resultsHost.animate().alpha(1f).setDuration(150L).start()
+        }
         val today = LocalDate.now()
         val rows = mutableListOf<SearchRow>()
 
@@ -337,9 +382,7 @@ internal fun NativeShiftsView.showShiftSearchSheet() {
                     setPadding(dp(4), dp(12), dp(4), dp(12))
                 }
             )
-            if (animate) {
-                resultsHost.animate().alpha(1f).setDuration(150L).start()
-            }
+            finishResultsTransition()
             return
         }
 
@@ -390,9 +433,7 @@ internal fun NativeShiftsView.showShiftSearchSheet() {
                 }
             )
         }
-        if (animate) {
-            resultsHost.animate().alpha(1f).setDuration(150L).start()
-        }
+        finishResultsTransition()
     }
 
     for ((key, label) in filterDefs) {
