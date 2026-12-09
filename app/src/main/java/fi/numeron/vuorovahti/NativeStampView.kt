@@ -798,7 +798,7 @@ class NativeStampView(
         txtNextShift.background = UiStyleHelper.hairlineBg(context, headerBtn, 12f, strokeHex = borderHex)
         btnOptionsToggle.background = UiStyleHelper.rippleHairlineBg(context, headerBtn, 12f, strokeHex = borderHex)
         btnReasonSelector.background = UiStyleHelper.rippleHairlineBg(context, headerBtn, 12f, strokeHex = borderHex)
-        editComment.background = UiStyleHelper.hairlineBg(context, cardAlt, 12f)
+        editComment.background = UiStyleHelper.hairlineBg(context, headerBtn, 12f, strokeHex = UiStyleHelper.borderHex(context))
         shiftProgressTrack.background = UiStyleHelper.roundedBg(context, cardAlt, "#00000000", 99f, 0)
 
         if (reRenderState) {
@@ -1100,16 +1100,20 @@ class NativeStampView(
             rcLabel
         }
         val mutedHex = UiStyleHelper.textMutedHex(context)
+        val secondaryHex = UiStyleHelper.textSecondaryHex(context)
         val chevronColor = if (isOptionsExpanded) UiStyleHelper.accentHex(context) else mutedHex
+        val rcIconRes = UiStyleHelper.reasonCodeIconRes(rcLabel, activeRc?.id ?: 0)
+        btnOptionsToggle.compoundDrawablePadding = dp(8)
         btnOptionsToggle.setCompoundDrawables(
-            null,
+            UiStyleHelper.tintedIconDrawable(context, rcIconRes, secondaryHex, 16),
             null,
             UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_chevron_down, chevronColor, 18),
             null
         )
         btnReasonSelector.text = rcLabel
+        btnReasonSelector.compoundDrawablePadding = dp(8)
         btnReasonSelector.setCompoundDrawables(
-            null,
+            UiStyleHelper.tintedIconDrawable(context, rcIconRes, secondaryHex, 16),
             null,
             UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_chevron_down, mutedHex, 18),
             null

@@ -36,7 +36,7 @@ import androidx.core.graphics.ColorUtils
 internal fun NativeStampView.showReasonCodeDialog() {
     val codes = currentState?.reasonCodes.orEmpty()
     if (codes.isEmpty()) return
-    val altBg = UiStyleHelper.cardAltHex(context)
+    val altBg = UiStyleHelper.headerCellHex(context)
     val accentColor = UiStyleHelper.parseColorCached(UiStyleHelper.accentHex(context))
     val borderColor = UiStyleHelper.parseColorCached(UiStyleHelper.borderHex(context))
     val strongColor = UiStyleHelper.parseColorCached(UiStyleHelper.textStrongHex(context))
@@ -68,7 +68,7 @@ internal fun NativeStampView.showReasonCodeDialog() {
             background = if (isSelected) {
                 UiStyleHelper.rippleHairlineBg(context, infoBg, 12f, strokeHex = infoBd)
             } else {
-                UiStyleHelper.rippleHairlineBg(context, altBg, 12f, strokeHex = null)
+                UiStyleHelper.rippleHairlineBg(context, altBg, 12f, strokeHex = UiStyleHelper.borderHex(context))
             }
             setPadding(dp(14), dp(12), dp(14), dp(12))
             setOnClickListener {
@@ -77,13 +77,19 @@ internal fun NativeStampView.showReasonCodeDialog() {
                 dialog.dismiss()
             }
         }
-        val dot = View(context).apply {
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setColor(if (isSelected) accentColor else borderColor)
-            }
+        val rcIconHex = if (isSelected) UiStyleHelper.accentHex(context) else UiStyleHelper.textMutedHex(context)
+        val rcIconView = ImageView(context).apply {
+            scaleType = ImageView.ScaleType.CENTER_INSIDE
+            setImageDrawable(
+                UiStyleHelper.tintedIconDrawable(
+                    context,
+                    UiStyleHelper.reasonCodeIconRes(code.label, code.id),
+                    rcIconHex,
+                    18
+                )
+            )
         }
-        row.addView(dot, LayoutParams(dp(10), dp(10)).apply { marginEnd = dp(12) })
+        row.addView(rcIconView, LayoutParams(dp(20), dp(20)).apply { marginEnd = dp(12) })
         row.addView(
             TextView(context).apply {
                 text = code.label.trim()
@@ -131,7 +137,7 @@ internal fun NativeStampView.showStampFormSheet(stampId: Long?) {
     val isEdit = targetId > 0L
     val isLight = UiStyleHelper.isLight(context)
     val sheetAccentHex = if (isEdit) UiStyleHelper.accentHex(context) else (if (isLight) "#16A34A" else "#22C55E")
-    val altBg = UiStyleHelper.cardAltHex(context)
+    val altBg = UiStyleHelper.headerCellHex(context)
     val primaryColor = UiStyleHelper.parseColorCached(UiStyleHelper.textPrimaryHex(context))
     val secondaryColor = UiStyleHelper.parseColorCached(UiStyleHelper.textSecondaryHex(context))
     val mutedColor = UiStyleHelper.parseColorCached(UiStyleHelper.textMutedHex(context))
@@ -335,6 +341,18 @@ internal fun NativeStampView.showStampFormSheet(stampId: Long?) {
             if (cur != null) {
                 selectedRcId = cur.id
                 btnRc.text = cur.label.trim()
+                btnRc.compoundDrawablePadding = dp(8)
+                btnRc.setCompoundDrawables(
+                    UiStyleHelper.tintedIconDrawable(
+                        context,
+                        UiStyleHelper.reasonCodeIconRes(cur.label, cur.id),
+                        UiStyleHelper.textSecondaryHex(context),
+                        16
+                    ),
+                    null,
+                    UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_chevron_down, UiStyleHelper.textMutedHex(context), 18),
+                    null
+                )
             }
         }
         refreshRcButton()
@@ -409,10 +427,22 @@ internal fun NativeStampView.showStampFormSheet(stampId: Long?) {
                     setTextColor(if (active) primaryColor else secondaryColor)
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
                     setTypeface(typeface, if (active) Typeface.BOLD else Typeface.NORMAL)
+                    compoundDrawablePadding = dp(10)
+                    setCompoundDrawables(
+                        UiStyleHelper.tintedIconDrawable(
+                            context,
+                            UiStyleHelper.reasonCodeIconRes(code.label, code.id),
+                            if (active) UiStyleHelper.accentHex(context) else UiStyleHelper.textMutedHex(context),
+                            17
+                        ),
+                        null,
+                        null,
+                        null
+                    )
                     background = if (active) {
                         UiStyleHelper.rippleHairlineBg(context, infoBg, 12f, strokeHex = infoBd)
                     } else {
-                        UiStyleHelper.rippleHairlineBg(context, altBg, 12f, strokeHex = null)
+                        UiStyleHelper.rippleHairlineBg(context, altBg, 12f, strokeHex = UiStyleHelper.borderHex(context))
                     }
                     setPadding(dp(14), dp(11), dp(14), dp(11))
                     setOnClickListener {

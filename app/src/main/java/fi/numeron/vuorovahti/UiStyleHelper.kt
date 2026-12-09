@@ -630,6 +630,17 @@ object UiStyleHelper {
         return if (lum > 150.0) parseColorCached("#0B111A") else Color.WHITE
     }
 
+    fun reasonCodeIconRes(label: String, id: Int = 0): Int {
+        val norm = label.trim().lowercase()
+        return when {
+            norm.contains("laps") || norm.contains("child") || norm.contains("hoitovapaa") -> R.drawable.ic_reason_child_sick
+            norm.contains("sair") || norm.contains("sick") || norm.contains("lääk") || norm.contains("medic") || norm.contains("tervey") -> R.drawable.ic_reason_sick
+            norm.contains("työasia") || norm.contains("työmatka") || norm.contains("koulut") || norm.contains("kokous") || norm.contains("etä") || norm.contains("business") || norm.contains("errand") || norm.contains("train") -> R.drawable.ic_reason_work_errand
+            id == 0 || norm.contains("normaal") || norm.contains("normal") || norm.contains("perus") -> R.drawable.ic_nav_stamp
+            else -> R.drawable.ic_nav_stamp
+        }
+    }
+
     fun tintedIconDrawable(context: Context, drawableRes: Int, tintHex: String, sizeDp: Int? = null): Drawable? {
         val raw = ContextCompat.getDrawable(context, drawableRes) ?: return null
         val wrapped = DrawableCompat.wrap(raw.mutate())
