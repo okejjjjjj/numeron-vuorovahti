@@ -207,6 +207,19 @@ internal fun NativeShiftsView.showPeriodSummaryDialog(
             }
         )
     }
+    val periodWeekdayHolidays = ShiftSummaryCardsHelper.collectWeekdayHolidays(context, periodStart, periodEnd)
+    if (periodWeekdayHolidays.isNotEmpty()) {
+        summaryBox.addView(
+            TextView(context).apply {
+                text = ShiftSummaryCardsHelper.formatWeekdayHolidaysLabel(context, periodWeekdayHolidays)
+                setTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.holidayTextHex(context)))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                setTypeface(typeface, Typeface.BOLD)
+                setPadding(0, dp(6), 0, 0)
+                UiStyleHelper.applyTabularNums(this)
+            }
+        )
+    }
     val periodDeadline = ShiftDomainUtils.findRequestDeadlineForDate(context, periodStart)
     if (periodDeadline != null) {
         val today = LocalDate.now()

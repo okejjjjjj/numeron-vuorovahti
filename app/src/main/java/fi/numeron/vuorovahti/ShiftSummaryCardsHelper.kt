@@ -20,6 +20,44 @@ object ShiftSummaryCardsHelper {
 
     private val FMT_SHORT_DATE: DateTimeFormatter = ShiftDomainUtils.FMT_SHORT_DATE
 
+    internal fun collectWeekdayHolidays(
+        context: Context,
+        rangeStart: LocalDate,
+        rangeEnd: LocalDate
+    ): List<Pair<LocalDate, String>> {
+        val result = mutableListOf<Pair<LocalDate, String>>()
+        var d = rangeStart
+        while (!d.isAfter(rangeEnd)) {
+            if (d.dayOfWeek.value in 1..5) {
+                val name = FinnishHolidays.getHolidayName(context, d)
+                if (!name.isNullOrBlank()) {
+                    result.add(d to name)
+                }
+            }
+            d = d.plusDays(1)
+        }
+        return result
+    }
+
+    internal fun formatWeekdayHolidaysLabel(
+        context: Context,
+        holidays: List<Pair<LocalDate, String>>
+    ): String {
+        if (holidays.isEmpty()) return ""
+        val en = DemoModeHelper.isEnglish(context)
+        val weekdays = ShiftDomainUtils.getWeekdaysShort(context)
+        val itemsText = holidays.joinToString(", ") { (date, name) ->
+            val dow = weekdays[date.dayOfWeek.value - 1]
+            "$dow ${date.format(FMT_SHORT_DATE)} $name"
+        }
+        val prefix = if (en) {
+            if (holidays.size == 1) "Weekday holiday (1)" else "Weekday holidays (${holidays.size})"
+        } else {
+            if (holidays.size == 1) "Arkipyhävapaa (1)" else "Arkipyhävapaat (${holidays.size})"
+        }
+        return "$prefix: $itemsText"
+    }
+
     fun buildAllowanceCardView(
         context: Context,
         summary: ShiftAllowanceSummary
@@ -398,6 +436,30 @@ object ShiftSummaryCardsHelper {
                 UiStyleHelper.applyTabularNums(this)
             }
         )
+
+        val weekdayHolidays = collectWeekdayHolidays(context, rangeStart, rangeEnd)
+        if (weekdayHolidays.isNotEmpty()) {
+            val holidayBox = LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                background = UiStyleHelper.hairlineBg(context, UiStyleHelper.cardAltHex(context), 14f)
+                setPadding(UiStyleHelper.dp(context, 14), UiStyleHelper.dp(context, 10), UiStyleHelper.dp(context, 14), UiStyleHelper.dp(context, 10))
+            }
+            holidayBox.addView(
+                TextView(context).apply {
+                    text = formatWeekdayHolidaysLabel(context, weekdayHolidays)
+                    setTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.holidayTextHex(context)))
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                    setTypeface(typeface, Typeface.BOLD)
+                    UiStyleHelper.applyTabularNums(this)
+                }
+            )
+            root.addView(
+                holidayBox,
+                LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                    bottomMargin = UiStyleHelper.dp(context, 10)
+                }
+            )
+        }
 
         if (summary != null) {
             root.addView(
