@@ -148,6 +148,7 @@ class NativeStampView(
     private val txtShiftTimes: TextView
     private val txtShiftWorkplace: TextView
     private val txtShiftDetails: TextView
+    private val shiftHeroDivider: View
     internal val shiftProgressContainer: LinearLayout
     internal val txtShiftRemaining: TextView
     internal val shiftProgressTrack: LinearLayout
@@ -256,26 +257,51 @@ class NativeStampView(
             }
         )
 
+        val shiftHeroRow = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(10), 0, dp(2))
+        }
+
         txtShiftTimes = TextView(context).apply {
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 26f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 24f)
             setTypeface(typeface, Typeface.BOLD)
-            setPadding(0, dp(6), 0, dp(2))
+            setLineSpacing(0f, 0.96f)
+            includeFontPadding = false
             UiStyleHelper.applyTabularNums(this)
         }
-        todayCard.addView(txtShiftTimes, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        shiftHeroRow.addView(txtShiftTimes, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
 
-        txtShiftWorkplace = TextView(context).apply {
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.5f)
-            setTypeface(typeface, Typeface.BOLD)
-            setPadding(0, dp(2), 0, 0)
+        shiftHeroDivider = View(context).apply {
+            visibility = View.GONE
         }
-        todayCard.addView(txtShiftWorkplace, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        shiftHeroRow.addView(
+            shiftHeroDivider,
+            LayoutParams(dp(2), dp(38)).apply {
+                marginStart = dp(14)
+                marginEnd = dp(14)
+            }
+        )
+
+        val shiftMetaCol = LinearLayout(context).apply {
+            orientation = VERTICAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        txtShiftWorkplace = TextView(context).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+            setTypeface(typeface, Typeface.BOLD)
+            maxLines = 2
+        }
+        shiftMetaCol.addView(txtShiftWorkplace, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
 
         txtShiftDetails = TextView(context).apply {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
-            setPadding(0, dp(2), 0, 0)
+            setPadding(0, dp(3), 0, 0)
         }
-        todayCard.addView(txtShiftDetails, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        shiftMetaCol.addView(txtShiftDetails, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+
+        shiftHeroRow.addView(shiftMetaCol, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+        todayCard.addView(shiftHeroRow, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
 
         // Vuoron edistymispalkki
         shiftProgressContainer = LinearLayout(context).apply {
@@ -729,6 +755,7 @@ class NativeStampView(
         txtShiftTimes.setTextColor(strongColor)
         txtShiftWorkplace.setTextColor(accentColor)
         txtShiftDetails.setTextColor(secondaryColor)
+        shiftHeroDivider.background = UiStyleHelper.roundedBg(context, borderHex, "#00000000", 99f, 0)
         txtShiftRemaining.setTextColor(secondaryColor)
         txtNextShift.setTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.textSoftHex(context)))
 
@@ -1267,6 +1294,7 @@ class NativeStampView(
             txtShiftWorkplace.text = DemoModeHelper.str(context, R.string.ui_d2107101)
             txtShiftDetails.visibility = View.GONE
             txtShiftDetails.alpha = 1f
+            shiftHeroDivider.visibility = View.GONE
             lastRenderedState = null
             currentBulletins = emptyList()
             bulletinsCard.visibility = View.GONE
@@ -1434,7 +1462,12 @@ class NativeStampView(
 
         if (state.shiftTimes.isNotEmpty()) {
             txtShiftTimes.visibility = View.VISIBLE
-            txtShiftTimes.text = state.shiftTimes
+            val timeParts = state.shiftTimes.split(Regex("\s*[–—-]\s*"), limit = 2)
+            txtShiftTimes.text = if (timeParts.size == 2 && timeParts[0].contains(':') && timeParts[1].contains(':')) {
+                "${timeParts[0].trim()}\n${timeParts[1].trim()}"
+            } else {
+                state.shiftTimes
+            }
             txtShiftTimes.setTextColor(UiStyleHelper.parseColorCached(if (dimDisplayedShift) UiStyleHelper.textMutedHex(context) else UiStyleHelper.textStrongHex(context)))
             txtShiftTimes.alpha = if (dimDisplayedShift) 0.78f else 1f
         } else {
@@ -1471,6 +1504,10 @@ class NativeStampView(
             txtShiftDetails.visibility = View.GONE
             txtShiftDetails.alpha = 1f
         }
+
+        val hasRightMeta = txtShiftWorkplace.visibility == View.VISIBLE || txtShiftDetails.visibility == View.VISIBLE
+        shiftHeroDivider.visibility = if (txtShiftTimes.visibility == View.VISIBLE && hasRightMeta) View.VISIBLE else View.GONE
+        shiftHeroDivider.alpha = if (dimDisplayedShift) 0.55f else 0.85f
 
         val showNextShift = state.shiftTimes.isEmpty() || dimDisplayedShift
         if (showNextShift) {
