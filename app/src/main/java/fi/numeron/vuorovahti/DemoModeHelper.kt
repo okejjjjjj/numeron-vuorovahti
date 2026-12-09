@@ -18,6 +18,8 @@ import org.json.JSONObject
 import java.time.Duration
 import java.time.ZoneId
 import java.util.UUID
+import android.app.NotificationManager
+import java.time.Instant
 
 object DemoModeHelper {
 
@@ -202,12 +204,20 @@ object DemoModeHelper {
             location = unitName,
             description = str(context, R.string.ui_0b6cfdee)
         )
-        val nowHour = LocalTime.now().hour
-        val todayShift = when {
-            nowHour < 13 -> demoShift(0, 7, 0, 15, morningDesc)
-            nowHour < 21 -> demoShift(0, 13, 0, 21, eveningDesc)
-            else -> demoShift(0, 21, 1, 7, nightDesc)
+        val todayStart = getDemoTodayShiftStart(context)
+        val todayDesc = when {
+            todayStart.hour < 13 -> morningDesc
+            todayStart.hour < 21 -> eveningDesc
+            else -> nightDesc
         }
+        val todayShift = WorkShift(
+            title = shiftTitle,
+            start = todayStart,
+            end = todayStart.plusHours(8),
+            isAllDayLeave = false,
+            location = unitName,
+            description = todayDesc
+        )
         val pastMorning = demoShift(-2, 7, -2, 15, morningDesc)
         val partialShift = demoShift(
             1,
@@ -317,6 +327,176 @@ object DemoModeHelper {
     private const val KEY_DEMO_SHIFT_OVERRIDES = "demo_shift_overrides_json"
     private const val KEY_DEMO_HIGHLIGHT_OTHER = "demo_highlight_other_location_shifts"
     private const val KEY_DEMO_HOME_UNIT = "demo_home_unit_name"
+    private const val KEY_DEMO_SESSION_START_MS = "demo_session_start_ms"
+    private const val KEY_DEMO_WELCOME_DISMISSED = "demo_welcome_dismissed"
+    private const val KEY_DEMO_INITIAL_NOTIF_POSTED = "demo_initial_notif_posted"
+    private const val KEY_DEMO_SHIFT_REMINDERS = "demo_shift_reminders_enabled"
+    private const val KEY_DEMO_REQUESTS_REV = "demo_requests_rev"
+    private const val DEMO_INITIAL_SHIFT_LEAD_MS = 5L * 60_000L
+    private const val DEMO_INITIAL_REQUEST_DECISION_DELAY_MS = 3L * 60_000L
+
+    fun isShiftRemindersEnabled(context: Context): Boolean {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        return if (isDemoEnabled(context)) {
+            prefs.getBoolean(KEY_DEMO_SHIFT_REMINDERS, true)
+        } else {
+            prefs.getBoolean("shift_reminders_enabled", true)
+        }
+    }
+
+    fun getDemoRequestsRevision(context: Context): Long =
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getLong(KEY_DEMO_REQUESTS_REV, 1L)
+
+    private fun bumpDemoRequestsRevision(context: Context) {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val next = prefs.getLong(KEY_DEMO_REQUESTS_REV, 1L) + 1L
+        prefs.edit().putLong(KEY_DEMO_REQUESTS_REV, next).apply()
+    }
+
+    fun ensureDemoSessionInitialized(context: Context): Long {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val nowMs = System.currentTimeMillis()
+        val zone = ZoneId.systemDefault()
+        val today = LocalDate.now()
+        var startMs = prefs.getLong(KEY_DEMO_SESSION_START_MS, 0L)
+        val sameDay = startMs > 0L && Instant.ofEpochMilli(startMs).atZone(zone).toLocalDate() == today
+        if (!sameDay) {
+            startMs = nowMs
+            prefs.edit()
+                .putLong(KEY_DEMO_SESSION_START_MS, startMs)
+                .putBoolean(KEY_DEMO_INITIAL_NOTIF_POSTED, false)
+                .apply()
+        }
+
+        if (isDemoEnabled(context)) {
+            val deletedIds = prefs.getStringSet(KEY_DEMO_DELETED_REQUESTS, emptySet()).orEmpty()
+            if ("2" !in deletedIds) {
+                val arr = try {
+                    JSONArray(prefs.getString(KEY_DEMO_CUSTOM_REQUESTS, "[]") ?: "[]")
+                } catch (_: Exception) {
+                    JSONArray()
+                }
+                var hasDefaultPending = false
+                for (i in 0 until arr.length()) {
+                    if (arr.optJSONObject(i)?.optInt("id", 0) == 2) {
+                        hasDefaultPending = true
+                        break
+                    }
+                }
+                if (!hasDefaultPending) {
+                    val decisionAtMs = startMs + DEMO_INITIAL_REQUEST_DECISION_DELAY_MS
+                    val reqDate = today.plusDays(14)
+                    val pendingObj = JSONObject().apply {
+                        put("id", 2)
+                        put("typeId", 2)
+                        put("dateFrom", reqDate.toString())
+                        put("dateTo", reqDate.toString())
+                        put("timeFrom", "")
+                        put("timeTo", "")
+                        put("info", "")
+                        put("statusCode", 10)
+                        put("targetStatusCode", 50)
+                        put("decisionAtMs", decisionAtMs)
+                        put("approvedDateMs", 0L)
+                        put("notified", false)
+                    }
+                    arr.put(pendingObj)
+                    prefs.edit().putString(KEY_DEMO_CUSTOM_REQUESTS, arr.toString()).apply()
+                    bumpDemoRequestsRevision(context)
+                    ShiftReminderReceiver.scheduleDemoRequestDecisionAlarm(context, 2, decisionAtMs)
+                }
+            }
+        }
+        return startMs
+    }
+
+    fun getDemoTodayShiftStart(context: Context): LocalDateTime {
+        val startMs = ensureDemoSessionInitialized(context)
+        val zone = ZoneId.systemDefault()
+        return Instant.ofEpochMilli(startMs + DEMO_INITIAL_SHIFT_LEAD_MS)
+            .atZone(zone)
+            .toLocalDateTime()
+            .withSecond(0)
+            .withNano(0)
+    }
+
+    fun shouldShowDemoWelcome(context: Context): Boolean {
+        if (!isDemoEnabled(context)) return false
+        return !context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getBoolean(KEY_DEMO_WELCOME_DISMISSED, false)
+    }
+
+    fun markDemoWelcomeDismissed(context: Context) {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean(KEY_DEMO_WELCOME_DISMISSED, true)
+            .apply()
+    }
+
+    fun triggerDemoUpcomingShiftNotificationIfReady(context: Context): Boolean {
+        if (!isDemoEnabled(context)) return false
+        if (!ShiftReminderReceiver.canPostNotifications(context)) return false
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        if (prefs.getBoolean(KEY_DEMO_INITIAL_NOTIF_POSTED, false)) return false
+        if (prefs.getBoolean("demo_stamped_in", false)) return false
+
+        val startDt = getDemoTodayShiftStart(context)
+        val zone = ZoneId.systemDefault()
+        val targetMs = startDt.atZone(zone).toInstant().toEpochMilli()
+        val remainingMs = targetMs - System.currentTimeMillis()
+        if (remainingMs !in 15_000L..(10L * 60_000L)) return false
+
+        prefs.edit().putBoolean(KEY_DEMO_INITIAL_NOTIF_POSTED, true).apply()
+        ShiftReminderReceiver().showReminderNotification(
+            context = context,
+            shiftTitle = str(context, R.string.ui_121a8b54),
+            timeStr = startDt.toLocalTime().format(FMT_TIME),
+            isEnding = false,
+            isTest = false,
+            rescheduleNext = false,
+            targetTimeMs = targetMs,
+            overrideLivePill = true
+        )
+        return true
+    }
+
+    fun revertDemoCalendarChange(context: Context, item: CalendarChangeItem): Boolean {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val overrides = try {
+            JSONObject(prefs.getString(KEY_DEMO_SHIFT_OVERRIDES, "{}") ?: "{}")
+        } catch (_: Exception) {
+            JSONObject()
+        }
+        val zone = ZoneId.systemDefault()
+        val dateKey = Instant.ofEpochMilli(item.startMs).atZone(zone).toLocalDate().toString()
+        when (item.type) {
+            ChangeType.ADDED -> {
+                overrides.remove(dateKey)
+            }
+            ChangeType.MODIFIED, ChangeType.REMOVED -> {
+                val prevStart = item.prevStartMs
+                val prevEnd = item.prevEndMs
+                if (prevStart != null && prevEnd != null && prevStart > 0L && prevEnd > 0L) {
+                    val ps = Instant.ofEpochMilli(prevStart).atZone(zone).toLocalDateTime()
+                    val pe = Instant.ofEpochMilli(prevEnd).atZone(zone).toLocalDateTime()
+                    val endOff = if (pe.toLocalDate().isAfter(ps.toLocalDate())) 1 else 0
+                    overrides.put(
+                        dateKey,
+                        JSONObject()
+                            .put("startHour", ps.hour)
+                            .put("endHour", pe.hour)
+                            .put("endDayOffset", endOff)
+                            .put("desc", item.prevDescription ?: item.description)
+                            .put("loc", item.prevLocation ?: item.location)
+                    )
+                } else {
+                    overrides.remove(dateKey)
+                }
+            }
+        }
+        prefs.edit().putString(KEY_DEMO_SHIFT_OVERRIDES, overrides.toString()).apply()
+        return true
+    }
 
     fun isHighlightOtherLocationEnabled(context: Context): Boolean {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -724,6 +904,7 @@ object DemoModeHelper {
     }
 
     fun generateDemoRequests(context: Context): List<PersonRequestItem> {
+        ensureDemoSessionInitialized(context)
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val today = LocalDate.now()
         val nowMs = System.currentTimeMillis()
@@ -763,6 +944,7 @@ object DemoModeHelper {
                 }
                 if (mutated) {
                     prefs.edit().putString(KEY_DEMO_CUSTOM_REQUESTS, arr.toString()).apply()
+                    bumpDemoRequestsRevision(context)
                 }
             } catch (_: Exception) {
             }
@@ -913,6 +1095,7 @@ object DemoModeHelper {
             .putStringSet(KEY_DEMO_DELETED_REQUESTS, deletedSet)
             .apply()
 
+        bumpDemoRequestsRevision(context)
         ShiftReminderReceiver.scheduleDemoRequestDecisionAlarm(context, assignedId, decisionAtMs)
         return demoRequestFromJson(context, newObj) ?: PersonRequestItem(
             id = assignedId,
@@ -951,6 +1134,7 @@ object DemoModeHelper {
             .putString(KEY_DEMO_CUSTOM_REQUESTS, kept.toString())
             .putStringSet(KEY_DEMO_DELETED_REQUESTS, deletedSet)
             .apply()
+        bumpDemoRequestsRevision(context)
         ShiftReminderReceiver.cancelDemoRequestDecisionAlarm(context, requestId)
         return true
     }
@@ -974,6 +1158,7 @@ object DemoModeHelper {
                 obj.put("calendarApplied", true)
             }
             prefs.edit().putString(KEY_DEMO_CUSTOM_REQUESTS, arr.toString()).apply()
+            bumpDemoRequestsRevision(context)
             val item = demoRequestFromJson(context, obj)
             if (shouldApplyCal && item != null) {
                 applyApprovedDemoRequestToCalendar(context, item, obj.optInt("typeId", 1))
@@ -1123,6 +1308,23 @@ object DemoModeHelper {
         CalendarSyncHelper.clearCachedShifts(appCtx)
         NativeBulletinsSheet.clearDemoState()
         val prefs = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        try {
+            ShiftReminderReceiver.cancelDemoRequestDecisionAlarm(appCtx, 2)
+            val rawReqs = prefs.getString(KEY_DEMO_CUSTOM_REQUESTS, null)
+            if (!rawReqs.isNullOrBlank()) {
+                val arr = JSONArray(rawReqs)
+                for (i in 0 until arr.length()) {
+                    val rid = arr.optJSONObject(i)?.optInt("id", 0) ?: 0
+                    if (rid > 0) ShiftReminderReceiver.cancelDemoRequestDecisionAlarm(appCtx, rid)
+                }
+            }
+            val nm = appCtx.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+            nm?.cancel(ShiftReminderReceiver.NOTIF_ID_REMINDER_IN)
+            nm?.cancel(ShiftReminderReceiver.NOTIF_ID_REMINDER_OUT)
+            ShiftReminderReceiver.cancelLivePillUpdateAlarm(appCtx, ShiftReminderReceiver.NOTIF_ID_REMINDER_IN)
+            ShiftReminderReceiver.cancelLivePillUpdateAlarm(appCtx, ShiftReminderReceiver.NOTIF_ID_REMINDER_OUT)
+        } catch (_: Exception) {
+        }
         prefs.edit()
             .remove("last_calendar_sync_ms")
             .remove("scheduled_alarm_req_codes")
@@ -1138,6 +1340,11 @@ object DemoModeHelper {
             .remove(KEY_DEMO_SHIFT_OVERRIDES)
             .remove(KEY_DEMO_HIGHLIGHT_OTHER)
             .remove(KEY_DEMO_HOME_UNIT)
+            .remove(KEY_DEMO_SESSION_START_MS)
+            .remove(KEY_DEMO_WELCOME_DISMISSED)
+            .remove(KEY_DEMO_INITIAL_NOTIF_POSTED)
+            .remove(KEY_DEMO_SHIFT_REMINDERS)
+            .remove(KEY_DEMO_REQUESTS_REV)
             .apply()
         AppCoroutines.launchIo {
             try {

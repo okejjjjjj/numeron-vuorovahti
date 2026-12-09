@@ -46,7 +46,7 @@ object ShiftRequestsHelper {
     }
 
     fun getRequestsCacheTimestamp(context: Context): Long {
-        if (DemoModeHelper.isDemoEnabled(context)) return 0L
+        if (DemoModeHelper.isDemoEnabled(context)) return DemoModeHelper.getDemoRequestsRevision(context)
         return try {
             NumeronCacheStore.getRequestsCacheSavedAtMs(context, "active") +
                 NumeronCacheStore.getRequestsCacheSavedAtMs(context, "old")

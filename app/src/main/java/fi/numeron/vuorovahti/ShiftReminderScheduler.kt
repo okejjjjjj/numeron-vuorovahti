@@ -86,7 +86,7 @@ internal object ShiftReminderScheduler {
 
     fun scheduleShiftReminders(context: Context, calendarId: Long? = CalendarSyncHelper.getTargetCalendarId(context)) = synchronized(scheduleLock) {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val remindersEnabled = prefs.getBoolean("shift_reminders_enabled", true)
+        val remindersEnabled = DemoModeHelper.isShiftRemindersEnabled(context)
         val guardEnabled = prefs.getBoolean("forgotten_stamp_guard_enabled", true)
         if (!remindersEnabled && !guardEnabled) {
             cancelAllShiftReminders(context)
@@ -104,7 +104,11 @@ internal object ShiftReminderScheduler {
         val zone = ZoneId.systemDefault()
 
         val userShifts = mutableListOf<ReminderEventItem>()
-        val cachedShifts = CalendarSyncHelper.loadCachedShifts(context)
+        val cachedShifts = if (DemoModeHelper.isDemoEnabled(context)) {
+            DemoModeHelper.generateDemoWorkShifts(context)
+        } else {
+            CalendarSyncHelper.loadCachedShifts(context)
+        }
 
         if (cachedShifts != null) {
             for (shift in cachedShifts) {

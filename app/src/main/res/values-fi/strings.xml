@@ -914,4 +914,10 @@
     <string name="demo_bulletin_tips_1_html">&lt;p&gt;&lt;b&gt;Leimaukset:&lt;/b&gt; Kokeile etusivun leimausnappia, &lt;i&gt;Lisää puuttuva leimaus&lt;/i&gt; -lomaketta sekä yksittäisen leimauksen muokkausta ja poistoa historiasta.&lt;/p&gt;&lt;p&gt;&lt;b&gt;Toiveet ja vuoromuutokset:&lt;/b&gt; Lisää uusi toive &lt;i&gt;Toiveet&lt;/i&gt;-välilehdellä. Demotilassa toive käsitellään 30 sekunnin sisällä ilmoituksen kera (ei vastaa oikeaa tilannetta), ja hyväksytty toive mukauttaa kalenterin vuoroja muutosmerkintöineen.&lt;/p&gt;</string>
     <string name="demo_bulletin_tips_2_title">Vinkit kalenteriin, hakuun ja asetuksiin</string>
     <string name="demo_bulletin_tips_2_html">&lt;p&gt;&lt;b&gt;Kalenteri ja haku:&lt;/b&gt; Vieraan osaston korostus (↗, Hoivakoti Mäntylä) on demossa valmiina päällä. Kokeile yläpalkin hakua (vapaat viikonloput, aamut, illat, yöt, lomat, toiveet), viikkoluetteloa sekä vuorolistan jakamista kuvana tai tekstinä.&lt;/p&gt;&lt;p&gt;&lt;b&gt;Asetukset ja teemat:&lt;/b&gt; Testaa asetuksista vaaleaa, tummaa ja AMOLED-teemaa, vuorojen värejä, kielen vaihtoa (FI/EN) sekä Live-leimausilmoitusta. Kaikki demotiedot ovat keksittyjä ja poistuvat automaattisesti demotilasta poistuttaessa.&lt;/p&gt;</string>
+    <string name="demo_welcome_title">Tervetuloa demotilaan</string>
+    <string name="demo_welcome_body">Demotilan työvuoro on alkamassa 5 minuutin päästä, joten pääset kokeilemaan ilmoitusta ja pikaleimausta heti. Lisäksi yksi valmiiksi esitetty työvuorotoive käsitellään noin 3 minuutin kuluttua.</string>
+    <string name="demo_welcome_perm_note">Jos haluat testata pikaleimausta ja ilmoituksia, salli ilmoitusoikeudet alta. Voit myös halutessasi kieltäytyä ja jatkaa sovelluksen kokeilua ilman ilmoituksia.</string>
+    <string name="demo_welcome_allow_notif">Salli ilmoitukset</string>
+    <string name="demo_welcome_continue_no_notif">Jatka ilman ilmoituksia</string>
+    <string name="demo_welcome_ok">Selvä</string>
 </resources>

@@ -282,8 +282,7 @@ internal fun NativeShiftsView.showSurroundingDaysListSheet(initialDate: LocalDat
                     LayoutParams(0, 1, 1f)
                 )
             }
-            if (!DemoModeHelper.isDemoEnabled(context) &&
-                UrlNormalizer.getSavedBaseUrl(context).isNotBlank() &&
+            if ((DemoModeHelper.isDemoEnabled(context) || UrlNormalizer.getSavedBaseUrl(context).isNotBlank()) &&
                 !isNewRequestBlockedForPeriod(entry.date)
             ) {
                 val quickAddChip = TextView(context).apply {

@@ -36,6 +36,8 @@ import java.time.format.DateTimeFormatter
 import android.graphics.drawable.ColorDrawable
 import kotlinx.coroutines.Job
 import android.view.animation.DecelerateInterpolator
+import android.util.TypedValue
+import android.widget.LinearLayout
 
 class MainActivity : AppCompatActivity() {
 
@@ -43,6 +45,7 @@ class MainActivity : AppCompatActivity() {
         private const val REQ_PERMS_ON_SAVE = 101
         private const val REQ_PERMS_TEST_NOTIF = 102
         private const val REQ_PERMS_MANUAL_SYNC = 103
+        private const val REQ_PERMS_DEMO_WELCOME = 104
         private const val PREFS_NAME = "NumeronPrefs"
         private val FMT_TIME: DateTimeFormatter = ShiftDomainUtils.FMT_TIME
     }
@@ -156,11 +159,12 @@ class MainActivity : AppCompatActivity() {
                     .start()
             }
         }
-        if (shouldRequestPermsAfterRecreate) {
-            window.decorView.post {
-                if (!isFinishing && !isDestroyed) {
+        window.decorView.post {
+            if (!isFinishing && !isDestroyed) {
+                if (shouldRequestPermsAfterRecreate) {
                     requestNeededPermissionsForSettings()
                 }
+                maybeShowDemoWelcomeCard()
             }
         }
 
@@ -479,6 +483,7 @@ class MainActivity : AppCompatActivity() {
                     pendingPermissionCheckAfterRecreate = false
                     navigateToTab(currentTab)
                     requestNeededPermissionsForSettings()
+                    maybeShowDemoWelcomeCard()
                 }
             )
         }
@@ -739,6 +744,129 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun maybeShowDemoWelcomeCard() {
+        if (!DemoModeHelper.isDemoEnabled(this)) return
+        DemoModeHelper.ensureDemoSessionInitialized(this)
+        val hasNotifPerm = ShiftReminderReceiver.canPostNotifications(this)
+        if (hasNotifPerm) {
+            DemoModeHelper.triggerDemoUpcomingShiftNotificationIfReady(this)
+        }
+        if (!DemoModeHelper.shouldShowDemoWelcome(this)) return
+
+        fun dp(v: Int): Int = UiStyleHelper.dp(this, v)
+        val dialog = UiStyleHelper.createBottomSheetDialog(this)
+        val primaryColor = UiStyleHelper.parseColorCached(UiStyleHelper.textPrimaryHex(this))
+        val secondaryColor = UiStyleHelper.parseColorCached(UiStyleHelper.textSecondaryHex(this))
+        val accentHex = UiStyleHelper.accentHex(this)
+        val altBg = UiStyleHelper.cardAltHex(this)
+
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(8), dp(20), dp(16))
+        }
+
+        val titleTv = TextView(this).apply {
+            text = DemoModeHelper.str(this@MainActivity, R.string.demo_welcome_title)
+            setTextColor(primaryColor)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
+            setTypeface(null, Typeface.BOLD)
+            setPadding(0, 0, 0, dp(10))
+        }
+        root.addView(titleTv)
+
+        val bodyText = buildString {
+            append(DemoModeHelper.str(this@MainActivity, R.string.demo_welcome_body))
+            if (!hasNotifPerm && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                append("\n\n")
+                append(DemoModeHelper.str(this@MainActivity, R.string.demo_welcome_perm_note))
+            }
+        }
+        val bodyTv = TextView(this).apply {
+            text = bodyText
+            setTextColor(secondaryColor)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            setLineSpacing(0f, 1.25f)
+            setPadding(0, 0, 0, dp(16))
+        }
+        root.addView(bodyTv)
+
+        if (!hasNotifPerm && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val btnAllow = Button(this).apply {
+                text = DemoModeHelper.str(this@MainActivity, R.string.demo_welcome_allow_notif)
+                isAllCaps = false
+                setTextColor(UiStyleHelper.parseColorCached("#FFFFFF"))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
+                setTypeface(null, Typeface.BOLD)
+                background = UiStyleHelper.rippleRoundedBg(this@MainActivity, accentHex, 12f)
+                setOnClickListener {
+                    UiStyleHelper.performTickHaptic(it)
+                    DemoModeHelper.markDemoWelcomeDismissed(this@MainActivity)
+                    dialog.dismiss()
+                    requestPermissionsIfMissing(
+                        needCalendar = false,
+                        needNotifications = true,
+                        requestCode = REQ_PERMS_DEMO_WELCOME
+                    )
+                }
+            }
+            root.addView(
+                btnAllow,
+                LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    dp(46)
+                )
+            )
+
+            val btnSkip = Button(this).apply {
+                text = DemoModeHelper.str(this@MainActivity, R.string.demo_welcome_continue_no_notif)
+                isAllCaps = false
+                setTextColor(secondaryColor)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+                setTypeface(null, Typeface.BOLD)
+                background = UiStyleHelper.rippleHairlineBg(this@MainActivity, altBg, 12f)
+                setOnClickListener {
+                    UiStyleHelper.performTickHaptic(it)
+                    DemoModeHelper.markDemoWelcomeDismissed(this@MainActivity)
+                    dialog.dismiss()
+                }
+            }
+            root.addView(
+                btnSkip,
+                LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    dp(44)
+                ).apply { topMargin = dp(8) }
+            )
+        } else {
+            val btnOk = Button(this).apply {
+                text = DemoModeHelper.str(this@MainActivity, R.string.demo_welcome_ok)
+                isAllCaps = false
+                setTextColor(UiStyleHelper.parseColorCached("#FFFFFF"))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
+                setTypeface(null, Typeface.BOLD)
+                background = UiStyleHelper.rippleRoundedBg(this@MainActivity, accentHex, 12f)
+                setOnClickListener {
+                    UiStyleHelper.performTickHaptic(it)
+                    DemoModeHelper.markDemoWelcomeDismissed(this@MainActivity)
+                    dialog.dismiss()
+                }
+            }
+            root.addView(
+                btnOk,
+                LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    dp(46)
+                )
+            )
+        }
+
+        dialog.setOnCancelListener {
+            DemoModeHelper.markDemoWelcomeDismissed(this@MainActivity)
+        }
+        dialog.setContentView(root)
+        dialog.show()
+    }
+
     private fun requestNeededPermissionsForSettings() {
         if (DemoModeHelper.isDemoEnabled(this)) return
         val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -821,6 +949,15 @@ class MainActivity : AppCompatActivity() {
             }
             REQ_PERMS_MANUAL_SYNC -> {
                 startCalendarSync(allowPermissionPrompt = false)
+            }
+            REQ_PERMS_DEMO_WELCOME -> {
+                if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) {
+                    DemoModeHelper.triggerDemoUpcomingShiftNotificationIfReady(this)
+                    val appCtx = applicationContext
+                    scope.launch(Dispatchers.IO) {
+                        ShiftReminderScheduler.scheduleShiftReminders(appCtx)
+                    }
+                }
             }
         }
     }

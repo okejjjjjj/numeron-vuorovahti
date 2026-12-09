@@ -373,6 +373,9 @@ object CalendarChangeTracker {
     }
 
     fun revertSingleChange(context: Context, item: CalendarChangeItem): Boolean {
+        if (item.calendarId == -1L || DemoModeHelper.isDemoEnabled(context)) {
+            return DemoModeHelper.revertDemoCalendarChange(context, item)
+        }
         return try {
             val resolver = context.contentResolver
             when (item.type) {

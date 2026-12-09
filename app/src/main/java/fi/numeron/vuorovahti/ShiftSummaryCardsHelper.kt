@@ -156,7 +156,6 @@ object ShiftSummaryCardsHelper {
         rangeEnd: LocalDate,
         combinedMap: Map<LocalDate, CalendarDisplayDay>
     ): List<RangeReqEntry> {
-        if (DemoModeHelper.isDemoEnabled(context)) return emptyList()
         val cachedReqs = ShiftRequestsHelper.loadDistinctUserRequests(context)
 
         val overlappingCached = cachedReqs.filter { item ->
