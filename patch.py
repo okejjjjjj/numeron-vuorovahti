@@ -1,18 +1,33 @@
 #!/usr/bin/env python3
-# Numeron Vuorovahti - Vaihe 2: FinnishMunicipalities.kt optimointi & taivutusmuodot (patch.py)
+# Numeron Vuorovahti - Vaihe 3: Käyttämättömien resurssien siivous & "NumeronPrefs"-keskitys (patch.py)
 #
-# 1. Esikompiloi monisanaisten kuntien (MULTI_WORD_LOWER) Regex-oliot kerran käynnistyksessä.
-# 2. Lisää ConcurrentHashMap-välimuistin stripMunicipalities()-funktion Regex-olioille,
-#    jottei uusia säännöllisiä lausekkeita kompiloida joka kortin piirrossa.
-# 3. Lisää tuen suomenkielisten kuntien yleisimmille taivutusmuodoille (genetiivi ja
-#    paikallissijat, esim. Outokummun, Joensuun, Kuopion, Helsingin, Kontiolahden,
-#    Polvijärven, Liperin, Kiteen, Nurmeksen, Heinäveden) sekä isMunicipality()-,
-#    extractMunicipalities()- että stripMunicipalities()-funktioissa.
+# 1. Poistaa 9 käyttämätöntä merkkijonoresurssia tiedostoista:
+#    - app/src/main/res/values/strings.xml
+#    - app/src/main/res/values-fi/strings.xml
+#    (ui_53ac5bd8, ui_62f690b8, ui_68f7d08c, ui_f64895e6, ui_1d904340,
+#     ui_e910d5f3, ui_1caa24d7, ui_e97111fd, ui_6b731233)
+# 2. Keskittää kaikki kovakoodatut "NumeronPrefs"-merkkijonot viittaamaan yhteiseen
+#    ShiftDomainUtils.PREFS_NAME -vakioon kaikissa muissa .kt-tiedostoissa
+#    (paitsi itse ShiftDomainUtils.kt:n vakiomäärittelyssä).
 #
 # Huom: app/build.gradle.kts-versiota ei koroteta, koska .github/workflows/build.yml hoitaa versionkorotuksen.
 
+import re
 import sys
 from pathlib import Path
+
+
+UNUSED_STRINGS = [
+    "ui_53ac5bd8",
+    "ui_62f690b8",
+    "ui_68f7d08c",
+    "ui_f64895e6",
+    "ui_1d904340",
+    "ui_e910d5f3",
+    "ui_1caa24d7",
+    "ui_e97111fd",
+    "ui_6b731233",
+]
 
 
 def find_repo_root() -> Path | None:
@@ -40,180 +55,31 @@ def write_text_keep_nl(path: Path, content: str, nl: str) -> None:
     path.write_bytes(out.encode("utf-8"))
 
 
-NEW_TAIL = """    private val LOWER_SET: Set<String> = ALL.map { it.lowercase() }.toSet()
-    private val MULTI_WORD_REGEXES: List<Pair<String, Regex>> = LOWER_SET
-        .filter { it.contains(" ") }
-        .sortedByDescending { it.length }
-        .map { mw ->
-            mw to Regex("(?<![\\\\p{L}\\\\p{N}])${Regex.escape(mw)}(?![\\\\p{L}\\\\p{N}])")
-        }
-    private val WORD_SPLIT_REGEX = Regex("[^\\\\p{L}\\\\p{N}-]+")
-    private val LEADING_SEP_REGEX = Regex("^[\\\\s,;:|/–—-]+")
-    private val TRAILING_SEP_REGEX = Regex("[\\\\s,;:|/–—-]+$")
-    private val MULTI_SPACE_REGEX = Regex("\\\\s{2,}")
-
-    private val CASE_SUFFIXES_BACK = listOf("n", "ssa", "sta", "lla", "lta", "lle")
-    private val CASE_SUFFIXES_FRONT = listOf("n", "ssä", "stä", "llä", "ltä", "lle")
-    private val BACK_VOWELS = setOf('a', 'o', 'u')
-
-    private val SPECIAL_STEMS: Map<String, List<String>> = mapOf(
-        "tampere" to listOf("tamperee"),
-        "turku" to listOf("turu"),
-        "juuka" to listOf("juua"),
-        "nurmes" to listOf("nurmekse"),
-        "varkaus" to listOf("varkaude"),
-        "uusikaupunki" to listOf("uudenkaupungi"),
-        "kristiinankaupunki" to listOf("kristiinankaupungi"),
-        "hanko" to listOf("hango"),
-        "helsinki" to listOf("helsingi"),
-        "espoo" to listOf("espoo"),
-        "porvoo" to listOf("porvoo"),
-        "kitee" to listOf("kitee"),
-        "kerava" to listOf("kerava"),
-        "imatra" to listOf("imatra"),
-        "kajaani" to listOf("kajaani")
-    )
-
-    private fun buildStems(base: String): List<String> {
-        val stems = LinkedHashSet<String>()
-        stems.add(base)
-        SPECIAL_STEMS[base]?.let { stems.addAll(it) }
-
-        when {
-            base.endsWith("järvi") -> stems.add(base.dropLast(1) + "e")
-            base.endsWith("lahti") -> stems.add(base.dropLast(2) + "de")
-            base.endsWith("koski") -> stems.add(base.dropLast(1) + "e")
-            base.endsWith("joki") -> stems.add(base.dropLast(2) + "e")
-            base.endsWith("mäki") -> stems.add(base.dropLast(2) + "e")
-            base.endsWith("niemi") -> stems.add(base.dropLast(1) + "e")
-            base.endsWith("salmi") -> stems.add(base.dropLast(1) + "e")
-            base.endsWith("saari") -> stems.add(base.dropLast(1) + "e")
-            base.endsWith("vesi") -> stems.add(base.dropLast(2) + "de")
-            base.endsWith("nummi") -> stems.add(base.dropLast(1) + "e")
-            base.endsWith("lampi") -> {
-                stems.add(base.dropLast(2) + "mi")
-                stems.add(base.dropLast(1) + "e")
-            }
-            base.endsWith("kumpu") -> stems.add(base.dropLast(2) + "mu")
-            base.endsWith("ranta") -> stems.add(base.dropLast(2) + "na")
-            base.endsWith("linna") -> stems.add(base)
-            base.endsWith("nen") && base.length >= 6 -> stems.add(base.dropLast(3) + "se")
-            base.endsWith("kki") && base.length >= 5 -> stems.add(base.dropLast(2) + "i")
-            base.endsWith("kka") && base.length >= 5 -> stems.add(base.dropLast(2) + "a")
-            base.endsWith("kkä") && base.length >= 5 -> stems.add(base.dropLast(2) + "ä")
-            base.endsWith("ppi") && base.length >= 5 -> stems.add(base.dropLast(2) + "i")
-            base.endsWith("tta") && base.length >= 5 -> stems.add(base.dropLast(2) + "a")
-            base.endsWith("ttä") && base.length >= 5 -> stems.add(base.dropLast(2) + "ä")
-            base.endsWith("nki") && base.length >= 5 -> stems.add(base.dropLast(2) + "gi")
-        }
-        return stems.toList()
-    }
-
-    private val INFLECTED_TO_BASE: Map<String, String> by lazy {
-        val map = HashMap<String, String>(LOWER_SET.size * 8)
-        for (base in LOWER_SET) {
-            map[base] = base
-            if (base.contains(" ") || base.length < 3) continue
-            val suffixes = if (base.any { it in BACK_VOWELS }) CASE_SUFFIXES_BACK else CASE_SUFFIXES_FRONT
-            for (stem in buildStems(base)) {
-                for (suf in suffixes) {
-                    val form = stem + suf
-                    if (form.length >= 4 && !map.containsKey(form)) {
-                        map[form] = base
-                    }
-                }
-            }
-        }
-        map
-    }
-
-    private val BASE_TO_FORMS: Map<String, List<String>> by lazy {
-        val grouped = HashMap<String, MutableList<String>>(LOWER_SET.size)
-        for ((form, base) in INFLECTED_TO_BASE) {
-            grouped.getOrPut(base) { ArrayList() }.add(form)
-        }
-        grouped.mapValues { (_, list) -> list.sortedByDescending { it.length } }
-    }
-
-    private val stripRegexCache = java.util.concurrent.ConcurrentHashMap<String, Regex>()
-
-    private fun stripRegexFor(municipality: String): Regex {
-        val key = municipality.lowercase()
-        return stripRegexCache.computeIfAbsent(key) { k ->
-            val forms = BASE_TO_FORMS[k] ?: listOf(k)
-            val pattern = forms.joinToString("|") { Regex.escape(it) }
-            Regex("(?i)(?<![\\\\p{L}\\\\p{N}])(?:$pattern)(?![\\\\p{L}\\\\p{N}])")
-        }
-    }
-
-    fun isMunicipality(text: String): Boolean {
-        val norm = text.trim().lowercase()
-        return norm.isNotEmpty() && norm in INFLECTED_TO_BASE
-    }
-
-    fun extractMunicipalities(text: String): Set<String> {
-        val trimmed = text.trim()
-        if (trimmed.isEmpty()) return emptySet()
-        val lower = trimmed.lowercase()
-        val found = LinkedHashSet<String>()
-
-        for ((mw, re) in MULTI_WORD_REGEXES) {
-            if (re.containsMatchIn(lower)) {
-                found.add(mw)
-            }
-        }
-        for (token in lower.split(WORD_SPLIT_REGEX)) {
-            if (token.length >= 2) {
-                val base = INFLECTED_TO_BASE[token]
-                if (base != null) {
-                    found.add(base)
-                }
-            }
-        }
-        return found
-    }
-
-    fun stripMunicipalities(locationRaw: String, municipalitiesToStrip: Set<String>): String {
-        val trimmed = locationRaw.trim()
-        if (trimmed.isEmpty() || municipalitiesToStrip.isEmpty()) return trimmed
-
-        var result = trimmed
-        for (m in municipalitiesToStrip.sortedByDescending { it.length }) {
-            result = stripRegexFor(m).replace(result, " ")
-        }
-        result = result
-            .replace(MULTI_SPACE_REGEX, " ")
-            .replace(LEADING_SEP_REGEX, "")
-            .replace(TRAILING_SEP_REGEX, "")
-            .trim()
-
-        return result.ifEmpty { trimmed }
-    }
-}
-"""
-
-
-def patch_finnish_municipalities(path: Path) -> bool:
+def patch_strings_xml(path: Path) -> bool:
     text, nl = read_text_keep_nl(path)
     orig = text
-
-    if "private val stripRegexCache =" in text and "INFLECTED_TO_BASE" in text:
-        print("  [OK - jo sovellettu] FinnishMunicipalities.kt")
-        return False
-
-    marker = "    private val LOWER_SET: Set<String> = ALL.map { it.lowercase() }.toSet()"
-    idx = text.find(marker)
-    if idx < 0:
-        print("  [VIRHE] Ankkuria ei löytynyt: FinnishMunicipalities.kt")
-        return False
-
-    text = text[:idx] + NEW_TAIL
-
+    for name in UNUSED_STRINGS:
+        pattern = re.compile(rf'^[ \t]*<string name="{re.escape(name)}"[^>]*>.*?</string>[ \t]*\n?', re.MULTILINE | re.DOTALL)
+        text = pattern.sub("", text)
     if text != orig:
         write_text_keep_nl(path, text, nl)
-        print("  [PÄIVITETTY] FinnishMunicipalities.kt")
+        print(f"  [PÄIVITETTY] {path.relative_to(path.parents[3])}")
         return True
-    print("  [OK - jo sovellettu] FinnishMunicipalities.kt")
+    print(f"  [OK - jo sovellettu] {path.relative_to(path.parents[3])}")
+    return False
+
+
+def patch_prefs_name(path: Path) -> bool:
+    if path.name == "ShiftDomainUtils.kt":
+        return False
+    text, nl = read_text_keep_nl(path)
+    if '"NumeronPrefs"' not in text:
+        return False
+    new_text = text.replace('"NumeronPrefs"', "ShiftDomainUtils.PREFS_NAME")
+    if new_text != text:
+        write_text_keep_nl(path, new_text, nl)
+        print(f"  [PÄIVITETTY] {path.name}")
+        return True
     return False
 
 
@@ -223,12 +89,21 @@ def main() -> int:
         print("[VIRHE] Projektin juurihakemistoa ei löytynyt.")
         return 1
 
-    target = root / "app/src/main/java/fi/numeron/vuorovahti/FinnishMunicipalities.kt"
-    if not target.exists():
-        print("[VIRHE] Tiedostoa ei löytynyt: FinnishMunicipalities.kt")
-        return 1
+    changed = 0
 
-    changed = 1 if patch_finnish_municipalities(target) else 0
+    for rel in ["app/src/main/res/values/strings.xml", "app/src/main/res/values-fi/strings.xml"]:
+        p = root / rel
+        if not p.exists():
+            print(f"[VIRHE] Tiedostoa ei löytynyt: {rel}")
+            return 1
+        if patch_strings_xml(p):
+            changed += 1
+
+    pkg = root / "app/src/main/java/fi/numeron/vuorovahti"
+    for kt in sorted(pkg.glob("*.kt")):
+        if patch_prefs_name(kt):
+            changed += 1
+
     print(f"\nValmis! Muokattuja tiedostoja: {changed}.")
     print("Huom: app/build.gradle.kts-versiota ei korotettu, koska build.yml hoitaa versionkorotuksen.")
     return 0
