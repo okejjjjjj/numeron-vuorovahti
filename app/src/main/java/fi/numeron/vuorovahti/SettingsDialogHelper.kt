@@ -454,7 +454,8 @@ object SettingsDialogHelper {
             ui = ui,
             onImportBackup = onImportBackup?.let { cb ->
                 {
-                    dialog.dismiss()
+                    isDialogDismissed = true
+                    try { dialogRef?.dismiss() } catch (_: Exception) {}
                     cb.invoke()
                 }
             }
