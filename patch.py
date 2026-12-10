@@ -1,20 +1,13 @@
 #!/usr/bin/env python3
-# Numeron Vuorovahti - Vaihe 1: Kääntäjävaroitusten poisto & inline-allokaatioiden optimointi (patch.py)
+# Numeron Vuorovahti - Vaihe 2: FinnishMunicipalities.kt optimointi & taivutusmuodot (patch.py)
 #
-# 1. NativeRequestsFormSheet.kt:
-#    - Korjaa päällekkäisen lambda-tunnisteen (setOnClickListener rowClick@{ ... return@rowClick }).
-#    - Korvaa inline DateTimeFormatter.ofPattern("MM/dd/yyyy") -> ShiftDomainUtils.FMT_DATE_US
-#      ja poistaa käyttämättömäksi jäävän DateTimeFormatter-importin.
-# 2. NumeronRequestsApi.kt:
-#    - Korvaa DateTimeFormatter.ofPattern("MM/dd/yyyy") -> ShiftDomainUtils.FMT_DATE_US.
-# 3. ShiftDomainUtils.kt:
-#    - Lisää FMT_DATE_US-vakion (MM/dd/yyyy).
-#    - Poistaa käyttämättömän `prefs`-muuttujan isOtherLocation()-funktiosta.
-# 4. NativeRequestsView.kt, NativeStampFormSheet.kt & NativeStampShiftLogic.kt:
-#    - Poistaa käyttämättömät muuttujat (`primaryColor`, `borderColor`, `isDemo`).
-# 5. NativeStampView.kt:
-#    - Siirtää renderState()-funktion inline Regex("\\s*[–—-]\\s*") companion object -vakioon
-#      SHIFT_TIME_SPLIT_REGEX.
+# 1. Esikompiloi monisanaisten kuntien (MULTI_WORD_LOWER) Regex-oliot kerran käynnistyksessä.
+# 2. Lisää ConcurrentHashMap-välimuistin stripMunicipalities()-funktion Regex-olioille,
+#    jottei uusia säännöllisiä lausekkeita kompiloida joka kortin piirrossa.
+# 3. Lisää tuen suomenkielisten kuntien yleisimmille taivutusmuodoille (genetiivi ja
+#    paikallissijat, esim. Outokummun, Joensuun, Kuopion, Helsingin, Kontiolahden,
+#    Polvijärven, Liperin, Kiteen, Nurmeksen, Heinäveden) sekä isMunicipality()-,
+#    extractMunicipalities()- että stripMunicipalities()-funktioissa.
 #
 # Huom: app/build.gradle.kts-versiota ei koroteta, koska .github/workflows/build.yml hoitaa versionkorotuksen.
 
@@ -47,17 +40,180 @@ def write_text_keep_nl(path: Path, content: str, nl: str) -> None:
     path.write_bytes(out.encode("utf-8"))
 
 
-def apply_replacements(path: Path, replacements: list[tuple[str, str]]) -> bool:
+NEW_TAIL = """    private val LOWER_SET: Set<String> = ALL.map { it.lowercase() }.toSet()
+    private val MULTI_WORD_REGEXES: List<Pair<String, Regex>> = LOWER_SET
+        .filter { it.contains(" ") }
+        .sortedByDescending { it.length }
+        .map { mw ->
+            mw to Regex("(?<![\\\\p{L}\\\\p{N}])${Regex.escape(mw)}(?![\\\\p{L}\\\\p{N}])")
+        }
+    private val WORD_SPLIT_REGEX = Regex("[^\\\\p{L}\\\\p{N}-]+")
+    private val LEADING_SEP_REGEX = Regex("^[\\\\s,;:|/–—-]+")
+    private val TRAILING_SEP_REGEX = Regex("[\\\\s,;:|/–—-]+$")
+    private val MULTI_SPACE_REGEX = Regex("\\\\s{2,}")
+
+    private val CASE_SUFFIXES_BACK = listOf("n", "ssa", "sta", "lla", "lta", "lle")
+    private val CASE_SUFFIXES_FRONT = listOf("n", "ssä", "stä", "llä", "ltä", "lle")
+    private val BACK_VOWELS = setOf('a', 'o', 'u')
+
+    private val SPECIAL_STEMS: Map<String, List<String>> = mapOf(
+        "tampere" to listOf("tamperee"),
+        "turku" to listOf("turu"),
+        "juuka" to listOf("juua"),
+        "nurmes" to listOf("nurmekse"),
+        "varkaus" to listOf("varkaude"),
+        "uusikaupunki" to listOf("uudenkaupungi"),
+        "kristiinankaupunki" to listOf("kristiinankaupungi"),
+        "hanko" to listOf("hango"),
+        "helsinki" to listOf("helsingi"),
+        "espoo" to listOf("espoo"),
+        "porvoo" to listOf("porvoo"),
+        "kitee" to listOf("kitee"),
+        "kerava" to listOf("kerava"),
+        "imatra" to listOf("imatra"),
+        "kajaani" to listOf("kajaani")
+    )
+
+    private fun buildStems(base: String): List<String> {
+        val stems = LinkedHashSet<String>()
+        stems.add(base)
+        SPECIAL_STEMS[base]?.let { stems.addAll(it) }
+
+        when {
+            base.endsWith("järvi") -> stems.add(base.dropLast(1) + "e")
+            base.endsWith("lahti") -> stems.add(base.dropLast(2) + "de")
+            base.endsWith("koski") -> stems.add(base.dropLast(1) + "e")
+            base.endsWith("joki") -> stems.add(base.dropLast(2) + "e")
+            base.endsWith("mäki") -> stems.add(base.dropLast(2) + "e")
+            base.endsWith("niemi") -> stems.add(base.dropLast(1) + "e")
+            base.endsWith("salmi") -> stems.add(base.dropLast(1) + "e")
+            base.endsWith("saari") -> stems.add(base.dropLast(1) + "e")
+            base.endsWith("vesi") -> stems.add(base.dropLast(2) + "de")
+            base.endsWith("nummi") -> stems.add(base.dropLast(1) + "e")
+            base.endsWith("lampi") -> {
+                stems.add(base.dropLast(2) + "mi")
+                stems.add(base.dropLast(1) + "e")
+            }
+            base.endsWith("kumpu") -> stems.add(base.dropLast(2) + "mu")
+            base.endsWith("ranta") -> stems.add(base.dropLast(2) + "na")
+            base.endsWith("linna") -> stems.add(base)
+            base.endsWith("nen") && base.length >= 6 -> stems.add(base.dropLast(3) + "se")
+            base.endsWith("kki") && base.length >= 5 -> stems.add(base.dropLast(2) + "i")
+            base.endsWith("kka") && base.length >= 5 -> stems.add(base.dropLast(2) + "a")
+            base.endsWith("kkä") && base.length >= 5 -> stems.add(base.dropLast(2) + "ä")
+            base.endsWith("ppi") && base.length >= 5 -> stems.add(base.dropLast(2) + "i")
+            base.endsWith("tta") && base.length >= 5 -> stems.add(base.dropLast(2) + "a")
+            base.endsWith("ttä") && base.length >= 5 -> stems.add(base.dropLast(2) + "ä")
+            base.endsWith("nki") && base.length >= 5 -> stems.add(base.dropLast(2) + "gi")
+        }
+        return stems.toList()
+    }
+
+    private val INFLECTED_TO_BASE: Map<String, String> by lazy {
+        val map = HashMap<String, String>(LOWER_SET.size * 8)
+        for (base in LOWER_SET) {
+            map[base] = base
+            if (base.contains(" ") || base.length < 3) continue
+            val suffixes = if (base.any { it in BACK_VOWELS }) CASE_SUFFIXES_BACK else CASE_SUFFIXES_FRONT
+            for (stem in buildStems(base)) {
+                for (suf in suffixes) {
+                    val form = stem + suf
+                    if (form.length >= 4 && !map.containsKey(form)) {
+                        map[form] = base
+                    }
+                }
+            }
+        }
+        map
+    }
+
+    private val BASE_TO_FORMS: Map<String, List<String>> by lazy {
+        val grouped = HashMap<String, MutableList<String>>(LOWER_SET.size)
+        for ((form, base) in INFLECTED_TO_BASE) {
+            grouped.getOrPut(base) { ArrayList() }.add(form)
+        }
+        grouped.mapValues { (_, list) -> list.sortedByDescending { it.length } }
+    }
+
+    private val stripRegexCache = java.util.concurrent.ConcurrentHashMap<String, Regex>()
+
+    private fun stripRegexFor(municipality: String): Regex {
+        val key = municipality.lowercase()
+        return stripRegexCache.computeIfAbsent(key) { k ->
+            val forms = BASE_TO_FORMS[k] ?: listOf(k)
+            val pattern = forms.joinToString("|") { Regex.escape(it) }
+            Regex("(?i)(?<![\\\\p{L}\\\\p{N}])(?:$pattern)(?![\\\\p{L}\\\\p{N}])")
+        }
+    }
+
+    fun isMunicipality(text: String): Boolean {
+        val norm = text.trim().lowercase()
+        return norm.isNotEmpty() && norm in INFLECTED_TO_BASE
+    }
+
+    fun extractMunicipalities(text: String): Set<String> {
+        val trimmed = text.trim()
+        if (trimmed.isEmpty()) return emptySet()
+        val lower = trimmed.lowercase()
+        val found = LinkedHashSet<String>()
+
+        for ((mw, re) in MULTI_WORD_REGEXES) {
+            if (re.containsMatchIn(lower)) {
+                found.add(mw)
+            }
+        }
+        for (token in lower.split(WORD_SPLIT_REGEX)) {
+            if (token.length >= 2) {
+                val base = INFLECTED_TO_BASE[token]
+                if (base != null) {
+                    found.add(base)
+                }
+            }
+        }
+        return found
+    }
+
+    fun stripMunicipalities(locationRaw: String, municipalitiesToStrip: Set<String>): String {
+        val trimmed = locationRaw.trim()
+        if (trimmed.isEmpty() || municipalitiesToStrip.isEmpty()) return trimmed
+
+        var result = trimmed
+        for (m in municipalitiesToStrip.sortedByDescending { it.length }) {
+            result = stripRegexFor(m).replace(result, " ")
+        }
+        result = result
+            .replace(MULTI_SPACE_REGEX, " ")
+            .replace(LEADING_SEP_REGEX, "")
+            .replace(TRAILING_SEP_REGEX, "")
+            .trim()
+
+        return result.ifEmpty { trimmed }
+    }
+}
+"""
+
+
+def patch_finnish_municipalities(path: Path) -> bool:
     text, nl = read_text_keep_nl(path)
     orig = text
-    for old, new in replacements:
-        if old in text:
-            text = text.replace(old, new, 1)
+
+    if "private val stripRegexCache =" in text and "INFLECTED_TO_BASE" in text:
+        print("  [OK - jo sovellettu] FinnishMunicipalities.kt")
+        return False
+
+    marker = "    private val LOWER_SET: Set<String> = ALL.map { it.lowercase() }.toSet()"
+    idx = text.find(marker)
+    if idx < 0:
+        print("  [VIRHE] Ankkuria ei löytynyt: FinnishMunicipalities.kt")
+        return False
+
+    text = text[:idx] + NEW_TAIL
+
     if text != orig:
         write_text_keep_nl(path, text, nl)
-        print(f"  [PÄIVITETTY] {path.name}")
+        print("  [PÄIVITETTY] FinnishMunicipalities.kt")
         return True
-    print(f"  [OK - jo sovellettu] {path.name}")
+    print("  [OK - jo sovellettu] FinnishMunicipalities.kt")
     return False
 
 
@@ -67,142 +223,12 @@ def main() -> int:
         print("[VIRHE] Projektin juurihakemistoa ei löytynyt.")
         return 1
 
-    pkg = root / "app/src/main/java/fi/numeron/vuorovahti"
-    changed = 0
+    target = root / "app/src/main/java/fi/numeron/vuorovahti/FinnishMunicipalities.kt"
+    if not target.exists():
+        print("[VIRHE] Tiedostoa ei löytynyt: FinnishMunicipalities.kt")
+        return 1
 
-    targets: list[tuple[str, list[tuple[str, str]]]] = [
-        (
-            "ShiftDomainUtils.kt",
-            [
-                (
-                    '    val FMT_DAY_MONTH_PADDED: DateTimeFormatter = DateTimeFormatter.ofPattern("dd.MM.")\n',
-                    '    val FMT_DAY_MONTH_PADDED: DateTimeFormatter = DateTimeFormatter.ofPattern("dd.MM.")\n'
-                    '    val FMT_DATE_US: DateTimeFormatter = DateTimeFormatter.ofPattern("MM/dd/yyyy")\n',
-                ),
-                (
-                    """    fun isOtherLocation(context: Context, vararg candidatesRaw: String): Boolean {
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        if (!DemoModeHelper.isHighlightOtherLocationEnabled(context)) return false""",
-                    """    fun isOtherLocation(context: Context, vararg candidatesRaw: String): Boolean {
-        if (!DemoModeHelper.isHighlightOtherLocationEnabled(context)) return false""",
-                ),
-            ],
-        ),
-        (
-            "NativeRequestsFormSheet.kt",
-            [
-                (
-                    """                    setPadding(dp(14), dp(11), dp(14), dp(11))
-                    setOnClickListener {
-                        UiStyleHelper.performTickHaptic(it)
-                        typeDialog.dismiss()
-                        if (opt.id != selectedTypeId) {
-                            if (isDemo) {
-                                selectedTypeId = opt.id
-                                btnType.text = ShiftRequestsHelper.translateRequestTypeLabel(context, opt.label)
-                                return@setOnClickListener
-                            }""",
-                    """                    setPadding(dp(14), dp(11), dp(14), dp(11))
-                    setOnClickListener rowClick@{
-                        UiStyleHelper.performTickHaptic(it)
-                        typeDialog.dismiss()
-                        if (opt.id != selectedTypeId) {
-                            if (isDemo) {
-                                selectedTypeId = opt.id
-                                btnType.text = ShiftRequestsHelper.translateRequestTypeLabel(context, opt.label)
-                                return@rowClick
-                            }""",
-                ),
-                (
-                    '                                    DateTimeFormatter.ofPattern("MM/dd/yyyy")',
-                    '                                    ShiftDomainUtils.FMT_DATE_US',
-                ),
-                (
-                    "import java.time.format.DateTimeFormatter\n",
-                    "",
-                ),
-            ],
-        ),
-        (
-            "NumeronRequestsApi.kt",
-            [
-                (
-                    '    private val US_DATE_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("MM/dd/yyyy")',
-                    '    private val US_DATE_FMT: DateTimeFormatter = ShiftDomainUtils.FMT_DATE_US',
-                ),
-            ],
-        ),
-        (
-            "NativeRequestsView.kt",
-            [
-                (
-                    """        val accentColor = UiStyleHelper.parseColorCached(accentHex)
-        val primaryColor = UiStyleHelper.parseColorCached(UiStyleHelper.textPrimaryHex(context))
-        val secondaryColor = UiStyleHelper.parseColorCached(UiStyleHelper.textSecondaryHex(context))""",
-                    """        val accentColor = UiStyleHelper.parseColorCached(accentHex)
-        val secondaryColor = UiStyleHelper.parseColorCached(UiStyleHelper.textSecondaryHex(context))""",
-                ),
-            ],
-        ),
-        (
-            "NativeStampFormSheet.kt",
-            [
-                (
-                    """    val accentColor = UiStyleHelper.parseColorCached(UiStyleHelper.accentHex(context))
-    val borderColor = UiStyleHelper.parseColorCached(UiStyleHelper.borderHex(context))
-    val strongColor = UiStyleHelper.parseColorCached(UiStyleHelper.textStrongHex(context))""",
-                    """    val accentColor = UiStyleHelper.parseColorCached(UiStyleHelper.accentHex(context))
-    val strongColor = UiStyleHelper.parseColorCached(UiStyleHelper.textStrongHex(context))""",
-                ),
-            ],
-        ),
-        (
-            "NativeStampShiftLogic.kt",
-            [
-                (
-                    """internal fun NativeStampView.renderStampsTable(rows: List<StampHistoryRow>) {
-    stampsListContainer.removeAllViews()
-    val isDemo = DemoModeHelper.isDemoEnabled(context)
-    val mutedHex = UiStyleHelper.textMutedHex(context)""",
-                    """internal fun NativeStampView.renderStampsTable(rows: List<StampHistoryRow>) {
-    stampsListContainer.removeAllViews()
-    val mutedHex = UiStyleHelper.textMutedHex(context)""",
-                ),
-            ],
-        ),
-        (
-            "NativeStampView.kt",
-            [
-                (
-                    '        internal val SHIFT_BOUNDS_REGEX = Regex("(\\\\d{1,2}):(\\\\d{2})\\\\s*[-–—]\\\\s*(\\\\d{1,2}):(\\\\d{2})")\n',
-                    '        internal val SHIFT_BOUNDS_REGEX = Regex("(\\\\d{1,2}):(\\\\d{2})\\\\s*[-–—]\\\\s*(\\\\d{1,2}):(\\\\d{2})")\n'
-                    '        private val SHIFT_TIME_SPLIT_REGEX = Regex("\\\\s*[–—-]\\\\s*")\n',
-                ),
-                (
-                    '            val timeParts = state.shiftTimes.split(Regex("\\\\s*[–—-]\\\\s*"), limit = 2)',
-                    '            val timeParts = state.shiftTimes.split(SHIFT_TIME_SPLIT_REGEX, limit = 2)',
-                ),
-            ],
-        ),
-    ]
-
-    for fname, reps in targets:
-        p = pkg / fname
-        if not p.exists():
-            print(f"[VIRHE] Tiedostoa ei löytynyt: {fname}")
-            return 1
-        # Guard idempotency for additions
-        if fname == "ShiftDomainUtils.kt":
-            txt = p.read_text(encoding="utf-8")
-            if "val FMT_DATE_US:" in txt:
-                reps = reps[1:]
-        elif fname == "NativeStampView.kt":
-            txt = p.read_text(encoding="utf-8")
-            if "private val SHIFT_TIME_SPLIT_REGEX" in txt:
-                reps = reps[1:]
-        if apply_replacements(p, reps):
-            changed += 1
-
+    changed = 1 if patch_finnish_municipalities(target) else 0
     print(f"\nValmis! Muokattuja tiedostoja: {changed}.")
     print("Huom: app/build.gradle.kts-versiota ei korotettu, koska build.yml hoitaa versionkorotuksen.")
     return 0
