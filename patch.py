@@ -1,8 +1,16 @@
 #!/usr/bin/env python3
-# Numeron Vuorovahti - Korjaa NativeStampShiftLogic.kt käännösvirhe (parseFlexibleServerDate) (patch.py)
+# Numeron Vuorovahti - Korjaa Auto-kielivalinnan (puhelimen järjestelmäkielen lukeminen) (patch.py)
 #
-# Korvaa virheellisen funktionimen ShiftDomainUtils.parseStampHistoryDate ->
-# ShiftDomainUtils.parseFlexibleServerDate.
+# Syy:
+# - DemoModeHelper.isEnglish(context) luki Auto-tilassa (LANG_SYSTEM) kielen
+#   context.resources.configuration.locales -listasta. Kun Activity oli aiemmin luotu
+#   pakotetulla kielellä (esim. EN tai FI) wrapLocalizedContext()-kutsulla, Activityn oma
+#   context sisälsi yhä vanhan pakotetun kielen eikä puhelimen todellista järjestelmäkieltä.
+#
+# Korjaus (DemoModeHelper.kt):
+# - Lukee Auto-tilassa kielen suoraan Androidin järjestelmäresursseista
+#   (Resources.getSystem().configuration.locales), jolloin Auto ottaa aina puhelimen
+#   todellisen kielen välittömästi käyttöön.
 #
 # Huom: app/build.gradle.kts-versiota ei koroteta, koska .github/workflows/build.yml hoitaa versionkorotuksen.
 
@@ -35,20 +43,34 @@ def write_text_keep_nl(path: Path, content: str, nl: str) -> None:
     path.write_bytes(out.encode("utf-8"))
 
 
-def patch_stamp_shift_logic(path: Path) -> bool:
+def patch_demo_mode_helper(path: Path) -> bool:
     text, nl = read_text_keep_nl(path)
     orig = text
 
-    old_call = "ShiftDomainUtils.parseStampHistoryDate("
-    new_call = "ShiftDomainUtils.parseFlexibleServerDate("
-    if old_call in text:
-        text = text.replace(old_call, new_call)
+    old_block = """        val locales = context.resources.configuration.locales
+        val sysLang = if (!locales.isEmpty) {
+            locales.get(0)?.language ?: Locale.getDefault().language
+        } else {
+            Locale.getDefault().language
+        }
+        return !sysLang.equals("fi", ignoreCase = true)"""
+
+    new_block = """        val sysLocales = Resources.getSystem().configuration.locales
+        val sysLang = if (!sysLocales.isEmpty) {
+            sysLocales.get(0)?.language ?: Locale.getDefault().language
+        } else {
+            Locale.getDefault().language
+        }
+        return !sysLang.equals("fi", ignoreCase = true)"""
+
+    if "Resources.getSystem().configuration.locales" not in text and old_block in text:
+        text = text.replace(old_block, new_block, 1)
 
     if text != orig:
         write_text_keep_nl(path, text, nl)
-        print("  [PÄIVITETTY] NativeStampShiftLogic.kt")
+        print("  [PÄIVITETTY] DemoModeHelper.kt")
         return True
-    print("  [OK - jo sovellettu] NativeStampShiftLogic.kt")
+    print("  [OK - jo sovellettu] DemoModeHelper.kt")
     return False
 
 
@@ -58,12 +80,12 @@ def main() -> int:
         print("[VIRHE] Projektin juurihakemistoa ei löytynyt.")
         return 1
 
-    target = root / "app/src/main/java/fi/numeron/vuorovahti/NativeStampShiftLogic.kt"
+    target = root / "app/src/main/java/fi/numeron/vuorovahti/DemoModeHelper.kt"
     if not target.exists():
-        print("[VIRHE] Tiedostoa ei löytynyt: NativeStampShiftLogic.kt")
+        print("[VIRHE] Tiedostoa ei löytynyt: DemoModeHelper.kt")
         return 1
 
-    changed = 1 if patch_stamp_shift_logic(target) else 0
+    changed = 1 if patch_demo_mode_helper(target) else 0
     print(f"\nValmis! Muokattuja tiedostoja: {changed}.")
     print("Huom: app/build.gradle.kts-versiota ei korotettu, koska build.yml hoitaa versionkorotuksen.")
     return 0
