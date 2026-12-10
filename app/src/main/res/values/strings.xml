@@ -1004,4 +1004,10 @@
     <string name="demo_note_past">Medication permits reviewed</string>
     <string name="demo_note_upcoming">Shift swap agreed with supervisor</string>
     <string name="night_shift_ends_morning">Night shift ends %1$s (started %2$s)</string>
+    <string name="yearly_merge_included_label">MERGED INTO THIS UNIT</string>
+    <string name="yearly_merge_unmerge_btn">Unmerge ✕</string>
+    <string name="yearly_merge_into_label">MERGE INTO ANOTHER UNIT</string>
+    <string name="yearly_merge_into_sub">Combine shifts and commute days if this unit is at the same location:</string>
+    <string name="yearly_merge_target_row">Merge into: %1$s</string>
+    <string name="yearly_merge_badge_count">+%1$d merged</string>
 </resources>

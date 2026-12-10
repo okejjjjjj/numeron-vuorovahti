@@ -1004,4 +1004,10 @@
     <string name="demo_note_past">Lääkeluvat tarkistettu</string>
     <string name="demo_note_upcoming">Vuoronvaihto sovittu esihenkilön kanssa</string>
     <string name="night_shift_ends_morning">Yövuoro päättyy %1$s (alkoi %2$s)</string>
+    <string name="yearly_merge_included_label">TÄHÄN OSASTOON YHDISTETYT</string>
+    <string name="yearly_merge_unmerge_btn">Pura ✕</string>
+    <string name="yearly_merge_into_label">YHDISTÄ TOISEEN OSASTOON</string>
+    <string name="yearly_merge_into_sub">Yhdistä vuorot ja työmatkapäivät, jos osasto on samassa paikassa:</string>
+    <string name="yearly_merge_target_row">Yhdistä osastoon: %1$s</string>
+    <string name="yearly_merge_badge_count">+%1$d yhdistetty</string>
 </resources>
