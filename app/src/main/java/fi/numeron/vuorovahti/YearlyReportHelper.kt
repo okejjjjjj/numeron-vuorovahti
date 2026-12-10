@@ -656,6 +656,34 @@ object YearlyReportHelper {
     @Volatile
     private var isExporting: Boolean = false
 
+    private val MONTH_CACHE_YEAR_REGEX = Regex("^vv_month_(\\d{4})_")
+
+    private fun resolveAvailableYears(context: Context, maxYear: Int): List<Int> {
+        val years = HashSet<Int>()
+        years.add(maxYear)
+        if (DemoModeHelper.isDemoEnabled(context)) {
+            DemoModeHelper.generateDemoWorkShifts(context).forEach { sh ->
+                val y = sh.start.year
+                if (y <= maxYear) years.add(y)
+            }
+        } else {
+            try {
+                context.applicationContext.cacheDir?.listFiles()?.forEach { f ->
+                    if (!f.isFile || f.length() <= 32L) return@forEach
+                    val m = MONTH_CACHE_YEAR_REGEX.find(f.name) ?: return@forEach
+                    val y = m.groupValues[1].toIntOrNull() ?: return@forEach
+                    if (y <= maxYear) years.add(y)
+                }
+            } catch (_: Exception) {
+            }
+            CalendarSyncHelper.loadCachedShifts(context)?.forEach { sh ->
+                val y = sh.start.year
+                if (y <= maxYear) years.add(y)
+            }
+        }
+        return years.sorted()
+    }
+
     fun showDialog(context: Context, initialYear: Int = LocalDate.now().year) {
         fun dp(v: Int): Int = context.dp(v)
 
@@ -669,7 +697,9 @@ object YearlyReportHelper {
         val secondaryColor = UiStyleHelper.parseColorCached(UiStyleHelper.textSecondaryHex(context))
         val mutedColor = UiStyleHelper.parseColorCached(UiStyleHelper.textMutedHex(context))
 
-        var selectedYear = initialYear
+        val currentYear = LocalDate.now().year
+        var selectedYear = initialYear.coerceAtMost(currentYear)
+        var availableYears = listOf(selectedYear)
         var currentReport: YearlyReportData? = null
         var loadSeq = 0
 
@@ -728,11 +758,28 @@ object YearlyReportHelper {
             alpha = 0.55f
         }
 
-        val scroll = ScrollView(context).apply {
+        val maxScrollH = (context.resources.displayMetrics.heightPixels * 0.62f)
+            .toInt()
+            .coerceAtLeast(dp(320))
+        val scroll = object : ScrollView(context) {
+            override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+                val cappedHSpec = MeasureSpec.makeMeasureSpec(maxScrollH, MeasureSpec.AT_MOST)
+                super.onMeasure(widthMeasureSpec, cappedHSpec)
+            }
+        }.apply {
+            overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
             addView(contentHost)
         }
 
-        val dialog = UiStyleHelper.createBottomSheetDialog(context, root)
+        val dialog = UiStyleHelper.createBottomSheetDialog(
+            context = context,
+            contentView = root,
+            wrapInScrollView = false,
+            dragHeaderExtraPx = dp(64),
+            canChildScrollUp = { scroll.scrollY > 0 || scroll.canScrollVertically(-1) }
+        )
+
+        var refreshYear: (() -> Unit)? = null
 
         fun bindReport(report: YearlyReportData) {
             currentReport = report
@@ -910,7 +957,7 @@ object YearlyReportHelper {
                             UiStyleHelper.performTickHaptic(it)
                             val otherUnits = report.units.map { it.unitName }.filter { it != u.unitName }
                             showUnitCommuteDialog(context, u.unitName, oneWayKm, otherUnits) {
-                                renderYear()
+                                refreshYear?.invoke()
                             }
                         }
                     }
@@ -1103,25 +1150,45 @@ object YearlyReportHelper {
             }
         }
 
-        val btnPrev = Button(context).apply {
+        lateinit var btnPrev: Button
+        lateinit var btnNext: Button
+
+        fun updateYearNavButtons() {
+            val canPrev = availableYears.any { it < selectedYear }
+            val canNext = selectedYear < currentYear && availableYears.any { it > selectedYear && it <= currentYear }
+            btnPrev.isEnabled = canPrev
+            btnPrev.alpha = if (canPrev) 1f else 0.32f
+            btnNext.isEnabled = canNext
+            btnNext.alpha = if (canNext) 1f else 0.32f
+        }
+
+        btnPrev = Button(context).apply {
             text = "◀"
             setTextColor(primaryColor)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
             background = UiStyleHelper.rippleHairlineBg(context, btnBg, 10f)
+            isEnabled = false
+            alpha = 0.32f
             setOnClickListener {
+                val prevYear = availableYears.lastOrNull { it < selectedYear } ?: return@setOnClickListener
                 UiStyleHelper.performTickHaptic(it)
-                selectedYear--
+                selectedYear = prevYear
+                updateYearNavButtons()
                 renderYear()
             }
         }
-        val btnNext = Button(context).apply {
+        btnNext = Button(context).apply {
             text = "▶"
             setTextColor(primaryColor)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
             background = UiStyleHelper.rippleHairlineBg(context, btnBg, 10f)
+            isEnabled = false
+            alpha = 0.32f
             setOnClickListener {
+                val nextYear = availableYears.firstOrNull { it > selectedYear && it <= currentYear } ?: return@setOnClickListener
                 UiStyleHelper.performTickHaptic(it)
-                selectedYear++
+                selectedYear = nextYear
+                updateYearNavButtons()
                 renderYear()
             }
         }
@@ -1129,7 +1196,7 @@ object YearlyReportHelper {
         yearRow.addView(yearTitleTv, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
         yearRow.addView(btnNext, LayoutParams(dp(44), dp(36)))
         root.addView(yearRow)
-        root.addView(scroll, LayoutParams(LayoutParams.MATCH_PARENT, dp(320)))
+        root.addView(scroll, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
 
         btnCsv.setOnClickListener {
             val rep = currentReport ?: return@setOnClickListener
@@ -1145,8 +1212,21 @@ object YearlyReportHelper {
         btnRow.addView(btnPdf, LayoutParams(0, dp(42), 1f))
         root.addView(btnRow)
 
+        refreshYear = { renderYear() }
+        updateYearNavButtons()
         dialog.show()
         renderYear()
+        AppCoroutines.launchIo {
+            val years = resolveAvailableYears(appCtx, currentYear)
+            withContext(Dispatchers.Main) {
+                val hostAct = context as? Activity
+                if (hostAct != null && (hostAct.isFinishing || hostAct.isDestroyed)) return@withContext
+                if (dialog.isShowing) {
+                    availableYears = years
+                    updateYearNavButtons()
+                }
+            }
+        }
     }
 
     private fun csvEscape(raw: String): String {
