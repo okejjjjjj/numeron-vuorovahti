@@ -354,7 +354,7 @@ object DemoModeHelper {
         val actualStartText = actualShifts.first().startText
         val actualEndText = actualShifts.last().endText
         val actualMinutes = actualShifts.sumOf { sh ->
-            ShiftDomainUtils.computeShiftDurationMinutes(date, sh.startText, sh.endText)
+            ShiftDomainUtils.shiftDurationMinutes(date, sh)
         }
 
         val startChanged = normalizeShiftCompareTime(actualStartText) != normalizeShiftCompareTime(plannedStartText)
