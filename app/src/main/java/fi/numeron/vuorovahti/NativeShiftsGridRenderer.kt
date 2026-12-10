@@ -536,7 +536,7 @@ internal fun NativeShiftsView.renderCalendarGridInternal() {
                         endOffset = 0,
                         startsAtMidpoint = false,
                         endsAtMidpoint = true,
-                        label = "$prefix→ ${prevSh.endText}",
+                        label = "$prefix→\n${prevSh.endText}",
                         bgRgb = bgRgb,
                         fgColor = fgColor,
                         isOtherLoc = isOtherLoc,
@@ -575,7 +575,7 @@ internal fun NativeShiftsView.renderCalendarGridInternal() {
                                 endOffset = off + 1,
                                 startsAtMidpoint = true,
                                 endsAtMidpoint = true,
-                                label = "$prefix${sh.startText} → ${sh.endText}",
+                                label = "$prefix${sh.startText}\n${sh.endText}",
                                 bgRgb = bgRgb,
                                 fgColor = fgColor,
                                 isOtherLoc = isOtherLoc,
@@ -589,7 +589,7 @@ internal fun NativeShiftsView.renderCalendarGridInternal() {
                                 endOffset = 6,
                                 startsAtMidpoint = true,
                                 endsAtMidpoint = false,
-                                label = "$prefix${sh.startText} →",
+                                label = "$prefix${sh.startText}\n→",
                                 bgRgb = bgRgb,
                                 fgColor = fgColor,
                                 isOtherLoc = isOtherLoc,
@@ -1151,15 +1151,15 @@ internal fun NativeShiftsView.renderCalendarGridInternal() {
                 val nightTv = TextView(context).apply {
                     text = nSpan.label
                     setTextColor(nSpan.fgColor)
-                    UiStyleHelper.applyCappedTextSize(this, if (isHalfSegment) 8.5f else 9.5f)
+                    UiStyleHelper.applyCappedTextSize(this, if (isHalfSegment) 8.5f else 10f)
                     setTypeface(typeface, Typeface.BOLD)
                     gravity = Gravity.CENTER
-                    maxLines = 1
-                    ellipsize = TextUtils.TruncateAt.END
+                    maxLines = 2
+                    setLineSpacing(dp(1).toFloat(), 1f)
                     includeFontPadding = false
                     UiStyleHelper.applyTabularNums(this)
                     background = if (nSpan.isOtherLoc) wrapOtherLocationDrawable(context, baseBg, 6f) else baseBg
-                    setPadding(if (isHalfSegment) dp(2) else dp(3), dp(3), if (isHalfSegment) dp(2) else dp(3), dp(3))
+                    setPadding(if (isHalfSegment) dp(1) else dp(2), dp(3), if (isHalfSegment) dp(1) else dp(2), dp(3))
                     alpha = if (nSpan.hasCurrentMonthDay) 1f else 0.45f
                     visibility = View.INVISIBLE
                     setOnTouchListener { _, ev ->

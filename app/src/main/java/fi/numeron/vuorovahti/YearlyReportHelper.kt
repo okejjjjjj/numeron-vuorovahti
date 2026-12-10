@@ -23,6 +23,11 @@ import android.content.res.ColorStateList
 import android.widget.ProgressBar
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import android.graphics.Canvas
+import android.graphics.Path
+import android.graphics.RectF
+import android.graphics.drawable.GradientDrawable
+import android.view.View
 
 /**
  * Vuosi- ja työmatkakooste (CSV & PDF).
@@ -192,6 +197,113 @@ object YearlyReportHelper {
         )
     }
 
+    private class DonutChartView(
+        context: Context,
+        private val slices: List<Pair<Int, Float>>,
+        private val centerMain: String,
+        private val centerSub: String,
+        private val mainTextColor: Int,
+        private val subTextColor: Int
+    ) : View(context) {
+        private val arcPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.BUTT
+        }
+        private val mainPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = mainTextColor
+            textAlign = Paint.Align.CENTER
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        }
+        private val subPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = subTextColor
+            textAlign = Paint.Align.CENTER
+        }
+        private val oval = RectF()
+
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+            val total = slices.sumOf { it.second.toDouble() }.toFloat()
+            if (total <= 0f) return
+            val size = minOf(width, height).toFloat()
+            if (size <= 0f) return
+            val stroke = size * 0.21f
+            arcPaint.strokeWidth = stroke
+            val pad = stroke / 2f + 2f
+            val left = (width - size) / 2f + pad
+            val top = (height - size) / 2f + pad
+            oval.set(left, top, left + size - 2f * pad, top + size - 2f * pad)
+
+            val nonZeroCount = slices.count { it.second > 0f }
+            val gapDeg = if (nonZeroCount > 1) 2.2f else 0f
+            var startAngle = -90f
+            for ((color, value) in slices) {
+                if (value <= 0f) continue
+                val rawSweep = (value / total) * 360f
+                val sweep = (rawSweep - gapDeg).coerceAtLeast(1.5f)
+                arcPaint.color = color
+                canvas.drawArc(oval, startAngle + gapDeg / 2f, sweep, false, arcPaint)
+                startAngle += rawSweep
+            }
+
+            val cx = width / 2f
+            val cy = height / 2f
+            mainPaint.textSize = size * 0.22f
+            subPaint.textSize = size * 0.115f
+            canvas.drawText(centerMain, cx, cy + mainPaint.textSize * 0.15f, mainPaint)
+            if (centerSub.isNotEmpty()) {
+                canvas.drawText(centerSub, cx, cy + mainPaint.textSize * 0.15f + subPaint.textSize * 1.25f, subPaint)
+            }
+        }
+    }
+
+    private class StackedBarView(
+        context: Context,
+        private val segments: List<Pair<Int, Float>>
+    ) : View(context) {
+        private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+        private val clipPath = Path()
+        private val rect = RectF()
+
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+            val total = segments.sumOf { it.second.toDouble() }.toFloat()
+            val w = width.toFloat()
+            val h = height.toFloat()
+            if (total <= 0f || w <= 0f || h <= 0f) return
+
+            val radius = h / 2f
+            clipPath.reset()
+            rect.set(0f, 0f, w, h)
+            clipPath.addRoundRect(rect, radius, radius, Path.Direction.CW)
+
+            val save = canvas.save()
+            canvas.clipPath(clipPath)
+            val nonZero = segments.count { it.second > 0f }
+            val gapPx = if (nonZero > 1) context.dp(2).toFloat() else 0f
+            val availW = (w - gapPx * (nonZero - 1).coerceAtLeast(0)).coerceAtLeast(1f)
+            var x = 0f
+            var idx = 0
+            for ((color, value) in segments) {
+                if (value <= 0f) continue
+                val segW = if (idx == nonZero - 1) (w - x).coerceAtLeast(0f) else (value / total) * availW
+                paint.color = color
+                canvas.drawRect(x, 0f, x + segW, h, paint)
+                x += segW + gapPx
+                idx++
+            }
+            canvas.restoreToCount(save)
+        }
+    }
+
+    private val UNIT_CHART_PALETTE = intArrayOf(
+        Color.parseColor("#2563EB"),
+        Color.parseColor("#0D9488"),
+        Color.parseColor("#D97706"),
+        Color.parseColor("#7C3AED"),
+        Color.parseColor("#E11D48"),
+        Color.parseColor("#475569")
+    )
+
     @Volatile
     private var isExporting: Boolean = false
 
@@ -330,6 +442,84 @@ object YearlyReportHelper {
             addStatRow(DemoModeHelper.str(context, R.string.yearly_stat_months_covered), "${report.coveredMonths} / 12")
             contentHost.addView(summaryBox, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10) })
 
+            if (report.totalShifts > 0) {
+                val prefs = context.numeronPrefs()
+                val morningColor = prefs.getInt("color_morning_rgb", SettingsDialogHelper.DEFAULT_MORNING_RGB)
+                val eveningColor = prefs.getInt("color_evening_rgb", SettingsDialogHelper.DEFAULT_EVENING_RGB)
+                val nightColor = prefs.getInt("color_night_rgb", SettingsDialogHelper.DEFAULT_NIGHT_RGB)
+                val totalF = report.totalShifts.toFloat()
+
+                val chartCard = LinearLayout(context).apply {
+                    orientation = HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    background = UiStyleHelper.hairlineBg(context, altBg, 12f)
+                    setPadding(dp(12), dp(10), dp(12), dp(10))
+                }
+                val donut = DonutChartView(
+                    context = context,
+                    slices = listOf(
+                        morningColor to report.morningCount.toFloat(),
+                        eveningColor to report.eveningCount.toFloat(),
+                        nightColor to report.nightCount.toFloat()
+                    ),
+                    centerMain = report.totalShifts.toString(),
+                    centerSub = if (en) "shifts" else "vuoroa",
+                    mainTextColor = primaryColor,
+                    subTextColor = mutedColor
+                )
+                chartCard.addView(
+                    donut,
+                    LayoutParams(dp(92), dp(92)).apply { marginEnd = dp(14) }
+                )
+
+                val legendCol = LinearLayout(context).apply { orientation = VERTICAL }
+                fun addLegendRow(dotColor: Int, label: String, count: Int) {
+                    val pct = Math.round((count / totalF) * 100f)
+                    val row = LinearLayout(context).apply {
+                        orientation = HORIZONTAL
+                        gravity = Gravity.CENTER_VERTICAL
+                        setPadding(0, dp(3), 0, dp(3))
+                    }
+                    row.addView(
+                        View(context).apply {
+                            background = GradientDrawable().apply {
+                                shape = GradientDrawable.OVAL
+                                setColor(dotColor)
+                            }
+                        },
+                        LayoutParams(dp(9), dp(9)).apply { marginEnd = dp(8) }
+                    )
+                    row.addView(
+                        TextView(context).apply {
+                            text = label
+                            setTextColor(secondaryColor)
+                            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                        },
+                        LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)
+                    )
+                    row.addView(
+                        TextView(context).apply {
+                            text = "$count ($pct %)"
+                            setTextColor(primaryColor)
+                            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                            setTypeface(typeface, Typeface.BOLD)
+                            UiStyleHelper.applyTabularNums(this)
+                        }
+                    )
+                    legendCol.addView(row, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+                }
+                addLegendRow(morningColor, DemoModeHelper.str(context, R.string.yearly_type_morning), report.morningCount)
+                addLegendRow(eveningColor, DemoModeHelper.str(context, R.string.yearly_type_evening), report.eveningCount)
+                addLegendRow(nightColor, DemoModeHelper.str(context, R.string.yearly_type_night), report.nightCount)
+
+                chartCard.addView(legendCol, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+                contentHost.addView(
+                    chartCard,
+                    LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10) }
+                )
+            }
+
+
             if (report.units.isNotEmpty()) {
                 contentHost.addView(
                     TextView(context).apply {
@@ -345,14 +535,34 @@ object YearlyReportHelper {
                 val unitsBox = LinearLayout(context).apply {
                     orientation = VERTICAL
                     background = UiStyleHelper.hairlineBg(context, altBg, 12f)
-                    setPadding(dp(12), dp(8), dp(12), dp(8))
+                    setPadding(dp(12), dp(10), dp(12), dp(8))
                 }
-                for (u in report.units) {
+                val totalUnitMins = report.units.sumOf { it.totalMinutes }.coerceAtLeast(1)
+                val unitSegments = report.units.mapIndexed { idx, u ->
+                    UNIT_CHART_PALETTE[idx % UNIT_CHART_PALETTE.size] to u.totalMinutes.toFloat()
+                }
+                unitsBox.addView(
+                    StackedBarView(context, unitSegments),
+                    LayoutParams(LayoutParams.MATCH_PARENT, dp(12)).apply { bottomMargin = dp(9) }
+                )
+                for ((idx, u) in report.units.withIndex()) {
+                    val uColor = UNIT_CHART_PALETTE[idx % UNIT_CHART_PALETTE.size]
                     val uHours = PeriodBalanceManager.formatHoursDecimal(u.totalMinutes, en)
+                    val uPct = Math.round((u.totalMinutes.toFloat() / totalUnitMins.toFloat()) * 100f)
                     val row = LinearLayout(context).apply {
                         orientation = HORIZONTAL
+                        gravity = Gravity.CENTER_VERTICAL
                         setPadding(0, dp(3), 0, dp(3))
                     }
+                    row.addView(
+                        View(context).apply {
+                            background = GradientDrawable().apply {
+                                shape = GradientDrawable.OVAL
+                                setColor(uColor)
+                            }
+                        },
+                        LayoutParams(dp(8), dp(8)).apply { marginEnd = dp(8) }
+                    )
                     row.addView(
                         TextView(context).apply {
                             text = u.unitName
@@ -364,9 +574,9 @@ object YearlyReportHelper {
                     )
                     row.addView(
                         TextView(context).apply {
-                            text = DemoModeHelper.str(context, R.string.yearly_unit_row_val, u.workedDays, uHours)
+                            text = "${DemoModeHelper.str(context, R.string.yearly_unit_row_val, u.workedDays, uHours)} ($uPct %)"
                             setTextColor(secondaryColor)
-                            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
                             UiStyleHelper.applyTabularNums(this)
                         }
                     )
