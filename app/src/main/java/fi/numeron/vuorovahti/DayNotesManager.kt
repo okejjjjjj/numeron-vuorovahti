@@ -214,6 +214,14 @@ object DayNotesManager {
         }
     }
 
+    fun getAllNotes(context: Context): Map<LocalDate, String> {
+        val demo = isDemo(context)
+        return synchronized(lock) {
+            ensureLoadedLocked(context, demo)
+            LinkedHashMap(notes)
+        }
+    }
+
     fun getNotesForYear(context: Context, year: Int): Map<LocalDate, String> {
         val demo = isDemo(context)
         return synchronized(lock) {
@@ -291,6 +299,14 @@ object DayNotesManager {
 
     fun clearCompensation(context: Context, date: LocalDate) {
         setCompensation(context, date, 0.0, "")
+    }
+
+    fun getAllCompensations(context: Context): Map<LocalDate, DayCompensation> {
+        val demo = isDemo(context)
+        return synchronized(lock) {
+            ensureCompLoadedLocked(context, demo)
+            LinkedHashMap(compensations)
+        }
     }
 
     fun getCompensationsInRange(

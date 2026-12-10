@@ -1020,4 +1020,13 @@
     <string name="yearly_commute_row_val">%1$d d × 2 × %2$s = %3$s</string>
     <string name="yearly_commute_total_label">Total commute distance</string>
     <string name="yearly_csv_commute_header">Unit;Worked days;One-way (km);Total (km)</string>
+    <string name="search_query_hint">Search unit, note, shift, date…</string>
+    <string name="search_filter_notes">Notes</string>
+    <string name="search_filter_compensations">Bonuses</string>
+    <string name="search_filter_other_unit">Other unit</string>
+    <string name="search_empty_query">No matching shifts, notes or entries found.</string>
+    <string name="search_empty_notes">No notes or comments found.</string>
+    <string name="search_empty_compensations">No one-off compensations found.</string>
+    <string name="search_empty_other_unit">No upcoming shifts at another unit.</string>
+    <string name="search_numeron_comment_tag">Shift comment</string>
 </resources>

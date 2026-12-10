@@ -1020,4 +1020,13 @@
     <string name="yearly_commute_row_val">%1$d pv × 2 × %2$s = %3$s</string>
     <string name="yearly_commute_total_label">Työmatkat yhteensä</string>
     <string name="yearly_csv_commute_header">Toimipiste;Työpäivät;Yhdensuuntainen (km);Yhteensä (km)</string>
+    <string name="search_query_hint">Hae osastoa, muistiinpanoa, vuoroa, pvm…</string>
+    <string name="search_filter_notes">Kommentit</string>
+    <string name="search_filter_compensations">Korvaukset</string>
+    <string name="search_filter_other_unit">Muu osasto</string>
+    <string name="search_empty_query">Hakusanalla ei löytynyt vuoroja tai merkintöjä.</string>
+    <string name="search_empty_notes">Muistiinpanoja tai kommentteja ei löytynyt.</string>
+    <string name="search_empty_compensations">Kertakorvauksia ei löytynyt.</string>
+    <string name="search_empty_other_unit">Ei tulevia vuoroja muulla osastolla.</string>
+    <string name="search_numeron_comment_tag">Vuorokommentti</string>
 </resources>

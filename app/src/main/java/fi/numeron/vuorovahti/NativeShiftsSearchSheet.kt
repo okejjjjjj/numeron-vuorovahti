@@ -1,22 +1,31 @@
 package fi.numeron.vuorovahti
 
+import android.animation.ValueAnimator
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.text.InputType
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
+import android.view.animation.DecelerateInterpolator
 import android.widget.Button
+import android.widget.EditText
+import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.LinearLayout.HORIZONTAL
 import android.widget.LinearLayout.LayoutParams
 import android.widget.LinearLayout.VERTICAL
+import android.widget.ScrollView
 import android.widget.TextView
+import androidx.core.animation.addListener
+import androidx.core.widget.doAfterTextChanged
 import fi.numeron.vuorovahti.NativeShiftsView.Companion.FMT_DATE_SINGLE
 import fi.numeron.vuorovahti.NativeShiftsView.Companion.FMT_SHORT_DATE
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.DayOfWeek
@@ -24,12 +33,6 @@ import java.time.LocalDate
 import java.time.YearMonth
 import java.time.temporal.TemporalAdjusters
 import java.time.temporal.WeekFields
-import kotlinx.coroutines.Job
-import android.widget.FrameLayout
-import android.widget.ScrollView
-import android.animation.ValueAnimator
-import android.view.animation.DecelerateInterpolator
-import androidx.core.animation.addListener
 import java.util.Locale
 
 internal data class SearchRow(
@@ -42,6 +45,10 @@ internal data class SearchRow(
 internal fun NativeShiftsView.showShiftSearchSheet() {
     val altBg = UiStyleHelper.cardAltHex(context)
     val chipBg = UiStyleHelper.headerCellHex(context)
+    val accentHex = UiStyleHelper.accentHex(context)
+    val primaryColor = UiStyleHelper.parseColorCached(UiStyleHelper.textPrimaryHex(context))
+    val secondaryColor = UiStyleHelper.parseColorCached(UiStyleHelper.textSecondaryHex(context))
+    val mutedColor = UiStyleHelper.parseColorCached(UiStyleHelper.textMutedHex(context))
 
     val root = LinearLayout(context).apply {
         orientation = VERTICAL
@@ -50,20 +57,59 @@ internal fun NativeShiftsView.showShiftSearchSheet() {
     root.addView(
         TextView(context).apply {
             text = DemoModeHelper.str(context, R.string.ui_5a61bd57)
-            setTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.accentHex(context)))
+            setTextColor(UiStyleHelper.parseColorCached(accentHex))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
             setTypeface(typeface, Typeface.BOLD)
             letterSpacing = 0.06f
-            setPadding(0, 0, 0, dp(10))
+            setPadding(0, 0, 0, dp(8))
         }
     )
 
-    val resultsMaxH = (resources.displayMetrics.heightPixels * 0.48f).toInt().coerceAtLeast(dp(220))
+    var searchQuery = ""
+    val searchBox = LinearLayout(context).apply {
+        orientation = HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        background = UiStyleHelper.hairlineBg(context, altBg, 12f)
+        setPadding(dp(12), dp(2), dp(6), dp(2))
+    }
+    val editQuery = EditText(context).apply {
+        hint = DemoModeHelper.str(context, R.string.search_query_hint)
+        setTextColor(primaryColor)
+        setHintTextColor(mutedColor)
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+        isSingleLine = true
+        inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+        background = null
+        setPadding(0, dp(8), dp(4), dp(8))
+    }
+    val btnClearQuery = TextView(context).apply {
+        text = "✕"
+        gravity = Gravity.CENTER
+        setTextColor(mutedColor)
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+        setTypeface(typeface, Typeface.BOLD)
+        visibility = View.GONE
+        setPadding(dp(8), dp(6), dp(8), dp(6))
+        setOnClickListener {
+            UiStyleHelper.performTickHaptic(it)
+            editQuery.setText("")
+        }
+    }
+    searchBox.addView(editQuery, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+    searchBox.addView(btnClearQuery, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
+    root.addView(
+        searchBox,
+        LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+            bottomMargin = dp(8)
+        }
+    )
+
+    val resultsMaxH = (resources.displayMetrics.heightPixels * 0.44f).toInt().coerceAtLeast(dp(200))
     val resultsHost = LinearLayout(context).apply { orientation = VERTICAL }
     resultsHost.addView(
         TextView(context).apply {
             text = DemoModeHelper.str(context, R.string.ui_4b96051f)
-            setTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.textMutedHex(context)))
+            setTextColor(mutedColor)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             setPadding(dp(4), dp(12), dp(4), dp(12))
         }
@@ -96,7 +142,8 @@ internal fun NativeShiftsView.showShiftSearchSheet() {
         context = context,
         contentView = root,
         wrapInScrollView = false,
-        canChildScrollUp = { resultsScroll.scrollY > 0 }
+        dragHeaderExtraPx = dp(48),
+        canChildScrollUp = { resultsScroll.scrollY > 0 || resultsScroll.canScrollVertically(-1) }
     )
     var searchLoadJob: Job? = null
     var resultsHeightAnimator: ValueAnimator? = null
@@ -115,17 +162,23 @@ internal fun NativeShiftsView.showShiftSearchSheet() {
 
     var selectedFilter = "FREE_WEEKENDS"
     val filterDefs = listOf(
-        "FREE_WEEKENDS" to (DemoModeHelper.str(context, R.string.ui_fba74a9e)),
-        "MORNING" to (DemoModeHelper.str(context, R.string.ui_7aa8f1bd)),
-        "EVENING" to (DemoModeHelper.str(context, R.string.ui_cd7d34c7)),
-        "NIGHT" to (DemoModeHelper.str(context, R.string.ui_98f9b672)),
-        "LEAVES" to (DemoModeHelper.str(context, R.string.ui_e4be8b72)),
-        "REQUESTS" to (DemoModeHelper.str(context, R.string.nav_requests))
+        "FREE_WEEKENDS" to DemoModeHelper.str(context, R.string.ui_fba74a9e),
+        "MORNING" to DemoModeHelper.str(context, R.string.ui_7aa8f1bd),
+        "EVENING" to DemoModeHelper.str(context, R.string.ui_cd7d34c7),
+        "NIGHT" to DemoModeHelper.str(context, R.string.ui_98f9b672),
+        "LEAVES" to DemoModeHelper.str(context, R.string.ui_e4be8b72),
+        "REQUESTS" to DemoModeHelper.str(context, R.string.nav_requests),
+        "NOTES" to DemoModeHelper.str(context, R.string.search_filter_notes),
+        "COMPENSATIONS" to DemoModeHelper.str(context, R.string.search_filter_compensations),
+        "OTHER_UNIT" to DemoModeHelper.str(context, R.string.search_filter_other_unit)
     )
     val filterButtons = mutableMapOf<String, Button>()
     var loadedDaysMap: Map<LocalDate, CalendarDisplayDay> = emptyMap()
     var loadedYearMonths: Set<YearMonth> = emptySet()
     var maxKnownDate: LocalDate = LocalDate.now()
+    var loadedNotesMap: Map<LocalDate, String> = emptyMap()
+    var loadedCompsMap: Map<LocalDate, DayNotesManager.DayCompensation> = emptyMap()
+    var loadedRequestsList: List<PersonRequestItem> = emptyList()
 
     fun jumpToDate(targetDate: LocalDate) {
         dialog.dismiss()
@@ -142,14 +195,18 @@ internal fun NativeShiftsView.showShiftSearchSheet() {
     }
 
     fun renderFilterResults(animate: Boolean = false) {
+        val activeQuery = searchQuery.trim()
+        val isTextSearch = activeQuery.isNotEmpty()
+        filterScroll.alpha = if (isTextSearch) 0.45f else 1f
+
         for ((k, b) in filterButtons) {
-            val active = (k == selectedFilter)
+            val active = (!isTextSearch && k == selectedFilter)
             b.background = if (active) {
                 UiStyleHelper.rippleHairlineBg(context, "#1982C4", 99f, "#44FFFFFF", strokeHex = null)
             } else {
                 UiStyleHelper.rippleHairlineBg(context, chipBg, 99f, strokeHex = null)
             }
-            b.setTextColor(if (active) Color.WHITE else UiStyleHelper.parseColorCached(UiStyleHelper.textSecondaryHex(context)))
+            b.setTextColor(if (active) Color.WHITE else secondaryColor)
         }
 
         val prevScrollH = resultsScroll.height
@@ -200,8 +257,17 @@ internal fun NativeShiftsView.showShiftSearchSheet() {
             }
             resultsHost.animate().alpha(1f).setDuration(150L).start()
         }
+
         val today = LocalDate.now()
+        val en = DemoModeHelper.isEnglish(context)
         val rows = mutableListOf<SearchRow>()
+        val prefs = context.numeronPrefs()
+        val morningRgb = prefs.getInt("color_morning_rgb", SettingsDialogHelper.DEFAULT_MORNING_RGB)
+        val eveningRgb = prefs.getInt("color_evening_rgb", SettingsDialogHelper.DEFAULT_EVENING_RGB)
+        val nightRgb = prefs.getInt("color_night_rgb", SettingsDialogHelper.DEFAULT_NIGHT_RGB)
+        val highlightOther = DemoModeHelper.isHighlightOtherLocationEnabled(context)
+        val homeUnit = DemoModeHelper.resolveHomeUnitName(context)
+        val weekdaysShort = ShiftDomainUtils.getWeekdaysShort(context)
 
         fun cleanSearchAbsenceTitle(raw: String): String {
             val trimmed = raw.trim()
@@ -212,149 +278,254 @@ internal fun NativeShiftsView.showShiftSearchSheet() {
             }
         }
 
-        if (selectedFilter == "FREE_WEEKENDS") {
+        if (isTextSearch) {
+            val qLower = activeQuery.lowercase()
+            val allDates = LinkedHashSet<LocalDate>().apply {
+                addAll(loadedDaysMap.keys)
+                addAll(loadedNotesMap.keys)
+                addAll(loadedCompsMap.keys)
+            }
+            val sortedDates = allDates.sortedDescending()
+            for (d in sortedDates) {
+                if (rows.size >= 30) break
+                val day = loadedDaysMap[d]
+                val note = loadedNotesMap[d].orEmpty()
+                val comp = loadedCompsMap[d]
+                val dow = weekdaysShort[d.dayOfWeek.value - 1]
+                val dateLabel = "$dow ${d.format(FMT_DATE_SINGLE)}"
+                val dateHit = dateLabel.lowercase().contains(qLower) ||
+                    d.format(ShiftDomainUtils.FMT_DATE_PADDED).contains(qLower)
+
+                val matchedParts = mutableListOf<String>()
+                var badgeHex = accentHex
+
+                if (day != null) {
+                    for (s in day.shifts) {
+                        val displayLoc = ShiftDomainUtils.formatDisplayLocation(context, s.location, homeUnit)
+                        val shiftHay = listOf(s.startText, s.endText, s.location, displayLoc, s.shiftName, s.role)
+                            .joinToString(" ")
+                            .lowercase()
+                        if (dateHit || shiftHay.contains(qLower)) {
+                            val rgb = pickShiftRgb(s, morningRgb, eveningRgb, nightRgb)
+                            badgeHex = String.format(Locale.US, "#%06X", 0xFFFFFF and rgb)
+                            val locPart = displayLoc.takeIf { it.isNotBlank() }?.let { " • $it" }.orEmpty()
+                            matchedParts.add("${s.startText}–${s.endText}$locPart")
+                        }
+                    }
+                    for (a in day.absences) {
+                        val cleaned = cleanSearchAbsenceTitle(a.title)
+                        if (dateHit || cleaned.lowercase().contains(qLower)) {
+                            if (matchedParts.isEmpty()) {
+                                badgeHex = if (a.kind == "sick") "#C95B5B" else "#16A34A"
+                            }
+                            matchedParts.add(cleaned)
+                        }
+                    }
+                    if (day.hasCommentCircle && (qLower.contains("komm") || qLower.contains("comm"))) {
+                        if (matchedParts.isEmpty()) badgeHex = "#F59E0B"
+                        matchedParts.add(DemoModeHelper.str(context, R.string.search_numeron_comment_tag))
+                    }
+                }
+
+                if (note.isNotEmpty() && (dateHit || note.lowercase().contains(qLower) || qLower.contains("muist") || qLower.contains("note") || qLower.contains("komm"))) {
+                    if (matchedParts.isEmpty()) badgeHex = "#F59E0B"
+                    matchedParts.add("✎ ${note.take(64)}")
+                }
+
+                if (comp != null) {
+                    val amtStr = ShiftAllowanceHelper.formatEuros(comp.amountEuros, en)
+                    val compHay = "$amtStr ${comp.label}".lowercase()
+                    if (dateHit || compHay.contains(qLower) || qLower.contains("korv") || qLower.contains("häly")) {
+                        if (matchedParts.isEmpty()) badgeHex = "#10B981"
+                        val lbl = if (comp.label.isNotBlank()) " • ${comp.label}" else ""
+                        matchedParts.add("+$amtStr$lbl")
+                    }
+                }
+
+                if (matchedParts.isNotEmpty()) {
+                    rows.add(SearchRow(d, dateLabel, matchedParts.joinToString(" • "), badgeHex))
+                }
+            }
+
+            if (rows.size < 30) {
+                for (item in loadedRequestsList) {
+                    if (rows.size >= 30) break
+                    val statusStr = ShiftRequestsHelper.resolveStatusLabel(context, item)
+                    val reqHay = "${item.type} ${item.comment} $statusStr".lowercase()
+                    if (reqHay.contains(qLower)) {
+                        val sDate = item.dateFrom ?: continue
+                        val eDate = item.dateTo ?: sDate
+                        val dowStart = weekdaysShort[sDate.dayOfWeek.value - 1]
+                        val dowEnd = weekdaysShort[eDate.dayOfWeek.value - 1]
+                        val rangeTitle = if (sDate == eDate) {
+                            "$dowStart ${sDate.format(FMT_DATE_SINGLE)}"
+                        } else {
+                            "$dowStart ${sDate.format(FMT_SHORT_DATE)} – $dowEnd ${eDate.format(FMT_SHORT_DATE)}"
+                        }
+                        val typeLabel = item.type.ifBlank { DemoModeHelper.str(context, R.string.ui_2b9745b6) }
+                        val sub = listOf(typeLabel, item.comment, statusStr).filter { it.isNotBlank() }.joinToString(" • ")
+                        rows.add(SearchRow(sDate, rangeTitle, sub, accentHex))
+                    }
+                }
+            }
+        } else if (selectedFilter == "FREE_WEEKENDS") {
             val anchorMonday = ShiftDomainUtils.resolvePeriodAnchorMonday(context)
             val scheduledPeriodIndices = HashSet<Long>()
             var maxScheduledPeriodEnd: LocalDate? = null
             for ((d, day) in loadedDaysMap) {
-                if (day.shifts.isNotEmpty()) {
-                    val period = resolvePeriodRange(d, anchorMonday)
-                    scheduledPeriodIndices.add(period.index)
-                    if (maxScheduledPeriodEnd == null || period.end.isAfter(maxScheduledPeriodEnd)) {
-                        maxScheduledPeriodEnd = period.end
+                if (day.shifts.isNotEmpty() || day.absences.isNotEmpty()) {
+                    val pr = resolvePeriodRange(d, anchorMonday)
+                    scheduledPeriodIndices.add(pr.index)
+                    if (maxScheduledPeriodEnd == null || pr.end.isAfter(maxScheduledPeriodEnd)) {
+                        maxScheduledPeriodEnd = pr.end
                     }
                 }
             }
-            val limitDate = maxScheduledPeriodEnd
+            val effectiveHorizon = maxScheduledPeriodEnd ?: maxKnownDate
+
+            val wf = WeekFields.ISO
             var sat = today.with(TemporalAdjusters.nextOrSame(DayOfWeek.SATURDAY))
-            while (limitDate != null && !sat.isAfter(limitDate) && !sat.isAfter(maxKnownDate) && rows.size < 10) {
+            while (!sat.isAfter(effectiveHorizon) && rows.size < 14) {
                 val sun = sat.plusDays(1)
-                val periodIdx = resolvePeriodRange(sat, anchorMonday).index
-                if (periodIdx in scheduledPeriodIndices &&
-                    YearMonth.from(sat) in loadedYearMonths &&
-                    YearMonth.from(sun) in loadedYearMonths
-                ) {
-                    val satShifts = loadedDaysMap[sat]?.shifts.orEmpty()
-                    val sunShifts = loadedDaysMap[sun]?.shifts.orEmpty()
-                    if (satShifts.isEmpty() && sunShifts.isEmpty()) {
-                        val wk = sat.get(WeekFields.ISO.weekOfWeekBasedYear())
-                        val absNote = (loadedDaysMap[sat]?.absences.orEmpty() + loadedDaysMap[sun]?.absences.orEmpty())
-                            .map { cleanSearchAbsenceTitle(it.title) }
-                            .distinct()
-                            .joinToString(", ")
-                        val sub = if (absNote.isNotEmpty()) {
-                            DemoModeHelper.str(context, R.string.search_wk_note, wk, absNote)
-                        } else {
-                            DemoModeHelper.str(context, R.string.search_wk_free_weekend, wk)
-                        }
-                        rows.add(SearchRow(sat, "${sat.format(FMT_SHORT_DATE)}–${sun.format(FMT_DATE_SINGLE)}", sub, "#22C55E"))
+                val satYm = YearMonth.from(sat)
+                val sunYm = YearMonth.from(sun)
+                val satPeriod = resolvePeriodRange(sat, anchorMonday)
+                val sunPeriod = resolvePeriodRange(sun, anchorMonday)
+                val inScheduledPeriod = (satPeriod.index in scheduledPeriodIndices) || (sunPeriod.index in scheduledPeriodIndices)
+                if (inScheduledPeriod && (satYm in loadedYearMonths || sunYm in loadedYearMonths)) {
+                    val satDay = loadedDaysMap[sat]
+                    val sunDay = loadedDaysMap[sun]
+                    val satBusy = (satDay?.shifts?.isNotEmpty() == true) || (satDay?.absences?.isNotEmpty() == true)
+                    val sunBusy = (sunDay?.shifts?.isNotEmpty() == true) || (sunDay?.absences?.isNotEmpty() == true)
+                    if (!satBusy && !sunBusy) {
+                        val wk = sat.get(wf.weekOfWeekBasedYear())
+                        val title = "${sat.format(FMT_SHORT_DATE)}–${sun.format(FMT_DATE_SINGLE)}"
+                        val sub = DemoModeHelper.str(context, R.string.search_wk_free_weekend, wk)
+                        rows.add(SearchRow(sat, title, sub, "#22C55E"))
                     }
                 }
                 sat = sat.plusWeeks(1)
             }
         } else if (selectedFilter == "LEAVES") {
-            val datesByKey = LinkedHashMap<Pair<String, String>, Pair<String, MutableSet<LocalDate>>>()
-            for ((d, day) in loadedDaysMap) {
-                for (a in day.absences) {
-                    val cleanTitle = cleanSearchAbsenceTitle(a.title)
-                    val key = a.kind to cleanTitle.lowercase()
-                    val entry = datesByKey.getOrPut(key) { cleanTitle to mutableSetOf() }
-                    entry.second.add(d)
-                }
-            }
-            val spans = mutableListOf<Triple<LocalDate, LocalDate, Pair<String, String>>>()
-            for ((key, pair) in datesByKey) {
-                val (displayTitle, dateSet) = pair
-                val sorted = dateSet.sorted()
-                if (sorted.isEmpty()) continue
-                var runStart = sorted[0]
-                var runEnd = sorted[0]
-                for (i in 1 until sorted.size) {
-                    val cur = sorted[i]
-                    if (cur == runEnd.plusDays(1)) {
-                        runEnd = cur
+            val leaveDays = loadedDaysMap.entries
+                .filter { !it.key.isBefore(today) && it.value.absences.isNotEmpty() }
+                .sortedBy { it.key }
+            var idx = 0
+            while (idx < leaveDays.size && rows.size < 14) {
+                val startEntry = leaveDays[idx]
+                val firstAbs = startEntry.value.absences.first()
+                val baseTitle = cleanSearchAbsenceTitle(firstAbs.title)
+                val normKey = "${firstAbs.kind}|${baseTitle.lowercase()}"
+                var endDate = startEntry.key
+                var nextIdx = idx + 1
+                while (nextIdx < leaveDays.size) {
+                    val cand = leaveDays[nextIdx]
+                    val candAbs = cand.value.absences.firstOrNull()
+                    val candKey = candAbs?.let { "${it.kind}|${cleanSearchAbsenceTitle(it.title).lowercase()}" }
+                    if (cand.key == endDate.plusDays(1) && candKey == normKey) {
+                        endDate = cand.key
+                        nextIdx++
                     } else {
-                        if (!runEnd.isBefore(today)) {
-                            spans.add(Triple(runStart, runEnd, displayTitle to key.first))
-                        }
-                        runStart = cur
-                        runEnd = cur
+                        break
                     }
                 }
-                if (!runEnd.isBefore(today)) {
-                    spans.add(Triple(runStart, runEnd, displayTitle to key.first))
+                val title = if (startEntry.key == endDate) {
+                    startEntry.key.format(FMT_DATE_SINGLE)
+                } else {
+                    "${startEntry.key.format(FMT_SHORT_DATE)}–${endDate.format(FMT_DATE_SINGLE)}"
                 }
+                val badge = if (firstAbs.kind == "sick") "#C95B5B" else "#16A34A"
+                rows.add(SearchRow(startEntry.key, title, baseTitle, badge))
+                idx = nextIdx
             }
-            spans.sortBy { it.first }
-            for ((sDate, eDate, info) in spans.take(14)) {
-                val (displayTitle, kind) = info
-                val dowStart = ShiftDomainUtils.getWeekdaysShort(context)[sDate.dayOfWeek.value - 1]
-                val dowEnd = ShiftDomainUtils.getWeekdaysShort(context)[eDate.dayOfWeek.value - 1]
+        } else if (selectedFilter == "REQUESTS") {
+            val upcomingReqs = loadedRequestsList
+                .filter { item ->
+                    val fromD = item.dateFrom ?: return@filter false
+                    val toD = item.dateTo ?: fromD
+                    !toD.isBefore(today)
+                }
+                .sortedBy { it.dateFrom ?: LocalDate.MAX }
+            for (item in upcomingReqs.take(14)) {
+                val sDate = item.dateFrom ?: continue
+                val eDate = item.dateTo ?: sDate
+                val dowStart = weekdaysShort[sDate.dayOfWeek.value - 1]
+                val dowEnd = weekdaysShort[eDate.dayOfWeek.value - 1]
                 val rangeTitle = if (sDate == eDate) {
                     "$dowStart ${sDate.format(FMT_DATE_SINGLE)}"
                 } else {
                     "$dowStart ${sDate.format(FMT_SHORT_DATE)} – $dowEnd ${eDate.format(FMT_SHORT_DATE)}"
                 }
+                val typeLabel = item.type.ifBlank { DemoModeHelper.str(context, R.string.ui_2b9745b6) }
+                val timeStr = ShiftRequestsHelper.formatTimeRange(item)
+                val statusStr = ShiftRequestsHelper.resolveStatusLabel(context, item)
+                val sub = if (statusStr.isNotEmpty()) {
+                    "$typeLabel$timeStr • $statusStr"
+                } else {
+                    "$typeLabel$timeStr"
+                }
+                val badgeHex = when (ShiftRequestsHelper.resolveStatusCode(item.statusCode, item.statusDescription)) {
+                    50 -> "#22C55E"
+                    40 -> "#F59E0B"
+                    80 -> "#C95B5B"
+                    else -> accentHex
+                }
                 val targetJump = if (sDate.isBefore(today)) today else sDate
-                rows.add(
-                    SearchRow(
-                        targetJump,
-                        rangeTitle,
-                        displayTitle,
-                        if (kind == "sick") "#C95B5B" else "#22C55E"
-                    )
-                )
+                rows.add(SearchRow(targetJump, rangeTitle, sub, badgeHex))
             }
-        } else if (selectedFilter == "REQUESTS") {
-            run {
-                val cachedReqs = ShiftRequestsHelper.loadDistinctUserRequests(context)
-                    .filter { item ->
-                        val fromD = item.dateFrom ?: return@filter false
-                        val toD = item.dateTo ?: fromD
-                        !toD.isBefore(today)
+        } else if (selectedFilter == "NOTES") {
+            val noteDates = LinkedHashSet<LocalDate>().apply {
+                addAll(loadedNotesMap.keys)
+                loadedDaysMap.forEach { (d, day) ->
+                    if (day.hasCommentCircle) add(d)
+                }
+            }.sortedDescending()
+            for (d in noteDates) {
+                if (rows.size >= 24) break
+                val dow = weekdaysShort[d.dayOfWeek.value - 1]
+                val note = loadedNotesMap[d].orEmpty()
+                val day = loadedDaysMap[d]
+                val shiftPart = day?.shifts?.firstOrNull()?.let { "${it.startText}–${it.endText}" }.orEmpty()
+                val textPart = when {
+                    note.isNotEmpty() -> "✎ ${note.take(70)}"
+                    day?.hasCommentCircle == true -> DemoModeHelper.str(context, R.string.search_numeron_comment_tag)
+                    else -> ""
+                }
+                val sub = listOf(shiftPart, textPart).filter { it.isNotBlank() }.joinToString(" • ")
+                rows.add(SearchRow(d, "$dow ${d.format(FMT_DATE_SINGLE)}", sub, "#F59E0B"))
+            }
+        } else if (selectedFilter == "COMPENSATIONS") {
+            val compDates = loadedCompsMap.keys.sortedDescending()
+            for (d in compDates) {
+                if (rows.size >= 24) break
+                val comp = loadedCompsMap[d] ?: continue
+                val dow = weekdaysShort[d.dayOfWeek.value - 1]
+                val amtStr = "+${ShiftAllowanceHelper.formatEuros(comp.amountEuros, en)}"
+                val sub = if (comp.label.isNotBlank()) "$amtStr • ${comp.label}" else amtStr
+                rows.add(SearchRow(d, "$dow ${d.format(FMT_DATE_SINGLE)}", sub, "#10B981"))
+            }
+        } else if (selectedFilter == "OTHER_UNIT") {
+            val sortedDates = loadedDaysMap.keys.filter { !it.isBefore(today) }.sorted()
+            for (d in sortedDates) {
+                if (rows.size >= 20) break
+                val day = loadedDaysMap[d] ?: continue
+                val dow = weekdaysShort[d.dayOfWeek.value - 1]
+                for (s in day.shifts) {
+                    if (isOtherLocationShift(s, homeUnit)) {
+                        val rgb = pickShiftRgb(s, morningRgb, eveningRgb, nightRgb)
+                        val col = String.format(Locale.US, "#%06X", 0xFFFFFF and rgb)
+                        val displayLoc = ShiftDomainUtils.formatDisplayLocation(context, s.location, homeUnit)
+                        val loc = displayLoc.takeIf { it.isNotBlank() }?.let { " • $it" }.orEmpty()
+                        rows.add(SearchRow(d, "$dow ${d.format(FMT_DATE_SINGLE)}", "↗ ${s.startText}–${s.endText}$loc", col))
                     }
-                    .sortedBy { it.dateFrom ?: LocalDate.MAX }
-                val weekdaysShort = ShiftDomainUtils.getWeekdaysShort(context)
-                for (item in cachedReqs.take(14)) {
-                    val sDate = item.dateFrom ?: continue
-                    val eDate = item.dateTo ?: sDate
-                    val dowStart = weekdaysShort[sDate.dayOfWeek.value - 1]
-                    val dowEnd = weekdaysShort[eDate.dayOfWeek.value - 1]
-                    val rangeTitle = if (sDate == eDate) {
-                        "$dowStart ${sDate.format(FMT_DATE_SINGLE)}"
-                    } else {
-                        "$dowStart ${sDate.format(FMT_SHORT_DATE)} – $dowEnd ${eDate.format(FMT_SHORT_DATE)}"
-                    }
-                    val typeLabel = item.type.ifBlank { DemoModeHelper.str(context, R.string.ui_2b9745b6) }
-                    val timeStr = ShiftRequestsHelper.formatTimeRange(item)
-                    val statusStr = ShiftRequestsHelper.resolveStatusLabel(context, item)
-                    val sub = if (statusStr.isNotEmpty()) {
-                        "$typeLabel$timeStr • $statusStr"
-                    } else {
-                        "$typeLabel$timeStr"
-                    }
-                    val badgeHex = when (ShiftRequestsHelper.resolveStatusCode(item.statusCode, item.statusDescription)) {
-                        50 -> "#22C55E"
-                        40 -> "#F59E0B"
-                        80 -> "#C95B5B"
-                        else -> UiStyleHelper.accentHex(context)
-                    }
-                    val targetJump = if (sDate.isBefore(today)) today else sDate
-                    rows.add(SearchRow(targetJump, rangeTitle, sub, badgeHex))
                 }
             }
         } else {
-            val prefs = context.numeronPrefs()
-            val morningRgb = prefs.getInt("color_morning_rgb", SettingsDialogHelper.DEFAULT_MORNING_RGB)
-            val eveningRgb = prefs.getInt("color_evening_rgb", SettingsDialogHelper.DEFAULT_EVENING_RGB)
-            val nightRgb = prefs.getInt("color_night_rgb", SettingsDialogHelper.DEFAULT_NIGHT_RGB)
-            val highlightOther = DemoModeHelper.isHighlightOtherLocationEnabled(context)
-            val homeUnit = DemoModeHelper.resolveHomeUnitName(context)
             val sortedDates = loadedDaysMap.keys.filter { !it.isBefore(today) }.sorted()
             for (d in sortedDates) {
                 if (rows.size >= 14) break
                 val day = loadedDaysMap[d] ?: continue
-                val dow = ShiftDomainUtils.getWeekdaysShort(context)[d.dayOfWeek.value - 1]
+                val dow = weekdaysShort[d.dayOfWeek.value - 1]
                 for (s in day.shifts) {
                     val kind = classifyShift(s)
                     if (kind.name == selectedFilter) {
@@ -371,19 +542,26 @@ internal fun NativeShiftsView.showShiftSearchSheet() {
         }
 
         if (rows.isEmpty()) {
-            val emptyRes = when (selectedFilter) {
-                "FREE_WEEKENDS" -> R.string.search_empty_free_weekends
-                "MORNING" -> R.string.search_empty_morning
-                "EVENING" -> R.string.search_empty_evening
-                "NIGHT" -> R.string.search_empty_night
-                "LEAVES" -> R.string.search_empty_leaves
-                "REQUESTS" -> R.string.search_empty_requests
-                else -> R.string.ui_f9a1c7c7
+            val emptyRes = if (isTextSearch) {
+                R.string.search_empty_query
+            } else {
+                when (selectedFilter) {
+                    "FREE_WEEKENDS" -> R.string.search_empty_free_weekends
+                    "MORNING" -> R.string.search_empty_morning
+                    "EVENING" -> R.string.search_empty_evening
+                    "NIGHT" -> R.string.search_empty_night
+                    "LEAVES" -> R.string.search_empty_leaves
+                    "REQUESTS" -> R.string.search_empty_requests
+                    "NOTES" -> R.string.search_empty_notes
+                    "COMPENSATIONS" -> R.string.search_empty_compensations
+                    "OTHER_UNIT" -> R.string.search_empty_other_unit
+                    else -> R.string.ui_f9a1c7c7
+                }
             }
             resultsHost.addView(
                 TextView(context).apply {
                     text = DemoModeHelper.str(context, emptyRes)
-                    setTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.textMutedHex(context)))
+                    setTextColor(mutedColor)
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
                     setPadding(dp(4), dp(12), dp(4), dp(12))
                 }
@@ -412,7 +590,7 @@ internal fun NativeShiftsView.showShiftSearchSheet() {
             textCol.addView(
                 TextView(context).apply {
                     text = r.title
-                    setTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.textPrimaryHex(context)))
+                    setTextColor(primaryColor)
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
                     setTypeface(typeface, Typeface.BOLD)
                     UiStyleHelper.applyTabularNums(this)
@@ -421,7 +599,7 @@ internal fun NativeShiftsView.showShiftSearchSheet() {
             textCol.addView(
                 TextView(context).apply {
                     text = r.subtitle
-                    setTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.textMutedHex(context)))
+                    setTextColor(mutedColor)
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
                     UiStyleHelper.applyTabularNums(this)
                 }
@@ -442,6 +620,12 @@ internal fun NativeShiftsView.showShiftSearchSheet() {
         finishResultsTransition()
     }
 
+    editQuery.doAfterTextChanged { s ->
+        searchQuery = s?.toString().orEmpty()
+        btnClearQuery.visibility = if (searchQuery.isNotEmpty()) View.VISIBLE else View.GONE
+        renderFilterResults(animate = false)
+    }
+
     for ((key, label) in filterDefs) {
         val btn = Button(context).apply {
             text = label
@@ -454,6 +638,9 @@ internal fun NativeShiftsView.showShiftSearchSheet() {
             minHeight = 0
             minimumHeight = dp(32)
             setOnClickListener {
+                if (searchQuery.isNotEmpty()) {
+                    editQuery.setText("")
+                }
                 if (selectedFilter != key) {
                     selectedFilter = key
                     renderFilterResults(animate = true)
@@ -473,7 +660,7 @@ internal fun NativeShiftsView.showShiftSearchSheet() {
             val nowYm = YearMonth.now()
             if (DemoModeHelper.isDemoEnabled(context)) {
                 val demoShifts = DemoModeHelper.generateDemoWorkShifts(context)
-                for (mOff in -1L..5L) {
+                for (mOff in -6L..5L) {
                     val ym = nowYm.plusMonths(mOff)
                     val data = NumeronCacheStore.buildMonthDisplayFromCachedShifts(demoShifts, ym.year, ym.monthValue)
                     if (data != null) {
@@ -483,7 +670,7 @@ internal fun NativeShiftsView.showShiftSearchSheet() {
                 }
             } else {
                 val cachedShifts by lazy { CalendarSyncHelper.loadCachedShifts(context) }
-                for (mOff in -1L..5L) {
+                for (mOff in -12L..5L) {
                     val ym = nowYm.plusMonths(mOff)
                     val mem = getMemoryMonth(ym)?.first
                     val disk = mem ?: NumeronCacheStore.loadMonthDisplayCache(context, ym.year, ym.monthValue)?.also { loaded ->
@@ -501,18 +688,28 @@ internal fun NativeShiftsView.showShiftSearchSheet() {
                     }
                 }
             }
-            // Rajataan vapaa-viikonloppuhaku viimeisimmän työvuoron sisältävän 3 viikon jakson loppuun
             val lastShiftDate = map.entries
                 .filter { it.value.shifts.isNotEmpty() }
                 .maxOfOrNull { it.key }
                 ?: nowYm.atEndOfMonth()
             val horizon = resolvePeriodRange(lastShiftDate, ShiftDomainUtils.resolvePeriodAnchorMonday(context)).end
-            Triple(map, monthsWithData, horizon)
+            val allNotes = DayNotesManager.getAllNotes(context)
+            val allComps = DayNotesManager.getAllCompensations(context)
+            val allReqs = ShiftRequestsHelper.loadDistinctUserRequests(context)
+            arrayOf<Any>(map, monthsWithData, horizon, allNotes, allComps, allReqs)
         }
         if (dialog.isShowing) {
-            loadedDaysMap = collected.first
-            loadedYearMonths = collected.second
-            maxKnownDate = collected.third
+            @Suppress("UNCHECKED_CAST")
+            loadedDaysMap = collected[0] as Map<LocalDate, CalendarDisplayDay>
+            @Suppress("UNCHECKED_CAST")
+            loadedYearMonths = collected[1] as Set<YearMonth>
+            maxKnownDate = collected[2] as LocalDate
+            @Suppress("UNCHECKED_CAST")
+            loadedNotesMap = collected[3] as Map<LocalDate, String>
+            @Suppress("UNCHECKED_CAST")
+            loadedCompsMap = collected[4] as Map<LocalDate, DayNotesManager.DayCompensation>
+            @Suppress("UNCHECKED_CAST")
+            loadedRequestsList = collected[5] as List<PersonRequestItem>
             renderFilterResults()
         }
     }
