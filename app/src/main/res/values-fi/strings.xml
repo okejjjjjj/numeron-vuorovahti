@@ -1032,4 +1032,6 @@
     <string name="search_scope_upcoming">Vain tulevat</string>
     <string name="search_scope_all_entries">Kaikki merkinnät</string>
     <string name="search_scope_all_cached">Kaikki (12 kk)</string>
+    <string name="search_prefix_own_note">✎ Oma: %1$s</string>
+    <string name="search_prefix_numeron_comment">Numeron: %1$s</string>
 </resources>

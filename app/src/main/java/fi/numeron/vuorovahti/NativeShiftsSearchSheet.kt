@@ -381,15 +381,31 @@ internal fun NativeShiftsView.showShiftSearchSheet() {
                             matchedParts.add(cleaned)
                         }
                     }
-                    if (day.hasCommentCircle && (qLower.contains("komm") || qLower.contains("comm"))) {
-                        if (matchedParts.isEmpty()) badgeHex = "#F59E0B"
-                        matchedParts.add(DemoModeHelper.str(context, R.string.search_numeron_comment_tag))
+                    var matchedDayComment = false
+                    for (c in day.comments) {
+                        val cTrim = c.trim()
+                        if (cTrim.isEmpty()) continue
+                        if (dateHit || cTrim.lowercase().contains(qLower) || qLower.contains("komm") || qLower.contains("comm") || qLower.contains("numeron")) {
+                            if (matchedParts.isEmpty()) badgeHex = "#38BDF8"
+                            matchedParts.add(DemoModeHelper.str(context, R.string.search_prefix_numeron_comment, cTrim.take(64)))
+                            matchedDayComment = true
+                        }
+                    }
+                    if (!matchedDayComment && day.hasCommentCircle && (qLower.contains("komm") || qLower.contains("comm") || qLower.contains("numeron"))) {
+                        if (matchedParts.isEmpty()) badgeHex = "#38BDF8"
+                        matchedParts.add(
+                            DemoModeHelper.str(
+                                context,
+                                R.string.search_prefix_numeron_comment,
+                                DemoModeHelper.str(context, R.string.search_numeron_comment_tag)
+                            )
+                        )
                     }
                 }
 
-                if (note.isNotEmpty() && (dateHit || note.lowercase().contains(qLower) || qLower.contains("muist") || qLower.contains("note") || qLower.contains("komm"))) {
+                if (note.isNotEmpty() && (dateHit || note.lowercase().contains(qLower) || qLower.contains("muist") || qLower.contains("note") || qLower.contains("komm") || qLower.contains("oma"))) {
                     if (matchedParts.isEmpty()) badgeHex = "#F59E0B"
-                    matchedParts.add("✎ ${note.take(64)}")
+                    matchedParts.add(DemoModeHelper.str(context, R.string.search_prefix_own_note, note.take(64)))
                 }
 
                 if (comp != null) {
@@ -537,7 +553,7 @@ internal fun NativeShiftsView.showShiftSearchSheet() {
             val noteDates = LinkedHashSet<LocalDate>().apply {
                 addAll(loadedNotesMap.keys)
                 loadedDaysMap.forEach { (d, day) ->
-                    if (day.hasCommentCircle) add(d)
+                    if (day.hasCommentCircle || day.comments.isNotEmpty()) add(d)
                 }
             }.sortedDescending()
             for (d in noteDates) {
@@ -546,13 +562,31 @@ internal fun NativeShiftsView.showShiftSearchSheet() {
                 val note = loadedNotesMap[d].orEmpty()
                 val day = loadedDaysMap[d]
                 val shiftPart = day?.shifts?.firstOrNull()?.let { "${it.startText}–${it.endText}" }.orEmpty()
-                val textPart = when {
-                    note.isNotEmpty() -> "✎ ${note.take(70)}"
-                    day?.hasCommentCircle == true -> DemoModeHelper.str(context, R.string.search_numeron_comment_tag)
-                    else -> ""
+                val numeronComments = day?.comments.orEmpty().map { it.trim() }.filter { it.isNotEmpty() }
+                val textParts = mutableListOf<String>()
+                if (note.isNotEmpty()) {
+                    textParts.add(DemoModeHelper.str(context, R.string.search_prefix_own_note, note.take(64)))
                 }
-                val sub = listOf(shiftPart, textPart).filter { it.isNotBlank() }.joinToString(" • ")
-                rows.add(SearchRow(d, "$dow ${d.format(FMT_DATE_SINGLE)}", sub, "#F59E0B"))
+                if (numeronComments.isNotEmpty()) {
+                    textParts.add(
+                        DemoModeHelper.str(
+                            context,
+                            R.string.search_prefix_numeron_comment,
+                            numeronComments.joinToString(" • ").take(64)
+                        )
+                    )
+                } else if (day?.hasCommentCircle == true) {
+                    textParts.add(
+                        DemoModeHelper.str(
+                            context,
+                            R.string.search_prefix_numeron_comment,
+                            DemoModeHelper.str(context, R.string.search_numeron_comment_tag)
+                        )
+                    )
+                }
+                val badge = if (note.isNotEmpty()) "#F59E0B" else "#38BDF8"
+                val sub = (listOf(shiftPart) + textParts).filter { it.isNotBlank() }.joinToString(" • ")
+                rows.add(SearchRow(d, "$dow ${d.format(FMT_DATE_SINGLE)}", sub, badge))
             }
         } else if (selectedFilter == "COMPENSATIONS") {
             val compDates = loadedCompsMap.keys.sortedDescending()

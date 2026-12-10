@@ -1032,4 +1032,6 @@
     <string name="search_scope_upcoming">Upcoming only</string>
     <string name="search_scope_all_entries">All entries</string>
     <string name="search_scope_all_cached">All (12 mo)</string>
+    <string name="search_prefix_own_note">✎ Note: %1$s</string>
+    <string name="search_prefix_numeron_comment">Numeron: %1$s</string>
 </resources>
