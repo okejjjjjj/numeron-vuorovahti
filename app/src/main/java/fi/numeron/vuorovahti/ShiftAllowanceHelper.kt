@@ -6,6 +6,19 @@ import java.time.temporal.TemporalAdjusters
 import java.util.concurrent.ConcurrentHashMap
 import java.time.Duration
 import java.time.ZoneId
+import android.content.Context
+import java.util.Locale
+
+data class AllowanceEuroEstimate(
+    val hourlyRate: Double,
+    val eveningEuros: Double,
+    val nightEuros: Double,
+    val saturdayEuros: Double,
+    val sundayEuros: Double,
+    val totalAllowanceEuros: Double,
+    val basePayEuros: Double,
+    val totalGrossEstimateEuros: Double
+)
 
 data class ShiftAllowanceSummary(
     val shiftCount: Int,
@@ -179,4 +192,102 @@ object ShiftAllowanceHelper {
         return DemoModeHelper.str(context, R.string.dur_hm_dec, h, m, dec)
     }
 
+    const val SALARY_MODE_MONTHLY = "monthly"
+    const val SALARY_MODE_HOURLY = "hourly"
+    const val DEFAULT_MONTHLY_DIVISOR = 163
+
+    private const val PREF_SALARY_MODE = "allowance_salary_mode"
+    private const val PREF_SALARY_VALUE = "allowance_salary_value"
+    private const val PREF_MONTHLY_DIVISOR = "allowance_monthly_divisor"
+
+    private const val RATE_EVENING = 0.15
+    private const val RATE_NIGHT = 0.40
+    private const val RATE_SATURDAY = 0.20
+    private const val RATE_SUNDAY = 1.00
+
+    fun getSalaryMode(context: Context): String {
+        val prefs = context.getSharedPreferences(ShiftDomainUtils.PREFS_NAME, Context.MODE_PRIVATE)
+        val raw = prefs.getString(PREF_SALARY_MODE, SALARY_MODE_MONTHLY)
+        return if (raw == SALARY_MODE_HOURLY) SALARY_MODE_HOURLY else SALARY_MODE_MONTHLY
+    }
+
+    fun getSalaryValue(context: Context): Double {
+        val prefs = context.getSharedPreferences(ShiftDomainUtils.PREFS_NAME, Context.MODE_PRIVATE)
+        val raw = prefs.getString(PREF_SALARY_VALUE, "").orEmpty().trim().replace(",", ".")
+        return raw.toDoubleOrNull()?.takeIf { it > 0.0 && it.isFinite() } ?: 0.0
+    }
+
+    fun getMonthlyDivisor(context: Context): Int {
+        val prefs = context.getSharedPreferences(ShiftDomainUtils.PREFS_NAME, Context.MODE_PRIVATE)
+        return prefs.getInt(PREF_MONTHLY_DIVISOR, DEFAULT_MONTHLY_DIVISOR).coerceIn(100, 220)
+    }
+
+    fun saveSalarySettings(
+        context: Context,
+        mode: String,
+        value: Double,
+        monthlyDivisor: Int = DEFAULT_MONTHLY_DIVISOR
+    ) {
+        val safeMode = if (mode == SALARY_MODE_HOURLY) SALARY_MODE_HOURLY else SALARY_MODE_MONTHLY
+        val safeDiv = monthlyDivisor.coerceIn(100, 220)
+        val editor = context.getSharedPreferences(ShiftDomainUtils.PREFS_NAME, Context.MODE_PRIVATE).edit()
+        editor.putString(PREF_SALARY_MODE, safeMode)
+        editor.putInt(PREF_MONTHLY_DIVISOR, safeDiv)
+        if (value > 0.0 && value.isFinite()) {
+            editor.putString(PREF_SALARY_VALUE, String.format(Locale.US, "%.2f", value))
+        } else {
+            editor.remove(PREF_SALARY_VALUE)
+        }
+        editor.apply()
+    }
+
+    fun clearSalarySettings(context: Context) {
+        context.getSharedPreferences(ShiftDomainUtils.PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .remove(PREF_SALARY_VALUE)
+            .apply()
+    }
+
+    fun resolveHourlyRate(context: Context): Double? {
+        val value = getSalaryValue(context)
+        if (value <= 0.0) return null
+        return if (getSalaryMode(context) == SALARY_MODE_HOURLY) {
+            value
+        } else {
+            val div = getMonthlyDivisor(context)
+            value / div.toDouble()
+        }
+    }
+
+    fun computeEuroEstimate(
+        context: Context,
+        summary: ShiftAllowanceSummary
+    ): AllowanceEuroEstimate? {
+        val hourly = resolveHourlyRate(context) ?: return null
+        val evening = (summary.eveningMinutes / 60.0) * hourly * RATE_EVENING
+        val night = (summary.nightMinutes / 60.0) * hourly * RATE_NIGHT
+        val saturday = (summary.saturdayMinutes / 60.0) * hourly * RATE_SATURDAY
+        val sunday = (summary.sundayMinutes / 60.0) * hourly * RATE_SUNDAY
+        val totalAllow = evening + night + saturday + sunday
+        val basePay = (summary.totalMinutes / 60.0) * hourly
+        return AllowanceEuroEstimate(
+            hourlyRate = hourly,
+            eveningEuros = evening,
+            nightEuros = night,
+            saturdayEuros = saturday,
+            sundayEuros = sunday,
+            totalAllowanceEuros = totalAllow,
+            basePayEuros = basePay,
+            totalGrossEstimateEuros = basePay + totalAllow
+        )
+    }
+
+    fun formatEuros(amount: Double, en: Boolean): String {
+        val safe = if (amount.isFinite()) amount else 0.0
+        val sep = if (en) "." else ","
+        val formatted = String.format(Locale.US, "%,.2f", safe)
+            .replace(",", " ")
+            .replace(".", sep)
+        return "$formatted €"
+    }
 }

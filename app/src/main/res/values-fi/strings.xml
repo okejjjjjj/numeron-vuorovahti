@@ -962,4 +962,21 @@
     <string name="yearly_csv_units_header">Yksikkö;Työpäivät;Vuorot;Tunnit</string>
     <string name="yearly_csv_shifts_header">Päivämäärä;Alku;Loppu;Tunnit;Tyyppi;Yksikkö;Muistiinpano</string>
     <string name="yearly_pdf_shifts_header">Vuoroluettelo</string>
+    <string name="allowance_salary_chip_add">+ Palkka-arvio</string>
+    <string name="allowance_salary_chip_edit">Muokkaa palkkaa</string>
+    <string name="allowance_salary_dialog_title">PALKKA- JA LISÄARVIO</string>
+    <string name="allowance_salary_dialog_sub">Syötä peruskuukausipalkkasi tai tuntipalkkasi nähdäksesi suuntaa-antavan euromääräisen arvion ilta-, yö-, lauantai- ja sunnuntailisistä. Tieto tallentuu vain tälle laitteelle.</string>
+    <string name="allowance_salary_mode_monthly">Kuukausipalkka (€/kk)</string>
+    <string name="allowance_salary_mode_hourly">Tuntipalkka (€/h)</string>
+    <string name="allowance_salary_amount_monthly">Peruspalkka (€/kk)</string>
+    <string name="allowance_salary_amount_hourly">Tuntipalkka (€/h)</string>
+    <string name="allowance_salary_divisor_label">Tuntipalkan jakaja</string>
+    <string name="allowance_salary_divisor_hint">SOTE-TES:ssä tuntipalkan jakaja on yleensä 163.</string>
+    <string name="allowance_salary_save">Tallenna</string>
+    <string name="allowance_salary_clear">Poista</string>
+    <string name="allowance_salary_invalid">Syötä kelvollinen positiivinen summa.</string>
+    <string name="allowance_euro_total_allowances">Lisät yhteensä (arvio)</string>
+    <string name="allowance_euro_gross_estimate">Peruspalkka (%1$s h) + lisät</string>
+    <string name="allowance_euro_rate_monthly_sub">Tuntipalkka %1$s/h (%2$s/kk ÷ %3$d) • suuntaa-antava bruttoarvio</string>
+    <string name="allowance_euro_rate_hourly_sub">Tuntipalkka %1$s/h • suuntaa-antava bruttoarvio</string>
 </resources>

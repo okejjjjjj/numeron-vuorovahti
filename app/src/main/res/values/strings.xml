@@ -962,4 +962,21 @@
     <string name="yearly_csv_units_header">Unit;Worked days;Shifts;Hours</string>
     <string name="yearly_csv_shifts_header">Date;Start;End;Hours;Type;Unit;Note</string>
     <string name="yearly_pdf_shifts_header">Shift log</string>
+    <string name="allowance_salary_chip_add">+ Pay est.</string>
+    <string name="allowance_salary_chip_edit">Edit pay</string>
+    <string name="allowance_salary_dialog_title">PAY &amp; ALLOWANCE ESTIMATE</string>
+    <string name="allowance_salary_dialog_sub">Enter your base monthly salary or hourly rate to see estimated euro amounts for evening, night, Saturday, and Sunday allowances. Stored only on this device.</string>
+    <string name="allowance_salary_mode_monthly">Monthly (€/mo)</string>
+    <string name="allowance_salary_mode_hourly">Hourly (€/h)</string>
+    <string name="allowance_salary_amount_monthly">Base monthly salary (€)</string>
+    <string name="allowance_salary_amount_hourly">Hourly rate (€/h)</string>
+    <string name="allowance_salary_divisor_label">Hourly divisor</string>
+    <string name="allowance_salary_divisor_hint">In Finnish SOTE-TES, the standard hourly rate divisor is 163.</string>
+    <string name="allowance_salary_save">Save</string>
+    <string name="allowance_salary_clear">Remove</string>
+    <string name="allowance_salary_invalid">Enter a valid positive amount.</string>
+    <string name="allowance_euro_total_allowances">Estimated allowances</string>
+    <string name="allowance_euro_gross_estimate">Base (%1$s h) + allowances</string>
+    <string name="allowance_euro_rate_monthly_sub">Hourly rate %1$s/h (%2$s/mo ÷ %3$d) • indicative gross estimate</string>
+    <string name="allowance_euro_rate_hourly_sub">Hourly rate %1$s/h • indicative gross estimate</string>
 </resources>
