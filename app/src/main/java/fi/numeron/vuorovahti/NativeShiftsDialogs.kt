@@ -128,6 +128,14 @@ internal fun NativeShiftsView.showMoreActionsSheet() {
         openShareMenu()
     }
 
+    addActionRow(
+        label = DemoModeHelper.str(context, R.string.yearly_menu_action),
+        iconRes = R.drawable.ic_list,
+        iconTintHex = accentHex
+    ) {
+        YearlyReportHelper.showDialog(context, displayedMonth.year)
+    }
+
     root.addView(
         createDialogCloseButton { dialog.dismiss() },
         LayoutParams(LayoutParams.MATCH_PARENT, dp(40)).apply { topMargin = dp(2) }

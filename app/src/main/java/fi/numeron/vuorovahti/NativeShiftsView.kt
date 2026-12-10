@@ -566,7 +566,8 @@ class NativeShiftsView(
             .joinToString(";") { "${it.id}:${it.type.name}" }
         val reqCacheTs = ShiftRequestsHelper.getRequestsCacheTimestamp(context)
         val dlVer = NumeronCacheStore.requestDeadlinesVersion
-        return "$displayedMonth|$en|$isDemo|$themeKey|$tinted|$morningRgb|$highlightOther|$homeUnit|$eveningRgb|$nightRgb|$showPeriods|$showHolidays|$showShortRest|$balanceEnabled|$balVer|$currentMonthLoaded|${adjacentLoadedMonths.size}|$anchor|$openChangesKey|$reqCacheTs|$dlVer|${LocalDate.now()}"
+        val notesVer = DayNotesManager.version
+        return "$displayedMonth|$en|$isDemo|$themeKey|$tinted|$morningRgb|$highlightOther|$homeUnit|$eveningRgb|$nightRgb|$showPeriods|$showHolidays|$showShortRest|$balanceEnabled|$balVer|$currentMonthLoaded|${adjacentLoadedMonths.size}|$anchor|$openChangesKey|$reqCacheTs|$dlVer|$notesVer|${LocalDate.now()}"
     }
 
     internal fun renderCalendarGridIfChanged(forceRender: Boolean = false) {

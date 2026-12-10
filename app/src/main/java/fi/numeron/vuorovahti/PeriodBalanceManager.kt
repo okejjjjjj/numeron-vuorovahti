@@ -311,6 +311,112 @@ object PeriodBalanceManager {
         return getBaseline(context, periodStart)?.plannedDays?.get(date)
     }
 
+    fun exportBaselinesJson(context: Context): JSONArray {
+        return synchronized(lock) {
+            ensureLoadedLocked(context)
+            val arr = JSONArray()
+            for (b in baselines.values.sortedBy { it.periodStart }) {
+                val obj = JSONObject().apply {
+                    put("periodStart", b.periodStart.toString())
+                    put("periodEnd", b.periodEnd.toString())
+                    put("manualOverride", b.manualOverride)
+                    put("updatedAtMs", b.updatedAtMs)
+                    put("isFrozen", b.isFrozen)
+                    if (b.frozenPlannedMinutes > 0) put("frozenPlannedMinutes", b.frozenPlannedMinutes)
+                    if (b.lastEffectiveMinutes != null) put("lastEffectiveMinutes", b.lastEffectiveMinutes)
+                    if (b.lastDiffMinutes != null) put("lastDiffMinutes", b.lastDiffMinutes)
+                    if (b.lastCreditedSickDays > 0) put("lastCreditedSickDays", b.lastCreditedSickDays)
+                    if (b.lastCreditedSickMinutes > 0) put("lastCreditedSickMinutes", b.lastCreditedSickMinutes)
+                }
+                val mArr = JSONArray()
+                for (m in b.capturedMonths.sorted()) mArr.put(m)
+                obj.put("capturedMonths", mArr)
+                val dArr = JSONArray()
+                for ((date, entry) in b.plannedDays.entries.sortedBy { it.key }) {
+                    dArr.put(
+                        JSONObject().apply {
+                            put("date", date.toString())
+                            put("minutes", entry.minutes)
+                            put("startText", entry.startText)
+                            put("endText", entry.endText)
+                        }
+                    )
+                }
+                obj.put("plannedDays", dArr)
+                arr.put(obj)
+            }
+            arr
+        }
+    }
+
+    fun importBaselinesJson(context: Context, arr: JSONArray?): Int {
+        if (arr == null || arr.length() == 0) return 0
+        var imported = 0
+        synchronized(lock) {
+            ensureLoadedLocked(context)
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                try {
+                    val start = LocalDate.parse(obj.optString("periodStart", ""))
+                    val end = try {
+                        LocalDate.parse(obj.optString("periodEnd", ""))
+                    } catch (_: Exception) {
+                        start.plusDays(ShiftDomainUtils.PERIOD_DAYS - 1L)
+                    }
+                    val months = mutableSetOf<String>()
+                    val mArr = obj.optJSONArray("capturedMonths")
+                    if (mArr != null) {
+                        for (j in 0 until mArr.length()) {
+                            val m = mArr.optString(j, "").trim()
+                            if (m.isNotEmpty()) months.add(m)
+                        }
+                    }
+                    val daysMap = LinkedHashMap<LocalDate, PlannedDayBaseline>()
+                    val dArr = obj.optJSONArray("plannedDays")
+                    if (dArr != null) {
+                        for (j in 0 until dArr.length()) {
+                            val dObj = dArr.optJSONObject(j) ?: continue
+                            val dDate = try { LocalDate.parse(dObj.optString("date", "")) } catch (_: Exception) { continue }
+                            val mins = dObj.optInt("minutes", 0)
+                            if (mins > 0) {
+                                daysMap[dDate] = PlannedDayBaseline(
+                                    minutes = mins,
+                                    startText = dObj.optString("startText", ""),
+                                    endText = dObj.optString("endText", "")
+                                )
+                            }
+                        }
+                    }
+                    val isFrozen = obj.optBoolean("isFrozen", false)
+                    val frozenPlan = obj.optInt("frozenPlannedMinutes", 0)
+                    val lastEff = if (obj.has("lastEffectiveMinutes") && !obj.isNull("lastEffectiveMinutes")) obj.optInt("lastEffectiveMinutes") else null
+                    val lastDiff = if (obj.has("lastDiffMinutes") && !obj.isNull("lastDiffMinutes")) obj.optInt("lastDiffMinutes") else null
+                    baselines[start] = PeriodBaseline(
+                        periodStart = start,
+                        periodEnd = end,
+                        plannedDays = daysMap,
+                        capturedMonths = months,
+                        manualOverride = obj.optBoolean("manualOverride", false),
+                        updatedAtMs = obj.optLong("updatedAtMs", System.currentTimeMillis()),
+                        isFrozen = isFrozen,
+                        frozenPlannedMinutes = frozenPlan,
+                        lastEffectiveMinutes = lastEff,
+                        lastDiffMinutes = lastDiff,
+                        lastCreditedSickDays = obj.optInt("lastCreditedSickDays", 0),
+                        lastCreditedSickMinutes = obj.optInt("lastCreditedSickMinutes", 0)
+                    )
+                    imported++
+                } catch (_: Exception) {
+                }
+            }
+            if (imported > 0) {
+                version++
+                persistLocked(context)
+            }
+        }
+        return imported
+    }
+
     private fun shiftDurationMinutes(date: LocalDate, shift: CalendarDisplayShift): Int =
         ShiftDomainUtils.shiftDurationMinutes(date, shift)
 

@@ -60,7 +60,8 @@ object SettingsDialogHelper {
         onManageChanges: () -> Unit,
         onTestNotification: (Int, Boolean?) -> Unit,
         onSaved: () -> Unit,
-        onBulletinsChanged: () -> Unit = {}
+        onBulletinsChanged: () -> Unit = {},
+        onImportBackup: (() -> Unit)? = null
     ) {
         val en = DemoModeHelper.isEnglish(context)
         val isDemoActive = DemoModeHelper.isDemoEnabled(context)
@@ -447,7 +448,17 @@ object SettingsDialogHelper {
         // =====================================================================
         // OSIO 4: TIETOJA & TUKI (secAbout) -> SettingsAboutTabBuilder.kt
         // =====================================================================
-        val aboutTab = SettingsAboutTabBuilder.build(context, secAbout, ui)
+        val aboutTab = SettingsAboutTabBuilder.build(
+            context = context,
+            secAbout = secAbout,
+            ui = ui,
+            onImportBackup = onImportBackup?.let { cb ->
+                {
+                    dialog.dismiss()
+                    cb.invoke()
+                }
+            }
+        )
         val billingHelper = aboutTab.billingHelper
         val versionSubTv = aboutTab.versionSubTv
 

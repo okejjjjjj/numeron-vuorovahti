@@ -38,6 +38,7 @@ import kotlinx.coroutines.Job
 import android.view.animation.DecelerateInterpolator
 import android.util.TypedValue
 import android.widget.LinearLayout
+import androidx.activity.result.contract.ActivityResultContracts
 
 class MainActivity : AppCompatActivity() {
 
@@ -80,6 +81,35 @@ class MainActivity : AppCompatActivity() {
     private var lastAppliedThemeKey: String = ""
     private var appliedLightTheme: Boolean = false
     private var appliedLangEn: Boolean = false
+
+    private val backupImportLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri == null) return@registerForActivityResult
+        val res = SettingsBackupManager.importFromUri(this, uri)
+        if (res.success) {
+            Toast.makeText(
+                this,
+                DemoModeHelper.str(this, R.string.backup_import_ok, res.prefsCount, res.notesCount, res.periodsCount),
+                Toast.LENGTH_LONG
+            ).show()
+            val appCtx = applicationContext
+            AppCoroutines.launchIo {
+                ShiftReminderScheduler.scheduleShiftReminders(appCtx)
+                ShiftWidgetProvider.updateAllWidgets(appCtx)
+                QuickStampTileService.requestTileUpdate(appCtx)
+            }
+            if (!applyAppThemeColors()) {
+                navigateToTab(currentTab)
+            }
+        } else {
+            Toast.makeText(
+                this,
+                res.errorMessage ?: DemoModeHelper.str(this, R.string.backup_import_invalid),
+                Toast.LENGTH_LONG
+            ).show()
+        }
+    }
 
     enum class Action {
         NONE, STAMP_IN, STAMP_OUT
@@ -472,6 +502,9 @@ class MainActivity : AppCompatActivity() {
                 onManageChanges = { CalendarChangeTracker.showManageChangesDialog(this) },
                 onTestNotification = { mins, livePill -> triggerTestReminderNotification(mins, livePill) },
                 onBulletinsChanged = { nativeStampView?.refreshBulletinsDisplay() },
+                onImportBackup = {
+                    backupImportLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+                },
                 onSaved = {
                     val appCtx = applicationContext
                     AppCoroutines.launchIo {

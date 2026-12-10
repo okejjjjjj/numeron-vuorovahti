@@ -30,6 +30,7 @@ import java.time.temporal.WeekFields
 import android.widget.Toast
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import android.widget.EditText
 
 private val GENERIC_SHIFT_NAMES = setOf(
     "aamu", "aamuvuoro", "ilta", "iltavuoro", "yö", "yövuoro",
@@ -282,6 +283,98 @@ internal fun NativeShiftsView.showSurroundingDaysListSheet(initialDate: LocalDat
                     LayoutParams(0, 1, 1f)
                 )
             }
+            val existingPersonalNote = DayNotesManager.getNote(context, entry.date)
+            fun openNoteEditorDialog() {
+                val noteRoot = LinearLayout(context).apply {
+                    orientation = VERTICAL
+                    setPadding(dp(20), dp(6), dp(20), dp(10))
+                }
+                noteRoot.addView(
+                    TextView(context).apply {
+                        text = "${DemoModeHelper.str(context, R.string.day_note_dialog_title)} • ${entry.date.format(FMT_DATE_PADDED)}"
+                        setTextColor(accentColor)
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                        setTypeface(typeface, Typeface.BOLD)
+                        letterSpacing = 0.06f
+                        setPadding(0, 0, 0, dp(10))
+                    }
+                )
+                val noteEdit = EditText(context).apply {
+                    setText(existingPersonalNote)
+                    hint = DemoModeHelper.str(context, R.string.day_note_hint)
+                    setTextColor(primaryColor)
+                    setHintTextColor(mutedColor)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+                    minLines = 3
+                    maxLines = 6
+                    gravity = Gravity.TOP or Gravity.START
+                    background = UiStyleHelper.hairlineBg(context, altBg, 10f)
+                    setPadding(dp(12), dp(10), dp(12), dp(10))
+                }
+                noteRoot.addView(noteEdit, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(12) })
+                val noteDialog = UiStyleHelper.createBottomSheetDialog(context, noteRoot)
+                val btnRow = LinearLayout(context).apply { orientation = HORIZONTAL }
+                if (existingPersonalNote.isNotEmpty()) {
+                    val btnDel = Button(context).apply {
+                        text = DemoModeHelper.str(context, R.string.day_note_delete)
+                        isAllCaps = false
+                        setTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.negativeColors(context).third))
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+                        setTypeface(typeface, Typeface.BOLD)
+                        background = UiStyleHelper.rippleHairlineBg(context, UiStyleHelper.negativeColors(context).first, 10f, strokeHex = UiStyleHelper.negativeColors(context).second)
+                        setOnClickListener {
+                            UiStyleHelper.performTickHaptic(it)
+                            DayNotesManager.setNote(context, entry.date, "")
+                            noteDialog.dismiss()
+                            renderCalendarGridIfChanged()
+                            renderEntries(entries, entry.date, cachedUserRequests)
+                        }
+                    }
+                    btnRow.addView(btnDel, LayoutParams(0, dp(42), 1f).apply { marginEnd = dp(8) })
+                }
+                val btnSave = Button(context).apply {
+                    text = DemoModeHelper.str(context, R.string.day_note_save)
+                    isAllCaps = false
+                    setTextColor(android.graphics.Color.WHITE)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+                    setTypeface(typeface, Typeface.BOLD)
+                    background = UiStyleHelper.rippleGradientRoundedBg(context, "#2090D8", "#1675B5", 10f)
+                    setOnClickListener {
+                        UiStyleHelper.performTickHaptic(it)
+                        DayNotesManager.setNote(context, entry.date, noteEdit.text?.toString().orEmpty())
+                        noteDialog.dismiss()
+                        renderCalendarGridIfChanged()
+                        renderEntries(entries, entry.date, cachedUserRequests)
+                    }
+                }
+                btnRow.addView(btnSave, LayoutParams(0, dp(42), 1f))
+                noteRoot.addView(btnRow, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+                noteDialog.show()
+            }
+
+            val noteChip = TextView(context).apply {
+                text = if (existingPersonalNote.isNotEmpty()) {
+                    DemoModeHelper.str(context, R.string.day_note_chip_edit)
+                } else {
+                    DemoModeHelper.str(context, R.string.day_note_chip_add)
+                }
+                setTextColor(if (existingPersonalNote.isNotEmpty()) UiStyleHelper.parseColorCached("#D97706") else softColor)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+                setTypeface(typeface, Typeface.BOLD)
+                background = UiStyleHelper.rippleHairlineBg(context, btnBg, 99f)
+                setPadding(dp(8), dp(3), dp(8), dp(3))
+                setOnClickListener {
+                    UiStyleHelper.performTickHaptic(it)
+                    openNoteEditorDialog()
+                }
+            }
+            dayHeaderRow.addView(
+                noteChip,
+                LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
+                    marginStart = dp(6)
+                }
+            )
+
             if ((DemoModeHelper.isDemoEnabled(context) || UrlNormalizer.getSavedBaseUrl(context).isNotBlank()) &&
                 !isNewRequestBlockedForPeriod(entry.date)
             ) {
@@ -694,7 +787,27 @@ internal fun NativeShiftsView.showSurroundingDaysListSheet(initialDate: LocalDat
                 dayCard.addView(reqSub)
             }
 
-            if (entry.shifts.isEmpty() && entry.absences.isEmpty() && entry.comments.isEmpty() && mergedDayRequests.isEmpty() && (weekHasWorkOrAbsence || entry.otherRequests.isEmpty())) {
+            if (existingPersonalNote.isNotEmpty()) {
+                dayHasContent = true
+                val (wBg, wBd, wFg) = UiStyleHelper.warningColors(context)
+                dayCard.addView(
+                    TextView(context).apply {
+                        text = DemoModeHelper.str(context, R.string.day_note_prefix, existingPersonalNote)
+                        setTextColor(UiStyleHelper.parseColorCached(wFg))
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                        setTypeface(typeface, Typeface.BOLD)
+                        background = UiStyleHelper.rippleHairlineBg(context, wBg, 8f, strokeHex = wBd)
+                        setPadding(dp(10), dp(6), dp(10), dp(6))
+                        setOnClickListener {
+                            UiStyleHelper.performTickHaptic(it)
+                            openNoteEditorDialog()
+                        }
+                    },
+                    LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6) }
+                )
+            }
+
+            if (existingPersonalNote.isEmpty() && entry.shifts.isEmpty() && entry.absences.isEmpty() && entry.comments.isEmpty() && mergedDayRequests.isEmpty() && (weekHasWorkOrAbsence || entry.otherRequests.isEmpty())) {
                 dayCard.addView(
                     TextView(context).apply {
                         text = DemoModeHelper.str(context, R.string.ui_be5b76af)
