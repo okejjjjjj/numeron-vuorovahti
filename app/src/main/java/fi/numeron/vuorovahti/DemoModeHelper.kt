@@ -510,8 +510,14 @@ object DemoModeHelper {
     fun resolveHomeUnitName(context: Context): String {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         return if (isDemoEnabled(context)) {
-            prefs.getString(KEY_DEMO_HOME_UNIT, null)?.takeIf { it.isNotBlank() }
-                ?: str(context, R.string.ui_121a8b54)
+            val saved = prefs.getString(KEY_DEMO_HOME_UNIT, null)?.trim().orEmpty()
+            val defaultFi = strByLang(context, false, R.string.ui_121a8b54)
+            val defaultEn = strByLang(context, true, R.string.ui_121a8b54)
+            if (saved.isEmpty() || saved.equals(defaultFi, ignoreCase = true) || saved.equals(defaultEn, ignoreCase = true)) {
+                str(context, R.string.ui_121a8b54)
+            } else {
+                saved
+            }
         } else {
             prefs.getString("home_unit_name", "").orEmpty()
         }
@@ -978,6 +984,34 @@ object DemoModeHelper {
                 belongsToSeries = false,
                 approvedBy = "",
                 approvedDateMs = null
+            ),
+            PersonRequestItem(
+                id = 3,
+                type = str(context, R.string.ui_165e7136),
+                dateFrom = today.minusDays(8),
+                dateTo = today.minusDays(8),
+                timeFromText = "",
+                timeToText = "",
+                info = "",
+                statusCode = 50,
+                statusDescription = str(context, R.string.req_status_approved),
+                belongsToSeries = false,
+                approvedBy = "esimies@organisaatio.fi",
+                approvedDateMs = nowMs - 86_400_000L * 14
+            ),
+            PersonRequestItem(
+                id = 4,
+                type = str(context, R.string.demo_req_type_evening),
+                dateFrom = today.minusDays(16),
+                dateTo = today.minusDays(16),
+                timeFromText = "",
+                timeToText = "",
+                info = "",
+                statusCode = 80,
+                statusDescription = str(context, R.string.req_status_rejected),
+                belongsToSeries = false,
+                approvedBy = "esimies@organisaatio.fi",
+                approvedDateMs = nowMs - 86_400_000L * 21
             )
         ).filter { it.id !in deletedIds && it.id !in customIds }
 

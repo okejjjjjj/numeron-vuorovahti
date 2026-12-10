@@ -398,7 +398,16 @@ class NativeRequestsView(
             topLoadingBar.visibility = View.INVISIBLE
             txtStatus.text = DemoModeHelper.str(context, R.string.settings_org_preview_demo)
             val demoItems = DemoModeHelper.generateDemoRequests(context)
-            renderRequestsIfChanged(if (filter == "removed") emptyList() else demoItems)
+            val today = LocalDate.now()
+            val filteredDemo = when (filter) {
+                "removed" -> emptyList()
+                "old" -> demoItems
+                    .filter { (it.dateTo ?: it.dateFrom)?.isBefore(today) == true }
+                    .sortedByDescending { it.dateFrom ?: LocalDate.MIN }
+                else -> demoItems
+                    .filter { (it.dateTo ?: it.dateFrom)?.isBefore(today) != true }
+            }
+            renderRequestsIfChanged(filteredDemo)
             return
         }
 
