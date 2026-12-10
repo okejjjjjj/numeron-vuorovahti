@@ -234,6 +234,7 @@ internal fun NativeShiftsView.showShiftSearchSheet() {
     var loadedNotesMap: Map<LocalDate, String> = emptyMap()
     var loadedCompsMap: Map<LocalDate, DayCompensation> = emptyMap()
     var loadedRequestsList: List<PersonRequestItem> = emptyList()
+    var loadedNumeronCommentsMap: Map<LocalDate, List<String>> = emptyMap()
 
     fun jumpToDate(targetDate: LocalDate) {
         dialog.dismiss()
@@ -344,6 +345,7 @@ internal fun NativeShiftsView.showShiftSearchSheet() {
                 addAll(loadedDaysMap.keys)
                 addAll(loadedNotesMap.keys)
                 addAll(loadedCompsMap.keys)
+                addAll(loadedNumeronCommentsMap.keys)
             }
             val sortedDates = allDates.sortedDescending()
             for (d in sortedDates) {
@@ -382,7 +384,7 @@ internal fun NativeShiftsView.showShiftSearchSheet() {
                         }
                     }
                     var matchedDayComment = false
-                    for (c in day.comments) {
+                    for (c in loadedNumeronCommentsMap[d].orEmpty()) {
                         val cTrim = c.trim()
                         if (cTrim.isEmpty()) continue
                         if (dateHit || cTrim.lowercase().contains(qLower) || qLower.contains("komm") || qLower.contains("comm") || qLower.contains("numeron")) {
@@ -552,8 +554,9 @@ internal fun NativeShiftsView.showShiftSearchSheet() {
         } else if (selectedFilter == "NOTES") {
             val noteDates = LinkedHashSet<LocalDate>().apply {
                 addAll(loadedNotesMap.keys)
+                addAll(loadedNumeronCommentsMap.keys)
                 loadedDaysMap.forEach { (d, day) ->
-                    if (day.hasCommentCircle || day.comments.isNotEmpty()) add(d)
+                    if (day.hasCommentCircle) add(d)
                 }
             }.sortedDescending()
             for (d in noteDates) {
@@ -562,7 +565,7 @@ internal fun NativeShiftsView.showShiftSearchSheet() {
                 val note = loadedNotesMap[d].orEmpty()
                 val day = loadedDaysMap[d]
                 val shiftPart = day?.shifts?.firstOrNull()?.let { "${it.startText}–${it.endText}" }.orEmpty()
-                val numeronComments = day?.comments.orEmpty().map { it.trim() }.filter { it.isNotEmpty() }
+                val numeronComments = loadedNumeronCommentsMap[d].orEmpty().map { it.trim() }.filter { it.isNotEmpty() }
                 val textParts = mutableListOf<String>()
                 if (note.isNotEmpty()) {
                     textParts.add(DemoModeHelper.str(context, R.string.search_prefix_own_note, note.take(64)))
@@ -791,7 +794,8 @@ internal fun NativeShiftsView.showShiftSearchSheet() {
             val allNotes = DayNotesManager.getAllNotes(context)
             val allComps = DayNotesManager.getAllCompensations(context)
             val allReqs = ShiftRequestsHelper.loadDistinctUserRequests(context)
-            arrayOf<Any>(map, monthsWithData, horizon, allNotes, allComps, allReqs)
+            val allNumeronComments = NumeronCacheStore.loadNumeronComments(context)
+            arrayOf<Any>(map, monthsWithData, horizon, allNotes, allComps, allReqs, allNumeronComments)
         }
         if (dialog.isShowing) {
             @Suppress("UNCHECKED_CAST")
@@ -805,6 +809,8 @@ internal fun NativeShiftsView.showShiftSearchSheet() {
             loadedCompsMap = collected[4] as Map<LocalDate, DayCompensation>
             @Suppress("UNCHECKED_CAST")
             loadedRequestsList = collected[5] as List<PersonRequestItem>
+            @Suppress("UNCHECKED_CAST")
+            loadedNumeronCommentsMap = collected[6] as Map<LocalDate, List<String>>
             renderFilterResults()
             filterScroll.post { updateFilterScrollHint() }
         }

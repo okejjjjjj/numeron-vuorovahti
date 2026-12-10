@@ -570,6 +570,67 @@ internal object NumeronCacheStore {
         return if (file.exists()) file.lastModified() else 0L
     }
 
+    private fun numeronCommentsCacheFile(context: Context): File =
+        File(context.applicationContext.cacheDir, "vv_numeron_comments.json")
+
+    fun saveNumeronComments(context: Context, entries: List<DayListEntry>) {
+        if (DemoModeHelper.isDemoEnabled(context) || entries.isEmpty()) return
+        try {
+            val file = numeronCommentsCacheFile(context)
+            val root = if (file.exists()) {
+                try { JSONObject(file.readText(Charsets.UTF_8)) } catch (_: Exception) { JSONObject() }
+            } else {
+                JSONObject()
+            }
+            var changed = false
+            for (e in entries) {
+                val key = e.date.toString()
+                val cleaned = e.comments.map { it.trim() }.filter { it.isNotEmpty() }
+                if (cleaned.isNotEmpty()) {
+                    val arr = JSONArray()
+                    cleaned.forEach { arr.put(it) }
+                    val newStr = arr.toString()
+                    if (root.optJSONArray(key)?.toString() != newStr) {
+                        root.put(key, arr)
+                        changed = true
+                    }
+                } else if (root.has(key)) {
+                    root.remove(key)
+                    changed = true
+                }
+            }
+            if (changed) {
+                writeFileAtomically(file, root.toString())
+            }
+        } catch (_: Exception) {
+        }
+    }
+
+    fun loadNumeronComments(context: Context): Map<LocalDate, List<String>> {
+        if (DemoModeHelper.isDemoEnabled(context)) return emptyMap()
+        return try {
+            val file = numeronCommentsCacheFile(context)
+            if (!file.exists()) return emptyMap()
+            val root = JSONObject(file.readText(Charsets.UTF_8))
+            val out = LinkedHashMap<LocalDate, List<String>>()
+            val keys = root.keys()
+            while (keys.hasNext()) {
+                val k = keys.next()
+                val d = try { LocalDate.parse(k) } catch (_: Exception) { continue }
+                val arr = root.optJSONArray(k) ?: continue
+                val list = ArrayList<String>(arr.length())
+                for (i in 0 until arr.length()) {
+                    val s = arr.optString(i, "").trim()
+                    if (s.isNotEmpty()) list.add(s)
+                }
+                if (list.isNotEmpty()) out[d] = list
+            }
+            out
+        } catch (_: Exception) {
+            emptyMap()
+        }
+    }
+
     fun getMonthCacheSavedAtMs(context: Context, year: Int, month: Int): Long {
         val file = monthCacheFile(context, year, month)
         return if (file.exists()) file.lastModified() else 0L

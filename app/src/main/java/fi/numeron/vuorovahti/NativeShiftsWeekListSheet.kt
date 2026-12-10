@@ -879,6 +879,9 @@ internal fun NativeShiftsView.showSurroundingDaysListSheet(initialDate: LocalDat
                 NumeronApiClient.fetchDayListEntries(context, targetAnchor)
             }
             val cachedUserRequests = withContext(Dispatchers.IO) {
+                if (list != null) {
+                    NumeronCacheStore.saveNumeronComments(context, list)
+                }
                 ShiftRequestsHelper.loadDistinctUserRequests(context)
             }
             if (dialog.isShowing && activeAnchor == targetAnchor) {
