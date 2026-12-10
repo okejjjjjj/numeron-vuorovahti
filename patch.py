@@ -223,7 +223,7 @@ internal fun NativeShiftsView.showShiftSearchSheet() {
     var loadedYearMonths: Set<YearMonth> = emptySet()
     var maxKnownDate: LocalDate = LocalDate.now()
     var loadedNotesMap: Map<LocalDate, String> = emptyMap()
-    var loadedCompsMap: Map<LocalDate, DayNotesManager.DayCompensation> = emptyMap()
+    var loadedCompsMap: Map<LocalDate, DayCompensation> = emptyMap()
     var loadedRequestsList: List<PersonRequestItem> = emptyList()
 
     fun jumpToDate(targetDate: LocalDate) {
@@ -397,7 +397,7 @@ internal fun NativeShiftsView.showShiftSearchSheet() {
                 for (item in loadedRequestsList) {
                     if (rows.size >= 30) break
                     val statusStr = ShiftRequestsHelper.resolveStatusLabel(context, item)
-                    val reqHay = "${item.type} ${item.comment} $statusStr".lowercase()
+                    val reqHay = "${item.type} ${item.info} $statusStr".lowercase()
                     if (reqHay.contains(qLower)) {
                         val sDate = item.dateFrom ?: continue
                         val eDate = item.dateTo ?: sDate
@@ -409,7 +409,7 @@ internal fun NativeShiftsView.showShiftSearchSheet() {
                             "$dowStart ${sDate.format(FMT_SHORT_DATE)} – $dowEnd ${eDate.format(FMT_SHORT_DATE)}"
                         }
                         val typeLabel = item.type.ifBlank { DemoModeHelper.str(context, R.string.ui_2b9745b6) }
-                        val sub = listOf(typeLabel, item.comment, statusStr).filter { it.isNotBlank() }.joinToString(" • ")
+                        val sub = listOf(typeLabel, item.info, statusStr).filter { it.isNotBlank() }.joinToString(" • ")
                         rows.add(SearchRow(sDate, rangeTitle, sub, accentHex))
                     }
                 }
@@ -753,7 +753,7 @@ internal fun NativeShiftsView.showShiftSearchSheet() {
             @Suppress("UNCHECKED_CAST")
             loadedNotesMap = collected[3] as Map<LocalDate, String>
             @Suppress("UNCHECKED_CAST")
-            loadedCompsMap = collected[4] as Map<LocalDate, DayNotesManager.DayCompensation>
+            loadedCompsMap = collected[4] as Map<LocalDate, DayCompensation>
             @Suppress("UNCHECKED_CAST")
             loadedRequestsList = collected[5] as List<PersonRequestItem>
             renderFilterResults()
