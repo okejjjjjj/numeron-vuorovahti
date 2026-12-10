@@ -1,25 +1,28 @@
 #!/usr/bin/env python3
-# Numeron Vuorovahti - Päivälistan hillitty '+'-nappi: Muistiinpano tai Kertakorvaus (€) (patch.py)
+# Numeron Vuorovahti - Demotilan elävöittäminen uusilla ominaisuuksilla (patch.py)
 #
 # 1. DayNotesManager.kt:
-#    - Lisää euromääräisten kertakorvausten (DayCompensation: amountEuros + label) atomisen
-#      tallennuksen tiedostoon `vv_day_compensations.json` (vanha `vv_day_notes.json` säilyy
-#      täysin ennallaan).
-#    - Lisää ajanjakson korvausten summauksen sekä JSON-vienti/tuontimetodit.
-# 2. NativeShiftsWeekListSheet.kt:
-#    - Korvaa ison "+ Muistiinpano"-pillerin hillityllä pyöreällä "+"-napilla (28dp × 28dp).
-#    - "+"-nappi avaa valintavalikon: Muistiinpano tai Kertakorvaus (€, esim. hälytysraha).
-#    - Lisää korvauseditorin (summa €, selite + pikavalinnat Hälytysraha / Vuoronvaihto,
-#      tallennus ja poisto) sekä vihreän korvauskortin päivän tietoihin.
-# 3. NativeShiftsGridRenderer.kt:
-#    - Lisää pienen vihreän merkkipisteen (#10B981) kalenteriruutuun päiville, joilla on korvaus.
-# 4. ShiftSummaryCardsHelper.kt & NativeShiftsDialogs.kt:
-#    - Näyttää jakson / kuukauden kertakorvaukset lisäkortissa ja laskee ne mukaan
-#      euromääräiseen arvioon.
-# 5. SettingsBackupManager.kt:
-#    - Sisällyttää kertakorvaukset ("dayCompensations") JSON-varmuuskopioon ja palautukseen.
-# 6. values/strings.xml & values-fi/strings.xml:
-#    - Lisää lokalisoidut merkkijonot suomeksi ja englanniksi.
+#    - Eristää demotilan muistiinpanot ja kertakorvaukset omiin tiedostoihinsa
+#      (`vv_demo_day_notes.json` ja `vv_demo_day_compensations.json`), jotta demoesimerkit
+#      eivät koskaan sotke oikean käyttäjän omia merkintöjä.
+#    - Lisää `clearDemoData(context)`-siivousmetodin.
+# 2. ShiftAllowanceHelper.kt:
+#    - Eristää demotilan esimerkkipalkan omiin `demo_allowance_salary_*`-avaimiin
+#      ja lisää `clearDemoSalarySettings(context)`-metodin.
+# 3. DemoModeHelper.kt:
+#    - Lisää versioidun alustuksen (`seedDemoExtrasIfNeeded`) `ensureDemoSessionInitialized()`-
+#      funktioon, jolloin sovelluksen päivityksessä (sekä uusilla että nykyisillä demokäyttäjillä)
+#      demoon ilmaantuvat automaattisesti:
+#        * 3 esimerkkimuistiinpanoa (tänään, -2 pv, +2 pv) -> näkyvät kalenterissa,
+#          viikkolistassa ja vuosikoosteessa.
+#        * 2 esimerkkikertakorvausta (-6 pv: 130 € Hälytysraha, +1 pv: 60 € Vuoronvaihto) ->
+#          näkyvät kalenterissa, viikkolistassa ja lisäkortissa.
+#        * Esimerkkipalkka (2 950 €/kk, jakaja 163) -> lisien euroarviot ja bruttoarvio
+#          näkyvät heti jakso- ja kuukausiyhteenvedossa.
+#    - `clearDemoDataOnExit()` siivoaa demo-muistiinpanot, demo-kertakorvaukset,
+#      demo-palkan ja seed-avaimet siististi pois oikealle tilille siirryttäessä.
+# 4. values/strings.xml & values-fi/strings.xml:
+#    - Lisää lokalisoidut esimerkkimuistiinpanojen tekstit suomeksi ja englanniksi.
 #
 # Huom: app/build.gradle.kts-versiota ei koroteta, koska .github/workflows/build.yml hoitaa versionkorotuksen.
 
@@ -80,15 +83,19 @@ data class DayCompensation(
 /**
  * Paikalliset päivä- ja vuorokohtaiset muistiinpanot sekä euromääräiset kertakorvaukset
  * (esim. hälytysraha, vuoronvaihtokorvaus).
- * Tallennetaan atomisesti JSON-tiedostoihin sovelluksen sisäiseen tallennustilaan.
+ * Demotila käyttää erillisiä tiedostoja, jotta demoesimerkit eivät koskaan sotke oikean
+ * käyttäjän omia merkintöjä.
  */
 object DayNotesManager {
 
     private const val FILE_NAME = "vv_day_notes.json"
+    private const val DEMO_FILE_NAME = "vv_demo_day_notes.json"
     private const val COMP_FILE_NAME = "vv_day_compensations.json"
+    private const val DEMO_COMP_FILE_NAME = "vv_demo_day_compensations.json"
+
     private val lock = Any()
-    private var loaded: Boolean = false
-    private var compLoaded: Boolean = false
+    private var loadedForDemo: Boolean? = null
+    private var compLoadedForDemo: Boolean? = null
     private val notes = LinkedHashMap<LocalDate, String>()
     private val compensations = LinkedHashMap<LocalDate, DayCompensation>()
 
@@ -96,17 +103,20 @@ object DayNotesManager {
     var version: Long = 0L
         private set
 
-    private fun storageFile(context: Context): File =
-        File(context.applicationContext.filesDir, FILE_NAME)
+    private fun isDemo(context: Context): Boolean = DemoModeHelper.isDemoEnabled(context)
 
-    private fun compStorageFile(context: Context): File =
-        File(context.applicationContext.filesDir, COMP_FILE_NAME)
+    private fun storageFile(context: Context, demo: Boolean): File =
+        File(context.applicationContext.filesDir, if (demo) DEMO_FILE_NAME else FILE_NAME)
 
-    private fun ensureLoadedLocked(context: Context) {
-        if (loaded) return
-        loaded = true
+    private fun compStorageFile(context: Context, demo: Boolean): File =
+        File(context.applicationContext.filesDir, if (demo) DEMO_COMP_FILE_NAME else COMP_FILE_NAME)
+
+    private fun ensureLoadedLocked(context: Context, demo: Boolean) {
+        if (loadedForDemo == demo) return
+        loadedForDemo = demo
+        notes.clear()
         try {
-            val file = storageFile(context)
+            val file = storageFile(context, demo)
             if (!file.exists()) return
             val root = JSONObject(file.readText(Charsets.UTF_8))
             val keys = root.keys()
@@ -122,11 +132,12 @@ object DayNotesManager {
         }
     }
 
-    private fun ensureCompLoadedLocked(context: Context) {
-        if (compLoaded) return
-        compLoaded = true
+    private fun ensureCompLoadedLocked(context: Context, demo: Boolean) {
+        if (compLoadedForDemo == demo) return
+        compLoadedForDemo = demo
+        compensations.clear()
         try {
-            val file = compStorageFile(context)
+            val file = compStorageFile(context, demo)
             if (!file.exists()) return
             val root = JSONObject(file.readText(Charsets.UTF_8))
             val keys = root.keys()
@@ -144,7 +155,7 @@ object DayNotesManager {
         }
     }
 
-    private fun persistLocked(context: Context) {
+    private fun persistLocked(context: Context, demo: Boolean) {
         try {
             val root = JSONObject()
             for ((date, text) in notes.entries.sortedBy { it.key }) {
@@ -152,12 +163,12 @@ object DayNotesManager {
                     root.put(date.toString(), text.trim())
                 }
             }
-            ShiftDomainUtils.writeFileAtomically(storageFile(context), root.toString())
+            ShiftDomainUtils.writeFileAtomically(storageFile(context, demo), root.toString())
         } catch (_: Exception) {
         }
     }
 
-    private fun persistCompLocked(context: Context) {
+    private fun persistCompLocked(context: Context, demo: Boolean) {
         try {
             val root = JSONObject()
             for ((date, comp) in compensations.entries.sortedBy { it.key }) {
@@ -171,29 +182,48 @@ object DayNotesManager {
                     )
                 }
             }
-            ShiftDomainUtils.writeFileAtomically(compStorageFile(context), root.toString())
+            ShiftDomainUtils.writeFileAtomically(compStorageFile(context, demo), root.toString())
         } catch (_: Exception) {
         }
     }
 
+    fun clearDemoData(context: Context) {
+        synchronized(lock) {
+            try { storageFile(context, demo = true).delete() } catch (_: Exception) {}
+            try { compStorageFile(context, demo = true).delete() } catch (_: Exception) {}
+            if (loadedForDemo == true) {
+                notes.clear()
+                loadedForDemo = null
+            }
+            if (compLoadedForDemo == true) {
+                compensations.clear()
+                compLoadedForDemo = null
+            }
+            version++
+        }
+    }
+
     fun getNote(context: Context, date: LocalDate): String {
+        val demo = isDemo(context)
         return synchronized(lock) {
-            ensureLoadedLocked(context)
+            ensureLoadedLocked(context, demo)
             notes[date].orEmpty()
         }
     }
 
     fun hasNote(context: Context, date: LocalDate): Boolean {
+        val demo = isDemo(context)
         return synchronized(lock) {
-            ensureLoadedLocked(context)
+            ensureLoadedLocked(context, demo)
             !notes[date].isNullOrBlank()
         }
     }
 
     fun setNote(context: Context, date: LocalDate, rawText: String) {
+        val demo = isDemo(context)
         val cleaned = rawText.trim()
         synchronized(lock) {
-            ensureLoadedLocked(context)
+            ensureLoadedLocked(context, demo)
             val prev = notes[date].orEmpty()
             if (cleaned == prev) return
             if (cleaned.isEmpty()) {
@@ -202,20 +232,22 @@ object DayNotesManager {
                 notes[date] = cleaned
             }
             version++
-            persistLocked(context)
+            persistLocked(context, demo)
         }
     }
 
     fun getNotesForYear(context: Context, year: Int): Map<LocalDate, String> {
+        val demo = isDemo(context)
         return synchronized(lock) {
-            ensureLoadedLocked(context)
+            ensureLoadedLocked(context, demo)
             notes.filterKeys { it.year == year }.toSortedMap()
         }
     }
 
     fun exportNotesJson(context: Context): JSONObject {
+        val demo = isDemo(context)
         return synchronized(lock) {
-            ensureLoadedLocked(context)
+            ensureLoadedLocked(context, demo)
             val obj = JSONObject()
             for ((date, text) in notes.entries.sortedBy { it.key }) {
                 if (text.isNotBlank()) {
@@ -228,9 +260,10 @@ object DayNotesManager {
 
     fun importNotesJson(context: Context, obj: JSONObject?): Int {
         if (obj == null) return 0
+        val demo = isDemo(context)
         var imported = 0
         synchronized(lock) {
-            ensureLoadedLocked(context)
+            ensureLoadedLocked(context, demo)
             val keys = obj.keys()
             while (keys.hasNext()) {
                 val key = keys.next()
@@ -243,30 +276,33 @@ object DayNotesManager {
             }
             if (imported > 0) {
                 version++
-                persistLocked(context)
+                persistLocked(context, demo)
             }
         }
         return imported
     }
 
     fun getCompensation(context: Context, date: LocalDate): DayCompensation? {
+        val demo = isDemo(context)
         return synchronized(lock) {
-            ensureCompLoadedLocked(context)
+            ensureCompLoadedLocked(context, demo)
             compensations[date]
         }
     }
 
     fun hasCompensation(context: Context, date: LocalDate): Boolean {
+        val demo = isDemo(context)
         return synchronized(lock) {
-            ensureCompLoadedLocked(context)
+            ensureCompLoadedLocked(context, demo)
             compensations[date] != null
         }
     }
 
     fun setCompensation(context: Context, date: LocalDate, amountEuros: Double, rawLabel: String) {
+        val demo = isDemo(context)
         val cleanedLabel = rawLabel.trim()
         synchronized(lock) {
-            ensureCompLoadedLocked(context)
+            ensureCompLoadedLocked(context, demo)
             val prev = compensations[date]
             if (amountEuros <= 0.0 || !amountEuros.isFinite()) {
                 if (prev == null) return
@@ -277,7 +313,7 @@ object DayNotesManager {
                 compensations[date] = next
             }
             version++
-            persistCompLocked(context)
+            persistCompLocked(context, demo)
         }
     }
 
@@ -290,8 +326,9 @@ object DayNotesManager {
         startDate: LocalDate,
         endDate: LocalDate
     ): Map<LocalDate, DayCompensation> {
+        val demo = isDemo(context)
         return synchronized(lock) {
-            ensureCompLoadedLocked(context)
+            ensureCompLoadedLocked(context, demo)
             compensations.filterKeys { !it.isBefore(startDate) && !it.isAfter(endDate) }.toSortedMap()
         }
     }
@@ -301,8 +338,9 @@ object DayNotesManager {
         startDate: LocalDate,
         endDate: LocalDate
     ): Double {
+        val demo = isDemo(context)
         return synchronized(lock) {
-            ensureCompLoadedLocked(context)
+            ensureCompLoadedLocked(context, demo)
             var total = 0.0
             for ((d, c) in compensations) {
                 if (!d.isBefore(startDate) && !d.isAfter(endDate)) {
@@ -314,8 +352,9 @@ object DayNotesManager {
     }
 
     fun exportCompensationsJson(context: Context): JSONObject {
+        val demo = isDemo(context)
         return synchronized(lock) {
-            ensureCompLoadedLocked(context)
+            ensureCompLoadedLocked(context, demo)
             val obj = JSONObject()
             for ((date, comp) in compensations.entries.sortedBy { it.key }) {
                 if (comp.amountEuros > 0.0 && comp.amountEuros.isFinite()) {
@@ -334,9 +373,10 @@ object DayNotesManager {
 
     fun importCompensationsJson(context: Context, obj: JSONObject?): Int {
         if (obj == null) return 0
+        val demo = isDemo(context)
         var imported = 0
         synchronized(lock) {
-            ensureCompLoadedLocked(context)
+            ensureCompLoadedLocked(context, demo)
             val keys = obj.keys()
             while (keys.hasNext()) {
                 val key = keys.next()
@@ -351,7 +391,7 @@ object DayNotesManager {
             }
             if (imported > 0) {
                 version++
-                persistCompLocked(context)
+                persistCompLocked(context, demo)
             }
         }
         return imported
@@ -359,406 +399,213 @@ object DayNotesManager {
 }
 '''
 
-WEEK_LIST_HEADER_BLOCK = r'''            val existingPersonalNote = DayNotesManager.getNote(context, entry.date)
-            val existingCompensation = DayNotesManager.getCompensation(context, entry.date)
+SALARY_METHODS_ISOLATED = r'''    const val SALARY_MODE_MONTHLY = "monthly"
+    const val SALARY_MODE_HOURLY = "hourly"
+    const val DEFAULT_MONTHLY_DIVISOR = 163
 
-            fun openNoteEditorDialog() {
-                val noteRoot = LinearLayout(context).apply {
-                    orientation = VERTICAL
-                    setPadding(dp(20), dp(6), dp(20), dp(10))
-                }
-                noteRoot.addView(
-                    TextView(context).apply {
-                        text = "${DemoModeHelper.str(context, R.string.day_note_dialog_title)} • ${entry.date.format(FMT_DATE_PADDED)}"
-                        setTextColor(accentColor)
-                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-                        setTypeface(typeface, Typeface.BOLD)
-                        letterSpacing = 0.06f
-                        setPadding(0, 0, 0, dp(10))
-                    }
-                )
-                val noteEdit = EditText(context).apply {
-                    setText(existingPersonalNote)
-                    hint = DemoModeHelper.str(context, R.string.day_note_hint)
-                    setTextColor(primaryColor)
-                    setHintTextColor(mutedColor)
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-                    minLines = 3
-                    maxLines = 6
-                    gravity = Gravity.TOP or Gravity.START
-                    background = UiStyleHelper.hairlineBg(context, altBg, 10f)
-                    setPadding(dp(12), dp(10), dp(12), dp(10))
-                }
-                noteRoot.addView(noteEdit, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(12) })
-                val noteDialog = UiStyleHelper.createBottomSheetDialog(context, noteRoot)
-                val btnRow = LinearLayout(context).apply { orientation = HORIZONTAL }
-                if (existingPersonalNote.isNotEmpty()) {
-                    val btnDel = Button(context).apply {
-                        text = DemoModeHelper.str(context, R.string.day_note_delete)
-                        isAllCaps = false
-                        setTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.negativeColors(context).third))
-                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
-                        setTypeface(typeface, Typeface.BOLD)
-                        background = UiStyleHelper.rippleHairlineBg(context, UiStyleHelper.negativeColors(context).first, 10f, strokeHex = UiStyleHelper.negativeColors(context).second)
-                        setOnClickListener {
-                            UiStyleHelper.performTickHaptic(it)
-                            DayNotesManager.setNote(context, entry.date, "")
-                            noteDialog.dismiss()
-                            renderCalendarGridIfChanged()
-                            renderEntries(entries, entry.date, cachedUserRequests)
-                        }
-                    }
-                    btnRow.addView(btnDel, LayoutParams(0, dp(42), 1f).apply { marginEnd = dp(8) })
-                }
-                val btnSave = Button(context).apply {
-                    text = DemoModeHelper.str(context, R.string.day_note_save)
-                    isAllCaps = false
-                    setTextColor(android.graphics.Color.WHITE)
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
-                    setTypeface(typeface, Typeface.BOLD)
-                    background = UiStyleHelper.rippleGradientRoundedBg(context, "#2090D8", "#1675B5", 10f)
-                    setOnClickListener {
-                        UiStyleHelper.performTickHaptic(it)
-                        DayNotesManager.setNote(context, entry.date, noteEdit.text?.toString().orEmpty())
-                        noteDialog.dismiss()
-                        renderCalendarGridIfChanged()
-                        renderEntries(entries, entry.date, cachedUserRequests)
+    private const val PREF_SALARY_MODE = "allowance_salary_mode"
+    private const val PREF_SALARY_VALUE = "allowance_salary_value"
+    private const val PREF_MONTHLY_DIVISOR = "allowance_monthly_divisor"
+    private const val PREF_SALARY_HISTORY = "allowance_salary_history_json"
+
+    private const val RATE_EVENING = 0.15
+    private const val RATE_NIGHT = 0.40
+    private const val RATE_SATURDAY = 0.20
+    private const val RATE_SUNDAY = 1.00
+
+    private val EPOCH_DATE: LocalDate = LocalDate.of(1970, 1, 1)
+
+    private fun prefKey(context: Context, baseKey: String): String =
+        if (DemoModeHelper.isDemoEnabled(context)) "demo_$baseKey" else baseKey
+
+    fun clearDemoSalarySettings(context: Context) {
+        context.getSharedPreferences(ShiftDomainUtils.PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .remove("demo_$PREF_SALARY_MODE")
+            .remove("demo_$PREF_SALARY_VALUE")
+            .remove("demo_$PREF_MONTHLY_DIVISOR")
+            .remove("demo_$PREF_SALARY_HISTORY")
+            .apply()
+    }
+
+    fun getSalaryMode(context: Context): String {
+        val prefs = context.getSharedPreferences(ShiftDomainUtils.PREFS_NAME, Context.MODE_PRIVATE)
+        val raw = prefs.getString(prefKey(context, PREF_SALARY_MODE), SALARY_MODE_MONTHLY)
+        return if (raw == SALARY_MODE_HOURLY) SALARY_MODE_HOURLY else SALARY_MODE_MONTHLY
+    }
+
+    fun getSalaryValue(context: Context): Double {
+        val prefs = context.getSharedPreferences(ShiftDomainUtils.PREFS_NAME, Context.MODE_PRIVATE)
+        val raw = prefs.getString(prefKey(context, PREF_SALARY_VALUE), "").orEmpty().trim().replace(",", ".")
+        return raw.toDoubleOrNull()?.takeIf { it > 0.0 && it.isFinite() } ?: 0.0
+    }
+
+    fun getMonthlyDivisor(context: Context): Int {
+        val prefs = context.getSharedPreferences(ShiftDomainUtils.PREFS_NAME, Context.MODE_PRIVATE)
+        return prefs.getInt(prefKey(context, PREF_MONTHLY_DIVISOR), DEFAULT_MONTHLY_DIVISOR).coerceIn(100, 220)
+    }
+
+    fun getSalaryHistory(context: Context): List<SalaryHistoryEntry> {
+        val prefs = context.getSharedPreferences(ShiftDomainUtils.PREFS_NAME, Context.MODE_PRIVATE)
+        val rawJson = prefs.getString(prefKey(context, PREF_SALARY_HISTORY), "").orEmpty().trim()
+        val list = mutableListOf<SalaryHistoryEntry>()
+        if (rawJson.isNotEmpty()) {
+            try {
+                val arr = org.json.JSONArray(rawJson)
+                for (i in 0 until arr.length()) {
+                    val obj = arr.optJSONObject(i) ?: continue
+                    val fromStr = obj.optString("effectiveFrom", "")
+                    val fromDate = try { LocalDate.parse(fromStr) } catch (_: Exception) { continue }
+                    val mode = if (obj.optString("mode", "") == SALARY_MODE_HOURLY) SALARY_MODE_HOURLY else SALARY_MODE_MONTHLY
+                    val value = obj.optDouble("value", 0.0)
+                    val div = obj.optInt("monthlyDivisor", DEFAULT_MONTHLY_DIVISOR).coerceIn(100, 220)
+                    if (value > 0.0 && value.isFinite()) {
+                        list.add(SalaryHistoryEntry(fromDate, mode, value, div))
                     }
                 }
-                btnRow.addView(btnSave, LayoutParams(0, dp(42), 1f))
-                noteRoot.addView(btnRow, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-                noteDialog.show()
+            } catch (_: Exception) {
             }
-
-            fun openCompensationEditorDialog() {
-                val enComp = DemoModeHelper.isEnglish(context)
-                val compRoot = LinearLayout(context).apply {
-                    orientation = VERTICAL
-                    setPadding(dp(20), dp(6), dp(20), dp(10))
-                }
-                compRoot.addView(
-                    TextView(context).apply {
-                        text = "${DemoModeHelper.str(context, R.string.day_comp_dialog_title)} • ${entry.date.format(FMT_DATE_PADDED)}"
-                        setTextColor(accentColor)
-                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-                        setTypeface(typeface, Typeface.BOLD)
-                        letterSpacing = 0.06f
-                        setPadding(0, 0, 0, dp(4))
-                    }
-                )
-                compRoot.addView(
-                    TextView(context).apply {
-                        text = DemoModeHelper.str(context, R.string.day_comp_dialog_sub)
-                        setTextColor(mutedColor)
-                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
-                        setPadding(0, 0, 0, dp(10))
-                    }
-                )
-                compRoot.addView(
-                    TextView(context).apply {
-                        text = DemoModeHelper.str(context, R.string.day_comp_amount_label)
-                        setTextColor(softColor)
-                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-                        setTypeface(typeface, Typeface.BOLD)
-                        setPadding(0, 0, 0, dp(4))
-                    }
-                )
-                val amountEdit = EditText(context).apply {
-                    inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL
-                    hint = "130"
-                    setTextColor(primaryColor)
-                    setHintTextColor(mutedColor)
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
-                    background = UiStyleHelper.hairlineBg(context, altBg, 10f)
-                    setPadding(dp(12), dp(10), dp(12), dp(10))
-                    if (existingCompensation != null) {
-                        val sep = if (enComp) "." else ","
-                        setText(String.format(java.util.Locale.US, "%.2f", existingCompensation.amountEuros).replace(".", sep))
-                    }
-                }
-                compRoot.addView(amountEdit, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10) })
-
-                compRoot.addView(
-                    TextView(context).apply {
-                        text = DemoModeHelper.str(context, R.string.day_comp_label_field)
-                        setTextColor(softColor)
-                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-                        setTypeface(typeface, Typeface.BOLD)
-                        setPadding(0, 0, 0, dp(4))
-                    }
-                )
-                val labelEdit = EditText(context).apply {
-                    setText(existingCompensation?.label.orEmpty())
-                    hint = DemoModeHelper.str(context, R.string.day_comp_label_hint)
-                    setTextColor(primaryColor)
-                    setHintTextColor(mutedColor)
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-                    background = UiStyleHelper.hairlineBg(context, altBg, 10f)
-                    setPadding(dp(12), dp(10), dp(12), dp(10))
-                }
-                compRoot.addView(labelEdit, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) })
-
-                val presetsRow = LinearLayout(context).apply {
-                    orientation = HORIZONTAL
-                    setPadding(0, 0, 0, dp(12))
-                }
-                val presetLabels = listOf(
-                    DemoModeHelper.str(context, R.string.day_comp_preset_callout),
-                    DemoModeHelper.str(context, R.string.day_comp_preset_swap)
-                )
-                for (preset in presetLabels) {
-                    val pChip = TextView(context).apply {
-                        text = preset
-                        setTextColor(softColor)
-                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-                        setTypeface(typeface, Typeface.BOLD)
-                        background = UiStyleHelper.rippleHairlineBg(context, btnBg, 99f)
-                        setPadding(dp(10), dp(5), dp(10), dp(5))
-                        setOnClickListener {
-                            UiStyleHelper.performTickHaptic(it)
-                            labelEdit.setText(preset)
-                            labelEdit.setSelection(preset.length)
-                        }
-                    }
-                    presetsRow.addView(pChip, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(6) })
-                }
-                compRoot.addView(presetsRow)
-
-                val compDialog = UiStyleHelper.createBottomSheetDialog(context, compRoot)
-                val btnRow = LinearLayout(context).apply { orientation = HORIZONTAL }
-                if (existingCompensation != null) {
-                    val btnDel = Button(context).apply {
-                        text = DemoModeHelper.str(context, R.string.day_note_delete)
-                        isAllCaps = false
-                        setTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.negativeColors(context).third))
-                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
-                        setTypeface(typeface, Typeface.BOLD)
-                        background = UiStyleHelper.rippleHairlineBg(context, UiStyleHelper.negativeColors(context).first, 10f, strokeHex = UiStyleHelper.negativeColors(context).second)
-                        setOnClickListener {
-                            UiStyleHelper.performTickHaptic(it)
-                            DayNotesManager.clearCompensation(context, entry.date)
-                            compDialog.dismiss()
-                            renderCalendarGridIfChanged()
-                            renderEntries(entries, entry.date, cachedUserRequests)
-                        }
-                    }
-                    btnRow.addView(btnDel, LayoutParams(0, dp(42), 1f).apply { marginEnd = dp(8) })
-                }
-                val btnSave = Button(context).apply {
-                    text = DemoModeHelper.str(context, R.string.day_note_save)
-                    isAllCaps = false
-                    setTextColor(android.graphics.Color.WHITE)
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
-                    setTypeface(typeface, Typeface.BOLD)
-                    background = UiStyleHelper.rippleGradientRoundedBg(context, "#2090D8", "#1675B5", 10f)
-                    setOnClickListener {
-                        UiStyleHelper.performTickHaptic(it)
-                        val parsed = amountEdit.text?.toString().orEmpty().trim().replace(" ", "").replace(",", ".").toDoubleOrNull()
-                        if (parsed == null || parsed <= 0.0) {
-                            Toast.makeText(context, DemoModeHelper.str(context, R.string.day_comp_invalid_amount), Toast.LENGTH_SHORT).show()
-                            return@setOnClickListener
-                        }
-                        DayNotesManager.setCompensation(context, entry.date, parsed, labelEdit.text?.toString().orEmpty())
-                        compDialog.dismiss()
-                        renderCalendarGridIfChanged()
-                        renderEntries(entries, entry.date, cachedUserRequests)
-                    }
-                }
-                btnRow.addView(btnSave, LayoutParams(0, dp(42), 1f))
-                compRoot.addView(btnRow, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-                compDialog.show()
-            }
-
-            fun openDayAddChooserDialog() {
-                val chooserRoot = LinearLayout(context).apply {
-                    orientation = VERTICAL
-                    setPadding(dp(20), dp(6), dp(20), dp(10))
-                }
-                chooserRoot.addView(
-                    TextView(context).apply {
-                        text = "${DemoModeHelper.str(context, R.string.day_add_menu_title)} • ${entry.date.format(FMT_DATE_PADDED)}"
-                        setTextColor(accentColor)
-                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-                        setTypeface(typeface, Typeface.BOLD)
-                        letterSpacing = 0.06f
-                        setPadding(0, 0, 0, dp(10))
-                    }
-                )
-                val chooserDialog = UiStyleHelper.createBottomSheetDialog(context, chooserRoot)
-
-                fun addChoiceRow(title: String, sub: String, badgeColorHex: String, onPick: () -> Unit) {
-                    val row = LinearLayout(context).apply {
-                        orientation = HORIZONTAL
-                        gravity = Gravity.CENTER_VERTICAL
-                        background = UiStyleHelper.rippleHairlineBg(context, altBg, 12f)
-                        setPadding(dp(14), dp(12), dp(14), dp(12))
-                        setOnClickListener {
-                            UiStyleHelper.performTickHaptic(it)
-                            chooserDialog.dismiss()
-                            onPick()
-                        }
-                    }
-                    val dot = View(context).apply {
-                        background = android.graphics.drawable.GradientDrawable().apply {
-                            shape = android.graphics.drawable.GradientDrawable.OVAL
-                            setColor(UiStyleHelper.parseColorCached(badgeColorHex))
-                        }
-                    }
-                    row.addView(dot, LayoutParams(dp(9), dp(9)).apply { marginEnd = dp(12) })
-                    val textCol = LinearLayout(context).apply { orientation = VERTICAL }
-                    textCol.addView(
-                        TextView(context).apply {
-                            text = title
-                            setTextColor(primaryColor)
-                            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-                            setTypeface(typeface, Typeface.BOLD)
-                        }
+        }
+        if (list.isEmpty()) {
+            val legacyVal = getSalaryValue(context)
+            if (legacyVal > 0.0) {
+                list.add(
+                    SalaryHistoryEntry(
+                        effectiveFrom = EPOCH_DATE,
+                        mode = getSalaryMode(context),
+                        value = legacyVal,
+                        monthlyDivisor = getMonthlyDivisor(context)
                     )
-                    textCol.addView(
-                        TextView(context).apply {
-                            text = sub
-                            setTextColor(mutedColor)
-                            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-                            setPadding(0, dp(2), 0, 0)
-                        }
-                    )
-                    row.addView(textCol, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
-                    chooserRoot.addView(row, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) })
-                }
-
-                addChoiceRow(
-                    title = DemoModeHelper.str(
-                        context,
-                        if (existingPersonalNote.isNotEmpty()) R.string.day_add_opt_note_edit else R.string.day_add_opt_note
-                    ),
-                    sub = DemoModeHelper.str(context, R.string.day_add_opt_note_sub),
-                    badgeColorHex = "#F59E0B"
-                ) { openNoteEditorDialog() }
-
-                addChoiceRow(
-                    title = DemoModeHelper.str(
-                        context,
-                        if (existingCompensation != null) R.string.day_add_opt_comp_edit else R.string.day_add_opt_comp
-                    ),
-                    sub = DemoModeHelper.str(context, R.string.day_add_opt_comp_sub),
-                    badgeColorHex = "#10B981"
-                ) { openCompensationEditorDialog() }
-
-                chooserDialog.show()
+                )
             }
+        }
+        return list.sortedBy { it.effectiveFrom }
+    }
 
-            val hasDayExtra = existingPersonalNote.isNotEmpty() || existingCompensation != null
-            val addExtraBtn = TextView(context).apply {
-                text = "+"
-                gravity = Gravity.CENTER
-                includeFontPadding = false
-                setTextColor(if (hasDayExtra) accentColor else mutedColor)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
-                setTypeface(typeface, Typeface.BOLD)
-                background = UiStyleHelper.rippleHairlineBg(context, btnBg, 99f)
-                alpha = if (hasDayExtra) 0.95f else 0.72f
-                contentDescription = DemoModeHelper.str(context, R.string.day_add_menu_title)
-                setOnClickListener {
-                    UiStyleHelper.performTickHaptic(it)
-                    openDayAddChooserDialog()
-                }
-            }
-            dayHeaderRow.addView(
-                addExtraBtn,
-                LayoutParams(dp(28), dp(28)).apply {
-                    marginStart = dp(6)
+    private fun serializeHistory(entries: List<SalaryHistoryEntry>): String {
+        val arr = org.json.JSONArray()
+        for (e in entries.sortedBy { it.effectiveFrom }) {
+            arr.put(
+                org.json.JSONObject().apply {
+                    put("effectiveFrom", e.effectiveFrom.toString())
+                    put("mode", e.mode)
+                    put("value", e.value)
+                    put("monthlyDivisor", e.monthlyDivisor)
                 }
             )
+        }
+        return arr.toString()
+    }
+
+    fun saveSalarySettings(
+        context: Context,
+        mode: String,
+        value: Double,
+        monthlyDivisor: Int = DEFAULT_MONTHLY_DIVISOR,
+        applyToOlder: Boolean = true,
+        effectiveFrom: LocalDate = LocalDate.now().withDayOfMonth(1)
+    ) {
+        val safeMode = if (mode == SALARY_MODE_HOURLY) SALARY_MODE_HOURLY else SALARY_MODE_MONTHLY
+        val safeDiv = monthlyDivisor.coerceIn(100, 220)
+        val editor = context.getSharedPreferences(ShiftDomainUtils.PREFS_NAME, Context.MODE_PRIVATE).edit()
+        val kMode = prefKey(context, PREF_SALARY_MODE)
+        val kVal = prefKey(context, PREF_SALARY_VALUE)
+        val kDiv = prefKey(context, PREF_MONTHLY_DIVISOR)
+        val kHist = prefKey(context, PREF_SALARY_HISTORY)
+        editor.putString(kMode, safeMode)
+        editor.putInt(kDiv, safeDiv)
+        if (value > 0.0 && value.isFinite()) {
+            editor.putString(kVal, String.format(Locale.US, "%.2f", value))
+            val updatedHistory = if (applyToOlder) {
+                listOf(SalaryHistoryEntry(EPOCH_DATE, safeMode, value, safeDiv))
+            } else {
+                val cutoff = effectiveFrom
+                val existing = getSalaryHistory(context)
+                val kept = existing.filter { it.effectiveFrom.isBefore(cutoff) }.toMutableList()
+                kept.add(SalaryHistoryEntry(cutoff, safeMode, value, safeDiv))
+                kept.sortedBy { it.effectiveFrom }
+            }
+            editor.putString(kHist, serializeHistory(updatedHistory))
+        } else {
+            editor.remove(kVal)
+            editor.remove(kHist)
+        }
+        editor.apply()
+    }
+
+    fun clearSalarySettings(context: Context) {
+        context.getSharedPreferences(ShiftDomainUtils.PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .remove(prefKey(context, PREF_SALARY_VALUE))
+            .remove(prefKey(context, PREF_SALARY_HISTORY))
+            .apply()
+    }
+
+    fun resolveSalaryForDate(context: Context, date: LocalDate = LocalDate.now()): SalaryHistoryEntry? {
+        val history = getSalaryHistory(context)
+        if (history.isEmpty()) return null
+        return history.lastOrNull { !it.effectiveFrom.isAfter(date) } ?: history.first()
+    }
+
+    fun resolveHourlyRate(context: Context, date: LocalDate = LocalDate.now()): Double? {
+        val entry = resolveSalaryForDate(context, date) ?: return null
+        return if (entry.mode == SALARY_MODE_HOURLY) {
+            entry.value
+        } else {
+            entry.value / entry.monthlyDivisor.toDouble()
+        }
+    }
+
+    fun computeEuroEstimate(
+        context: Context,
+        summary: ShiftAllowanceSummary,
+        referenceDate: LocalDate = LocalDate.now()
+    ): AllowanceEuroEstimate? {
+        val entry = resolveSalaryForDate(context, referenceDate) ?: return null
+        val hourly = if (entry.mode == SALARY_MODE_HOURLY) {
+            entry.value
+        } else {
+            entry.value / entry.monthlyDivisor.toDouble()
+        }
+        val evening = (summary.eveningMinutes / 60.0) * hourly * RATE_EVENING
+        val night = (summary.nightMinutes / 60.0) * hourly * RATE_NIGHT
+        val saturday = (summary.saturdayMinutes / 60.0) * hourly * RATE_SATURDAY
+        val sunday = (summary.sundayMinutes / 60.0) * hourly * RATE_SUNDAY
+        val totalAllow = evening + night + saturday + sunday
+        val basePay = (summary.totalMinutes / 60.0) * hourly
+        return AllowanceEuroEstimate(
+            hourlyRate = hourly,
+            eveningEuros = evening,
+            nightEuros = night,
+            saturdayEuros = saturday,
+            sundayEuros = sunday,
+            totalAllowanceEuros = totalAllow,
+            basePayEuros = basePay,
+            totalGrossEstimateEuros = basePay + totalAllow,
+            appliedEntry = entry
+        )
+    }
+
+    fun formatEuros(amount: Double, en: Boolean): String {
+        val safe = if (amount.isFinite()) amount else 0.0
+        val sep = if (en) "." else ","
+        val formatted = String.format(Locale.US, "%,.2f", safe)
+            .replace(",", " ")
+            .replace(".", sep)
+        return "$formatted €"
+    }
 '''
 
-WEEK_LIST_CARD_DISPLAY_BLOCK = r'''            if (existingPersonalNote.isNotEmpty()) {
-                dayHasContent = true
-                val (wBg, wBd, wFg) = UiStyleHelper.warningColors(context)
-                dayCard.addView(
-                    TextView(context).apply {
-                        text = DemoModeHelper.str(context, R.string.day_note_prefix, existingPersonalNote)
-                        setTextColor(UiStyleHelper.parseColorCached(wFg))
-                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
-                        setTypeface(typeface, Typeface.BOLD)
-                        background = UiStyleHelper.rippleHairlineBg(context, wBg, 8f, strokeHex = wBd)
-                        setPadding(dp(10), dp(6), dp(10), dp(6))
-                        setOnClickListener {
-                            UiStyleHelper.performTickHaptic(it)
-                            openNoteEditorDialog()
-                        }
-                    },
-                    LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6) }
-                )
-            }
-
-            if (existingCompensation != null) {
-                dayHasContent = true
-                val enComp = DemoModeHelper.isEnglish(context)
-                val (pBg, pBd, pFg) = UiStyleHelper.positiveColors(context)
-                val amountStr = "+${ShiftAllowanceHelper.formatEuros(existingCompensation.amountEuros, enComp)}"
-                val compText = if (existingCompensation.label.isNotEmpty()) {
-                    "$amountStr • ${existingCompensation.label}"
-                } else {
-                    DemoModeHelper.str(context, R.string.day_comp_card_prefix, amountStr)
-                }
-                dayCard.addView(
-                    TextView(context).apply {
-                        text = compText
-                        setTextColor(UiStyleHelper.parseColorCached(pFg))
-                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
-                        setTypeface(typeface, Typeface.BOLD)
-                        background = UiStyleHelper.rippleHairlineBg(context, pBg, 8f, strokeHex = pBd)
-                        setPadding(dp(10), dp(6), dp(10), dp(6))
-                        UiStyleHelper.applyTabularNums(this)
-                        setOnClickListener {
-                            UiStyleHelper.performTickHaptic(it)
-                            openCompensationEditorDialog()
-                        }
-                    },
-                    LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6) }
-                )
-            }
-
-            if (existingPersonalNote.isEmpty() && existingCompensation == null && entry.shifts.isEmpty() && entry.absences.isEmpty() && entry.comments.isEmpty() && mergedDayRequests.isEmpty() && (weekHasWorkOrAbsence || entry.otherRequests.isEmpty())) {'''
-
 EN_STRINGS = [
-    ("day_add_menu_title", "ADD TO DAY"),
-    ("day_add_opt_note", "Personal note"),
-    ("day_add_opt_note_edit", "Edit personal note"),
-    ("day_add_opt_note_sub", "Free text memo for this day or shift"),
-    ("day_add_opt_comp", "One-time compensation (€)"),
-    ("day_add_opt_comp_edit", "Edit compensation (€)"),
-    ("day_add_opt_comp_sub", "E.g. call-out bonus, shift swap bonus"),
-    ("day_comp_dialog_title", "ONE-TIME COMPENSATION"),
-    ("day_comp_dialog_sub", "Add a euro-denominated one-time compensation for this day (e.g. call-out bonus)."),
-    ("day_comp_amount_label", "Amount (€)"),
-    ("day_comp_label_field", "Description (optional)"),
-    ("day_comp_label_hint", "E.g. Call-out bonus, shift swap…"),
-    ("day_comp_preset_callout", "Call-out bonus"),
-    ("day_comp_preset_swap", "Shift swap"),
-    ("day_comp_invalid_amount", "Enter a valid positive euro amount."),
-    ("day_comp_card_prefix", "Compensation: %1$s"),
-    ("allowance_extra_comp_row", "One-time compensations (%1$d)"),
+    ("demo_note_today", "Student shadowing today"),
+    ("demo_note_past", "Medication permits reviewed"),
+    ("demo_note_upcoming", "Shift swap agreed with supervisor"),
 ]
 
 FI_STRINGS = [
-    ("day_add_menu_title", "LISÄÄ PÄIVÄLLE"),
-    ("day_add_opt_note", "Muistiinpano"),
-    ("day_add_opt_note_edit", "Muokkaa muistiinpanoa"),
-    ("day_add_opt_note_sub", "Vapaamuotoinen teksti päivälle tai vuorolle"),
-    ("day_add_opt_comp", "Kertakorvaus (€)"),
-    ("day_add_opt_comp_edit", "Muokkaa kertakorvausta (€)"),
-    ("day_add_opt_comp_sub", "Esim. hälytysraha, vuoronvaihtokorvaus"),
-    ("day_comp_dialog_title", "KERTAKORVAUS"),
-    ("day_comp_dialog_sub", "Lisää päivälle euromääräinen kertakorvaus (esim. hälytysraha)."),
-    ("day_comp_amount_label", "Summa (€)"),
-    ("day_comp_label_field", "Selite (valinnainen)"),
-    ("day_comp_label_hint", "Esim. Hälytysraha, vuoronvaihto…"),
-    ("day_comp_preset_callout", "Hälytysraha"),
-    ("day_comp_preset_swap", "Vuoronvaihto"),
-    ("day_comp_invalid_amount", "Syötä kelvollinen positiivinen euromäärä."),
-    ("day_comp_card_prefix", "Korvaus: %1$s"),
-    ("allowance_extra_comp_row", "Kertakorvaukset (%1$d kpl)"),
+    ("demo_note_today", "Opiskelija mukana vuorossa"),
+    ("demo_note_past", "Lääkeluvat tarkistettu"),
+    ("demo_note_upcoming", "Vuoronvaihto sovittu esihenkilön kanssa"),
 ]
 
 
@@ -789,248 +636,153 @@ def patch_strings_xml(path: Path, entries: list[tuple[str, str]]) -> bool:
     return False
 
 
-def patch_week_list_sheet(path: Path) -> bool:
+def patch_shift_allowance_helper(path: Path) -> bool:
     text, nl = read_text_keep_nl(path)
     orig = text
 
-    if "fun openDayAddChooserDialog()" in text:
-        print("  [OK - jo sovellettu] NativeShiftsWeekListSheet.kt")
+    if "fun clearDemoSalarySettings(" in text:
+        print("  [OK - jo sovellettu] ShiftAllowanceHelper.kt")
         return False
 
-    start_m = "            val existingPersonalNote = DayNotesManager.getNote(context, entry.date)"
-    end_m = """            if ((DemoModeHelper.isDemoEnabled(context) || UrlNormalizer.getSavedBaseUrl(context).isNotBlank()) &&
-                !isNewRequestBlockedForPeriod(entry.date)
-            ) {"""
-
-    s_idx = text.find(start_m)
-    e_idx = text.find(end_m)
-    if s_idx >= 0 and e_idx > s_idx:
-        text = text[:s_idx] + WEEK_LIST_HEADER_BLOCK + "\n" + text[e_idx:]
-    else:
-        print("  [VIRHE] noteChip-ankkuria ei löytynyt: NativeShiftsWeekListSheet.kt")
+    m_marker = '    const val SALARY_MODE_MONTHLY = "monthly"'
+    m_idx = text.find(m_marker)
+    last_brace = text.rfind("}")
+    if m_idx < 0 or last_brace <= m_idx:
+        print("  [VIRHE] SALARY_MODE_MONTHLY-ankkuria ei löytynyt: ShiftAllowanceHelper.kt")
         return False
 
-    disp_start = "\n            if (existingPersonalNote.isNotEmpty()) {\n                dayHasContent = true"
-    disp_end = "            if (existingPersonalNote.isEmpty() && entry.shifts.isEmpty() && entry.absences.isEmpty() && entry.comments.isEmpty() && mergedDayRequests.isEmpty() && (weekHasWorkOrAbsence || entry.otherRequests.isEmpty())) {"
-    ds_idx = text.find(disp_start)
-    de_idx = text.find(disp_end)
-    if ds_idx >= 0 and de_idx > ds_idx:
-        text = text[: ds_idx + 1] + WEEK_LIST_CARD_DISPLAY_BLOCK + text[de_idx + len(disp_end) :]
-    else:
-        print("  [VIRHE] noteDisplay-ankkuria ei löytynyt: NativeShiftsWeekListSheet.kt")
-        return False
-
+    text = text[:m_idx] + SALARY_METHODS_ISOLATED + "}\n"
     if text != orig:
         write_text_keep_nl(path, text, nl)
-        print("  [PÄIVITETTY] NativeShiftsWeekListSheet.kt")
+        print("  [PÄIVITETTY] ShiftAllowanceHelper.kt")
         return True
     return False
 
 
-def patch_grid_renderer(path: Path) -> bool:
+def patch_demo_mode_helper(path: Path) -> bool:
     text, nl = read_text_keep_nl(path)
     orig = text
 
-    if "DayNotesManager.hasCompensation(" in text:
-        print("  [OK - jo sovellettu] NativeShiftsGridRenderer.kt")
+    if "private fun seedDemoExtrasIfNeeded(" in text:
+        print("  [OK - jo sovellettu] DemoModeHelper.kt")
         return False
 
-    anchor = """            if (DayNotesManager.hasNote(context, date)) {
-                val noteDot = View(context).apply {
-                    background = GradientDrawable().apply {
-                        shape = GradientDrawable.OVAL
-                        setColor(UiStyleHelper.parseColorCached("#F59E0B"))
-                    }
-                    alpha = contentAlpha
-                }
-                topRow.addView(
-                    noteDot,
-                    LayoutParams(dp(6), dp(6)).apply {
-                        marginEnd = dp(2)
-                    }
-                )
-            }"""
-
-    addition = anchor + """
-
-            if (DayNotesManager.hasCompensation(context, date)) {
-                val compDot = View(context).apply {
-                    background = GradientDrawable().apply {
-                        shape = GradientDrawable.OVAL
-                        setColor(UiStyleHelper.parseColorCached("#10B981"))
-                    }
-                    alpha = contentAlpha
-                }
-                topRow.addView(
-                    compDot,
-                    LayoutParams(dp(6), dp(6)).apply {
-                        marginEnd = dp(2)
-                    }
-                )
-            }"""
-
-    if anchor in text:
-        text = text.replace(anchor, addition, 1)
+    # 1. Add seed constants right after KEY_DEMO_REQUESTS_REV
+    const_anchor = '    private const val KEY_DEMO_REQUESTS_REV = "demo_requests_rev"'
+    const_add = const_anchor + (
+        '\n    private const val KEY_DEMO_EXTRAS_SEED_VERSION = "demo_extras_seed_version"'
+        '\n    private const val KEY_DEMO_EXTRAS_SEED_DATE = "demo_extras_seed_date"'
+        '\n    private const val CURRENT_DEMO_EXTRAS_SEED_VERSION = 1'
+    )
+    if const_anchor in text:
+        text = text.replace(const_anchor, const_add, 1)
     else:
-        print("  [VIRHE] noteDot-ankkuria ei löytynyt: NativeShiftsGridRenderer.kt")
+        print("  [VIRHE] KEY_DEMO_REQUESTS_REV-ankkuria ei löytynyt: DemoModeHelper.kt")
         return False
 
-    if text != orig:
-        write_text_keep_nl(path, text, nl)
-        print("  [PÄIVITETTY] NativeShiftsGridRenderer.kt")
-        return True
-    return False
-
-
-def patch_summary_cards_helper(path: Path) -> bool:
-    text, nl = read_text_keep_nl(path)
-    orig = text
-
-    if "rangeStart: LocalDate? = null" in text and "DayNotesManager.getCompensationsInRange(" in text:
-        print("  [OK - jo sovellettu] ShiftSummaryCardsHelper.kt")
-        return False
-
-    old_sig = """    fun buildAllowanceCardView(
-        context: Context,
-        summary: ShiftAllowanceSummary,
-        referenceDate: LocalDate = LocalDate.now()
-    ): LinearLayout {"""
-    new_sig = """    fun buildAllowanceCardView(
-        context: Context,
-        summary: ShiftAllowanceSummary,
-        referenceDate: LocalDate = LocalDate.now(),
-        rangeStart: LocalDate? = null,
-        rangeEnd: LocalDate? = null
-    ): LinearLayout {"""
-    if old_sig in text:
-        text = text.replace(old_sig, new_sig, 1)
-
-    old_euro_line = "            val euroEst = ShiftAllowanceHelper.computeEuroEstimate(context, summary, referenceDate)"
-    new_euro_line = """            val euroEst = ShiftAllowanceHelper.computeEuroEstimate(context, summary, referenceDate)
-            val rangeComps = if (rangeStart != null && rangeEnd != null) {
-                DayNotesManager.getCompensationsInRange(context, rangeStart, rangeEnd)
-            } else {
-                emptyMap()
+    # 2. Call seedDemoExtrasIfNeeded(context, today, !sameDay) inside ensureDemoSessionInitialized
+    init_anchor = """                    ShiftReminderReceiver.scheduleDemoRequestDecisionAlarm(context, 2, decisionAtMs)
+                }
             }
-            val extraCompTotal = rangeComps.values.sumOf { it.amountEuros }"""
-    if old_euro_line in text and "val extraCompTotal =" not in text:
-        text = text.replace(old_euro_line, new_euro_line, 1)
-
-    old_sun_row = '            addRow(DemoModeHelper.str(context, R.string.ui_3faf5537), summary.sundayMinutes, "#F87171", euroEst?.sundayEuros)'
-    new_sun_row = old_sun_row + """
-
-            if (extraCompTotal > 0.0) {
-                shownRows++
-                val compRow = LinearLayout(context).apply {
-                    orientation = LinearLayout.HORIZONTAL
-                    gravity = Gravity.CENTER_VERTICAL
-                    setPadding(0, UiStyleHelper.dp(context, 3), 0, UiStyleHelper.dp(context, 3))
+        }
+        return startMs"""
+    init_replace = """                    ShiftReminderReceiver.scheduleDemoRequestDecisionAlarm(context, 2, decisionAtMs)
                 }
-                val compDot = View(context).apply {
-                    background = GradientDrawable().apply {
-                        shape = GradientDrawable.OVAL
-                        setColor(UiStyleHelper.parseColorCached("#10B981"))
-                    }
-                }
-                compRow.addView(
-                    compDot,
-                    LinearLayout.LayoutParams(UiStyleHelper.dp(context, 7), UiStyleHelper.dp(context, 7)).apply {
-                        marginEnd = UiStyleHelper.dp(context, 8)
-                    }
-                )
-                compRow.addView(
-                    TextView(context).apply {
-                        text = DemoModeHelper.str(context, R.string.allowance_extra_comp_row, rangeComps.size)
-                        setTextColor(secondaryColor)
-                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-                    },
-                    LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-                )
-                compRow.addView(
-                    TextView(context).apply {
-                        text = "+${ShiftAllowanceHelper.formatEuros(extraCompTotal, en)}"
-                        setTextColor(posFgColor)
-                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-                        setTypeface(typeface, Typeface.BOLD)
-                        UiStyleHelper.applyTabularNums(this)
-                    }
-                )
-                box.addView(compRow, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
-            }"""
-    if old_sun_row in text and "allowance_extra_comp_row" not in text:
-        text = text.replace(old_sun_row, new_sun_row, 1)
-
-    old_total_allow = '                    "+${ShiftAllowanceHelper.formatEuros(euroEst.totalAllowanceEuros, en)}",'
-    new_total_allow = '                    "+${ShiftAllowanceHelper.formatEuros(euroEst.totalAllowanceEuros + extraCompTotal, en)}",'
-    if old_total_allow in text:
-        text = text.replace(old_total_allow, new_total_allow, 1)
-
-    old_gross = "                    ShiftAllowanceHelper.formatEuros(euroEst.totalGrossEstimateEuros, en),"
-    new_gross = "                    ShiftAllowanceHelper.formatEuros(euroEst.totalGrossEstimateEuros + extraCompTotal, en),"
-    if old_gross in text:
-        text = text.replace(old_gross, new_gross, 1)
-
-    old_month_call = "                buildAllowanceCardView(context, summary, referenceDate = rangeEnd),"
-    new_month_call = "                buildAllowanceCardView(context, summary, referenceDate = rangeEnd, rangeStart = rangeStart, rangeEnd = rangeEnd),"
-    if old_month_call in text:
-        text = text.replace(old_month_call, new_month_call, 1)
-
-    if text != orig:
-        write_text_keep_nl(path, text, nl)
-        print("  [PÄIVITETTY] ShiftSummaryCardsHelper.kt")
-        return True
-    print("  [OK - jo sovellettu] ShiftSummaryCardsHelper.kt")
-    return False
-
-
-def patch_native_shifts_dialogs(path: Path) -> bool:
-    text, nl = read_text_keep_nl(path)
-    orig = text
-
-    old_call = "        val allowBox = ShiftSummaryCardsHelper.buildAllowanceCardView(context, periodAllow, referenceDate = periodEnd)"
-    new_call = "        val allowBox = ShiftSummaryCardsHelper.buildAllowanceCardView(context, periodAllow, referenceDate = periodEnd, rangeStart = periodStart, rangeEnd = periodEnd)"
-    if old_call in text:
-        text = text.replace(old_call, new_call, 1)
-
-    if text != orig:
-        write_text_keep_nl(path, text, nl)
-        print("  [PÄIVITETTY] NativeShiftsDialogs.kt")
-        return True
-    print("  [OK - jo sovellettu] NativeShiftsDialogs.kt")
-    return False
-
-
-def patch_settings_backup_manager(path: Path) -> bool:
-    if not path.exists():
-        return False
-    text, nl = read_text_keep_nl(path)
-    orig = text
-
-    if '"dayCompensations"' in text:
-        print("  [OK - jo sovellettu] SettingsBackupManager.kt")
+            }
+            seedDemoExtrasIfNeeded(context, today, forceDateRefresh = !sameDay)
+        }
+        return startMs"""
+    if init_anchor in text:
+        text = text.replace(init_anchor, init_replace, 1)
+    else:
+        print("  [VIRHE] ensureDemoSessionInitialized-ankkuria ei löytynyt: DemoModeHelper.kt")
         return False
 
-    old_exp = '            put("dayNotes", DayNotesManager.exportNotesJson(context))'
-    new_exp = (
-        '            put("dayNotes", DayNotesManager.exportNotesJson(context))\n'
-        '            put("dayCompensations", DayNotesManager.exportCompensationsJson(context))'
-    )
-    if old_exp in text:
-        text = text.replace(old_exp, new_exp, 1)
+    # 3. Add seedDemoExtrasIfNeeded() right after ensureDemoSessionInitialized()
+    helper_anchor = "    fun getDemoTodayShiftStart(context: Context): LocalDateTime {"
+    helper_block = """    private fun seedDemoExtrasIfNeeded(
+        context: Context,
+        today: LocalDate,
+        forceDateRefresh: Boolean
+    ) {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val seededVer = prefs.getInt(KEY_DEMO_EXTRAS_SEED_VERSION, 0)
+        val seededDate = prefs.getString(KEY_DEMO_EXTRAS_SEED_DATE, "").orEmpty()
+        val needsSeed = seededVer < CURRENT_DEMO_EXTRAS_SEED_VERSION ||
+            (forceDateRefresh && seededDate != today.toString())
+        if (!needsSeed) return
 
-    old_imp = '            val notesCount = DayNotesManager.importNotesJson(context, root.optJSONObject("dayNotes"))'
-    new_imp = (
-        '            val notesCount = DayNotesManager.importNotesJson(context, root.optJSONObject("dayNotes")) +\n'
-        '                DayNotesManager.importCompensationsJson(context, root.optJSONObject("dayCompensations"))'
+        // Esimerkkimuistiinpanot realistisille demovuoropäiville (tänään, -2 pv, +2 pv)
+        val demoNotes = listOf(
+            today to str(context, R.string.demo_note_today),
+            today.minusDays(2) to str(context, R.string.demo_note_past),
+            today.plusDays(2) to str(context, R.string.demo_note_upcoming)
+        )
+        for ((d, noteText) in demoNotes) {
+            if (!DayNotesManager.hasNote(context, d)) {
+                DayNotesManager.setNote(context, d, noteText)
+            }
+        }
+
+        // Esimerkkikertakorvaukset (-6 pv toisen yksikön iltavuoroon hälytysraha, +1 pv vuoronvaihto)
+        val demoComps = listOf(
+            Triple(today.minusDays(6), 130.0, str(context, R.string.day_comp_preset_callout)),
+            Triple(today.plusDays(1), 60.0, str(context, R.string.day_comp_preset_swap))
+        )
+        for ((d, amount, label) in demoComps) {
+            if (!DayNotesManager.hasCompensation(context, d)) {
+                DayNotesManager.setCompensation(context, d, amount, label)
+            }
+        }
+
+        // Esimerkkipalkka lisien euroarvioon (2 950 €/kk ÷ 163), jos demopalkkaa ei vielä ole
+        if (ShiftAllowanceHelper.getSalaryValue(context) <= 0.0) {
+            ShiftAllowanceHelper.saveSalarySettings(
+                context = context,
+                mode = ShiftAllowanceHelper.SALARY_MODE_MONTHLY,
+                value = 2950.0,
+                monthlyDivisor = ShiftAllowanceHelper.DEFAULT_MONTHLY_DIVISOR,
+                applyToOlder = true
+            )
+        }
+
+        prefs.edit()
+            .putInt(KEY_DEMO_EXTRAS_SEED_VERSION, CURRENT_DEMO_EXTRAS_SEED_VERSION)
+            .putString(KEY_DEMO_EXTRAS_SEED_DATE, today.toString())
+            .apply()
+    }
+
+"""
+    if helper_anchor in text:
+        text = text.replace(helper_anchor, helper_block + helper_anchor, 1)
+    else:
+        print("  [VIRHE] getDemoTodayShiftStart-ankkuria ei löytynyt: DemoModeHelper.kt")
+        return False
+
+    # 4. Clean up demo notes, compensations, salary & seed prefs in clearDemoDataOnExit
+    exit_anchor = "        NativeBulletinsSheet.clearDemoState()"
+    exit_replace = (
+        "        NativeBulletinsSheet.clearDemoState()\n"
+        "        DayNotesManager.clearDemoData(appCtx)\n"
+        "        ShiftAllowanceHelper.clearDemoSalarySettings(appCtx)"
     )
-    if old_imp in text:
-        text = text.replace(old_imp, new_imp, 1)
+    if exit_anchor in text:
+        text = text.replace(exit_anchor, exit_replace, 1)
+
+    prefs_exit_anchor = "            .remove(KEY_DEMO_REQUESTS_REV)\n            .apply()"
+    prefs_exit_replace = (
+        "            .remove(KEY_DEMO_REQUESTS_REV)\n"
+        "            .remove(KEY_DEMO_EXTRAS_SEED_VERSION)\n"
+        "            .remove(KEY_DEMO_EXTRAS_SEED_DATE)\n"
+        "            .apply()"
+    )
+    if prefs_exit_anchor in text:
+        text = text.replace(prefs_exit_anchor, prefs_exit_replace, 1)
 
     if text != orig:
         write_text_keep_nl(path, text, nl)
-        print("  [PÄIVITETTY] SettingsBackupManager.kt")
+        print("  [PÄIVITETTY] DemoModeHelper.kt")
         return True
-    print("  [OK - jo sovellettu] SettingsBackupManager.kt")
     return False
 
 
@@ -1058,10 +810,8 @@ def main() -> int:
             changed += 1
 
     for fname, fn in [
-        ("NativeShiftsWeekListSheet.kt", patch_week_list_sheet),
-        ("NativeShiftsGridRenderer.kt", patch_grid_renderer),
-        ("ShiftSummaryCardsHelper.kt", patch_summary_cards_helper),
-        ("NativeShiftsDialogs.kt", patch_native_shifts_dialogs),
+        ("ShiftAllowanceHelper.kt", patch_shift_allowance_helper),
+        ("DemoModeHelper.kt", patch_demo_mode_helper),
     ]:
         p = pkg / fname
         if not p.exists():
@@ -1069,9 +819,6 @@ def main() -> int:
             return 1
         if fn(p):
             changed += 1
-
-    if patch_settings_backup_manager(pkg / "SettingsBackupManager.kt"):
-        changed += 1
 
     print(f"\nValmis! Muokattuja tiedostoja: {changed}.")
     print("Huom: app/build.gradle.kts-versiota ei korotettu, koska build.yml hoitaa versionkorotuksen.")
