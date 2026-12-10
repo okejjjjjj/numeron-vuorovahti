@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 # Numeron Vuorovahti - Yövuorojen yhtenäinen kalenteripalkki & demotilan peräkkäiset yövuorot (patch.py)
 #
-# Korjaa myös aiemman version `UiStyleHelper.resolveSurfaceStyle` / `SurfaceStyle` -näkyvyysvirheen
-# käyttämällä julkisia `UiStyleHelper.isLight(context)`- ja `UiStyleHelper.isAmoled(context)`-funktioita.
+# Korjaa `NativeShiftsWeekListSheet.kt`-tiedoston `tintedShiftBadgeDrawable` ->
+# `UiStyleHelper.shiftBadgeDrawable(context, bgRgb, 8f, tintedOverride = true)` -kutsun.
 #
 # 1. NativeShiftsGridRenderer.kt:
 #    - Piirtää keskiyön ylittävät yövuorot (`endMinutes in 1 until startMinutes`) yhtenäisenä
@@ -469,6 +469,15 @@ def patch_week_list_sheet(path: Path) -> bool:
     orig = text
 
     if "incomingOvernightShifts" in text:
+        if "UiStyleHelper.tintedShiftBadgeDrawable(" in text:
+            text = text.replace(
+                "UiStyleHelper.tintedShiftBadgeDrawable(context, bgRgb, 8f)",
+                "UiStyleHelper.shiftBadgeDrawable(context, bgRgb, 8f, tintedOverride = true)",
+                1,
+            )
+            write_text_keep_nl(path, text, nl)
+            print("  [PÄIVITETTY - korjattu drawable-kutsu] NativeShiftsWeekListSheet.kt")
+            return True
         print("  [OK - jo sovellettu] NativeShiftsWeekListSheet.kt")
         return False
 
@@ -516,7 +525,7 @@ def patch_week_list_sheet(path: Path) -> bool:
                         setTextColor(fgCol)
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
                         setTypeface(typeface, Typeface.BOLD)
-                        background = UiStyleHelper.tintedShiftBadgeDrawable(context, bgRgb, 8f)
+                        background = UiStyleHelper.shiftBadgeDrawable(context, bgRgb, 8f, tintedOverride = true)
                         setPadding(dp(10), dp(5), dp(10), dp(5))
                         alpha = 0.88f
                         UiStyleHelper.applyTabularNums(this)
