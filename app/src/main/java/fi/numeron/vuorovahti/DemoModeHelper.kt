@@ -167,6 +167,11 @@ object DemoModeHelper {
         getLocalizedResources(context, en).getStringArray(resId)
 
     fun generateDemoWorkShifts(context: Context): List<WorkShift> {
+        val base = generateBaseDemoWorkShifts(context)
+        return applyDemoStampOverridesToShifts(context, base)
+    }
+
+    private fun generateBaseDemoWorkShifts(context: Context): List<WorkShift> {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val variant = prefs.getInt("demo_shift_variant", 0)
         val today = LocalDate.now()
@@ -238,6 +243,8 @@ object DemoModeHelper {
 
         val baseList = if ((variant and 1) == 0) {
             listOf(
+                demoShift(-10, 13, -10, 21, eveningDesc),
+                demoShift(-9, 7, -9, 15, morningDesc),
                 demoShift(-7, 7, -7, 15, morningDesc),
                 demoShift(-6, 13, -6, 21, eveningDesc, otherUnitName),
                 pastSickLeave,
@@ -261,6 +268,8 @@ object DemoModeHelper {
             )
         } else {
             listOf(
+                demoShift(-10, 7, -10, 15, morningDesc),
+                demoShift(-9, 13, -9, 21, eveningDesc),
                 demoShift(-7, 13, -7, 21, eveningDesc),
                 demoShift(-6, 7, -6, 15, morningDesc, otherUnitName),
                 pastSickLeave,
@@ -286,18 +295,86 @@ object DemoModeHelper {
 
     fun defaultDemoStampHistory(context: Context): String {
         val today = LocalDate.now()
-        val pastWork = generateDemoWorkShifts(context)
+        val pastWorks = generateBaseDemoWorkShifts(context)
             .filter { !it.isAllDayLeave && it.start.toLocalDate().isBefore(today) }
-            .maxByOrNull { it.start }
-        return if (pastWork != null) {
-            val dStr = pastWork.start.toLocalDate().format(FMT_FULL_DATE)
-            val sStr = pastWork.start.toLocalTime().format(FMT_TIME)
-            val eStr = pastWork.end.toLocalTime().format(FMT_TIME)
-            "$dStr | $eStr | OUT\n$dStr | $sStr | IN"
-        } else {
+            .sortedByDescending { it.start }
+        if (pastWorks.isEmpty()) {
             val prev = today.minusDays(2).format(FMT_FULL_DATE)
-            "$prev | 15:00 | OUT\n$prev | 07:00 | IN"
+            return "$prev | 15:00 | OUT\n$prev | 07:00 | IN"
         }
+        val rows = ArrayList<String>(pastWorks.size * 2)
+        for (ws in pastWorks) {
+            val dStr = ws.start.toLocalDate().format(FMT_FULL_DATE)
+            val sStr = ws.start.toLocalTime().format(FMT_TIME)
+            val eStr = ws.end.toLocalTime().format(FMT_TIME)
+            rows.add("$dStr | $eStr | OUT")
+            rows.add("$dStr | $sStr | IN")
+        }
+        return rows.take(MAX_DEMO_HISTORY_ROWS).joinToString("\n")
+    }
+
+    private fun applyDemoStampOverridesToShifts(
+        context: Context,
+        baseShifts: List<WorkShift>
+    ): List<WorkShift> {
+        val entries = readDemoStampEntries(context)
+        if (entries.isEmpty()) return baseShifts
+
+        val stampsByDate = entries.groupBy { it.first }
+        return baseShifts.map { ws ->
+            if (ws.isAllDayLeave) return@map ws
+            val d = ws.start.toLocalDate()
+            val dayStamps = stampsByDate[d] ?: return@map ws
+            val inTime = dayStamps.filter { it.third }.minOfOrNull { it.second } ?: return@map ws
+            val outTime = dayStamps.filter { !it.third }.maxOfOrNull { it.second } ?: return@map ws
+            val newStart = LocalDateTime.of(d, inTime)
+            val endDate = if (!outTime.isAfter(inTime)) d.plusDays(1) else d
+            val newEnd = LocalDateTime.of(endDate, outTime)
+            ws.copy(start = newStart, end = newEnd)
+        }
+    }
+
+    fun getDemoPlannedDayBalance(
+        context: Context,
+        date: LocalDate,
+        actualShifts: List<CalendarDisplayShift>
+    ): DayBalanceInfo? {
+        if (!isDemoEnabled(context) || actualShifts.isEmpty() || date.isAfter(LocalDate.now())) return null
+        val planned = generateBaseDemoWorkShifts(context)
+            .firstOrNull { !it.isAllDayLeave && it.start.toLocalDate() == date }
+            ?: return null
+
+        val plannedStartText = planned.start.toLocalTime().format(FMT_TIME)
+        val plannedEndText = planned.end.toLocalTime().format(FMT_TIME)
+        val plannedMinutes = java.time.temporal.ChronoUnit.MINUTES
+            .between(planned.start, planned.end)
+            .toInt()
+            .coerceAtLeast(0)
+
+        val actualStartText = actualShifts.first().startText
+        val actualEndText = actualShifts.last().endText
+        val actualMinutes = actualShifts.sumOf { sh ->
+            ShiftDomainUtils.computeShiftDurationMinutes(date, sh.startText, sh.endText)
+        }
+
+        val startChanged = normalizeShiftCompareTime(actualStartText) != normalizeShiftCompareTime(plannedStartText)
+        val endChanged = normalizeShiftCompareTime(actualEndText) != normalizeShiftCompareTime(plannedEndText)
+        if (!startChanged && !endChanged && actualMinutes == plannedMinutes) return null
+
+        return DayBalanceInfo(
+            date = date,
+            plannedMinutes = plannedMinutes,
+            plannedStartText = plannedStartText,
+            plannedEndText = plannedEndText,
+            actualMinutes = actualMinutes,
+            effectiveMinutes = actualMinutes,
+            diffMinutes = actualMinutes - plannedMinutes,
+            isCreditedSick = false,
+            isCreditedOtherAbsence = false,
+            changeKind = DayShiftChangeKind.CHANGED,
+            actualStartText = actualStartText,
+            actualEndText = actualEndText
+        )
     }
 
     fun recordDemoStamp(context: Context, wantIn: Boolean): String {
@@ -1012,6 +1089,48 @@ object DemoModeHelper {
                 belongsToSeries = false,
                 approvedBy = "esimies@organisaatio.fi",
                 approvedDateMs = nowMs - 86_400_000L * 21
+            ),
+            PersonRequestItem(
+                id = 5,
+                type = str(context, R.string.notif_default_subtitle),
+                dateFrom = today.minusDays(22),
+                dateTo = today.minusDays(22),
+                timeFromText = "",
+                timeToText = "",
+                info = "",
+                statusCode = 50,
+                statusDescription = str(context, R.string.req_status_approved),
+                belongsToSeries = false,
+                approvedBy = "esimies@organisaatio.fi",
+                approvedDateMs = nowMs - 86_400_000L * 28
+            ),
+            PersonRequestItem(
+                id = 6,
+                type = str(context, R.string.demo_req_type_night),
+                dateFrom = today.minusDays(29),
+                dateTo = today.minusDays(29),
+                timeFromText = "",
+                timeToText = "",
+                info = "",
+                statusCode = 80,
+                statusDescription = str(context, R.string.req_status_rejected),
+                belongsToSeries = false,
+                approvedBy = "esimies@organisaatio.fi",
+                approvedDateMs = nowMs - 86_400_000L * 35
+            ),
+            PersonRequestItem(
+                id = 7,
+                type = ShiftRequestsHelper.translateRequestTypeLabel(context, "Koulutus"),
+                dateFrom = today.minusDays(36),
+                dateTo = today.minusDays(36),
+                timeFromText = "08:00",
+                timeToText = "16:00",
+                info = "",
+                statusCode = 50,
+                statusDescription = str(context, R.string.req_status_approved),
+                belongsToSeries = false,
+                approvedBy = "esimies@organisaatio.fi",
+                approvedDateMs = nowMs - 86_400_000L * 42
             )
         ).filter { it.id !in deletedIds && it.id !in customIds }
 

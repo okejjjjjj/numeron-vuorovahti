@@ -313,6 +313,7 @@ internal fun NativeShiftsView.showSurroundingDaysListSheet(initialDate: LocalDat
             dayCard.addView(dayHeaderRow)
 
             val entryPeriod = resolvePeriodRange(entry.date, anchorMonday)
+            val isDemoMode = DemoModeHelper.isDemoEnabled(context)
             val entryDayBalance = if (balanceEnabled) {
                 periodBalanceCache.getOrPut(entryPeriod.start) {
                     PeriodBalanceManager.computePeriodBalance(
@@ -323,6 +324,8 @@ internal fun NativeShiftsView.showSurroundingDaysListSheet(initialDate: LocalDat
                         availableMonths = availableMonths
                     )
                 }?.dayDetails?.get(entry.date)
+            } else if (isDemoMode) {
+                DemoModeHelper.getDemoPlannedDayBalance(context, entry.date, entry.shifts)
             } else {
                 null
             }
@@ -424,8 +427,9 @@ internal fun NativeShiftsView.showSurroundingDaysListSheet(initialDate: LocalDat
                 )
             }
 
-            val showPastWeekComparison = balanceEnabled &&
-                hasPastPlannedVsActualDiff(entry.date, entry.shifts, entryDayBalance)
+            val showPastWeekComparison = (balanceEnabled &&
+                hasPastPlannedVsActualDiff(entry.date, entry.shifts, entryDayBalance)) ||
+                (isDemoMode && entryDayBalance != null && entry.shifts.isNotEmpty() && !entry.date.isAfter(LocalDate.now()))
             if (showPastWeekComparison && entryDayBalance != null) {
                 dayHasContent = true
                 val diffMin = entryDayBalance.actualMinutes - entryDayBalance.plannedMinutes
