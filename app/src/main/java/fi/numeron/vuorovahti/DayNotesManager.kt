@@ -181,6 +181,20 @@ object DayNotesManager {
         }
     }
 
+    fun clearAllData(context: Context) {
+        synchronized(lock) {
+            try { storageFile(context, demo = false).delete() } catch (_: Exception) {}
+            try { storageFile(context, demo = true).delete() } catch (_: Exception) {}
+            try { compStorageFile(context, demo = false).delete() } catch (_: Exception) {}
+            try { compStorageFile(context, demo = true).delete() } catch (_: Exception) {}
+            notes.clear()
+            compensations.clear()
+            loadedForDemo = null
+            compLoadedForDemo = null
+            version++
+        }
+    }
+
     fun getNote(context: Context, date: LocalDate): String {
         val demo = isDemo(context)
         return synchronized(lock) {

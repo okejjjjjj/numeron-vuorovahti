@@ -1579,6 +1579,8 @@ object DemoModeHelper {
             .remove(KEY_DEMO_REQUESTS_REV)
             .remove(KEY_DEMO_EXTRAS_SEED_VERSION)
             .remove(KEY_DEMO_EXTRAS_SEED_DATE)
+            .remove("demo_unit_commute_km_json")
+            .remove("demo_unit_merge_map_json")
             .apply()
         AppCoroutines.launchIo {
             try {

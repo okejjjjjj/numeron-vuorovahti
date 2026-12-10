@@ -43,6 +43,7 @@ internal data class SearchRow(
 )
 
 internal fun NativeShiftsView.showShiftSearchSheet() {
+    val cardBg = UiStyleHelper.cardHex(context)
     val altBg = UiStyleHelper.cardAltHex(context)
     val chipBg = UiStyleHelper.headerCellHex(context)
     val accentHex = UiStyleHelper.accentHex(context)
@@ -54,16 +55,53 @@ internal fun NativeShiftsView.showShiftSearchSheet() {
         orientation = VERTICAL
         setPadding(dp(20), dp(4), dp(20), dp(6))
     }
-    root.addView(
+
+    val headerRow = LinearLayout(context).apply {
+        orientation = HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        setPadding(0, 0, 0, dp(8))
+    }
+    headerRow.addView(
         TextView(context).apply {
             text = DemoModeHelper.str(context, R.string.ui_5a61bd57)
             setTextColor(UiStyleHelper.parseColorCached(accentHex))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
             setTypeface(typeface, Typeface.BOLD)
             letterSpacing = 0.06f
-            setPadding(0, 0, 0, dp(8))
+        },
+        LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)
+    )
+    val scopeBadgeTv = TextView(context).apply {
+        text = DemoModeHelper.str(context, R.string.search_scope_upcoming)
+        setTextColor(mutedColor)
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+        setTypeface(typeface, Typeface.BOLD)
+        background = UiStyleHelper.hairlineBg(context, chipBg, 99f)
+        setPadding(dp(8), dp(2), dp(8), dp(2))
+    }
+    headerRow.addView(scopeBadgeTv, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
+    root.addView(headerRow, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+
+    val resultsMaxH = (resources.displayMetrics.heightPixels * 0.44f).toInt().coerceAtLeast(dp(200))
+    val resultsHost = LinearLayout(context).apply { orientation = VERTICAL }
+    resultsHost.addView(
+        TextView(context).apply {
+            text = DemoModeHelper.str(context, R.string.ui_4b96051f)
+            setTextColor(mutedColor)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            setPadding(dp(4), dp(12), dp(4), dp(12))
         }
     )
+    val resultsScroll = object : ScrollView(context) {
+        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+            val capped = View.MeasureSpec.makeMeasureSpec(resultsMaxH, View.MeasureSpec.AT_MOST)
+            super.onMeasure(widthMeasureSpec, capped)
+        }
+    }.apply {
+        overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
+        addView(resultsHost, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+    }
+    root.addView(resultsScroll, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
 
     var searchQuery = ""
     val searchBox = LinearLayout(context).apply {
@@ -100,40 +138,57 @@ internal fun NativeShiftsView.showShiftSearchSheet() {
     root.addView(
         searchBox,
         LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
-            bottomMargin = dp(8)
+            topMargin = dp(8)
         }
     )
 
-    val resultsMaxH = (resources.displayMetrics.heightPixels * 0.44f).toInt().coerceAtLeast(dp(200))
-    val resultsHost = LinearLayout(context).apply { orientation = VERTICAL }
-    resultsHost.addView(
-        TextView(context).apply {
-            text = DemoModeHelper.str(context, R.string.ui_4b96051f)
-            setTextColor(mutedColor)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-            setPadding(dp(4), dp(12), dp(4), dp(12))
-        }
-    )
-    val resultsScroll = object : ScrollView(context) {
-        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-            val capped = View.MeasureSpec.makeMeasureSpec(resultsMaxH, View.MeasureSpec.AT_MOST)
-            super.onMeasure(widthMeasureSpec, capped)
-        }
-    }.apply {
-        overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
-        addView(resultsHost, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+    val filterRow = LinearLayout(context).apply {
+        orientation = HORIZONTAL
+        setPadding(0, 0, dp(24), 0)
     }
-    root.addView(resultsScroll, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-
-    val filterRow = LinearLayout(context).apply { orientation = HORIZONTAL }
     val filterScroll = HorizontalScrollView(context).apply {
         isHorizontalScrollBarEnabled = false
+        overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
         addView(filterRow)
     }
+    val cardBgColor = UiStyleHelper.parseColorCached(cardBg)
+    val filterFadeRight = FrameLayout(context).apply {
+        isClickable = false
+        isFocusable = false
+        background = GradientDrawable(
+            GradientDrawable.Orientation.LEFT_RIGHT,
+            intArrayOf(Color.TRANSPARENT, cardBgColor)
+        )
+        addView(
+            TextView(context).apply {
+                text = "›"
+                setTextColor(mutedColor)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+                setTypeface(typeface, Typeface.BOLD)
+                gravity = Gravity.CENTER_VERTICAL or Gravity.END
+                setPadding(0, 0, dp(2), dp(2))
+            },
+            FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
+        )
+    }
+    fun updateFilterScrollHint() {
+        val canMoreRight = filterScroll.canScrollHorizontally(1)
+        filterFadeRight.visibility = if (canMoreRight) View.VISIBLE else View.GONE
+    }
+    filterScroll.setOnScrollChangeListener { _, _, _, _, _ ->
+        updateFilterScrollHint()
+    }
+    val filterContainer = FrameLayout(context).apply {
+        addView(filterScroll, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        addView(
+            filterFadeRight,
+            FrameLayout.LayoutParams(dp(30), dp(32), Gravity.END or Gravity.CENTER_VERTICAL)
+        )
+    }
     root.addView(
-        filterScroll,
+        filterContainer,
         LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
-            topMargin = dp(10)
+            topMargin = dp(8)
             bottomMargin = dp(4)
         }
     )
@@ -197,7 +252,12 @@ internal fun NativeShiftsView.showShiftSearchSheet() {
     fun renderFilterResults(animate: Boolean = false) {
         val activeQuery = searchQuery.trim()
         val isTextSearch = activeQuery.isNotEmpty()
-        filterScroll.alpha = if (isTextSearch) 0.45f else 1f
+        filterContainer.alpha = if (isTextSearch) 0.45f else 1f
+        scopeBadgeTv.text = when {
+            isTextSearch -> DemoModeHelper.str(context, R.string.search_scope_all_cached)
+            selectedFilter == "NOTES" || selectedFilter == "COMPENSATIONS" -> DemoModeHelper.str(context, R.string.search_scope_all_entries)
+            else -> DemoModeHelper.str(context, R.string.search_scope_upcoming)
+        }
 
         for ((k, b) in filterButtons) {
             val active = (!isTextSearch && k == selectedFilter)
@@ -652,6 +712,7 @@ internal fun NativeShiftsView.showShiftSearchSheet() {
     }
 
     dialog.show()
+    filterScroll.post { updateFilterScrollHint() }
 
     searchLoadJob = scope.launch {
         val collected = withContext(Dispatchers.IO) {
@@ -711,6 +772,7 @@ internal fun NativeShiftsView.showShiftSearchSheet() {
             @Suppress("UNCHECKED_CAST")
             loadedRequestsList = collected[5] as List<PersonRequestItem>
             renderFilterResults()
+            filterScroll.post { updateFilterScrollHint() }
         }
     }
 }

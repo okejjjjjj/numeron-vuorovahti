@@ -1029,4 +1029,7 @@
     <string name="search_empty_compensations">Kertakorvauksia ei löytynyt.</string>
     <string name="search_empty_other_unit">Ei tulevia vuoroja muulla osastolla.</string>
     <string name="search_numeron_comment_tag">Vuorokommentti</string>
+    <string name="search_scope_upcoming">Vain tulevat</string>
+    <string name="search_scope_all_entries">Kaikki merkinnät</string>
+    <string name="search_scope_all_cached">Kaikki (12 kk)</string>
 </resources>
