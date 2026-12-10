@@ -1151,15 +1151,16 @@ internal fun NativeShiftsView.renderCalendarGridInternal() {
                 val nightTv = TextView(context).apply {
                     text = nSpan.label
                     setTextColor(nSpan.fgColor)
-                    UiStyleHelper.applyCappedTextSize(this, if (isHalfSegment) 8.5f else 10f)
+                    UiStyleHelper.applyCappedTextSize(this, if (isHalfSegment) 7.5f else 10f)
                     setTypeface(typeface, Typeface.BOLD)
+                    if (isHalfSegment) letterSpacing = -0.04f
                     gravity = Gravity.CENTER
                     maxLines = 2
                     setLineSpacing(dp(1).toFloat(), 1f)
                     includeFontPadding = false
                     UiStyleHelper.applyTabularNums(this)
                     background = if (nSpan.isOtherLoc) wrapOtherLocationDrawable(context, baseBg, 6f) else baseBg
-                    setPadding(if (isHalfSegment) dp(1) else dp(2), dp(3), if (isHalfSegment) dp(1) else dp(2), dp(3))
+                    setPadding(if (isHalfSegment) 0 else dp(2), dp(3), if (isHalfSegment) 0 else dp(2), dp(3))
                     alpha = if (nSpan.hasCurrentMonthDay) 1f else 0.45f
                     visibility = View.INVISIBLE
                     setOnTouchListener { _, ev ->
