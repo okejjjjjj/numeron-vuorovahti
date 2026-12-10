@@ -1,7 +1,5 @@
 package fi.numeron.vuorovahti
 
-import android.animation.Animator
-import android.animation.AnimatorListenerAdapter
 import android.animation.ObjectAnimator
 import android.animation.PropertyValuesHolder
 import android.animation.ValueAnimator
@@ -14,9 +12,7 @@ import android.graphics.drawable.RippleDrawable
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
-import android.text.Editable
 import android.text.InputFilter
-import android.text.TextWatcher
 import android.transition.AutoTransition
 import android.transition.TransitionManager
 import android.util.TypedValue
@@ -49,6 +45,8 @@ import android.text.TextUtils
 import android.text.Spannable
 import android.text.SpannableStringBuilder
 import android.text.style.ImageSpan
+import androidx.core.widget.doAfterTextChanged
+import androidx.core.animation.addListener
 
 class NativeStampView(
     context: Context,
@@ -58,7 +56,6 @@ class NativeStampView(
 ) : LinearLayout(context) {
 
     companion object {
-        private const val PREFS_NAME = ShiftDomainUtils.PREFS_NAME
         private const val INITIAL_VISIBLE_STAMPS = 4
         private const val STAMPS_PAGE_STEP = 6
         private const val BULLETINS_REFRESH_INTERVAL_MS = 5L * 60_000L
@@ -469,13 +466,9 @@ class NativeStampView(
             setPadding(dp(12), dp(10), dp(12), dp(10))
             isSingleLine = true
             filters = arrayOf(InputFilter.LengthFilter(255))
-            addTextChangedListener(object : TextWatcher {
-                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
-                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
-                override fun afterTextChanged(s: Editable?) {
-                    updateOptionsToggleText()
-                }
-            })
+            doAfterTextChanged {
+                updateOptionsToggleText()
+            }
         }
         optionsContainer.addView(
             editComment,
@@ -916,18 +909,16 @@ class NativeStampView(
                         btnPunch.setTextColor(ColorUtils.blendARGB(prevTextColor, textColor, f))
                     }
                 }
-                addListener(object : AnimatorListenerAdapter() {
-                    override fun onAnimationCancel(animation: Animator) {
-                        cancelled = true
-                    }
-                    override fun onAnimationEnd(animation: Animator) {
+                addListener(
+                    onCancel = { cancelled = true },
+                    onEnd = {
                         punchColorAnimator = null
                         if (!cancelled) {
                             btnPunch.setTextColor(textColor)
                             btnPunch.background = finalDrawable
                         }
                     }
-                })
+                )
                 start()
             }
         } else {
@@ -1018,7 +1009,7 @@ class NativeStampView(
         applyThemeColors(reRenderState = false)
         updateLocalizedLabels()
         if (DemoModeHelper.isDemoEnabled(context)) {
-            val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            val prefs = context.numeronPrefs()
             val currentlyIn = prefs.getBoolean("demo_stamped_in", false)
             val dirLabel = DemoModeHelper.str(context, if (wantIn) R.string.stamp_dir_in else R.string.stamp_dir_out)
             if (wantIn != currentlyIn) {
@@ -1720,7 +1711,7 @@ class NativeStampView(
     private fun executePunchNow() {
 
         if (DemoModeHelper.isDemoEnabled(context)) {
-            val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            val prefs = context.numeronPrefs()
             val currentlyIn = prefs.getBoolean("demo_stamped_in", false)
             val wantIn = !currentlyIn
             DemoModeHelper.recordDemoStamp(context, wantIn)
@@ -1977,7 +1968,7 @@ class NativeStampView(
     }
 
     private fun buildDemoState(): StampingPageState {
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val prefs = context.numeronPrefs()
         val isIn = prefs.getBoolean("demo_stamped_in", false)
         val today = LocalDate.now()
         val rows = DemoModeHelper.getDemoStampHistoryRows(context)
@@ -2016,5 +2007,4 @@ class NativeStampView(
         )
     }
 
-    internal fun dp(value: Int): Int = UiStyleHelper.dp(context, value)
 }

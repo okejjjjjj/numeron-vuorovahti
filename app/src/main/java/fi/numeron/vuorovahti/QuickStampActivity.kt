@@ -43,7 +43,6 @@ import kotlin.math.abs
 class QuickStampActivity : AppCompatActivity() {
 
     companion object {
-        private const val PREFS_NAME = ShiftDomainUtils.PREFS_NAME
         private const val NORMAL_SUCCESS_CLOSE_MS = 1650L
         private const val EXTENDED_SUCCESS_CLOSE_MS = 2150L
         private val FMT_TIME: DateTimeFormatter = ShiftDomainUtils.FMT_TIME
@@ -106,8 +105,6 @@ class QuickStampActivity : AppCompatActivity() {
             processIntent(intent)
         }
     }
-
-    private fun dp(value: Int): Int = UiStyleHelper.dp(this, value)
 
     private fun buildOverlayUi() {
         val isLight = UiStyleHelper.isLight(this)
@@ -910,7 +907,7 @@ class QuickStampActivity : AppCompatActivity() {
         statusText.text = DemoModeHelper.str(this@QuickStampActivity, R.string.ui_c7cd8e9a)
         activeJob = scope.launch {
             delay(550L)
-            val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            val prefs = numeronPrefs()
             val currentlyIn = prefs.getBoolean("demo_stamped_in", false)
             if (wantIn != currentlyIn) {
                 val nowTime = DemoModeHelper.recordDemoStamp(this@QuickStampActivity, wantIn)

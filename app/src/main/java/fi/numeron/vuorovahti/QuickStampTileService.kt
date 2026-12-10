@@ -86,11 +86,10 @@ class QuickStampTileService : TileService() {
     }
 
     companion object {
-        private const val PREFS_NAME = ShiftDomainUtils.PREFS_NAME
 
         private fun resolveStampDirection(context: Context): String? {
             if (DemoModeHelper.isDemoEnabled(context)) {
-                val isIn = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                val isIn = context.numeronPrefs()
                     .getBoolean("demo_stamped_in", false)
                 return if (isIn) "OUT" else "IN"
             }

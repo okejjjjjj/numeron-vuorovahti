@@ -16,7 +16,6 @@ import java.net.URLEncoder
 import java.security.MessageDigest
 
 object BackgroundAuthHelper {
-    private const val PREFS_NAME = ShiftDomainUtils.PREFS_NAME
 
     private val cookieSyncLock = Any()
     private val authMutex = Mutex()
@@ -59,7 +58,7 @@ object BackgroundAuthHelper {
         if (baseUrl.isBlank() || username.isBlank() || password.isBlank()) return false
         val fp = computeCredentialFingerprint(baseUrl, username, password)
         if (blockedCredentialFingerprint == fp) return true
-        val storedFp = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val storedFp = context.numeronPrefs()
             .getString("failed_auth_fingerprint", "")
             .orEmpty()
         if (storedFp == fp) {
@@ -89,7 +88,7 @@ object BackgroundAuthHelper {
         blockedCredentialFingerprint = fp
         lastAuthSuccessMs = 0L
         lastAuthBaseUrl = ""
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        context.numeronPrefs()
             .edit()
             .putString("failed_auth_fingerprint", fp)
             .putString("failed_auth_message", reason)
@@ -102,7 +101,7 @@ object BackgroundAuthHelper {
         lastAuthBaseUrl = ""
         blockedCredentialFingerprint = ""
         if (context != null) {
-            context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            context.numeronPrefs()
                 .edit()
                 .putLong("last_valid_session_ms", 0L)
                 .remove("failed_auth_fingerprint")
@@ -582,7 +581,7 @@ object BackgroundAuthHelper {
             return@withContext null
         }
 
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        context.numeronPrefs()
             .edit()
             .putLong("last_valid_session_ms", System.currentTimeMillis())
             .apply()

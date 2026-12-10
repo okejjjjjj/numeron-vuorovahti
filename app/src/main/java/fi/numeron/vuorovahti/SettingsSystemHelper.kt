@@ -49,7 +49,6 @@ data class ShiftColorChoice(
 
 internal object SettingsSystemHelper {
 
-    private const val PREFS_NAME = ShiftDomainUtils.PREFS_NAME
     private val FMT_TS_FI: DateTimeFormatter = DateTimeFormatter.ofPattern("dd.MM.yyyy 'klo' HH:mm")
     private val FMT_TS_EN: DateTimeFormatter = DateTimeFormatter.ofPattern("dd.MM.yyyy 'at' HH:mm")
 
@@ -196,7 +195,7 @@ internal object SettingsSystemHelper {
             WorkManager.getInstance(appCtx).cancelAllWork()
         } catch (_: Exception) {
         }
-        appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        appCtx.numeronPrefs()
             .edit()
             .clear()
             .apply()

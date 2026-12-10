@@ -43,7 +43,6 @@ import java.time.temporal.ChronoUnit
  */
 internal object NativeBulletinsSheet {
 
-    private const val PREFS_NAME = ShiftDomainUtils.PREFS_NAME
     private const val PREF_LAST_SEEN_BULLETIN = "last_seen_bulletin_fp"
     private const val PREF_HIDDEN_BULLETINS = "hidden_bulletin_fps"
     private val WHITESPACE_REGEX = ShiftDomainUtils.MULTI_SPACE_REGEX
@@ -109,7 +108,7 @@ internal object NativeBulletinsSheet {
         }
         return synchronized(hiddenLock) {
             context.applicationContext
-                .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .numeronPrefs()
                 .getStringSet(PREF_HIDDEN_BULLETINS, null)
                 ?.toSet()
                 .orEmpty()
@@ -136,7 +135,7 @@ internal object NativeBulletinsSheet {
             return
         }
         synchronized(hiddenLock) {
-            val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            val prefs = context.applicationContext.numeronPrefs()
             val updated = HashSet<String>(prefs.getStringSet(PREF_HIDDEN_BULLETINS, null).orEmpty())
             if (updated.add(fp)) {
                 prefs.edit().putStringSet(PREF_HIDDEN_BULLETINS, updated).apply()
@@ -174,7 +173,7 @@ internal object NativeBulletinsSheet {
             }
         }
         return synchronized(hiddenLock) {
-            val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            val prefs = context.applicationContext.numeronPrefs()
             val current = prefs.getStringSet(PREF_HIDDEN_BULLETINS, null) ?: return@synchronized false
             val updated = HashSet<String>(current)
             val removed = updated.remove(fp)
@@ -200,7 +199,7 @@ internal object NativeBulletinsSheet {
             }
         }
         return synchronized(hiddenLock) {
-            val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            val prefs = context.applicationContext.numeronPrefs()
             val current = prefs.getStringSet(PREF_HIDDEN_BULLETINS, null)
             val hadAny = !current.isNullOrEmpty()
             if (hadAny) {
@@ -222,7 +221,7 @@ internal object NativeBulletinsSheet {
             if (fp.isNotEmpty()) activeFps.add(fp)
         }
         synchronized(hiddenLock) {
-            val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            val prefs = context.applicationContext.numeronPrefs()
             val current = prefs.getStringSet(PREF_HIDDEN_BULLETINS, null) ?: return
             if (current.isEmpty()) return
             val retained = HashSet<String>()
@@ -256,7 +255,7 @@ internal object NativeBulletinsSheet {
         val seen = if (DemoModeHelper.isDemoEnabled(context)) {
             demoSeenFingerprint
         } else {
-            context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            context.numeronPrefs()
                 .getString(PREF_LAST_SEEN_BULLETIN, "")
                 .orEmpty()
         }
@@ -269,7 +268,7 @@ internal object NativeBulletinsSheet {
         if (DemoModeHelper.isDemoEnabled(context)) {
             demoSeenFingerprint = fp
         } else {
-            context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            context.numeronPrefs()
                 .edit()
                 .putString(PREF_LAST_SEEN_BULLETIN, fp)
                 .apply()

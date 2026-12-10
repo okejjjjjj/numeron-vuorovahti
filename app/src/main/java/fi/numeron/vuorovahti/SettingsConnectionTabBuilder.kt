@@ -6,9 +6,7 @@ import android.content.SharedPreferences
 import android.graphics.Paint
 import android.graphics.Typeface
 import android.os.PowerManager
-import android.text.Editable
 import android.text.InputType
-import android.text.TextWatcher
 import android.text.method.PasswordTransformationMethod
 import android.util.TypedValue
 import android.view.Gravity
@@ -27,6 +25,7 @@ import androidx.work.WorkManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.withContext
+import androidx.core.widget.doAfterTextChanged
 
 internal data class SettingsConnectionTabResult(
     val initialThemeMode: String,
@@ -202,13 +201,9 @@ internal object SettingsConnectionTabBuilder {
             }
         }
         updateOrgPreview()
-        editOrg.addTextChangedListener(object : TextWatcher {
-            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
-            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
-            override fun afterTextChanged(s: Editable?) {
-                updateOrgPreview()
-            }
-        })
+        editOrg.doAfterTextChanged {
+            updateOrgPreview()
+        }
         authCard.addView(tvOrgPreview)
 
         authCard.addView(ui.createLabel(DemoModeHelper.str(context, R.string.ui_c5623e20)))

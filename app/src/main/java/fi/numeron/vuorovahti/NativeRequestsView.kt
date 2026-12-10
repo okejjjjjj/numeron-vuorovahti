@@ -27,13 +27,12 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import android.view.MotionEvent
 import android.view.ViewOutlineProvider
-import android.text.Editable
-import android.text.TextWatcher
 import android.widget.EditText
 import android.widget.HorizontalScrollView
 import android.graphics.Color
 import android.os.Build
 import android.text.TextUtils
+import androidx.core.widget.doOnTextChanged
 class NativeRequestsView(
     private val context: Context,
     internal val scope: CoroutineScope,
@@ -690,14 +689,10 @@ class NativeRequestsView(
 
         val dialog = UiStyleHelper.createBottomSheetDialog(context, root, accentHex = accentHex)
 
-        editSearch.addTextChangedListener(object : TextWatcher {
-            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
-            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
-                searchQuery = s?.toString().orEmpty()
-                notifyFiltersChanged()
-            }
-            override fun afterTextChanged(s: Editable?) {}
-        })
+        editSearch.doOnTextChanged { s, _, _, _ ->
+            searchQuery = s?.toString().orEmpty()
+            notifyFiltersChanged()
+        }
 
         btnClearTop.setOnClickListener {
             UiStyleHelper.performTickHaptic(it)
@@ -1021,5 +1016,4 @@ class NativeRequestsView(
         super.onDetachedFromWindow()
     }
 
-    internal fun dp(value: Int): Int = UiStyleHelper.dp(context, value)
 }

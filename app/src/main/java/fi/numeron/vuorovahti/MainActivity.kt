@@ -47,7 +47,6 @@ class MainActivity : AppCompatActivity() {
         private const val REQ_PERMS_TEST_NOTIF = 102
         private const val REQ_PERMS_MANUAL_SYNC = 103
         private const val REQ_PERMS_DEMO_WELCOME = 104
-        private const val PREFS_NAME = ShiftDomainUtils.PREFS_NAME
         private val FMT_TIME: DateTimeFormatter = ShiftDomainUtils.FMT_TIME
     }
 
@@ -559,7 +558,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun triggerTestReminderNotification(overrideMinutes: Int? = null, overrideLivePill: Boolean? = null) {
-        val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val prefs = numeronPrefs()
         val reminderMins = (overrideMinutes ?: prefs.getInt("reminder_minutes", 15)).coerceIn(1, 240)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
@@ -660,7 +659,7 @@ class MainActivity : AppCompatActivity() {
             ).show()
             return
         }
-        val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val prefs = numeronPrefs()
         val syncCalendar = prefs.getBoolean("sync_calendar_enabled", false)
         if (DemoModeHelper.isDemoEnabled(this)) {
             manualSyncJob = scope.launch(Dispatchers.IO) {
@@ -795,7 +794,6 @@ class MainActivity : AppCompatActivity() {
         }
         if (!DemoModeHelper.shouldShowDemoWelcome(this)) return
 
-        fun dp(v: Int): Int = UiStyleHelper.dp(this, v)
         val primaryColor = UiStyleHelper.parseColorCached(UiStyleHelper.textPrimaryHex(this))
         val secondaryColor = UiStyleHelper.parseColorCached(UiStyleHelper.textSecondaryHex(this))
         val accentHex = UiStyleHelper.accentHex(this)
@@ -910,7 +908,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun requestNeededPermissionsForSettings() {
         if (DemoModeHelper.isDemoEnabled(this)) return
-        val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val prefs = numeronPrefs()
         val needCalendar = prefs.getBoolean("sync_calendar_enabled", false)
         val needNotifications = prefs.getBoolean("shift_reminders_enabled", true) ||
             prefs.getBoolean("forgotten_stamp_guard_enabled", true) ||
@@ -966,7 +964,7 @@ class MainActivity : AppCompatActivity() {
                     scope.launch(Dispatchers.IO) {
                         ShiftReminderScheduler.scheduleShiftReminders(appCtx)
                         ShiftReminderReceiver.ensureBackgroundSyncScheduled(appCtx)
-                        val prefs = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                        val prefs = appCtx.numeronPrefs()
                         val syncEnabled = prefs.getBoolean("sync_calendar_enabled", false)
                         val neverSyncedCal = prefs.getLong("last_calendar_sync_ms", 0L) <= 0L
                         if (calGranted &&
@@ -1009,7 +1007,7 @@ class MainActivity : AppCompatActivity() {
         baseUrl: String
     ) {
         scope.launch(Dispatchers.IO) {
-            val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            val prefs = numeronPrefs()
             val syncCalendar = prefs.getBoolean("sync_calendar_enabled", false)
             val calId = if (syncCalendar) CalendarSyncHelper.getTargetCalendarId(this@MainActivity) else null
             val allShifts = CalendarSyncHelper.mergeAndSaveCachedShifts(

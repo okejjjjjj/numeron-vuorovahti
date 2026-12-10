@@ -19,7 +19,6 @@ import java.time.format.DateTimeFormatter
  */
 internal object NumeronRequestsApi {
 
-    private const val PREFS_NAME = ShiftDomainUtils.PREFS_NAME
     private const val FORM_TEMPLATE_CACHE_FILE = "vv_request_form_templates.json"
     private const val FORM_TOKEN_TTL_MS = 5L * 60_000L
     private const val PREFETCH_COOLDOWN_MS = 10L * 60_000L
@@ -746,7 +745,7 @@ internal object NumeronRequestsApi {
             val parsed = parseRequestsJson(context, json)
             if (parsed != null) {
                 NumeronCacheStore.saveCachedRequestsJson(context, filter, json, parsed)
-                context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                context.numeronPrefs()
                     .edit()
                     .putLong("last_valid_session_ms", System.currentTimeMillis())
                     .apply()

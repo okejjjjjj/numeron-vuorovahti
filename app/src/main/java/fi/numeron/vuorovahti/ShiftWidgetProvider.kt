@@ -38,7 +38,6 @@ class ShiftWidgetProvider : AppWidgetProvider() {
     }
 
     companion object {
-        private const val PREFS_NAME = ShiftDomainUtils.PREFS_NAME
         private val FMT_TIME: DateTimeFormatter = ShiftDomainUtils.FMT_TIME
         private val FMT_DATE: DateTimeFormatter = ShiftDomainUtils.FMT_SHORT_DATE
 
@@ -82,7 +81,7 @@ class ShiftWidgetProvider : AppWidgetProvider() {
 
         private fun pickShiftColor(context: Context, shift: WorkShift?): Int {
             if (shift == null) return UiStyleHelper.parseColorCached(UiStyleHelper.accentHex(context))
-            val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            val prefs = context.numeronPrefs()
             val morningRgb = prefs.getInt("color_morning_rgb", SettingsDialogHelper.DEFAULT_MORNING_RGB)
             val eveningRgb = prefs.getInt("color_evening_rgb", SettingsDialogHelper.DEFAULT_EVENING_RGB)
             val nightRgb = prefs.getInt("color_night_rgb", SettingsDialogHelper.DEFAULT_NIGHT_RGB)
@@ -112,7 +111,7 @@ class ShiftWidgetProvider : AppWidgetProvider() {
             val isDemo = DemoModeHelper.isDemoEnabled(context)
             val isLight = UiStyleHelper.isLight(context)
             val isAmoled = UiStyleHelper.isAmoled(context)
-            val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            val prefs = context.numeronPrefs()
 
             val isClockedIn = if (isDemo) {
                 prefs.getBoolean("demo_stamped_in", false)

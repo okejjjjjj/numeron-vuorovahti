@@ -19,6 +19,7 @@ import fi.numeron.vuorovahti.NativeShiftsView.PeriodStats
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.temporal.ChronoUnit
+import android.content.Context
 
 internal fun NativeShiftsView.showMoreActionsSheet() {
     val altBg = UiStyleHelper.cardAltHex(context)
@@ -542,7 +543,7 @@ internal fun normalizeShiftCompareTime(raw: String): String {
     }
 }
 
-internal fun formatShiftDurationExact(context: android.content.Context, minutes: Int): String {
+internal fun formatShiftDurationExact(context: Context, minutes: Int): String {
     val safe = minutes.coerceAtLeast(0)
     val h = safe / 60
     val m = safe % 60

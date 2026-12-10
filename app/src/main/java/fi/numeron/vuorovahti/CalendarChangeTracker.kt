@@ -103,7 +103,6 @@ data class CalendarChangeItem(
 
 object CalendarChangeTracker {
 
-    private const val PREFS_NAME = ShiftDomainUtils.PREFS_NAME
     private const val KEY_CHANGES = "last_calendar_changes"
 
     private val FMT_DATE: DateTimeFormatter = ShiftDomainUtils.FMT_DATE_PADDED
@@ -142,7 +141,7 @@ object CalendarChangeTracker {
             arr.put(item.toJson())
         }
         val serialized = arr.toString()
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        context.numeronPrefs()
             .edit()
             .putString(KEY_CHANGES, serialized)
             .apply()
@@ -151,7 +150,7 @@ object CalendarChangeTracker {
     }
 
     fun getLastChanges(context: Context): List<CalendarChangeItem> = synchronized(trackerLock) {
-        val raw = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val raw = context.numeronPrefs()
             .getString(KEY_CHANGES, null)
         if (raw == null) {
             cachedChangesRaw = null
@@ -206,7 +205,7 @@ object CalendarChangeTracker {
     }
 
     fun clearChanges(context: Context) = synchronized(trackerLock) {
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        context.numeronPrefs()
             .edit()
             .remove(KEY_CHANGES)
             .apply()

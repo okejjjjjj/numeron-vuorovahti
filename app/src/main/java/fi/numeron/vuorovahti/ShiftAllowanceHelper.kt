@@ -232,7 +232,7 @@ object ShiftAllowanceHelper {
         if (DemoModeHelper.isDemoEnabled(context)) "demo_$baseKey" else baseKey
 
     fun clearDemoSalarySettings(context: Context) {
-        context.getSharedPreferences(ShiftDomainUtils.PREFS_NAME, Context.MODE_PRIVATE)
+        context.numeronPrefs()
             .edit()
             .remove("demo_$PREF_SALARY_MODE")
             .remove("demo_$PREF_SALARY_VALUE")
@@ -243,19 +243,19 @@ object ShiftAllowanceHelper {
     }
 
     fun getSalaryMode(context: Context): String {
-        val prefs = context.getSharedPreferences(ShiftDomainUtils.PREFS_NAME, Context.MODE_PRIVATE)
+        val prefs = context.numeronPrefs()
         val raw = prefs.getString(prefKey(context, PREF_SALARY_MODE), SALARY_MODE_MONTHLY)
         return if (raw == SALARY_MODE_HOURLY) SALARY_MODE_HOURLY else SALARY_MODE_MONTHLY
     }
 
     fun getSalaryValue(context: Context): Double {
-        val prefs = context.getSharedPreferences(ShiftDomainUtils.PREFS_NAME, Context.MODE_PRIVATE)
+        val prefs = context.numeronPrefs()
         val raw = prefs.getString(prefKey(context, PREF_SALARY_VALUE), "").orEmpty().trim().replace(",", ".")
         return raw.toDoubleOrNull()?.takeIf { it > 0.0 && it.isFinite() } ?: 0.0
     }
 
     fun getMonthlyDivisor(context: Context): Int {
-        val prefs = context.getSharedPreferences(ShiftDomainUtils.PREFS_NAME, Context.MODE_PRIVATE)
+        val prefs = context.numeronPrefs()
         return prefs.getInt(prefKey(context, PREF_MONTHLY_DIVISOR), DEFAULT_MONTHLY_DIVISOR).coerceIn(100, 220)
     }
 
@@ -267,7 +267,7 @@ object ShiftAllowanceHelper {
                 return cached
             }
         }
-        val prefs = context.getSharedPreferences(ShiftDomainUtils.PREFS_NAME, Context.MODE_PRIVATE)
+        val prefs = context.numeronPrefs()
         val rawJson = prefs.getString(prefKey(context, PREF_SALARY_HISTORY), "").orEmpty().trim()
         val list = mutableListOf<SalaryHistoryEntry>()
         if (rawJson.isNotEmpty()) {
@@ -333,7 +333,7 @@ object ShiftAllowanceHelper {
     ) {
         val safeMode = if (mode == SALARY_MODE_HOURLY) SALARY_MODE_HOURLY else SALARY_MODE_MONTHLY
         val safeDiv = monthlyDivisor.coerceIn(100, 220)
-        val editor = context.getSharedPreferences(ShiftDomainUtils.PREFS_NAME, Context.MODE_PRIVATE).edit()
+        val editor = context.numeronPrefs().edit()
         val kMode = prefKey(context, PREF_SALARY_MODE)
         val kVal = prefKey(context, PREF_SALARY_VALUE)
         val kDiv = prefKey(context, PREF_MONTHLY_DIVISOR)
@@ -361,7 +361,7 @@ object ShiftAllowanceHelper {
     }
 
     fun clearSalarySettings(context: Context) {
-        context.getSharedPreferences(ShiftDomainUtils.PREFS_NAME, Context.MODE_PRIVATE)
+        context.numeronPrefs()
             .edit()
             .remove(prefKey(context, PREF_SALARY_VALUE))
             .remove(prefKey(context, PREF_SALARY_HISTORY))

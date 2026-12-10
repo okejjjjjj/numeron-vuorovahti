@@ -154,7 +154,7 @@ object FinnishMunicipalities {
         grouped.mapValues { (_, list) -> list.sortedByDescending { it.length } }
     }
 
-    private val stripRegexCache = java.util.concurrent.ConcurrentHashMap<String, Regex>()
+    private val stripRegexCache = ConcurrentHashMap<String, Regex>()
 
     private fun stripRegexFor(municipality: String): Regex {
         val key = municipality.lowercase()

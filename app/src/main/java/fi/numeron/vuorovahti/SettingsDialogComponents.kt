@@ -1,7 +1,5 @@
 package fi.numeron.vuorovahti
 
-import android.animation.Animator
-import android.animation.AnimatorListenerAdapter
 import android.animation.ValueAnimator
 import android.app.Activity
 import android.content.Context
@@ -24,6 +22,7 @@ import com.google.android.play.core.appupdate.AppUpdateManagerFactory
 import com.google.android.play.core.install.model.UpdateAvailability
 import android.graphics.drawable.Drawable
 import android.text.InputType
+import androidx.core.animation.addListener
 
 /**
  * Asetusdialogin uudelleenkäytettävät UI-komponentit, animaatiot, vahvistuskortit ja Play-päivitystarkistus.
@@ -147,11 +146,9 @@ internal class SettingsUiKit(private val context: Context) {
                     container.layoutParams = lp
                     container.alpha = startAlpha + (1f - startAlpha) * va.animatedFraction
                 }
-                addListener(object : AnimatorListenerAdapter() {
-                    override fun onAnimationCancel(animation: Animator) {
-                        cancelled = true
-                    }
-                    override fun onAnimationEnd(animation: Animator) {
+                addListener(
+                    onCancel = { cancelled = true },
+                    onEnd = {
                         collapsibleAnimators.remove(container)
                         if (!cancelled) {
                             lp.height = ViewGroup.LayoutParams.WRAP_CONTENT
@@ -159,7 +156,7 @@ internal class SettingsUiKit(private val context: Context) {
                             container.alpha = 1f
                         }
                     }
-                })
+                )
             }
             collapsibleAnimators[container] = anim
             anim.start()
@@ -184,11 +181,9 @@ internal class SettingsUiKit(private val context: Context) {
                     container.layoutParams = lp
                     container.alpha = startAlpha * (1f - va.animatedFraction)
                 }
-                addListener(object : AnimatorListenerAdapter() {
-                    override fun onAnimationCancel(animation: Animator) {
-                        cancelled = true
-                    }
-                    override fun onAnimationEnd(animation: Animator) {
+                addListener(
+                    onCancel = { cancelled = true },
+                    onEnd = {
                         collapsibleAnimators.remove(container)
                         if (!cancelled) {
                             container.visibility = View.GONE
@@ -197,7 +192,7 @@ internal class SettingsUiKit(private val context: Context) {
                             container.alpha = 1f
                         }
                     }
-                })
+                )
             }
             collapsibleAnimators[container] = anim
             anim.start()

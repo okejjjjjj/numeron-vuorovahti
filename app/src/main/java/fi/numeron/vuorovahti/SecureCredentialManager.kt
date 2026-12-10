@@ -8,7 +8,6 @@ import java.security.KeyStore
 
 object SecureCredentialManager {
 
-    private const val PREFS_NAME = ShiftDomainUtils.PREFS_NAME
     private const val PREFS_FILE = "secure_numeron_prefs"
     private const val KEY_USERNAME = "secure_username"
     private const val KEY_PASSWORD = "secure_password"
@@ -102,7 +101,7 @@ object SecureCredentialManager {
                 ?.remove(KEY_USERNAME)
                 ?.remove(KEY_PASSWORD)
                 ?.apply()
-            context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+            context.numeronPrefs().edit()
                 .putBoolean("demo_mode", true)
                 .apply()
         }

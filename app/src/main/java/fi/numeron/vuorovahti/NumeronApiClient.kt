@@ -19,7 +19,6 @@ import org.json.JSONArray
 import java.io.File
 object NumeronApiClient {
 
-    private const val PREFS_NAME = ShiftDomainUtils.PREFS_NAME
     private const val STAMP_PANEL_TEMPLATE_CACHE_FILE = "vv_stamp_forgotten_template.json"
     private const val STAMP_TOKEN_TTL_MS = 5L * 60_000L
     private const val STAMP_EDIT_PANEL_TTL_MS = 2L * 60_000L
@@ -320,7 +319,7 @@ object NumeronApiClient {
         val expiryMs = match.groupValues[1].toLongOrNull() ?: return
         val nowMs = System.currentTimeMillis()
         if (expiryMs > nowMs) {
-            context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            context.numeronPrefs()
                 .edit()
                 .putLong("server_session_expiry_ms", expiryMs)
                 .putLong("last_valid_session_ms", nowMs)
@@ -337,7 +336,7 @@ object NumeronApiClient {
         val existingCookies = SessionCookieStore.getCookieHeader(context, baseUrl)
         if (existingCookies.isNullOrBlank()) return false
 
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val prefs = context.numeronPrefs()
         val nowMs = System.currentTimeMillis()
         val serverExpiryMs = prefs.getLong("server_session_expiry_ms", 0L)
         if (serverExpiryMs > 0L) {
@@ -692,7 +691,7 @@ object NumeronApiClient {
                     fromCache = false
                 )
                 NumeronCacheStore.saveCachedStampingState(context, merged)
-                context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                context.numeronPrefs()
                     .edit()
                     .putLong("last_valid_session_ms", System.currentTimeMillis())
                     .apply()

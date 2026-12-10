@@ -196,8 +196,7 @@ object YearlyReportHelper {
     private var isExporting: Boolean = false
 
     fun showDialog(context: Context, initialYear: Int = LocalDate.now().year) {
-        val density = context.resources.displayMetrics.density
-        fun dp(v: Int): Int = (v * density).toInt()
+        fun dp(v: Int): Int = context.dp(v)
 
         val appCtx = context.applicationContext
         val en = DemoModeHelper.isEnglish(context)

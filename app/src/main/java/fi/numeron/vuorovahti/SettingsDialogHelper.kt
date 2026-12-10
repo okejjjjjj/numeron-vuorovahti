@@ -44,7 +44,6 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 object SettingsDialogHelper {
 
-    private const val PREFS_NAME = ShiftDomainUtils.PREFS_NAME
     const val PRIVACY_POLICY_URL = "https://github.com/okejjjjjj/numeron-vuorovahti/blob/main/privacy.md"
 
     val DEFAULT_MORNING_RGB = Color.rgb(22, 101, 74)
@@ -65,7 +64,7 @@ object SettingsDialogHelper {
     ) {
         val en = DemoModeHelper.isEnglish(context)
         val isDemoActive = DemoModeHelper.isDemoEnabled(context)
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val prefs = context.numeronPrefs()
         val ui = SettingsUiKit(context)
         fun dp(v: Int): Int = ui.dp(v)
 

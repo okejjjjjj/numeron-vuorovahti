@@ -16,6 +16,8 @@ import android.app.Activity
 import android.content.Intent
 import android.net.Uri
 import androidx.core.content.FileProvider
+import java.time.YearMonth
+import android.content.SharedPreferences
 
 /**
  * Keskitetty domain-logiikka vuorojen kestoille ja luokittelulle, kotiosastotarkistukselle,
@@ -298,7 +300,7 @@ internal object ShiftDomainUtils {
                 }
             }
             if (!isDemo && found.isEmpty()) {
-                val curYm = java.time.YearMonth.now()
+                val curYm = YearMonth.now()
                 for (ym in listOf(curYm.minusMonths(1), curYm, curYm.plusMonths(1))) {
                     val mc = NumeronCacheStore.loadMonthDisplayCache(context, ym.year, ym.monthValue) ?: continue
                     for (day in mc.days.values) {
@@ -656,3 +658,6 @@ internal object ShiftDomainUtils {
         }
     }
 }
+
+internal fun Context.numeronPrefs(): SharedPreferences =
+    getSharedPreferences(ShiftDomainUtils.PREFS_NAME, Context.MODE_PRIVATE)

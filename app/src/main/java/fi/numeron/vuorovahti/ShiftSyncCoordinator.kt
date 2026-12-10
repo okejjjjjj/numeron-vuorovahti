@@ -10,7 +10,6 @@ import org.jsoup.nodes.Document
 
 internal object ShiftSyncCoordinator {
 
-    private const val PREFS_NAME = ShiftDomainUtils.PREFS_NAME
     const val PREF_LAST_EXTENDED_LEAVE_SYNC_MS = "last_extended_leave_sync_ms"
     private const val EXTENDED_SYNC_INTERVAL_MS = 7L * 24L * 60L * 60L * 1000L
     private const val NORMAL_MONTHS_AHEAD = 1
@@ -22,13 +21,13 @@ internal object ShiftSyncCoordinator {
     )
 
     fun isExtendedLeaveSyncDue(context: Context, nowMs: Long = System.currentTimeMillis()): Boolean {
-        val lastMs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val lastMs = context.numeronPrefs()
             .getLong(PREF_LAST_EXTENDED_LEAVE_SYNC_MS, 0L)
         return lastMs <= 0L || (nowMs - lastMs) >= EXTENDED_SYNC_INTERVAL_MS
     }
 
     fun invalidateExtendedLeaveSync(context: Context) {
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        context.numeronPrefs()
             .edit()
             .putLong(PREF_LAST_EXTENDED_LEAVE_SYNC_MS, 0L)
             .apply()
@@ -143,7 +142,7 @@ internal object ShiftSyncCoordinator {
         val merged = NumeronParser.mergeConsecutiveLeaves(enriched)
 
         if (includeExtendedLeaves && allExtendedSucceeded) {
-            context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            context.numeronPrefs()
                 .edit()
                 .putLong(PREF_LAST_EXTENDED_LEAVE_SYNC_MS, System.currentTimeMillis())
                 .apply()

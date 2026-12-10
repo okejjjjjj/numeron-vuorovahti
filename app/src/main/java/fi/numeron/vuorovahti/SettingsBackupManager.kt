@@ -62,7 +62,7 @@ object SettingsBackupManager {
     )
 
     fun buildBackupJson(context: Context): JSONObject {
-        val prefs = context.getSharedPreferences(ShiftDomainUtils.PREFS_NAME, Context.MODE_PRIVATE)
+        val prefs = context.numeronPrefs()
         val allPrefs = prefs.all
         val prefsJson = JSONObject()
         for (key in SAFE_PREF_KEYS) {
@@ -149,7 +149,7 @@ object SettingsBackupManager {
             var prefsCount = 0
             val prefsObj = root.optJSONObject("prefs")
             if (prefsObj != null) {
-                val editor = context.getSharedPreferences(ShiftDomainUtils.PREFS_NAME, Context.MODE_PRIVATE).edit()
+                val editor = context.numeronPrefs().edit()
                 val keys = prefsObj.keys()
                 while (keys.hasNext()) {
                     val k = keys.next()

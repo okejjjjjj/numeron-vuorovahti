@@ -12,7 +12,6 @@ import org.json.JSONObject
  */
 internal object NumeronBulletinsApi {
 
-    private const val PREFS_NAME = ShiftDomainUtils.PREFS_NAME
     private val BULLETINS_WIDGET_BLOCK_REGEX = Regex(
         "\\{\\s*\"Model\"\\s*:\\s*\\{[^}]*\"WidgetName\"\\s*:\\s*\"Bulletins\"[^}]*\\}[^}]*\\}",
         RegexOption.IGNORE_CASE
@@ -72,7 +71,7 @@ internal object NumeronBulletinsApi {
             ?: return null
         NumeronApiClient.extractAndSaveMaxSessionTime(context, dashHtml)
 
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val prefs = context.numeronPrefs()
         val block = BULLETINS_WIDGET_BLOCK_REGEX.find(dashHtml)?.value
         if (block != null) {
             val widgetId = WIDGET_ID_IN_BLOCK_REGEX.find(block)?.groupValues?.getOrNull(1)?.toIntOrNull()
@@ -109,7 +108,7 @@ internal object NumeronBulletinsApi {
         val baseUrl = UrlNormalizer.getSavedBaseUrl(context)
         if (baseUrl.isBlank() || BackgroundAuthHelper.isCredentialBlocked(context)) return@withContext null
 
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val prefs = context.numeronPrefs()
         val cachedBase = prefs.getString("bulletins_widget_base_url", "").orEmpty()
         var widgetId = if (cachedBase == baseUrl) prefs.getInt("bulletins_widget_id", 0) else 0
         var widgetUrl = if (cachedBase == baseUrl) {

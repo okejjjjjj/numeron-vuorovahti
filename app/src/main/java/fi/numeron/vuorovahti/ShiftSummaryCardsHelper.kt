@@ -15,6 +15,9 @@ import android.text.InputType
 import android.widget.EditText
 import android.widget.Toast
 import android.app.DatePickerDialog
+import android.graphics.Color
+import java.util.Locale
+import kotlin.math.abs
 
 /**
  * Eriytetyt kooste- ja lisäkortit (SOTE-TES haittatyölisät, kuukausiyhteenveto,
@@ -401,7 +404,7 @@ object ShiftSummaryCardsHelper {
         val btnPickDate = Button(context).apply {
             text = DemoModeHelper.str(context, R.string.allowance_salary_scope_pick_date)
             isAllCaps = false
-            setTextColor(android.graphics.Color.WHITE)
+            setTextColor(Color.WHITE)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
             setTypeface(typeface, Typeface.BOLD)
             background = UiStyleHelper.rippleGradientRoundedBg(context, "#2090D8", "#1675B5", 12f)
@@ -536,7 +539,7 @@ object ShiftSummaryCardsHelper {
             setPadding(UiStyleHelper.dp(context, 12), UiStyleHelper.dp(context, 10), UiStyleHelper.dp(context, 12), UiStyleHelper.dp(context, 10))
             if (initialVal > 0.0) {
                 val sep = if (en) "." else ","
-                setText(String.format(java.util.Locale.US, "%.2f", initialVal).replace(".", sep))
+                setText(String.format(Locale.US, "%.2f", initialVal).replace(".", sep))
             }
         }
         root.addView(editAmount, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = UiStyleHelper.dp(context, 10) })
@@ -633,7 +636,7 @@ object ShiftSummaryCardsHelper {
         val btnSave = Button(context).apply {
             text = DemoModeHelper.str(context, R.string.allowance_salary_save)
             isAllCaps = false
-            setTextColor(android.graphics.Color.WHITE)
+            setTextColor(Color.WHITE)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
             setTypeface(typeface, Typeface.BOLD)
             background = UiStyleHelper.rippleGradientRoundedBg(context, "#2090D8", "#1675B5", 10f)
@@ -648,7 +651,7 @@ object ShiftSummaryCardsHelper {
                     ?: ShiftAllowanceHelper.DEFAULT_MONTHLY_DIVISOR
                 val changedExisting = initialVal > 0.0 && (
                     selectedMode != initialMode ||
-                        kotlin.math.abs(parsed - initialVal) >= 0.005 ||
+                        abs(parsed - initialVal) >= 0.005 ||
                         (selectedMode == ShiftAllowanceHelper.SALARY_MODE_MONTHLY && div != initialDiv)
                     )
                 if (changedExisting) {

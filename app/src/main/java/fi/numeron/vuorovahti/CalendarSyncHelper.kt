@@ -23,7 +23,6 @@ import java.io.File
 object CalendarSyncHelper {
 
     const val EVENT_DESCRIPTION_TAG = "Synkronoitu Numeron Vuorovahti -sovelluksesta"
-    private const val PREFS_NAME = ShiftDomainUtils.PREFS_NAME
     private const val SHIFTS_CACHE_FILE = "vv_cached_work_shifts.json"
 
     private val USER_TAG_REGEX = Regex("${Regex.escape(EVENT_DESCRIPTION_TAG)}\\s*\\[(.+?)]")
@@ -72,7 +71,7 @@ object CalendarSyncHelper {
     )
 
     fun getTargetCalendarId(context: Context): Long? {
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val prefs = context.numeronPrefs()
         val available = SettingsDialogHelper.getAvailableCalendars(context)
         val savedId = prefs.getLong("calendar_id", -1L)
         if (savedId > 0 && available.any { it.id == savedId }) return savedId
@@ -85,7 +84,7 @@ object CalendarSyncHelper {
     }
 
     internal fun getUserTag(context: Context): String {
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val prefs = context.numeronPrefs()
         return prefs.getString("calendar_user_tag", "").orEmpty().trim()
     }
 
@@ -140,7 +139,7 @@ object CalendarSyncHelper {
     }
 
     private fun resolveGoogleShiftColorKeys(context: Context, calendarId: Long): ShiftColorKeys {
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val prefs = context.numeronPrefs()
         val morningRgb = mapAppRgbToGoogleTargetRgb(prefs.getInt("color_morning_rgb", SettingsDialogHelper.DEFAULT_MORNING_RGB))
         val eveningRgb = mapAppRgbToGoogleTargetRgb(prefs.getInt("color_evening_rgb", SettingsDialogHelper.DEFAULT_EVENING_RGB))
         val nightRgb = mapAppRgbToGoogleTargetRgb(prefs.getInt("color_night_rgb", SettingsDialogHelper.DEFAULT_NIGHT_RGB))
@@ -620,7 +619,7 @@ object CalendarSyncHelper {
             }
         }
 
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        context.numeronPrefs()
             .edit()
             .putLong("last_calendar_sync_ms", System.currentTimeMillis())
             .apply()

@@ -27,12 +27,11 @@ import android.app.TimePickerDialog
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import android.animation.Animator
-import android.animation.AnimatorListenerAdapter
 import android.animation.ValueAnimator
 import android.graphics.drawable.RippleDrawable
 import android.view.animation.DecelerateInterpolator
 import androidx.core.graphics.ColorUtils
+import androidx.core.animation.addListener
 
 internal fun NativeStampView.showReasonCodeDialog() {
     val codes = currentState?.reasonCodes.orEmpty()
@@ -650,11 +649,9 @@ internal fun NativeStampView.showStampFormSheet(stampId: Long?) {
                         dirBar.setIndicatorColors(blendedStart, blendedEnd)
                         animGrad.colors = intArrayOf(blendedStart, blendedEnd)
                     }
-                    addListener(object : AnimatorListenerAdapter() {
-                        override fun onAnimationCancel(animation: Animator) {
-                            cancelled = true
-                        }
-                        override fun onAnimationEnd(animation: Animator) {
+                    addListener(
+                        onCancel = { cancelled = true },
+                        onEnd = {
                             dirAccentAnimator = null
                             if (!cancelled) {
                                 stampTitleTv.setTextColor(targetTitleCol)
@@ -663,7 +660,7 @@ internal fun NativeStampView.showStampFormSheet(stampId: Long?) {
                                 btnSaveSheet.background = finalSaveBg
                             }
                         }
-                    })
+                    )
                     start()
                 }
             } else {

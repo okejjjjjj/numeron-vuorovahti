@@ -19,7 +19,6 @@ import java.time.format.DateTimeFormatter
  */
 internal object ShiftReminderScheduler {
 
-    private const val PREFS_NAME = ShiftDomainUtils.PREFS_NAME
     private val FMT_TIME: DateTimeFormatter = ShiftDomainUtils.FMT_TIME
     private val scheduleLock = Any()
 
@@ -62,7 +61,7 @@ internal object ShiftReminderScheduler {
     }
 
     fun cancelAllShiftReminders(context: Context) = synchronized(scheduleLock) {
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val prefs = context.numeronPrefs()
         val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
         cancelAlarmCodes(
             context,
@@ -85,7 +84,7 @@ internal object ShiftReminderScheduler {
     }
 
     fun scheduleShiftReminders(context: Context, calendarId: Long? = CalendarSyncHelper.getTargetCalendarId(context)) = synchronized(scheduleLock) {
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val prefs = context.numeronPrefs()
         val remindersEnabled = DemoModeHelper.isShiftRemindersEnabled(context)
         val guardEnabled = prefs.getBoolean("forgotten_stamp_guard_enabled", true)
         if (!remindersEnabled && !guardEnabled) {

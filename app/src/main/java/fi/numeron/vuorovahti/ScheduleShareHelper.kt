@@ -27,7 +27,6 @@ import kotlinx.coroutines.withContext
 
 object ScheduleShareHelper {
 
-    private const val PREFS_NAME = ShiftDomainUtils.PREFS_NAME
     private const val SHARE_CACHE_MAX_AGE_MS = 24L * 60L * 60L * 1000L
     @Volatile
     private var isRenderingPng: Boolean = false
@@ -109,7 +108,7 @@ object ScheduleShareHelper {
             )
         }
 
-        val showShiftPeriods = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val showShiftPeriods = context.numeronPrefs()
             .getBoolean("show_shift_periods", true)
 
         if (showShiftPeriods) {
@@ -186,7 +185,7 @@ object ScheduleShareHelper {
         allDayMap: Map<LocalDate, CalendarDisplayDay>
     ) {
         val en = DemoModeHelper.isEnglish(context)
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val prefs = context.numeronPrefs()
         val showHolidays = prefs.getBoolean("show_finnish_holidays", true)
         val highlightOther = DemoModeHelper.isHighlightOtherLocationEnabled(context)
         val homeUnit = DemoModeHelper.resolveHomeUnitName(context)
@@ -341,7 +340,7 @@ object ScheduleShareHelper {
         allDayMap: Map<LocalDate, CalendarDisplayDay>
     ): Bitmap {
         val en = DemoModeHelper.isEnglish(context)
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val prefs = context.numeronPrefs()
         val morningRgb = prefs.getInt("color_morning_rgb", SettingsDialogHelper.DEFAULT_MORNING_RGB)
         val eveningRgb = prefs.getInt("color_evening_rgb", SettingsDialogHelper.DEFAULT_EVENING_RGB)
         val nightRgb = prefs.getInt("color_night_rgb", SettingsDialogHelper.DEFAULT_NIGHT_RGB)

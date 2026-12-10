@@ -182,7 +182,7 @@ class ShiftReminderReceiver : BroadcastReceiver() {
 
             if (action == ACTION_FORGOTTEN_STAMP_CHECK) {
                 val appCtx = context.applicationContext
-                val prefs = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                val prefs = appCtx.numeronPrefs()
                 if (!prefs.getBoolean("forgotten_stamp_guard_enabled", true) || DemoModeHelper.isDemoEnabled(appCtx)) {
                     return
                 }
@@ -252,7 +252,7 @@ class ShiftReminderReceiver : BroadcastReceiver() {
             if (action != ACTION_SHIFT_REMINDER) return
 
             val appCtx = context.applicationContext
-            val prefs = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            val prefs = appCtx.numeronPrefs()
             if (!prefs.getBoolean("shift_reminders_enabled", true)) {
                 val pendingResult = goAsync()
                 AppCoroutines.launchIo {
@@ -360,7 +360,6 @@ class ShiftReminderReceiver : BroadcastReceiver() {
     }
 
     companion object {
-        private const val PREFS_NAME = ShiftDomainUtils.PREFS_NAME
         private const val CHANNEL_ID = "numeron_vuorovahti_reminders"
         private const val CHANNEL_ID_LIVE_PILL = "numeron_vuorovahti_live_pill"
         private const val MAX_NOTIFIED_REQUEST_IDS = 300
@@ -383,7 +382,7 @@ class ShiftReminderReceiver : BroadcastReceiver() {
         const val NOTIF_ID_CALENDAR_CHANGES = 4001
 
         fun isLivePillEnabled(context: Context): Boolean {
-            return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            return context.numeronPrefs()
                 .getBoolean(PREF_LIVE_PILL_ENABLED, true)
         }
 
@@ -498,7 +497,7 @@ class ShiftReminderReceiver : BroadcastReceiver() {
             cancelActiveStampNotifications(appCtx)
             try {
                 val key = if (stampedIn) PREF_LAST_CLOCK_IN_MS else PREF_LAST_CLOCK_OUT_MS
-                appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                appCtx.numeronPrefs()
                     .edit()
                     .putLong(key, stampTimeMs)
                     .apply()
@@ -517,7 +516,7 @@ class ShiftReminderReceiver : BroadcastReceiver() {
         ) {
             try {
                 val editor = context.applicationContext
-                    .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                    .numeronPrefs()
                     .edit()
                 if (!isEnding) {
                     if (shiftStartMs > 0L) editor.putLong(PREF_NOTIFIED_START_MS, shiftStartMs)
@@ -536,7 +535,7 @@ class ShiftReminderReceiver : BroadcastReceiver() {
             shiftStartMs: Long,
             shiftEndMs: Long
         ): Boolean {
-            val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            val prefs = context.applicationContext.numeronPrefs()
             return if (!isEnding) {
                 val prevStart = prefs.getLong(PREF_NOTIFIED_START_MS, 0L)
                 shiftStartMs > 0L && (prevStart == shiftStartMs || (prevStart > 0L && abs(prevStart - shiftStartMs) <= 2L * 60L * 60_000L))
@@ -562,7 +561,7 @@ class ShiftReminderReceiver : BroadcastReceiver() {
             cachePreloaded: Boolean = false
         ): Boolean {
             val appCtx = context.applicationContext
-            val prefs = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            val prefs = appCtx.numeronPrefs()
             val windowStart = when {
                 shiftStartMs > 0L -> shiftStartMs - 2L * 60L * 60_000L
                 shiftEndMs > 0L -> shiftEndMs - 16L * 60L * 60_000L
@@ -598,7 +597,7 @@ class ShiftReminderReceiver : BroadcastReceiver() {
             cachePreloaded: Boolean = false
         ): Boolean {
             val appCtx = context.applicationContext
-            val prefs = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            val prefs = appCtx.numeronPrefs()
             val windowStart = if (shiftStartMs > 0L) shiftStartMs - 3L * 60L * 60_000L else return false
             val windowEnd = if (shiftEndMs > 0L) shiftEndMs else shiftStartMs + 16L * 60L * 60_000L
 
@@ -807,7 +806,7 @@ class ShiftReminderReceiver : BroadcastReceiver() {
             val defaultWindowStartMs = if (isTest || !hasTargetTime) {
                 nowMs
             } else {
-                val reminderMins = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                val reminderMins = context.numeronPrefs()
                     .getInt("reminder_minutes", 15)
                     .coerceIn(1, 240)
                 targetTimeMs - reminderMins * 60_000L
@@ -1063,7 +1062,7 @@ class ShiftReminderReceiver : BroadcastReceiver() {
 
             val dirTag = DemoModeHelper.str(context, if (isEnding) R.string.stamp_dir_out else R.string.stamp_dir_in)
             val testSuffix = if (isTest) (DemoModeHelper.str(context, R.string.ui_572210b5)) else ""
-            context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            context.numeronPrefs()
                 .edit()
                 .putLong("last_reminder_sent_ms", System.currentTimeMillis())
                 .putString("last_reminder_sent_label", "$dirTag – $shiftTitle$testSuffix")
@@ -1255,7 +1254,7 @@ class ShiftReminderReceiver : BroadcastReceiver() {
             forceReplace: Boolean = false,
             fromScheduledWorker: Boolean = false
         ) {
-            val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            val prefs = context.numeronPrefs()
             val syncCalendar = prefs.getBoolean("sync_calendar_enabled", false)
             val shiftReminders = prefs.getBoolean("shift_reminders_enabled", true)
             val forgottenGuard = prefs.getBoolean("forgotten_stamp_guard_enabled", true)
@@ -1389,7 +1388,7 @@ class ShiftReminderReceiver : BroadcastReceiver() {
 
         suspend fun syncRequestsAndNotify(context: Context, baseUrl: String): Int {
             if (baseUrl.isBlank()) return 0
-            val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            val prefs = context.numeronPrefs()
             val result = NumeronRequestsApi.fetchRequests(context, "active")
             val items = result.items
             if (items == null || result.fromCache) {
@@ -1404,7 +1403,7 @@ class ShiftReminderReceiver : BroadcastReceiver() {
         private fun checkRequestUpdates(context: Context, items: List<PersonRequestItem>): Int {
             var sentCount = 0
             try {
-                val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                val prefs = context.numeronPrefs()
                 val notifiedIds = prefs.getStringSet("notified_request_ids", emptySet())?.toMutableSet() ?: mutableSetOf()
                 val baselineInitialized = prefs.getBoolean("requests_baseline_initialized", false) || notifiedIds.isNotEmpty()
                 val nowMs = System.currentTimeMillis()
@@ -1469,7 +1468,6 @@ class BackgroundSyncWorker(
 ) : CoroutineWorker(appContext, params) {
 
     companion object {
-        private const val PREFS_NAME = ShiftDomainUtils.PREFS_NAME
         private val MONTH_CACHE_FILE_REGEX = Regex("^vv_month_(\\d{4})_(\\d{1,2})\\.json$")
     }
 
@@ -1478,7 +1476,7 @@ class BackgroundSyncWorker(
             return@withContext Result.success()
         }
 
-        val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val prefs = appContext.numeronPrefs()
         val rawUser = SecureCredentialManager.getUsername(appContext) ?: ""
         val rawPass = SecureCredentialManager.getPassword(appContext) ?: ""
         val baseUrl = UrlNormalizer.getSavedBaseUrl(appContext)
@@ -1623,7 +1621,7 @@ class BackgroundSyncWorker(
     ): List<CalendarChangeItem> {
         if (fetchedMonths.isEmpty()) return emptyList()
         val zone = ZoneId.systemDefault()
-        val today = java.time.LocalDate.now()
+        val today = LocalDate.now()
 
         fun shiftKey(ws: WorkShift): String =
             "${ws.start.toLocalDate()}|${if (ws.isAllDayLeave) "L" else "W"}"

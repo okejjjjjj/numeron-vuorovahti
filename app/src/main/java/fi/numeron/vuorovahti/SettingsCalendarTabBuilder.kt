@@ -7,10 +7,8 @@ import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.Typeface
-import android.text.Editable
 import android.text.InputType
 import android.text.TextUtils
-import android.text.TextWatcher
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
@@ -25,6 +23,7 @@ import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import androidx.core.widget.doAfterTextChanged
 
 internal data class SettingsCalendarTabResult(
     val switchSyncCalendar: Switch,
@@ -274,13 +273,9 @@ internal object SettingsCalendarTabBuilder {
             }
         }
         updateUserTagPreview()
-        editUserTag.addTextChangedListener(object : TextWatcher {
-            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
-            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
-            override fun afterTextChanged(s: Editable?) {
-                updateUserTagPreview()
-            }
-        })
+        editUserTag.doAfterTextChanged {
+            updateUserTagPreview()
+        }
         calDetailsContainer.addView(tvUserTagPreview)
         calCard.addView(calDetailsContainer)
 
@@ -563,14 +558,10 @@ internal object SettingsCalendarTabBuilder {
             }
         }
 
-        editHomeUnit.addTextChangedListener(object : TextWatcher {
-            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
-            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
-            override fun afterTextChanged(s: Editable?) {
-                updateHomeUnitWarn()
-                refreshHomeUnitChipsState()
-            }
-        })
+        editHomeUnit.doAfterTextChanged {
+            updateHomeUnitWarn()
+            refreshHomeUnitChipsState()
+        }
         otherDetailsContainer.addView(homeUnitChipsBox)
         displayCard.addView(otherDetailsContainer)
 

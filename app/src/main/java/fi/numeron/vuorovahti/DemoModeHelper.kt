@@ -20,10 +20,11 @@ import java.time.ZoneId
 import java.util.UUID
 import android.app.NotificationManager
 import java.time.Instant
+import ChronoUnit
+import kotlin.math.abs
 
 object DemoModeHelper {
 
-    private const val PREFS_NAME = ShiftDomainUtils.PREFS_NAME
     const val PREF_APP_LANGUAGE = "app_language"
     const val LANG_SYSTEM = "system"
     const val LANG_FI = "fi"
@@ -45,7 +46,7 @@ object DemoModeHelper {
     }
 
     fun isDemoEnabled(context: Context): Boolean {
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val prefs = context.numeronPrefs()
         val org = prefs.getString("org_raw_input", "").orEmpty().trim()
         val serverUrl = prefs.getString("server_url", "").orEmpty().trim()
 
@@ -74,7 +75,7 @@ object DemoModeHelper {
 
     fun getAppLanguage(context: Context): String {
         cachedAppLanguage?.let { return it }
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val prefs = context.numeronPrefs()
         val saved = prefs.getString(PREF_APP_LANGUAGE, null)?.trim()?.lowercase()
         val resolved = if (saved == LANG_SYSTEM || saved == LANG_FI || saved == LANG_EN) {
             saved
@@ -92,7 +93,7 @@ object DemoModeHelper {
             else -> LANG_SYSTEM
         }
         cachedAppLanguage = normalized
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        context.numeronPrefs()
             .edit()
             .putString(PREF_APP_LANGUAGE, normalized)
             .apply()
@@ -172,7 +173,7 @@ object DemoModeHelper {
     }
 
     private fun generateBaseDemoWorkShifts(context: Context): List<WorkShift> {
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val prefs = context.numeronPrefs()
         val variant = prefs.getInt("demo_shift_variant", 0)
         val today = LocalDate.now()
 
@@ -366,7 +367,7 @@ object DemoModeHelper {
 
         val plannedStartText = planned.start.toLocalTime().format(FMT_TIME)
         val plannedEndText = planned.end.toLocalTime().format(FMT_TIME)
-        val plannedMinutes = java.time.temporal.ChronoUnit.MINUTES
+        val plannedMinutes = ChronoUnit.MINUTES
             .between(planned.start, planned.end)
             .toInt()
             .coerceAtLeast(0)
@@ -398,7 +399,7 @@ object DemoModeHelper {
     }
 
     fun recordDemoStamp(context: Context, wantIn: Boolean): String {
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val prefs = context.numeronPrefs()
         val nowDate = LocalDate.now().format(FMT_FULL_DATE)
         val nowTime = LocalTime.now().format(FMT_TIME)
         val defaultHistory = defaultDemoStampHistory(context)
@@ -436,7 +437,7 @@ object DemoModeHelper {
     private const val DEMO_INITIAL_REQUEST_DECISION_DELAY_MS = 3L * 60_000L
 
     fun isShiftRemindersEnabled(context: Context): Boolean {
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val prefs = context.numeronPrefs()
         return if (isDemoEnabled(context)) {
             prefs.getBoolean(KEY_DEMO_SHIFT_REMINDERS, true)
         } else {
@@ -445,16 +446,16 @@ object DemoModeHelper {
     }
 
     fun getDemoRequestsRevision(context: Context): Long =
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getLong(KEY_DEMO_REQUESTS_REV, 1L)
+        context.numeronPrefs().getLong(KEY_DEMO_REQUESTS_REV, 1L)
 
     private fun bumpDemoRequestsRevision(context: Context) {
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val prefs = context.numeronPrefs()
         val next = prefs.getLong(KEY_DEMO_REQUESTS_REV, 1L) + 1L
         prefs.edit().putLong(KEY_DEMO_REQUESTS_REV, next).apply()
     }
 
     fun ensureDemoSessionInitialized(context: Context): Long {
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val prefs = context.numeronPrefs()
         val nowMs = System.currentTimeMillis()
         val zone = ZoneId.systemDefault()
         val today = LocalDate.now()
@@ -516,7 +517,7 @@ object DemoModeHelper {
         today: LocalDate,
         forceDateRefresh: Boolean
     ) {
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val prefs = context.numeronPrefs()
         val seededVer = prefs.getInt(KEY_DEMO_EXTRAS_SEED_VERSION, 0)
         val seededDate = prefs.getString(KEY_DEMO_EXTRAS_SEED_DATE, "").orEmpty()
         val needsSeed = seededVer < CURRENT_DEMO_EXTRAS_SEED_VERSION ||
@@ -575,12 +576,12 @@ object DemoModeHelper {
 
     fun shouldShowDemoWelcome(context: Context): Boolean {
         if (!isDemoEnabled(context)) return false
-        return !context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        return !context.numeronPrefs()
             .getBoolean(KEY_DEMO_WELCOME_DISMISSED, false)
     }
 
     fun markDemoWelcomeDismissed(context: Context) {
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        context.numeronPrefs()
             .edit()
             .putBoolean(KEY_DEMO_WELCOME_DISMISSED, true)
             .apply()
@@ -589,7 +590,7 @@ object DemoModeHelper {
     fun triggerDemoUpcomingShiftNotificationIfReady(context: Context): Boolean {
         if (!isDemoEnabled(context)) return false
         if (!ShiftReminderReceiver.canPostNotifications(context)) return false
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val prefs = context.numeronPrefs()
         if (prefs.getBoolean(KEY_DEMO_INITIAL_NOTIF_POSTED, false)) return false
         if (prefs.getBoolean("demo_stamped_in", false)) return false
 
@@ -614,7 +615,7 @@ object DemoModeHelper {
     }
 
     fun revertDemoCalendarChange(context: Context, item: CalendarChangeItem): Boolean {
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val prefs = context.numeronPrefs()
         val overrides = try {
             JSONObject(prefs.getString(KEY_DEMO_SHIFT_OVERRIDES, "{}") ?: "{}")
         } catch (_: Exception) {
@@ -652,7 +653,7 @@ object DemoModeHelper {
     }
 
     fun isHighlightOtherLocationEnabled(context: Context): Boolean {
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val prefs = context.numeronPrefs()
         return if (isDemoEnabled(context)) {
             prefs.getBoolean(KEY_DEMO_HIGHLIGHT_OTHER, true)
         } else {
@@ -661,7 +662,7 @@ object DemoModeHelper {
     }
 
     fun resolveHomeUnitName(context: Context): String {
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val prefs = context.numeronPrefs()
         return if (isDemoEnabled(context)) {
             val saved = prefs.getString(KEY_DEMO_HOME_UNIT, null)?.trim().orEmpty()
             val defaultFi = strByLang(context, false, R.string.ui_121a8b54)
@@ -677,7 +678,7 @@ object DemoModeHelper {
     }
 
     fun saveHighlightOtherLocationSetting(context: Context, enabled: Boolean, homeUnit: String) {
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val prefs = context.numeronPrefs()
         if (isDemoEnabled(context)) {
             prefs.edit()
                 .putBoolean(KEY_DEMO_HIGHLIGHT_OTHER, enabled)
@@ -697,7 +698,7 @@ object DemoModeHelper {
         shiftTitle: String,
         defaultUnit: String
     ): List<WorkShift> {
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val prefs = context.numeronPrefs()
         val raw = prefs.getString(KEY_DEMO_SHIFT_OVERRIDES, null) ?: return baseList
         val rootObj = try { JSONObject(raw) } catch (_: Exception) { return baseList }
         if (rootObj.length() == 0) return baseList
@@ -765,7 +766,7 @@ object DemoModeHelper {
         if (item.statusCode != 50) return
         val startDate = item.dateFrom ?: return
         val endDate = item.dateTo ?: startDate
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val prefs = context.numeronPrefs()
         val overrides = try {
             JSONObject(prefs.getString(KEY_DEMO_SHIFT_OVERRIDES, "{}") ?: "{}")
         } catch (_: Exception) {
@@ -804,7 +805,7 @@ object DemoModeHelper {
                 }
                 cur = cur.plusDays(1)
             }
-            return candidates.minByOrNull { kotlin.math.abs(java.time.temporal.ChronoUnit.DAYS.between(refDate, it)) }
+            return candidates.minByOrNull { abs(ChronoUnit.DAYS.between(refDate, it)) }
         }
 
         fun findNearestDonorShiftInPeriod(refDate: LocalDate): WorkShift? {
@@ -817,7 +818,7 @@ object DemoModeHelper {
                         !ws.start.toLocalDate().isBefore(period.start) &&
                         !ws.start.toLocalDate().isAfter(period.end)
                 }
-                .minByOrNull { kotlin.math.abs(java.time.temporal.ChronoUnit.DAYS.between(refDate, it.start.toLocalDate())) }
+                .minByOrNull { abs(ChronoUnit.DAYS.between(refDate, it.start.toLocalDate())) }
         }
 
         var cursor = startDate
@@ -1064,7 +1065,7 @@ object DemoModeHelper {
 
     fun generateDemoRequests(context: Context): List<PersonRequestItem> {
         ensureDemoSessionInitialized(context)
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val prefs = context.numeronPrefs()
         val today = LocalDate.now()
         val nowMs = System.currentTimeMillis()
         val deletedIds = prefs.getStringSet(KEY_DEMO_DELETED_REQUESTS, emptySet()).orEmpty()
@@ -1272,7 +1273,7 @@ object DemoModeHelper {
         timeTo: String,
         info: String
     ): PersonRequestItem {
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val prefs = context.numeronPrefs()
         val arr = try {
             JSONArray(prefs.getString(KEY_DEMO_CUSTOM_REQUESTS, "[]") ?: "[]")
         } catch (_: Exception) {
@@ -1344,7 +1345,7 @@ object DemoModeHelper {
 
     fun deleteDemoRequest(context: Context, requestId: Int): Boolean {
         if (requestId <= 0) return false
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val prefs = context.numeronPrefs()
         val arr = try {
             JSONArray(prefs.getString(KEY_DEMO_CUSTOM_REQUESTS, "[]") ?: "[]")
         } catch (_: Exception) {
@@ -1370,7 +1371,7 @@ object DemoModeHelper {
 
     fun processPendingDemoRequestDecision(context: Context, requestId: Int): PersonRequestItem? {
         if (requestId <= 0 || !isDemoEnabled(context)) return null
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val prefs = context.numeronPrefs()
         val raw = prefs.getString(KEY_DEMO_CUSTOM_REQUESTS, null) ?: return null
         val arr = try { JSONArray(raw) } catch (_: Exception) { return null }
         val nowMs = System.currentTimeMillis()
@@ -1398,7 +1399,7 @@ object DemoModeHelper {
     }
 
     private fun readDemoStampEntries(context: Context): MutableList<Triple<LocalDate, LocalTime, Boolean>> {
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val prefs = context.numeronPrefs()
         val defaultHist = defaultDemoStampHistory(context)
         val rawHist = prefs.getString("demo_stamp_history", defaultHist) ?: defaultHist
         val out = mutableListOf<Triple<LocalDate, LocalTime, Boolean>>()
@@ -1424,7 +1425,7 @@ object DemoModeHelper {
             "${d.format(FMT_FULL_DATE)} | ${t.format(FMT_TIME)} | ${if (isIn) "IN" else "OUT"}"
         }
         val latestIn = sorted.firstOrNull()?.third ?: false
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        context.numeronPrefs()
             .edit()
             .putString("demo_stamp_history", raw)
             .putBoolean("demo_stamped_in", latestIn)
@@ -1451,7 +1452,7 @@ object DemoModeHelper {
         val entries = readDemoStampEntries(context)
         val idx = (stampId - 1L).toInt()
         val existing = if (stampId > 0L && idx in entries.indices) entries[idx] else null
-        val isInNext = !context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val isInNext = !context.numeronPrefs()
             .getBoolean("demo_stamped_in", false)
         val dir = existing?.let { if (it.third) "IN" else "OUT" } ?: if (isInNext) "IN" else "OUT"
         val date = existing?.first ?: LocalDate.now()
@@ -1538,7 +1539,7 @@ object DemoModeHelper {
         NativeBulletinsSheet.clearDemoState()
         DayNotesManager.clearDemoData(appCtx)
         ShiftAllowanceHelper.clearDemoSalarySettings(appCtx)
-        val prefs = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val prefs = appCtx.numeronPrefs()
         try {
             ShiftReminderReceiver.cancelDemoRequestDecisionAlarm(appCtx, 2)
             val rawReqs = prefs.getString(KEY_DEMO_CUSTOM_REQUESTS, null)

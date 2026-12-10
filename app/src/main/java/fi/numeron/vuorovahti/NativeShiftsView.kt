@@ -388,7 +388,7 @@ class NativeShiftsView(
     private fun maybeShowFirstCalendarInfoDialog() {
         if (DemoModeHelper.isDemoEnabled(context)) return
         if (UrlNormalizer.getSavedBaseUrl(context).isBlank()) return
-        val prefs = context.getSharedPreferences(ShiftDomainUtils.PREFS_NAME, Context.MODE_PRIVATE)
+        val prefs = context.numeronPrefs()
         if (prefs.getBoolean("cal_actual_times_info_shown", false)) return
         prefs.edit().putBoolean("cal_actual_times_info_shown", true).apply()
 
@@ -544,7 +544,7 @@ class NativeShiftsView(
     }
 
     private fun buildRenderKey(): String {
-        val prefs = context.getSharedPreferences(ShiftDomainUtils.PREFS_NAME, Context.MODE_PRIVATE)
+        val prefs = context.numeronPrefs()
         val en = DemoModeHelper.isEnglish(context)
         val isDemo = DemoModeHelper.isDemoEnabled(context)
         val themeKey = UiStyleHelper.themeCacheKey(context)
@@ -776,7 +776,7 @@ class NativeShiftsView(
                     renderCalendarGridIfChanged()
                     scheduleNextMonthPrefetch(ym)
 
-                    val syncEnabled = context.getSharedPreferences(ShiftDomainUtils.PREFS_NAME, Context.MODE_PRIVATE)
+                    val syncEnabled = context.numeronPrefs()
                         .getBoolean("sync_calendar_enabled", false)
                     val baseUrlForSync = UrlNormalizer.getSavedBaseUrl(context)
                     if (!DemoModeHelper.isDemoEnabled(context) &&
@@ -1067,5 +1067,4 @@ class NativeShiftsView(
         super.onDetachedFromWindow()
     }
 
-    internal fun dp(value: Int): Int = UiStyleHelper.dp(context, value)
 }

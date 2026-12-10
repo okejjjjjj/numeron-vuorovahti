@@ -6,6 +6,7 @@ import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.temporal.ChronoUnit
+import androidx.annotation.ArrayRes
 
 internal enum class GreetingTone { DEFAULT, POSITIVE, SPECIAL }
 
@@ -111,7 +112,7 @@ internal object QuickStampGreetingHelper {
                 }
 
                 // 4. Arkipyhävapaa huomenna (kattaa myös joulu- ja juhannusaaton)
-                val showHolidays = context.getSharedPreferences(ShiftDomainUtils.PREFS_NAME, Context.MODE_PRIVATE)
+                val showHolidays = context.numeronPrefs()
                     .getBoolean("show_finnish_holidays", true)
                 val tomorrowHoliday = if (showHolidays) FinnishHolidays.getHolidayName(context, tomorrow) else null
                 if (tomorrowHoliday != null && !hasWorkOn(tomorrow)) {
@@ -160,12 +161,12 @@ internal object QuickStampGreetingHelper {
         }
         val holidayName = forcedHolidayName ?: detectedHoliday
 
-        fun pick(@androidx.annotation.ArrayRes resId: Int): String =
+        fun pick(@ArrayRes resId: Int): String =
             DemoModeHelper.strArrayByLang(context, en, resId).random()
 
         fun combine(
-            @androidx.annotation.ArrayRes part1Res: Int,
-            @androidx.annotation.ArrayRes part2Res: Int,
+            @ArrayRes part1Res: Int,
+            @ArrayRes part2Res: Int,
             prefix: String = ""
         ): String = "$prefix${pick(part1Res)} ${pick(part2Res)}"
 

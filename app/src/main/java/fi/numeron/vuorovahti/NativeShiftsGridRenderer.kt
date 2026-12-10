@@ -28,6 +28,8 @@ import java.time.temporal.WeekFields
 import kotlin.math.abs
 import android.view.View.MeasureSpec
 import java.time.temporal.ChronoUnit
+import Drawable
+import ColorUtils
 
 /**
  * Kuukausikalenterin 7-sarakkeisen ruudukon, 3 viikon jakso-otsikoiden ja yhtenäisten
@@ -50,7 +52,7 @@ private fun buildSplitOvernightDrawable(
     rgb: Int,
     rL: Float,
     rR: Float
-): android.graphics.drawable.Drawable {
+): Drawable {
     val radii = floatArrayOf(rL, rL, rR, rR, rR, rR, rL, rL)
     if (!UiStyleHelper.isTintedShifts(context)) {
         return GradientDrawable().apply {
@@ -69,8 +71,8 @@ private fun buildSplitOvernightDrawable(
     return GradientDrawable().apply {
         shape = GradientDrawable.RECTANGLE
         cornerRadii = radii
-        setColor(androidx.core.graphics.ColorUtils.setAlphaComponent(rgb, fillAlpha))
-        setStroke(1, androidx.core.graphics.ColorUtils.setAlphaComponent(rgb, strokeAlpha))
+        setColor(ColorUtils.setAlphaComponent(rgb, fillAlpha))
+        setStroke(1, ColorUtils.setAlphaComponent(rgb, strokeAlpha))
     }
 }
 
@@ -82,7 +84,7 @@ internal fun NativeShiftsView.renderCalendarGridInternal() {
     val today = LocalDate.now()
     val combinedMap = buildCombinedDayMap()
 
-    val prefs = context.getSharedPreferences(ShiftDomainUtils.PREFS_NAME, Context.MODE_PRIVATE)
+    val prefs = context.numeronPrefs()
     val morningRgb = prefs.getInt("color_morning_rgb", SettingsDialogHelper.DEFAULT_MORNING_RGB)
     val eveningRgb = prefs.getInt("color_evening_rgb", SettingsDialogHelper.DEFAULT_EVENING_RGB)
     val nightRgb = prefs.getInt("color_night_rgb", SettingsDialogHelper.DEFAULT_NIGHT_RGB)

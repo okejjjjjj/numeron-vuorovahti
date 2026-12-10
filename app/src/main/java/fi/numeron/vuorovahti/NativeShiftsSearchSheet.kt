@@ -1,6 +1,5 @@
 package fi.numeron.vuorovahti
 
-import android.content.Context
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -30,6 +29,8 @@ import android.widget.FrameLayout
 import android.widget.ScrollView
 import android.animation.ValueAnimator
 import android.view.animation.DecelerateInterpolator
+import androidx.core.animation.addListener
+import java.util.Locale
 
 internal data class SearchRow(
     val date: LocalDate,
@@ -182,11 +183,9 @@ internal fun NativeShiftsView.showShiftSearchSheet() {
                             resultsScroll.requestLayout()
                         }
                         var animCancelled = false
-                        addListener(object : android.animation.AnimatorListenerAdapter() {
-                            override fun onAnimationCancel(animation: android.animation.Animator) {
-                                animCancelled = true
-                            }
-                            override fun onAnimationEnd(animation: android.animation.Animator) {
+                        addListener(
+                            onCancel = { animCancelled = true },
+                            onEnd = {
                                 if (!animCancelled) {
                                     resultsScroll.layoutParams = resultsScroll.layoutParams.apply {
                                         height = LayoutParams.WRAP_CONTENT
@@ -194,7 +193,7 @@ internal fun NativeShiftsView.showShiftSearchSheet() {
                                     resultsScroll.requestLayout()
                                 }
                             }
-                        })
+                        )
                         start()
                     }
                 }
@@ -345,7 +344,7 @@ internal fun NativeShiftsView.showShiftSearchSheet() {
                 }
             }
         } else {
-            val prefs = context.getSharedPreferences(ShiftDomainUtils.PREFS_NAME, Context.MODE_PRIVATE)
+            val prefs = context.numeronPrefs()
             val morningRgb = prefs.getInt("color_morning_rgb", SettingsDialogHelper.DEFAULT_MORNING_RGB)
             val eveningRgb = prefs.getInt("color_evening_rgb", SettingsDialogHelper.DEFAULT_EVENING_RGB)
             val nightRgb = prefs.getInt("color_night_rgb", SettingsDialogHelper.DEFAULT_NIGHT_RGB)
@@ -360,7 +359,7 @@ internal fun NativeShiftsView.showShiftSearchSheet() {
                     val kind = classifyShift(s)
                     if (kind.name == selectedFilter) {
                         val rgb = pickShiftRgb(s, morningRgb, eveningRgb, nightRgb)
-                        val col = String.format(java.util.Locale.US, "#%06X", 0xFFFFFF and rgb)
+                        val col = String.format(Locale.US, "#%06X", 0xFFFFFF and rgb)
                         val isOtherLoc = highlightOther && isOtherLocationShift(s, homeUnit)
                         val otherPrefix = if (isOtherLoc) "↗ " else ""
                         val displayLoc = ShiftDomainUtils.formatDisplayLocation(context, s.location, homeUnit)

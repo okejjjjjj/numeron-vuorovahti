@@ -53,15 +53,13 @@ import kotlin.math.abs
 import kotlin.math.ceil
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
-import android.text.Editable
 import android.text.InputFilter
-import android.text.TextWatcher
 import android.widget.EditText
 import java.util.concurrent.ConcurrentHashMap
+import androidx.core.widget.doAfterTextChanged
 
 object UiStyleHelper {
 
-    private const val PREFS_NAME = ShiftDomainUtils.PREFS_NAME
     const val PREF_TINTED_SHIFTS = "tinted_shift_badges"
     const val PREF_THEME_MODE = "app_theme_mode"
     const val THEME_SYSTEM = "system"
@@ -95,7 +93,7 @@ object UiStyleHelper {
             else -> THEME_SYSTEM
         }
         cachedThemeMode = normalized
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        context.numeronPrefs()
             .edit()
             .putString(PREF_THEME_MODE, normalized)
             .apply()
@@ -103,7 +101,7 @@ object UiStyleHelper {
 
     fun getThemeMode(context: Context): String {
         cachedThemeMode?.let { return it }
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val prefs = context.numeronPrefs()
         val saved = prefs.getString(PREF_THEME_MODE, null)?.trim()
         val resolved = if (saved == THEME_SYSTEM || saved == THEME_LIGHT || saved == THEME_DARK || saved == THEME_AMOLED) {
             saved
@@ -137,7 +135,7 @@ object UiStyleHelper {
     }
 
     fun isTintedShifts(context: Context): Boolean {
-        return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        return context.numeronPrefs()
             .getBoolean(PREF_TINTED_SHIFTS, false)
     }
 
@@ -258,13 +256,9 @@ object UiStyleHelper {
         }
         editText.filters = arrayOf(InputFilter.LengthFilter(maxLength))
         update(editText.text?.length ?: 0)
-        editText.addTextChangedListener(object : TextWatcher {
-            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
-            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
-            override fun afterTextChanged(s: Editable?) {
-                update(s?.length ?: 0)
-            }
-        })
+        editText.doAfterTextChanged { s ->
+            update(s?.length ?: 0)
+        }
     }
 
     private fun wrapRipple(
@@ -1278,3 +1272,7 @@ object UiStyleHelper {
         dialog.show()
     }
 }
+
+internal fun Context.dp(value: Int): Int = UiStyleHelper.dp(this, value)
+
+internal fun View.dp(value: Int): Int = UiStyleHelper.dp(context, value)
