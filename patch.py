@@ -1,22 +1,27 @@
 #!/usr/bin/env python3
-# Numeron Vuorovahti - Euromääräinen lisä- ja palkka-arvio (ShiftAllowanceHelper) (patch.py)
+# Numeron Vuorovahti - Palkan muutoksen voimaantulo ja pvm-valitsin (patch.py)
 #
 # 1. ShiftAllowanceHelper.kt:
-#    - Lisää AllowanceEuroEstimate-tietomallin sekä peruspalkan / tuntipalkan tallennuksen
-#      (kuukausipalkka ÷ 163 tai suora tuntipalkka).
-#    - Laskee suuntaa-antavat euromääräiset SOTE-TES-lisät (ilta 15 %, yö 40 %, lauantai 20 %,
-#      sunnuntai/pyhä 100 %) sekä peruspalkan + lisien arvioidun kokonaissumman.
-# 2. ShiftSummaryCardsHelper.kt:
-#    - Laajentaa buildAllowanceCardView()-kortin näyttämään lisäeurot jokaisen rivin kohdalla
-#      ja yhteenvedon kortin alaosassa (toimii automaattisesti sekä 3 viikon jakson että
-#      kuukausiyhteenvedon näkymässä).
-#    - Lisää "+ Palkka-arvio" / "Muokkaa palkkaa" -painikkeen ja BottomSheet-dialogin
-#      kuukausi-/tuntipalkan ja jakajan (oletus 163) syöttöön.
-# 3. values/strings.xml & values-fi/strings.xml:
-#    - Lisää kaikki lokalisoidut tekstit suomeksi ja englanniksi.
+#    - Lisää aikaleimatun palkkahistorian (SalaryHistoryEntry / allowance_salary_history_json).
+#    - resolveSalaryForDate() ja computeEuroEstimate(..., referenceDate) käyttävät kullekin
+#      kuukaudelle / jaksolle sen ajankohtana voimassa ollutta palkkaa.
+#    - saveSalarySettings(..., applyToOlder, effectiveFrom) joko päivittää koko historian
+#      (applyToOlder = true) tai säilyttää aiemman palkan vanhemmille laskelmille ja asettaa
+#      uuden palkan voimaan käyttäjän valitsemasta päivämäärästä (effectiveFrom) alkaen.
+# 2. ShiftSummaryCardsHelper.kt & NativeShiftsDialogs.kt:
+#    - Välitetään referenceDate (kuukauden / jakson loppu) buildAllowanceCardView()-funktiolle.
+#    - Kun aiemmin asetettua palkkaa muutetaan, näytetään varmistusdialogi:
+#      * "Pidä vanhat ennallaan (valitse pvm…)" -> avaa DatePickerDialog-valitsimen, josta
+#        käyttäjä valitsee täsmällisen päivän, mistä eteenpäin uusi palkka on voimassa.
+#      * "Päivitä myös vanhemmat laskelmat" -> korvaa koko palkkahistorian uudella palkalla.
+# 3. SettingsBackupManager.kt (jos tiedosto löytyy):
+#    - Lisää palkka-asetukset ja palkkahistorian JSON-varmuuskopioon.
+# 4. values/strings.xml & values-fi/strings.xml:
+#    - Lisää/päivittää varmistusdialogin ja pvm-valitsimen lokalisoidut tekstit.
 #
 # Huom: app/build.gradle.kts-versiota ei koroteta, koska .github/workflows/build.yml hoitaa versionkorotuksen.
 
+import re
 import sys
 from pathlib import Path
 
@@ -60,7 +65,14 @@ def ensure_import(text: str, imp: str) -> str:
     return text
 
 
-ALLOWANCE_DATA_CLASS = r'''data class AllowanceEuroEstimate(
+SALARY_HISTORY_MODELS = r'''data class SalaryHistoryEntry(
+    val effectiveFrom: LocalDate,
+    val mode: String,
+    val value: Double,
+    val monthlyDivisor: Int
+)
+
+data class AllowanceEuroEstimate(
     val hourlyRate: Double,
     val eveningEuros: Double,
     val nightEuros: Double,
@@ -68,23 +80,26 @@ ALLOWANCE_DATA_CLASS = r'''data class AllowanceEuroEstimate(
     val sundayEuros: Double,
     val totalAllowanceEuros: Double,
     val basePayEuros: Double,
-    val totalGrossEstimateEuros: Double
+    val totalGrossEstimateEuros: Double,
+    val appliedEntry: SalaryHistoryEntry? = null
 )
 '''
 
-ALLOWANCE_METHODS = r'''
-    const val SALARY_MODE_MONTHLY = "monthly"
+SALARY_HISTORY_METHODS = r'''    const val SALARY_MODE_MONTHLY = "monthly"
     const val SALARY_MODE_HOURLY = "hourly"
     const val DEFAULT_MONTHLY_DIVISOR = 163
 
     private const val PREF_SALARY_MODE = "allowance_salary_mode"
     private const val PREF_SALARY_VALUE = "allowance_salary_value"
     private const val PREF_MONTHLY_DIVISOR = "allowance_monthly_divisor"
+    private const val PREF_SALARY_HISTORY = "allowance_salary_history_json"
 
     private const val RATE_EVENING = 0.15
     private const val RATE_NIGHT = 0.40
     private const val RATE_SATURDAY = 0.20
     private const val RATE_SUNDAY = 1.00
+
+    private val EPOCH_DATE: LocalDate = LocalDate.of(1970, 1, 1)
 
     fun getSalaryMode(context: Context): String {
         val prefs = context.getSharedPreferences(ShiftDomainUtils.PREFS_NAME, Context.MODE_PRIVATE)
@@ -103,11 +118,65 @@ ALLOWANCE_METHODS = r'''
         return prefs.getInt(PREF_MONTHLY_DIVISOR, DEFAULT_MONTHLY_DIVISOR).coerceIn(100, 220)
     }
 
+    fun getSalaryHistory(context: Context): List<SalaryHistoryEntry> {
+        val prefs = context.getSharedPreferences(ShiftDomainUtils.PREFS_NAME, Context.MODE_PRIVATE)
+        val rawJson = prefs.getString(PREF_SALARY_HISTORY, "").orEmpty().trim()
+        val list = mutableListOf<SalaryHistoryEntry>()
+        if (rawJson.isNotEmpty()) {
+            try {
+                val arr = org.json.JSONArray(rawJson)
+                for (i in 0 until arr.length()) {
+                    val obj = arr.optJSONObject(i) ?: continue
+                    val fromStr = obj.optString("effectiveFrom", "")
+                    val fromDate = try { LocalDate.parse(fromStr) } catch (_: Exception) { continue }
+                    val mode = if (obj.optString("mode", "") == SALARY_MODE_HOURLY) SALARY_MODE_HOURLY else SALARY_MODE_MONTHLY
+                    val value = obj.optDouble("value", 0.0)
+                    val div = obj.optInt("monthlyDivisor", DEFAULT_MONTHLY_DIVISOR).coerceIn(100, 220)
+                    if (value > 0.0 && value.isFinite()) {
+                        list.add(SalaryHistoryEntry(fromDate, mode, value, div))
+                    }
+                }
+            } catch (_: Exception) {
+            }
+        }
+        if (list.isEmpty()) {
+            val legacyVal = getSalaryValue(context)
+            if (legacyVal > 0.0) {
+                list.add(
+                    SalaryHistoryEntry(
+                        effectiveFrom = EPOCH_DATE,
+                        mode = getSalaryMode(context),
+                        value = legacyVal,
+                        monthlyDivisor = getMonthlyDivisor(context)
+                    )
+                )
+            }
+        }
+        return list.sortedBy { it.effectiveFrom }
+    }
+
+    private fun serializeHistory(entries: List<SalaryHistoryEntry>): String {
+        val arr = org.json.JSONArray()
+        for (e in entries.sortedBy { it.effectiveFrom }) {
+            arr.put(
+                org.json.JSONObject().apply {
+                    put("effectiveFrom", e.effectiveFrom.toString())
+                    put("mode", e.mode)
+                    put("value", e.value)
+                    put("monthlyDivisor", e.monthlyDivisor)
+                }
+            )
+        }
+        return arr.toString()
+    }
+
     fun saveSalarySettings(
         context: Context,
         mode: String,
         value: Double,
-        monthlyDivisor: Int = DEFAULT_MONTHLY_DIVISOR
+        monthlyDivisor: Int = DEFAULT_MONTHLY_DIVISOR,
+        applyToOlder: Boolean = true,
+        effectiveFrom: LocalDate = LocalDate.now().withDayOfMonth(1)
     ) {
         val safeMode = if (mode == SALARY_MODE_HOURLY) SALARY_MODE_HOURLY else SALARY_MODE_MONTHLY
         val safeDiv = monthlyDivisor.coerceIn(100, 220)
@@ -116,8 +185,19 @@ ALLOWANCE_METHODS = r'''
         editor.putInt(PREF_MONTHLY_DIVISOR, safeDiv)
         if (value > 0.0 && value.isFinite()) {
             editor.putString(PREF_SALARY_VALUE, String.format(Locale.US, "%.2f", value))
+            val updatedHistory = if (applyToOlder) {
+                listOf(SalaryHistoryEntry(EPOCH_DATE, safeMode, value, safeDiv))
+            } else {
+                val cutoff = effectiveFrom
+                val existing = getSalaryHistory(context)
+                val kept = existing.filter { it.effectiveFrom.isBefore(cutoff) }.toMutableList()
+                kept.add(SalaryHistoryEntry(cutoff, safeMode, value, safeDiv))
+                kept.sortedBy { it.effectiveFrom }
+            }
+            editor.putString(PREF_SALARY_HISTORY, serializeHistory(updatedHistory))
         } else {
             editor.remove(PREF_SALARY_VALUE)
+            editor.remove(PREF_SALARY_HISTORY)
         }
         editor.apply()
     }
@@ -126,25 +206,36 @@ ALLOWANCE_METHODS = r'''
         context.getSharedPreferences(ShiftDomainUtils.PREFS_NAME, Context.MODE_PRIVATE)
             .edit()
             .remove(PREF_SALARY_VALUE)
+            .remove(PREF_SALARY_HISTORY)
             .apply()
     }
 
-    fun resolveHourlyRate(context: Context): Double? {
-        val value = getSalaryValue(context)
-        if (value <= 0.0) return null
-        return if (getSalaryMode(context) == SALARY_MODE_HOURLY) {
-            value
+    fun resolveSalaryForDate(context: Context, date: LocalDate = LocalDate.now()): SalaryHistoryEntry? {
+        val history = getSalaryHistory(context)
+        if (history.isEmpty()) return null
+        return history.lastOrNull { !it.effectiveFrom.isAfter(date) } ?: history.first()
+    }
+
+    fun resolveHourlyRate(context: Context, date: LocalDate = LocalDate.now()): Double? {
+        val entry = resolveSalaryForDate(context, date) ?: return null
+        return if (entry.mode == SALARY_MODE_HOURLY) {
+            entry.value
         } else {
-            val div = getMonthlyDivisor(context)
-            value / div.toDouble()
+            entry.value / entry.monthlyDivisor.toDouble()
         }
     }
 
     fun computeEuroEstimate(
         context: Context,
-        summary: ShiftAllowanceSummary
+        summary: ShiftAllowanceSummary,
+        referenceDate: LocalDate = LocalDate.now()
     ): AllowanceEuroEstimate? {
-        val hourly = resolveHourlyRate(context) ?: return null
+        val entry = resolveSalaryForDate(context, referenceDate) ?: return null
+        val hourly = if (entry.mode == SALARY_MODE_HOURLY) {
+            entry.value
+        } else {
+            entry.value / entry.monthlyDivisor.toDouble()
+        }
         val evening = (summary.eveningMinutes / 60.0) * hourly * RATE_EVENING
         val night = (summary.nightMinutes / 60.0) * hourly * RATE_NIGHT
         val saturday = (summary.saturdayMinutes / 60.0) * hourly * RATE_SATURDAY
@@ -159,7 +250,8 @@ ALLOWANCE_METHODS = r'''
             sundayEuros = sunday,
             totalAllowanceEuros = totalAllow,
             basePayEuros = basePay,
-            totalGrossEstimateEuros = basePay + totalAllow
+            totalGrossEstimateEuros = basePay + totalAllow,
+            appliedEntry = entry
         )
     }
 
@@ -173,9 +265,10 @@ ALLOWANCE_METHODS = r'''
     }
 '''
 
-BUILD_ALLOWANCE_CARD_NEW = r'''    fun buildAllowanceCardView(
+BUILD_ALLOWANCE_CARD_UPDATED = r'''    fun buildAllowanceCardView(
         context: Context,
-        summary: ShiftAllowanceSummary
+        summary: ShiftAllowanceSummary,
+        referenceDate: LocalDate = LocalDate.now()
     ): LinearLayout {
         val altBg = UiStyleHelper.cardAltHex(context)
         val btnBg = UiStyleHelper.headerCellHex(context)
@@ -188,7 +281,7 @@ BUILD_ALLOWANCE_CARD_NEW = r'''    fun buildAllowanceCardView(
         fun populate() {
             box.removeAllViews()
             val en = DemoModeHelper.isEnglish(context)
-            val euroEst = ShiftAllowanceHelper.computeEuroEstimate(context, summary)
+            val euroEst = ShiftAllowanceHelper.computeEuroEstimate(context, summary, referenceDate)
             val accentColor = UiStyleHelper.parseColorCached(UiStyleHelper.accentHex(context))
             val primaryColor = UiStyleHelper.parseColorCached(UiStyleHelper.textPrimaryHex(context))
             val secondaryColor = UiStyleHelper.parseColorCached(UiStyleHelper.textSecondaryHex(context))
@@ -352,11 +445,12 @@ BUILD_ALLOWANCE_CARD_NEW = r'''    fun buildAllowanceCardView(
                     ShiftAllowanceHelper.formatEuros(euroEst.totalGrossEstimateEuros, en),
                     boldValue = false
                 )
-                val mode = ShiftAllowanceHelper.getSalaryMode(context)
+                val applied = euroEst.appliedEntry
+                val mode = applied?.mode ?: ShiftAllowanceHelper.getSalaryMode(context)
                 val rateStr = ShiftAllowanceHelper.formatEuros(euroEst.hourlyRate, en)
                 val rateSub = if (mode == ShiftAllowanceHelper.SALARY_MODE_MONTHLY) {
-                    val mVal = ShiftAllowanceHelper.formatEuros(ShiftAllowanceHelper.getSalaryValue(context), en)
-                    val div = ShiftAllowanceHelper.getMonthlyDivisor(context)
+                    val mVal = ShiftAllowanceHelper.formatEuros(applied?.value ?: ShiftAllowanceHelper.getSalaryValue(context), en)
+                    val div = applied?.monthlyDivisor ?: ShiftAllowanceHelper.getMonthlyDivisor(context)
                     DemoModeHelper.str(context, R.string.allowance_euro_rate_monthly_sub, rateStr, mVal, div)
                 } else {
                     DemoModeHelper.str(context, R.string.allowance_euro_rate_hourly_sub, rateStr)
@@ -424,6 +518,104 @@ BUILD_ALLOWANCE_CARD_NEW = r'''    fun buildAllowanceCardView(
         return box
     }
 
+    private fun showSalaryScopeConfirmDialog(
+        context: Context,
+        onChoose: (applyToOlder: Boolean, effectiveFrom: LocalDate) -> Unit
+    ) {
+        val btnBg = UiStyleHelper.headerCellHex(context)
+        val accentColor = UiStyleHelper.parseColorCached(UiStyleHelper.accentHex(context))
+        val primaryColor = UiStyleHelper.parseColorCached(UiStyleHelper.textPrimaryHex(context))
+        val secondaryColor = UiStyleHelper.parseColorCached(UiStyleHelper.textSecondaryHex(context))
+        val defaultStart = LocalDate.now().withDayOfMonth(1)
+
+        val root = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(UiStyleHelper.dp(context, 20), UiStyleHelper.dp(context, 6), UiStyleHelper.dp(context, 20), UiStyleHelper.dp(context, 10))
+        }
+        root.addView(
+            TextView(context).apply {
+                text = DemoModeHelper.str(context, R.string.allowance_salary_scope_title)
+                setTextColor(accentColor)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                setTypeface(typeface, Typeface.BOLD)
+                letterSpacing = 0.06f
+                setPadding(0, 0, 0, UiStyleHelper.dp(context, 6))
+            }
+        )
+        root.addView(
+            TextView(context).apply {
+                text = DemoModeHelper.str(context, R.string.allowance_salary_scope_body)
+                setTextColor(primaryColor)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+                setLineSpacing(0f, 1.25f)
+                setPadding(0, 0, 0, UiStyleHelper.dp(context, 14))
+            }
+        )
+
+        val confirmDialog = UiStyleHelper.createBottomSheetDialog(context, root)
+
+        val btnPickDate = Button(context).apply {
+            text = DemoModeHelper.str(context, R.string.allowance_salary_scope_pick_date)
+            isAllCaps = false
+            setTextColor(android.graphics.Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+            setTypeface(typeface, Typeface.BOLD)
+            background = UiStyleHelper.rippleGradientRoundedBg(context, "#2090D8", "#1675B5", 12f)
+            setOnClickListener {
+                UiStyleHelper.performTickHaptic(it)
+                confirmDialog.dismiss()
+                val picker = DatePickerDialog(
+                    context,
+                    UiStyleHelper.pickerDialogTheme(context),
+                    { _, y, m, d ->
+                        val pickedDate = LocalDate.of(y, m + 1, d)
+                        onChoose(false, pickedDate)
+                        Toast.makeText(
+                            context,
+                            DemoModeHelper.str(
+                                context,
+                                R.string.allowance_salary_effective_saved,
+                                pickedDate.format(ShiftDomainUtils.FMT_DATE_SINGLE)
+                            ),
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    },
+                    defaultStart.year,
+                    defaultStart.monthValue - 1,
+                    defaultStart.dayOfMonth
+                )
+                picker.setTitle(DemoModeHelper.str(context, R.string.allowance_salary_effective_date_title))
+                picker.show()
+            }
+        }
+        root.addView(
+            btnPickDate,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, UiStyleHelper.dp(context, 44)).apply {
+                bottomMargin = UiStyleHelper.dp(context, 8)
+            }
+        )
+
+        val btnUpdateOlder = Button(context).apply {
+            text = DemoModeHelper.str(context, R.string.allowance_salary_scope_update_older)
+            isAllCaps = false
+            setTextColor(secondaryColor)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+            setTypeface(typeface, Typeface.BOLD)
+            background = UiStyleHelper.rippleHairlineBg(context, btnBg, 12f)
+            setOnClickListener {
+                UiStyleHelper.performTickHaptic(it)
+                confirmDialog.dismiss()
+                onChoose(true, defaultStart)
+            }
+        }
+        root.addView(
+            btnUpdateOlder,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, UiStyleHelper.dp(context, 44))
+        )
+
+        confirmDialog.show()
+    }
+
     private fun showSalaryConfigDialog(context: Context, onSaved: () -> Unit) {
         val en = DemoModeHelper.isEnglish(context)
         val altBg = UiStyleHelper.cardAltHex(context)
@@ -435,7 +627,8 @@ BUILD_ALLOWANCE_CARD_NEW = r'''    fun buildAllowanceCardView(
         val mutedColor = UiStyleHelper.parseColorCached(UiStyleHelper.textMutedHex(context))
         val (iBg, iBd, iFg) = UiStyleHelper.infoColors(context)
 
-        var selectedMode = ShiftAllowanceHelper.getSalaryMode(context)
+        val initialMode = ShiftAllowanceHelper.getSalaryMode(context)
+        var selectedMode = initialMode
         val initialVal = ShiftAllowanceHelper.getSalaryValue(context)
         val initialDiv = ShiftAllowanceHelper.getMonthlyDivisor(context)
 
@@ -609,9 +802,35 @@ BUILD_ALLOWANCE_CARD_NEW = r'''    fun buildAllowanceCardView(
                 }
                 val div = editDivisor.text?.toString().orEmpty().trim().toIntOrNull()
                     ?: ShiftAllowanceHelper.DEFAULT_MONTHLY_DIVISOR
-                ShiftAllowanceHelper.saveSalarySettings(context, selectedMode, parsed, div)
-                dialog.dismiss()
-                onSaved()
+                val changedExisting = initialVal > 0.0 && (
+                    selectedMode != initialMode ||
+                        kotlin.math.abs(parsed - initialVal) >= 0.005 ||
+                        (selectedMode == ShiftAllowanceHelper.SALARY_MODE_MONTHLY && div != initialDiv)
+                    )
+                if (changedExisting) {
+                    dialog.dismiss()
+                    showSalaryScopeConfirmDialog(context) { applyToOlder, effectiveFrom ->
+                        ShiftAllowanceHelper.saveSalarySettings(
+                            context = context,
+                            mode = selectedMode,
+                            value = parsed,
+                            monthlyDivisor = div,
+                            applyToOlder = applyToOlder,
+                            effectiveFrom = effectiveFrom
+                        )
+                        onSaved()
+                    }
+                } else {
+                    ShiftAllowanceHelper.saveSalarySettings(
+                        context = context,
+                        mode = selectedMode,
+                        value = parsed,
+                        monthlyDivisor = div,
+                        applyToOlder = true
+                    )
+                    dialog.dismiss()
+                    onSaved()
+                }
             }
         }
         actionRow.addView(btnSave, LinearLayout.LayoutParams(0, UiStyleHelper.dp(context, 42), 1f))
@@ -620,79 +839,95 @@ BUILD_ALLOWANCE_CARD_NEW = r'''    fun buildAllowanceCardView(
     }
 '''
 
-EN_STRINGS = """    <string name="allowance_salary_chip_add">+ Pay est.</string>
-    <string name="allowance_salary_chip_edit">Edit pay</string>
-    <string name="allowance_salary_dialog_title">PAY &amp; ALLOWANCE ESTIMATE</string>
-    <string name="allowance_salary_dialog_sub">Enter your base monthly salary or hourly rate to see estimated euro amounts for evening, night, Saturday, and Sunday allowances. Stored only on this device.</string>
-    <string name="allowance_salary_mode_monthly">Monthly (€/mo)</string>
-    <string name="allowance_salary_mode_hourly">Hourly (€/h)</string>
-    <string name="allowance_salary_amount_monthly">Base monthly salary (€)</string>
-    <string name="allowance_salary_amount_hourly">Hourly rate (€/h)</string>
-    <string name="allowance_salary_divisor_label">Hourly divisor</string>
-    <string name="allowance_salary_divisor_hint">In Finnish SOTE-TES, the standard hourly rate divisor is 163.</string>
-    <string name="allowance_salary_save">Save</string>
-    <string name="allowance_salary_clear">Remove</string>
-    <string name="allowance_salary_invalid">Enter a valid positive amount.</string>
-    <string name="allowance_euro_total_allowances">Estimated allowances</string>
-    <string name="allowance_euro_gross_estimate">Base (%1$s h) + allowances</string>
-    <string name="allowance_euro_rate_monthly_sub">Hourly rate %1$s/h (%2$s/mo ÷ %3$d) • indicative gross estimate</string>
-    <string name="allowance_euro_rate_hourly_sub">Hourly rate %1$s/h • indicative gross estimate</string>
-"""
+EN_STRINGS = [
+    ("allowance_salary_scope_title", "APPLY NEW SALARY"),
+    ("allowance_salary_scope_body", "Do you want to keep older allowance calculations as they are and choose the date from which the new salary applies, or update older calculations too?"),
+    ("allowance_salary_scope_pick_date", "Keep older &amp; choose effective date…"),
+    ("allowance_salary_scope_update_older", "Update older calculations too"),
+    ("allowance_salary_effective_date_title", "New salary effective from"),
+    ("allowance_salary_effective_saved", "New salary effective from %1$s."),
+]
 
-FI_STRINGS = """    <string name="allowance_salary_chip_add">+ Palkka-arvio</string>
-    <string name="allowance_salary_chip_edit">Muokkaa palkkaa</string>
-    <string name="allowance_salary_dialog_title">PALKKA- JA LISÄARVIO</string>
-    <string name="allowance_salary_dialog_sub">Syötä peruskuukausipalkkasi tai tuntipalkkasi nähdäksesi suuntaa-antavan euromääräisen arvion ilta-, yö-, lauantai- ja sunnuntailisistä. Tieto tallentuu vain tälle laitteelle.</string>
-    <string name="allowance_salary_mode_monthly">Kuukausipalkka (€/kk)</string>
-    <string name="allowance_salary_mode_hourly">Tuntipalkka (€/h)</string>
-    <string name="allowance_salary_amount_monthly">Peruspalkka (€/kk)</string>
-    <string name="allowance_salary_amount_hourly">Tuntipalkka (€/h)</string>
-    <string name="allowance_salary_divisor_label">Tuntipalkan jakaja</string>
-    <string name="allowance_salary_divisor_hint">SOTE-TES:ssä tuntipalkan jakaja on yleensä 163.</string>
-    <string name="allowance_salary_save">Tallenna</string>
-    <string name="allowance_salary_clear">Poista</string>
-    <string name="allowance_salary_invalid">Syötä kelvollinen positiivinen summa.</string>
-    <string name="allowance_euro_total_allowances">Lisät yhteensä (arvio)</string>
-    <string name="allowance_euro_gross_estimate">Peruspalkka (%1$s h) + lisät</string>
-    <string name="allowance_euro_rate_monthly_sub">Tuntipalkka %1$s/h (%2$s/kk ÷ %3$d) • suuntaa-antava bruttoarvio</string>
-    <string name="allowance_euro_rate_hourly_sub">Tuntipalkka %1$s/h • suuntaa-antava bruttoarvio</string>
-"""
+FI_STRINGS = [
+    ("allowance_salary_scope_title", "UUDEN PALKAN VOIMAANTULO"),
+    ("allowance_salary_scope_body", "Haluatko pitää vanhemmat laskelmat ennallaan ja valita päivämäärän, mistä eteenpäin uusi palkka on voimassa, vai päivitetäänkö myös vanhemmat laskelmat?"),
+    ("allowance_salary_scope_pick_date", "Pidä vanhat ennallaan (valitse pvm…)"),
+    ("allowance_salary_scope_update_older", "Päivitä myös vanhemmat laskelmat"),
+    ("allowance_salary_effective_date_title", "Uusi palkka voimaan alkaen"),
+    ("allowance_salary_effective_saved", "Uusi palkka voimassa %1$s alkaen."),
+]
+
+OBSOLETE_KEYS = ["allowance_salary_scope_current_onwards"]
 
 
-def patch_strings_xml(path: Path, block: str) -> bool:
+def patch_strings_xml(path: Path, entries: list[tuple[str, str]]) -> bool:
     text, nl = read_text_keep_nl(path)
-    if 'name="allowance_salary_chip_add"' in text:
-        print(f"  [OK - jo sovellettu] {path.relative_to(path.parents[3])}")
-        return False
-    if "</resources>" not in text:
-        print(f"  [VIRHE] </resources> ei löytynyt: {path}")
-        return False
-    new_text = text.replace("</resources>", block + "</resources>", 1)
-    write_text_keep_nl(path, new_text, nl)
-    print(f"  [PÄIVITETTY] {path.relative_to(path.parents[3])}")
-    return True
+    orig = text
+
+    for old_k in OBSOLETE_KEYS:
+        text = re.sub(
+            rf'^[ \t]*<string name="{re.escape(old_k)}"[^>]*>.*?</string>[ \t]*\n?',
+            "",
+            text,
+            flags=re.MULTILINE | re.DOTALL,
+        )
+
+    to_append = []
+    for k, v in entries:
+        line = f'    <string name="{k}">{v}</string>'
+        pat = re.compile(rf'^[ \t]*<string name="{re.escape(k)}"[^>]*>.*?</string>[ \t]*$', re.MULTILINE | re.DOTALL)
+        if pat.search(text):
+            text = pat.sub(lambda _m, rep=line: rep, text, count=1)
+        else:
+            to_append.append(line + "\n")
+
+    if to_append:
+        if "</resources>" not in text:
+            print(f"  [VIRHE] </resources> ei löytynyt: {path}")
+            return False
+        text = text.replace("</resources>", "".join(to_append) + "</resources>", 1)
+
+    if text != orig:
+        write_text_keep_nl(path, text, nl)
+        print(f"  [PÄIVITETTY] {path.relative_to(path.parents[3])}")
+        return True
+    print(f"  [OK - jo sovellettu] {path.relative_to(path.parents[3])}")
+    return False
 
 
 def patch_shift_allowance_helper(path: Path) -> bool:
     text, nl = read_text_keep_nl(path)
     orig = text
 
-    if "data class AllowanceEuroEstimate(" not in text:
-        text = ensure_import(text, "android.content.Context")
-        text = ensure_import(text, "java.util.Locale")
-        marker = "data class ShiftAllowanceSummary("
-        idx = text.find(marker)
-        if idx < 0:
-            print("  [VIRHE] ShiftAllowanceSummary ei löytynyt: ShiftAllowanceHelper.kt")
-            return False
-        text = text[:idx] + ALLOWANCE_DATA_CLASS + "\n" + text[idx:]
+    if "data class SalaryHistoryEntry(" in text and "val cutoff = effectiveFrom\n" in text:
+        print("  [OK - jo sovellettu] ShiftAllowanceHelper.kt")
+        return False
 
-    if "fun computeEuroEstimate(" not in text:
-        last_brace = text.rfind("}")
-        if last_brace < 0:
-            print("  [VIRHE] Loppusulkua ei löytynyt: ShiftAllowanceHelper.kt")
-            return False
-        text = text[:last_brace].rstrip() + "\n" + ALLOWANCE_METHODS + "}\n"
+    text = ensure_import(text, "android.content.Context")
+    text = ensure_import(text, "java.util.Locale")
+
+    if "data class SalaryHistoryEntry(" in text:
+        s_idx = text.find("data class SalaryHistoryEntry(")
+        e_idx = text.find("data class ShiftAllowanceSummary(")
+        if s_idx >= 0 and e_idx > s_idx:
+            text = text[:s_idx] + SALARY_HISTORY_MODELS + "\n" + text[e_idx:]
+    elif "data class AllowanceEuroEstimate(" in text:
+        s_idx = text.find("data class AllowanceEuroEstimate(")
+        e_idx = text.find("data class ShiftAllowanceSummary(")
+        if s_idx >= 0 and e_idx > s_idx:
+            text = text[:s_idx] + SALARY_HISTORY_MODELS + "\n" + text[e_idx:]
+    else:
+        e_idx = text.find("data class ShiftAllowanceSummary(")
+        if e_idx >= 0:
+            text = text[:e_idx] + SALARY_HISTORY_MODELS + "\n" + text[e_idx:]
+
+    m_marker = '    const val SALARY_MODE_MONTHLY = "monthly"'
+    m_idx = text.find(m_marker)
+    last_brace = text.rfind("}")
+    if m_idx >= 0 and last_brace > m_idx:
+        text = text[:m_idx] + SALARY_HISTORY_METHODS + "}\n"
+    elif last_brace >= 0:
+        text = text[:last_brace].rstrip() + "\n\n" + SALARY_HISTORY_METHODS + "}\n"
 
     if text != orig:
         write_text_keep_nl(path, text, nl)
@@ -706,31 +941,79 @@ def patch_shift_summary_cards_helper(path: Path) -> bool:
     text, nl = read_text_keep_nl(path)
     orig = text
 
-    if "private fun showSalaryConfigDialog(" in text:
-        print("  [OK - jo sovellettu] ShiftSummaryCardsHelper.kt")
-        return False
+    if "R.string.allowance_salary_scope_pick_date" not in text:
+        start_marker = "    fun buildAllowanceCardView("
+        end_marker = "    internal data class RangeReqEntry("
+        s_idx = text.find(start_marker)
+        e_idx = text.find(end_marker)
+        if s_idx < 0 or e_idx < 0 or e_idx <= s_idx:
+            print("  [VIRHE] buildAllowanceCardView-aluetta ei löytynyt: ShiftSummaryCardsHelper.kt")
+            return False
+        text = ensure_import(text, "android.app.DatePickerDialog")
+        text = ensure_import(text, "android.text.InputType")
+        text = ensure_import(text, "android.widget.EditText")
+        text = ensure_import(text, "android.widget.Toast")
+        s_idx = text.find(start_marker)
+        e_idx = text.find(end_marker)
+        text = text[:s_idx] + BUILD_ALLOWANCE_CARD_UPDATED + "\n" + text[e_idx:]
 
-    start_marker = "    fun buildAllowanceCardView("
-    end_marker = "    internal data class RangeReqEntry("
-    s_idx = text.find(start_marker)
-    e_idx = text.find(end_marker)
-    if s_idx < 0 or e_idx < 0 or e_idx <= s_idx:
-        print("  [VIRHE] buildAllowanceCardView-aluetta ei löytynyt: ShiftSummaryCardsHelper.kt")
-        return False
-
-    text = ensure_import(text, "android.text.InputType")
-    text = ensure_import(text, "android.widget.EditText")
-    text = ensure_import(text, "android.widget.Toast")
-
-    s_idx = text.find(start_marker)
-    e_idx = text.find(end_marker)
-    text = text[:s_idx] + BUILD_ALLOWANCE_CARD_NEW + "\n" + text[e_idx:]
+    old_call = "                buildAllowanceCardView(context, summary),"
+    new_call = "                buildAllowanceCardView(context, summary, referenceDate = rangeEnd),"
+    if old_call in text:
+        text = text.replace(old_call, new_call, 1)
 
     if text != orig:
         write_text_keep_nl(path, text, nl)
         print("  [PÄIVITETTY] ShiftSummaryCardsHelper.kt")
         return True
     print("  [OK - jo sovellettu] ShiftSummaryCardsHelper.kt")
+    return False
+
+
+def patch_native_shifts_dialogs(path: Path) -> bool:
+    text, nl = read_text_keep_nl(path)
+    orig = text
+
+    old_call = "        val allowBox = ShiftSummaryCardsHelper.buildAllowanceCardView(context, periodAllow)"
+    new_call = "        val allowBox = ShiftSummaryCardsHelper.buildAllowanceCardView(context, periodAllow, referenceDate = periodEnd)"
+    if old_call in text:
+        text = text.replace(old_call, new_call, 1)
+
+    if text != orig:
+        write_text_keep_nl(path, text, nl)
+        print("  [PÄIVITETTY] NativeShiftsDialogs.kt")
+        return True
+    print("  [OK - jo sovellettu] NativeShiftsDialogs.kt")
+    return False
+
+
+def patch_settings_backup_manager(path: Path) -> bool:
+    if not path.exists():
+        return False
+    text, nl = read_text_keep_nl(path)
+    orig = text
+
+    if '"allowance_salary_history_json"' in text:
+        print("  [OK - jo sovellettu] SettingsBackupManager.kt")
+        return False
+
+    old_tail = '        "cal_color_leave"\n    )'
+    new_tail = (
+        '        "cal_color_leave",\n'
+        '        "allowance_salary_mode",\n'
+        '        "allowance_salary_value",\n'
+        '        "allowance_monthly_divisor",\n'
+        '        "allowance_salary_history_json"\n'
+        '    )'
+    )
+    if old_tail in text:
+        text = text.replace(old_tail, new_tail, 1)
+
+    if text != orig:
+        write_text_keep_nl(path, text, nl)
+        print("  [PÄIVITETTY] SettingsBackupManager.kt")
+        return True
+    print("  [OK - jo sovellettu] SettingsBackupManager.kt")
     return False
 
 
@@ -741,7 +1024,7 @@ def main() -> int:
         return 1
 
     changed = 0
-    for rel, blk in [
+    for rel, entries in [
         ("app/src/main/res/values/strings.xml", EN_STRINGS),
         ("app/src/main/res/values-fi/strings.xml", FI_STRINGS),
     ]:
@@ -749,13 +1032,14 @@ def main() -> int:
         if not p.exists():
             print(f"[VIRHE] Tiedostoa ei löytynyt: {rel}")
             return 1
-        if patch_strings_xml(p, blk):
+        if patch_strings_xml(p, entries):
             changed += 1
 
     pkg = root / "app/src/main/java/fi/numeron/vuorovahti"
     for fname, fn in [
         ("ShiftAllowanceHelper.kt", patch_shift_allowance_helper),
         ("ShiftSummaryCardsHelper.kt", patch_shift_summary_cards_helper),
+        ("NativeShiftsDialogs.kt", patch_native_shifts_dialogs),
     ]:
         p = pkg / fname
         if not p.exists():
@@ -763,6 +1047,9 @@ def main() -> int:
             return 1
         if fn(p):
             changed += 1
+
+    if patch_settings_backup_manager(pkg / "SettingsBackupManager.kt"):
+        changed += 1
 
     print(f"\nValmis! Muokattuja tiedostoja: {changed}.")
     print("Huom: app/build.gradle.kts-versiota ei korotettu, koska build.yml hoitaa versionkorotuksen.")
