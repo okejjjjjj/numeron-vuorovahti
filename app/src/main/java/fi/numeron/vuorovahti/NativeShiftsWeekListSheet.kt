@@ -731,7 +731,7 @@ internal fun NativeShiftsView.showSurroundingDaysListSheet(initialDate: LocalDat
                         setTextColor(fgCol)
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
                         setTypeface(typeface, Typeface.BOLD)
-                        background = UiStyleHelper.tintedShiftBadgeDrawable(context, bgRgb, 8f)
+                        background = UiStyleHelper.shiftBadgeDrawable(context, bgRgb, 8f, tintedOverride = true)
                         setPadding(dp(10), dp(5), dp(10), dp(5))
                         alpha = 0.88f
                         UiStyleHelper.applyTabularNums(this)
