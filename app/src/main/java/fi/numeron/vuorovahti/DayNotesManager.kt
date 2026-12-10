@@ -4,6 +4,7 @@ import android.content.Context
 import org.json.JSONObject
 import java.io.File
 import java.time.LocalDate
+import android.os.Looper
 
 data class DayCompensation(
     val amountEuros: Double,
@@ -112,6 +113,14 @@ object DayNotesManager {
         return root
     }
 
+    fun preload(context: Context) {
+        val demo = isDemo(context)
+        synchronized(lock) {
+            ensureLoadedLocked(context, demo)
+            ensureCompLoadedLocked(context, demo)
+        }
+    }
+
     private fun persistLocked(context: Context, demo: Boolean) {
         try {
             ShiftDomainUtils.writeFileAtomically(storageFile(context, demo), buildNotesJsonLocked().toString())
@@ -123,6 +132,36 @@ object DayNotesManager {
         try {
             ShiftDomainUtils.writeFileAtomically(compStorageFile(context, demo), buildCompensationsJsonLocked().toString())
         } catch (_: Exception) {
+        }
+    }
+
+    private fun schedulePersistLocked(context: Context, demo: Boolean) {
+        val appCtx = context.applicationContext
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            AppCoroutines.launchIo {
+                synchronized(lock) {
+                    if (loadedForDemo == demo) {
+                        persistLocked(appCtx, demo)
+                    }
+                }
+            }
+        } else {
+            persistLocked(appCtx, demo)
+        }
+    }
+
+    private fun schedulePersistCompLocked(context: Context, demo: Boolean) {
+        val appCtx = context.applicationContext
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            AppCoroutines.launchIo {
+                synchronized(lock) {
+                    if (compLoadedForDemo == demo) {
+                        persistCompLocked(appCtx, demo)
+                    }
+                }
+            }
+        } else {
+            persistCompLocked(appCtx, demo)
         }
     }
 
@@ -171,7 +210,7 @@ object DayNotesManager {
                 notes[date] = cleaned
             }
             version++
-            persistLocked(context, demo)
+            schedulePersistLocked(context, demo)
         }
     }
 
@@ -209,7 +248,7 @@ object DayNotesManager {
             }
             if (imported > 0) {
                 version++
-                persistLocked(context, demo)
+                schedulePersistLocked(context, demo)
             }
         }
         return imported
@@ -246,7 +285,7 @@ object DayNotesManager {
                 compensations[date] = next
             }
             version++
-            persistCompLocked(context, demo)
+            schedulePersistCompLocked(context, demo)
         }
     }
 
@@ -312,7 +351,7 @@ object DayNotesManager {
             }
             if (imported > 0) {
                 version++
-                persistCompLocked(context, demo)
+                schedulePersistCompLocked(context, demo)
             }
         }
         return imported

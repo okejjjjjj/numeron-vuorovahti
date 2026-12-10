@@ -645,6 +645,8 @@ class NativeShiftsView(
         }
 
         if (DemoModeHelper.isDemoEnabled(context)) {
+            val appCtx = context.applicationContext
+            AppCoroutines.launchIo { DayNotesManager.preload(appCtx) }
             swipeRefresh.isRefreshing = false
             topLoadingBar.visibility = View.INVISIBLE
             lastStatusText = "Demo"
@@ -687,6 +689,8 @@ class NativeShiftsView(
                 loadJob = scope.launch {
                     val adjPair = withContext(Dispatchers.IO) {
                         PeriodBalanceManager.preload(context)
+                DayNotesManager.preload(context)
+                        DayNotesManager.preload(context)
                         loadAdjacentMonthsCacheSync(ym)
                     }
                     if (ym == displayedMonth) {
@@ -708,6 +712,7 @@ class NativeShiftsView(
 
             val diskLoad = withContext(Dispatchers.IO) {
                 PeriodBalanceManager.preload(context)
+                DayNotesManager.preload(context)
                 val adjPair = loadAdjacentMonthsCacheSync(ym)
                 if (cachedMonth == null) {
                     val mCache = NumeronCacheStore.loadMonthDisplayCache(context, ym.year, ym.monthValue)

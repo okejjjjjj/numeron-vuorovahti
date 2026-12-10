@@ -86,28 +86,33 @@ class MainActivity : AppCompatActivity() {
         ActivityResultContracts.OpenDocument()
     ) { uri ->
         if (uri == null) return@registerForActivityResult
-        val res = SettingsBackupManager.importFromUri(this, uri)
-        if (res.success) {
-            Toast.makeText(
-                this,
-                DemoModeHelper.str(this, R.string.backup_import_ok, res.prefsCount, res.notesCount, res.periodsCount),
-                Toast.LENGTH_LONG
-            ).show()
-            val appCtx = applicationContext
-            AppCoroutines.launchIo {
-                ShiftReminderScheduler.scheduleShiftReminders(appCtx)
-                ShiftWidgetProvider.updateAllWidgets(appCtx)
-                QuickStampTileService.requestTileUpdate(appCtx)
+        val appCtx = applicationContext
+        scope.launch {
+            val res = withContext(Dispatchers.IO) {
+                SettingsBackupManager.importFromUri(appCtx, uri)
             }
-            if (!applyAppThemeColors()) {
-                navigateToTab(currentTab)
+            if (isFinishing || isDestroyed) return@launch
+            if (res.success) {
+                Toast.makeText(
+                    this@MainActivity,
+                    DemoModeHelper.str(this@MainActivity, R.string.backup_import_ok, res.prefsCount, res.notesCount, res.periodsCount),
+                    Toast.LENGTH_LONG
+                ).show()
+                AppCoroutines.launchIo {
+                    ShiftReminderScheduler.scheduleShiftReminders(appCtx)
+                    ShiftWidgetProvider.updateAllWidgets(appCtx)
+                    QuickStampTileService.requestTileUpdate(appCtx)
+                }
+                if (!applyAppThemeColors()) {
+                    navigateToTab(currentTab)
+                }
+            } else {
+                Toast.makeText(
+                    this@MainActivity,
+                    res.errorMessage ?: DemoModeHelper.str(this@MainActivity, R.string.backup_import_invalid),
+                    Toast.LENGTH_LONG
+                ).show()
             }
-        } else {
-            Toast.makeText(
-                this,
-                res.errorMessage ?: DemoModeHelper.str(this, R.string.backup_import_invalid),
-                Toast.LENGTH_LONG
-            ).show()
         }
     }
 

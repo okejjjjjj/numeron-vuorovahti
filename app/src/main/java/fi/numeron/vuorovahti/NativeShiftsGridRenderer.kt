@@ -125,6 +125,7 @@ internal fun NativeShiftsView.renderCalendarGridInternal() {
     val positiveTextColor = UiStyleHelper.parseColorCached(UiStyleHelper.positiveTextHex(context))
     val negativeTextColor = UiStyleHelper.parseColorCached(UiStyleHelper.negativeTextHex(context))
     val commentDotColor = UiStyleHelper.parseColorCached("#F59E0B")
+    val compDotColor = UiStyleHelper.parseColorCached("#10B981")
     val sickSubTextColor = UiStyleHelper.parseColorCached("#FECACA")
     val vacBgColor = UiStyleHelper.parseColorCached("#15803D")
     val sickBgColor = UiStyleHelper.parseColorCached("#993A3A")
@@ -744,7 +745,7 @@ internal fun NativeShiftsView.renderCalendarGridInternal() {
                 val noteDot = View(context).apply {
                     background = GradientDrawable().apply {
                         shape = GradientDrawable.OVAL
-                        setColor(UiStyleHelper.parseColorCached("#F59E0B"))
+                        setColor(commentDotColor)
                     }
                     alpha = contentAlpha
                 }
@@ -760,7 +761,7 @@ internal fun NativeShiftsView.renderCalendarGridInternal() {
                 val compDot = View(context).apply {
                     background = GradientDrawable().apply {
                         shape = GradientDrawable.OVAL
-                        setColor(UiStyleHelper.parseColorCached("#10B981"))
+                        setColor(compDotColor)
                     }
                     alpha = contentAlpha
                 }
@@ -1186,79 +1187,74 @@ internal fun NativeShiftsView.renderCalendarGridInternal() {
             }
 
             val applySpanBounds: () -> Unit = {
-                val insetPx = dp(2)
-                val halfGapPx = dp(2)
-                for ((nSpan, nightTv) in nightSpanBindings) {
-                    val startCell = dayCells[nSpan.startOffset] ?: continue
-                    val endCell = dayCells[nSpan.endOffset] ?: continue
-                    val placeholder = nightPlaceholders[nSpan.startOffset] ?: nightPlaceholders[nSpan.endOffset] ?: continue
-                    val leftPx = if (nSpan.startsAtMidpoint) {
-                        startCell.left + (startCell.width / 2) + halfGapPx
-                    } else {
-                        startCell.left + dp(1)
-                    }
-                    val rightPx = if (nSpan.endsAtMidpoint) {
-                        endCell.left + (endCell.width / 2) - halfGapPx
-                    } else {
-                        endCell.right - dp(1)
-                    }
-                    val targetW = (rightPx - leftPx).coerceAtLeast(0)
-                    val targetH = placeholder.height
-                    val topPx = row.top + startCell.top + placeholder.top
-                    if (targetW > 0 && targetH > 0) {
-                        val lp = nightTv.layoutParams as FrameLayout.LayoutParams
-                        val changed = lp.width != targetW || lp.height != targetH || lp.leftMargin != leftPx || lp.topMargin != topPx
-                        if (changed) {
+                if (row.width > 0) {
+                    val insetPx = dp(2)
+                    val halfGapPx = dp(2)
+                    val edgePx = dp(1)
+
+                    fun placeOverlayView(tv: TextView, leftPx: Int, topPx: Int, targetW: Int, targetH: Int) {
+                        if (targetW <= 0 || targetH <= 0) return
+                        val lp = tv.layoutParams as FrameLayout.LayoutParams
+                        val lpChanged = lp.width != targetW || lp.height != targetH || lp.leftMargin != leftPx || lp.topMargin != topPx
+                        val needsMeasure = lpChanged || tv.visibility != View.VISIBLE ||
+                            tv.left != leftPx || tv.top != topPx || tv.width != targetW || tv.height != targetH
+                        if (!needsMeasure) return
+                        if (lpChanged) {
                             lp.width = targetW
                             lp.height = targetH
                             lp.leftMargin = leftPx
                             lp.topMargin = topPx
-                            nightTv.layoutParams = lp
-                            nightTv.requestLayout()
+                            tv.layoutParams = lp
                         }
-                        nightTv.measure(
+                        tv.measure(
                             MeasureSpec.makeMeasureSpec(targetW, MeasureSpec.EXACTLY),
                             MeasureSpec.makeMeasureSpec(targetH, MeasureSpec.EXACTLY)
                         )
-                        nightTv.layout(leftPx, topPx, leftPx + targetW, topPx + targetH)
-                        if (nightTv.visibility != View.VISIBLE) {
-                            nightTv.visibility = View.VISIBLE
+                        tv.layout(leftPx, topPx, leftPx + targetW, topPx + targetH)
+                        if (tv.visibility != View.VISIBLE) {
+                            tv.visibility = View.VISIBLE
                         }
                     }
-                }
-                for ((span, spanTv, placeholder) in spanBindings) {
-                    val startCell = dayCells[span.startOffset] ?: continue
-                    val endCell = dayCells[span.endOffset] ?: continue
-                    val leftPx = if (span.continuesLeft) 0 else startCell.left + insetPx
-                    val rightPx = if (span.continuesRight) row.width else endCell.right - insetPx
-                    val targetW = (rightPx - leftPx).coerceAtLeast(0)
-                    val targetH = placeholder.height
-                    val topPx = row.top + startCell.top + placeholder.top
-                    if (targetW > 0 && targetH > 0) {
-                        val lp = spanTv.layoutParams as FrameLayout.LayoutParams
-                        val changed = lp.width != targetW || lp.height != targetH || lp.leftMargin != leftPx || lp.topMargin != topPx
-                        if (changed) {
-                            lp.width = targetW
-                            lp.height = targetH
-                            lp.leftMargin = leftPx
-                            lp.topMargin = topPx
-                            spanTv.layoutParams = lp
-                            spanTv.requestLayout()
+
+                    for ((nSpan, nightTv) in nightSpanBindings) {
+                        val startCell = dayCells[nSpan.startOffset] ?: continue
+                        val endCell = dayCells[nSpan.endOffset] ?: continue
+                        val placeholder = nightPlaceholders[nSpan.startOffset] ?: nightPlaceholders[nSpan.endOffset] ?: continue
+                        val leftPx = if (nSpan.startsAtMidpoint) {
+                            startCell.left + (startCell.width / 2) + halfGapPx
+                        } else {
+                            startCell.left + edgePx
                         }
-                        spanTv.measure(
-                            MeasureSpec.makeMeasureSpec(targetW, MeasureSpec.EXACTLY),
-                            MeasureSpec.makeMeasureSpec(targetH, MeasureSpec.EXACTLY)
+                        val rightPx = if (nSpan.endsAtMidpoint) {
+                            endCell.left + (endCell.width / 2) - halfGapPx
+                        } else {
+                            endCell.right - edgePx
+                        }
+                        placeOverlayView(
+                            tv = nightTv,
+                            leftPx = leftPx,
+                            topPx = row.top + startCell.top + placeholder.top,
+                            targetW = (rightPx - leftPx).coerceAtLeast(0),
+                            targetH = placeholder.height
                         )
-                        spanTv.layout(leftPx, topPx, leftPx + targetW, topPx + targetH)
-                        if (spanTv.visibility != View.VISIBLE) {
-                            spanTv.visibility = View.VISIBLE
-                        }
+                    }
+                    for ((span, spanTv, placeholder) in spanBindings) {
+                        val startCell = dayCells[span.startOffset] ?: continue
+                        val endCell = dayCells[span.endOffset] ?: continue
+                        val leftPx = if (span.continuesLeft) 0 else startCell.left + insetPx
+                        val rightPx = if (span.continuesRight) row.width else endCell.right - insetPx
+                        placeOverlayView(
+                            tv = spanTv,
+                            leftPx = leftPx,
+                            topPx = row.top + startCell.top + placeholder.top,
+                            targetW = (rightPx - leftPx).coerceAtLeast(0),
+                            targetH = placeholder.height
+                        )
                     }
                 }
             }
             row.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
                 applySpanBounds()
-                row.post { applySpanBounds() }
             }
             weekFrame.post { applySpanBounds() }
             weekTarget.addView(weekFrame, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))

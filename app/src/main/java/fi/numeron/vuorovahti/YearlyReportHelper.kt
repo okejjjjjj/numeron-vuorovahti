@@ -18,6 +18,11 @@ import android.widget.Toast
 import java.io.File
 import java.io.FileOutputStream
 import java.time.LocalDate
+import android.app.Activity
+import android.content.res.ColorStateList
+import android.widget.ProgressBar
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * Vuosi- ja työmatkakooste (CSV & PDF).
@@ -187,10 +192,14 @@ object YearlyReportHelper {
         )
     }
 
+    @Volatile
+    private var isExporting: Boolean = false
+
     fun showDialog(context: Context, initialYear: Int = LocalDate.now().year) {
         val density = context.resources.displayMetrics.density
         fun dp(v: Int): Int = (v * density).toInt()
 
+        val appCtx = context.applicationContext
         val en = DemoModeHelper.isEnglish(context)
         val altBg = UiStyleHelper.cardAltHex(context)
         val btnBg = UiStyleHelper.headerCellHex(context)
@@ -201,7 +210,8 @@ object YearlyReportHelper {
         val mutedColor = UiStyleHelper.parseColorCached(UiStyleHelper.textMutedHex(context))
 
         var selectedYear = initialYear
-        var currentReport = computeReport(context, selectedYear)
+        var currentReport: YearlyReportData? = null
+        var loadSeq = 0
 
         val root = LinearLayout(context).apply {
             orientation = VERTICAL
@@ -233,12 +243,46 @@ object YearlyReportHelper {
         }
         val contentHost = LinearLayout(context).apply { orientation = VERTICAL }
 
-        fun renderYear() {
-            currentReport = computeReport(context, selectedYear)
-            yearTitleTv.text = selectedYear.toString()
+        val btnRow = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            setPadding(0, dp(10), 0, dp(4))
+        }
+        val btnCsv = Button(context).apply {
+            text = DemoModeHelper.str(context, R.string.yearly_export_csv)
+            isAllCaps = false
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+            setTypeface(typeface, Typeface.BOLD)
+            background = UiStyleHelper.rippleGradientRoundedBg(context, "#2090D8", "#1675B5", 12f)
+            isEnabled = false
+            alpha = 0.55f
+        }
+        val btnPdf = Button(context).apply {
+            text = DemoModeHelper.str(context, R.string.yearly_export_pdf)
+            isAllCaps = false
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+            setTypeface(typeface, Typeface.BOLD)
+            background = UiStyleHelper.rippleGradientRoundedBg(context, "#16A34A", "#15803D", 12f)
+            isEnabled = false
+            alpha = 0.55f
+        }
+
+        val scroll = ScrollView(context).apply {
+            addView(contentHost)
+        }
+
+        val dialog = UiStyleHelper.createBottomSheetDialog(context, root)
+
+        fun bindReport(report: YearlyReportData) {
+            currentReport = report
+            btnCsv.isEnabled = true
+            btnCsv.alpha = 1f
+            btnPdf.isEnabled = true
+            btnPdf.alpha = 1f
             contentHost.removeAllViews()
 
-            val hoursStr = PeriodBalanceManager.formatHoursDecimal(currentReport.totalMinutes, en)
+            val hoursStr = PeriodBalanceManager.formatHoursDecimal(report.totalMinutes, en)
             val summaryBox = LinearLayout(context).apply {
                 orientation = VERTICAL
                 background = UiStyleHelper.hairlineBg(context, altBg, 12f)
@@ -270,24 +314,24 @@ object YearlyReportHelper {
                 summaryBox.addView(r)
             }
 
-            addStatRow(DemoModeHelper.str(context, R.string.yearly_stat_worked_days), "${currentReport.workedDays}")
-            addStatRow(DemoModeHelper.str(context, R.string.yearly_stat_shifts_hours), "${currentReport.totalShifts} • $hoursStr h")
+            addStatRow(DemoModeHelper.str(context, R.string.yearly_stat_worked_days), "${report.workedDays}")
+            addStatRow(DemoModeHelper.str(context, R.string.yearly_stat_shifts_hours), "${report.totalShifts} • $hoursStr h")
             addStatRow(
                 DemoModeHelper.str(context, R.string.yearly_stat_distribution),
                 DemoModeHelper.str(
                     context,
                     R.string.yearly_dist_fmt,
-                    currentReport.morningCount,
-                    currentReport.eveningCount,
-                    currentReport.nightCount
+                    report.morningCount,
+                    report.eveningCount,
+                    report.nightCount
                 )
             )
-            addStatRow(DemoModeHelper.str(context, R.string.yearly_stat_sick_days), "${currentReport.sickDays}")
-            addStatRow(DemoModeHelper.str(context, R.string.yearly_stat_other_abs), "${currentReport.otherAbsenceDays}")
-            addStatRow(DemoModeHelper.str(context, R.string.yearly_stat_months_covered), "${currentReport.coveredMonths} / 12")
+            addStatRow(DemoModeHelper.str(context, R.string.yearly_stat_sick_days), "${report.sickDays}")
+            addStatRow(DemoModeHelper.str(context, R.string.yearly_stat_other_abs), "${report.otherAbsenceDays}")
+            addStatRow(DemoModeHelper.str(context, R.string.yearly_stat_months_covered), "${report.coveredMonths} / 12")
             contentHost.addView(summaryBox, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10) })
 
-            if (currentReport.units.isNotEmpty()) {
+            if (report.units.isNotEmpty()) {
                 contentHost.addView(
                     TextView(context).apply {
                         text = DemoModeHelper.str(context, R.string.yearly_units_header)
@@ -304,7 +348,7 @@ object YearlyReportHelper {
                     background = UiStyleHelper.hairlineBg(context, altBg, 12f)
                     setPadding(dp(12), dp(8), dp(12), dp(8))
                 }
-                for (u in currentReport.units) {
+                for (u in report.units) {
                     val uHours = PeriodBalanceManager.formatHoursDecimal(u.totalMinutes, en)
                     val row = LinearLayout(context).apply {
                         orientation = HORIZONTAL
@@ -351,6 +395,38 @@ object YearlyReportHelper {
             )
         }
 
+        fun renderYear() {
+            val targetYear = selectedYear
+            val seq = ++loadSeq
+            yearTitleTv.text = targetYear.toString()
+            currentReport = null
+            btnCsv.isEnabled = false
+            btnCsv.alpha = 0.55f
+            btnPdf.isEnabled = false
+            btnPdf.alpha = 0.55f
+            contentHost.removeAllViews()
+            contentHost.addView(
+                ProgressBar(context).apply {
+                    isIndeterminate = true
+                    indeterminateTintList = ColorStateList.valueOf(accentColor)
+                    setPadding(0, dp(32), 0, dp(32))
+                },
+                LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
+                    gravity = Gravity.CENTER_HORIZONTAL
+                }
+            )
+            AppCoroutines.launchIo {
+                val computed = computeReport(appCtx, targetYear)
+                withContext(Dispatchers.Main) {
+                    val hostAct = context as? Activity
+                    if (hostAct != null && (hostAct.isFinishing || hostAct.isDestroyed)) return@withContext
+                    if (dialog.isShowing && seq == loadSeq) {
+                        bindReport(computed)
+                    }
+                }
+            }
+        }
+
         val btnPrev = Button(context).apply {
             text = "◀"
             setTextColor(primaryColor)
@@ -377,48 +453,24 @@ object YearlyReportHelper {
         yearRow.addView(yearTitleTv, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
         yearRow.addView(btnNext, LayoutParams(dp(44), dp(36)))
         root.addView(yearRow)
-
-        val scroll = ScrollView(context).apply {
-            addView(contentHost)
-        }
         root.addView(scroll, LayoutParams(LayoutParams.MATCH_PARENT, dp(320)))
 
-        val dialog = UiStyleHelper.createBottomSheetDialog(context, root)
-
-        val btnRow = LinearLayout(context).apply {
-            orientation = HORIZONTAL
-            setPadding(0, dp(10), 0, dp(4))
+        btnCsv.setOnClickListener {
+            val rep = currentReport ?: return@setOnClickListener
+            UiStyleHelper.performTickHaptic(it)
+            exportCsv(context, rep)
         }
-        val btnCsv = Button(context).apply {
-            text = DemoModeHelper.str(context, R.string.yearly_export_csv)
-            isAllCaps = false
-            setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
-            setTypeface(typeface, Typeface.BOLD)
-            background = UiStyleHelper.rippleGradientRoundedBg(context, "#2090D8", "#1675B5", 12f)
-            setOnClickListener {
-                UiStyleHelper.performTickHaptic(it)
-                exportCsv(context, currentReport)
-            }
-        }
-        val btnPdf = Button(context).apply {
-            text = DemoModeHelper.str(context, R.string.yearly_export_pdf)
-            isAllCaps = false
-            setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
-            setTypeface(typeface, Typeface.BOLD)
-            background = UiStyleHelper.rippleGradientRoundedBg(context, "#16A34A", "#15803D", 12f)
-            setOnClickListener {
-                UiStyleHelper.performTickHaptic(it)
-                exportPdf(context, currentReport)
-            }
+        btnPdf.setOnClickListener {
+            val rep = currentReport ?: return@setOnClickListener
+            UiStyleHelper.performTickHaptic(it)
+            exportPdf(context, rep)
         }
         btnRow.addView(btnCsv, LayoutParams(0, dp(42), 1f).apply { marginEnd = dp(8) })
         btnRow.addView(btnPdf, LayoutParams(0, dp(42), 1f))
         root.addView(btnRow)
 
-        renderYear()
         dialog.show()
+        renderYear()
     }
 
     private fun csvEscape(raw: String): String {
@@ -432,163 +484,203 @@ object YearlyReportHelper {
     }
 
     fun exportCsv(context: Context, report: YearlyReportData) {
-        try {
-            val en = DemoModeHelper.isEnglish(context)
-            val sb = StringBuilder()
-            sb.append('\uFEFF')
-            sb.appendLine("${DemoModeHelper.str(context, R.string.yearly_report_title)};${report.year}")
-            sb.appendLine("${DemoModeHelper.str(context, R.string.yearly_stat_worked_days)};${report.workedDays}")
-            sb.appendLine("${DemoModeHelper.str(context, R.string.yearly_stat_shifts_hours)};${report.totalShifts};${PeriodBalanceManager.formatHoursDecimal(report.totalMinutes, en)} h")
-            sb.appendLine("${DemoModeHelper.str(context, R.string.yearly_stat_sick_days)};${report.sickDays}")
-            sb.appendLine("${DemoModeHelper.str(context, R.string.yearly_stat_other_abs)};${report.otherAbsenceDays}")
-            sb.appendLine()
-            sb.appendLine(DemoModeHelper.str(context, R.string.yearly_csv_units_header))
-            for (u in report.units) {
-                val hStr = PeriodBalanceManager.formatHoursDecimal(u.totalMinutes, en)
-                sb.appendLine("${csvEscape(u.unitName)};${u.workedDays};${u.shiftCount};$hStr")
+        if (isExporting) return
+        isExporting = true
+        val appCtx = context.applicationContext
+        AppCoroutines.launchIo {
+            val outFile = try {
+                val en = DemoModeHelper.isEnglish(appCtx)
+                val sb = StringBuilder()
+                sb.append('\uFEFF')
+                sb.appendLine("${DemoModeHelper.str(appCtx, R.string.yearly_report_title)};${report.year}")
+                sb.appendLine("${DemoModeHelper.str(appCtx, R.string.yearly_stat_worked_days)};${report.workedDays}")
+                sb.appendLine("${DemoModeHelper.str(appCtx, R.string.yearly_stat_shifts_hours)};${report.totalShifts};${PeriodBalanceManager.formatHoursDecimal(report.totalMinutes, en)} h")
+                sb.appendLine("${DemoModeHelper.str(appCtx, R.string.yearly_stat_sick_days)};${report.sickDays}")
+                sb.appendLine("${DemoModeHelper.str(appCtx, R.string.yearly_stat_other_abs)};${report.otherAbsenceDays}")
+                sb.appendLine()
+                sb.appendLine(DemoModeHelper.str(appCtx, R.string.yearly_csv_units_header))
+                for (u in report.units) {
+                    val hStr = PeriodBalanceManager.formatHoursDecimal(u.totalMinutes, en)
+                    sb.appendLine("${csvEscape(u.unitName)};${u.workedDays};${u.shiftCount};$hStr")
+                }
+                sb.appendLine()
+                sb.appendLine(DemoModeHelper.str(appCtx, R.string.yearly_csv_shifts_header))
+                for (r in report.rows) {
+                    val hStr = PeriodBalanceManager.formatHoursDecimal(r.durationMinutes, en)
+                    sb.appendLine(
+                        "${r.date.format(ShiftDomainUtils.FMT_DATE_PADDED)};${r.startText};${r.endText};$hStr;${csvEscape(r.shiftType)};${csvEscape(r.unitName)};${csvEscape(r.note)}"
+                    )
+                }
+                val outDir = ShiftDomainUtils.sharedSchedulesDir(appCtx)
+                File(outDir, "vuosikooste-${report.year}.csv").apply {
+                    writeText(sb.toString(), Charsets.UTF_8)
+                }
+            } catch (_: Exception) {
+                null
             }
-            sb.appendLine()
-            sb.appendLine(DemoModeHelper.str(context, R.string.yearly_csv_shifts_header))
-            for (r in report.rows) {
-                val hStr = PeriodBalanceManager.formatHoursDecimal(r.durationMinutes, en)
-                sb.appendLine(
-                    "${r.date.format(ShiftDomainUtils.FMT_DATE_PADDED)};${r.startText};${r.endText};$hStr;${csvEscape(r.shiftType)};${csvEscape(r.unitName)};${csvEscape(r.note)}"
-                )
+            withContext(Dispatchers.Main) {
+                try {
+                    val hostAct = context as? Activity
+                    if (hostAct != null && (hostAct.isFinishing || hostAct.isDestroyed)) return@withContext
+                    if (outFile == null) {
+                        Toast.makeText(hostAct ?: appCtx, DemoModeHelper.str(appCtx, R.string.yearly_export_failed), Toast.LENGTH_LONG).show()
+                        return@withContext
+                    }
+                    ShiftDomainUtils.shareFileViaProvider(hostAct ?: appCtx, outFile, "text/csv")
+                } catch (_: Exception) {
+                    Toast.makeText(appCtx, DemoModeHelper.str(appCtx, R.string.yearly_export_failed), Toast.LENGTH_LONG).show()
+                } finally {
+                    isExporting = false
+                }
             }
-
-            val outDir = ShiftDomainUtils.sharedSchedulesDir(context)
-            val outFile = File(outDir, "vuosikooste-${report.year}.csv")
-            outFile.writeText(sb.toString(), Charsets.UTF_8)
-            ShiftDomainUtils.shareFileViaProvider(context, outFile, "text/csv")
-        } catch (_: Exception) {
-            Toast.makeText(context, DemoModeHelper.str(context, R.string.yearly_export_failed), Toast.LENGTH_LONG).show()
         }
     }
 
     fun exportPdf(context: Context, report: YearlyReportData) {
-        val pdf = PdfDocument()
-        try {
-            val en = DemoModeHelper.isEnglish(context)
-            val pageW = 595
-            val pageH = 842
-            val margin = 42f
-            var pageNum = 1
+        if (isExporting) return
+        isExporting = true
+        val appCtx = context.applicationContext
+        AppCoroutines.launchIo {
+            val outFile = try {
+                val pdf = PdfDocument()
+                try {
+                    val en = DemoModeHelper.isEnglish(appCtx)
+                    val pageW = 595
+                    val pageH = 842
+                    val margin = 42f
+                    var pageNum = 1
 
-            var page = pdf.startPage(PdfDocument.PageInfo.Builder(pageW, pageH, pageNum).create())
-            var canvas = page.canvas
-            var y = 52f
+                    var page = pdf.startPage(PdfDocument.PageInfo.Builder(pageW, pageH, pageNum).create())
+                    var canvas = page.canvas
+                    var y = 52f
 
-            val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.parseColor("#0F172A")
-                textSize = 18f
-                typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-            }
-            val subPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.parseColor("#475569")
-                textSize = 10.5f
-            }
-            val secPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.parseColor("#1D4ED8")
-                textSize = 12f
-                typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-            }
-            val bodyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.parseColor("#1E293B")
-                textSize = 10.5f
-            }
-            val boldPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.parseColor("#0F172A")
-                textSize = 10.5f
-                typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-            }
-            val linePaint = Paint().apply {
-                color = Color.parseColor("#CBD5E1")
-                strokeWidth = 1f
-            }
-
-            fun ensureSpace(needed: Float) {
-                if (y + needed > pageH - 42f) {
-                    pdf.finishPage(page)
-                    pageNum++
-                    page = pdf.startPage(PdfDocument.PageInfo.Builder(pageW, pageH, pageNum).create())
-                    canvas = page.canvas
-                    y = 48f
-                }
-            }
-
-            canvas.drawText("${DemoModeHelper.str(context, R.string.yearly_report_title)} ${report.year}", margin, y, titlePaint)
-            y += 18f
-            canvas.drawText(
-                "${DemoModeHelper.str(context, R.string.app_name)} • ${LocalDate.now().format(ShiftDomainUtils.FMT_DATE_PADDED)}",
-                margin,
-                y,
-                subPaint
-            )
-            y += 14f
-            canvas.drawLine(margin, y, pageW - margin, y, linePaint)
-            y += 22f
-
-            val totalHoursStr = PeriodBalanceManager.formatHoursDecimal(report.totalMinutes, en)
-            val summaryPairs = listOf(
-                DemoModeHelper.str(context, R.string.yearly_stat_worked_days) to "${report.workedDays}",
-                DemoModeHelper.str(context, R.string.yearly_stat_shifts_hours) to "${report.totalShifts} ($totalHoursStr h)",
-                DemoModeHelper.str(context, R.string.yearly_stat_distribution) to DemoModeHelper.str(
-                    context, R.string.yearly_dist_fmt, report.morningCount, report.eveningCount, report.nightCount
-                ),
-                DemoModeHelper.str(context, R.string.yearly_stat_sick_days) to "${report.sickDays}",
-                DemoModeHelper.str(context, R.string.yearly_stat_other_abs) to "${report.otherAbsenceDays}",
-                DemoModeHelper.str(context, R.string.yearly_stat_months_covered) to "${report.coveredMonths} / 12"
-            )
-            for ((k, v) in summaryPairs) {
-                canvas.drawText(k, margin, y, bodyPaint)
-                canvas.drawText(v, 280f, y, boldPaint)
-                y += 16f
-            }
-
-            y += 14f
-            ensureSpace(40f)
-            canvas.drawText(DemoModeHelper.str(context, R.string.yearly_units_header), margin, y, secPaint)
-            y += 16f
-            canvas.drawLine(margin, y - 6f, pageW - margin, y - 6f, linePaint)
-            for (u in report.units) {
-                ensureSpace(18f)
-                val uHours = PeriodBalanceManager.formatHoursDecimal(u.totalMinutes, en)
-                canvas.drawText(u.unitName.take(42), margin, y, boldPaint)
-                canvas.drawText(DemoModeHelper.str(context, R.string.yearly_unit_row_val, u.workedDays, uHours), 340f, y, bodyPaint)
-                y += 16f
-            }
-
-            if (report.rows.isNotEmpty()) {
-                y += 14f
-                ensureSpace(40f)
-                canvas.drawText(DemoModeHelper.str(context, R.string.yearly_pdf_shifts_header), margin, y, secPaint)
-                y += 16f
-                canvas.drawLine(margin, y - 6f, pageW - margin, y - 6f, linePaint)
-                for (r in report.rows) {
-                    ensureSpace(16f)
-                    val dateStr = r.date.format(ShiftDomainUtils.FMT_DATE_PADDED)
-                    val lineText = "$dateStr  ${r.startText}–${r.endText}  ${r.shiftType}  •  ${r.unitName.take(28)}"
-                    canvas.drawText(lineText, margin, y, bodyPaint)
-                    y += 14f
-                    if (r.note.isNotBlank()) {
-                        ensureSpace(14f)
-                        canvas.drawText("    ${r.note.take(70)}", margin, y, subPaint)
-                        y += 13f
+                    val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        color = Color.parseColor("#0F172A")
+                        textSize = 18f
+                        typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
                     }
+                    val subPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        color = Color.parseColor("#475569")
+                        textSize = 10.5f
+                    }
+                    val secPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        color = Color.parseColor("#1D4ED8")
+                        textSize = 12f
+                        typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                    }
+                    val bodyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        color = Color.parseColor("#1E293B")
+                        textSize = 10.5f
+                    }
+                    val boldPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        color = Color.parseColor("#0F172A")
+                        textSize = 10.5f
+                        typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                    }
+                    val linePaint = Paint().apply {
+                        color = Color.parseColor("#CBD5E1")
+                        strokeWidth = 1f
+                    }
+
+                    fun ensureSpace(needed: Float) {
+                        if (y + needed > pageH - 42f) {
+                            pdf.finishPage(page)
+                            pageNum++
+                            page = pdf.startPage(PdfDocument.PageInfo.Builder(pageW, pageH, pageNum).create())
+                            canvas = page.canvas
+                            y = 48f
+                        }
+                    }
+
+                    canvas.drawText("${DemoModeHelper.str(appCtx, R.string.yearly_report_title)} ${report.year}", margin, y, titlePaint)
+                    y += 18f
+                    canvas.drawText(
+                        "${DemoModeHelper.str(appCtx, R.string.app_name)} • ${LocalDate.now().format(ShiftDomainUtils.FMT_DATE_PADDED)}",
+                        margin,
+                        y,
+                        subPaint
+                    )
+                    y += 14f
+                    canvas.drawLine(margin, y, pageW - margin, y, linePaint)
+                    y += 22f
+
+                    val totalHoursStr = PeriodBalanceManager.formatHoursDecimal(report.totalMinutes, en)
+                    val summaryPairs = listOf(
+                        DemoModeHelper.str(appCtx, R.string.yearly_stat_worked_days) to "${report.workedDays}",
+                        DemoModeHelper.str(appCtx, R.string.yearly_stat_shifts_hours) to "${report.totalShifts} ($totalHoursStr h)",
+                        DemoModeHelper.str(appCtx, R.string.yearly_stat_distribution) to DemoModeHelper.str(
+                            appCtx, R.string.yearly_dist_fmt, report.morningCount, report.eveningCount, report.nightCount
+                        ),
+                        DemoModeHelper.str(appCtx, R.string.yearly_stat_sick_days) to "${report.sickDays}",
+                        DemoModeHelper.str(appCtx, R.string.yearly_stat_other_abs) to "${report.otherAbsenceDays}",
+                        DemoModeHelper.str(appCtx, R.string.yearly_stat_months_covered) to "${report.coveredMonths} / 12"
+                    )
+                    for ((k, v) in summaryPairs) {
+                        canvas.drawText(k, margin, y, bodyPaint)
+                        canvas.drawText(v, 280f, y, boldPaint)
+                        y += 16f
+                    }
+
+                    y += 14f
+                    ensureSpace(40f)
+                    canvas.drawText(DemoModeHelper.str(appCtx, R.string.yearly_units_header), margin, y, secPaint)
+                    y += 16f
+                    canvas.drawLine(margin, y - 6f, pageW - margin, y - 6f, linePaint)
+                    for (u in report.units) {
+                        ensureSpace(18f)
+                        val uHours = PeriodBalanceManager.formatHoursDecimal(u.totalMinutes, en)
+                        canvas.drawText(u.unitName.take(42), margin, y, boldPaint)
+                        canvas.drawText(DemoModeHelper.str(appCtx, R.string.yearly_unit_row_val, u.workedDays, uHours), 340f, y, bodyPaint)
+                        y += 16f
+                    }
+
+                    if (report.rows.isNotEmpty()) {
+                        y += 14f
+                        ensureSpace(40f)
+                        canvas.drawText(DemoModeHelper.str(appCtx, R.string.yearly_pdf_shifts_header), margin, y, secPaint)
+                        y += 16f
+                        canvas.drawLine(margin, y - 6f, pageW - margin, y - 6f, linePaint)
+                        for (r in report.rows) {
+                            ensureSpace(16f)
+                            val dateStr = r.date.format(ShiftDomainUtils.FMT_DATE_PADDED)
+                            val lineText = "$dateStr  ${r.startText}–${r.endText}  ${r.shiftType}  •  ${r.unitName.take(28)}"
+                            canvas.drawText(lineText, margin, y, bodyPaint)
+                            y += 14f
+                            if (r.note.isNotBlank()) {
+                                ensureSpace(14f)
+                                canvas.drawText("    ${r.note.take(70)}", margin, y, subPaint)
+                                y += 13f
+                            }
+                        }
+                    }
+
+                    pdf.finishPage(page)
+
+                    val outDir = ShiftDomainUtils.sharedSchedulesDir(appCtx)
+                    val file = File(outDir, "vuosikooste-${report.year}.pdf")
+                    FileOutputStream(file).use { fos -> pdf.writeTo(fos) }
+                    file
+                } finally {
+                    pdf.close()
+                }
+            } catch (_: Exception) {
+                null
+            }
+            withContext(Dispatchers.Main) {
+                try {
+                    val hostAct = context as? Activity
+                    if (hostAct != null && (hostAct.isFinishing || hostAct.isDestroyed)) return@withContext
+                    if (outFile == null) {
+                        Toast.makeText(hostAct ?: appCtx, DemoModeHelper.str(appCtx, R.string.yearly_export_failed), Toast.LENGTH_LONG).show()
+                        return@withContext
+                    }
+                    ShiftDomainUtils.shareFileViaProvider(hostAct ?: appCtx, outFile, "application/pdf")
+                } catch (_: Exception) {
+                    Toast.makeText(appCtx, DemoModeHelper.str(appCtx, R.string.yearly_export_failed), Toast.LENGTH_LONG).show()
+                } finally {
+                    isExporting = false
                 }
             }
-
-            pdf.finishPage(page)
-
-            val outDir = ShiftDomainUtils.sharedSchedulesDir(context)
-            val outFile = File(outDir, "vuosikooste-${report.year}.pdf")
-            FileOutputStream(outFile).use { fos -> pdf.writeTo(fos) }
-            ShiftDomainUtils.shareFileViaProvider(context, outFile, "application/pdf")
-        } catch (_: Exception) {
-            Toast.makeText(context, DemoModeHelper.str(context, R.string.yearly_export_failed), Toast.LENGTH_LONG).show()
-        } finally {
-            pdf.close()
         }
     }
-
 }

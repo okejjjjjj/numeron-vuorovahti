@@ -8,6 +8,8 @@ import java.time.Duration
 import java.time.ZoneId
 import android.content.Context
 import java.util.Locale
+import org.json.JSONArray
+import org.json.JSONObject
 
 data class SalaryHistoryEntry(
     val effectiveFrom: LocalDate,
@@ -190,7 +192,7 @@ object ShiftAllowanceHelper {
         return (e - s).coerceAtLeast(0)
     }
 
-    fun formatMinutesAsHoursAndMins(context: android.content.Context, minutes: Int): String {
+    fun formatMinutesAsHoursAndMins(context: Context, minutes: Int): String {
         val en = DemoModeHelper.isEnglish(context)
         val safeMin = minutes.coerceAtLeast(0)
         val h = safeMin / 60
@@ -215,6 +217,16 @@ object ShiftAllowanceHelper {
     private const val RATE_SUNDAY = 1.00
 
     private val EPOCH_DATE: LocalDate = LocalDate.of(1970, 1, 1)
+    private val salaryCacheLock = Any()
+    private var cachedHistoryDemo: Boolean? = null
+    private var cachedHistoryEntries: List<SalaryHistoryEntry>? = null
+
+    fun invalidateSalaryCache() {
+        synchronized(salaryCacheLock) {
+            cachedHistoryDemo = null
+            cachedHistoryEntries = null
+        }
+    }
 
     private fun prefKey(context: Context, baseKey: String): String =
         if (DemoModeHelper.isDemoEnabled(context)) "demo_$baseKey" else baseKey
@@ -227,6 +239,7 @@ object ShiftAllowanceHelper {
             .remove("demo_$PREF_MONTHLY_DIVISOR")
             .remove("demo_$PREF_SALARY_HISTORY")
             .apply()
+        invalidateSalaryCache()
     }
 
     fun getSalaryMode(context: Context): String {
@@ -247,12 +260,19 @@ object ShiftAllowanceHelper {
     }
 
     fun getSalaryHistory(context: Context): List<SalaryHistoryEntry> {
+        val demo = DemoModeHelper.isDemoEnabled(context)
+        synchronized(salaryCacheLock) {
+            val cached = cachedHistoryEntries
+            if (cached != null && cachedHistoryDemo == demo) {
+                return cached
+            }
+        }
         val prefs = context.getSharedPreferences(ShiftDomainUtils.PREFS_NAME, Context.MODE_PRIVATE)
         val rawJson = prefs.getString(prefKey(context, PREF_SALARY_HISTORY), "").orEmpty().trim()
         val list = mutableListOf<SalaryHistoryEntry>()
         if (rawJson.isNotEmpty()) {
             try {
-                val arr = org.json.JSONArray(rawJson)
+                val arr = JSONArray(rawJson)
                 for (i in 0 until arr.length()) {
                     val obj = arr.optJSONObject(i) ?: continue
                     val fromStr = obj.optString("effectiveFrom", "")
@@ -280,14 +300,19 @@ object ShiftAllowanceHelper {
                 )
             }
         }
-        return list.sortedBy { it.effectiveFrom }
+        val sorted = list.sortedBy { it.effectiveFrom }
+        synchronized(salaryCacheLock) {
+            cachedHistoryDemo = demo
+            cachedHistoryEntries = sorted
+        }
+        return sorted
     }
 
     private fun serializeHistory(entries: List<SalaryHistoryEntry>): String {
-        val arr = org.json.JSONArray()
+        val arr = JSONArray()
         for (e in entries.sortedBy { it.effectiveFrom }) {
             arr.put(
-                org.json.JSONObject().apply {
+                JSONObject().apply {
                     put("effectiveFrom", e.effectiveFrom.toString())
                     put("mode", e.mode)
                     put("value", e.value)
@@ -332,6 +357,7 @@ object ShiftAllowanceHelper {
             editor.remove(kHist)
         }
         editor.apply()
+        invalidateSalaryCache()
     }
 
     fun clearSalarySettings(context: Context) {
@@ -340,6 +366,7 @@ object ShiftAllowanceHelper {
             .remove(prefKey(context, PREF_SALARY_VALUE))
             .remove(prefKey(context, PREF_SALARY_HISTORY))
             .apply()
+        invalidateSalaryCache()
     }
 
     fun resolveSalaryForDate(context: Context, date: LocalDate = LocalDate.now()): SalaryHistoryEntry? {

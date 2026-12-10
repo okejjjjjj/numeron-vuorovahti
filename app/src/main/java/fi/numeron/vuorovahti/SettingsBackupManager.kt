@@ -6,6 +6,9 @@ import android.widget.Toast
 import org.json.JSONObject
 import java.io.File
 import java.time.LocalDate
+import android.app.Activity
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * Asetusten, omien muistiinpanojen ja PeriodBalanceManager-saldopohjien
@@ -83,27 +86,53 @@ object SettingsBackupManager {
         }
     }
 
+    @Volatile
+    private var isExporting: Boolean = false
+
     fun exportAndShareBackup(context: Context) {
-        try {
-            val appCtx = context.applicationContext
-            val json = buildBackupJson(appCtx)
-            val outDir = ShiftDomainUtils.sharedSchedulesDir(appCtx)
-            val dateStr = LocalDate.now().toString()
-            val outFile = File(outDir, "numeron-vuorovahti-backup-$dateStr.json")
-            outFile.writeText(json.toString(2), Charsets.UTF_8)
-            ShiftDomainUtils.shareFileViaProvider(
-                context = context,
-                file = outFile,
-                mimeType = "application/json",
-                subject = outFile.name,
-                chooserTitle = DemoModeHelper.str(context, R.string.backup_export_chooser_title)
-            )
-        } catch (_: Exception) {
-            Toast.makeText(
-                context,
-                DemoModeHelper.str(context, R.string.backup_export_failed),
-                Toast.LENGTH_LONG
-            ).show()
+        if (isExporting) return
+        isExporting = true
+        val appCtx = context.applicationContext
+        AppCoroutines.launchIo {
+            val outFile = try {
+                val json = buildBackupJson(appCtx)
+                val outDir = ShiftDomainUtils.sharedSchedulesDir(appCtx)
+                val dateStr = LocalDate.now().toString()
+                File(outDir, "numeron-vuorovahti-backup-$dateStr.json").apply {
+                    writeText(json.toString(2), Charsets.UTF_8)
+                }
+            } catch (_: Exception) {
+                null
+            }
+            withContext(Dispatchers.Main) {
+                try {
+                    val hostAct = context as? Activity
+                    if (hostAct != null && (hostAct.isFinishing || hostAct.isDestroyed)) return@withContext
+                    if (outFile == null) {
+                        Toast.makeText(
+                            hostAct ?: appCtx,
+                            DemoModeHelper.str(appCtx, R.string.backup_export_failed),
+                            Toast.LENGTH_LONG
+                        ).show()
+                        return@withContext
+                    }
+                    ShiftDomainUtils.shareFileViaProvider(
+                        context = hostAct ?: appCtx,
+                        file = outFile,
+                        mimeType = "application/json",
+                        subject = outFile.name,
+                        chooserTitle = DemoModeHelper.str(appCtx, R.string.backup_export_chooser_title)
+                    )
+                } catch (_: Exception) {
+                    Toast.makeText(
+                        appCtx,
+                        DemoModeHelper.str(appCtx, R.string.backup_export_failed),
+                        Toast.LENGTH_LONG
+                    ).show()
+                } finally {
+                    isExporting = false
+                }
+            }
         }
     }
 
@@ -135,6 +164,7 @@ object SettingsBackupManager {
                     }
                 }
                 editor.apply()
+                ShiftAllowanceHelper.invalidateSalaryCache()
             }
 
             val notesCount = DayNotesManager.importNotesJson(context, root.optJSONObject("dayNotes")) +
