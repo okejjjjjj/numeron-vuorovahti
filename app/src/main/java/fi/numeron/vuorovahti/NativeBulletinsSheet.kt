@@ -2,6 +2,7 @@ package fi.numeron.vuorovahti
 
 import android.content.Context
 import android.content.Intent
+import android.graphics.Color
 import android.graphics.Typeface
 import android.net.Uri
 import android.text.SpannableStringBuilder
