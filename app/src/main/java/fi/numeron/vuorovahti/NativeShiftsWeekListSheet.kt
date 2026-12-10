@@ -468,6 +468,38 @@ internal fun NativeShiftsView.showSurroundingDaysListSheet(initialDate: LocalDat
                     cmpBox,
                     LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6) }
                 )
+            } else if (!balanceEnabled && !DemoModeHelper.isDemoEnabled(context) &&
+                entry.date.isBefore(LocalDate.now()) && entry.shifts.isNotEmpty()
+            ) {
+                val plannedOnly = PeriodBalanceManager.getPlannedDayBaseline(context, entryPeriod.start, entry.date)
+                if (plannedOnly != null && plannedOnly.minutes > 0 &&
+                    plannedOnly.startText.isNotBlank() && plannedOnly.endText.isNotBlank()
+                ) {
+                    val actualStart = entry.shifts.first().startText
+                    val actualEnd = entry.shifts.last().endText
+                    val actualMins = entry.shifts.sumOf { sh ->
+                        ShiftDomainUtils.computeShiftDurationMinutes(entry.date, sh.startText, sh.endText)
+                    }
+                    val startDiff = normalizeShiftCompareTime(actualStart) != normalizeShiftCompareTime(plannedOnly.startText)
+                    val endDiff = normalizeShiftCompareTime(actualEnd) != normalizeShiftCompareTime(plannedOnly.endText)
+                    if (startDiff || endDiff || actualMins != plannedOnly.minutes) {
+                        dayHasContent = true
+                        val plannedDur = formatShiftDurationExact(context, plannedOnly.minutes)
+                        val (iBg, iBd, iFg) = UiStyleHelper.infoColors(context)
+                        dayCard.addView(
+                            TextView(context).apply {
+                                text = DemoModeHelper.str(context, R.string.week_planned_line, plannedOnly.startText, plannedOnly.endText, plannedDur)
+                                setTextColor(UiStyleHelper.parseColorCached(iFg))
+                                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                                setTypeface(typeface, Typeface.BOLD)
+                                background = UiStyleHelper.hairlineBg(context, iBg, 8f, iBd)
+                                setPadding(dp(10), dp(6), dp(10), dp(6))
+                                UiStyleHelper.applyTabularNums(this)
+                            },
+                            LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6) }
+                        )
+                    }
+                }
             }
 
             if (entryDayBalance != null &&

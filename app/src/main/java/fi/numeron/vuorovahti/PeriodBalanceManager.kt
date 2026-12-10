@@ -351,7 +351,7 @@ object PeriodBalanceManager {
      * (periodStart > tänään). Kun jakso on alkanut, pohjaa ei enää muuteta automaattisesti.
      */
     fun recordMonthSnapshot(context: Context, monthData: MonthDisplayData) {
-        if (!isEnabled(context) || DemoModeHelper.isDemoEnabled(context)) return
+        if (DemoModeHelper.isDemoEnabled(context)) return
 
         val ym = try {
             YearMonth.of(monthData.year, monthData.month)

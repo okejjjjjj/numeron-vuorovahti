@@ -384,6 +384,71 @@ class NativeShiftsView(
     fun onShow(forceNetwork: Boolean = false) {
         applyThemeColors(reRenderGrid = false)
         loadMonth(forceNetwork = forceNetwork, fromSwipe = false)
+        maybeShowFirstCalendarInfoDialog()
+    }
+
+    private fun maybeShowFirstCalendarInfoDialog() {
+        if (DemoModeHelper.isDemoEnabled(context)) return
+        if (UrlNormalizer.getSavedBaseUrl(context).isBlank()) return
+        val prefs = context.getSharedPreferences("NumeronPrefs", Context.MODE_PRIVATE)
+        if (prefs.getBoolean("cal_actual_times_info_shown", false)) return
+        prefs.edit().putBoolean("cal_actual_times_info_shown", true).apply()
+
+        val en = DemoModeHelper.isEnglish(context)
+        val root = LinearLayout(context).apply {
+            orientation = VERTICAL
+            setPadding(dp(20), dp(6), dp(20), dp(10))
+        }
+        root.addView(
+            TextView(context).apply {
+                text = if (en) "SHIFT TIMES IN CALENDAR" else "TYÖVUOROJEN AJAT KALENTERISSA"
+                setTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.accentHex(context)))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                setTypeface(typeface, Typeface.BOLD)
+                letterSpacing = 0.06f
+            }
+        )
+        root.addView(
+            TextView(context).apply {
+                text = if (en) {
+                    "Completed shifts are shown with the actual times approved by your supervisor in Numeron."
+                } else {
+                    "Toteutuneiden työvuorojen kellonajat näkyvät kalenterissa siinä muodossa kuin esihenkilö on ne Numeronissa hyväksynyt."
+                }
+                setTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.textPrimaryHex(context)))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
+                setLineSpacing(0f, 1.25f)
+                setPadding(0, dp(10), 0, dp(8))
+            }
+        )
+        root.addView(
+            TextView(context).apply {
+                text = if (en) {
+                    "If the actual times differ from the original schedule, the original planned shift is shown in the day's details (and the +/- difference when period balance tracking is enabled)."
+                } else {
+                    "Jos toteutunut aika eroaa alkuperäisestä listasta, alkuperäinen suunniteltu vuoro näkyy päivän tiedoissa viikkolistassa (ja saldoseurannan ollessa päällä myös +/- erotus)."
+                }
+                setTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.textSecondaryHex(context)))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+                setLineSpacing(0f, 1.25f)
+                setPadding(0, 0, 0, dp(16))
+            }
+        )
+        val dialog = UiStyleHelper.createBottomSheetDialog(context, root)
+        val btnOk = Button(context).apply {
+            text = if (en) "Got it" else "Selvä"
+            isAllCaps = false
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            setTypeface(typeface, Typeface.BOLD)
+            background = UiStyleHelper.rippleGradientRoundedBg(context, "#2090D8", "#1675B5", 12f)
+            setOnClickListener {
+                UiStyleHelper.performTickHaptic(it)
+                dialog.dismiss()
+            }
+        }
+        root.addView(btnOk, LayoutParams(LayoutParams.MATCH_PARENT, dp(44)))
+        post { dialog.show() }
     }
 
     fun refreshFromCacheAndNetwork() {
