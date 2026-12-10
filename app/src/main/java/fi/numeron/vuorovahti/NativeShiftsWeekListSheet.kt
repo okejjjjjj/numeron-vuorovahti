@@ -478,7 +478,7 @@ internal fun NativeShiftsView.showSurroundingDaysListSheet(initialDate: LocalDat
                     val actualStart = entry.shifts.first().startText
                     val actualEnd = entry.shifts.last().endText
                     val actualMins = entry.shifts.sumOf { sh ->
-                        ShiftDomainUtils.computeShiftDurationMinutes(entry.date, sh.startText, sh.endText)
+                        ShiftDomainUtils.shiftDurationMinutes(entry.date, sh)
                     }
                     val startDiff = normalizeShiftCompareTime(actualStart) != normalizeShiftCompareTime(plannedOnly.startText)
                     val endDiff = normalizeShiftCompareTime(actualEnd) != normalizeShiftCompareTime(plannedOnly.endText)
