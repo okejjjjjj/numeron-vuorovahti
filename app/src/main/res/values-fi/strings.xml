@@ -923,8 +923,6 @@
     <string name="cal_actual_times_info_body_1">Toteutuneiden työvuorojen kellonajat näkyvät kalenterissa siinä muodossa kuin esihenkilö on ne Numeronissa hyväksynyt.</string>
     <string name="cal_actual_times_info_body_2">Jos toteutunut aika eroaa alkuperäisestä listasta, alkuperäinen suunniteltu vuoro näkyy päivän tiedoissa viikkolistassa (ja saldoseurannan ollessa päällä myös +/- erotus).</string>
     <string name="cal_actual_times_info_ok">Selvä</string>
-    <string name="day_note_chip_add">+ Muistiinpano</string>
-    <string name="day_note_chip_edit">Muokkaa</string>
     <string name="day_note_dialog_title">OMA MUISTIINPANO</string>
     <string name="day_note_hint">Esim. opiskelija mukana, vuoronvaihto, lisätieto…</string>
     <string name="day_note_save">Tallenna</string>

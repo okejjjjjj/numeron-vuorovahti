@@ -478,8 +478,8 @@ internal fun NativeShiftsView.showSurroundingDaysListSheet(initialDate: LocalDat
                     background = UiStyleHelper.rippleGradientRoundedBg(context, "#2090D8", "#1675B5", 10f)
                     setOnClickListener {
                         UiStyleHelper.performTickHaptic(it)
-                        val parsed = amountEdit.text?.toString().orEmpty().trim().replace(" ", "").replace(",", ".").toDoubleOrNull()
-                        if (parsed == null || parsed <= 0.0) {
+                        val parsed = ShiftDomainUtils.parsePositiveDecimal(amountEdit.text?.toString())
+                        if (parsed == null) {
                             Toast.makeText(context, DemoModeHelper.str(context, R.string.day_comp_invalid_amount), Toast.LENGTH_SHORT).show()
                             return@setOnClickListener
                         }
@@ -698,22 +698,26 @@ internal fun NativeShiftsView.showSurroundingDaysListSheet(initialDate: LocalDat
                     LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6) }
                 )
             }
-            val prevDayDate = entry.date.minusDays(1)
-            val prevDayShifts = entryShiftsByDate[prevDayDate] ?: combinedMap[prevDayDate]?.shifts.orEmpty()
-            val incomingOvernightShifts = prevDayShifts.filter { it.endMinutes in 1 until it.startMinutes }
-            for (prevSh in incomingOvernightShifts) {
-                dayHasContent = true
-                val bgRgb = pickShiftRgb(prevSh, morningRgb, eveningRgb, nightRgb)
-                val fgCol = UiStyleHelper.shiftBadgeTextColor(context, bgRgb, tintedOverride = true)
-                val isOtherLocList = highlightOther && isOtherLocationShift(prevSh, homeUnit)
-                val locRawClean = prevSh.location.replace(NativeShiftsView.LEADING_NUMS_REGEX, "").trim()
+            fun formatShiftLocationWithTag(rawLocation: String, isOtherLoc: Boolean): String {
+                val locRawClean = rawLocation.replace(NativeShiftsView.LEADING_NUMS_REGEX, "").trim()
                 val locClean = ShiftDomainUtils.formatDisplayLocation(context, locRawClean, homeUnit)
-                val locWithTag = if (isOtherLocList) {
+                return if (isOtherLoc) {
                     val tag = DemoModeHelper.str(context, R.string.ui_d38cd966)
                     if (locClean.isNotEmpty()) "$locClean ($tag)" else tag
                 } else {
                     locClean
                 }
+            }
+
+            val prevDayDate = entry.date.minusDays(1)
+            val prevDayShifts = entryShiftsByDate[prevDayDate] ?: combinedMap[prevDayDate]?.shifts.orEmpty()
+            val incomingOvernightShifts = prevDayShifts.filter { ShiftDomainUtils.isOvernightShift(it) }
+            for (prevSh in incomingOvernightShifts) {
+                dayHasContent = true
+                val bgRgb = pickShiftRgb(prevSh, morningRgb, eveningRgb, nightRgb)
+                val fgCol = UiStyleHelper.shiftBadgeTextColor(context, bgRgb, tintedOverride = true)
+                val isOtherLocList = highlightOther && isOtherLocationShift(prevSh, homeUnit)
+                val locWithTag = formatShiftLocationWithTag(prevSh.location, isOtherLocList)
                 val endLabel = DemoModeHelper.str(
                     context,
                     R.string.night_shift_ends_morning,
@@ -745,14 +749,7 @@ internal fun NativeShiftsView.showSurroundingDaysListSheet(initialDate: LocalDat
                 val bgRgb = pickShiftRgb(sh, morningRgb, eveningRgb, nightRgb)
                 val fgCol = UiStyleHelper.shiftBadgeTextColor(context, bgRgb)
                 val isOtherLocList = highlightOther && isOtherLocationShift(sh, homeUnit)
-                val locRawClean = sh.location.replace(NativeShiftsView.LEADING_NUMS_REGEX, "").trim()
-                val locClean = ShiftDomainUtils.formatDisplayLocation(context, locRawClean, homeUnit)
-                val locWithTag = if (isOtherLocList) {
-                    val tag = DemoModeHelper.str(context, R.string.ui_d38cd966)
-                    if (locClean.isNotEmpty()) "$locClean ($tag)" else tag
-                } else {
-                    locClean
-                }
+                val locWithTag = formatShiftLocationWithTag(sh.location, isOtherLocList)
                 val cleanShiftName = sh.shiftName.trim()
                 val cleanRole = sh.role.trim()
                 val specialTag = when {

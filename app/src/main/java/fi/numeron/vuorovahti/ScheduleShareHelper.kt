@@ -13,7 +13,6 @@ import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
-import androidx.core.content.FileProvider
 import androidx.core.graphics.ColorUtils
 import java.io.File
 import java.io.FileOutputStream
@@ -278,9 +277,9 @@ object ScheduleShareHelper {
         val dayMapSnapshot = allDayMap.toMap()
 
         AppCoroutines.launchIo {
-            val uri = try {
+            val renderedFile = try {
                 val bitmap = renderScheduleBitmap(appCtx, title, startDate, endDate, dayMapSnapshot)
-                val outDir = File(appCtx.cacheDir, "shared_schedules").apply { mkdirs() }
+                val outDir = ShiftDomainUtils.sharedSchedulesDir(appCtx)
                 val cutoffMs = System.currentTimeMillis() - SHARE_CACHE_MAX_AGE_MS
                 outDir.listFiles()?.forEach { old ->
                     if (old.isFile && old.lastModified() < cutoffMs) {
@@ -295,7 +294,7 @@ object ScheduleShareHelper {
                 } finally {
                     bitmap.recycle()
                 }
-                FileProvider.getUriForFile(appCtx, "${appCtx.packageName}.fileprovider", outFile)
+                outFile
             } catch (_: Exception) {
                 null
             }
@@ -306,7 +305,7 @@ object ScheduleShareHelper {
                     if (hostAct != null && (hostAct.isFinishing || hostAct.isDestroyed)) {
                         return@withContext
                     }
-                    if (uri == null) {
+                    if (renderedFile == null) {
                         Toast.makeText(
                             hostAct ?: appCtx,
                             DemoModeHelper.str(context, R.string.ui_760751d4),
@@ -314,22 +313,13 @@ object ScheduleShareHelper {
                         ).show()
                         return@withContext
                     }
-                    val intent = Intent(Intent.ACTION_SEND).apply {
-                        type = "image/png"
-                        putExtra(Intent.EXTRA_STREAM, uri)
-                        putExtra(Intent.EXTRA_SUBJECT, title)
-                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                    }
-                    val chooser = Intent.createChooser(
-                        intent,
-                        DemoModeHelper.str(context, R.string.ui_a3a98f2b)
-                    ).apply {
-                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                        if (hostAct == null) {
-                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                        }
-                    }
-                    (hostAct ?: appCtx).startActivity(chooser)
+                    ShiftDomainUtils.shareFileViaProvider(
+                        context = hostAct ?: appCtx,
+                        file = renderedFile,
+                        mimeType = "image/png",
+                        subject = title,
+                        chooserTitle = DemoModeHelper.str(context, R.string.ui_a3a98f2b)
+                    )
                 } catch (_: Exception) {
                     Toast.makeText(
                         appCtx,

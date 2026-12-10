@@ -1,7 +1,6 @@
 package fi.numeron.vuorovahti
 
 import android.content.Context
-import android.content.Intent
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Typeface
@@ -16,7 +15,6 @@ import android.widget.LinearLayout.VERTICAL
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
-import androidx.core.content.FileProvider
 import java.io.File
 import java.io.FileOutputStream
 import java.time.LocalDate
@@ -62,19 +60,11 @@ object YearlyReportHelper {
         val rows: List<ShiftLogRow>
     )
 
-    private fun classifyShiftKind(shift: CalendarDisplayShift): String {
-        return when {
-            shift.startMinutes >= 20 * 60 || shift.endMinutes < shift.startMinutes -> "night"
-            shift.startMinutes >= 12 * 60 -> "evening"
-            else -> "morning"
-        }
-    }
-
-    private fun shiftKindLabel(context: Context, kind: String): String {
+    private fun shiftKindLabel(context: Context, kind: ShiftDomainUtils.ShiftCategory): String {
         return when (kind) {
-            "night" -> DemoModeHelper.str(context, R.string.yearly_type_night)
-            "evening" -> DemoModeHelper.str(context, R.string.yearly_type_evening)
-            else -> DemoModeHelper.str(context, R.string.yearly_type_morning)
+            ShiftDomainUtils.ShiftCategory.NIGHT -> DemoModeHelper.str(context, R.string.yearly_type_night)
+            ShiftDomainUtils.ShiftCategory.EVENING -> DemoModeHelper.str(context, R.string.yearly_type_evening)
+            ShiftDomainUtils.ShiftCategory.MORNING -> DemoModeHelper.str(context, R.string.yearly_type_morning)
         }
     }
 
@@ -132,11 +122,11 @@ object YearlyReportHelper {
                 workedDates.add(date)
                 for (sh in day.shifts) {
                     val mins = ShiftDomainUtils.shiftDurationMinutes(date, sh)
-                    val kind = classifyShiftKind(sh)
+                    val kind = ShiftDomainUtils.classifyShift(sh)
                     when (kind) {
-                        "night" -> nightCount++
-                        "evening" -> eveningCount++
-                        else -> morningCount++
+                        ShiftDomainUtils.ShiftCategory.NIGHT -> nightCount++
+                        ShiftDomainUtils.ShiftCategory.EVENING -> eveningCount++
+                        ShiftDomainUtils.ShiftCategory.MORNING -> morningCount++
                     }
                     totalShifts++
                     totalMinutes += mins
@@ -466,11 +456,10 @@ object YearlyReportHelper {
                 )
             }
 
-            val appCtx = context.applicationContext
-            val outDir = File(appCtx.cacheDir, "shared_schedules").apply { mkdirs() }
+            val outDir = ShiftDomainUtils.sharedSchedulesDir(context)
             val outFile = File(outDir, "vuosikooste-${report.year}.csv")
             outFile.writeText(sb.toString(), Charsets.UTF_8)
-            shareFile(context, outFile, "text/csv")
+            ShiftDomainUtils.shareFileViaProvider(context, outFile, "text/csv")
         } catch (_: Exception) {
             Toast.makeText(context, DemoModeHelper.str(context, R.string.yearly_export_failed), Toast.LENGTH_LONG).show()
         }
@@ -591,11 +580,10 @@ object YearlyReportHelper {
 
             pdf.finishPage(page)
 
-            val appCtx = context.applicationContext
-            val outDir = File(appCtx.cacheDir, "shared_schedules").apply { mkdirs() }
+            val outDir = ShiftDomainUtils.sharedSchedulesDir(context)
             val outFile = File(outDir, "vuosikooste-${report.year}.pdf")
             FileOutputStream(outFile).use { fos -> pdf.writeTo(fos) }
-            shareFile(context, outFile, "application/pdf")
+            ShiftDomainUtils.shareFileViaProvider(context, outFile, "application/pdf")
         } catch (_: Exception) {
             Toast.makeText(context, DemoModeHelper.str(context, R.string.yearly_export_failed), Toast.LENGTH_LONG).show()
         } finally {
@@ -603,20 +591,4 @@ object YearlyReportHelper {
         }
     }
 
-    private fun shareFile(context: Context, file: File, mimeType: String) {
-        val appCtx = context.applicationContext
-        val uri = FileProvider.getUriForFile(appCtx, "${appCtx.packageName}.fileprovider", file)
-        val intent = Intent(Intent.ACTION_SEND).apply {
-            type = mimeType
-            putExtra(Intent.EXTRA_STREAM, uri)
-            putExtra(Intent.EXTRA_SUBJECT, file.name)
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        }
-        val chooser = Intent.createChooser(intent, file.name).apply {
-            if (context !is android.app.Activity) {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-        }
-        context.startActivity(chooser)
-    }
 }

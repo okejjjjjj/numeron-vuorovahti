@@ -49,8 +49,6 @@ class NativeShiftsView(
     internal val onEditRequest: ((requestId: Int) -> Unit)? = null
 ) : LinearLayout(context) {
 
-    internal enum class ShiftKind { MORNING, EVENING, NIGHT }
-
     internal data class PeriodRange(
         val index: Long,
         val start: LocalDate,
@@ -886,11 +884,8 @@ class NativeShiftsView(
         return PeriodRange(r.index, r.start, r.end)
     }
 
-    internal fun classifyShift(shift: CalendarDisplayShift): ShiftKind = when (ShiftDomainUtils.classifyShift(shift)) {
-        ShiftDomainUtils.ShiftCategory.NIGHT -> ShiftKind.NIGHT
-        ShiftDomainUtils.ShiftCategory.EVENING -> ShiftKind.EVENING
-        ShiftDomainUtils.ShiftCategory.MORNING -> ShiftKind.MORNING
-    }
+    internal fun classifyShift(shift: CalendarDisplayShift): ShiftDomainUtils.ShiftCategory =
+        ShiftDomainUtils.classifyShift(shift)
 
     internal fun formatShiftBreakdown(morning: Int, evening: Int, night: Int): String {
         val parts = mutableListOf<String>()
@@ -928,9 +923,9 @@ class NativeShiftsView(
                     count++
                     mins += ShiftDomainUtils.shiftDurationMinutes(d, shift)
                     when (classifyShift(shift)) {
-                        ShiftKind.NIGHT -> night++
-                        ShiftKind.EVENING -> evening++
-                        ShiftKind.MORNING -> morning++
+                        ShiftDomainUtils.ShiftCategory.NIGHT -> night++
+                        ShiftDomainUtils.ShiftCategory.EVENING -> evening++
+                        ShiftDomainUtils.ShiftCategory.MORNING -> morning++
                     }
                 }
             }
@@ -1044,9 +1039,9 @@ class NativeShiftsView(
         eveningRgb: Int,
         nightRgb: Int
     ): Int = when (classifyShift(shift)) {
-        ShiftKind.NIGHT -> nightRgb
-        ShiftKind.EVENING -> eveningRgb
-        ShiftKind.MORNING -> morningRgb
+        ShiftDomainUtils.ShiftCategory.NIGHT -> nightRgb
+        ShiftDomainUtils.ShiftCategory.EVENING -> eveningRgb
+        ShiftDomainUtils.ShiftCategory.MORNING -> morningRgb
     }
 
     internal fun openTargetFromRequest(

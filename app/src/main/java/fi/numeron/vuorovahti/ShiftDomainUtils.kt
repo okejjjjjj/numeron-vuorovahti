@@ -12,6 +12,10 @@ import java.time.ZoneId
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import android.app.Activity
+import android.content.Intent
+import android.net.Uri
+import androidx.core.content.FileProvider
 
 /**
  * Keskitetty domain-logiikka vuorojen kestoille ja luokittelulle, kotiosastotarkistukselle,
@@ -590,6 +594,47 @@ internal object ShiftDomainUtils {
             NumeronCacheStore.getCurrentBulletinDeadlines(context)
         }
         return resolveFirstAllowedNewRequestDateWithDeadlines(context, deadlines)
+    }
+
+    fun isOvernightShift(shift: CalendarDisplayShift): Boolean =
+        shift.endMinutes in 1 until shift.startMinutes
+
+    fun parsePositiveDecimal(raw: String?): Double? =
+        raw.orEmpty().trim().replace(" ", "").replace(",", ".")
+            .toDoubleOrNull()
+            ?.takeIf { it > 0.0 && it.isFinite() }
+
+    fun sharedSchedulesDir(context: Context): File =
+        File(context.applicationContext.cacheDir, "shared_schedules").apply { mkdirs() }
+
+    fun fileProviderUri(context: Context, file: File): Uri {
+        val appCtx = context.applicationContext
+        return FileProvider.getUriForFile(appCtx, "${appCtx.packageName}.fileprovider", file)
+    }
+
+    fun shareFileViaProvider(
+        context: Context,
+        file: File,
+        mimeType: String,
+        subject: String = file.name,
+        chooserTitle: String = file.name
+    ) {
+        val appCtx = context.applicationContext
+        val uri = fileProviderUri(appCtx, file)
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = mimeType
+            putExtra(Intent.EXTRA_STREAM, uri)
+            putExtra(Intent.EXTRA_SUBJECT, subject)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        val hostAct = context as? Activity
+        val chooser = Intent.createChooser(intent, chooserTitle).apply {
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            if (hostAct == null) {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+        }
+        (hostAct ?: appCtx).startActivity(chooser)
     }
 
     fun writeFileAtomically(file: File, content: String) {

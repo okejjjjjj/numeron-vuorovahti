@@ -923,8 +923,6 @@
     <string name="cal_actual_times_info_body_1">Completed shifts are shown with the actual times approved by your supervisor in Numeron.</string>
     <string name="cal_actual_times_info_body_2">If the actual times differ from the original schedule, the original planned shift is shown in the day\'s details (and the +/- difference when period balance tracking is enabled).</string>
     <string name="cal_actual_times_info_ok">Got it</string>
-    <string name="day_note_chip_add">+ Note</string>
-    <string name="day_note_chip_edit">Edit note</string>
     <string name="day_note_dialog_title">PERSONAL NOTE</string>
     <string name="day_note_hint">E.g. student shadowing, shift swap, extra info…</string>
     <string name="day_note_save">Save</string>

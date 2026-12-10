@@ -18,7 +18,6 @@ import android.widget.LinearLayout.HORIZONTAL
 import android.widget.LinearLayout.LayoutParams
 import android.widget.LinearLayout.VERTICAL
 import android.widget.TextView
-import fi.numeron.vuorovahti.NativeShiftsView.ShiftKind
 import fi.numeron.vuorovahti.NativeShiftsView.WeekAbsenceSpan
 import java.time.DayOfWeek
 import java.time.Instant
@@ -45,9 +44,6 @@ private data class WeekOvernightSpan(
     val isOtherLoc: Boolean,
     val hasCurrentMonthDay: Boolean
 )
-
-private fun isOvernightShift(shift: CalendarDisplayShift): Boolean =
-    shift.endMinutes in 1 until shift.startMinutes
 
 private fun buildSplitOvernightDrawable(
     context: Context,
@@ -515,7 +511,7 @@ internal fun NativeShiftsView.renderCalendarGridInternal() {
         val prevSunData = combinedMap[prevSunDate]
         val prevSunBalance = periodBalance?.dayDetails?.get(prevSunDate)
         prevSunData?.shifts?.forEach { prevSh ->
-            if (isOvernightShift(prevSh)) {
+            if (ShiftDomainUtils.isOvernightShift(prevSh)) {
                 val bgRgb = pickShiftRgb(prevSh, morningRgb, eveningRgb, nightRgb)
                 val fgColor = UiStyleHelper.shiftBadgeTextColor(context, bgRgb)
                 val isOtherLoc = highlightOther && isOtherLocationShift(prevSh, homeUnit)
@@ -552,7 +548,7 @@ internal fun NativeShiftsView.renderCalendarGridInternal() {
             val db = weekDayBalances[off]
             val curInMonth = (d.monthValue == ym.monthValue && d.year == ym.year)
             dd?.shifts?.forEach { sh ->
-                if (isOvernightShift(sh)) {
+                if (ShiftDomainUtils.isOvernightShift(sh)) {
                     val bgRgb = pickShiftRgb(sh, morningRgb, eveningRgb, nightRgb)
                     val fgColor = UiStyleHelper.shiftBadgeTextColor(context, bgRgb)
                     val isOtherLoc = highlightOther && isOtherLocationShift(sh, homeUnit)
@@ -642,9 +638,9 @@ internal fun NativeShiftsView.renderCalendarGridInternal() {
                     shiftCount++
                     totalMinutes += ShiftDomainUtils.shiftDurationMinutes(date, shift)
                     when (classifyShift(shift)) {
-                        ShiftKind.NIGHT -> nightCount++
-                        ShiftKind.EVENING -> eveningCount++
-                        ShiftKind.MORNING -> morningCount++
+                        ShiftDomainUtils.ShiftCategory.NIGHT -> nightCount++
+                        ShiftDomainUtils.ShiftCategory.EVENING -> eveningCount++
+                        ShiftDomainUtils.ShiftCategory.MORNING -> morningCount++
                     }
                 }
             }
@@ -799,7 +795,7 @@ internal fun NativeShiftsView.renderCalendarGridInternal() {
                 nightPlaceholders[offset] = nightPlaceholder
             }
 
-            dayData?.shifts?.filter { !isOvernightShift(it) }?.forEach { shift ->
+            dayData?.shifts?.filter { !ShiftDomainUtils.isOvernightShift(it) }?.forEach { shift ->
                 val bgRgb = pickShiftRgb(shift, morningRgb, eveningRgb, nightRgb)
                 val fgColor = UiStyleHelper.shiftBadgeTextColor(context, bgRgb)
                 val isOtherLoc = highlightOther && isOtherLocationShift(shift, homeUnit)

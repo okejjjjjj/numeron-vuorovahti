@@ -639,8 +639,8 @@ object ShiftSummaryCardsHelper {
             background = UiStyleHelper.rippleGradientRoundedBg(context, "#2090D8", "#1675B5", 10f)
             setOnClickListener {
                 UiStyleHelper.performTickHaptic(it)
-                val parsed = editAmount.text?.toString().orEmpty().trim().replace(" ", "").replace(",", ".").toDoubleOrNull()
-                if (parsed == null || parsed <= 0.0) {
+                val parsed = ShiftDomainUtils.parsePositiveDecimal(editAmount.text?.toString())
+                if (parsed == null) {
                     Toast.makeText(context, DemoModeHelper.str(context, R.string.allowance_salary_invalid), Toast.LENGTH_SHORT).show()
                     return@setOnClickListener
                 }

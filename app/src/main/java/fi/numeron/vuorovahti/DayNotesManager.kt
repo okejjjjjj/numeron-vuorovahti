@@ -85,34 +85,43 @@ object DayNotesManager {
         }
     }
 
+    private fun buildNotesJsonLocked(): JSONObject {
+        val root = JSONObject()
+        for ((date, text) in notes.entries.sortedBy { it.key }) {
+            val trimmed = text.trim()
+            if (trimmed.isNotEmpty()) {
+                root.put(date.toString(), trimmed)
+            }
+        }
+        return root
+    }
+
+    private fun buildCompensationsJsonLocked(): JSONObject {
+        val root = JSONObject()
+        for ((date, comp) in compensations.entries.sortedBy { it.key }) {
+            if (comp.amountEuros > 0.0 && comp.amountEuros.isFinite()) {
+                root.put(
+                    date.toString(),
+                    JSONObject().apply {
+                        put("amount", comp.amountEuros)
+                        put("label", comp.label.trim())
+                    }
+                )
+            }
+        }
+        return root
+    }
+
     private fun persistLocked(context: Context, demo: Boolean) {
         try {
-            val root = JSONObject()
-            for ((date, text) in notes.entries.sortedBy { it.key }) {
-                if (text.isNotBlank()) {
-                    root.put(date.toString(), text.trim())
-                }
-            }
-            ShiftDomainUtils.writeFileAtomically(storageFile(context, demo), root.toString())
+            ShiftDomainUtils.writeFileAtomically(storageFile(context, demo), buildNotesJsonLocked().toString())
         } catch (_: Exception) {
         }
     }
 
     private fun persistCompLocked(context: Context, demo: Boolean) {
         try {
-            val root = JSONObject()
-            for ((date, comp) in compensations.entries.sortedBy { it.key }) {
-                if (comp.amountEuros > 0.0 && comp.amountEuros.isFinite()) {
-                    root.put(
-                        date.toString(),
-                        JSONObject().apply {
-                            put("amount", comp.amountEuros)
-                            put("label", comp.label.trim())
-                        }
-                    )
-                }
-            }
-            ShiftDomainUtils.writeFileAtomically(compStorageFile(context, demo), root.toString())
+            ShiftDomainUtils.writeFileAtomically(compStorageFile(context, demo), buildCompensationsJsonLocked().toString())
         } catch (_: Exception) {
         }
     }
@@ -178,13 +187,7 @@ object DayNotesManager {
         val demo = isDemo(context)
         return synchronized(lock) {
             ensureLoadedLocked(context, demo)
-            val obj = JSONObject()
-            for ((date, text) in notes.entries.sortedBy { it.key }) {
-                if (text.isNotBlank()) {
-                    obj.put(date.toString(), text)
-                }
-            }
-            obj
+            buildNotesJsonLocked()
         }
     }
 
@@ -285,19 +288,7 @@ object DayNotesManager {
         val demo = isDemo(context)
         return synchronized(lock) {
             ensureCompLoadedLocked(context, demo)
-            val obj = JSONObject()
-            for ((date, comp) in compensations.entries.sortedBy { it.key }) {
-                if (comp.amountEuros > 0.0 && comp.amountEuros.isFinite()) {
-                    obj.put(
-                        date.toString(),
-                        JSONObject().apply {
-                            put("amount", comp.amountEuros)
-                            put("label", comp.label)
-                        }
-                    )
-                }
-            }
-            obj
+            buildCompensationsJsonLocked()
         }
     }
 

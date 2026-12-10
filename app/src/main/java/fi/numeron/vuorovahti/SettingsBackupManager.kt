@@ -1,10 +1,8 @@
 package fi.numeron.vuorovahti
 
 import android.content.Context
-import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
-import androidx.core.content.FileProvider
 import org.json.JSONObject
 import java.io.File
 import java.time.LocalDate
@@ -89,31 +87,17 @@ object SettingsBackupManager {
         try {
             val appCtx = context.applicationContext
             val json = buildBackupJson(appCtx)
-            val outDir = File(appCtx.cacheDir, "shared_schedules").apply { mkdirs() }
+            val outDir = ShiftDomainUtils.sharedSchedulesDir(appCtx)
             val dateStr = LocalDate.now().toString()
             val outFile = File(outDir, "numeron-vuorovahti-backup-$dateStr.json")
             outFile.writeText(json.toString(2), Charsets.UTF_8)
-
-            val uri = FileProvider.getUriForFile(
-                appCtx,
-                "${appCtx.packageName}.fileprovider",
-                outFile
+            ShiftDomainUtils.shareFileViaProvider(
+                context = context,
+                file = outFile,
+                mimeType = "application/json",
+                subject = outFile.name,
+                chooserTitle = DemoModeHelper.str(context, R.string.backup_export_chooser_title)
             )
-            val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                type = "application/json"
-                putExtra(Intent.EXTRA_STREAM, uri)
-                putExtra(Intent.EXTRA_SUBJECT, outFile.name)
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            }
-            val chooser = Intent.createChooser(
-                shareIntent,
-                DemoModeHelper.str(context, R.string.backup_export_chooser_title)
-            ).apply {
-                if (context !is android.app.Activity) {
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                }
-            }
-            context.startActivity(chooser)
         } catch (_: Exception) {
             Toast.makeText(
                 context,
