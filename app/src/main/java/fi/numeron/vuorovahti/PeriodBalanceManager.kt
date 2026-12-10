@@ -308,6 +308,10 @@ object PeriodBalanceManager {
         }
     }
 
+    fun getPlannedDayBaseline(context: Context, periodStart: LocalDate, date: LocalDate): PlannedDayBaseline? {
+        return getBaseline(context, periodStart)?.plannedDays?.get(date)
+    }
+
     private fun shiftDurationMinutes(date: LocalDate, shift: CalendarDisplayShift): Int =
         ShiftDomainUtils.shiftDurationMinutes(date, shift)
 
