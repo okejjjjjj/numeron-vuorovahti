@@ -404,6 +404,17 @@ class NativeShiftsView(
         loadMonth(forceNetwork = false, fromSwipe = false)
     }
 
+    fun jumpToDate(targetDate: LocalDate) {
+        val targetYm = YearMonth.from(targetDate)
+        val prevMonth = displayedMonth
+        if (prevMonth != targetYm) {
+            displayedMonth = targetYm
+            animateMonthSlide(if (targetYm.isAfter(prevMonth)) 1 else -1)
+        }
+        applyThemeColors(reRenderGrid = false)
+        loadMonth(forceNetwork = false, fromSwipe = false)
+    }
+
     private fun updateLocalizedLabels() {
         val monthName = getMonthsFull(context)[displayedMonth.monthValue - 1]
         txtMonthTitle.text = "$monthName ${displayedMonth.year}"

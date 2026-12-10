@@ -34,6 +34,8 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.concurrent.ConcurrentHashMap
+import java.time.LocalDate
+import java.time.temporal.ChronoUnit
 
 /**
  * Tiedotteiden lukukortti, kaikkien tiedotteiden listakortti ja tiedotekohtainen piilotus.
@@ -353,11 +355,19 @@ internal object NativeBulletinsSheet {
         context: Context,
         item: BulletinItem,
         onDismissReturn: (() -> Unit)? = null,
-        onSeenChanged: (() -> Unit)? = null
+        onSeenChanged: (() -> Unit)? = null,
+        onOpenCalendarDate: ((LocalDate) -> Unit)? = null
     ) {
         val dp = { v: Int -> UiStyleHelper.dp(context, v) }
         val accentHex = UiStyleHelper.accentHex(context)
         val accentColor = UiStyleHelper.parseColorCached(accentHex)
+        val parsedDeadline = ShiftDomainUtils.parseRequestDeadlineFromBulletin(item)
+        val today = LocalDate.now()
+        val activeDeadline = parsedDeadline?.takeIf { !today.isAfter(it.deadlineDate) }
+        val deadlineDaysLeft = activeDeadline?.let { ChronoUnit.DAYS.between(today, it.deadlineDate) }
+        val isUrgentDeadline = deadlineDaysLeft != null && deadlineDaysLeft <= 3L
+        val sheetAccentHex = if (isUrgentDeadline) UiStyleHelper.warningIconHex(context) else accentHex
+        val sheetAccentColor = UiStyleHelper.parseColorCached(sheetAccentHex)
         val strongColor = UiStyleHelper.parseColorCached(UiStyleHelper.textStrongHex(context))
         val primaryColor = UiStyleHelper.parseColorCached(UiStyleHelper.textPrimaryHex(context))
         val secondaryColor = UiStyleHelper.parseColorCached(UiStyleHelper.textSecondaryHex(context))
@@ -381,7 +391,7 @@ internal object NativeBulletinsSheet {
         topRow.addView(
             TextView(context).apply {
                 text = DemoModeHelper.str(context, R.string.ui_7853113a)
-                setTextColor(accentColor)
+                setTextColor(sheetAccentColor)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
                 setTypeface(typeface, Typeface.BOLD)
                 letterSpacing = 0.08f
@@ -410,6 +420,35 @@ internal object NativeBulletinsSheet {
             },
             LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
         )
+
+        if (activeDeadline != null && deadlineDaysLeft != null) {
+            val dlDateStr = activeDeadline.deadlineDate.format(ShiftDomainUtils.FMT_DATE_SINGLE)
+            val dlText = if (deadlineDaysLeft == 0L) {
+                DemoModeHelper.str(context, R.string.req_deadline_today, dlDateStr)
+            } else {
+                DemoModeHelper.str(context, R.string.req_deadline_days_left, dlDateStr, deadlineDaysLeft)
+            }
+            val (dlBgHex, dlBdHex, dlFgHex) = if (isUrgentDeadline) {
+                UiStyleHelper.warningColors(context)
+            } else {
+                UiStyleHelper.infoColors(context)
+            }
+            val dlPill = TextView(context).apply {
+                text = dlText
+                setTextColor(UiStyleHelper.parseColorCached(dlFgHex))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                setTypeface(typeface, Typeface.BOLD)
+                background = UiStyleHelper.hairlineBg(context, dlBgHex, 10f, dlBdHex)
+                setPadding(dp(12), dp(7), dp(12), dp(7))
+                UiStyleHelper.applyTabularNums(this)
+            }
+            root.addView(
+                dlPill,
+                LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
+                    bottomMargin = dp(12)
+                }
+            )
+        }
 
         val bodySpanned = formatBulletinSpanned(context, item.htmlBody)
         val bodyCard = LinearLayout(context).apply {
@@ -440,12 +479,37 @@ internal object NativeBulletinsSheet {
             }
         )
 
-        val dialog = UiStyleHelper.createBottomSheetDialog(context, root, accentHex = accentHex)
+        val dialog = UiStyleHelper.createBottomSheetDialog(context, root, accentHex = sheetAccentHex)
+        var navigatingToCalendar = false
         val returnOnDismiss = (onDismissReturn != null)
         dialog.setOnDismissListener {
-            if (returnOnDismiss) {
+            if (returnOnDismiss && !navigatingToCalendar) {
                 onDismissReturn?.invoke()
             }
+        }
+
+        if (parsedDeadline != null && onOpenCalendarDate != null) {
+            val en = DemoModeHelper.isEnglish(context)
+            val btnOpenCal = Button(context).apply {
+                text = if (en) "Open period in calendar" else "Avaa jakso kalenterissa"
+                isAllCaps = false
+                setTextColor(Color.WHITE)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+                setTypeface(typeface, Typeface.BOLD)
+                background = UiStyleHelper.rippleGradientRoundedBg(context, "#2090D8", "#1675B5", 12f)
+                setOnClickListener {
+                    UiStyleHelper.performTickHaptic(it)
+                    navigatingToCalendar = true
+                    dialog.dismiss()
+                    onOpenCalendarDate.invoke(parsedDeadline.periodStart)
+                }
+            }
+            root.addView(
+                btnOpenCal,
+                LayoutParams(LayoutParams.MATCH_PARENT, dp(44)).apply {
+                    bottomMargin = dp(10)
+                }
+            )
         }
 
         val actionRow = LinearLayout(context).apply {
@@ -515,7 +579,8 @@ internal object NativeBulletinsSheet {
     fun showAllBulletinsSheet(
         context: Context,
         items: List<BulletinItem>,
-        onSeenChanged: (() -> Unit)? = null
+        onSeenChanged: (() -> Unit)? = null,
+        onOpenCalendarDate: ((LocalDate) -> Unit)? = null
     ) {
         val initialVisible = filterVisibleBulletins(context, items)
         if (initialVisible.isEmpty()) return
@@ -574,8 +639,9 @@ internal object NativeBulletinsSheet {
                         showBulletinDetailSheet(
                             context = context,
                             item = item,
-                            onDismissReturn = { showAllBulletinsSheet(context, items, onSeenChanged) },
-                            onSeenChanged = onSeenChanged
+                            onDismissReturn = { showAllBulletinsSheet(context, items, onSeenChanged, onOpenCalendarDate) },
+                            onSeenChanged = onSeenChanged,
+                            onOpenCalendarDate = onOpenCalendarDate
                         )
                     }
                 }

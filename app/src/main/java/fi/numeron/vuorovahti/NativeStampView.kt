@@ -53,7 +53,8 @@ import android.text.style.ImageSpan
 class NativeStampView(
     context: Context,
     internal val scope: CoroutineScope,
-    private val onOpenSettings: () -> Unit
+    private val onOpenSettings: () -> Unit,
+    private val onOpenCalendarDate: ((LocalDate) -> Unit)? = null
 ) : LinearLayout(context) {
 
     companion object {
@@ -608,9 +609,12 @@ class NativeStampView(
                 val visible = NativeBulletinsSheet.filterVisibleBulletins(context, currentBulletins)
                 if (visible.isEmpty()) return@setOnClickListener
                 UiStyleHelper.performTickHaptic(it)
-                NativeBulletinsSheet.showAllBulletinsSheet(context, currentBulletins) {
-                    renderBulletinsCard()
-                }
+                NativeBulletinsSheet.showAllBulletinsSheet(
+                    context = context,
+                    items = currentBulletins,
+                    onSeenChanged = { renderBulletinsCard() },
+                    onOpenCalendarDate = onOpenCalendarDate
+                )
             }
         }
         bulletinsHeader.addView(btnAllBulletins, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
@@ -628,7 +632,8 @@ class NativeStampView(
                 NativeBulletinsSheet.showBulletinDetailSheet(
                     context = context,
                     item = latest,
-                    onSeenChanged = { renderBulletinsCard() }
+                    onSeenChanged = { renderBulletinsCard() },
+                    onOpenCalendarDate = onOpenCalendarDate
                 )
             }
         }

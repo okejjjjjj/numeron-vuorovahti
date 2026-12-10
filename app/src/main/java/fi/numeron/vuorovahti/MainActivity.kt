@@ -216,7 +216,11 @@ class MainActivity : AppCompatActivity() {
         val v = NativeStampView(
             context = this,
             scope = scope,
-            onOpenSettings = { btnNavSettings.performClick() }
+            onOpenSettings = { btnNavSettings.performClick() },
+            onOpenCalendarDate = { targetDate ->
+                navigateToTab(Tab.SHIFTS, triggerOnShow = false)
+                ensureNativeShiftsView().jumpToDate(targetDate)
+            }
         )
         nativeStampContainer.removeAllViews()
         nativeStampContainer.addView(
