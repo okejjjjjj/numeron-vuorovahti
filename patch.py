@@ -1,28 +1,23 @@
 #!/usr/bin/env python3
-# Numeron Vuorovahti - Demotilan elävöittäminen uusilla ominaisuuksilla (patch.py)
+# Numeron Vuorovahti - Yövuorojen yhtenäinen kalenteripalkki & demotilan peräkkäiset yövuorot (patch.py)
 #
-# 1. DayNotesManager.kt:
-#    - Eristää demotilan muistiinpanot ja kertakorvaukset omiin tiedostoihinsa
-#      (`vv_demo_day_notes.json` ja `vv_demo_day_compensations.json`), jotta demoesimerkit
-#      eivät koskaan sotke oikean käyttäjän omia merkintöjä.
-#    - Lisää `clearDemoData(context)`-siivousmetodin.
-# 2. ShiftAllowanceHelper.kt:
-#    - Eristää demotilan esimerkkipalkan omiin `demo_allowance_salary_*`-avaimiin
-#      ja lisää `clearDemoSalarySettings(context)`-metodin.
+# 1. NativeShiftsGridRenderer.kt:
+#    - Piirtää keskiyön ylittävät yövuorot (`endMinutes in 1 until startMinutes`) yhtenäisenä
+#      palkkina aloitusyön päivän puolivälistä seuraavan päivän puoliväliin (kuten lomapalkki).
+#    - Peräkkäiset yövuorot (esim. 3 yötä putkeen) erottuvat selkeästi toisistaan keskellä päivää
+#      olevalla 4dp välillä (esim. `21:00 → 7:00`  `21:00 → 7:00`  `21:00 → 7:00`), ja viimeisen
+#      yön aamu päättyy nukkumapäivän puoliväliin.
+#    - Tukee myös viikonvaihteen (su -> ma) ja kuukaudenvaihteen yli jatkuvia yövuoroja
+#      (`21:00 →` sunnuntain oikeassa puoliskossa, `→ 7:00` maanantain vasemmassa puoliskossa).
+# 2. NativeShiftsWeekListSheet.kt:
+#    - Näyttää viikko- ja päivänäkymässä edellisen yön vuoron päättymisen päiväkortin yläreunassa
+#      (`↳ Yövuoro päättyy 7:00 (alkoi 21:00)`), myös peräkkäisten öiden välissä ja sunnuntailta
+#      maanantaille.
 # 3. DemoModeHelper.kt:
-#    - Lisää versioidun alustuksen (`seedDemoExtrasIfNeeded`) `ensureDemoSessionInitialized()`-
-#      funktioon, jolloin sovelluksen päivityksessä (sekä uusilla että nykyisillä demokäyttäjillä)
-#      demoon ilmaantuvat automaattisesti:
-#        * 3 esimerkkimuistiinpanoa (tänään, -2 pv, +2 pv) -> näkyvät kalenterissa,
-#          viikkolistassa ja vuosikoosteessa.
-#        * 2 esimerkkikertakorvausta (-6 pv: 130 € Hälytysraha, +1 pv: 60 € Vuoronvaihto) ->
-#          näkyvät kalenterissa, viikkolistassa ja lisäkortissa.
-#        * Esimerkkipalkka (2 950 €/kk, jakaja 163) -> lisien euroarviot ja bruttoarvio
-#          näkyvät heti jakso- ja kuukausiyhteenvedossa.
-#    - `clearDemoDataOnExit()` siivoaa demo-muistiinpanot, demo-kertakorvaukset,
-#      demo-palkan ja seed-avaimet siististi pois oikealle tilille siirryttäessä.
+#    - Lisää demotilaan esimerkeiksi 3 peräkkäistä yövuoroa sekä menneen yövuoron, jotta
+#      yövuorojen jatkuvuus ja peräkkäisten öiden erottuminen näkyvät heti.
 # 4. values/strings.xml & values-fi/strings.xml:
-#    - Lisää lokalisoidut esimerkkimuistiinpanojen tekstit suomeksi ja englanniksi.
+#    - Lisää lokalisoidut merkkijonot suomeksi ja englanniksi.
 #
 # Huom: app/build.gradle.kts-versiota ei koroteta, koska .github/workflows/build.yml hoitaa versionkorotuksen.
 
@@ -56,556 +51,150 @@ def write_text_keep_nl(path: Path, content: str, nl: str) -> None:
     path.write_bytes(out.encode("utf-8"))
 
 
-def write_new_file_if_changed(path: Path, content: str) -> bool:
-    norm = content.replace("\r\n", "\n")
-    if path.exists():
-        cur = path.read_bytes().decode("utf-8").replace("\r\n", "\n")
-        if cur == norm:
-            print(f"  [OK - jo sovellettu] {path.name}")
-            return False
-    path.write_bytes(norm.encode("utf-8"))
-    print(f"  [LUOTU/PÄIVITETTY] {path.name}")
-    return True
-
-
-DAY_NOTES_MANAGER_KT = r'''package fi.numeron.vuorovahti
-
-import android.content.Context
-import org.json.JSONObject
-import java.io.File
-import java.time.LocalDate
-
-data class DayCompensation(
-    val amountEuros: Double,
-    val label: String
+GRID_HELPERS_TOP = r'''private data class WeekOvernightSpan(
+    val startOffset: Int,
+    val endOffset: Int,
+    val startsAtMidpoint: Boolean,
+    val endsAtMidpoint: Boolean,
+    val label: String,
+    val bgRgb: Int,
+    val fgColor: Int,
+    val isOtherLoc: Boolean,
+    val hasCurrentMonthDay: Boolean
 )
 
-/**
- * Paikalliset päivä- ja vuorokohtaiset muistiinpanot sekä euromääräiset kertakorvaukset
- * (esim. hälytysraha, vuoronvaihtokorvaus).
- * Demotila käyttää erillisiä tiedostoja, jotta demoesimerkit eivät koskaan sotke oikean
- * käyttäjän omia merkintöjä.
- */
-object DayNotesManager {
+private fun isOvernightShift(shift: CalendarDisplayShift): Boolean =
+    shift.endMinutes in 1 until shift.startMinutes
 
-    private const val FILE_NAME = "vv_day_notes.json"
-    private const val DEMO_FILE_NAME = "vv_demo_day_notes.json"
-    private const val COMP_FILE_NAME = "vv_day_compensations.json"
-    private const val DEMO_COMP_FILE_NAME = "vv_demo_day_compensations.json"
-
-    private val lock = Any()
-    private var loadedForDemo: Boolean? = null
-    private var compLoadedForDemo: Boolean? = null
-    private val notes = LinkedHashMap<LocalDate, String>()
-    private val compensations = LinkedHashMap<LocalDate, DayCompensation>()
-
-    @Volatile
-    var version: Long = 0L
-        private set
-
-    private fun isDemo(context: Context): Boolean = DemoModeHelper.isDemoEnabled(context)
-
-    private fun storageFile(context: Context, demo: Boolean): File =
-        File(context.applicationContext.filesDir, if (demo) DEMO_FILE_NAME else FILE_NAME)
-
-    private fun compStorageFile(context: Context, demo: Boolean): File =
-        File(context.applicationContext.filesDir, if (demo) DEMO_COMP_FILE_NAME else COMP_FILE_NAME)
-
-    private fun ensureLoadedLocked(context: Context, demo: Boolean) {
-        if (loadedForDemo == demo) return
-        loadedForDemo = demo
-        notes.clear()
-        try {
-            val file = storageFile(context, demo)
-            if (!file.exists()) return
-            val root = JSONObject(file.readText(Charsets.UTF_8))
-            val keys = root.keys()
-            while (keys.hasNext()) {
-                val key = keys.next()
-                val date = try { LocalDate.parse(key) } catch (_: Exception) { null } ?: continue
-                val value = root.optString(key, "").trim()
-                if (value.isNotEmpty()) {
-                    notes[date] = value
-                }
-            }
-        } catch (_: Exception) {
+private fun buildSplitOvernightDrawable(
+    context: Context,
+    rgb: Int,
+    rL: Float,
+    rR: Float
+): android.graphics.drawable.Drawable {
+    val surface = UiStyleHelper.resolveSurfaceStyle(context)
+    val radii = floatArrayOf(rL, rL, rR, rR, rR, rR, rL, rL)
+    if (!UiStyleHelper.isTintedShifts(context)) {
+        return GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadii = radii
+            setColor(rgb)
         }
     }
-
-    private fun ensureCompLoadedLocked(context: Context, demo: Boolean) {
-        if (compLoadedForDemo == demo) return
-        compLoadedForDemo = demo
-        compensations.clear()
-        try {
-            val file = compStorageFile(context, demo)
-            if (!file.exists()) return
-            val root = JSONObject(file.readText(Charsets.UTF_8))
-            val keys = root.keys()
-            while (keys.hasNext()) {
-                val key = keys.next()
-                val date = try { LocalDate.parse(key) } catch (_: Exception) { null } ?: continue
-                val obj = root.optJSONObject(key) ?: continue
-                val amount = obj.optDouble("amount", 0.0)
-                val label = obj.optString("label", "").trim()
-                if (amount > 0.0 && amount.isFinite()) {
-                    compensations[date] = DayCompensation(amount, label)
-                }
-            }
-        } catch (_: Exception) {
-        }
+    val fillAlpha = when (surface) {
+        UiStyleHelper.SurfaceStyle.LIGHT -> 38
+        UiStyleHelper.SurfaceStyle.AMOLED -> 54
+        UiStyleHelper.SurfaceStyle.DARK -> 48
     }
-
-    private fun persistLocked(context: Context, demo: Boolean) {
-        try {
-            val root = JSONObject()
-            for ((date, text) in notes.entries.sortedBy { it.key }) {
-                if (text.isNotBlank()) {
-                    root.put(date.toString(), text.trim())
-                }
-            }
-            ShiftDomainUtils.writeFileAtomically(storageFile(context, demo), root.toString())
-        } catch (_: Exception) {
-        }
-    }
-
-    private fun persistCompLocked(context: Context, demo: Boolean) {
-        try {
-            val root = JSONObject()
-            for ((date, comp) in compensations.entries.sortedBy { it.key }) {
-                if (comp.amountEuros > 0.0 && comp.amountEuros.isFinite()) {
-                    root.put(
-                        date.toString(),
-                        JSONObject().apply {
-                            put("amount", comp.amountEuros)
-                            put("label", comp.label.trim())
-                        }
-                    )
-                }
-            }
-            ShiftDomainUtils.writeFileAtomically(compStorageFile(context, demo), root.toString())
-        } catch (_: Exception) {
-        }
-    }
-
-    fun clearDemoData(context: Context) {
-        synchronized(lock) {
-            try { storageFile(context, demo = true).delete() } catch (_: Exception) {}
-            try { compStorageFile(context, demo = true).delete() } catch (_: Exception) {}
-            if (loadedForDemo == true) {
-                notes.clear()
-                loadedForDemo = null
-            }
-            if (compLoadedForDemo == true) {
-                compensations.clear()
-                compLoadedForDemo = null
-            }
-            version++
-        }
-    }
-
-    fun getNote(context: Context, date: LocalDate): String {
-        val demo = isDemo(context)
-        return synchronized(lock) {
-            ensureLoadedLocked(context, demo)
-            notes[date].orEmpty()
-        }
-    }
-
-    fun hasNote(context: Context, date: LocalDate): Boolean {
-        val demo = isDemo(context)
-        return synchronized(lock) {
-            ensureLoadedLocked(context, demo)
-            !notes[date].isNullOrBlank()
-        }
-    }
-
-    fun setNote(context: Context, date: LocalDate, rawText: String) {
-        val demo = isDemo(context)
-        val cleaned = rawText.trim()
-        synchronized(lock) {
-            ensureLoadedLocked(context, demo)
-            val prev = notes[date].orEmpty()
-            if (cleaned == prev) return
-            if (cleaned.isEmpty()) {
-                notes.remove(date)
-            } else {
-                notes[date] = cleaned
-            }
-            version++
-            persistLocked(context, demo)
-        }
-    }
-
-    fun getNotesForYear(context: Context, year: Int): Map<LocalDate, String> {
-        val demo = isDemo(context)
-        return synchronized(lock) {
-            ensureLoadedLocked(context, demo)
-            notes.filterKeys { it.year == year }.toSortedMap()
-        }
-    }
-
-    fun exportNotesJson(context: Context): JSONObject {
-        val demo = isDemo(context)
-        return synchronized(lock) {
-            ensureLoadedLocked(context, demo)
-            val obj = JSONObject()
-            for ((date, text) in notes.entries.sortedBy { it.key }) {
-                if (text.isNotBlank()) {
-                    obj.put(date.toString(), text)
-                }
-            }
-            obj
-        }
-    }
-
-    fun importNotesJson(context: Context, obj: JSONObject?): Int {
-        if (obj == null) return 0
-        val demo = isDemo(context)
-        var imported = 0
-        synchronized(lock) {
-            ensureLoadedLocked(context, demo)
-            val keys = obj.keys()
-            while (keys.hasNext()) {
-                val key = keys.next()
-                val date = try { LocalDate.parse(key) } catch (_: Exception) { null } ?: continue
-                val text = obj.optString(key, "").trim()
-                if (text.isNotEmpty()) {
-                    notes[date] = text
-                    imported++
-                }
-            }
-            if (imported > 0) {
-                version++
-                persistLocked(context, demo)
-            }
-        }
-        return imported
-    }
-
-    fun getCompensation(context: Context, date: LocalDate): DayCompensation? {
-        val demo = isDemo(context)
-        return synchronized(lock) {
-            ensureCompLoadedLocked(context, demo)
-            compensations[date]
-        }
-    }
-
-    fun hasCompensation(context: Context, date: LocalDate): Boolean {
-        val demo = isDemo(context)
-        return synchronized(lock) {
-            ensureCompLoadedLocked(context, demo)
-            compensations[date] != null
-        }
-    }
-
-    fun setCompensation(context: Context, date: LocalDate, amountEuros: Double, rawLabel: String) {
-        val demo = isDemo(context)
-        val cleanedLabel = rawLabel.trim()
-        synchronized(lock) {
-            ensureCompLoadedLocked(context, demo)
-            val prev = compensations[date]
-            if (amountEuros <= 0.0 || !amountEuros.isFinite()) {
-                if (prev == null) return
-                compensations.remove(date)
-            } else {
-                val next = DayCompensation(amountEuros, cleanedLabel)
-                if (prev == next) return
-                compensations[date] = next
-            }
-            version++
-            persistCompLocked(context, demo)
-        }
-    }
-
-    fun clearCompensation(context: Context, date: LocalDate) {
-        setCompensation(context, date, 0.0, "")
-    }
-
-    fun getCompensationsInRange(
-        context: Context,
-        startDate: LocalDate,
-        endDate: LocalDate
-    ): Map<LocalDate, DayCompensation> {
-        val demo = isDemo(context)
-        return synchronized(lock) {
-            ensureCompLoadedLocked(context, demo)
-            compensations.filterKeys { !it.isBefore(startDate) && !it.isAfter(endDate) }.toSortedMap()
-        }
-    }
-
-    fun sumCompensationsInRange(
-        context: Context,
-        startDate: LocalDate,
-        endDate: LocalDate
-    ): Double {
-        val demo = isDemo(context)
-        return synchronized(lock) {
-            ensureCompLoadedLocked(context, demo)
-            var total = 0.0
-            for ((d, c) in compensations) {
-                if (!d.isBefore(startDate) && !d.isAfter(endDate)) {
-                    total += c.amountEuros
-                }
-            }
-            total
-        }
-    }
-
-    fun exportCompensationsJson(context: Context): JSONObject {
-        val demo = isDemo(context)
-        return synchronized(lock) {
-            ensureCompLoadedLocked(context, demo)
-            val obj = JSONObject()
-            for ((date, comp) in compensations.entries.sortedBy { it.key }) {
-                if (comp.amountEuros > 0.0 && comp.amountEuros.isFinite()) {
-                    obj.put(
-                        date.toString(),
-                        JSONObject().apply {
-                            put("amount", comp.amountEuros)
-                            put("label", comp.label)
-                        }
-                    )
-                }
-            }
-            obj
-        }
-    }
-
-    fun importCompensationsJson(context: Context, obj: JSONObject?): Int {
-        if (obj == null) return 0
-        val demo = isDemo(context)
-        var imported = 0
-        synchronized(lock) {
-            ensureCompLoadedLocked(context, demo)
-            val keys = obj.keys()
-            while (keys.hasNext()) {
-                val key = keys.next()
-                val date = try { LocalDate.parse(key) } catch (_: Exception) { null } ?: continue
-                val cObj = obj.optJSONObject(key) ?: continue
-                val amount = cObj.optDouble("amount", 0.0)
-                val label = cObj.optString("label", "").trim()
-                if (amount > 0.0 && amount.isFinite()) {
-                    compensations[date] = DayCompensation(amount, label)
-                    imported++
-                }
-            }
-            if (imported > 0) {
-                version++
-                persistCompLocked(context, demo)
-            }
-        }
-        return imported
+    val strokeAlpha = if (surface == UiStyleHelper.SurfaceStyle.LIGHT) 95 else 105
+    return GradientDrawable().apply {
+        shape = GradientDrawable.RECTANGLE
+        cornerRadii = radii
+        setColor(androidx.core.graphics.ColorUtils.setAlphaComponent(rgb, fillAlpha))
+        setStroke(1, androidx.core.graphics.ColorUtils.setAlphaComponent(rgb, strokeAlpha))
     }
 }
 '''
 
-SALARY_METHODS_ISOLATED = r'''    const val SALARY_MODE_MONTHLY = "monthly"
-    const val SALARY_MODE_HOURLY = "hourly"
-    const val DEFAULT_MONTHLY_DIVISOR = 163
-
-    private const val PREF_SALARY_MODE = "allowance_salary_mode"
-    private const val PREF_SALARY_VALUE = "allowance_salary_value"
-    private const val PREF_MONTHLY_DIVISOR = "allowance_monthly_divisor"
-    private const val PREF_SALARY_HISTORY = "allowance_salary_history_json"
-
-    private const val RATE_EVENING = 0.15
-    private const val RATE_NIGHT = 0.40
-    private const val RATE_SATURDAY = 0.20
-    private const val RATE_SUNDAY = 1.00
-
-    private val EPOCH_DATE: LocalDate = LocalDate.of(1970, 1, 1)
-
-    private fun prefKey(context: Context, baseKey: String): String =
-        if (DemoModeHelper.isDemoEnabled(context)) "demo_$baseKey" else baseKey
-
-    fun clearDemoSalarySettings(context: Context) {
-        context.getSharedPreferences(ShiftDomainUtils.PREFS_NAME, Context.MODE_PRIVATE)
-            .edit()
-            .remove("demo_$PREF_SALARY_MODE")
-            .remove("demo_$PREF_SALARY_VALUE")
-            .remove("demo_$PREF_MONTHLY_DIVISOR")
-            .remove("demo_$PREF_SALARY_HISTORY")
-            .apply()
-    }
-
-    fun getSalaryMode(context: Context): String {
-        val prefs = context.getSharedPreferences(ShiftDomainUtils.PREFS_NAME, Context.MODE_PRIVATE)
-        val raw = prefs.getString(prefKey(context, PREF_SALARY_MODE), SALARY_MODE_MONTHLY)
-        return if (raw == SALARY_MODE_HOURLY) SALARY_MODE_HOURLY else SALARY_MODE_MONTHLY
-    }
-
-    fun getSalaryValue(context: Context): Double {
-        val prefs = context.getSharedPreferences(ShiftDomainUtils.PREFS_NAME, Context.MODE_PRIVATE)
-        val raw = prefs.getString(prefKey(context, PREF_SALARY_VALUE), "").orEmpty().trim().replace(",", ".")
-        return raw.toDoubleOrNull()?.takeIf { it > 0.0 && it.isFinite() } ?: 0.0
-    }
-
-    fun getMonthlyDivisor(context: Context): Int {
-        val prefs = context.getSharedPreferences(ShiftDomainUtils.PREFS_NAME, Context.MODE_PRIVATE)
-        return prefs.getInt(prefKey(context, PREF_MONTHLY_DIVISOR), DEFAULT_MONTHLY_DIVISOR).coerceIn(100, 220)
-    }
-
-    fun getSalaryHistory(context: Context): List<SalaryHistoryEntry> {
-        val prefs = context.getSharedPreferences(ShiftDomainUtils.PREFS_NAME, Context.MODE_PRIVATE)
-        val rawJson = prefs.getString(prefKey(context, PREF_SALARY_HISTORY), "").orEmpty().trim()
-        val list = mutableListOf<SalaryHistoryEntry>()
-        if (rawJson.isNotEmpty()) {
-            try {
-                val arr = org.json.JSONArray(rawJson)
-                for (i in 0 until arr.length()) {
-                    val obj = arr.optJSONObject(i) ?: continue
-                    val fromStr = obj.optString("effectiveFrom", "")
-                    val fromDate = try { LocalDate.parse(fromStr) } catch (_: Exception) { continue }
-                    val mode = if (obj.optString("mode", "") == SALARY_MODE_HOURLY) SALARY_MODE_HOURLY else SALARY_MODE_MONTHLY
-                    val value = obj.optDouble("value", 0.0)
-                    val div = obj.optInt("monthlyDivisor", DEFAULT_MONTHLY_DIVISOR).coerceIn(100, 220)
-                    if (value > 0.0 && value.isFinite()) {
-                        list.add(SalaryHistoryEntry(fromDate, mode, value, div))
-                    }
+WEEK_NIGHT_SPANS_COLLECT = r'''        val weekNightSpans = mutableListOf<WeekOvernightSpan>()
+        val prevSunDate = weekDates[0].minusDays(1)
+        val prevSunData = combinedMap[prevSunDate]
+        val prevSunBalance = periodBalance?.dayDetails?.get(prevSunDate)
+        prevSunData?.shifts?.forEach { prevSh ->
+            if (isOvernightShift(prevSh)) {
+                val bgRgb = pickShiftRgb(prevSh, morningRgb, eveningRgb, nightRgb)
+                val fgColor = UiStyleHelper.shiftBadgeTextColor(context, bgRgb)
+                val isOtherLoc = highlightOther && isOtherLocationShift(prevSh, homeUnit)
+                val isAddedFromPlan = prevSunBalance?.changeKind == DayShiftChangeKind.ADDED
+                val isModifiedShift = prevSunBalance?.changeKind == DayShiftChangeKind.CHANGED ||
+                    prevSunDate in movedOrModifiedDates
+                val prefix = when {
+                    isOtherLoc && isAddedFromPlan -> "↗ + "
+                    isOtherLoc && isModifiedShift -> "↗ ~ "
+                    isOtherLoc -> "↗ "
+                    isAddedFromPlan -> "+ "
+                    isModifiedShift -> "~ "
+                    else -> ""
                 }
-            } catch (_: Exception) {
-            }
-        }
-        if (list.isEmpty()) {
-            val legacyVal = getSalaryValue(context)
-            if (legacyVal > 0.0) {
-                list.add(
-                    SalaryHistoryEntry(
-                        effectiveFrom = EPOCH_DATE,
-                        mode = getSalaryMode(context),
-                        value = legacyVal,
-                        monthlyDivisor = getMonthlyDivisor(context)
+                val monInMonth = (weekDates[0].monthValue == ym.monthValue && weekDates[0].year == ym.year)
+                weekNightSpans.add(
+                    WeekOvernightSpan(
+                        startOffset = 0,
+                        endOffset = 0,
+                        startsAtMidpoint = false,
+                        endsAtMidpoint = true,
+                        label = "$prefix→ ${prevSh.endText}",
+                        bgRgb = bgRgb,
+                        fgColor = fgColor,
+                        isOtherLoc = isOtherLoc,
+                        hasCurrentMonthDay = monInMonth
                     )
                 )
             }
         }
-        return list.sortedBy { it.effectiveFrom }
-    }
-
-    private fun serializeHistory(entries: List<SalaryHistoryEntry>): String {
-        val arr = org.json.JSONArray()
-        for (e in entries.sortedBy { it.effectiveFrom }) {
-            arr.put(
-                org.json.JSONObject().apply {
-                    put("effectiveFrom", e.effectiveFrom.toString())
-                    put("mode", e.mode)
-                    put("value", e.value)
-                    put("monthlyDivisor", e.monthlyDivisor)
+        for (off in 0..6) {
+            val d = weekDates[off]
+            val dd = weekDayData[off]
+            val db = weekDayBalances[off]
+            val curInMonth = (d.monthValue == ym.monthValue && d.year == ym.year)
+            dd?.shifts?.forEach { sh ->
+                if (isOvernightShift(sh)) {
+                    val bgRgb = pickShiftRgb(sh, morningRgb, eveningRgb, nightRgb)
+                    val fgColor = UiStyleHelper.shiftBadgeTextColor(context, bgRgb)
+                    val isOtherLoc = highlightOther && isOtherLocationShift(sh, homeUnit)
+                    val isAddedFromPlan = db?.changeKind == DayShiftChangeKind.ADDED
+                    val isModifiedShift = db?.changeKind == DayShiftChangeKind.CHANGED ||
+                        d in movedOrModifiedDates
+                    val prefix = when {
+                        isOtherLoc && isAddedFromPlan -> "↗ + "
+                        isOtherLoc && isModifiedShift -> "↗ ~ "
+                        isOtherLoc -> "↗ "
+                        isAddedFromPlan -> "+ "
+                        isModifiedShift -> "~ "
+                        else -> ""
+                    }
+                    if (off < 6) {
+                        val nextD = weekDates[off + 1]
+                        val nextInMonth = (nextD.monthValue == ym.monthValue && nextD.year == ym.year)
+                        weekNightSpans.add(
+                            WeekOvernightSpan(
+                                startOffset = off,
+                                endOffset = off + 1,
+                                startsAtMidpoint = true,
+                                endsAtMidpoint = true,
+                                label = "$prefix${sh.startText} → ${sh.endText}",
+                                bgRgb = bgRgb,
+                                fgColor = fgColor,
+                                isOtherLoc = isOtherLoc,
+                                hasCurrentMonthDay = curInMonth || nextInMonth
+                            )
+                        )
+                    } else {
+                        weekNightSpans.add(
+                            WeekOvernightSpan(
+                                startOffset = 6,
+                                endOffset = 6,
+                                startsAtMidpoint = true,
+                                endsAtMidpoint = false,
+                                label = "$prefix${sh.startText} →",
+                                bgRgb = bgRgb,
+                                fgColor = fgColor,
+                                isOtherLoc = isOtherLoc,
+                                hasCurrentMonthDay = curInMonth
+                            )
+                        )
+                    }
                 }
-            )
-        }
-        return arr.toString()
-    }
-
-    fun saveSalarySettings(
-        context: Context,
-        mode: String,
-        value: Double,
-        monthlyDivisor: Int = DEFAULT_MONTHLY_DIVISOR,
-        applyToOlder: Boolean = true,
-        effectiveFrom: LocalDate = LocalDate.now().withDayOfMonth(1)
-    ) {
-        val safeMode = if (mode == SALARY_MODE_HOURLY) SALARY_MODE_HOURLY else SALARY_MODE_MONTHLY
-        val safeDiv = monthlyDivisor.coerceIn(100, 220)
-        val editor = context.getSharedPreferences(ShiftDomainUtils.PREFS_NAME, Context.MODE_PRIVATE).edit()
-        val kMode = prefKey(context, PREF_SALARY_MODE)
-        val kVal = prefKey(context, PREF_SALARY_VALUE)
-        val kDiv = prefKey(context, PREF_MONTHLY_DIVISOR)
-        val kHist = prefKey(context, PREF_SALARY_HISTORY)
-        editor.putString(kMode, safeMode)
-        editor.putInt(kDiv, safeDiv)
-        if (value > 0.0 && value.isFinite()) {
-            editor.putString(kVal, String.format(Locale.US, "%.2f", value))
-            val updatedHistory = if (applyToOlder) {
-                listOf(SalaryHistoryEntry(EPOCH_DATE, safeMode, value, safeDiv))
-            } else {
-                val cutoff = effectiveFrom
-                val existing = getSalaryHistory(context)
-                val kept = existing.filter { it.effectiveFrom.isBefore(cutoff) }.toMutableList()
-                kept.add(SalaryHistoryEntry(cutoff, safeMode, value, safeDiv))
-                kept.sortedBy { it.effectiveFrom }
             }
-            editor.putString(kHist, serializeHistory(updatedHistory))
-        } else {
-            editor.remove(kVal)
-            editor.remove(kHist)
         }
-        editor.apply()
-    }
-
-    fun clearSalarySettings(context: Context) {
-        context.getSharedPreferences(ShiftDomainUtils.PREFS_NAME, Context.MODE_PRIVATE)
-            .edit()
-            .remove(prefKey(context, PREF_SALARY_VALUE))
-            .remove(prefKey(context, PREF_SALARY_HISTORY))
-            .apply()
-    }
-
-    fun resolveSalaryForDate(context: Context, date: LocalDate = LocalDate.now()): SalaryHistoryEntry? {
-        val history = getSalaryHistory(context)
-        if (history.isEmpty()) return null
-        return history.lastOrNull { !it.effectiveFrom.isAfter(date) } ?: history.first()
-    }
-
-    fun resolveHourlyRate(context: Context, date: LocalDate = LocalDate.now()): Double? {
-        val entry = resolveSalaryForDate(context, date) ?: return null
-        return if (entry.mode == SALARY_MODE_HOURLY) {
-            entry.value
-        } else {
-            entry.value / entry.monthlyDivisor.toDouble()
-        }
-    }
-
-    fun computeEuroEstimate(
-        context: Context,
-        summary: ShiftAllowanceSummary,
-        referenceDate: LocalDate = LocalDate.now()
-    ): AllowanceEuroEstimate? {
-        val entry = resolveSalaryForDate(context, referenceDate) ?: return null
-        val hourly = if (entry.mode == SALARY_MODE_HOURLY) {
-            entry.value
-        } else {
-            entry.value / entry.monthlyDivisor.toDouble()
-        }
-        val evening = (summary.eveningMinutes / 60.0) * hourly * RATE_EVENING
-        val night = (summary.nightMinutes / 60.0) * hourly * RATE_NIGHT
-        val saturday = (summary.saturdayMinutes / 60.0) * hourly * RATE_SATURDAY
-        val sunday = (summary.sundayMinutes / 60.0) * hourly * RATE_SUNDAY
-        val totalAllow = evening + night + saturday + sunday
-        val basePay = (summary.totalMinutes / 60.0) * hourly
-        return AllowanceEuroEstimate(
-            hourlyRate = hourly,
-            eveningEuros = evening,
-            nightEuros = night,
-            saturdayEuros = saturday,
-            sundayEuros = sunday,
-            totalAllowanceEuros = totalAllow,
-            basePayEuros = basePay,
-            totalGrossEstimateEuros = basePay + totalAllow,
-            appliedEntry = entry
-        )
-    }
-
-    fun formatEuros(amount: Double, en: Boolean): String {
-        val safe = if (amount.isFinite()) amount else 0.0
-        val sep = if (en) "." else ","
-        val formatted = String.format(Locale.US, "%,.2f", safe)
-            .replace(",", " ")
-            .replace(".", sep)
-        return "$formatted €"
-    }
 '''
 
 EN_STRINGS = [
-    ("demo_note_today", "Student shadowing today"),
-    ("demo_note_past", "Medication permits reviewed"),
-    ("demo_note_upcoming", "Shift swap agreed with supervisor"),
+    ("night_shift_ends_morning", "Night shift ends %1$s (started %2$s)"),
 ]
 
 FI_STRINGS = [
-    ("demo_note_today", "Opiskelija mukana vuorossa"),
-    ("demo_note_past", "Lääkeluvat tarkistettu"),
-    ("demo_note_upcoming", "Vuoronvaihto sovittu esihenkilön kanssa"),
+    ("night_shift_ends_morning", "Yövuoro päättyy %1$s (alkoi %2$s)"),
 ]
 
 
@@ -636,25 +225,275 @@ def patch_strings_xml(path: Path, entries: list[tuple[str, str]]) -> bool:
     return False
 
 
-def patch_shift_allowance_helper(path: Path) -> bool:
+def patch_grid_renderer(path: Path) -> bool:
     text, nl = read_text_keep_nl(path)
     orig = text
 
-    if "fun clearDemoSalarySettings(" in text:
-        print("  [OK - jo sovellettu] ShiftAllowanceHelper.kt")
+    if "private data class WeekOvernightSpan(" in text:
+        print("  [OK - jo sovellettu] NativeShiftsGridRenderer.kt")
         return False
 
-    m_marker = '    const val SALARY_MODE_MONTHLY = "monthly"'
-    m_idx = text.find(m_marker)
-    last_brace = text.rfind("}")
-    if m_idx < 0 or last_brace <= m_idx:
-        print("  [VIRHE] SALARY_MODE_MONTHLY-ankkuria ei löytynyt: ShiftAllowanceHelper.kt")
+    # 1. Insert WeekOvernightSpan & helpers before @SuppressLint("ClickableViewAccessibility")
+    top_anchor = '@SuppressLint("ClickableViewAccessibility")'
+    if top_anchor not in text:
+        print("  [VIRHE] top_anchor ei löytynyt: NativeShiftsGridRenderer.kt")
         return False
+    text = text.replace(top_anchor, GRID_HELPERS_TOP + "\n" + top_anchor, 1)
 
-    text = text[:m_idx] + SALARY_METHODS_ISOLATED + "}\n"
+    # 2. Collect weekNightSpans right before `val row = LinearLayout(context).apply {`
+    row_anchor = "        val row = LinearLayout(context).apply {"
+    if row_anchor not in text:
+        print("  [VIRHE] row_anchor ei löytynyt: NativeShiftsGridRenderer.kt")
+        return False
+    text = text.replace(row_anchor, WEEK_NIGHT_SPANS_COLLECT + "\n" + row_anchor, 1)
+
+    # 3. Add nightPlaceholders array next to spanStartPlaceholders
+    ph_anchor = "        val spanStartPlaceholders = HashMap<WeekAbsenceSpan, View>()"
+    if ph_anchor not in text:
+        print("  [VIRHE] ph_anchor ei löytynyt: NativeShiftsGridRenderer.kt")
+        return False
+    text = text.replace(
+        ph_anchor,
+        ph_anchor + "\n        val nightPlaceholders = arrayOfNulls<View>(7)",
+        1,
+    )
+
+    # 4. In cell shift section: reserve a single horizontal lane for overnight spans & render non-overnight shifts below it
+    old_shift_loop = """            // 1. TYÖVUOROT AINA YLHÄÄLLÄ (tasaisessa linjassa joka päiväsolussa)
+            dayData?.shifts?.forEach { shift ->"""
+    new_shift_loop = """            // 1. TYÖVUOROT AINA YLHÄÄLLÄ (tasaisessa linjassa joka päiväsolussa)
+            if (weekNightSpans.any { offset in it.startOffset..it.endOffset }) {
+                val nightPlaceholder = TextView(context).apply {
+                    text = "21:00\\n7:00"
+                    UiStyleHelper.applyCappedTextSize(this, 10f)
+                    setTypeface(typeface, Typeface.BOLD)
+                    gravity = Gravity.CENTER
+                    maxLines = 2
+                    includeFontPadding = false
+                    setLineSpacing(dp(1).toFloat(), 1f)
+                    setPadding(dp(2), dp(3), dp(2), dp(3))
+                    visibility = View.INVISIBLE
+                }
+                cell.addView(
+                    nightPlaceholder,
+                    LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                        bottomMargin = dp(2)
+                    }
+                )
+                nightPlaceholders[offset] = nightPlaceholder
+            }
+
+            dayData?.shifts?.filter { !isOvernightShift(it) }?.forEach { shift ->"""
+    if old_shift_loop not in text:
+        print("  [VIRHE] old_shift_loop ei löytynyt: NativeShiftsGridRenderer.kt")
+        return False
+    text = text.replace(old_shift_loop, new_shift_loop, 1)
+
+    # 5. Update weekFrame condition & overlay rendering to handle both weekSpans and weekNightSpans
+    old_frame_cond = "        if (weekSpans.isEmpty()) {"
+    new_frame_cond = "        if (weekSpans.isEmpty() && weekNightSpans.isEmpty()) {"
+    if old_frame_cond not in text:
+        print("  [VIRHE] old_frame_cond ei löytynyt: NativeShiftsGridRenderer.kt")
+        return False
+    text = text.replace(old_frame_cond, new_frame_cond, 1)
+
+    old_apply_bounds = """            val applySpanBounds: () -> Unit = {
+                val insetPx = dp(2)
+                for ((span, spanTv, placeholder) in spanBindings) {"""
+
+    new_apply_bounds = """            val nightSpanBindings = mutableListOf<Pair<WeekOvernightSpan, TextView>>()
+            for (nSpan in weekNightSpans) {
+                val r = dp(6).toFloat()
+                val rL = if (nSpan.startsAtMidpoint) r else 0f
+                val rR = if (nSpan.endsAtMidpoint) r else 0f
+                val baseBg = if (nSpan.startsAtMidpoint && nSpan.endsAtMidpoint) {
+                    UiStyleHelper.shiftBadgeDrawable(context, nSpan.bgRgb, 6f)
+                } else {
+                    buildSplitOvernightDrawable(context, nSpan.bgRgb, rL, rR)
+                }
+                val isHalfSegment = (nSpan.startOffset == nSpan.endOffset)
+                var lastNightTapX = -1f
+                val nightTv = TextView(context).apply {
+                    text = nSpan.label
+                    setTextColor(nSpan.fgColor)
+                    UiStyleHelper.applyCappedTextSize(this, if (isHalfSegment) 8.5f else 9.5f)
+                    setTypeface(typeface, Typeface.BOLD)
+                    gravity = Gravity.CENTER
+                    maxLines = 1
+                    ellipsize = TextUtils.TruncateAt.END
+                    includeFontPadding = false
+                    UiStyleHelper.applyTabularNums(this)
+                    background = if (nSpan.isOtherLoc) wrapOtherLocationDrawable(context, baseBg, 6f) else baseBg
+                    setPadding(if (isHalfSegment) dp(2) else dp(3), dp(3), if (isHalfSegment) dp(2) else dp(3), dp(3))
+                    alpha = if (nSpan.hasCurrentMonthDay) 1f else 0.45f
+                    visibility = View.INVISIBLE
+                    setOnTouchListener { _, ev ->
+                        when (ev.actionMasked) {
+                            MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP -> lastNightTapX = ev.x
+                            MotionEvent.ACTION_CANCEL -> lastNightTapX = -1f
+                        }
+                        false
+                    }
+                    setOnClickListener { v ->
+                        val spanDays = (nSpan.endOffset - nSpan.startOffset + 1).coerceAtLeast(1)
+                        val frac = if (v.width > 0 && lastNightTapX >= 0f) {
+                            (lastNightTapX / v.width.toFloat()).coerceIn(0f, 0.9999f)
+                        } else {
+                            0f
+                        }
+                        val tappedOffset = (nSpan.startOffset + (frac * spanDays).toInt())
+                            .coerceIn(nSpan.startOffset, nSpan.endOffset)
+                        dayClickActions[tappedOffset]?.invoke()
+                    }
+                }
+                weekFrame.addView(
+                    nightTv,
+                    FrameLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.START)
+                )
+                nightSpanBindings.add(nSpan to nightTv)
+            }
+
+            val applySpanBounds: () -> Unit = {
+                val insetPx = dp(2)
+                val halfGapPx = dp(2)
+                for ((nSpan, nightTv) in nightSpanBindings) {
+                    val startCell = dayCells[nSpan.startOffset] ?: continue
+                    val endCell = dayCells[nSpan.endOffset] ?: continue
+                    val placeholder = nightPlaceholders[nSpan.startOffset] ?: nightPlaceholders[nSpan.endOffset] ?: continue
+                    val leftPx = if (nSpan.startsAtMidpoint) {
+                        startCell.left + (startCell.width / 2) + halfGapPx
+                    } else {
+                        startCell.left + dp(1)
+                    }
+                    val rightPx = if (nSpan.endsAtMidpoint) {
+                        endCell.left + (endCell.width / 2) - halfGapPx
+                    } else {
+                        endCell.right - dp(1)
+                    }
+                    val targetW = (rightPx - leftPx).coerceAtLeast(0)
+                    val targetH = placeholder.height
+                    val topPx = row.top + startCell.top + placeholder.top
+                    if (targetW > 0 && targetH > 0) {
+                        val lp = nightTv.layoutParams as FrameLayout.LayoutParams
+                        val changed = lp.width != targetW || lp.height != targetH || lp.leftMargin != leftPx || lp.topMargin != topPx
+                        if (changed) {
+                            lp.width = targetW
+                            lp.height = targetH
+                            lp.leftMargin = leftPx
+                            lp.topMargin = topPx
+                            nightTv.layoutParams = lp
+                            nightTv.requestLayout()
+                        }
+                        nightTv.measure(
+                            MeasureSpec.makeMeasureSpec(targetW, MeasureSpec.EXACTLY),
+                            MeasureSpec.makeMeasureSpec(targetH, MeasureSpec.EXACTLY)
+                        )
+                        nightTv.layout(leftPx, topPx, leftPx + targetW, topPx + targetH)
+                        if (nightTv.visibility != View.VISIBLE) {
+                            nightTv.visibility = View.VISIBLE
+                        }
+                    }
+                }
+                for ((span, spanTv, placeholder) in spanBindings) {"""
+
+    if old_apply_bounds not in text:
+        print("  [VIRHE] old_apply_bounds ei löytynyt: NativeShiftsGridRenderer.kt")
+        return False
+    text = text.replace(old_apply_bounds, new_apply_bounds, 1)
+
     if text != orig:
         write_text_keep_nl(path, text, nl)
-        print("  [PÄIVITETTY] ShiftAllowanceHelper.kt")
+        print("  [PÄIVITETTY] NativeShiftsGridRenderer.kt")
+        return True
+    return False
+
+
+def patch_week_list_sheet(path: Path) -> bool:
+    text, nl = read_text_keep_nl(path)
+    orig = text
+
+    if "incomingOvernightShifts" in text:
+        print("  [OK - jo sovellettu] NativeShiftsWeekListSheet.kt")
+        return False
+
+    # 1. Pre-index entries by date right before `for (entry in entries)`
+    loop_anchor = "        for (entry in entries) {"
+    if loop_anchor not in text:
+        print("  [VIRHE] loop_anchor ei löytynyt: NativeShiftsWeekListSheet.kt")
+        return False
+    text = text.replace(
+        loop_anchor,
+        "        val entryShiftsByDate = entries.associate { it.date to it.shifts }\n" + loop_anchor,
+        1,
+    )
+
+    # 2. Render incoming overnight morning tail right before `for (sh in entry.shifts)`
+    shifts_anchor = "            for (sh in entry.shifts) {"
+    morning_tail_block = """            val prevDayDate = entry.date.minusDays(1)
+            val prevDayShifts = entryShiftsByDate[prevDayDate] ?: combinedMap[prevDayDate]?.shifts.orEmpty()
+            val incomingOvernightShifts = prevDayShifts.filter { it.endMinutes in 1 until it.startMinutes }
+            for (prevSh in incomingOvernightShifts) {
+                dayHasContent = true
+                val bgRgb = pickShiftRgb(prevSh, morningRgb, eveningRgb, nightRgb)
+                val fgCol = UiStyleHelper.shiftBadgeTextColor(context, bgRgb, tintedOverride = true)
+                val isOtherLocList = highlightOther && isOtherLocationShift(prevSh, homeUnit)
+                val locRawClean = prevSh.location.replace(NativeShiftsView.LEADING_NUMS_REGEX, "").trim()
+                val locClean = ShiftDomainUtils.formatDisplayLocation(context, locRawClean, homeUnit)
+                val locWithTag = if (isOtherLocList) {
+                    val tag = DemoModeHelper.str(context, R.string.ui_d38cd966)
+                    if (locClean.isNotEmpty()) "$locClean ($tag)" else tag
+                } else {
+                    locClean
+                }
+                val endLabel = DemoModeHelper.str(
+                    context,
+                    R.string.night_shift_ends_morning,
+                    prevSh.endText,
+                    prevSh.startText
+                )
+                val detailLine = listOf(
+                    (if (isOtherLocList) "↗ ↳ " else "↳ ") + endLabel,
+                    locWithTag
+                ).filter { it.isNotBlank() }.joinToString(" • ")
+
+                dayCard.addView(
+                    TextView(context).apply {
+                        text = detailLine
+                        setTextColor(fgCol)
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                        setTypeface(typeface, Typeface.BOLD)
+                        background = UiStyleHelper.tintedShiftBadgeDrawable(context, bgRgb, 8f)
+                        setPadding(dp(10), dp(5), dp(10), dp(5))
+                        alpha = 0.88f
+                        UiStyleHelper.applyTabularNums(this)
+                    },
+                    LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6) }
+                )
+            }
+
+"""
+    if shifts_anchor not in text:
+        print("  [VIRHE] shifts_anchor ei löytynyt: NativeShiftsWeekListSheet.kt")
+        return False
+    text = text.replace(shifts_anchor, morning_tail_block + shifts_anchor, 1)
+
+    # 3. Ensure empty-day message does not show when incomingOvernightShifts is non-empty
+    if "&& entry.shifts.isEmpty() && entry.absences.isEmpty()" in text:
+        text = text.replace(
+            "&& entry.shifts.isEmpty() && entry.absences.isEmpty()",
+            "&& incomingOvernightShifts.isEmpty() && entry.shifts.isEmpty() && entry.absences.isEmpty()",
+            1,
+        )
+    elif "if (entry.shifts.isEmpty() && entry.absences.isEmpty()" in text:
+        text = text.replace(
+            "if (entry.shifts.isEmpty() && entry.absences.isEmpty()",
+            "if (incomingOvernightShifts.isEmpty() && entry.shifts.isEmpty() && entry.absences.isEmpty()",
+            1,
+        )
+
+    if text != orig:
+        write_text_keep_nl(path, text, nl)
+        print("  [PÄIVITETTY] NativeShiftsWeekListSheet.kt")
         return True
     return False
 
@@ -663,121 +502,120 @@ def patch_demo_mode_helper(path: Path) -> bool:
     text, nl = read_text_keep_nl(path)
     orig = text
 
-    if "private fun seedDemoExtrasIfNeeded(" in text:
+    if "demoShift(17, 21, 18, 7, nightDesc)" in text:
         print("  [OK - jo sovellettu] DemoModeHelper.kt")
         return False
 
-    # 1. Add seed constants right after KEY_DEMO_REQUESTS_REV
-    const_anchor = '    private const val KEY_DEMO_REQUESTS_REV = "demo_requests_rev"'
-    const_add = const_anchor + (
-        '\n    private const val KEY_DEMO_EXTRAS_SEED_VERSION = "demo_extras_seed_version"'
-        '\n    private const val KEY_DEMO_EXTRAS_SEED_DATE = "demo_extras_seed_date"'
-        '\n    private const val CURRENT_DEMO_EXTRAS_SEED_VERSION = 1'
-    )
-    if const_anchor in text:
-        text = text.replace(const_anchor, const_add, 1)
-    else:
-        print("  [VIRHE] KEY_DEMO_REQUESTS_REV-ankkuria ei löytynyt: DemoModeHelper.kt")
-        return False
-
-    # 2. Call seedDemoExtrasIfNeeded(context, today, !sameDay) inside ensureDemoSessionInitialized
-    init_anchor = """                    ShiftReminderReceiver.scheduleDemoRequestDecisionAlarm(context, 2, decisionAtMs)
-                }
-            }
-        }
-        return startMs"""
-    init_replace = """                    ShiftReminderReceiver.scheduleDemoRequestDecisionAlarm(context, 2, decisionAtMs)
-                }
-            }
-            seedDemoExtrasIfNeeded(context, today, forceDateRefresh = !sameDay)
-        }
-        return startMs"""
-    if init_anchor in text:
-        text = text.replace(init_anchor, init_replace, 1)
-    else:
-        print("  [VIRHE] ensureDemoSessionInitialized-ankkuria ei löytynyt: DemoModeHelper.kt")
-        return False
-
-    # 3. Add seedDemoExtrasIfNeeded() right after ensureDemoSessionInitialized()
-    helper_anchor = "    fun getDemoTodayShiftStart(context: Context): LocalDateTime {"
-    helper_block = """    private fun seedDemoExtrasIfNeeded(
-        context: Context,
-        today: LocalDate,
-        forceDateRefresh: Boolean
-    ) {
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val seededVer = prefs.getInt(KEY_DEMO_EXTRAS_SEED_VERSION, 0)
-        val seededDate = prefs.getString(KEY_DEMO_EXTRAS_SEED_DATE, "").orEmpty()
-        val needsSeed = seededVer < CURRENT_DEMO_EXTRAS_SEED_VERSION ||
-            (forceDateRefresh && seededDate != today.toString())
-        if (!needsSeed) return
-
-        // Esimerkkimuistiinpanot realistisille demovuoropäiville (tänään, -2 pv, +2 pv)
-        val demoNotes = listOf(
-            today to str(context, R.string.demo_note_today),
-            today.minusDays(2) to str(context, R.string.demo_note_past),
-            today.plusDays(2) to str(context, R.string.demo_note_upcoming)
-        )
-        for ((d, noteText) in demoNotes) {
-            if (!DayNotesManager.hasNote(context, d)) {
-                DayNotesManager.setNote(context, d, noteText)
-            }
-        }
-
-        // Esimerkkikertakorvaukset (-6 pv toisen yksikön iltavuoroon hälytysraha, +1 pv vuoronvaihto)
-        val demoComps = listOf(
-            Triple(today.minusDays(6), 130.0, str(context, R.string.day_comp_preset_callout)),
-            Triple(today.plusDays(1), 60.0, str(context, R.string.day_comp_preset_swap))
-        )
-        for ((d, amount, label) in demoComps) {
-            if (!DayNotesManager.hasCompensation(context, d)) {
-                DayNotesManager.setCompensation(context, d, amount, label)
-            }
-        }
-
-        // Esimerkkipalkka lisien euroarvioon (2 950 €/kk ÷ 163), jos demopalkkaa ei vielä ole
-        if (ShiftAllowanceHelper.getSalaryValue(context) <= 0.0) {
-            ShiftAllowanceHelper.saveSalarySettings(
-                context = context,
-                mode = ShiftAllowanceHelper.SALARY_MODE_MONTHLY,
-                value = 2950.0,
-                monthlyDivisor = ShiftAllowanceHelper.DEFAULT_MONTHLY_DIVISOR,
-                applyToOlder = true
+    old_demo_lists = """        val baseList = if ((variant and 1) == 0) {
+            listOf(
+                demoShift(-10, 13, -10, 21, eveningDesc),
+                demoShift(-9, 7, -9, 15, morningDesc),
+                demoShift(-7, 7, -7, 15, morningDesc),
+                demoShift(-6, 13, -6, 21, eveningDesc, otherUnitName),
+                pastSickLeave,
+                pastMorning,
+                todayShift,
+                partialShift,
+                sharedEvening,
+                demoShift(3, 21, 4, 7, nightDesc),
+                sharedLeave,
+                demoShift(10, 7, 10, 15, morningDesc),
+                demoShift(11, 13, 11, 21, eveningDesc, otherUnitName),
+                demoShift(12, 7, 12, 15, morningDesc),
+                demoShift(15, 13, 15, 21, eveningDesc),
+                demoShift(16, 7, 16, 15, morningDesc),
+                demoShift(18, 21, 19, 7, nightDesc),
+                demoShift(22, 7, 22, 15, morningDesc),
+                demoShift(23, 13, 23, 21, eveningDesc),
+                demoShift(24, 7, 24, 15, morningDesc),
+                demoShift(26, 13, 26, 21, eveningDesc),
+                demoShift(27, 7, 27, 15, morningDesc)
             )
-        }
+        } else {
+            listOf(
+                demoShift(-10, 7, -10, 15, morningDesc),
+                demoShift(-9, 13, -9, 21, eveningDesc),
+                demoShift(-7, 13, -7, 21, eveningDesc),
+                demoShift(-6, 7, -6, 15, morningDesc, otherUnitName),
+                pastSickLeave,
+                demoShift(-3, 13, -3, 21, eveningDesc),
+                todayShift,
+                partialShift,
+                sharedEvening,
+                demoShift(4, 7, 4, 15, morningDesc),
+                sharedLeave,
+                demoShift(10, 21, 11, 7, nightDesc),
+                demoShift(13, 7, 13, 15, morningDesc, otherUnitName),
+                demoShift(14, 13, 14, 21, eveningDesc),
+                demoShift(17, 7, 17, 15, morningDesc),
+                demoShift(18, 13, 18, 21, eveningDesc),
+                demoShift(21, 7, 21, 15, morningDesc),
+                demoShift(22, 21, 23, 7, nightDesc),
+                demoShift(25, 7, 25, 15, morningDesc),
+                demoShift(26, 13, 26, 21, eveningDesc)
+            )
+        }"""
 
-        prefs.edit()
-            .putInt(KEY_DEMO_EXTRAS_SEED_VERSION, CURRENT_DEMO_EXTRAS_SEED_VERSION)
-            .putString(KEY_DEMO_EXTRAS_SEED_DATE, today.toString())
-            .apply()
-    }
+    new_demo_lists = """        val baseList = if ((variant and 1) == 0) {
+            listOf(
+                demoShift(-12, 21, -11, 7, nightDesc),
+                demoShift(-10, 13, -10, 21, eveningDesc),
+                demoShift(-9, 7, -9, 15, morningDesc),
+                demoShift(-7, 7, -7, 15, morningDesc),
+                demoShift(-6, 13, -6, 21, eveningDesc, otherUnitName),
+                pastSickLeave,
+                pastMorning,
+                todayShift,
+                partialShift,
+                sharedEvening,
+                demoShift(3, 21, 4, 7, nightDesc),
+                sharedLeave,
+                demoShift(10, 7, 10, 15, morningDesc),
+                demoShift(11, 13, 11, 21, eveningDesc, otherUnitName),
+                demoShift(12, 7, 12, 15, morningDesc),
+                demoShift(15, 13, 15, 21, eveningDesc),
+                demoShift(16, 7, 16, 15, morningDesc),
+                demoShift(17, 21, 18, 7, nightDesc),
+                demoShift(18, 21, 19, 7, nightDesc),
+                demoShift(19, 21, 20, 7, nightDesc),
+                demoShift(22, 7, 22, 15, morningDesc),
+                demoShift(23, 13, 23, 21, eveningDesc),
+                demoShift(24, 7, 24, 15, morningDesc),
+                demoShift(26, 13, 26, 21, eveningDesc),
+                demoShift(27, 7, 27, 15, morningDesc)
+            )
+        } else {
+            listOf(
+                demoShift(-12, 21, -11, 7, nightDesc),
+                demoShift(-10, 7, -10, 15, morningDesc),
+                demoShift(-9, 13, -9, 21, eveningDesc),
+                demoShift(-7, 13, -7, 21, eveningDesc),
+                demoShift(-6, 7, -6, 15, morningDesc, otherUnitName),
+                pastSickLeave,
+                demoShift(-3, 13, -3, 21, eveningDesc),
+                todayShift,
+                partialShift,
+                sharedEvening,
+                demoShift(4, 7, 4, 15, morningDesc),
+                sharedLeave,
+                demoShift(10, 21, 11, 7, nightDesc),
+                demoShift(13, 7, 13, 15, morningDesc, otherUnitName),
+                demoShift(14, 13, 14, 21, eveningDesc),
+                demoShift(17, 7, 17, 15, morningDesc),
+                demoShift(18, 13, 18, 21, eveningDesc),
+                demoShift(21, 7, 21, 15, morningDesc),
+                demoShift(22, 21, 23, 7, nightDesc),
+                demoShift(23, 21, 24, 7, nightDesc),
+                demoShift(24, 21, 25, 7, nightDesc),
+                demoShift(26, 7, 26, 15, morningDesc),
+                demoShift(27, 13, 27, 21, eveningDesc)
+            )
+        }"""
 
-"""
-    if helper_anchor in text:
-        text = text.replace(helper_anchor, helper_block + helper_anchor, 1)
-    else:
-        print("  [VIRHE] getDemoTodayShiftStart-ankkuria ei löytynyt: DemoModeHelper.kt")
+    if old_demo_lists not in text:
+        print("  [VIRHE] old_demo_lists ei löytynyt: DemoModeHelper.kt")
         return False
-
-    # 4. Clean up demo notes, compensations, salary & seed prefs in clearDemoDataOnExit
-    exit_anchor = "        NativeBulletinsSheet.clearDemoState()"
-    exit_replace = (
-        "        NativeBulletinsSheet.clearDemoState()\n"
-        "        DayNotesManager.clearDemoData(appCtx)\n"
-        "        ShiftAllowanceHelper.clearDemoSalarySettings(appCtx)"
-    )
-    if exit_anchor in text:
-        text = text.replace(exit_anchor, exit_replace, 1)
-
-    prefs_exit_anchor = "            .remove(KEY_DEMO_REQUESTS_REV)\n            .apply()"
-    prefs_exit_replace = (
-        "            .remove(KEY_DEMO_REQUESTS_REV)\n"
-        "            .remove(KEY_DEMO_EXTRAS_SEED_VERSION)\n"
-        "            .remove(KEY_DEMO_EXTRAS_SEED_DATE)\n"
-        "            .apply()"
-    )
-    if prefs_exit_anchor in text:
-        text = text.replace(prefs_exit_anchor, prefs_exit_replace, 1)
+    text = text.replace(old_demo_lists, new_demo_lists, 1)
 
     if text != orig:
         write_text_keep_nl(path, text, nl)
@@ -792,12 +630,7 @@ def main() -> int:
         print("[VIRHE] Projektin juurihakemistoa ei löytynyt.")
         return 1
 
-    pkg = root / "app/src/main/java/fi/numeron/vuorovahti"
     changed = 0
-
-    if write_new_file_if_changed(pkg / "DayNotesManager.kt", DAY_NOTES_MANAGER_KT):
-        changed += 1
-
     for rel, entries in [
         ("app/src/main/res/values/strings.xml", EN_STRINGS),
         ("app/src/main/res/values-fi/strings.xml", FI_STRINGS),
@@ -809,8 +642,10 @@ def main() -> int:
         if patch_strings_xml(p, entries):
             changed += 1
 
+    pkg = root / "app/src/main/java/fi/numeron/vuorovahti"
     for fname, fn in [
-        ("ShiftAllowanceHelper.kt", patch_shift_allowance_helper),
+        ("NativeShiftsGridRenderer.kt", patch_grid_renderer),
+        ("NativeShiftsWeekListSheet.kt", patch_week_list_sheet),
         ("DemoModeHelper.kt", patch_demo_mode_helper),
     ]:
         p = pkg / fname
