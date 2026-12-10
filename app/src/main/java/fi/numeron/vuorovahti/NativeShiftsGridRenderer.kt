@@ -55,7 +55,6 @@ private fun buildSplitOvernightDrawable(
     rL: Float,
     rR: Float
 ): android.graphics.drawable.Drawable {
-    val surface = UiStyleHelper.resolveSurfaceStyle(context)
     val radii = floatArrayOf(rL, rL, rR, rR, rR, rR, rL, rL)
     if (!UiStyleHelper.isTintedShifts(context)) {
         return GradientDrawable().apply {
@@ -64,12 +63,13 @@ private fun buildSplitOvernightDrawable(
             setColor(rgb)
         }
     }
-    val fillAlpha = when (surface) {
-        UiStyleHelper.SurfaceStyle.LIGHT -> 38
-        UiStyleHelper.SurfaceStyle.AMOLED -> 54
-        UiStyleHelper.SurfaceStyle.DARK -> 48
+    val isLight = UiStyleHelper.isLight(context)
+    val fillAlpha = when {
+        isLight -> 38
+        UiStyleHelper.isAmoled(context) -> 54
+        else -> 48
     }
-    val strokeAlpha = if (surface == UiStyleHelper.SurfaceStyle.LIGHT) 95 else 105
+    val strokeAlpha = if (isLight) 95 else 105
     return GradientDrawable().apply {
         shape = GradientDrawable.RECTANGLE
         cornerRadii = radii
