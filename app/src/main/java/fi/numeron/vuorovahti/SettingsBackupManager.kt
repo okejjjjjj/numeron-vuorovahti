@@ -80,6 +80,7 @@ object SettingsBackupManager {
             put("exportedAtMs", System.currentTimeMillis())
             put("prefs", prefsJson)
             put("dayNotes", DayNotesManager.exportNotesJson(context))
+            put("dayCompensations", DayNotesManager.exportCompensationsJson(context))
             put("periodBaselines", PeriodBalanceManager.exportBaselinesJson(context))
         }
     }
@@ -152,7 +153,8 @@ object SettingsBackupManager {
                 editor.apply()
             }
 
-            val notesCount = DayNotesManager.importNotesJson(context, root.optJSONObject("dayNotes"))
+            val notesCount = DayNotesManager.importNotesJson(context, root.optJSONObject("dayNotes")) +
+                DayNotesManager.importCompensationsJson(context, root.optJSONObject("dayCompensations"))
             val periodsCount = PeriodBalanceManager.importBaselinesJson(context, root.optJSONArray("periodBaselines"))
 
             ImportResult(

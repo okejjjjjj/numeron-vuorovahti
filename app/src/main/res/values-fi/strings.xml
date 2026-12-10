@@ -985,4 +985,21 @@
     <string name="allowance_salary_scope_update_older">Päivitä myös vanhemmat laskelmat</string>
     <string name="allowance_salary_effective_date_title">Uusi palkka voimaan alkaen</string>
     <string name="allowance_salary_effective_saved">Uusi palkka voimassa %1$s alkaen.</string>
+    <string name="day_add_menu_title">LISÄÄ PÄIVÄLLE</string>
+    <string name="day_add_opt_note">Muistiinpano</string>
+    <string name="day_add_opt_note_edit">Muokkaa muistiinpanoa</string>
+    <string name="day_add_opt_note_sub">Vapaamuotoinen teksti päivälle tai vuorolle</string>
+    <string name="day_add_opt_comp">Kertakorvaus (€)</string>
+    <string name="day_add_opt_comp_edit">Muokkaa kertakorvausta (€)</string>
+    <string name="day_add_opt_comp_sub">Esim. hälytysraha, vuoronvaihtokorvaus</string>
+    <string name="day_comp_dialog_title">KERTAKORVAUS</string>
+    <string name="day_comp_dialog_sub">Lisää päivälle euromääräinen kertakorvaus (esim. hälytysraha).</string>
+    <string name="day_comp_amount_label">Summa (€)</string>
+    <string name="day_comp_label_field">Selite (valinnainen)</string>
+    <string name="day_comp_label_hint">Esim. Hälytysraha, vuoronvaihto…</string>
+    <string name="day_comp_preset_callout">Hälytysraha</string>
+    <string name="day_comp_preset_swap">Vuoronvaihto</string>
+    <string name="day_comp_invalid_amount">Syötä kelvollinen positiivinen euromäärä.</string>
+    <string name="day_comp_card_prefix">Korvaus: %1$s</string>
+    <string name="allowance_extra_comp_row">Kertakorvaukset (%1$d kpl)</string>
 </resources>

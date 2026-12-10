@@ -438,7 +438,7 @@ internal fun NativeShiftsView.showPeriodSummaryDialog(
     // SOTE-TES haittatyölisäerittely 3 viikon jaksolta
     val periodAllow = ShiftAllowanceHelper.computeRangeAllowances(periodStart, periodEnd, combinedMap)
     if (periodAllow.shiftCount > 0) {
-        val allowBox = ShiftSummaryCardsHelper.buildAllowanceCardView(context, periodAllow, referenceDate = periodEnd)
+        val allowBox = ShiftSummaryCardsHelper.buildAllowanceCardView(context, periodAllow, referenceDate = periodEnd, rangeStart = periodStart, rangeEnd = periodEnd)
         root.addView(
             allowBox,
             LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {

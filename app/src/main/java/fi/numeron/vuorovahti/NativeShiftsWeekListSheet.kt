@@ -284,6 +284,8 @@ internal fun NativeShiftsView.showSurroundingDaysListSheet(initialDate: LocalDat
                 )
             }
             val existingPersonalNote = DayNotesManager.getNote(context, entry.date)
+            val existingCompensation = DayNotesManager.getCompensation(context, entry.date)
+
             fun openNoteEditorDialog() {
                 val noteRoot = LinearLayout(context).apply {
                     orientation = VERTICAL
@@ -352,25 +354,242 @@ internal fun NativeShiftsView.showSurroundingDaysListSheet(initialDate: LocalDat
                 noteDialog.show()
             }
 
-            val noteChip = TextView(context).apply {
-                text = if (existingPersonalNote.isNotEmpty()) {
-                    DemoModeHelper.str(context, R.string.day_note_chip_edit)
-                } else {
-                    DemoModeHelper.str(context, R.string.day_note_chip_add)
+            fun openCompensationEditorDialog() {
+                val enComp = DemoModeHelper.isEnglish(context)
+                val compRoot = LinearLayout(context).apply {
+                    orientation = VERTICAL
+                    setPadding(dp(20), dp(6), dp(20), dp(10))
                 }
-                setTextColor(if (existingPersonalNote.isNotEmpty()) UiStyleHelper.parseColorCached("#D97706") else softColor)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+                compRoot.addView(
+                    TextView(context).apply {
+                        text = "${DemoModeHelper.str(context, R.string.day_comp_dialog_title)} • ${entry.date.format(FMT_DATE_PADDED)}"
+                        setTextColor(accentColor)
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                        setTypeface(typeface, Typeface.BOLD)
+                        letterSpacing = 0.06f
+                        setPadding(0, 0, 0, dp(4))
+                    }
+                )
+                compRoot.addView(
+                    TextView(context).apply {
+                        text = DemoModeHelper.str(context, R.string.day_comp_dialog_sub)
+                        setTextColor(mutedColor)
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                        setPadding(0, 0, 0, dp(10))
+                    }
+                )
+                compRoot.addView(
+                    TextView(context).apply {
+                        text = DemoModeHelper.str(context, R.string.day_comp_amount_label)
+                        setTextColor(softColor)
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                        setTypeface(typeface, Typeface.BOLD)
+                        setPadding(0, 0, 0, dp(4))
+                    }
+                )
+                val amountEdit = EditText(context).apply {
+                    inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL
+                    hint = "130"
+                    setTextColor(primaryColor)
+                    setHintTextColor(mutedColor)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+                    background = UiStyleHelper.hairlineBg(context, altBg, 10f)
+                    setPadding(dp(12), dp(10), dp(12), dp(10))
+                    if (existingCompensation != null) {
+                        val sep = if (enComp) "." else ","
+                        setText(String.format(java.util.Locale.US, "%.2f", existingCompensation.amountEuros).replace(".", sep))
+                    }
+                }
+                compRoot.addView(amountEdit, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10) })
+
+                compRoot.addView(
+                    TextView(context).apply {
+                        text = DemoModeHelper.str(context, R.string.day_comp_label_field)
+                        setTextColor(softColor)
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                        setTypeface(typeface, Typeface.BOLD)
+                        setPadding(0, 0, 0, dp(4))
+                    }
+                )
+                val labelEdit = EditText(context).apply {
+                    setText(existingCompensation?.label.orEmpty())
+                    hint = DemoModeHelper.str(context, R.string.day_comp_label_hint)
+                    setTextColor(primaryColor)
+                    setHintTextColor(mutedColor)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+                    background = UiStyleHelper.hairlineBg(context, altBg, 10f)
+                    setPadding(dp(12), dp(10), dp(12), dp(10))
+                }
+                compRoot.addView(labelEdit, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) })
+
+                val presetsRow = LinearLayout(context).apply {
+                    orientation = HORIZONTAL
+                    setPadding(0, 0, 0, dp(12))
+                }
+                val presetLabels = listOf(
+                    DemoModeHelper.str(context, R.string.day_comp_preset_callout),
+                    DemoModeHelper.str(context, R.string.day_comp_preset_swap)
+                )
+                for (preset in presetLabels) {
+                    val pChip = TextView(context).apply {
+                        text = preset
+                        setTextColor(softColor)
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                        setTypeface(typeface, Typeface.BOLD)
+                        background = UiStyleHelper.rippleHairlineBg(context, btnBg, 99f)
+                        setPadding(dp(10), dp(5), dp(10), dp(5))
+                        setOnClickListener {
+                            UiStyleHelper.performTickHaptic(it)
+                            labelEdit.setText(preset)
+                            labelEdit.setSelection(preset.length)
+                        }
+                    }
+                    presetsRow.addView(pChip, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(6) })
+                }
+                compRoot.addView(presetsRow)
+
+                val compDialog = UiStyleHelper.createBottomSheetDialog(context, compRoot)
+                val btnRow = LinearLayout(context).apply { orientation = HORIZONTAL }
+                if (existingCompensation != null) {
+                    val btnDel = Button(context).apply {
+                        text = DemoModeHelper.str(context, R.string.day_note_delete)
+                        isAllCaps = false
+                        setTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.negativeColors(context).third))
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+                        setTypeface(typeface, Typeface.BOLD)
+                        background = UiStyleHelper.rippleHairlineBg(context, UiStyleHelper.negativeColors(context).first, 10f, strokeHex = UiStyleHelper.negativeColors(context).second)
+                        setOnClickListener {
+                            UiStyleHelper.performTickHaptic(it)
+                            DayNotesManager.clearCompensation(context, entry.date)
+                            compDialog.dismiss()
+                            renderCalendarGridIfChanged()
+                            renderEntries(entries, entry.date, cachedUserRequests)
+                        }
+                    }
+                    btnRow.addView(btnDel, LayoutParams(0, dp(42), 1f).apply { marginEnd = dp(8) })
+                }
+                val btnSave = Button(context).apply {
+                    text = DemoModeHelper.str(context, R.string.day_note_save)
+                    isAllCaps = false
+                    setTextColor(android.graphics.Color.WHITE)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+                    setTypeface(typeface, Typeface.BOLD)
+                    background = UiStyleHelper.rippleGradientRoundedBg(context, "#2090D8", "#1675B5", 10f)
+                    setOnClickListener {
+                        UiStyleHelper.performTickHaptic(it)
+                        val parsed = amountEdit.text?.toString().orEmpty().trim().replace(" ", "").replace(",", ".").toDoubleOrNull()
+                        if (parsed == null || parsed <= 0.0) {
+                            Toast.makeText(context, DemoModeHelper.str(context, R.string.day_comp_invalid_amount), Toast.LENGTH_SHORT).show()
+                            return@setOnClickListener
+                        }
+                        DayNotesManager.setCompensation(context, entry.date, parsed, labelEdit.text?.toString().orEmpty())
+                        compDialog.dismiss()
+                        renderCalendarGridIfChanged()
+                        renderEntries(entries, entry.date, cachedUserRequests)
+                    }
+                }
+                btnRow.addView(btnSave, LayoutParams(0, dp(42), 1f))
+                compRoot.addView(btnRow, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+                compDialog.show()
+            }
+
+            fun openDayAddChooserDialog() {
+                val chooserRoot = LinearLayout(context).apply {
+                    orientation = VERTICAL
+                    setPadding(dp(20), dp(6), dp(20), dp(10))
+                }
+                chooserRoot.addView(
+                    TextView(context).apply {
+                        text = "${DemoModeHelper.str(context, R.string.day_add_menu_title)} • ${entry.date.format(FMT_DATE_PADDED)}"
+                        setTextColor(accentColor)
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                        setTypeface(typeface, Typeface.BOLD)
+                        letterSpacing = 0.06f
+                        setPadding(0, 0, 0, dp(10))
+                    }
+                )
+                val chooserDialog = UiStyleHelper.createBottomSheetDialog(context, chooserRoot)
+
+                fun addChoiceRow(title: String, sub: String, badgeColorHex: String, onPick: () -> Unit) {
+                    val row = LinearLayout(context).apply {
+                        orientation = HORIZONTAL
+                        gravity = Gravity.CENTER_VERTICAL
+                        background = UiStyleHelper.rippleHairlineBg(context, altBg, 12f)
+                        setPadding(dp(14), dp(12), dp(14), dp(12))
+                        setOnClickListener {
+                            UiStyleHelper.performTickHaptic(it)
+                            chooserDialog.dismiss()
+                            onPick()
+                        }
+                    }
+                    val dot = View(context).apply {
+                        background = android.graphics.drawable.GradientDrawable().apply {
+                            shape = android.graphics.drawable.GradientDrawable.OVAL
+                            setColor(UiStyleHelper.parseColorCached(badgeColorHex))
+                        }
+                    }
+                    row.addView(dot, LayoutParams(dp(9), dp(9)).apply { marginEnd = dp(12) })
+                    val textCol = LinearLayout(context).apply { orientation = VERTICAL }
+                    textCol.addView(
+                        TextView(context).apply {
+                            text = title
+                            setTextColor(primaryColor)
+                            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+                            setTypeface(typeface, Typeface.BOLD)
+                        }
+                    )
+                    textCol.addView(
+                        TextView(context).apply {
+                            text = sub
+                            setTextColor(mutedColor)
+                            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                            setPadding(0, dp(2), 0, 0)
+                        }
+                    )
+                    row.addView(textCol, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+                    chooserRoot.addView(row, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) })
+                }
+
+                addChoiceRow(
+                    title = DemoModeHelper.str(
+                        context,
+                        if (existingPersonalNote.isNotEmpty()) R.string.day_add_opt_note_edit else R.string.day_add_opt_note
+                    ),
+                    sub = DemoModeHelper.str(context, R.string.day_add_opt_note_sub),
+                    badgeColorHex = "#F59E0B"
+                ) { openNoteEditorDialog() }
+
+                addChoiceRow(
+                    title = DemoModeHelper.str(
+                        context,
+                        if (existingCompensation != null) R.string.day_add_opt_comp_edit else R.string.day_add_opt_comp
+                    ),
+                    sub = DemoModeHelper.str(context, R.string.day_add_opt_comp_sub),
+                    badgeColorHex = "#10B981"
+                ) { openCompensationEditorDialog() }
+
+                chooserDialog.show()
+            }
+
+            val hasDayExtra = existingPersonalNote.isNotEmpty() || existingCompensation != null
+            val addExtraBtn = TextView(context).apply {
+                text = "+"
+                gravity = Gravity.CENTER
+                includeFontPadding = false
+                setTextColor(if (hasDayExtra) accentColor else mutedColor)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
                 setTypeface(typeface, Typeface.BOLD)
                 background = UiStyleHelper.rippleHairlineBg(context, btnBg, 99f)
-                setPadding(dp(8), dp(3), dp(8), dp(3))
+                alpha = if (hasDayExtra) 0.95f else 0.72f
+                contentDescription = DemoModeHelper.str(context, R.string.day_add_menu_title)
                 setOnClickListener {
                     UiStyleHelper.performTickHaptic(it)
-                    openNoteEditorDialog()
+                    openDayAddChooserDialog()
                 }
             }
             dayHeaderRow.addView(
-                noteChip,
-                LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
+                addExtraBtn,
+                LayoutParams(dp(28), dp(28)).apply {
                     marginStart = dp(6)
                 }
             )
@@ -807,7 +1026,35 @@ internal fun NativeShiftsView.showSurroundingDaysListSheet(initialDate: LocalDat
                 )
             }
 
-            if (existingPersonalNote.isEmpty() && entry.shifts.isEmpty() && entry.absences.isEmpty() && entry.comments.isEmpty() && mergedDayRequests.isEmpty() && (weekHasWorkOrAbsence || entry.otherRequests.isEmpty())) {
+            if (existingCompensation != null) {
+                dayHasContent = true
+                val enComp = DemoModeHelper.isEnglish(context)
+                val (pBg, pBd, pFg) = UiStyleHelper.positiveColors(context)
+                val amountStr = "+${ShiftAllowanceHelper.formatEuros(existingCompensation.amountEuros, enComp)}"
+                val compText = if (existingCompensation.label.isNotEmpty()) {
+                    "$amountStr • ${existingCompensation.label}"
+                } else {
+                    DemoModeHelper.str(context, R.string.day_comp_card_prefix, amountStr)
+                }
+                dayCard.addView(
+                    TextView(context).apply {
+                        text = compText
+                        setTextColor(UiStyleHelper.parseColorCached(pFg))
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                        setTypeface(typeface, Typeface.BOLD)
+                        background = UiStyleHelper.rippleHairlineBg(context, pBg, 8f, strokeHex = pBd)
+                        setPadding(dp(10), dp(6), dp(10), dp(6))
+                        UiStyleHelper.applyTabularNums(this)
+                        setOnClickListener {
+                            UiStyleHelper.performTickHaptic(it)
+                            openCompensationEditorDialog()
+                        }
+                    },
+                    LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6) }
+                )
+            }
+
+            if (existingPersonalNote.isEmpty() && existingCompensation == null && entry.shifts.isEmpty() && entry.absences.isEmpty() && entry.comments.isEmpty() && mergedDayRequests.isEmpty() && (weekHasWorkOrAbsence || entry.otherRequests.isEmpty())) {
                 dayCard.addView(
                     TextView(context).apply {
                         text = DemoModeHelper.str(context, R.string.ui_be5b76af)

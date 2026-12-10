@@ -65,7 +65,9 @@ object ShiftSummaryCardsHelper {
     fun buildAllowanceCardView(
         context: Context,
         summary: ShiftAllowanceSummary,
-        referenceDate: LocalDate = LocalDate.now()
+        referenceDate: LocalDate = LocalDate.now(),
+        rangeStart: LocalDate? = null,
+        rangeEnd: LocalDate? = null
     ): LinearLayout {
         val altBg = UiStyleHelper.cardAltHex(context)
         val btnBg = UiStyleHelper.headerCellHex(context)
@@ -79,6 +81,12 @@ object ShiftSummaryCardsHelper {
             box.removeAllViews()
             val en = DemoModeHelper.isEnglish(context)
             val euroEst = ShiftAllowanceHelper.computeEuroEstimate(context, summary, referenceDate)
+            val rangeComps = if (rangeStart != null && rangeEnd != null) {
+                DayNotesManager.getCompensationsInRange(context, rangeStart, rangeEnd)
+            } else {
+                emptyMap()
+            }
+            val extraCompTotal = rangeComps.values.sumOf { it.amountEuros }
             val accentColor = UiStyleHelper.parseColorCached(UiStyleHelper.accentHex(context))
             val primaryColor = UiStyleHelper.parseColorCached(UiStyleHelper.textPrimaryHex(context))
             val secondaryColor = UiStyleHelper.parseColorCached(UiStyleHelper.textSecondaryHex(context))
@@ -188,6 +196,45 @@ object ShiftSummaryCardsHelper {
             addRow(DemoModeHelper.str(context, R.string.ui_1ae30146), summary.saturdayMinutes, "#38BDF8", euroEst?.saturdayEuros)
             addRow(DemoModeHelper.str(context, R.string.ui_3faf5537), summary.sundayMinutes, "#F87171", euroEst?.sundayEuros)
 
+            if (extraCompTotal > 0.0) {
+                shownRows++
+                val compRow = LinearLayout(context).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(0, UiStyleHelper.dp(context, 3), 0, UiStyleHelper.dp(context, 3))
+                }
+                val compDot = View(context).apply {
+                    background = GradientDrawable().apply {
+                        shape = GradientDrawable.OVAL
+                        setColor(UiStyleHelper.parseColorCached("#10B981"))
+                    }
+                }
+                compRow.addView(
+                    compDot,
+                    LinearLayout.LayoutParams(UiStyleHelper.dp(context, 7), UiStyleHelper.dp(context, 7)).apply {
+                        marginEnd = UiStyleHelper.dp(context, 8)
+                    }
+                )
+                compRow.addView(
+                    TextView(context).apply {
+                        text = DemoModeHelper.str(context, R.string.allowance_extra_comp_row, rangeComps.size)
+                        setTextColor(secondaryColor)
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                    },
+                    LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                )
+                compRow.addView(
+                    TextView(context).apply {
+                        text = "+${ShiftAllowanceHelper.formatEuros(extraCompTotal, en)}"
+                        setTextColor(posFgColor)
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                        setTypeface(typeface, Typeface.BOLD)
+                        UiStyleHelper.applyTabularNums(this)
+                    }
+                )
+                box.addView(compRow, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+            }
+
             if (shownRows == 0) {
                 box.addView(
                     TextView(context).apply {
@@ -233,13 +280,13 @@ object ShiftSummaryCardsHelper {
 
                 addEuroLine(
                     DemoModeHelper.str(context, R.string.allowance_euro_total_allowances),
-                    "+${ShiftAllowanceHelper.formatEuros(euroEst.totalAllowanceEuros, en)}",
+                    "+${ShiftAllowanceHelper.formatEuros(euroEst.totalAllowanceEuros + extraCompTotal, en)}",
                     boldValue = true
                 )
                 val totalHoursStr = PeriodBalanceManager.formatHoursDecimal(summary.totalMinutes, en)
                 addEuroLine(
                     DemoModeHelper.str(context, R.string.allowance_euro_gross_estimate, totalHoursStr),
-                    ShiftAllowanceHelper.formatEuros(euroEst.totalGrossEstimateEuros, en),
+                    ShiftAllowanceHelper.formatEuros(euroEst.totalGrossEstimateEuros + extraCompTotal, en),
                     boldValue = false
                 )
                 val applied = euroEst.appliedEntry
@@ -919,7 +966,7 @@ object ShiftSummaryCardsHelper {
 
         if (summary != null) {
             root.addView(
-                buildAllowanceCardView(context, summary, referenceDate = rangeEnd),
+                buildAllowanceCardView(context, summary, referenceDate = rangeEnd, rangeStart = rangeStart, rangeEnd = rangeEnd),
                 LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
                     bottomMargin = UiStyleHelper.dp(context, 10)
                 }

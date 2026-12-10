@@ -622,6 +622,22 @@ internal fun NativeShiftsView.renderCalendarGridInternal() {
                     }
                 )
             }
+
+            if (DayNotesManager.hasCompensation(context, date)) {
+                val compDot = View(context).apply {
+                    background = GradientDrawable().apply {
+                        shape = GradientDrawable.OVAL
+                        setColor(UiStyleHelper.parseColorCached("#10B981"))
+                    }
+                    alpha = contentAlpha
+                }
+                topRow.addView(
+                    compDot,
+                    LayoutParams(dp(6), dp(6)).apply {
+                        marginEnd = dp(2)
+                    }
+                )
+            }
             cell.addView(topRow, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
 
             // 1. TYÖVUOROT AINA YLHÄÄLLÄ (tasaisessa linjassa joka päiväsolussa)

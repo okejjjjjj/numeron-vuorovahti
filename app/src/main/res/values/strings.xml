@@ -985,4 +985,21 @@
     <string name="allowance_salary_scope_update_older">Update older calculations too</string>
     <string name="allowance_salary_effective_date_title">New salary effective from</string>
     <string name="allowance_salary_effective_saved">New salary effective from %1$s.</string>
+    <string name="day_add_menu_title">ADD TO DAY</string>
+    <string name="day_add_opt_note">Personal note</string>
+    <string name="day_add_opt_note_edit">Edit personal note</string>
+    <string name="day_add_opt_note_sub">Free text memo for this day or shift</string>
+    <string name="day_add_opt_comp">One-time compensation (€)</string>
+    <string name="day_add_opt_comp_edit">Edit compensation (€)</string>
+    <string name="day_add_opt_comp_sub">E.g. call-out bonus, shift swap bonus</string>
+    <string name="day_comp_dialog_title">ONE-TIME COMPENSATION</string>
+    <string name="day_comp_dialog_sub">Add a euro-denominated one-time compensation for this day (e.g. call-out bonus).</string>
+    <string name="day_comp_amount_label">Amount (€)</string>
+    <string name="day_comp_label_field">Description (optional)</string>
+    <string name="day_comp_label_hint">E.g. Call-out bonus, shift swap…</string>
+    <string name="day_comp_preset_callout">Call-out bonus</string>
+    <string name="day_comp_preset_swap">Shift swap</string>
+    <string name="day_comp_invalid_amount">Enter a valid positive euro amount.</string>
+    <string name="day_comp_card_prefix">Compensation: %1$s</string>
+    <string name="allowance_extra_comp_row">One-time compensations (%1$d)</string>
 </resources>
