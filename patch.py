@@ -1,33 +1,33 @@
 #!/usr/bin/env python3
-# Numeron Vuorovahti - Optimointi Osa 2/3: Suorituskyky, taustasäikeen levy-IO & välimuistit (patch.py)
+# Numeron Vuorovahti - Optimointi Osa 3/3: Koodin kevennys, core-ktx, extensionit, importit & DayExtrasDialogs (patch.py)
 #
-# 1. YearlyReportHelper.kt:
-#    - Siirtää `computeReport()`-, `exportCsv()`- ja `exportPdf()`-ajot pois UI-säikeeltä
-#      `AppCoroutines.launchIo` + `withContext(Dispatchers.Main)` -rakenteeseen.
-#    - Näyttää latausindikaattorin vuosikoostetta laskettaessa ja estää päällekkäiset viennit.
-# 2. SettingsBackupManager.kt & MainActivity.kt:
-#    - Siirtää varmuuskopion JSON-viennin (`exportAndShareBackup`) ja tuonnin (`backupImportLauncher`)
-#      pois UI-säikeeltä taustasäikeeseen.
-#    - Invalidoi palkkahistorian muistivälimuistin (`ShiftAllowanceHelper.invalidateSalaryCache()`)
-#      varmuuskopion palautuksen jälkeen.
-# 3. DayNotesManager.kt & NativeShiftsView.kt:
-#    - Lisää `DayNotesManager.preload(context)`-esilatauksen (kutsutaan taustasäikeessä
-#      `PeriodBalanceManager.preload()`-kutsun rinnalla sekä demotilan alussa).
-#    - Tekee muistiinpanojen ja kertakorvausten levytallennuksesta asynkronisen UI-säikeeltä
-#      kutsuttaessa (`schedulePersistLocked` / `schedulePersistCompLocked`), kuten PeriodBalanceManagerissa.
-# 4. ShiftAllowanceHelper.kt:
-#    - Lisää lukolla suojatun muistivälimuistin `getSalaryHistory()`-parsinnalle (erillinen
-#      demo/oikea-tila) ja `invalidateSalaryCache()`-invalidointimetodin.
-#    - Siivoaa turhan `android.content.Context`-FQN:n ja siirtää `org.json.*`-luokat importteihin.
-# 5. NativeShiftsGridRenderer.kt:
-#    - Alustaa kertakorvauspisteen värin (`compDotColor`) kerran ennen silmukkaa ja käyttää
-#      jo alustettua `commentDotColor`-väriä muistiinpanopisteelle.
-#    - Yhdistää `applySpanBounds()`-funktion duplikoituneet asemointilohkot yhdeksi
-#      `placeOverlayView()`-apuriksi, ohittaa turhat `measure()`/`layout()`-kutsut kun koordinaatit
-#      eivät ole muuttuneet, ja poistaa ylimääräisen `row.post { applySpanBounds() }` -tuplakierroksen.
+# 1. DayExtrasDialogs.kt (uusi tiedosto) & NativeShiftsWeekListSheet.kt:
+#    - Erottaa päiväkohtaiset muistiinpano- ja kertakorvausdialogit omaan `DayExtrasDialogs.kt`-tiedostoon
+#      (~300 riviä pois viikkolistatiedostosta ja poistaa 21 per-päivä-sulkeuman luonnin silmukassa).
+#    - Poistaa tarpeettomaksi jäävän `EditText`-importin viikkolistasta.
+# 2. UiStyleHelper.kt & ShiftDomainUtils.kt:
+#    - Lisää sisäiset extensionit: `Context.dp(Int)`, `View.dp(Int)` ja `Context.numeronPrefs()`.
+# 3. core-ktx `TextWatcher` & `AnimatorListenerAdapter` -siivous:
+#    - Korvaa kaikki 6 `object : TextWatcher` -lohkoa `doAfterTextChanged` / `doOnTextChanged` -kutsuilla
+#      (NativeRequestsView, NativeStampView, SettingsCalendarTabBuilder, SettingsConnectionTabBuilder, UiStyleHelper).
+#    - Korvaa kaikki 5 `AnimatorListenerAdapter`-lohkoa `androidx.core.animation.addListener(onCancel = ..., onEnd = ...)`-
+#      kutsuilla (NativeShiftsSearchSheet, NativeStampFormSheet, NativeStampView, SettingsDialogComponents).
+#    - Poistaa turhiksi jääneet `Editable`, `TextWatcher`, `Animator` ja `AnimatorListenerAdapter` -importit.
+# 4. Paikallisten `dp()`-kääreiden ja `PREFS_NAME`-aliasten siivous:
+#    - Poistaa turhat `dp()`-metodit/paikallisfunktiot (MainActivity, QuickStampActivity, NativeRequestsView,
+#      NativeShiftsView, NativeStampView) ja korvaa `YearlyReportHelper.kt`:n käsinlasketun `density`-kaavan
+#      `context.dp(v)`-kutsulla.
+#    - Poistaa kaikki 25 paikallista `private const val PREFS_NAME = ShiftDomainUtils.PREFS_NAME` -aliasta,
+#      korvaa `getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)`-kutsut `numeronPrefs()`-kutsulla
+#      ja poistaa tarpeettomaksi jäävät `android.content.Context`-importit.
+# 5. Täysien pakettipolkujen (FQN) siirto importteihin:
+#    - Siivoaa sisäiset FQN-viittaukset (DemoModeHelper, FinnishMunicipalities, NativeShiftsDialogs,
+#      NativeShiftsGridRenderer, NativeShiftsSearchSheet, QuickStampGreetingHelper, ShiftDomainUtils,
+#      ShiftReminderReceiver, ShiftSummaryCardsHelper).
 #
 # Huom: app/build.gradle.kts-versiota ei koroteta, koska .github/workflows/build.yml hoitaa versionkorotuksen.
 
+import re
 import sys
 from pathlib import Path
 
@@ -57,6 +57,18 @@ def write_text_keep_nl(path: Path, content: str, nl: str) -> None:
     path.write_bytes(out.encode("utf-8"))
 
 
+def write_new_file_if_changed(path: Path, content: str) -> bool:
+    norm = content.replace("\r\n", "\n")
+    if path.exists():
+        cur = path.read_bytes().decode("utf-8").replace("\r\n", "\n")
+        if cur == norm:
+            print(f"  [OK - jo sovellettu] {path.name}")
+            return False
+    path.write_bytes(norm.encode("utf-8"))
+    print(f"  [LUOTU/PÄIVITETTY] {path.name}")
+    return True
+
+
 def ensure_import(text: str, imp: str) -> str:
     if f"import {imp}" in text:
         return text
@@ -71,1150 +83,853 @@ def ensure_import(text: str, imp: str) -> str:
     return text
 
 
-YEARLY_SHOW_AND_EXPORT = r'''    @Volatile
-    private var isExporting: Boolean = false
+def remove_import(text: str, imp: str) -> str:
+    return text.replace(f"import {imp}\n", "")
 
-    fun showDialog(context: Context, initialYear: Int = LocalDate.now().year) {
-        val density = context.resources.displayMetrics.density
-        fun dp(v: Int): Int = (v * density).toInt()
 
-        val appCtx = context.applicationContext
-        val en = DemoModeHelper.isEnglish(context)
+def remove_import_if_unused(text: str, imp: str) -> str:
+    line = f"import {imp}\n"
+    if line not in text:
+        return text
+    sym = imp.split(".")[-1]
+    body = "\n".join(l for l in text.splitlines() if not l.startswith("import "))
+    if not re.search(rf"\b{re.escape(sym)}\b", body):
+        return text.replace(line, "")
+    return text
+
+
+DAY_EXTRAS_DIALOGS_KT = r'''package fi.numeron.vuorovahti
+
+import android.content.Context
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.text.InputType
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.View
+import android.widget.Button
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.LinearLayout.HORIZONTAL
+import android.widget.LinearLayout.LayoutParams
+import android.widget.LinearLayout.VERTICAL
+import android.widget.TextView
+import android.widget.Toast
+import java.time.LocalDate
+import java.util.Locale
+
+/**
+ * Päiväkohtaisten muistiinpanojen ja euromääräisten kertakorvausten (esim. hälytysraha)
+ * valinta- ja muokkausdialogit (erotettu NativeShiftsWeekListSheet.kt-tiedostosta).
+ */
+internal object DayExtrasDialogs {
+
+    fun showAddChooserDialog(
+        context: Context,
+        date: LocalDate,
+        onChanged: () -> Unit
+    ) {
+        val existingNote = DayNotesManager.getNote(context, date)
+        val existingComp = DayNotesManager.getCompensation(context, date)
+        val accentColor = UiStyleHelper.parseColorCached(UiStyleHelper.accentHex(context))
         val altBg = UiStyleHelper.cardAltHex(context)
-        val btnBg = UiStyleHelper.headerCellHex(context)
-        val accentHex = UiStyleHelper.accentHex(context)
-        val accentColor = UiStyleHelper.parseColorCached(accentHex)
         val primaryColor = UiStyleHelper.parseColorCached(UiStyleHelper.textPrimaryHex(context))
-        val secondaryColor = UiStyleHelper.parseColorCached(UiStyleHelper.textSecondaryHex(context))
         val mutedColor = UiStyleHelper.parseColorCached(UiStyleHelper.textMutedHex(context))
 
-        var selectedYear = initialYear
-        var currentReport: YearlyReportData? = null
-        var loadSeq = 0
-
-        val root = LinearLayout(context).apply {
+        val chooserRoot = LinearLayout(context).apply {
             orientation = VERTICAL
-            setPadding(dp(20), dp(4), dp(20), dp(8))
+            setPadding(dp(20), dp(6), dp(20), dp(10))
         }
-
-        root.addView(
+        chooserRoot.addView(
             TextView(context).apply {
-                text = DemoModeHelper.str(context, R.string.yearly_report_title)
+                text = "${DemoModeHelper.str(context, R.string.day_add_menu_title)} • ${date.format(ShiftDomainUtils.FMT_DATE_PADDED)}"
                 setTextColor(accentColor)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
                 setTypeface(typeface, Typeface.BOLD)
-                isAllCaps = true
                 letterSpacing = 0.06f
+                setPadding(0, 0, 0, dp(10))
             }
         )
+        val chooserDialog = UiStyleHelper.createBottomSheetDialog(context, chooserRoot)
 
-        val yearRow = LinearLayout(context).apply {
-            orientation = HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, dp(8), 0, dp(10))
-        }
-        val yearTitleTv = TextView(context).apply {
-            setTextColor(primaryColor)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
-            setTypeface(typeface, Typeface.BOLD)
-            gravity = Gravity.CENTER
-            UiStyleHelper.applyTabularNums(this)
-        }
-        val contentHost = LinearLayout(context).apply { orientation = VERTICAL }
-
-        val btnRow = LinearLayout(context).apply {
-            orientation = HORIZONTAL
-            setPadding(0, dp(10), 0, dp(4))
-        }
-        val btnCsv = Button(context).apply {
-            text = DemoModeHelper.str(context, R.string.yearly_export_csv)
-            isAllCaps = false
-            setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
-            setTypeface(typeface, Typeface.BOLD)
-            background = UiStyleHelper.rippleGradientRoundedBg(context, "#2090D8", "#1675B5", 12f)
-            isEnabled = false
-            alpha = 0.55f
-        }
-        val btnPdf = Button(context).apply {
-            text = DemoModeHelper.str(context, R.string.yearly_export_pdf)
-            isAllCaps = false
-            setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
-            setTypeface(typeface, Typeface.BOLD)
-            background = UiStyleHelper.rippleGradientRoundedBg(context, "#16A34A", "#15803D", 12f)
-            isEnabled = false
-            alpha = 0.55f
-        }
-
-        val scroll = ScrollView(context).apply {
-            addView(contentHost)
-        }
-
-        val dialog = UiStyleHelper.createBottomSheetDialog(context, root)
-
-        fun bindReport(report: YearlyReportData) {
-            currentReport = report
-            btnCsv.isEnabled = true
-            btnCsv.alpha = 1f
-            btnPdf.isEnabled = true
-            btnPdf.alpha = 1f
-            contentHost.removeAllViews()
-
-            val hoursStr = PeriodBalanceManager.formatHoursDecimal(report.totalMinutes, en)
-            val summaryBox = LinearLayout(context).apply {
-                orientation = VERTICAL
-                background = UiStyleHelper.hairlineBg(context, altBg, 12f)
-                setPadding(dp(12), dp(10), dp(12), dp(10))
-            }
-
-            fun addStatRow(label: String, value: String) {
-                val r = LinearLayout(context).apply {
-                    orientation = HORIZONTAL
-                    setPadding(0, dp(2), 0, dp(2))
+        fun addChoiceRow(title: String, sub: String, badgeColorHex: String, onPick: () -> Unit) {
+            val row = LinearLayout(context).apply {
+                orientation = HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                background = UiStyleHelper.rippleHairlineBg(context, altBg, 12f)
+                setPadding(dp(14), dp(12), dp(14), dp(12))
+                setOnClickListener {
+                    UiStyleHelper.performTickHaptic(it)
+                    chooserDialog.dismiss()
+                    onPick()
                 }
-                r.addView(
-                    TextView(context).apply {
-                        text = label
-                        setTextColor(secondaryColor)
-                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-                    },
-                    LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)
-                )
-                r.addView(
-                    TextView(context).apply {
-                        text = value
-                        setTextColor(primaryColor)
-                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-                        setTypeface(typeface, Typeface.BOLD)
-                        UiStyleHelper.applyTabularNums(this)
-                    }
-                )
-                summaryBox.addView(r)
             }
-
-            addStatRow(DemoModeHelper.str(context, R.string.yearly_stat_worked_days), "${report.workedDays}")
-            addStatRow(DemoModeHelper.str(context, R.string.yearly_stat_shifts_hours), "${report.totalShifts} • $hoursStr h")
-            addStatRow(
-                DemoModeHelper.str(context, R.string.yearly_stat_distribution),
-                DemoModeHelper.str(
-                    context,
-                    R.string.yearly_dist_fmt,
-                    report.morningCount,
-                    report.eveningCount,
-                    report.nightCount
-                )
-            )
-            addStatRow(DemoModeHelper.str(context, R.string.yearly_stat_sick_days), "${report.sickDays}")
-            addStatRow(DemoModeHelper.str(context, R.string.yearly_stat_other_abs), "${report.otherAbsenceDays}")
-            addStatRow(DemoModeHelper.str(context, R.string.yearly_stat_months_covered), "${report.coveredMonths} / 12")
-            contentHost.addView(summaryBox, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10) })
-
-            if (report.units.isNotEmpty()) {
-                contentHost.addView(
-                    TextView(context).apply {
-                        text = DemoModeHelper.str(context, R.string.yearly_units_header)
-                        setTextColor(accentColor)
-                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
-                        setTypeface(typeface, Typeface.BOLD)
-                        isAllCaps = true
-                        letterSpacing = 0.05f
-                        setPadding(0, dp(2), 0, dp(6))
-                    }
-                )
-                val unitsBox = LinearLayout(context).apply {
-                    orientation = VERTICAL
-                    background = UiStyleHelper.hairlineBg(context, altBg, 12f)
-                    setPadding(dp(12), dp(8), dp(12), dp(8))
+            val dot = View(context).apply {
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(UiStyleHelper.parseColorCached(badgeColorHex))
                 }
-                for (u in report.units) {
-                    val uHours = PeriodBalanceManager.formatHoursDecimal(u.totalMinutes, en)
-                    val row = LinearLayout(context).apply {
-                        orientation = HORIZONTAL
-                        setPadding(0, dp(3), 0, dp(3))
-                    }
-                    row.addView(
-                        TextView(context).apply {
-                            text = u.unitName
-                            setTextColor(primaryColor)
-                            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
-                            setTypeface(typeface, Typeface.BOLD)
-                        },
-                        LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)
-                    )
-                    row.addView(
-                        TextView(context).apply {
-                            text = DemoModeHelper.str(context, R.string.yearly_unit_row_val, u.workedDays, uHours)
-                            setTextColor(secondaryColor)
-                            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
-                            UiStyleHelper.applyTabularNums(this)
-                        }
-                    )
-                    unitsBox.addView(row)
-                }
-                contentHost.addView(unitsBox, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) })
-            } else {
-                contentHost.addView(
-                    TextView(context).apply {
-                        text = DemoModeHelper.str(context, R.string.yearly_empty_hint)
-                        setTextColor(mutedColor)
-                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
-                        setPadding(0, dp(4), 0, dp(8))
-                    }
-                )
             }
-
-            contentHost.addView(
+            row.addView(dot, LayoutParams(context.dp(9), context.dp(9)).apply { marginEnd = context.dp(12) })
+            val textCol = LinearLayout(context).apply { orientation = VERTICAL }
+            textCol.addView(
                 TextView(context).apply {
-                    text = DemoModeHelper.str(context, R.string.yearly_cache_hint)
+                    text = title
+                    setTextColor(primaryColor)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+                    setTypeface(typeface, Typeface.BOLD)
+                }
+            )
+            textCol.addView(
+                TextView(context).apply {
+                    text = sub
                     setTextColor(mutedColor)
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-                    setPadding(0, dp(2), 0, dp(8))
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                    setPadding(0, dp(2), 0, 0)
                 }
             )
+            row.addView(textCol, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+            chooserRoot.addView(row, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { bottomMargin = context.dp(8) })
         }
 
-        fun renderYear() {
-            val targetYear = selectedYear
-            val seq = ++loadSeq
-            yearTitleTv.text = targetYear.toString()
-            currentReport = null
-            btnCsv.isEnabled = false
-            btnCsv.alpha = 0.55f
-            btnPdf.isEnabled = false
-            btnPdf.alpha = 0.55f
-            contentHost.removeAllViews()
-            contentHost.addView(
-                ProgressBar(context).apply {
-                    isIndeterminate = true
-                    indeterminateTintList = ColorStateList.valueOf(accentColor)
-                    setPadding(0, dp(32), 0, dp(32))
-                },
-                LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
-                    gravity = Gravity.CENTER_HORIZONTAL
-                }
-            )
-            AppCoroutines.launchIo {
-                val computed = computeReport(appCtx, targetYear)
-                withContext(Dispatchers.Main) {
-                    val hostAct = context as? Activity
-                    if (hostAct != null && (hostAct.isFinishing || hostAct.isDestroyed)) return@withContext
-                    if (dialog.isShowing && seq == loadSeq) {
-                        bindReport(computed)
-                    }
+        addChoiceRow(
+            title = DemoModeHelper.str(
+                context,
+                if (existingNote.isNotEmpty()) R.string.day_add_opt_note_edit else R.string.day_add_opt_note
+            ),
+            sub = DemoModeHelper.str(context, R.string.day_add_opt_note_sub),
+            badgeColorHex = "#F59E0B"
+        ) { showNoteEditorDialog(context, date, onChanged) }
+
+        addChoiceRow(
+            title = DemoModeHelper.str(
+                context,
+                if (existingComp != null) R.string.day_add_opt_comp_edit else R.string.day_add_opt_comp
+            ),
+            sub = DemoModeHelper.str(context, R.string.day_add_opt_comp_sub),
+            badgeColorHex = "#10B981"
+        ) { showCompensationEditorDialog(context, date, onChanged) }
+
+        chooserDialog.show()
+    }
+
+    fun showNoteEditorDialog(
+        context: Context,
+        date: LocalDate,
+        onChanged: () -> Unit
+    ) {
+        val existingNote = DayNotesManager.getNote(context, date)
+        val accentColor = UiStyleHelper.parseColorCached(UiStyleHelper.accentHex(context))
+        val altBg = UiStyleHelper.cardAltHex(context)
+        val primaryColor = UiStyleHelper.parseColorCached(UiStyleHelper.textPrimaryHex(context))
+        val mutedColor = UiStyleHelper.parseColorCached(UiStyleHelper.textMutedHex(context))
+
+        val noteRoot = LinearLayout(context).apply {
+            orientation = VERTICAL
+            setPadding(dp(20), dp(6), dp(20), dp(10))
+        }
+        noteRoot.addView(
+            TextView(context).apply {
+                text = "${DemoModeHelper.str(context, R.string.day_note_dialog_title)} • ${date.format(ShiftDomainUtils.FMT_DATE_PADDED)}"
+                setTextColor(accentColor)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                setTypeface(typeface, Typeface.BOLD)
+                letterSpacing = 0.06f
+                setPadding(0, 0, 0, dp(10))
+            }
+        )
+        val noteEdit = EditText(context).apply {
+            setText(existingNote)
+            hint = DemoModeHelper.str(context, R.string.day_note_hint)
+            setTextColor(primaryColor)
+            setHintTextColor(mutedColor)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            minLines = 3
+            maxLines = 6
+            gravity = Gravity.TOP or Gravity.START
+            background = UiStyleHelper.hairlineBg(context, altBg, 10f)
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+        }
+        noteRoot.addView(noteEdit, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { bottomMargin = context.dp(12) })
+        val noteDialog = UiStyleHelper.createBottomSheetDialog(context, noteRoot)
+        val btnRow = LinearLayout(context).apply { orientation = HORIZONTAL }
+        if (existingNote.isNotEmpty()) {
+            val (negBg, negBd, negFg) = UiStyleHelper.negativeColors(context)
+            val btnDel = Button(context).apply {
+                text = DemoModeHelper.str(context, R.string.day_note_delete)
+                isAllCaps = false
+                setTextColor(UiStyleHelper.parseColorCached(negFg))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+                setTypeface(typeface, Typeface.BOLD)
+                background = UiStyleHelper.rippleHairlineBg(context, negBg, 10f, strokeHex = negBd)
+                setOnClickListener {
+                    UiStyleHelper.performTickHaptic(it)
+                    DayNotesManager.setNote(context, date, "")
+                    noteDialog.dismiss()
+                    onChanged()
                 }
             }
+            btnRow.addView(btnDel, LayoutParams(0, context.dp(42), 1f).apply { marginEnd = context.dp(8) })
         }
-
-        val btnPrev = Button(context).apply {
-            text = "◀"
-            setTextColor(primaryColor)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-            background = UiStyleHelper.rippleHairlineBg(context, btnBg, 10f)
+        val btnSave = Button(context).apply {
+            text = DemoModeHelper.str(context, R.string.day_note_save)
+            isAllCaps = false
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+            setTypeface(typeface, Typeface.BOLD)
+            background = UiStyleHelper.rippleGradientRoundedBg(context, "#2090D8", "#1675B5", 10f)
             setOnClickListener {
                 UiStyleHelper.performTickHaptic(it)
-                selectedYear--
-                renderYear()
+                DayNotesManager.setNote(context, date, noteEdit.text?.toString().orEmpty())
+                noteDialog.dismiss()
+                onChanged()
             }
         }
-        val btnNext = Button(context).apply {
-            text = "▶"
+        btnRow.addView(btnSave, LayoutParams(0, context.dp(42), 1f))
+        noteRoot.addView(btnRow, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        noteDialog.show()
+    }
+
+    fun showCompensationEditorDialog(
+        context: Context,
+        date: LocalDate,
+        onChanged: () -> Unit
+    ) {
+        val existingComp = DayNotesManager.getCompensation(context, date)
+        val en = DemoModeHelper.isEnglish(context)
+        val accentColor = UiStyleHelper.parseColorCached(UiStyleHelper.accentHex(context))
+        val altBg = UiStyleHelper.cardAltHex(context)
+        val btnBg = UiStyleHelper.headerCellHex(context)
+        val primaryColor = UiStyleHelper.parseColorCached(UiStyleHelper.textPrimaryHex(context))
+        val softColor = UiStyleHelper.parseColorCached(UiStyleHelper.textSoftHex(context))
+        val mutedColor = UiStyleHelper.parseColorCached(UiStyleHelper.textMutedHex(context))
+
+        val compRoot = LinearLayout(context).apply {
+            orientation = VERTICAL
+            setPadding(dp(20), dp(6), dp(20), dp(10))
+        }
+        compRoot.addView(
+            TextView(context).apply {
+                text = "${DemoModeHelper.str(context, R.string.day_comp_dialog_title)} • ${date.format(ShiftDomainUtils.FMT_DATE_PADDED)}"
+                setTextColor(accentColor)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                setTypeface(typeface, Typeface.BOLD)
+                letterSpacing = 0.06f
+                setPadding(0, 0, 0, dp(4))
+            }
+        )
+        compRoot.addView(
+            TextView(context).apply {
+                text = DemoModeHelper.str(context, R.string.day_comp_dialog_sub)
+                setTextColor(mutedColor)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                setPadding(0, 0, 0, dp(10))
+            }
+        )
+        compRoot.addView(
+            TextView(context).apply {
+                text = DemoModeHelper.str(context, R.string.day_comp_amount_label)
+                setTextColor(softColor)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                setTypeface(typeface, Typeface.BOLD)
+                setPadding(0, 0, 0, dp(4))
+            }
+        )
+        val amountEdit = EditText(context).apply {
+            inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
+            hint = "130"
             setTextColor(primaryColor)
+            setHintTextColor(mutedColor)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+            background = UiStyleHelper.hairlineBg(context, altBg, 10f)
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            if (existingComp != null) {
+                val sep = if (en) "." else ","
+                setText(String.format(Locale.US, "%.2f", existingComp.amountEuros).replace(".", sep))
+            }
+        }
+        compRoot.addView(amountEdit, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { bottomMargin = context.dp(10) })
+
+        compRoot.addView(
+            TextView(context).apply {
+                text = DemoModeHelper.str(context, R.string.day_comp_label_field)
+                setTextColor(softColor)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                setTypeface(typeface, Typeface.BOLD)
+                setPadding(0, 0, 0, dp(4))
+            }
+        )
+        val labelEdit = EditText(context).apply {
+            setText(existingComp?.label.orEmpty())
+            hint = DemoModeHelper.str(context, R.string.day_comp_label_hint)
+            setTextColor(primaryColor)
+            setHintTextColor(mutedColor)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-            background = UiStyleHelper.rippleHairlineBg(context, btnBg, 10f)
+            background = UiStyleHelper.hairlineBg(context, altBg, 10f)
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+        }
+        compRoot.addView(labelEdit, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { bottomMargin = context.dp(8) })
+
+        val presetsRow = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            setPadding(0, 0, 0, dp(12))
+        }
+        val presetLabels = listOf(
+            DemoModeHelper.str(context, R.string.day_comp_preset_callout),
+            DemoModeHelper.str(context, R.string.day_comp_preset_swap)
+        )
+        for (preset in presetLabels) {
+            val pChip = TextView(context).apply {
+                text = preset
+                setTextColor(softColor)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                setTypeface(typeface, Typeface.BOLD)
+                background = UiStyleHelper.rippleHairlineBg(context, btnBg, 99f)
+                setPadding(dp(10), dp(5), dp(10), dp(5))
+                setOnClickListener {
+                    UiStyleHelper.performTickHaptic(it)
+                    labelEdit.setText(preset)
+                    labelEdit.setSelection(preset.length)
+                }
+            }
+            presetsRow.addView(pChip, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply { marginEnd = context.dp(6) })
+        }
+        compRoot.addView(presetsRow)
+
+        val compDialog = UiStyleHelper.createBottomSheetDialog(context, compRoot)
+        val btnRow = LinearLayout(context).apply { orientation = HORIZONTAL }
+        if (existingComp != null) {
+            val (negBg, negBd, negFg) = UiStyleHelper.negativeColors(context)
+            val btnDel = Button(context).apply {
+                text = DemoModeHelper.str(context, R.string.day_note_delete)
+                isAllCaps = false
+                setTextColor(UiStyleHelper.parseColorCached(negFg))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+                setTypeface(typeface, Typeface.BOLD)
+                background = UiStyleHelper.rippleHairlineBg(context, negBg, 10f, strokeHex = negBd)
+                setOnClickListener {
+                    UiStyleHelper.performTickHaptic(it)
+                    DayNotesManager.clearCompensation(context, date)
+                    compDialog.dismiss()
+                    onChanged()
+                }
+            }
+            btnRow.addView(btnDel, LayoutParams(0, context.dp(42), 1f).apply { marginEnd = context.dp(8) })
+        }
+        val btnSave = Button(context).apply {
+            text = DemoModeHelper.str(context, R.string.day_note_save)
+            isAllCaps = false
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+            setTypeface(typeface, Typeface.BOLD)
+            background = UiStyleHelper.rippleGradientRoundedBg(context, "#2090D8", "#1675B5", 10f)
             setOnClickListener {
                 UiStyleHelper.performTickHaptic(it)
-                selectedYear++
-                renderYear()
+                val parsed = ShiftDomainUtils.parsePositiveDecimal(amountEdit.text?.toString())
+                if (parsed == null) {
+                    Toast.makeText(context, DemoModeHelper.str(context, R.string.day_comp_invalid_amount), Toast.LENGTH_SHORT).show()
+                    return@setOnClickListener
+                }
+                DayNotesManager.setCompensation(context, date, parsed, labelEdit.text?.toString().orEmpty())
+                compDialog.dismiss()
+                onChanged()
             }
         }
-        yearRow.addView(btnPrev, LayoutParams(dp(44), dp(36)))
-        yearRow.addView(yearTitleTv, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
-        yearRow.addView(btnNext, LayoutParams(dp(44), dp(36)))
-        root.addView(yearRow)
-        root.addView(scroll, LayoutParams(LayoutParams.MATCH_PARENT, dp(320)))
-
-        btnCsv.setOnClickListener {
-            val rep = currentReport ?: return@setOnClickListener
-            UiStyleHelper.performTickHaptic(it)
-            exportCsv(context, rep)
-        }
-        btnPdf.setOnClickListener {
-            val rep = currentReport ?: return@setOnClickListener
-            UiStyleHelper.performTickHaptic(it)
-            exportPdf(context, rep)
-        }
-        btnRow.addView(btnCsv, LayoutParams(0, dp(42), 1f).apply { marginEnd = dp(8) })
-        btnRow.addView(btnPdf, LayoutParams(0, dp(42), 1f))
-        root.addView(btnRow)
-
-        dialog.show()
-        renderYear()
-    }
-
-    private fun csvEscape(raw: String): String {
-        val cleaned = raw.replace("\r", " ").replace("\n", " ")
-        return if (cleaned.contains(';') || cleaned.contains('"')) {
-            val doubled = cleaned.replace("\"", "\"\"")
-            "\"$doubled\""
-        } else {
-            cleaned
-        }
-    }
-
-    fun exportCsv(context: Context, report: YearlyReportData) {
-        if (isExporting) return
-        isExporting = true
-        val appCtx = context.applicationContext
-        AppCoroutines.launchIo {
-            val outFile = try {
-                val en = DemoModeHelper.isEnglish(appCtx)
-                val sb = StringBuilder()
-                sb.append('\uFEFF')
-                sb.appendLine("${DemoModeHelper.str(appCtx, R.string.yearly_report_title)};${report.year}")
-                sb.appendLine("${DemoModeHelper.str(appCtx, R.string.yearly_stat_worked_days)};${report.workedDays}")
-                sb.appendLine("${DemoModeHelper.str(appCtx, R.string.yearly_stat_shifts_hours)};${report.totalShifts};${PeriodBalanceManager.formatHoursDecimal(report.totalMinutes, en)} h")
-                sb.appendLine("${DemoModeHelper.str(appCtx, R.string.yearly_stat_sick_days)};${report.sickDays}")
-                sb.appendLine("${DemoModeHelper.str(appCtx, R.string.yearly_stat_other_abs)};${report.otherAbsenceDays}")
-                sb.appendLine()
-                sb.appendLine(DemoModeHelper.str(appCtx, R.string.yearly_csv_units_header))
-                for (u in report.units) {
-                    val hStr = PeriodBalanceManager.formatHoursDecimal(u.totalMinutes, en)
-                    sb.appendLine("${csvEscape(u.unitName)};${u.workedDays};${u.shiftCount};$hStr")
-                }
-                sb.appendLine()
-                sb.appendLine(DemoModeHelper.str(appCtx, R.string.yearly_csv_shifts_header))
-                for (r in report.rows) {
-                    val hStr = PeriodBalanceManager.formatHoursDecimal(r.durationMinutes, en)
-                    sb.appendLine(
-                        "${r.date.format(ShiftDomainUtils.FMT_DATE_PADDED)};${r.startText};${r.endText};$hStr;${csvEscape(r.shiftType)};${csvEscape(r.unitName)};${csvEscape(r.note)}"
-                    )
-                }
-                val outDir = ShiftDomainUtils.sharedSchedulesDir(appCtx)
-                File(outDir, "vuosikooste-${report.year}.csv").apply {
-                    writeText(sb.toString(), Charsets.UTF_8)
-                }
-            } catch (_: Exception) {
-                null
-            }
-            withContext(Dispatchers.Main) {
-                try {
-                    val hostAct = context as? Activity
-                    if (hostAct != null && (hostAct.isFinishing || hostAct.isDestroyed)) return@withContext
-                    if (outFile == null) {
-                        Toast.makeText(hostAct ?: appCtx, DemoModeHelper.str(appCtx, R.string.yearly_export_failed), Toast.LENGTH_LONG).show()
-                        return@withContext
-                    }
-                    ShiftDomainUtils.shareFileViaProvider(hostAct ?: appCtx, outFile, "text/csv")
-                } catch (_: Exception) {
-                    Toast.makeText(appCtx, DemoModeHelper.str(appCtx, R.string.yearly_export_failed), Toast.LENGTH_LONG).show()
-                } finally {
-                    isExporting = false
-                }
-            }
-        }
-    }
-
-    fun exportPdf(context: Context, report: YearlyReportData) {
-        if (isExporting) return
-        isExporting = true
-        val appCtx = context.applicationContext
-        AppCoroutines.launchIo {
-            val outFile = try {
-                val pdf = PdfDocument()
-                try {
-                    val en = DemoModeHelper.isEnglish(appCtx)
-                    val pageW = 595
-                    val pageH = 842
-                    val margin = 42f
-                    var pageNum = 1
-
-                    var page = pdf.startPage(PdfDocument.PageInfo.Builder(pageW, pageH, pageNum).create())
-                    var canvas = page.canvas
-                    var y = 52f
-
-                    val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                        color = Color.parseColor("#0F172A")
-                        textSize = 18f
-                        typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-                    }
-                    val subPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                        color = Color.parseColor("#475569")
-                        textSize = 10.5f
-                    }
-                    val secPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                        color = Color.parseColor("#1D4ED8")
-                        textSize = 12f
-                        typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-                    }
-                    val bodyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                        color = Color.parseColor("#1E293B")
-                        textSize = 10.5f
-                    }
-                    val boldPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                        color = Color.parseColor("#0F172A")
-                        textSize = 10.5f
-                        typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-                    }
-                    val linePaint = Paint().apply {
-                        color = Color.parseColor("#CBD5E1")
-                        strokeWidth = 1f
-                    }
-
-                    fun ensureSpace(needed: Float) {
-                        if (y + needed > pageH - 42f) {
-                            pdf.finishPage(page)
-                            pageNum++
-                            page = pdf.startPage(PdfDocument.PageInfo.Builder(pageW, pageH, pageNum).create())
-                            canvas = page.canvas
-                            y = 48f
-                        }
-                    }
-
-                    canvas.drawText("${DemoModeHelper.str(appCtx, R.string.yearly_report_title)} ${report.year}", margin, y, titlePaint)
-                    y += 18f
-                    canvas.drawText(
-                        "${DemoModeHelper.str(appCtx, R.string.app_name)} • ${LocalDate.now().format(ShiftDomainUtils.FMT_DATE_PADDED)}",
-                        margin,
-                        y,
-                        subPaint
-                    )
-                    y += 14f
-                    canvas.drawLine(margin, y, pageW - margin, y, linePaint)
-                    y += 22f
-
-                    val totalHoursStr = PeriodBalanceManager.formatHoursDecimal(report.totalMinutes, en)
-                    val summaryPairs = listOf(
-                        DemoModeHelper.str(appCtx, R.string.yearly_stat_worked_days) to "${report.workedDays}",
-                        DemoModeHelper.str(appCtx, R.string.yearly_stat_shifts_hours) to "${report.totalShifts} ($totalHoursStr h)",
-                        DemoModeHelper.str(appCtx, R.string.yearly_stat_distribution) to DemoModeHelper.str(
-                            appCtx, R.string.yearly_dist_fmt, report.morningCount, report.eveningCount, report.nightCount
-                        ),
-                        DemoModeHelper.str(appCtx, R.string.yearly_stat_sick_days) to "${report.sickDays}",
-                        DemoModeHelper.str(appCtx, R.string.yearly_stat_other_abs) to "${report.otherAbsenceDays}",
-                        DemoModeHelper.str(appCtx, R.string.yearly_stat_months_covered) to "${report.coveredMonths} / 12"
-                    )
-                    for ((k, v) in summaryPairs) {
-                        canvas.drawText(k, margin, y, bodyPaint)
-                        canvas.drawText(v, 280f, y, boldPaint)
-                        y += 16f
-                    }
-
-                    y += 14f
-                    ensureSpace(40f)
-                    canvas.drawText(DemoModeHelper.str(appCtx, R.string.yearly_units_header), margin, y, secPaint)
-                    y += 16f
-                    canvas.drawLine(margin, y - 6f, pageW - margin, y - 6f, linePaint)
-                    for (u in report.units) {
-                        ensureSpace(18f)
-                        val uHours = PeriodBalanceManager.formatHoursDecimal(u.totalMinutes, en)
-                        canvas.drawText(u.unitName.take(42), margin, y, boldPaint)
-                        canvas.drawText(DemoModeHelper.str(appCtx, R.string.yearly_unit_row_val, u.workedDays, uHours), 340f, y, bodyPaint)
-                        y += 16f
-                    }
-
-                    if (report.rows.isNotEmpty()) {
-                        y += 14f
-                        ensureSpace(40f)
-                        canvas.drawText(DemoModeHelper.str(appCtx, R.string.yearly_pdf_shifts_header), margin, y, secPaint)
-                        y += 16f
-                        canvas.drawLine(margin, y - 6f, pageW - margin, y - 6f, linePaint)
-                        for (r in report.rows) {
-                            ensureSpace(16f)
-                            val dateStr = r.date.format(ShiftDomainUtils.FMT_DATE_PADDED)
-                            val lineText = "$dateStr  ${r.startText}–${r.endText}  ${r.shiftType}  •  ${r.unitName.take(28)}"
-                            canvas.drawText(lineText, margin, y, bodyPaint)
-                            y += 14f
-                            if (r.note.isNotBlank()) {
-                                ensureSpace(14f)
-                                canvas.drawText("    ${r.note.take(70)}", margin, y, subPaint)
-                                y += 13f
-                            }
-                        }
-                    }
-
-                    pdf.finishPage(page)
-
-                    val outDir = ShiftDomainUtils.sharedSchedulesDir(appCtx)
-                    val file = File(outDir, "vuosikooste-${report.year}.pdf")
-                    FileOutputStream(file).use { fos -> pdf.writeTo(fos) }
-                    file
-                } finally {
-                    pdf.close()
-                }
-            } catch (_: Exception) {
-                null
-            }
-            withContext(Dispatchers.Main) {
-                try {
-                    val hostAct = context as? Activity
-                    if (hostAct != null && (hostAct.isFinishing || hostAct.isDestroyed)) return@withContext
-                    if (outFile == null) {
-                        Toast.makeText(hostAct ?: appCtx, DemoModeHelper.str(appCtx, R.string.yearly_export_failed), Toast.LENGTH_LONG).show()
-                        return@withContext
-                    }
-                    ShiftDomainUtils.shareFileViaProvider(hostAct ?: appCtx, outFile, "application/pdf")
-                } catch (_: Exception) {
-                    Toast.makeText(appCtx, DemoModeHelper.str(appCtx, R.string.yearly_export_failed), Toast.LENGTH_LONG).show()
-                } finally {
-                    isExporting = false
-                }
-            }
-        }
+        btnRow.addView(btnSave, LayoutParams(0, context.dp(42), 1f))
+        compRoot.addView(btnRow, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        compDialog.show()
     }
 }
 '''
 
 
-def patch_yearly_report_helper(path: Path) -> bool:
+def patch_ui_style_helper(path: Path) -> bool:
     text, nl = read_text_keep_nl(path)
     orig = text
 
-    if "private var isExporting: Boolean = false" in text:
-        print("  [OK - jo sovellettu] YearlyReportHelper.kt")
-        return False
-
-    for imp in [
-        "android.app.Activity",
-        "android.content.res.ColorStateList",
-        "android.widget.ProgressBar",
-        "kotlinx.coroutines.Dispatchers",
-        "kotlinx.coroutines.withContext",
-    ]:
-        text = ensure_import(text, imp)
-
-    marker = "    fun showDialog(context: Context, initialYear: Int = LocalDate.now().year) {"
-    idx = text.find(marker)
-    if idx < 0:
-        print("  [VIRHE] showDialog-ankkuria ei löytynyt: YearlyReportHelper.kt")
-        return False
-
-    text = text[:idx] + YEARLY_SHOW_AND_EXPORT
-    if text != orig:
-        write_text_keep_nl(path, text, nl)
-        print("  [PÄIVITETTY] YearlyReportHelper.kt")
-        return True
-    return False
-
-
-def patch_settings_backup_manager(path: Path) -> bool:
-    text, nl = read_text_keep_nl(path)
-    orig = text
-
-    if "private var isExporting: Boolean = false" in text and "ShiftAllowanceHelper.invalidateSalaryCache()" in text:
-        print("  [OK - jo sovellettu] SettingsBackupManager.kt")
-        return False
-
-    for imp in [
-        "android.app.Activity",
-        "kotlinx.coroutines.Dispatchers",
-        "kotlinx.coroutines.withContext",
-    ]:
-        text = ensure_import(text, imp)
-
-    old_export_fn = """    fun exportAndShareBackup(context: Context) {
-        try {
-            val appCtx = context.applicationContext
-            val json = buildBackupJson(appCtx)
-            val outDir = ShiftDomainUtils.sharedSchedulesDir(appCtx)
-            val dateStr = LocalDate.now().toString()
-            val outFile = File(outDir, "numeron-vuorovahti-backup-$dateStr.json")
-            outFile.writeText(json.toString(2), Charsets.UTF_8)
-            ShiftDomainUtils.shareFileViaProvider(
-                context = context,
-                file = outFile,
-                mimeType = "application/json",
-                subject = outFile.name,
-                chooserTitle = DemoModeHelper.str(context, R.string.backup_export_chooser_title)
-            )
-        } catch (_: Exception) {
-            Toast.makeText(
-                context,
-                DemoModeHelper.str(context, R.string.backup_export_failed),
-                Toast.LENGTH_LONG
-            ).show()
-        }
-    }"""
-
-    new_export_fn = """    @Volatile
-    private var isExporting: Boolean = false
-
-    fun exportAndShareBackup(context: Context) {
-        if (isExporting) return
-        isExporting = true
-        val appCtx = context.applicationContext
-        AppCoroutines.launchIo {
-            val outFile = try {
-                val json = buildBackupJson(appCtx)
-                val outDir = ShiftDomainUtils.sharedSchedulesDir(appCtx)
-                val dateStr = LocalDate.now().toString()
-                File(outDir, "numeron-vuorovahti-backup-$dateStr.json").apply {
-                    writeText(json.toString(2), Charsets.UTF_8)
-                }
-            } catch (_: Exception) {
-                null
+    old_tw = """        editText.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+            override fun afterTextChanged(s: Editable?) {
+                update(s?.length ?: 0)
             }
-            withContext(Dispatchers.Main) {
-                try {
-                    val hostAct = context as? Activity
-                    if (hostAct != null && (hostAct.isFinishing || hostAct.isDestroyed)) return@withContext
-                    if (outFile == null) {
-                        Toast.makeText(
-                            hostAct ?: appCtx,
-                            DemoModeHelper.str(appCtx, R.string.backup_export_failed),
-                            Toast.LENGTH_LONG
-                        ).show()
-                        return@withContext
-                    }
-                    ShiftDomainUtils.shareFileViaProvider(
-                        context = hostAct ?: appCtx,
-                        file = outFile,
-                        mimeType = "application/json",
-                        subject = outFile.name,
-                        chooserTitle = DemoModeHelper.str(appCtx, R.string.backup_export_chooser_title)
-                    )
-                } catch (_: Exception) {
-                    Toast.makeText(
-                        appCtx,
-                        DemoModeHelper.str(appCtx, R.string.backup_export_failed),
-                        Toast.LENGTH_LONG
-                    ).show()
-                } finally {
-                    isExporting = false
-                }
-            }
-        }
-    }"""
+        })"""
+    new_tw = """        editText.doAfterTextChanged { s ->
+            update(s?.length ?: 0)
+        }"""
+    if old_tw in text:
+        text = text.replace(old_tw, new_tw, 1)
+        text = ensure_import(text, "androidx.core.widget.doAfterTextChanged")
+        text = remove_import(text, "android.text.Editable")
+        text = remove_import(text, "android.text.TextWatcher")
 
-    if old_export_fn in text:
-        text = text.replace(old_export_fn, new_export_fn, 1)
-
-    old_apply = "                editor.apply()\n            }"
-    new_apply = "                editor.apply()\n                ShiftAllowanceHelper.invalidateSalaryCache()\n            }"
-    if old_apply in text and "ShiftAllowanceHelper.invalidateSalaryCache()" not in text:
-        text = text.replace(old_apply, new_apply, 1)
+    if "internal fun Context.dp(value: Int): Int" not in text:
+        text = text.rstrip() + (
+            "\n\ninternal fun Context.dp(value: Int): Int = UiStyleHelper.dp(this, value)\n\n"
+            "internal fun View.dp(value: Int): Int = UiStyleHelper.dp(context, value)\n"
+        )
 
     if text != orig:
         write_text_keep_nl(path, text, nl)
-        print("  [PÄIVITETTY] SettingsBackupManager.kt")
+        print("  [PÄIVITETTY] UiStyleHelper.kt")
         return True
-    print("  [OK - jo sovellettu] SettingsBackupManager.kt")
+    print("  [OK - jo sovellettu] UiStyleHelper.kt")
     return False
 
 
-def patch_main_activity(path: Path) -> bool:
+def patch_shift_domain_utils(path: Path) -> bool:
     text, nl = read_text_keep_nl(path)
     orig = text
 
-    if "withContext(Dispatchers.IO) {\n                SettingsBackupManager.importFromUri(" in text:
-        print("  [OK - jo sovellettu] MainActivity.kt")
-        return False
+    if "java.time.YearMonth.now()" in text:
+        text = ensure_import(text, "java.time.YearMonth")
+        text = text.replace("java.time.YearMonth.now()", "YearMonth.now()")
 
-    old_launcher = """    private val backupImportLauncher = registerForActivityResult(
-        ActivityResultContracts.OpenDocument()
-    ) { uri ->
-        if (uri == null) return@registerForActivityResult
-        val res = SettingsBackupManager.importFromUri(this, uri)
-        if (res.success) {
-            Toast.makeText(
-                this,
-                DemoModeHelper.str(this, R.string.backup_import_ok, res.prefsCount, res.notesCount, res.periodsCount),
-                Toast.LENGTH_LONG
-            ).show()
-            val appCtx = applicationContext
-            AppCoroutines.launchIo {
-                ShiftReminderScheduler.scheduleShiftReminders(appCtx)
-                ShiftWidgetProvider.updateAllWidgets(appCtx)
-                QuickStampTileService.requestTileUpdate(appCtx)
-            }
-            if (!applyAppThemeColors()) {
-                navigateToTab(currentTab)
-            }
-        } else {
-            Toast.makeText(
-                this,
-                res.errorMessage ?: DemoModeHelper.str(this, R.string.backup_import_invalid),
-                Toast.LENGTH_LONG
-            ).show()
-        }
-    }"""
-
-    new_launcher = """    private val backupImportLauncher = registerForActivityResult(
-        ActivityResultContracts.OpenDocument()
-    ) { uri ->
-        if (uri == null) return@registerForActivityResult
-        val appCtx = applicationContext
-        scope.launch {
-            val res = withContext(Dispatchers.IO) {
-                SettingsBackupManager.importFromUri(appCtx, uri)
-            }
-            if (isFinishing || isDestroyed) return@launch
-            if (res.success) {
-                Toast.makeText(
-                    this@MainActivity,
-                    DemoModeHelper.str(this@MainActivity, R.string.backup_import_ok, res.prefsCount, res.notesCount, res.periodsCount),
-                    Toast.LENGTH_LONG
-                ).show()
-                AppCoroutines.launchIo {
-                    ShiftReminderScheduler.scheduleShiftReminders(appCtx)
-                    ShiftWidgetProvider.updateAllWidgets(appCtx)
-                    QuickStampTileService.requestTileUpdate(appCtx)
-                }
-                if (!applyAppThemeColors()) {
-                    navigateToTab(currentTab)
-                }
-            } else {
-                Toast.makeText(
-                    this@MainActivity,
-                    res.errorMessage ?: DemoModeHelper.str(this@MainActivity, R.string.backup_import_invalid),
-                    Toast.LENGTH_LONG
-                ).show()
-            }
-        }
-    }"""
-
-    if old_launcher in text:
-        text = text.replace(old_launcher, new_launcher, 1)
+    if "internal fun Context.numeronPrefs(): SharedPreferences" not in text:
+        text = ensure_import(text, "android.content.SharedPreferences")
+        text = text.rstrip() + (
+            "\n\ninternal fun Context.numeronPrefs(): SharedPreferences =\n"
+            "    getSharedPreferences(ShiftDomainUtils.PREFS_NAME, Context.MODE_PRIVATE)\n"
+        )
 
     if text != orig:
         write_text_keep_nl(path, text, nl)
-        print("  [PÄIVITETTY] MainActivity.kt")
+        print("  [PÄIVITETTY] ShiftDomainUtils.kt")
         return True
-    print("  [OK - jo sovellettu] MainActivity.kt")
+    print("  [OK - jo sovellettu] ShiftDomainUtils.kt")
     return False
 
 
-def patch_day_notes_manager(path: Path) -> bool:
+def patch_week_list_sheet(path: Path) -> bool:
     text, nl = read_text_keep_nl(path)
     orig = text
 
-    if "fun preload(context: Context)" in text and "private fun schedulePersistLocked(" in text:
-        print("  [OK - jo sovellettu] DayNotesManager.kt")
+    if "DayExtrasDialogs.showAddChooserDialog(" in text:
+        print("  [OK - jo sovellettu] NativeShiftsWeekListSheet.kt")
         return False
 
-    text = ensure_import(text, "android.os.Looper")
-
-    old_persist_pair = """    private fun persistLocked(context: Context, demo: Boolean) {
-        try {
-            ShiftDomainUtils.writeFileAtomically(storageFile(context, demo), buildNotesJsonLocked().toString())
-        } catch (_: Exception) {
-        }
-    }
-
-    private fun persistCompLocked(context: Context, demo: Boolean) {
-        try {
-            ShiftDomainUtils.writeFileAtomically(compStorageFile(context, demo), buildCompensationsJsonLocked().toString())
-        } catch (_: Exception) {
-        }
-    }"""
-
-    new_persist_pair = """    fun preload(context: Context) {
-        val demo = isDemo(context)
-        synchronized(lock) {
-            ensureLoadedLocked(context, demo)
-            ensureCompLoadedLocked(context, demo)
-        }
-    }
-
-    private fun persistLocked(context: Context, demo: Boolean) {
-        try {
-            ShiftDomainUtils.writeFileAtomically(storageFile(context, demo), buildNotesJsonLocked().toString())
-        } catch (_: Exception) {
-        }
-    }
-
-    private fun persistCompLocked(context: Context, demo: Boolean) {
-        try {
-            ShiftDomainUtils.writeFileAtomically(compStorageFile(context, demo), buildCompensationsJsonLocked().toString())
-        } catch (_: Exception) {
-        }
-    }
-
-    private fun schedulePersistLocked(context: Context, demo: Boolean) {
-        val appCtx = context.applicationContext
-        if (Looper.myLooper() == Looper.getMainLooper()) {
-            AppCoroutines.launchIo {
-                synchronized(lock) {
-                    if (loadedForDemo == demo) {
-                        persistLocked(appCtx, demo)
-                    }
-                }
-            }
-        } else {
-            persistLocked(appCtx, demo)
-        }
-    }
-
-    private fun schedulePersistCompLocked(context: Context, demo: Boolean) {
-        val appCtx = context.applicationContext
-        if (Looper.myLooper() == Looper.getMainLooper()) {
-            AppCoroutines.launchIo {
-                synchronized(lock) {
-                    if (compLoadedForDemo == demo) {
-                        persistCompLocked(appCtx, demo)
-                    }
-                }
-            }
-        } else {
-            persistCompLocked(appCtx, demo)
-        }
-    }"""
-
-    if old_persist_pair not in text:
-        print("  [VIRHE] persistLocked-ankkuria ei löytynyt: DayNotesManager.kt")
-        return False
-
-    text = text.replace(old_persist_pair, new_persist_pair, 1)
-    text = text.replace("            persistLocked(context, demo)", "            schedulePersistLocked(context, demo)")
-    text = text.replace("            persistCompLocked(context, demo)", "            schedulePersistCompLocked(context, demo)")
-    text = text.replace("                persistLocked(context, demo)", "                schedulePersistLocked(context, demo)")
-    text = text.replace("                persistCompLocked(context, demo)", "                schedulePersistCompLocked(context, demo)")
-
-    if text != orig:
-        write_text_keep_nl(path, text, nl)
-        print("  [PÄIVITETTY] DayNotesManager.kt")
-        return True
-    return False
-
-
-def patch_native_shifts_view(path: Path) -> bool:
-    text, nl = read_text_keep_nl(path)
-    orig = text
-
-    if "DayNotesManager.preload(context)" in text:
-        print("  [OK - jo sovellettu] NativeShiftsView.kt")
-        return False
+    s_idx = text.find("            fun openNoteEditorDialog() {")
+    e_idx = text.find("            val hasDayExtra = existingPersonalNote.isNotEmpty() || existingCompensation != null")
+    if s_idx >= 0 and e_idx > s_idx:
+        text = text[:s_idx] + text[e_idx:]
 
     text = text.replace(
-        "                        PeriodBalanceManager.preload(context)\n",
-        "                        PeriodBalanceManager.preload(context)\n                        DayNotesManager.preload(context)\n",
-    )
-    text = text.replace(
-        "                PeriodBalanceManager.preload(context)\n",
-        "                PeriodBalanceManager.preload(context)\n                DayNotesManager.preload(context)\n",
-    )
-    old_demo_branch = """        if (DemoModeHelper.isDemoEnabled(context)) {
-            swipeRefresh.isRefreshing = false"""
-    new_demo_branch = """        if (DemoModeHelper.isDemoEnabled(context)) {
-            val appCtx = context.applicationContext
-            AppCoroutines.launchIo { DayNotesManager.preload(appCtx) }
-            swipeRefresh.isRefreshing = false"""
-    if old_demo_branch in text:
-        text = text.replace(old_demo_branch, new_demo_branch, 1)
-
-    if text != orig:
-        write_text_keep_nl(path, text, nl)
-        print("  [PÄIVITETTY] NativeShiftsView.kt")
-        return True
-    print("  [OK - jo sovellettu] NativeShiftsView.kt")
-    return False
-
-
-def patch_shift_allowance_helper(path: Path) -> bool:
-    text, nl = read_text_keep_nl(path)
-    orig = text
-
-    if "fun invalidateSalaryCache()" in text:
-        print("  [OK - jo sovellettu] ShiftAllowanceHelper.kt")
-        return False
-
-    text = ensure_import(text, "org.json.JSONArray")
-    text = ensure_import(text, "org.json.JSONObject")
-
-    text = text.replace(
-        "fun formatMinutesAsHoursAndMins(context: android.content.Context, minutes: Int): String {",
-        "fun formatMinutesAsHoursAndMins(context: Context, minutes: Int): String {",
+        "                    openDayAddChooserDialog()",
+        """                    DayExtrasDialogs.showAddChooserDialog(context, entry.date) {
+                        renderCalendarGridIfChanged()
+                        renderEntries(entries, entry.date, cachedUserRequests)
+                    }""",
         1,
     )
-    text = text.replace("org.json.JSONArray(", "JSONArray(")
-    text = text.replace("org.json.JSONObject()", "JSONObject()")
-
-    old_clear_demo = """    private val EPOCH_DATE: LocalDate = LocalDate.of(1970, 1, 1)
-
-    private fun prefKey(context: Context, baseKey: String): String =
-        if (DemoModeHelper.isDemoEnabled(context)) "demo_$baseKey" else baseKey
-
-    fun clearDemoSalarySettings(context: Context) {
-        context.getSharedPreferences(ShiftDomainUtils.PREFS_NAME, Context.MODE_PRIVATE)
-            .edit()
-            .remove("demo_$PREF_SALARY_MODE")
-            .remove("demo_$PREF_SALARY_VALUE")
-            .remove("demo_$PREF_MONTHLY_DIVISOR")
-            .remove("demo_$PREF_SALARY_HISTORY")
-            .apply()
-    }"""
-
-    new_clear_demo = """    private val EPOCH_DATE: LocalDate = LocalDate.of(1970, 1, 1)
-    private val salaryCacheLock = Any()
-    private var cachedHistoryDemo: Boolean? = null
-    private var cachedHistoryEntries: List<SalaryHistoryEntry>? = null
-
-    fun invalidateSalaryCache() {
-        synchronized(salaryCacheLock) {
-            cachedHistoryDemo = null
-            cachedHistoryEntries = null
-        }
-    }
-
-    private fun prefKey(context: Context, baseKey: String): String =
-        if (DemoModeHelper.isDemoEnabled(context)) "demo_$baseKey" else baseKey
-
-    fun clearDemoSalarySettings(context: Context) {
-        context.getSharedPreferences(ShiftDomainUtils.PREFS_NAME, Context.MODE_PRIVATE)
-            .edit()
-            .remove("demo_$PREF_SALARY_MODE")
-            .remove("demo_$PREF_SALARY_VALUE")
-            .remove("demo_$PREF_MONTHLY_DIVISOR")
-            .remove("demo_$PREF_SALARY_HISTORY")
-            .apply()
-        invalidateSalaryCache()
-    }"""
-
-    if old_clear_demo not in text:
-        print("  [VIRHE] clearDemoSalarySettings-ankkuria ei löytynyt: ShiftAllowanceHelper.kt")
-        return False
-    text = text.replace(old_clear_demo, new_clear_demo, 1)
-
-    old_get_hist = """    fun getSalaryHistory(context: Context): List<SalaryHistoryEntry> {
-        val prefs = context.getSharedPreferences(ShiftDomainUtils.PREFS_NAME, Context.MODE_PRIVATE)"""
-    new_get_hist = """    fun getSalaryHistory(context: Context): List<SalaryHistoryEntry> {
-        val demo = DemoModeHelper.isDemoEnabled(context)
-        synchronized(salaryCacheLock) {
-            val cached = cachedHistoryEntries
-            if (cached != null && cachedHistoryDemo == demo) {
-                return cached
-            }
-        }
-        val prefs = context.getSharedPreferences(ShiftDomainUtils.PREFS_NAME, Context.MODE_PRIVATE)"""
-    if old_get_hist in text:
-        text = text.replace(old_get_hist, new_get_hist, 1)
-
-    old_ret_hist = """        return list.sortedBy { it.effectiveFrom }
-    }"""
-    new_ret_hist = """        val sorted = list.sortedBy { it.effectiveFrom }
-        synchronized(salaryCacheLock) {
-            cachedHistoryDemo = demo
-            cachedHistoryEntries = sorted
-        }
-        return sorted
-    }"""
-    if old_ret_hist in text:
-        text = text.replace(old_ret_hist, new_ret_hist, 1)
-
-    old_save_end = """        editor.apply()
-    }
-
-    fun clearSalarySettings(context: Context) {
-        context.getSharedPreferences(ShiftDomainUtils.PREFS_NAME, Context.MODE_PRIVATE)
-            .edit()
-            .remove(prefKey(context, PREF_SALARY_VALUE))
-            .remove(prefKey(context, PREF_SALARY_HISTORY))
-            .apply()
-    }"""
-    new_save_end = """        editor.apply()
-        invalidateSalaryCache()
-    }
-
-    fun clearSalarySettings(context: Context) {
-        context.getSharedPreferences(ShiftDomainUtils.PREFS_NAME, Context.MODE_PRIVATE)
-            .edit()
-            .remove(prefKey(context, PREF_SALARY_VALUE))
-            .remove(prefKey(context, PREF_SALARY_HISTORY))
-            .apply()
-        invalidateSalaryCache()
-    }"""
-    if old_save_end in text:
-        text = text.replace(old_save_end, new_save_end, 1)
+    text = text.replace(
+        "                            openNoteEditorDialog()",
+        """                            DayExtrasDialogs.showNoteEditorDialog(context, entry.date) {
+                                renderCalendarGridIfChanged()
+                                renderEntries(entries, entry.date, cachedUserRequests)
+                            }""",
+        1,
+    )
+    text = text.replace(
+        "                            openCompensationEditorDialog()",
+        """                            DayExtrasDialogs.showCompensationEditorDialog(context, entry.date) {
+                                renderCalendarGridIfChanged()
+                                renderEntries(entries, entry.date, cachedUserRequests)
+                            }""",
+        1,
+    )
+    text = remove_import(text, "android.widget.EditText")
 
     if text != orig:
         write_text_keep_nl(path, text, nl)
-        print("  [PÄIVITETTY] ShiftAllowanceHelper.kt")
+        print("  [PÄIVITETTY] NativeShiftsWeekListSheet.kt")
         return True
+    print("  [OK - jo sovellettu] NativeShiftsWeekListSheet.kt")
     return False
 
 
-def patch_grid_renderer(path: Path) -> bool:
-    text, nl = read_text_keep_nl(path)
-    orig = text
+def patch_ktx_and_fqns(pkg: Path) -> int:
+    changed = 0
 
-    if "fun placeOverlayView(" in text and "val compDotColor =" in text:
-        print("  [OK - jo sovellettu] NativeShiftsGridRenderer.kt")
-        return False
+    def edit_file(fname: str, transform) -> None:
+        nonlocal changed
+        p = pkg / fname
+        if not p.exists():
+            return
+        text, nl = read_text_keep_nl(p)
+        new_text = transform(text)
+        if new_text != text:
+            write_text_keep_nl(p, new_text, nl)
+            print(f"  [PÄIVITETTY] {fname}")
+            changed += 1
+        else:
+            print(f"  [OK - jo sovellettu] {fname}")
 
-    old_dot_color = '    val commentDotColor = UiStyleHelper.parseColorCached("#F59E0B")'
-    new_dot_color = (
-        '    val commentDotColor = UiStyleHelper.parseColorCached("#F59E0B")\n'
-        '    val compDotColor = UiStyleHelper.parseColorCached("#10B981")'
-    )
-    if old_dot_color in text and "val compDotColor =" not in text:
-        text = text.replace(old_dot_color, new_dot_color, 1)
-
-    text = text.replace(
-        'setColor(UiStyleHelper.parseColorCached("#F59E0B"))',
-        'setColor(commentDotColor)',
-    )
-    text = text.replace(
-        'setColor(UiStyleHelper.parseColorCached("#10B981"))',
-        'setColor(compDotColor)',
-    )
-
-    old_apply = """            val applySpanBounds: () -> Unit = {
-                val insetPx = dp(2)
-                val halfGapPx = dp(2)
-                for ((nSpan, nightTv) in nightSpanBindings) {
-                    val startCell = dayCells[nSpan.startOffset] ?: continue
-                    val endCell = dayCells[nSpan.endOffset] ?: continue
-                    val placeholder = nightPlaceholders[nSpan.startOffset] ?: nightPlaceholders[nSpan.endOffset] ?: continue
-                    val leftPx = if (nSpan.startsAtMidpoint) {
-                        startCell.left + (startCell.width / 2) + halfGapPx
-                    } else {
-                        startCell.left + dp(1)
-                    }
-                    val rightPx = if (nSpan.endsAtMidpoint) {
-                        endCell.left + (endCell.width / 2) - halfGapPx
-                    } else {
-                        endCell.right - dp(1)
-                    }
-                    val targetW = (rightPx - leftPx).coerceAtLeast(0)
-                    val targetH = placeholder.height
-                    val topPx = row.top + startCell.top + placeholder.top
-                    if (targetW > 0 && targetH > 0) {
-                        val lp = nightTv.layoutParams as FrameLayout.LayoutParams
-                        val changed = lp.width != targetW || lp.height != targetH || lp.leftMargin != leftPx || lp.topMargin != topPx
-                        if (changed) {
-                            lp.width = targetW
-                            lp.height = targetH
-                            lp.leftMargin = leftPx
-                            lp.topMargin = topPx
-                            nightTv.layoutParams = lp
-                            nightTv.requestLayout()
-                        }
-                        nightTv.measure(
-                            MeasureSpec.makeMeasureSpec(targetW, MeasureSpec.EXACTLY),
-                            MeasureSpec.makeMeasureSpec(targetH, MeasureSpec.EXACTLY)
-                        )
-                        nightTv.layout(leftPx, topPx, leftPx + targetW, topPx + targetH)
-                        if (nightTv.visibility != View.VISIBLE) {
-                            nightTv.visibility = View.VISIBLE
-                        }
-                    }
-                }
-                for ((span, spanTv, placeholder) in spanBindings) {
-                    val startCell = dayCells[span.startOffset] ?: continue
-                    val endCell = dayCells[span.endOffset] ?: continue
-                    val leftPx = if (span.continuesLeft) 0 else startCell.left + insetPx
-                    val rightPx = if (span.continuesRight) row.width else endCell.right - insetPx
-                    val targetW = (rightPx - leftPx).coerceAtLeast(0)
-                    val targetH = placeholder.height
-                    val topPx = row.top + startCell.top + placeholder.top
-                    if (targetW > 0 && targetH > 0) {
-                        val lp = spanTv.layoutParams as FrameLayout.LayoutParams
-                        val changed = lp.width != targetW || lp.height != targetH || lp.leftMargin != leftPx || lp.topMargin != topPx
-                        if (changed) {
-                            lp.width = targetW
-                            lp.height = targetH
-                            lp.leftMargin = leftPx
-                            lp.topMargin = topPx
-                            spanTv.layoutParams = lp
-                            spanTv.requestLayout()
-                        }
-                        spanTv.measure(
-                            MeasureSpec.makeMeasureSpec(targetW, MeasureSpec.EXACTLY),
-                            MeasureSpec.makeMeasureSpec(targetH, MeasureSpec.EXACTLY)
-                        )
-                        spanTv.layout(leftPx, topPx, leftPx + targetW, topPx + targetH)
-                        if (spanTv.visibility != View.VISIBLE) {
-                            spanTv.visibility = View.VISIBLE
-                        }
-                    }
-                }
+    def tf_requests_view(t: str) -> str:
+        old = """        editSearch.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                searchQuery = s?.toString().orEmpty()
+                notifyFiltersChanged()
             }
-            row.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
-                applySpanBounds()
-                row.post { applySpanBounds() }
-            }"""
+            override fun afterTextChanged(s: Editable?) {}
+        })"""
+        new = """        editSearch.doOnTextChanged { s, _, _, _ ->
+            searchQuery = s?.toString().orEmpty()
+            notifyFiltersChanged()
+        }"""
+        if old in t:
+            t = t.replace(old, new, 1)
+            t = ensure_import(t, "androidx.core.widget.doOnTextChanged")
+            t = remove_import(t, "android.text.Editable")
+            t = remove_import(t, "android.text.TextWatcher")
+        t = t.replace("\n    internal fun dp(value: Int): Int = UiStyleHelper.dp(context, value)\n}", "\n}")
+        return t
 
-    new_apply = """            val applySpanBounds: () -> Unit = {
-                if (row.width > 0) {
-                    val insetPx = dp(2)
-                    val halfGapPx = dp(2)
-                    val edgePx = dp(1)
+    edit_file("NativeRequestsView.kt", tf_requests_view)
 
-                    fun placeOverlayView(tv: TextView, leftPx: Int, topPx: Int, targetW: Int, targetH: Int) {
-                        if (targetW <= 0 || targetH <= 0) return
-                        val lp = tv.layoutParams as FrameLayout.LayoutParams
-                        val lpChanged = lp.width != targetW || lp.height != targetH || lp.leftMargin != leftPx || lp.topMargin != topPx
-                        val needsMeasure = lpChanged || tv.visibility != View.VISIBLE ||
-                            tv.left != leftPx || tv.top != topPx || tv.width != targetW || tv.height != targetH
-                        if (!needsMeasure) return
-                        if (lpChanged) {
-                            lp.width = targetW
-                            lp.height = targetH
-                            lp.leftMargin = leftPx
-                            lp.topMargin = topPx
-                            tv.layoutParams = lp
-                        }
-                        tv.measure(
-                            MeasureSpec.makeMeasureSpec(targetW, MeasureSpec.EXACTLY),
-                            MeasureSpec.makeMeasureSpec(targetH, MeasureSpec.EXACTLY)
-                        )
-                        tv.layout(leftPx, topPx, leftPx + targetW, topPx + targetH)
-                        if (tv.visibility != View.VISIBLE) {
-                            tv.visibility = View.VISIBLE
-                        }
-                    }
-
-                    for ((nSpan, nightTv) in nightSpanBindings) {
-                        val startCell = dayCells[nSpan.startOffset] ?: continue
-                        val endCell = dayCells[nSpan.endOffset] ?: continue
-                        val placeholder = nightPlaceholders[nSpan.startOffset] ?: nightPlaceholders[nSpan.endOffset] ?: continue
-                        val leftPx = if (nSpan.startsAtMidpoint) {
-                            startCell.left + (startCell.width / 2) + halfGapPx
-                        } else {
-                            startCell.left + edgePx
-                        }
-                        val rightPx = if (nSpan.endsAtMidpoint) {
-                            endCell.left + (endCell.width / 2) - halfGapPx
-                        } else {
-                            endCell.right - edgePx
-                        }
-                        placeOverlayView(
-                            tv = nightTv,
-                            leftPx = leftPx,
-                            topPx = row.top + startCell.top + placeholder.top,
-                            targetW = (rightPx - leftPx).coerceAtLeast(0),
-                            targetH = placeholder.height
-                        )
-                    }
-                    for ((span, spanTv, placeholder) in spanBindings) {
-                        val startCell = dayCells[span.startOffset] ?: continue
-                        val endCell = dayCells[span.endOffset] ?: continue
-                        val leftPx = if (span.continuesLeft) 0 else startCell.left + insetPx
-                        val rightPx = if (span.continuesRight) row.width else endCell.right - insetPx
-                        placeOverlayView(
-                            tv = spanTv,
-                            leftPx = leftPx,
-                            topPx = row.top + startCell.top + placeholder.top,
-                            targetW = (rightPx - leftPx).coerceAtLeast(0),
-                            targetH = placeholder.height
-                        )
-                    }
+    def tf_stamp_view(t: str) -> str:
+        old_tw = """            addTextChangedListener(object : TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+                override fun afterTextChanged(s: Editable?) {
+                    updateOptionsToggleText()
                 }
-            }
-            row.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
-                applySpanBounds()
+            })"""
+        new_tw = """            doAfterTextChanged {
+                updateOptionsToggleText()
             }"""
+        if old_tw in t:
+            t = t.replace(old_tw, new_tw, 1)
+            t = ensure_import(t, "androidx.core.widget.doAfterTextChanged")
+            t = remove_import(t, "android.text.Editable")
+            t = remove_import(t, "android.text.TextWatcher")
 
-    if old_apply not in text:
-        print("  [VIRHE] applySpanBounds-ankkuria ei löytynyt: NativeShiftsGridRenderer.kt")
-        return False
-    text = text.replace(old_apply, new_apply, 1)
+        old_an = """                addListener(object : AnimatorListenerAdapter() {
+                    override fun onAnimationCancel(animation: Animator) {
+                        cancelled = true
+                    }
+                    override fun onAnimationEnd(animation: Animator) {
+                        punchColorAnimator = null
+                        if (!cancelled) {
+                            btnPunch.setTextColor(textColor)
+                            btnPunch.background = finalDrawable
+                        }
+                    }
+                })"""
+        new_an = """                addListener(
+                    onCancel = { cancelled = true },
+                    onEnd = {
+                        punchColorAnimator = null
+                        if (!cancelled) {
+                            btnPunch.setTextColor(textColor)
+                            btnPunch.background = finalDrawable
+                        }
+                    }
+                )"""
+        if old_an in t:
+            t = t.replace(old_an, new_an, 1)
+            t = ensure_import(t, "androidx.core.animation.addListener")
+            t = remove_import(t, "android.animation.Animator")
+            t = remove_import(t, "android.animation.AnimatorListenerAdapter")
 
-    if text != orig:
-        write_text_keep_nl(path, text, nl)
-        print("  [PÄIVITETTY] NativeShiftsGridRenderer.kt")
-        return True
-    return False
+        t = t.replace("\n    internal fun dp(value: Int): Int = UiStyleHelper.dp(context, value)\n}", "\n}")
+        return t
+
+    edit_file("NativeStampView.kt", tf_stamp_view)
+
+    def tf_cal_tab(t: str) -> str:
+        old1 = """        editUserTag.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+            override fun afterTextChanged(s: Editable?) {
+                updateUserTagPreview()
+            }
+        })"""
+        new1 = """        editUserTag.doAfterTextChanged {
+            updateUserTagPreview()
+        }"""
+        old2 = """        editHomeUnit.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+            override fun afterTextChanged(s: Editable?) {
+                updateHomeUnitWarn()
+                refreshHomeUnitChipsState()
+            }
+        })"""
+        new2 = """        editHomeUnit.doAfterTextChanged {
+            updateHomeUnitWarn()
+            refreshHomeUnitChipsState()
+        }"""
+        if old1 in t or old2 in t:
+            t = t.replace(old1, new1, 1).replace(old2, new2, 1)
+            t = ensure_import(t, "androidx.core.widget.doAfterTextChanged")
+            t = remove_import(t, "android.text.Editable")
+            t = remove_import(t, "android.text.TextWatcher")
+        return t
+
+    edit_file("SettingsCalendarTabBuilder.kt", tf_cal_tab)
+
+    def tf_conn_tab(t: str) -> str:
+        old = """        editOrg.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+            override fun afterTextChanged(s: Editable?) {
+                updateOrgPreview()
+            }
+        })"""
+        new = """        editOrg.doAfterTextChanged {
+            updateOrgPreview()
+        }"""
+        if old in t:
+            t = t.replace(old, new, 1)
+            t = ensure_import(t, "androidx.core.widget.doAfterTextChanged")
+            t = remove_import(t, "android.text.Editable")
+            t = remove_import(t, "android.text.TextWatcher")
+        return t
+
+    edit_file("SettingsConnectionTabBuilder.kt", tf_conn_tab)
+
+    def tf_search_sheet(t: str) -> str:
+        old = """                        addListener(object : android.animation.AnimatorListenerAdapter() {
+                            override fun onAnimationCancel(animation: android.animation.Animator) {
+                                animCancelled = true
+                            }
+                            override fun onAnimationEnd(animation: android.animation.Animator) {
+                                if (!animCancelled) {
+                                    resultsScroll.layoutParams = resultsScroll.layoutParams.apply {
+                                        height = LayoutParams.WRAP_CONTENT
+                                    }
+                                    resultsScroll.requestLayout()
+                                }
+                            }
+                        })"""
+        new = """                        addListener(
+                            onCancel = { animCancelled = true },
+                            onEnd = {
+                                if (!animCancelled) {
+                                    resultsScroll.layoutParams = resultsScroll.layoutParams.apply {
+                                        height = LayoutParams.WRAP_CONTENT
+                                    }
+                                    resultsScroll.requestLayout()
+                                }
+                            }
+                        )"""
+        if old in t:
+            t = t.replace(old, new, 1)
+            t = ensure_import(t, "androidx.core.animation.addListener")
+        if "java.util.Locale.US" in t:
+            t = ensure_import(t, "java.util.Locale")
+            t = t.replace("java.util.Locale.US", "Locale.US")
+        return t
+
+    edit_file("NativeShiftsSearchSheet.kt", tf_search_sheet)
+
+    def tf_stamp_form(t: str) -> str:
+        old = """                    addListener(object : AnimatorListenerAdapter() {
+                        override fun onAnimationCancel(animation: Animator) {
+                            cancelled = true
+                        }
+                        override fun onAnimationEnd(animation: Animator) {
+                            dirAccentAnimator = null
+                            if (!cancelled) {
+                                stampTitleTv.setTextColor(targetTitleCol)
+                                UiStyleHelper.updateBottomSheetAccentColor(dialog, targetTitleCol)
+                                dirBar.setIndicatorColors(targetStartCol, targetEndCol)
+                                btnSaveSheet.background = finalSaveBg
+                            }
+                        }
+                    })"""
+        new = """                    addListener(
+                        onCancel = { cancelled = true },
+                        onEnd = {
+                            dirAccentAnimator = null
+                            if (!cancelled) {
+                                stampTitleTv.setTextColor(targetTitleCol)
+                                UiStyleHelper.updateBottomSheetAccentColor(dialog, targetTitleCol)
+                                dirBar.setIndicatorColors(targetStartCol, targetEndCol)
+                                btnSaveSheet.background = finalSaveBg
+                            }
+                        }
+                    )"""
+        if old in t:
+            t = t.replace(old, new, 1)
+            t = ensure_import(t, "androidx.core.animation.addListener")
+            t = remove_import(t, "android.animation.Animator")
+            t = remove_import(t, "android.animation.AnimatorListenerAdapter")
+        return t
+
+    edit_file("NativeStampFormSheet.kt", tf_stamp_form)
+
+    def tf_settings_comp(t: str) -> str:
+        old1 = """                addListener(object : AnimatorListenerAdapter() {
+                    override fun onAnimationCancel(animation: Animator) {
+                        cancelled = true
+                    }
+                    override fun onAnimationEnd(animation: Animator) {
+                        collapsibleAnimators.remove(container)
+                        if (!cancelled) {
+                            lp.height = ViewGroup.LayoutParams.WRAP_CONTENT
+                            container.layoutParams = lp
+                            container.alpha = 1f
+                        }
+                    }
+                })"""
+        new1 = """                addListener(
+                    onCancel = { cancelled = true },
+                    onEnd = {
+                        collapsibleAnimators.remove(container)
+                        if (!cancelled) {
+                            lp.height = ViewGroup.LayoutParams.WRAP_CONTENT
+                            container.layoutParams = lp
+                            container.alpha = 1f
+                        }
+                    }
+                )"""
+        old2 = """                addListener(object : AnimatorListenerAdapter() {
+                    override fun onAnimationCancel(animation: Animator) {
+                        cancelled = true
+                    }
+                    override fun onAnimationEnd(animation: Animator) {
+                        collapsibleAnimators.remove(container)
+                        if (!cancelled) {
+                            container.visibility = View.GONE
+                            lp.height = ViewGroup.LayoutParams.WRAP_CONTENT
+                            container.layoutParams = lp
+                            container.alpha = 1f
+                        }
+                    }
+                })"""
+        new2 = """                addListener(
+                    onCancel = { cancelled = true },
+                    onEnd = {
+                        collapsibleAnimators.remove(container)
+                        if (!cancelled) {
+                            container.visibility = View.GONE
+                            lp.height = ViewGroup.LayoutParams.WRAP_CONTENT
+                            container.layoutParams = lp
+                            container.alpha = 1f
+                        }
+                    }
+                )"""
+        if old1 in t or old2 in t:
+            t = t.replace(old1, new1, 1).replace(old2, new2, 1)
+            t = ensure_import(t, "androidx.core.animation.addListener")
+            t = remove_import(t, "android.animation.Animator")
+            t = remove_import(t, "android.animation.AnimatorListenerAdapter")
+        return t
+
+    edit_file("SettingsDialogComponents.kt", tf_settings_comp)
+
+    edit_file(
+        "MainActivity.kt",
+        lambda t: t.replace("        fun dp(v: Int): Int = UiStyleHelper.dp(this, v)\n", "", 1),
+    )
+    edit_file(
+        "QuickStampActivity.kt",
+        lambda t: t.replace("    private fun dp(value: Int): Int = UiStyleHelper.dp(this, value)\n\n", "", 1),
+    )
+    edit_file(
+        "NativeShiftsView.kt",
+        lambda t: t.replace("\n    internal fun dp(value: Int): Int = UiStyleHelper.dp(context, value)\n}", "\n}"),
+    )
+    edit_file(
+        "YearlyReportHelper.kt",
+        lambda t: t.replace(
+            "        val density = context.resources.displayMetrics.density\n        fun dp(v: Int): Int = (v * density).toInt()",
+            "        fun dp(v: Int): Int = context.dp(v)",
+            1,
+        ),
+    )
+
+    def tf_demo(t: str) -> str:
+        if "java.time.temporal.ChronoUnit" in t:
+            t = ensure_import(t, "java.time.temporal.ChronoUnit")
+            t = t.replace("java.time.temporal.ChronoUnit", "ChronoUnit")
+        if "kotlin.math.abs(" in t:
+            t = ensure_import(t, "kotlin.math.abs")
+            t = t.replace("kotlin.math.abs(", "abs(")
+        return t
+
+    edit_file("DemoModeHelper.kt", tf_demo)
+
+    def tf_muni(t: str) -> str:
+        if "java.util.concurrent.ConcurrentHashMap" in t:
+            t = ensure_import(t, "java.util.concurrent.ConcurrentHashMap")
+            t = t.replace("java.util.concurrent.ConcurrentHashMap", "ConcurrentHashMap")
+        return t
+
+    edit_file("FinnishMunicipalities.kt", tf_muni)
+
+    def tf_dialogs(t: str) -> str:
+        if "context: android.content.Context" in t:
+            t = ensure_import(t, "android.content.Context")
+            t = t.replace("context: android.content.Context", "context: Context")
+        return t
+
+    edit_file("NativeShiftsDialogs.kt", tf_dialogs)
+
+    def tf_grid(t: str) -> str:
+        if "android.graphics.drawable.Drawable" in t:
+            t = ensure_import(t, "android.graphics.drawable.Drawable")
+            t = t.replace("android.graphics.drawable.Drawable", "Drawable")
+        if "androidx.core.graphics.ColorUtils" in t:
+            t = ensure_import(t, "androidx.core.graphics.ColorUtils")
+            t = t.replace("androidx.core.graphics.ColorUtils", "ColorUtils")
+        return t
+
+    edit_file("NativeShiftsGridRenderer.kt", tf_grid)
+
+    def tf_greeting(t: str) -> str:
+        if "@androidx.annotation.ArrayRes" in t:
+            t = ensure_import(t, "androidx.annotation.ArrayRes")
+            t = t.replace("@androidx.annotation.ArrayRes", "@ArrayRes")
+        return t
+
+    edit_file("QuickStampGreetingHelper.kt", tf_greeting)
+
+    edit_file(
+        "ShiftReminderReceiver.kt",
+        lambda t: t.replace("java.time.LocalDate.now()", "LocalDate.now()"),
+    )
+
+    def tf_summary_cards(t: str) -> str:
+        if "android.graphics.Color.WHITE" in t:
+            t = ensure_import(t, "android.graphics.Color")
+            t = t.replace("android.graphics.Color.WHITE", "Color.WHITE")
+        if "java.util.Locale.US" in t:
+            t = ensure_import(t, "java.util.Locale")
+            t = t.replace("java.util.Locale.US", "Locale.US")
+        if "kotlin.math.abs(" in t:
+            t = ensure_import(t, "kotlin.math.abs")
+            t = t.replace("kotlin.math.abs(", "abs(")
+        return t
+
+    edit_file("ShiftSummaryCardsHelper.kt", tf_summary_cards)
+
+    return changed
+
+
+def patch_prefs_aliases(pkg: Path) -> int:
+    changed = 0
+    alias_re = re.compile(r"^[ \t]*private const val PREFS_NAME = ShiftDomainUtils\.PREFS_NAME[ \t]*\n", re.MULTILINE)
+    call_re = re.compile(r"getSharedPreferences\(\s*(?:ShiftDomainUtils\.)?PREFS_NAME\s*,\s*Context\.MODE_PRIVATE\s*\)")
+
+    for p in sorted(pkg.glob("*.kt")):
+        if p.name == "ShiftDomainUtils.kt":
+            continue
+        text, nl = read_text_keep_nl(p)
+        orig = text
+        if "PREFS_NAME" not in text:
+            continue
+        text = alias_re.sub("", text)
+        text = call_re.sub("numeronPrefs()", text)
+        text = remove_import_if_unused(text, "android.content.Context")
+        if text != orig:
+            write_text_keep_nl(p, text, nl)
+            print(f"  [PREFS -> numeronPrefs()] {p.name}")
+            changed += 1
+    return changed
 
 
 def main() -> int:
@@ -1224,17 +939,16 @@ def main() -> int:
         return 1
 
     pkg = root / "app/src/main/java/fi/numeron/vuorovahti"
-    tasks = [
-        ("YearlyReportHelper.kt", patch_yearly_report_helper),
-        ("SettingsBackupManager.kt", patch_settings_backup_manager),
-        ("MainActivity.kt", patch_main_activity),
-        ("DayNotesManager.kt", patch_day_notes_manager),
-        ("NativeShiftsView.kt", patch_native_shifts_view),
-        ("ShiftAllowanceHelper.kt", patch_shift_allowance_helper),
-        ("NativeShiftsGridRenderer.kt", patch_grid_renderer),
-    ]
     changed = 0
-    for fname, fn in tasks:
+
+    if write_new_file_if_changed(pkg / "DayExtrasDialogs.kt", DAY_EXTRAS_DIALOGS_KT):
+        changed += 1
+
+    for fname, fn in [
+        ("UiStyleHelper.kt", patch_ui_style_helper),
+        ("ShiftDomainUtils.kt", patch_shift_domain_utils),
+        ("NativeShiftsWeekListSheet.kt", patch_week_list_sheet),
+    ]:
         p = pkg / fname
         if not p.exists():
             print(f"[VIRHE] Tiedostoa ei löytynyt: {fname}")
@@ -1242,7 +956,10 @@ def main() -> int:
         if fn(p):
             changed += 1
 
-    print(f"\nValmis! Muokattuja tiedostoja: {changed}.")
+    changed += patch_ktx_and_fqns(pkg)
+    changed += patch_prefs_aliases(pkg)
+
+    print(f"\nValmis! Muokattuja / luotuja kohteita: {changed}.")
     print("Huom: app/build.gradle.kts-versiota ei korotettu, koska build.yml hoitaa versionkorotuksen.")
     return 0
 
