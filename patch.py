@@ -1,16 +1,19 @@
 #!/usr/bin/env python3
-# Numeron Vuorovahti - Kalenterihaun laajennus: vapaatekstihaku + kommentit, korvaukset & muu osasto (patch.py)
+# Numeron Vuorovahti - Demo/tyhjennyssiivous + Kalenterihaun asettelu, rajausmerkintä & pillerivihje (patch.py)
 #
-# 1. DayNotesManager.kt:
-#    - Lisää `getAllNotes(context)` ja `getAllCompensations(context)` -metodit hakua varten.
-# 2. NativeShiftsSearchSheet.kt:
-#    - Lisää vapaatekstihakukentän (`EditText` + `✕`-tyhjennysnappi), jolla voi hakea reaaliajassa
-#      toimipisteestä, kellonajasta, vuorotyypistä, omista muistiinpanoista, kertakorvauksista,
-#      poissaoloista, toiveista ja päivämääristä (hakee myös viimeisen 12 kk välimuistista).
-#    - Lisää uudet pikasuodatinpillerit: **Kommentit**, **Korvaukset** ja **Muu osasto**.
-#    - Korjaa samalla vierityksen sulkemissuojan (`canChildScrollUp`, `dragHeaderExtraPx`).
-# 3. values/strings.xml & values-fi/strings.xml:
-#    - Lisää lokalisoidut hakutekstit suomeksi ja englanniksi.
+# 1. DemoModeHelper.kt:
+#    - Poistaa myös `demo_unit_commute_km_json` ja `demo_unit_merge_map_json` demosta poistuttaessa.
+# 2. DayNotesManager.kt & SettingsSystemHelper.kt:
+#    - Lisää `DayNotesManager.clearAllData(context)` (poistaa sekä oikeat että demotiedostot ja
+#      nollaa muistivälimuistit) ja kutsuu sitä sekä `ShiftAllowanceHelper.invalidateSalaryCache()`-
+#      metodia `wipeLocalAppData()`-tyhjennyksessä.
+# 3. NativeShiftsSearchSheet.kt:
+#    - Siirtää vapaatekstihakukentän tuloslistan alle suoraan suodatinpillereiden yläpuolelle.
+#    - Lisää otsikkoriville selkeän rajausmerkinnän (`Vain tulevat` / `Kaikki merkinnät` / `Kaikki (12 kk)`).
+#    - Lisää suodatinpillereiden oikeaan reunaan liukuvärihäivytyksen + `›`-nuolen, joka näkyy
+#      automaattisesti aina kun pillereitä voi selata oikealle.
+# 4. values/strings.xml & values-fi/strings.xml:
+#    - Lisää rajausmerkintöjen lokalisoidut tekstit suomeksi ja englanniksi.
 #
 # Huom: app/build.gradle.kts-versiota ei koroteta, koska .github/workflows/build.yml hoitaa versionkorotuksen.
 
@@ -89,6 +92,7 @@ internal data class SearchRow(
 )
 
 internal fun NativeShiftsView.showShiftSearchSheet() {
+    val cardBg = UiStyleHelper.cardHex(context)
     val altBg = UiStyleHelper.cardAltHex(context)
     val chipBg = UiStyleHelper.headerCellHex(context)
     val accentHex = UiStyleHelper.accentHex(context)
@@ -100,16 +104,53 @@ internal fun NativeShiftsView.showShiftSearchSheet() {
         orientation = VERTICAL
         setPadding(dp(20), dp(4), dp(20), dp(6))
     }
-    root.addView(
+
+    val headerRow = LinearLayout(context).apply {
+        orientation = HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        setPadding(0, 0, 0, dp(8))
+    }
+    headerRow.addView(
         TextView(context).apply {
             text = DemoModeHelper.str(context, R.string.ui_5a61bd57)
             setTextColor(UiStyleHelper.parseColorCached(accentHex))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
             setTypeface(typeface, Typeface.BOLD)
             letterSpacing = 0.06f
-            setPadding(0, 0, 0, dp(8))
+        },
+        LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)
+    )
+    val scopeBadgeTv = TextView(context).apply {
+        text = DemoModeHelper.str(context, R.string.search_scope_upcoming)
+        setTextColor(mutedColor)
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+        setTypeface(typeface, Typeface.BOLD)
+        background = UiStyleHelper.hairlineBg(context, chipBg, 99f)
+        setPadding(dp(8), dp(2), dp(8), dp(2))
+    }
+    headerRow.addView(scopeBadgeTv, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
+    root.addView(headerRow, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+
+    val resultsMaxH = (resources.displayMetrics.heightPixels * 0.44f).toInt().coerceAtLeast(dp(200))
+    val resultsHost = LinearLayout(context).apply { orientation = VERTICAL }
+    resultsHost.addView(
+        TextView(context).apply {
+            text = DemoModeHelper.str(context, R.string.ui_4b96051f)
+            setTextColor(mutedColor)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            setPadding(dp(4), dp(12), dp(4), dp(12))
         }
     )
+    val resultsScroll = object : ScrollView(context) {
+        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+            val capped = View.MeasureSpec.makeMeasureSpec(resultsMaxH, View.MeasureSpec.AT_MOST)
+            super.onMeasure(widthMeasureSpec, capped)
+        }
+    }.apply {
+        overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
+        addView(resultsHost, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+    }
+    root.addView(resultsScroll, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
 
     var searchQuery = ""
     val searchBox = LinearLayout(context).apply {
@@ -146,40 +187,57 @@ internal fun NativeShiftsView.showShiftSearchSheet() {
     root.addView(
         searchBox,
         LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
-            bottomMargin = dp(8)
+            topMargin = dp(8)
         }
     )
 
-    val resultsMaxH = (resources.displayMetrics.heightPixels * 0.44f).toInt().coerceAtLeast(dp(200))
-    val resultsHost = LinearLayout(context).apply { orientation = VERTICAL }
-    resultsHost.addView(
-        TextView(context).apply {
-            text = DemoModeHelper.str(context, R.string.ui_4b96051f)
-            setTextColor(mutedColor)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-            setPadding(dp(4), dp(12), dp(4), dp(12))
-        }
-    )
-    val resultsScroll = object : ScrollView(context) {
-        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-            val capped = View.MeasureSpec.makeMeasureSpec(resultsMaxH, View.MeasureSpec.AT_MOST)
-            super.onMeasure(widthMeasureSpec, capped)
-        }
-    }.apply {
-        overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
-        addView(resultsHost, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+    val filterRow = LinearLayout(context).apply {
+        orientation = HORIZONTAL
+        setPadding(0, 0, dp(24), 0)
     }
-    root.addView(resultsScroll, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-
-    val filterRow = LinearLayout(context).apply { orientation = HORIZONTAL }
     val filterScroll = HorizontalScrollView(context).apply {
         isHorizontalScrollBarEnabled = false
+        overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
         addView(filterRow)
     }
+    val cardBgColor = UiStyleHelper.parseColorCached(cardBg)
+    val filterFadeRight = FrameLayout(context).apply {
+        isClickable = false
+        isFocusable = false
+        background = GradientDrawable(
+            GradientDrawable.Orientation.LEFT_RIGHT,
+            intArrayOf(Color.TRANSPARENT, cardBgColor)
+        )
+        addView(
+            TextView(context).apply {
+                text = "›"
+                setTextColor(mutedColor)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+                setTypeface(typeface, Typeface.BOLD)
+                gravity = Gravity.CENTER_VERTICAL or Gravity.END
+                setPadding(0, 0, dp(2), dp(2))
+            },
+            FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
+        )
+    }
+    fun updateFilterScrollHint() {
+        val canMoreRight = filterScroll.canScrollHorizontally(1)
+        filterFadeRight.visibility = if (canMoreRight) View.VISIBLE else View.GONE
+    }
+    filterScroll.setOnScrollChangeListener { _, _, _, _, _ ->
+        updateFilterScrollHint()
+    }
+    val filterContainer = FrameLayout(context).apply {
+        addView(filterScroll, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        addView(
+            filterFadeRight,
+            FrameLayout.LayoutParams(dp(30), dp(32), Gravity.END or Gravity.CENTER_VERTICAL)
+        )
+    }
     root.addView(
-        filterScroll,
+        filterContainer,
         LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
-            topMargin = dp(10)
+            topMargin = dp(8)
             bottomMargin = dp(4)
         }
     )
@@ -243,7 +301,12 @@ internal fun NativeShiftsView.showShiftSearchSheet() {
     fun renderFilterResults(animate: Boolean = false) {
         val activeQuery = searchQuery.trim()
         val isTextSearch = activeQuery.isNotEmpty()
-        filterScroll.alpha = if (isTextSearch) 0.45f else 1f
+        filterContainer.alpha = if (isTextSearch) 0.45f else 1f
+        scopeBadgeTv.text = when {
+            isTextSearch -> DemoModeHelper.str(context, R.string.search_scope_all_cached)
+            selectedFilter == "NOTES" || selectedFilter == "COMPENSATIONS" -> DemoModeHelper.str(context, R.string.search_scope_all_entries)
+            else -> DemoModeHelper.str(context, R.string.search_scope_upcoming)
+        }
 
         for ((k, b) in filterButtons) {
             val active = (!isTextSearch && k == selectedFilter)
@@ -698,6 +761,7 @@ internal fun NativeShiftsView.showShiftSearchSheet() {
     }
 
     dialog.show()
+    filterScroll.post { updateFilterScrollHint() }
 
     searchLoadJob = scope.launch {
         val collected = withContext(Dispatchers.IO) {
@@ -757,33 +821,22 @@ internal fun NativeShiftsView.showShiftSearchSheet() {
             @Suppress("UNCHECKED_CAST")
             loadedRequestsList = collected[5] as List<PersonRequestItem>
             renderFilterResults()
+            filterScroll.post { updateFilterScrollHint() }
         }
     }
 }
 '''
 
 EN_STRINGS = [
-    ("search_query_hint", "Search unit, note, shift, date…"),
-    ("search_filter_notes", "Notes"),
-    ("search_filter_compensations", "Bonuses"),
-    ("search_filter_other_unit", "Other unit"),
-    ("search_empty_query", "No matching shifts, notes or entries found."),
-    ("search_empty_notes", "No notes or comments found."),
-    ("search_empty_compensations", "No one-off compensations found."),
-    ("search_empty_other_unit", "No upcoming shifts at another unit."),
-    ("search_numeron_comment_tag", "Shift comment"),
+    ("search_scope_upcoming", "Upcoming only"),
+    ("search_scope_all_entries", "All entries"),
+    ("search_scope_all_cached", "All (12 mo)"),
 ]
 
 FI_STRINGS = [
-    ("search_query_hint", "Hae osastoa, muistiinpanoa, vuoroa, pvm…"),
-    ("search_filter_notes", "Kommentit"),
-    ("search_filter_compensations", "Korvaukset"),
-    ("search_filter_other_unit", "Muu osasto"),
-    ("search_empty_query", "Hakusanalla ei löytynyt vuoroja tai merkintöjä."),
-    ("search_empty_notes", "Muistiinpanoja tai kommentteja ei löytynyt."),
-    ("search_empty_compensations", "Kertakorvauksia ei löytynyt."),
-    ("search_empty_other_unit", "Ei tulevia vuoroja muulla osastolla."),
-    ("search_numeron_comment_tag", "Vuorokommentti"),
+    ("search_scope_upcoming", "Vain tulevat"),
+    ("search_scope_all_entries", "Kaikki merkinnät"),
+    ("search_scope_all_cached", "Kaikki (12 kk)"),
 ]
 
 
@@ -811,43 +864,92 @@ def patch_strings_xml(path: Path, entries: list[tuple[str, str]]) -> bool:
     return False
 
 
+def patch_demo_mode_helper(path: Path) -> bool:
+    text, nl = read_text_keep_nl(path)
+    orig = text
+
+    if '.remove("demo_unit_commute_km_json")' in text:
+        print("  [OK - jo sovellettu] DemoModeHelper.kt")
+        return False
+
+    anchor = "            .remove(KEY_DEMO_EXTRAS_SEED_DATE)\n            .apply()"
+    rep = (
+        "            .remove(KEY_DEMO_EXTRAS_SEED_DATE)\n"
+        '            .remove("demo_unit_commute_km_json")\n'
+        '            .remove("demo_unit_merge_map_json")\n'
+        "            .apply()"
+    )
+    if anchor in text:
+        text = text.replace(anchor, rep, 1)
+    else:
+        print("  [VIRHE] KEY_DEMO_EXTRAS_SEED_DATE-ankkuria ei löytynyt: DemoModeHelper.kt")
+        return False
+
+    if text != orig:
+        write_text_keep_nl(path, text, nl)
+        print("  [PÄIVITETTY] DemoModeHelper.kt")
+        return True
+    return False
+
+
 def patch_day_notes_manager(path: Path) -> bool:
     text, nl = read_text_keep_nl(path)
     orig = text
 
-    if "fun getAllNotes(" in text and "fun getAllCompensations(" in text:
+    if "fun clearAllData(context: Context)" in text:
         print("  [OK - jo sovellettu] DayNotesManager.kt")
         return False
 
-    anchor_notes = "    fun getNotesForYear(context: Context, year: Int): Map<LocalDate, String> {"
-    if anchor_notes in text and "fun getAllNotes(" not in text:
-        add_notes = """    fun getAllNotes(context: Context): Map<LocalDate, String> {
-        val demo = isDemo(context)
-        return synchronized(lock) {
-            ensureLoadedLocked(context, demo)
-            LinkedHashMap(notes)
+    anchor = "    fun getNote(context: Context, date: LocalDate): String {"
+    add_fn = """    fun clearAllData(context: Context) {
+        synchronized(lock) {
+            try { storageFile(context, demo = false).delete() } catch (_: Exception) {}
+            try { storageFile(context, demo = true).delete() } catch (_: Exception) {}
+            try { compStorageFile(context, demo = false).delete() } catch (_: Exception) {}
+            try { compStorageFile(context, demo = true).delete() } catch (_: Exception) {}
+            notes.clear()
+            compensations.clear()
+            loadedForDemo = null
+            compLoadedForDemo = null
+            version++
         }
     }
 
 """
-        text = text.replace(anchor_notes, add_notes + anchor_notes, 1)
-
-    anchor_comp = "    fun getCompensationsInRange("
-    if anchor_comp in text and "fun getAllCompensations(" not in text:
-        add_comp = """    fun getAllCompensations(context: Context): Map<LocalDate, DayCompensation> {
-        val demo = isDemo(context)
-        return synchronized(lock) {
-            ensureCompLoadedLocked(context, demo)
-            LinkedHashMap(compensations)
-        }
-    }
-
-"""
-        text = text.replace(anchor_comp, add_comp + anchor_comp, 1)
+    if anchor not in text:
+        print("  [VIRHE] getNote-ankkuria ei löytynyt: DayNotesManager.kt")
+        return False
+    text = text.replace(anchor, add_fn + anchor, 1)
 
     if text != orig:
         write_text_keep_nl(path, text, nl)
         print("  [PÄIVITETTY] DayNotesManager.kt")
+        return True
+    return False
+
+
+def patch_settings_system_helper(path: Path) -> bool:
+    text, nl = read_text_keep_nl(path)
+    orig = text
+
+    if "DayNotesManager.clearAllData(appCtx)" in text and "ShiftAllowanceHelper.invalidateSalaryCache()" in text:
+        print("  [OK - jo sovellettu] SettingsSystemHelper.kt")
+        return False
+
+    anchor = "        PeriodBalanceManager.clearAllBaselines(appCtx)\n"
+    rep = (
+        "        PeriodBalanceManager.clearAllBaselines(appCtx)\n"
+        "        DayNotesManager.clearAllData(appCtx)\n"
+        "        ShiftAllowanceHelper.invalidateSalaryCache()\n"
+    )
+    if anchor not in text:
+        print("  [VIRHE] clearAllBaselines-ankkuria ei löytynyt: SettingsSystemHelper.kt")
+        return False
+    text = text.replace(anchor, rep, 1)
+
+    if text != orig:
+        write_text_keep_nl(path, text, nl)
+        print("  [PÄIVITETTY] SettingsSystemHelper.kt")
         return True
     return False
 
@@ -883,7 +985,9 @@ def main() -> int:
 
     pkg = root / "app/src/main/java/fi/numeron/vuorovahti"
     for fname, fn in [
+        ("DemoModeHelper.kt", patch_demo_mode_helper),
         ("DayNotesManager.kt", patch_day_notes_manager),
+        ("SettingsSystemHelper.kt", patch_settings_system_helper),
         ("NativeShiftsSearchSheet.kt", patch_search_sheet),
     ]:
         p = pkg / fname
