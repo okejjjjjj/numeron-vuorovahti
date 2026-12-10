@@ -9,6 +9,13 @@ import java.time.ZoneId
 import android.content.Context
 import java.util.Locale
 
+data class SalaryHistoryEntry(
+    val effectiveFrom: LocalDate,
+    val mode: String,
+    val value: Double,
+    val monthlyDivisor: Int
+)
+
 data class AllowanceEuroEstimate(
     val hourlyRate: Double,
     val eveningEuros: Double,
@@ -17,7 +24,8 @@ data class AllowanceEuroEstimate(
     val sundayEuros: Double,
     val totalAllowanceEuros: Double,
     val basePayEuros: Double,
-    val totalGrossEstimateEuros: Double
+    val totalGrossEstimateEuros: Double,
+    val appliedEntry: SalaryHistoryEntry? = null
 )
 
 data class ShiftAllowanceSummary(
@@ -199,11 +207,14 @@ object ShiftAllowanceHelper {
     private const val PREF_SALARY_MODE = "allowance_salary_mode"
     private const val PREF_SALARY_VALUE = "allowance_salary_value"
     private const val PREF_MONTHLY_DIVISOR = "allowance_monthly_divisor"
+    private const val PREF_SALARY_HISTORY = "allowance_salary_history_json"
 
     private const val RATE_EVENING = 0.15
     private const val RATE_NIGHT = 0.40
     private const val RATE_SATURDAY = 0.20
     private const val RATE_SUNDAY = 1.00
+
+    private val EPOCH_DATE: LocalDate = LocalDate.of(1970, 1, 1)
 
     fun getSalaryMode(context: Context): String {
         val prefs = context.getSharedPreferences(ShiftDomainUtils.PREFS_NAME, Context.MODE_PRIVATE)
@@ -222,11 +233,65 @@ object ShiftAllowanceHelper {
         return prefs.getInt(PREF_MONTHLY_DIVISOR, DEFAULT_MONTHLY_DIVISOR).coerceIn(100, 220)
     }
 
+    fun getSalaryHistory(context: Context): List<SalaryHistoryEntry> {
+        val prefs = context.getSharedPreferences(ShiftDomainUtils.PREFS_NAME, Context.MODE_PRIVATE)
+        val rawJson = prefs.getString(PREF_SALARY_HISTORY, "").orEmpty().trim()
+        val list = mutableListOf<SalaryHistoryEntry>()
+        if (rawJson.isNotEmpty()) {
+            try {
+                val arr = org.json.JSONArray(rawJson)
+                for (i in 0 until arr.length()) {
+                    val obj = arr.optJSONObject(i) ?: continue
+                    val fromStr = obj.optString("effectiveFrom", "")
+                    val fromDate = try { LocalDate.parse(fromStr) } catch (_: Exception) { continue }
+                    val mode = if (obj.optString("mode", "") == SALARY_MODE_HOURLY) SALARY_MODE_HOURLY else SALARY_MODE_MONTHLY
+                    val value = obj.optDouble("value", 0.0)
+                    val div = obj.optInt("monthlyDivisor", DEFAULT_MONTHLY_DIVISOR).coerceIn(100, 220)
+                    if (value > 0.0 && value.isFinite()) {
+                        list.add(SalaryHistoryEntry(fromDate, mode, value, div))
+                    }
+                }
+            } catch (_: Exception) {
+            }
+        }
+        if (list.isEmpty()) {
+            val legacyVal = getSalaryValue(context)
+            if (legacyVal > 0.0) {
+                list.add(
+                    SalaryHistoryEntry(
+                        effectiveFrom = EPOCH_DATE,
+                        mode = getSalaryMode(context),
+                        value = legacyVal,
+                        monthlyDivisor = getMonthlyDivisor(context)
+                    )
+                )
+            }
+        }
+        return list.sortedBy { it.effectiveFrom }
+    }
+
+    private fun serializeHistory(entries: List<SalaryHistoryEntry>): String {
+        val arr = org.json.JSONArray()
+        for (e in entries.sortedBy { it.effectiveFrom }) {
+            arr.put(
+                org.json.JSONObject().apply {
+                    put("effectiveFrom", e.effectiveFrom.toString())
+                    put("mode", e.mode)
+                    put("value", e.value)
+                    put("monthlyDivisor", e.monthlyDivisor)
+                }
+            )
+        }
+        return arr.toString()
+    }
+
     fun saveSalarySettings(
         context: Context,
         mode: String,
         value: Double,
-        monthlyDivisor: Int = DEFAULT_MONTHLY_DIVISOR
+        monthlyDivisor: Int = DEFAULT_MONTHLY_DIVISOR,
+        applyToOlder: Boolean = true,
+        effectiveFrom: LocalDate = LocalDate.now().withDayOfMonth(1)
     ) {
         val safeMode = if (mode == SALARY_MODE_HOURLY) SALARY_MODE_HOURLY else SALARY_MODE_MONTHLY
         val safeDiv = monthlyDivisor.coerceIn(100, 220)
@@ -235,8 +300,19 @@ object ShiftAllowanceHelper {
         editor.putInt(PREF_MONTHLY_DIVISOR, safeDiv)
         if (value > 0.0 && value.isFinite()) {
             editor.putString(PREF_SALARY_VALUE, String.format(Locale.US, "%.2f", value))
+            val updatedHistory = if (applyToOlder) {
+                listOf(SalaryHistoryEntry(EPOCH_DATE, safeMode, value, safeDiv))
+            } else {
+                val cutoff = effectiveFrom
+                val existing = getSalaryHistory(context)
+                val kept = existing.filter { it.effectiveFrom.isBefore(cutoff) }.toMutableList()
+                kept.add(SalaryHistoryEntry(cutoff, safeMode, value, safeDiv))
+                kept.sortedBy { it.effectiveFrom }
+            }
+            editor.putString(PREF_SALARY_HISTORY, serializeHistory(updatedHistory))
         } else {
             editor.remove(PREF_SALARY_VALUE)
+            editor.remove(PREF_SALARY_HISTORY)
         }
         editor.apply()
     }
@@ -245,25 +321,36 @@ object ShiftAllowanceHelper {
         context.getSharedPreferences(ShiftDomainUtils.PREFS_NAME, Context.MODE_PRIVATE)
             .edit()
             .remove(PREF_SALARY_VALUE)
+            .remove(PREF_SALARY_HISTORY)
             .apply()
     }
 
-    fun resolveHourlyRate(context: Context): Double? {
-        val value = getSalaryValue(context)
-        if (value <= 0.0) return null
-        return if (getSalaryMode(context) == SALARY_MODE_HOURLY) {
-            value
+    fun resolveSalaryForDate(context: Context, date: LocalDate = LocalDate.now()): SalaryHistoryEntry? {
+        val history = getSalaryHistory(context)
+        if (history.isEmpty()) return null
+        return history.lastOrNull { !it.effectiveFrom.isAfter(date) } ?: history.first()
+    }
+
+    fun resolveHourlyRate(context: Context, date: LocalDate = LocalDate.now()): Double? {
+        val entry = resolveSalaryForDate(context, date) ?: return null
+        return if (entry.mode == SALARY_MODE_HOURLY) {
+            entry.value
         } else {
-            val div = getMonthlyDivisor(context)
-            value / div.toDouble()
+            entry.value / entry.monthlyDivisor.toDouble()
         }
     }
 
     fun computeEuroEstimate(
         context: Context,
-        summary: ShiftAllowanceSummary
+        summary: ShiftAllowanceSummary,
+        referenceDate: LocalDate = LocalDate.now()
     ): AllowanceEuroEstimate? {
-        val hourly = resolveHourlyRate(context) ?: return null
+        val entry = resolveSalaryForDate(context, referenceDate) ?: return null
+        val hourly = if (entry.mode == SALARY_MODE_HOURLY) {
+            entry.value
+        } else {
+            entry.value / entry.monthlyDivisor.toDouble()
+        }
         val evening = (summary.eveningMinutes / 60.0) * hourly * RATE_EVENING
         val night = (summary.nightMinutes / 60.0) * hourly * RATE_NIGHT
         val saturday = (summary.saturdayMinutes / 60.0) * hourly * RATE_SATURDAY
@@ -278,7 +365,8 @@ object ShiftAllowanceHelper {
             sundayEuros = sunday,
             totalAllowanceEuros = totalAllow,
             basePayEuros = basePay,
-            totalGrossEstimateEuros = basePay + totalAllow
+            totalGrossEstimateEuros = basePay + totalAllow,
+            appliedEntry = entry
         )
     }
 

@@ -14,6 +14,7 @@ import java.time.format.DateTimeFormatter
 import android.text.InputType
 import android.widget.EditText
 import android.widget.Toast
+import android.app.DatePickerDialog
 
 /**
  * Eriytetyt kooste- ja lisäkortit (SOTE-TES haittatyölisät, kuukausiyhteenveto,
@@ -63,7 +64,8 @@ object ShiftSummaryCardsHelper {
 
     fun buildAllowanceCardView(
         context: Context,
-        summary: ShiftAllowanceSummary
+        summary: ShiftAllowanceSummary,
+        referenceDate: LocalDate = LocalDate.now()
     ): LinearLayout {
         val altBg = UiStyleHelper.cardAltHex(context)
         val btnBg = UiStyleHelper.headerCellHex(context)
@@ -76,7 +78,7 @@ object ShiftSummaryCardsHelper {
         fun populate() {
             box.removeAllViews()
             val en = DemoModeHelper.isEnglish(context)
-            val euroEst = ShiftAllowanceHelper.computeEuroEstimate(context, summary)
+            val euroEst = ShiftAllowanceHelper.computeEuroEstimate(context, summary, referenceDate)
             val accentColor = UiStyleHelper.parseColorCached(UiStyleHelper.accentHex(context))
             val primaryColor = UiStyleHelper.parseColorCached(UiStyleHelper.textPrimaryHex(context))
             val secondaryColor = UiStyleHelper.parseColorCached(UiStyleHelper.textSecondaryHex(context))
@@ -240,11 +242,12 @@ object ShiftSummaryCardsHelper {
                     ShiftAllowanceHelper.formatEuros(euroEst.totalGrossEstimateEuros, en),
                     boldValue = false
                 )
-                val mode = ShiftAllowanceHelper.getSalaryMode(context)
+                val applied = euroEst.appliedEntry
+                val mode = applied?.mode ?: ShiftAllowanceHelper.getSalaryMode(context)
                 val rateStr = ShiftAllowanceHelper.formatEuros(euroEst.hourlyRate, en)
                 val rateSub = if (mode == ShiftAllowanceHelper.SALARY_MODE_MONTHLY) {
-                    val mVal = ShiftAllowanceHelper.formatEuros(ShiftAllowanceHelper.getSalaryValue(context), en)
-                    val div = ShiftAllowanceHelper.getMonthlyDivisor(context)
+                    val mVal = ShiftAllowanceHelper.formatEuros(applied?.value ?: ShiftAllowanceHelper.getSalaryValue(context), en)
+                    val div = applied?.monthlyDivisor ?: ShiftAllowanceHelper.getMonthlyDivisor(context)
                     DemoModeHelper.str(context, R.string.allowance_euro_rate_monthly_sub, rateStr, mVal, div)
                 } else {
                     DemoModeHelper.str(context, R.string.allowance_euro_rate_hourly_sub, rateStr)
@@ -312,6 +315,104 @@ object ShiftSummaryCardsHelper {
         return box
     }
 
+    private fun showSalaryScopeConfirmDialog(
+        context: Context,
+        onChoose: (applyToOlder: Boolean, effectiveFrom: LocalDate) -> Unit
+    ) {
+        val btnBg = UiStyleHelper.headerCellHex(context)
+        val accentColor = UiStyleHelper.parseColorCached(UiStyleHelper.accentHex(context))
+        val primaryColor = UiStyleHelper.parseColorCached(UiStyleHelper.textPrimaryHex(context))
+        val secondaryColor = UiStyleHelper.parseColorCached(UiStyleHelper.textSecondaryHex(context))
+        val defaultStart = LocalDate.now().withDayOfMonth(1)
+
+        val root = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(UiStyleHelper.dp(context, 20), UiStyleHelper.dp(context, 6), UiStyleHelper.dp(context, 20), UiStyleHelper.dp(context, 10))
+        }
+        root.addView(
+            TextView(context).apply {
+                text = DemoModeHelper.str(context, R.string.allowance_salary_scope_title)
+                setTextColor(accentColor)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                setTypeface(typeface, Typeface.BOLD)
+                letterSpacing = 0.06f
+                setPadding(0, 0, 0, UiStyleHelper.dp(context, 6))
+            }
+        )
+        root.addView(
+            TextView(context).apply {
+                text = DemoModeHelper.str(context, R.string.allowance_salary_scope_body)
+                setTextColor(primaryColor)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+                setLineSpacing(0f, 1.25f)
+                setPadding(0, 0, 0, UiStyleHelper.dp(context, 14))
+            }
+        )
+
+        val confirmDialog = UiStyleHelper.createBottomSheetDialog(context, root)
+
+        val btnPickDate = Button(context).apply {
+            text = DemoModeHelper.str(context, R.string.allowance_salary_scope_pick_date)
+            isAllCaps = false
+            setTextColor(android.graphics.Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+            setTypeface(typeface, Typeface.BOLD)
+            background = UiStyleHelper.rippleGradientRoundedBg(context, "#2090D8", "#1675B5", 12f)
+            setOnClickListener {
+                UiStyleHelper.performTickHaptic(it)
+                confirmDialog.dismiss()
+                val picker = DatePickerDialog(
+                    context,
+                    UiStyleHelper.pickerDialogTheme(context),
+                    { _, y, m, d ->
+                        val pickedDate = LocalDate.of(y, m + 1, d)
+                        onChoose(false, pickedDate)
+                        Toast.makeText(
+                            context,
+                            DemoModeHelper.str(
+                                context,
+                                R.string.allowance_salary_effective_saved,
+                                pickedDate.format(ShiftDomainUtils.FMT_DATE_SINGLE)
+                            ),
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    },
+                    defaultStart.year,
+                    defaultStart.monthValue - 1,
+                    defaultStart.dayOfMonth
+                )
+                picker.setTitle(DemoModeHelper.str(context, R.string.allowance_salary_effective_date_title))
+                picker.show()
+            }
+        }
+        root.addView(
+            btnPickDate,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, UiStyleHelper.dp(context, 44)).apply {
+                bottomMargin = UiStyleHelper.dp(context, 8)
+            }
+        )
+
+        val btnUpdateOlder = Button(context).apply {
+            text = DemoModeHelper.str(context, R.string.allowance_salary_scope_update_older)
+            isAllCaps = false
+            setTextColor(secondaryColor)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+            setTypeface(typeface, Typeface.BOLD)
+            background = UiStyleHelper.rippleHairlineBg(context, btnBg, 12f)
+            setOnClickListener {
+                UiStyleHelper.performTickHaptic(it)
+                confirmDialog.dismiss()
+                onChoose(true, defaultStart)
+            }
+        }
+        root.addView(
+            btnUpdateOlder,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, UiStyleHelper.dp(context, 44))
+        )
+
+        confirmDialog.show()
+    }
+
     private fun showSalaryConfigDialog(context: Context, onSaved: () -> Unit) {
         val en = DemoModeHelper.isEnglish(context)
         val altBg = UiStyleHelper.cardAltHex(context)
@@ -323,7 +424,8 @@ object ShiftSummaryCardsHelper {
         val mutedColor = UiStyleHelper.parseColorCached(UiStyleHelper.textMutedHex(context))
         val (iBg, iBd, iFg) = UiStyleHelper.infoColors(context)
 
-        var selectedMode = ShiftAllowanceHelper.getSalaryMode(context)
+        val initialMode = ShiftAllowanceHelper.getSalaryMode(context)
+        var selectedMode = initialMode
         val initialVal = ShiftAllowanceHelper.getSalaryValue(context)
         val initialDiv = ShiftAllowanceHelper.getMonthlyDivisor(context)
 
@@ -497,9 +599,35 @@ object ShiftSummaryCardsHelper {
                 }
                 val div = editDivisor.text?.toString().orEmpty().trim().toIntOrNull()
                     ?: ShiftAllowanceHelper.DEFAULT_MONTHLY_DIVISOR
-                ShiftAllowanceHelper.saveSalarySettings(context, selectedMode, parsed, div)
-                dialog.dismiss()
-                onSaved()
+                val changedExisting = initialVal > 0.0 && (
+                    selectedMode != initialMode ||
+                        kotlin.math.abs(parsed - initialVal) >= 0.005 ||
+                        (selectedMode == ShiftAllowanceHelper.SALARY_MODE_MONTHLY && div != initialDiv)
+                    )
+                if (changedExisting) {
+                    dialog.dismiss()
+                    showSalaryScopeConfirmDialog(context) { applyToOlder, effectiveFrom ->
+                        ShiftAllowanceHelper.saveSalarySettings(
+                            context = context,
+                            mode = selectedMode,
+                            value = parsed,
+                            monthlyDivisor = div,
+                            applyToOlder = applyToOlder,
+                            effectiveFrom = effectiveFrom
+                        )
+                        onSaved()
+                    }
+                } else {
+                    ShiftAllowanceHelper.saveSalarySettings(
+                        context = context,
+                        mode = selectedMode,
+                        value = parsed,
+                        monthlyDivisor = div,
+                        applyToOlder = true
+                    )
+                    dialog.dismiss()
+                    onSaved()
+                }
             }
         }
         actionRow.addView(btnSave, LinearLayout.LayoutParams(0, UiStyleHelper.dp(context, 42), 1f))
@@ -791,7 +919,7 @@ object ShiftSummaryCardsHelper {
 
         if (summary != null) {
             root.addView(
-                buildAllowanceCardView(context, summary),
+                buildAllowanceCardView(context, summary, referenceDate = rangeEnd),
                 LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
                     bottomMargin = UiStyleHelper.dp(context, 10)
                 }

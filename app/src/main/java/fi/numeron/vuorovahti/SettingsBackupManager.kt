@@ -45,7 +45,11 @@ object SettingsBackupManager {
         "cal_color_morning",
         "cal_color_evening",
         "cal_color_night",
-        "cal_color_leave"
+        "cal_color_leave",
+        "allowance_salary_mode",
+        "allowance_salary_value",
+        "allowance_monthly_divisor",
+        "allowance_salary_history_json"
     )
 
     data class ImportResult(

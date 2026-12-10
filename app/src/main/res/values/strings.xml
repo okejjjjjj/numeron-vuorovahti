@@ -979,4 +979,10 @@
     <string name="allowance_euro_gross_estimate">Base (%1$s h) + allowances</string>
     <string name="allowance_euro_rate_monthly_sub">Hourly rate %1$s/h (%2$s/mo ÷ %3$d) • indicative gross estimate</string>
     <string name="allowance_euro_rate_hourly_sub">Hourly rate %1$s/h • indicative gross estimate</string>
+    <string name="allowance_salary_scope_title">APPLY NEW SALARY</string>
+    <string name="allowance_salary_scope_body">Do you want to keep older allowance calculations as they are and choose the date from which the new salary applies, or update older calculations too?</string>
+    <string name="allowance_salary_scope_pick_date">Keep older &amp; choose effective date…</string>
+    <string name="allowance_salary_scope_update_older">Update older calculations too</string>
+    <string name="allowance_salary_effective_date_title">New salary effective from</string>
+    <string name="allowance_salary_effective_saved">New salary effective from %1$s.</string>
 </resources>

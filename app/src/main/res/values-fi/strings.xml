@@ -979,4 +979,10 @@
     <string name="allowance_euro_gross_estimate">Peruspalkka (%1$s h) + lisät</string>
     <string name="allowance_euro_rate_monthly_sub">Tuntipalkka %1$s/h (%2$s/kk ÷ %3$d) • suuntaa-antava bruttoarvio</string>
     <string name="allowance_euro_rate_hourly_sub">Tuntipalkka %1$s/h • suuntaa-antava bruttoarvio</string>
+    <string name="allowance_salary_scope_title">UUDEN PALKAN VOIMAANTULO</string>
+    <string name="allowance_salary_scope_body">Haluatko pitää vanhemmat laskelmat ennallaan ja valita päivämäärän, mistä eteenpäin uusi palkka on voimassa, vai päivitetäänkö myös vanhemmat laskelmat?</string>
+    <string name="allowance_salary_scope_pick_date">Pidä vanhat ennallaan (valitse pvm…)</string>
+    <string name="allowance_salary_scope_update_older">Päivitä myös vanhemmat laskelmat</string>
+    <string name="allowance_salary_effective_date_title">Uusi palkka voimaan alkaen</string>
+    <string name="allowance_salary_effective_saved">Uusi palkka voimassa %1$s alkaen.</string>
 </resources>
