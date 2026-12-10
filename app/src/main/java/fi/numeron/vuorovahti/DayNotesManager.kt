@@ -13,15 +13,19 @@ data class DayCompensation(
 /**
  * Paikalliset päivä- ja vuorokohtaiset muistiinpanot sekä euromääräiset kertakorvaukset
  * (esim. hälytysraha, vuoronvaihtokorvaus).
- * Tallennetaan atomisesti JSON-tiedostoihin sovelluksen sisäiseen tallennustilaan.
+ * Demotila käyttää erillisiä tiedostoja, jotta demoesimerkit eivät koskaan sotke oikean
+ * käyttäjän omia merkintöjä.
  */
 object DayNotesManager {
 
     private const val FILE_NAME = "vv_day_notes.json"
+    private const val DEMO_FILE_NAME = "vv_demo_day_notes.json"
     private const val COMP_FILE_NAME = "vv_day_compensations.json"
+    private const val DEMO_COMP_FILE_NAME = "vv_demo_day_compensations.json"
+
     private val lock = Any()
-    private var loaded: Boolean = false
-    private var compLoaded: Boolean = false
+    private var loadedForDemo: Boolean? = null
+    private var compLoadedForDemo: Boolean? = null
     private val notes = LinkedHashMap<LocalDate, String>()
     private val compensations = LinkedHashMap<LocalDate, DayCompensation>()
 
@@ -29,17 +33,20 @@ object DayNotesManager {
     var version: Long = 0L
         private set
 
-    private fun storageFile(context: Context): File =
-        File(context.applicationContext.filesDir, FILE_NAME)
+    private fun isDemo(context: Context): Boolean = DemoModeHelper.isDemoEnabled(context)
 
-    private fun compStorageFile(context: Context): File =
-        File(context.applicationContext.filesDir, COMP_FILE_NAME)
+    private fun storageFile(context: Context, demo: Boolean): File =
+        File(context.applicationContext.filesDir, if (demo) DEMO_FILE_NAME else FILE_NAME)
 
-    private fun ensureLoadedLocked(context: Context) {
-        if (loaded) return
-        loaded = true
+    private fun compStorageFile(context: Context, demo: Boolean): File =
+        File(context.applicationContext.filesDir, if (demo) DEMO_COMP_FILE_NAME else COMP_FILE_NAME)
+
+    private fun ensureLoadedLocked(context: Context, demo: Boolean) {
+        if (loadedForDemo == demo) return
+        loadedForDemo = demo
+        notes.clear()
         try {
-            val file = storageFile(context)
+            val file = storageFile(context, demo)
             if (!file.exists()) return
             val root = JSONObject(file.readText(Charsets.UTF_8))
             val keys = root.keys()
@@ -55,11 +62,12 @@ object DayNotesManager {
         }
     }
 
-    private fun ensureCompLoadedLocked(context: Context) {
-        if (compLoaded) return
-        compLoaded = true
+    private fun ensureCompLoadedLocked(context: Context, demo: Boolean) {
+        if (compLoadedForDemo == demo) return
+        compLoadedForDemo = demo
+        compensations.clear()
         try {
-            val file = compStorageFile(context)
+            val file = compStorageFile(context, demo)
             if (!file.exists()) return
             val root = JSONObject(file.readText(Charsets.UTF_8))
             val keys = root.keys()
@@ -77,7 +85,7 @@ object DayNotesManager {
         }
     }
 
-    private fun persistLocked(context: Context) {
+    private fun persistLocked(context: Context, demo: Boolean) {
         try {
             val root = JSONObject()
             for ((date, text) in notes.entries.sortedBy { it.key }) {
@@ -85,12 +93,12 @@ object DayNotesManager {
                     root.put(date.toString(), text.trim())
                 }
             }
-            ShiftDomainUtils.writeFileAtomically(storageFile(context), root.toString())
+            ShiftDomainUtils.writeFileAtomically(storageFile(context, demo), root.toString())
         } catch (_: Exception) {
         }
     }
 
-    private fun persistCompLocked(context: Context) {
+    private fun persistCompLocked(context: Context, demo: Boolean) {
         try {
             val root = JSONObject()
             for ((date, comp) in compensations.entries.sortedBy { it.key }) {
@@ -104,29 +112,48 @@ object DayNotesManager {
                     )
                 }
             }
-            ShiftDomainUtils.writeFileAtomically(compStorageFile(context), root.toString())
+            ShiftDomainUtils.writeFileAtomically(compStorageFile(context, demo), root.toString())
         } catch (_: Exception) {
         }
     }
 
+    fun clearDemoData(context: Context) {
+        synchronized(lock) {
+            try { storageFile(context, demo = true).delete() } catch (_: Exception) {}
+            try { compStorageFile(context, demo = true).delete() } catch (_: Exception) {}
+            if (loadedForDemo == true) {
+                notes.clear()
+                loadedForDemo = null
+            }
+            if (compLoadedForDemo == true) {
+                compensations.clear()
+                compLoadedForDemo = null
+            }
+            version++
+        }
+    }
+
     fun getNote(context: Context, date: LocalDate): String {
+        val demo = isDemo(context)
         return synchronized(lock) {
-            ensureLoadedLocked(context)
+            ensureLoadedLocked(context, demo)
             notes[date].orEmpty()
         }
     }
 
     fun hasNote(context: Context, date: LocalDate): Boolean {
+        val demo = isDemo(context)
         return synchronized(lock) {
-            ensureLoadedLocked(context)
+            ensureLoadedLocked(context, demo)
             !notes[date].isNullOrBlank()
         }
     }
 
     fun setNote(context: Context, date: LocalDate, rawText: String) {
+        val demo = isDemo(context)
         val cleaned = rawText.trim()
         synchronized(lock) {
-            ensureLoadedLocked(context)
+            ensureLoadedLocked(context, demo)
             val prev = notes[date].orEmpty()
             if (cleaned == prev) return
             if (cleaned.isEmpty()) {
@@ -135,20 +162,22 @@ object DayNotesManager {
                 notes[date] = cleaned
             }
             version++
-            persistLocked(context)
+            persistLocked(context, demo)
         }
     }
 
     fun getNotesForYear(context: Context, year: Int): Map<LocalDate, String> {
+        val demo = isDemo(context)
         return synchronized(lock) {
-            ensureLoadedLocked(context)
+            ensureLoadedLocked(context, demo)
             notes.filterKeys { it.year == year }.toSortedMap()
         }
     }
 
     fun exportNotesJson(context: Context): JSONObject {
+        val demo = isDemo(context)
         return synchronized(lock) {
-            ensureLoadedLocked(context)
+            ensureLoadedLocked(context, demo)
             val obj = JSONObject()
             for ((date, text) in notes.entries.sortedBy { it.key }) {
                 if (text.isNotBlank()) {
@@ -161,9 +190,10 @@ object DayNotesManager {
 
     fun importNotesJson(context: Context, obj: JSONObject?): Int {
         if (obj == null) return 0
+        val demo = isDemo(context)
         var imported = 0
         synchronized(lock) {
-            ensureLoadedLocked(context)
+            ensureLoadedLocked(context, demo)
             val keys = obj.keys()
             while (keys.hasNext()) {
                 val key = keys.next()
@@ -176,30 +206,33 @@ object DayNotesManager {
             }
             if (imported > 0) {
                 version++
-                persistLocked(context)
+                persistLocked(context, demo)
             }
         }
         return imported
     }
 
     fun getCompensation(context: Context, date: LocalDate): DayCompensation? {
+        val demo = isDemo(context)
         return synchronized(lock) {
-            ensureCompLoadedLocked(context)
+            ensureCompLoadedLocked(context, demo)
             compensations[date]
         }
     }
 
     fun hasCompensation(context: Context, date: LocalDate): Boolean {
+        val demo = isDemo(context)
         return synchronized(lock) {
-            ensureCompLoadedLocked(context)
+            ensureCompLoadedLocked(context, demo)
             compensations[date] != null
         }
     }
 
     fun setCompensation(context: Context, date: LocalDate, amountEuros: Double, rawLabel: String) {
+        val demo = isDemo(context)
         val cleanedLabel = rawLabel.trim()
         synchronized(lock) {
-            ensureCompLoadedLocked(context)
+            ensureCompLoadedLocked(context, demo)
             val prev = compensations[date]
             if (amountEuros <= 0.0 || !amountEuros.isFinite()) {
                 if (prev == null) return
@@ -210,7 +243,7 @@ object DayNotesManager {
                 compensations[date] = next
             }
             version++
-            persistCompLocked(context)
+            persistCompLocked(context, demo)
         }
     }
 
@@ -223,8 +256,9 @@ object DayNotesManager {
         startDate: LocalDate,
         endDate: LocalDate
     ): Map<LocalDate, DayCompensation> {
+        val demo = isDemo(context)
         return synchronized(lock) {
-            ensureCompLoadedLocked(context)
+            ensureCompLoadedLocked(context, demo)
             compensations.filterKeys { !it.isBefore(startDate) && !it.isAfter(endDate) }.toSortedMap()
         }
     }
@@ -234,8 +268,9 @@ object DayNotesManager {
         startDate: LocalDate,
         endDate: LocalDate
     ): Double {
+        val demo = isDemo(context)
         return synchronized(lock) {
-            ensureCompLoadedLocked(context)
+            ensureCompLoadedLocked(context, demo)
             var total = 0.0
             for ((d, c) in compensations) {
                 if (!d.isBefore(startDate) && !d.isAfter(endDate)) {
@@ -247,8 +282,9 @@ object DayNotesManager {
     }
 
     fun exportCompensationsJson(context: Context): JSONObject {
+        val demo = isDemo(context)
         return synchronized(lock) {
-            ensureCompLoadedLocked(context)
+            ensureCompLoadedLocked(context, demo)
             val obj = JSONObject()
             for ((date, comp) in compensations.entries.sortedBy { it.key }) {
                 if (comp.amountEuros > 0.0 && comp.amountEuros.isFinite()) {
@@ -267,9 +303,10 @@ object DayNotesManager {
 
     fun importCompensationsJson(context: Context, obj: JSONObject?): Int {
         if (obj == null) return 0
+        val demo = isDemo(context)
         var imported = 0
         synchronized(lock) {
-            ensureCompLoadedLocked(context)
+            ensureCompLoadedLocked(context, demo)
             val keys = obj.keys()
             while (keys.hasNext()) {
                 val key = keys.next()
@@ -284,7 +321,7 @@ object DayNotesManager {
             }
             if (imported > 0) {
                 version++
-                persistCompLocked(context)
+                persistCompLocked(context, demo)
             }
         }
         return imported

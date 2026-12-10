@@ -216,26 +216,39 @@ object ShiftAllowanceHelper {
 
     private val EPOCH_DATE: LocalDate = LocalDate.of(1970, 1, 1)
 
+    private fun prefKey(context: Context, baseKey: String): String =
+        if (DemoModeHelper.isDemoEnabled(context)) "demo_$baseKey" else baseKey
+
+    fun clearDemoSalarySettings(context: Context) {
+        context.getSharedPreferences(ShiftDomainUtils.PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .remove("demo_$PREF_SALARY_MODE")
+            .remove("demo_$PREF_SALARY_VALUE")
+            .remove("demo_$PREF_MONTHLY_DIVISOR")
+            .remove("demo_$PREF_SALARY_HISTORY")
+            .apply()
+    }
+
     fun getSalaryMode(context: Context): String {
         val prefs = context.getSharedPreferences(ShiftDomainUtils.PREFS_NAME, Context.MODE_PRIVATE)
-        val raw = prefs.getString(PREF_SALARY_MODE, SALARY_MODE_MONTHLY)
+        val raw = prefs.getString(prefKey(context, PREF_SALARY_MODE), SALARY_MODE_MONTHLY)
         return if (raw == SALARY_MODE_HOURLY) SALARY_MODE_HOURLY else SALARY_MODE_MONTHLY
     }
 
     fun getSalaryValue(context: Context): Double {
         val prefs = context.getSharedPreferences(ShiftDomainUtils.PREFS_NAME, Context.MODE_PRIVATE)
-        val raw = prefs.getString(PREF_SALARY_VALUE, "").orEmpty().trim().replace(",", ".")
+        val raw = prefs.getString(prefKey(context, PREF_SALARY_VALUE), "").orEmpty().trim().replace(",", ".")
         return raw.toDoubleOrNull()?.takeIf { it > 0.0 && it.isFinite() } ?: 0.0
     }
 
     fun getMonthlyDivisor(context: Context): Int {
         val prefs = context.getSharedPreferences(ShiftDomainUtils.PREFS_NAME, Context.MODE_PRIVATE)
-        return prefs.getInt(PREF_MONTHLY_DIVISOR, DEFAULT_MONTHLY_DIVISOR).coerceIn(100, 220)
+        return prefs.getInt(prefKey(context, PREF_MONTHLY_DIVISOR), DEFAULT_MONTHLY_DIVISOR).coerceIn(100, 220)
     }
 
     fun getSalaryHistory(context: Context): List<SalaryHistoryEntry> {
         val prefs = context.getSharedPreferences(ShiftDomainUtils.PREFS_NAME, Context.MODE_PRIVATE)
-        val rawJson = prefs.getString(PREF_SALARY_HISTORY, "").orEmpty().trim()
+        val rawJson = prefs.getString(prefKey(context, PREF_SALARY_HISTORY), "").orEmpty().trim()
         val list = mutableListOf<SalaryHistoryEntry>()
         if (rawJson.isNotEmpty()) {
             try {
@@ -296,10 +309,14 @@ object ShiftAllowanceHelper {
         val safeMode = if (mode == SALARY_MODE_HOURLY) SALARY_MODE_HOURLY else SALARY_MODE_MONTHLY
         val safeDiv = monthlyDivisor.coerceIn(100, 220)
         val editor = context.getSharedPreferences(ShiftDomainUtils.PREFS_NAME, Context.MODE_PRIVATE).edit()
-        editor.putString(PREF_SALARY_MODE, safeMode)
-        editor.putInt(PREF_MONTHLY_DIVISOR, safeDiv)
+        val kMode = prefKey(context, PREF_SALARY_MODE)
+        val kVal = prefKey(context, PREF_SALARY_VALUE)
+        val kDiv = prefKey(context, PREF_MONTHLY_DIVISOR)
+        val kHist = prefKey(context, PREF_SALARY_HISTORY)
+        editor.putString(kMode, safeMode)
+        editor.putInt(kDiv, safeDiv)
         if (value > 0.0 && value.isFinite()) {
-            editor.putString(PREF_SALARY_VALUE, String.format(Locale.US, "%.2f", value))
+            editor.putString(kVal, String.format(Locale.US, "%.2f", value))
             val updatedHistory = if (applyToOlder) {
                 listOf(SalaryHistoryEntry(EPOCH_DATE, safeMode, value, safeDiv))
             } else {
@@ -309,10 +326,10 @@ object ShiftAllowanceHelper {
                 kept.add(SalaryHistoryEntry(cutoff, safeMode, value, safeDiv))
                 kept.sortedBy { it.effectiveFrom }
             }
-            editor.putString(PREF_SALARY_HISTORY, serializeHistory(updatedHistory))
+            editor.putString(kHist, serializeHistory(updatedHistory))
         } else {
-            editor.remove(PREF_SALARY_VALUE)
-            editor.remove(PREF_SALARY_HISTORY)
+            editor.remove(kVal)
+            editor.remove(kHist)
         }
         editor.apply()
     }
@@ -320,8 +337,8 @@ object ShiftAllowanceHelper {
     fun clearSalarySettings(context: Context) {
         context.getSharedPreferences(ShiftDomainUtils.PREFS_NAME, Context.MODE_PRIVATE)
             .edit()
-            .remove(PREF_SALARY_VALUE)
-            .remove(PREF_SALARY_HISTORY)
+            .remove(prefKey(context, PREF_SALARY_VALUE))
+            .remove(prefKey(context, PREF_SALARY_HISTORY))
             .apply()
     }
 

@@ -423,6 +423,9 @@ object DemoModeHelper {
     private const val KEY_DEMO_INITIAL_NOTIF_POSTED = "demo_initial_notif_posted"
     private const val KEY_DEMO_SHIFT_REMINDERS = "demo_shift_reminders_enabled"
     private const val KEY_DEMO_REQUESTS_REV = "demo_requests_rev"
+    private const val KEY_DEMO_EXTRAS_SEED_VERSION = "demo_extras_seed_version"
+    private const val KEY_DEMO_EXTRAS_SEED_DATE = "demo_extras_seed_date"
+    private const val CURRENT_DEMO_EXTRAS_SEED_VERSION = 1
     private const val DEMO_INITIAL_SHIFT_LEAD_MS = 5L * 60_000L
     private const val DEMO_INITIAL_REQUEST_DECISION_DELAY_MS = 3L * 60_000L
 
@@ -497,8 +500,61 @@ object DemoModeHelper {
                     ShiftReminderReceiver.scheduleDemoRequestDecisionAlarm(context, 2, decisionAtMs)
                 }
             }
+            seedDemoExtrasIfNeeded(context, today, forceDateRefresh = !sameDay)
         }
         return startMs
+    }
+
+    private fun seedDemoExtrasIfNeeded(
+        context: Context,
+        today: LocalDate,
+        forceDateRefresh: Boolean
+    ) {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val seededVer = prefs.getInt(KEY_DEMO_EXTRAS_SEED_VERSION, 0)
+        val seededDate = prefs.getString(KEY_DEMO_EXTRAS_SEED_DATE, "").orEmpty()
+        val needsSeed = seededVer < CURRENT_DEMO_EXTRAS_SEED_VERSION ||
+            (forceDateRefresh && seededDate != today.toString())
+        if (!needsSeed) return
+
+        // Esimerkkimuistiinpanot realistisille demovuoropäiville (tänään, -2 pv, +2 pv)
+        val demoNotes = listOf(
+            today to str(context, R.string.demo_note_today),
+            today.minusDays(2) to str(context, R.string.demo_note_past),
+            today.plusDays(2) to str(context, R.string.demo_note_upcoming)
+        )
+        for ((d, noteText) in demoNotes) {
+            if (!DayNotesManager.hasNote(context, d)) {
+                DayNotesManager.setNote(context, d, noteText)
+            }
+        }
+
+        // Esimerkkikertakorvaukset (-6 pv toisen yksikön iltavuoroon hälytysraha, +1 pv vuoronvaihto)
+        val demoComps = listOf(
+            Triple(today.minusDays(6), 130.0, str(context, R.string.day_comp_preset_callout)),
+            Triple(today.plusDays(1), 60.0, str(context, R.string.day_comp_preset_swap))
+        )
+        for ((d, amount, label) in demoComps) {
+            if (!DayNotesManager.hasCompensation(context, d)) {
+                DayNotesManager.setCompensation(context, d, amount, label)
+            }
+        }
+
+        // Esimerkkipalkka lisien euroarvioon (2 950 €/kk ÷ 163), jos demopalkkaa ei vielä ole
+        if (ShiftAllowanceHelper.getSalaryValue(context) <= 0.0) {
+            ShiftAllowanceHelper.saveSalarySettings(
+                context = context,
+                mode = ShiftAllowanceHelper.SALARY_MODE_MONTHLY,
+                value = 2950.0,
+                monthlyDivisor = ShiftAllowanceHelper.DEFAULT_MONTHLY_DIVISOR,
+                applyToOlder = true
+            )
+        }
+
+        prefs.edit()
+            .putInt(KEY_DEMO_EXTRAS_SEED_VERSION, CURRENT_DEMO_EXTRAS_SEED_VERSION)
+            .putString(KEY_DEMO_EXTRAS_SEED_DATE, today.toString())
+            .apply()
     }
 
     fun getDemoTodayShiftStart(context: Context): LocalDateTime {
@@ -1474,6 +1530,8 @@ object DemoModeHelper {
         ShiftReminderScheduler.cancelAllShiftReminders(appCtx)
         CalendarSyncHelper.clearCachedShifts(appCtx)
         NativeBulletinsSheet.clearDemoState()
+        DayNotesManager.clearDemoData(appCtx)
+        ShiftAllowanceHelper.clearDemoSalarySettings(appCtx)
         val prefs = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         try {
             ShiftReminderReceiver.cancelDemoRequestDecisionAlarm(appCtx, 2)
@@ -1512,6 +1570,8 @@ object DemoModeHelper {
             .remove(KEY_DEMO_INITIAL_NOTIF_POSTED)
             .remove(KEY_DEMO_SHIFT_REMINDERS)
             .remove(KEY_DEMO_REQUESTS_REV)
+            .remove(KEY_DEMO_EXTRAS_SEED_VERSION)
+            .remove(KEY_DEMO_EXTRAS_SEED_DATE)
             .apply()
         AppCoroutines.launchIo {
             try {

@@ -1002,4 +1002,7 @@
     <string name="day_comp_invalid_amount">Enter a valid positive euro amount.</string>
     <string name="day_comp_card_prefix">Compensation: %1$s</string>
     <string name="allowance_extra_comp_row">One-time compensations (%1$d)</string>
+    <string name="demo_note_today">Student shadowing today</string>
+    <string name="demo_note_past">Medication permits reviewed</string>
+    <string name="demo_note_upcoming">Shift swap agreed with supervisor</string>
 </resources>

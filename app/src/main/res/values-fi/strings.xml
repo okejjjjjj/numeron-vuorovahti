@@ -1002,4 +1002,7 @@
     <string name="day_comp_invalid_amount">Syötä kelvollinen positiivinen euromäärä.</string>
     <string name="day_comp_card_prefix">Korvaus: %1$s</string>
     <string name="allowance_extra_comp_row">Kertakorvaukset (%1$d kpl)</string>
+    <string name="demo_note_today">Opiskelija mukana vuorossa</string>
+    <string name="demo_note_past">Lääkeluvat tarkistettu</string>
+    <string name="demo_note_upcoming">Vuoronvaihto sovittu esihenkilön kanssa</string>
 </resources>
