@@ -1010,4 +1010,14 @@
     <string name="yearly_merge_into_sub">Yhdistä vuorot ja työmatkapäivät, jos osasto on samassa paikassa:</string>
     <string name="yearly_merge_target_row">Yhdistä osastoon: %1$s</string>
     <string name="yearly_merge_badge_count">+%1$d yhdistetty</string>
+    <string name="yearly_commute_dialog_title">YHDENSUUNTAINEN TYÖMATKA</string>
+    <string name="yearly_commute_dialog_sub">Syötä yhdensuuntainen työmatka (km) tähän toimipisteeseen. Kokonaismatka lasketaan kaavalla työpäivät × 2 × yhdensuuntainen matka.</string>
+    <string name="yearly_commute_dialog_hint">Esim. 12,5</string>
+    <string name="yearly_commute_invalid">Syötä kelvollinen positiivinen matka (km).</string>
+    <string name="yearly_commute_unit_sub_add">Lisää yhdensuuntainen työmatka (km)…</string>
+    <string name="yearly_commute_unit_sub_set">%1$s / suunta • muokkaa</string>
+    <string name="yearly_commute_section_header">KULJETUT TYÖMATKAT</string>
+    <string name="yearly_commute_row_val">%1$d pv × 2 × %2$s = %3$s</string>
+    <string name="yearly_commute_total_label">Työmatkat yhteensä</string>
+    <string name="yearly_csv_commute_header">Toimipiste;Työpäivät;Yhdensuuntainen (km);Yhteensä (km)</string>
 </resources>

@@ -1010,4 +1010,14 @@
     <string name="yearly_merge_into_sub">Combine shifts and commute days if this unit is at the same location:</string>
     <string name="yearly_merge_target_row">Merge into: %1$s</string>
     <string name="yearly_merge_badge_count">+%1$d merged</string>
+    <string name="yearly_commute_dialog_title">ONE-WAY COMMUTE DISTANCE</string>
+    <string name="yearly_commute_dialog_sub">Enter the one-way commute distance (km) to this unit. Total distance is calculated as worked days × 2 × one-way distance.</string>
+    <string name="yearly_commute_dialog_hint">E.g. 12.5</string>
+    <string name="yearly_commute_invalid">Enter a valid positive distance (km).</string>
+    <string name="yearly_commute_unit_sub_add">Tap to set one-way commute (km)…</string>
+    <string name="yearly_commute_unit_sub_set">%1$s / way • tap to edit</string>
+    <string name="yearly_commute_section_header">TRAVELED COMMUTES</string>
+    <string name="yearly_commute_row_val">%1$d d × 2 × %2$s = %3$s</string>
+    <string name="yearly_commute_total_label">Total commute distance</string>
+    <string name="yearly_csv_commute_header">Unit;Worked days;One-way (km);Total (km)</string>
 </resources>
