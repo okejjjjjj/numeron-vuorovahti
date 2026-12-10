@@ -66,6 +66,7 @@ class NativeStampView(
         internal val FMT_SHORT_DATE: DateTimeFormatter = ShiftDomainUtils.FMT_SHORT_DATE
         internal val FMT_FULL_DATE: DateTimeFormatter = ShiftDomainUtils.FMT_DATE_PADDED
         internal val SHIFT_BOUNDS_REGEX = Regex("(\\d{1,2}):(\\d{2})\\s*[-–—]\\s*(\\d{1,2}):(\\d{2})")
+        private val SHIFT_TIME_SPLIT_REGEX = Regex("\\s*[–—-]\\s*")
     }
 
     internal data class CompletedShiftInfo(
@@ -1467,7 +1468,7 @@ class NativeStampView(
 
         if (state.shiftTimes.isNotEmpty()) {
             txtShiftTimes.visibility = View.VISIBLE
-            val timeParts = state.shiftTimes.split(Regex("\\s*[–—-]\\s*"), limit = 2)
+            val timeParts = state.shiftTimes.split(SHIFT_TIME_SPLIT_REGEX, limit = 2)
             txtShiftTimes.text = if (timeParts.size == 2 && timeParts[0].contains(':') && timeParts[1].contains(':')) {
                 "${timeParts[0].trim()}\n${timeParts[1].trim()}"
             } else {

@@ -809,7 +809,6 @@ class NativeRequestsView(
         val isDemo = DemoModeHelper.isDemoEnabled(context)
         val accentHex = UiStyleHelper.accentHex(context)
         val accentColor = UiStyleHelper.parseColorCached(accentHex)
-        val primaryColor = UiStyleHelper.parseColorCached(UiStyleHelper.textPrimaryHex(context))
         val secondaryColor = UiStyleHelper.parseColorCached(UiStyleHelper.textSecondaryHex(context))
         val posColors = UiStyleHelper.positiveColors(context)
         val warnColors = UiStyleHelper.warningColors(context)

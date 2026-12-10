@@ -25,7 +25,6 @@ import kotlinx.coroutines.withContext
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 
 /**
  * Toiveiden luonti- ja muokkauslomake (erotettu NativeRequestsView.kt-tiedostosta).
@@ -269,21 +268,21 @@ internal fun NativeRequestsView.openRequestFormSheetInternal(
                         UiStyleHelper.rippleHairlineBg(context, altBg, 12f, strokeHex = null)
                     }
                     setPadding(dp(14), dp(11), dp(14), dp(11))
-                    setOnClickListener {
+                    setOnClickListener rowClick@{
                         UiStyleHelper.performTickHaptic(it)
                         typeDialog.dismiss()
                         if (opt.id != selectedTypeId) {
                             if (isDemo) {
                                 selectedTypeId = opt.id
                                 btnType.text = ShiftRequestsHelper.translateRequestTypeLabel(context, opt.label)
-                                return@setOnClickListener
+                                return@rowClick
                             }
                             val preservedInfo = editInfoRef?.text?.toString().orEmpty()
                             fun applySwitchedTypeState(targetState: RequestFormState) {
                                 val useUsFmt = targetState.dateFromText.contains("/") ||
                                     targetState.hiddenFields["SeriesDateFrom"]?.contains("/") == true
                                 val fmtForState = if (useUsFmt) {
-                                    DateTimeFormatter.ofPattern("MM/dd/yyyy")
+                                    ShiftDomainUtils.FMT_DATE_US
                                 } else {
                                     NativeRequestsView.FMT_DATE
                                 }

@@ -40,6 +40,7 @@ internal object ShiftDomainUtils {
     val FMT_SHORT_DATE: DateTimeFormatter = DateTimeFormatter.ofPattern("d.M.")
     val FMT_DATE_SINGLE: DateTimeFormatter = DateTimeFormatter.ofPattern("d.M.yyyy")
     val FMT_DAY_MONTH_PADDED: DateTimeFormatter = DateTimeFormatter.ofPattern("dd.MM.")
+    val FMT_DATE_US: DateTimeFormatter = DateTimeFormatter.ofPattern("MM/dd/yyyy")
 
     val LEADING_NUMS_REGEX = Regex("^\\d+\\s*")
     private val NON_ALNUM_REGEX = Regex("[^a-zåäö0-9]+")
@@ -350,7 +351,6 @@ internal object ShiftDomainUtils {
     }
 
     fun isOtherLocation(context: Context, vararg candidatesRaw: String): Boolean {
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         if (!DemoModeHelper.isHighlightOtherLocationEnabled(context)) return false
         val homeUnitRaw = DemoModeHelper.resolveHomeUnitName(context)
         return isOtherLocation(homeUnitRaw, *candidatesRaw)

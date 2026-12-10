@@ -25,7 +25,7 @@ internal object NumeronRequestsApi {
     private const val PREFETCH_COOLDOWN_MS = 10L * 60_000L
 
     private val DOTNET_DATE_REGEX = Regex("/Date\\((-?\\d+)\\)/")
-    private val US_DATE_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("MM/dd/yyyy")
+    private val US_DATE_FMT: DateTimeFormatter = ShiftDomainUtils.FMT_DATE_US
     private val ISO_DATE_PREFIX_REGEX = Regex("^(\\d{4}-\\d{2}-\\d{2})")
 
     private val formCacheLock = Any()

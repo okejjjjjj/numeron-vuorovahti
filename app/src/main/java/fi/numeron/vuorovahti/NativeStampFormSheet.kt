@@ -39,7 +39,6 @@ internal fun NativeStampView.showReasonCodeDialog() {
     if (codes.isEmpty()) return
     val altBg = UiStyleHelper.headerCellHex(context)
     val accentColor = UiStyleHelper.parseColorCached(UiStyleHelper.accentHex(context))
-    val borderColor = UiStyleHelper.parseColorCached(UiStyleHelper.borderHex(context))
     val strongColor = UiStyleHelper.parseColorCached(UiStyleHelper.textStrongHex(context))
     val secondaryColor = UiStyleHelper.parseColorCached(UiStyleHelper.textSecondaryHex(context))
     val (infoBg, infoBd, _) = UiStyleHelper.infoColors(context)

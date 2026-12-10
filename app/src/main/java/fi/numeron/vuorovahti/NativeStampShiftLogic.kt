@@ -355,7 +355,6 @@ internal fun NativeStampView.findNextUpcomingShiftModel(
 
 internal fun NativeStampView.renderStampsTable(rows: List<StampHistoryRow>) {
     stampsListContainer.removeAllViews()
-    val isDemo = DemoModeHelper.isDemoEnabled(context)
     val mutedHex = UiStyleHelper.textMutedHex(context)
     val dividerColor = UiStyleHelper.parseColorCached(UiStyleHelper.gridDividerHex(context))
 
