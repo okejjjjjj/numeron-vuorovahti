@@ -28,8 +28,8 @@ import java.time.temporal.WeekFields
 import kotlin.math.abs
 import android.view.View.MeasureSpec
 import java.time.temporal.ChronoUnit
-import Drawable
-import ColorUtils
+import android.graphics.drawable.Drawable
+import androidx.core.graphics.ColorUtils
 
 /**
  * Kuukausikalenterin 7-sarakkeisen ruudukon, 3 viikon jakso-otsikoiden ja yhtenäisten

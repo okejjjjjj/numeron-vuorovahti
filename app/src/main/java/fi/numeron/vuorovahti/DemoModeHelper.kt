@@ -20,7 +20,7 @@ import java.time.ZoneId
 import java.util.UUID
 import android.app.NotificationManager
 import java.time.Instant
-import ChronoUnit
+import java.time.temporal.ChronoUnit
 import kotlin.math.abs
 
 object DemoModeHelper {

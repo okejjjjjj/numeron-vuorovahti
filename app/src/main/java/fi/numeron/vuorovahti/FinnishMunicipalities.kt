@@ -1,5 +1,7 @@
 package fi.numeron.vuorovahti
 
+import java.util.concurrent.ConcurrentHashMap
+
 object FinnishMunicipalities {
     // Suomen kunnat (308 kuntaa) aakkosjärjestyksessä
     val ALL: Set<String> = setOf(
