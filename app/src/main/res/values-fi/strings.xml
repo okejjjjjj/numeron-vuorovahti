@@ -23,7 +23,6 @@
     <string name="billing_thanks">Lämmin kiitos tuestasi! ☕</string>
     <string name="billing_delayed">Tuki rekisteröitiin, mutta kuittaus viivästyi (koodi %1$d).</string>
     <string name="billing_pending">Maksu odottaa Google Playn vahvistusta…</string>
-    <string name="ui_53ac5bd8">Demotila: Puuttuvan leimauksen lisäys ei ole käytössä</string>
     <string name="ui_4ecdda68">Tiedote piilotettu</string>
     <string name="ui_c6fe4149">TÄNÄÄN</string>
     <string name="ui_9739d358">LEIMAUS</string>
@@ -72,7 +71,6 @@
     <string name="ui_358da699">Töissä (leimattu sisään)</string>
     <string name="ui_28b74b72">Ei viimeisimpiä leimauksia</string>
     <string name="ui_48e8be2d">VALITSE SYYKOODI</string>
-    <string name="ui_62f690b8">Demotila: Leimauksen muokkaus ei ole käytössä</string>
     <string name="ui_f1bb9f37">Aseta ensin organisaatiotunnus asetuksista</string>
     <string name="ui_81b5c69c">Muokkaa leimausta</string>
     <string name="ui_0d25ae91">Lisää leimaus</string>
@@ -144,13 +142,10 @@
     <string name="ui_fb0e4405">Lisää</string>
     <string name="ui_42ba9a75">Aktiiviset</string>
     <string name="ui_257e3942">Menneet</string>
-    <string name="ui_68f7d08c">Demotila: Toiveen lisäys ei ole käytössä</string>
     <string name="ui_d241e9fb">Haetaan toiveita…</string>
     <string name="ui_c7b2d390">Haku epäonnistui</string>
     <string name="ui_e27aa8ff">Ei toiveita tässä näkymässä.</string>
-    <string name="ui_f64895e6">Demotila: Muokkaus ei ole käytössä</string>
     <string name="ui_de11ad1c">Jatkuva</string>
-    <string name="ui_1d904340">Demotila: Toiveen muokkaus ei ole käytössä</string>
     <string name="ui_7011208c">Muokkaa toivetta</string>
     <string name="ui_f6333976">Uusi toive</string>
     <string name="ui_1e846da7">Haetaan toivelomaketta…</string>
@@ -388,8 +383,6 @@
     <string name="ui_5e794dcb">Huomenna</string>
     <string name="ui_bf3bc037">Eilen</string>
     <string name="ui_b3124d45">Napauta avataksesi Vuorovahti</string>
-    <string name="ui_e910d5f3">&lt;p&gt;Unohtuneen leimauksen voi lisätä suoraan Leimaus-näkymän &lt;b&gt;Lisää puuttuva leimaus&lt;/b&gt; -toiminnolla.&lt;/p&gt;</string>
-    <string name="ui_1caa24d7">&lt;p&gt;Järjestelmässä on lyhyt huoltokatko sunnuntain vastaisena yönä klo 02.00–03.00.&lt;/p&gt;</string>
     <string name="ui_f50d4143">Ilta • Hoitaja</string>
     <string name="ui_86486bfe">Yö • Hoitaja</string>
     <string name="ui_7682b2ff">Vuosiloma (Demo)</string>
@@ -400,8 +393,6 @@
     <string name="ui_165e7136">Vapaapäivä</string>
     <string name="ui_552d6a06">Perhejuhla</string>
     <string name="ui_bf7c0a81">Työvuorotoiveet tulevalle jaksolle</string>
-    <string name="ui_e97111fd">Päivitetty ohje työaikaleimauksiin</string>
-    <string name="ui_6b731233">Suunniteltu huoltokatko viikonloppuna</string>
     <string name="bulletins_section_title">Numeronin tiedotteet</string>
     <string name="bulletins_section_desc">Katso Numeronin verkkosivun tiedotteet ja palauta piilotetut tiedotteet takaisin etusivulle.</string>
     <string name="bulletins_open_btn">Katso tiedotteet</string>

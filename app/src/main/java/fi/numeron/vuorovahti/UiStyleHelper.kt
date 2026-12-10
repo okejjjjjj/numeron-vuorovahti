@@ -61,7 +61,7 @@ import java.util.concurrent.ConcurrentHashMap
 
 object UiStyleHelper {
 
-    private const val PREFS_NAME = "NumeronPrefs"
+    private const val PREFS_NAME = ShiftDomainUtils.PREFS_NAME
     const val PREF_TINTED_SHIFTS = "tinted_shift_badges"
     const val PREF_THEME_MODE = "app_theme_mode"
     const val THEME_SYSTEM = "system"

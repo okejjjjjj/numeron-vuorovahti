@@ -19,7 +19,7 @@ import org.json.JSONArray
 import java.io.File
 object NumeronApiClient {
 
-    private const val PREFS_NAME = "NumeronPrefs"
+    private const val PREFS_NAME = ShiftDomainUtils.PREFS_NAME
     private const val STAMP_PANEL_TEMPLATE_CACHE_FILE = "vv_stamp_forgotten_template.json"
     private const val STAMP_TOKEN_TTL_MS = 5L * 60_000L
     private const val STAMP_EDIT_PANEL_TTL_MS = 2L * 60_000L

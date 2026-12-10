@@ -12,7 +12,7 @@ import org.json.JSONObject
  */
 internal object NumeronBulletinsApi {
 
-    private const val PREFS_NAME = "NumeronPrefs"
+    private const val PREFS_NAME = ShiftDomainUtils.PREFS_NAME
     private val BULLETINS_WIDGET_BLOCK_REGEX = Regex(
         "\\{\\s*\"Model\"\\s*:\\s*\\{[^}]*\"WidgetName\"\\s*:\\s*\"Bulletins\"[^}]*\\}[^}]*\\}",
         RegexOption.IGNORE_CASE

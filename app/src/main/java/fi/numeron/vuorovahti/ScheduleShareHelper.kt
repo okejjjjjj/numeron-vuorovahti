@@ -29,7 +29,7 @@ import kotlinx.coroutines.withContext
 
 object ScheduleShareHelper {
 
-    private const val PREFS_NAME = "NumeronPrefs"
+    private const val PREFS_NAME = ShiftDomainUtils.PREFS_NAME
     private const val SHARE_CACHE_MAX_AGE_MS = 24L * 60L * 60L * 1000L
     @Volatile
     private var isRenderingPng: Boolean = false

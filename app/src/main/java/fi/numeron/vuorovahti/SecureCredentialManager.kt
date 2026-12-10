@@ -8,7 +8,7 @@ import java.security.KeyStore
 
 object SecureCredentialManager {
 
-    private const val PREFS_NAME = "NumeronPrefs"
+    private const val PREFS_NAME = ShiftDomainUtils.PREFS_NAME
     private const val PREFS_FILE = "secure_numeron_prefs"
     private const val KEY_USERNAME = "secure_username"
     private const val KEY_PASSWORD = "secure_password"

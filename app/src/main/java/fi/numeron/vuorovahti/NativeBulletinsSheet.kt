@@ -43,7 +43,7 @@ import java.time.temporal.ChronoUnit
  */
 internal object NativeBulletinsSheet {
 
-    private const val PREFS_NAME = "NumeronPrefs"
+    private const val PREFS_NAME = ShiftDomainUtils.PREFS_NAME
     private const val PREF_LAST_SEEN_BULLETIN = "last_seen_bulletin_fp"
     private const val PREF_HIDDEN_BULLETINS = "hidden_bulletin_fps"
     private val WHITESPACE_REGEX = ShiftDomainUtils.MULTI_SPACE_REGEX

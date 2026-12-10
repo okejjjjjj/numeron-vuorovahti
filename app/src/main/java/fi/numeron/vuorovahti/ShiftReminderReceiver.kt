@@ -360,7 +360,7 @@ class ShiftReminderReceiver : BroadcastReceiver() {
     }
 
     companion object {
-        private const val PREFS_NAME = "NumeronPrefs"
+        private const val PREFS_NAME = ShiftDomainUtils.PREFS_NAME
         private const val CHANNEL_ID = "numeron_vuorovahti_reminders"
         private const val CHANNEL_ID_LIVE_PILL = "numeron_vuorovahti_live_pill"
         private const val MAX_NOTIFIED_REQUEST_IDS = 300
@@ -1469,7 +1469,7 @@ class BackgroundSyncWorker(
 ) : CoroutineWorker(appContext, params) {
 
     companion object {
-        private const val PREFS_NAME = "NumeronPrefs"
+        private const val PREFS_NAME = ShiftDomainUtils.PREFS_NAME
         private val MONTH_CACHE_FILE_REGEX = Regex("^vv_month_(\\d{4})_(\\d{1,2})\\.json$")
     }
 

@@ -46,7 +46,7 @@ class MainActivity : AppCompatActivity() {
         private const val REQ_PERMS_TEST_NOTIF = 102
         private const val REQ_PERMS_MANUAL_SYNC = 103
         private const val REQ_PERMS_DEMO_WELCOME = 104
-        private const val PREFS_NAME = "NumeronPrefs"
+        private const val PREFS_NAME = ShiftDomainUtils.PREFS_NAME
         private val FMT_TIME: DateTimeFormatter = ShiftDomainUtils.FMT_TIME
     }
 

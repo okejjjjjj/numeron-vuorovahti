@@ -43,7 +43,7 @@ import kotlin.math.abs
 class QuickStampActivity : AppCompatActivity() {
 
     companion object {
-        private const val PREFS_NAME = "NumeronPrefs"
+        private const val PREFS_NAME = ShiftDomainUtils.PREFS_NAME
         private const val NORMAL_SUCCESS_CLOSE_MS = 1650L
         private const val EXTENDED_SUCCESS_CLOSE_MS = 2150L
         private val FMT_TIME: DateTimeFormatter = ShiftDomainUtils.FMT_TIME

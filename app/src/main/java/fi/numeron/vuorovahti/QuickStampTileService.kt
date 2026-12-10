@@ -86,7 +86,7 @@ class QuickStampTileService : TileService() {
     }
 
     companion object {
-        private const val PREFS_NAME = "NumeronPrefs"
+        private const val PREFS_NAME = ShiftDomainUtils.PREFS_NAME
 
         private fun resolveStampDirection(context: Context): String? {
             if (DemoModeHelper.isDemoEnabled(context)) {

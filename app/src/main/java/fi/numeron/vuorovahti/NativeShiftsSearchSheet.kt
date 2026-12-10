@@ -345,7 +345,7 @@ internal fun NativeShiftsView.showShiftSearchSheet() {
                 }
             }
         } else {
-            val prefs = context.getSharedPreferences("NumeronPrefs", Context.MODE_PRIVATE)
+            val prefs = context.getSharedPreferences(ShiftDomainUtils.PREFS_NAME, Context.MODE_PRIVATE)
             val morningRgb = prefs.getInt("color_morning_rgb", SettingsDialogHelper.DEFAULT_MORNING_RGB)
             val eveningRgb = prefs.getInt("color_evening_rgb", SettingsDialogHelper.DEFAULT_EVENING_RGB)
             val nightRgb = prefs.getInt("color_night_rgb", SettingsDialogHelper.DEFAULT_NIGHT_RGB)

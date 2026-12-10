@@ -38,7 +38,7 @@ class ShiftWidgetProvider : AppWidgetProvider() {
     }
 
     companion object {
-        private const val PREFS_NAME = "NumeronPrefs"
+        private const val PREFS_NAME = ShiftDomainUtils.PREFS_NAME
         private val FMT_TIME: DateTimeFormatter = ShiftDomainUtils.FMT_TIME
         private val FMT_DATE: DateTimeFormatter = ShiftDomainUtils.FMT_SHORT_DATE
 

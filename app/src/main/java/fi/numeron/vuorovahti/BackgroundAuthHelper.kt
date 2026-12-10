@@ -16,7 +16,7 @@ import java.net.URLEncoder
 import java.security.MessageDigest
 
 object BackgroundAuthHelper {
-    private const val PREFS_NAME = "NumeronPrefs"
+    private const val PREFS_NAME = ShiftDomainUtils.PREFS_NAME
 
     private val cookieSyncLock = Any()
     private val authMutex = Mutex()

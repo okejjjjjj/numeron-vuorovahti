@@ -23,7 +23,6 @@
     <string name="billing_thanks">Thank you so much for your support! ☕</string>
     <string name="billing_delayed">Support recorded, but acknowledgement was delayed (code %1$d).</string>
     <string name="billing_pending">Payment is waiting for Google Play confirmation…</string>
-    <string name="ui_53ac5bd8">Demo mode: Missing stamp form is disabled</string>
     <string name="ui_4ecdda68">Bulletin hidden</string>
     <string name="ui_c6fe4149">TODAY</string>
     <string name="ui_9739d358">TIME STAMPING</string>
@@ -72,7 +71,6 @@
     <string name="ui_358da699">Clocked in</string>
     <string name="ui_28b74b72">No recent stamps</string>
     <string name="ui_48e8be2d">SELECT REASON CODE</string>
-    <string name="ui_62f690b8">Demo mode: Stamp editing is disabled</string>
     <string name="ui_f1bb9f37">Set organization ID in settings first</string>
     <string name="ui_81b5c69c">Edit stamp</string>
     <string name="ui_0d25ae91">Add stamp</string>
@@ -144,13 +142,10 @@
     <string name="ui_fb0e4405">Add</string>
     <string name="ui_42ba9a75">Active</string>
     <string name="ui_257e3942">Past</string>
-    <string name="ui_68f7d08c">Demo mode: Adding requests is disabled</string>
     <string name="ui_d241e9fb">Loading requests…</string>
     <string name="ui_c7b2d390">Failed to load</string>
     <string name="ui_e27aa8ff">No requests in this view.</string>
-    <string name="ui_f64895e6">Demo mode: Editing is disabled</string>
     <string name="ui_de11ad1c">Recurring</string>
-    <string name="ui_1d904340">Demo mode: Request editing is disabled</string>
     <string name="ui_7011208c">Edit request</string>
     <string name="ui_f6333976">New request</string>
     <string name="ui_1e846da7">Loading request form…</string>
@@ -388,8 +383,6 @@
     <string name="ui_5e794dcb">Tomorrow</string>
     <string name="ui_bf3bc037">Yesterday</string>
     <string name="ui_b3124d45">Tap to open Vuorovahti</string>
-    <string name="ui_e910d5f3">&lt;p&gt;If you forget to clock in or out, you can add a missing stamp directly from the &lt;b&gt;Stamp&lt;/b&gt; tab.&lt;/p&gt;</string>
-    <string name="ui_1caa24d7">&lt;p&gt;Short maintenance break on Sunday between 02:00 and 03:00.&lt;/p&gt;</string>
     <string name="ui_f50d4143">Evening • Nurse</string>
     <string name="ui_86486bfe">Night • Nurse</string>
     <string name="ui_7682b2ff">Annual leave (Demo)</string>
@@ -400,8 +393,6 @@
     <string name="ui_165e7136">Day off</string>
     <string name="ui_552d6a06">Family event</string>
     <string name="ui_bf7c0a81">Shift requests for upcoming period</string>
-    <string name="ui_e97111fd">Updated time stamping instructions</string>
-    <string name="ui_6b731233">Planned maintenance window</string>
     <string name="bulletins_section_title">Numeron bulletins</string>
     <string name="bulletins_section_desc">View bulletins from the Numeron website and restore hidden bulletins back to the home screen.</string>
     <string name="bulletins_open_btn">View bulletins</string>

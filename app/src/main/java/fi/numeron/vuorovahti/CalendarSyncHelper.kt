@@ -23,7 +23,7 @@ import java.io.File
 object CalendarSyncHelper {
 
     const val EVENT_DESCRIPTION_TAG = "Synkronoitu Numeron Vuorovahti -sovelluksesta"
-    private const val PREFS_NAME = "NumeronPrefs"
+    private const val PREFS_NAME = ShiftDomainUtils.PREFS_NAME
     private const val SHIFTS_CACHE_FILE = "vv_cached_work_shifts.json"
 
     private val USER_TAG_REGEX = Regex("${Regex.escape(EVENT_DESCRIPTION_TAG)}\\s*\\[(.+?)]")

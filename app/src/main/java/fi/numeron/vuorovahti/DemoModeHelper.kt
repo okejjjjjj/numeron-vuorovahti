@@ -23,7 +23,7 @@ import java.time.Instant
 
 object DemoModeHelper {
 
-    private const val PREFS_NAME = "NumeronPrefs"
+    private const val PREFS_NAME = ShiftDomainUtils.PREFS_NAME
     const val PREF_APP_LANGUAGE = "app_language"
     const val LANG_SYSTEM = "system"
     const val LANG_FI = "fi"

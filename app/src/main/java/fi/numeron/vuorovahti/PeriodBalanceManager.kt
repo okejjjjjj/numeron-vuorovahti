@@ -93,7 +93,7 @@ data class PeriodBalanceResult(
 object PeriodBalanceManager {
 
     const val PREF_ENABLED = "period_balance_tracking_enabled"
-    private const val PREFS_NAME = "NumeronPrefs"
+    private const val PREFS_NAME = ShiftDomainUtils.PREFS_NAME
     private const val FILE_NAME = "vv_period_baselines.json"
     private const val DAILY_DETAIL_RETENTION_DAYS = 60L
     private const val FROZEN_SUMMARY_RETENTION_DAYS = 450L

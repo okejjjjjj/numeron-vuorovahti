@@ -10,7 +10,7 @@ import org.jsoup.nodes.Document
 
 internal object ShiftSyncCoordinator {
 
-    private const val PREFS_NAME = "NumeronPrefs"
+    private const val PREFS_NAME = ShiftDomainUtils.PREFS_NAME
     const val PREF_LAST_EXTENDED_LEAVE_SYNC_MS = "last_extended_leave_sync_ms"
     private const val EXTENDED_SYNC_INTERVAL_MS = 7L * 24L * 60L * 60L * 1000L
     private const val NORMAL_MONTHS_AHEAD = 1

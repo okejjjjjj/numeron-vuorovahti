@@ -103,7 +103,7 @@ data class CalendarChangeItem(
 
 object CalendarChangeTracker {
 
-    private const val PREFS_NAME = "NumeronPrefs"
+    private const val PREFS_NAME = ShiftDomainUtils.PREFS_NAME
     private const val KEY_CHANGES = "last_calendar_changes"
 
     private val FMT_DATE: DateTimeFormatter = ShiftDomainUtils.FMT_DATE_PADDED

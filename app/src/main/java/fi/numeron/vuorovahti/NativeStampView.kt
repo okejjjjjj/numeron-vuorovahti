@@ -58,7 +58,7 @@ class NativeStampView(
 ) : LinearLayout(context) {
 
     companion object {
-        private const val PREFS_NAME = "NumeronPrefs"
+        private const val PREFS_NAME = ShiftDomainUtils.PREFS_NAME
         private const val INITIAL_VISIBLE_STAMPS = 4
         private const val STAMPS_PAGE_STEP = 6
         private const val BULLETINS_REFRESH_INTERVAL_MS = 5L * 60_000L
