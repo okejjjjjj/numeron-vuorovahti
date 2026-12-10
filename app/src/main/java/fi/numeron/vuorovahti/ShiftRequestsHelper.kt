@@ -17,6 +17,32 @@ object ShiftRequestsHelper {
     @Volatile
     private var cachedDistinctList: List<PersonRequestItem>? = null
 
+    private val FI_TO_EN_REQUEST_TYPES: Map<String, String> = mapOf(
+        "aamu tai vapaa" to "Morning or day off",
+        "aamuvuoro" to "Morning shift",
+        "ei aamuvuoroa" to "No morning shift",
+        "ei iltavuoroa" to "No evening shift",
+        "ei pitkää päivää" to "No long day",
+        "ei vapaapäivää" to "No day off",
+        "ei yövuoroa" to "No night shift",
+        "ilta tai vapaa" to "Evening or day off",
+        "iltavuoro" to "Evening shift",
+        "koulutus" to "Training",
+        "lyhennys (päivätyö)" to "Shortened day (day work)",
+        "pitkä päivä" to "Long day",
+        "u-vuoro" to "U-shift",
+        "vapaapäivä" to "Day off",
+        "viikonloppuvapaa (la&su)" to "Weekend off (Sat & Sun)",
+        "yö tai vapaa" to "Night or day off",
+        "yövuoro" to "Night shift"
+    )
+
+    fun translateRequestTypeLabel(context: Context, rawLabel: String): String {
+        val trimmed = rawLabel.trim()
+        if (trimmed.isEmpty() || !DemoModeHelper.isEnglish(context)) return trimmed
+        return FI_TO_EN_REQUEST_TYPES[trimmed.lowercase()] ?: trimmed
+    }
+
     fun preload(context: Context) {
         if (DemoModeHelper.isDemoEnabled(context)) return
         loadDistinctUserRequests(context)

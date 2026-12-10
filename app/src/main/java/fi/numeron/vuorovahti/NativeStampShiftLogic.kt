@@ -397,8 +397,15 @@ internal fun NativeStampView.renderStampsTable(rows: List<StampHistoryRow>) {
             }
         }
 
+        val rawDayText = row.dayText.trim()
+        val parsedDayDate = ShiftDomainUtils.parseStampHistoryDate(rawDayText)
+        val normalizedDayText = if (parsedDayDate != null && rawDayText.contains('.')) {
+            parsedDayDate.format(ShiftDomainUtils.FMT_DATE_SINGLE)
+        } else {
+            rawDayText
+        }
         val dayTv = TextView(context).apply {
-            text = row.dayText.trim()
+            text = normalizedDayText
             setTextColor(secondaryColor)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
             UiStyleHelper.applyTabularNums(this)

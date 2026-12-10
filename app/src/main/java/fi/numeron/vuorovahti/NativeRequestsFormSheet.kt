@@ -227,7 +227,7 @@ internal fun NativeRequestsView.openRequestFormSheetInternal(
             ?: activeState.requestTypes.firstOrNull()
         if (currentOpt != null) {
             selectedTypeId = currentOpt.id
-            btnType.text = currentOpt.label
+            btnType.text = ShiftRequestsHelper.translateRequestTypeLabel(context, currentOpt.label)
         } else {
             btnType.text = DemoModeHelper.str(context, R.string.ui_269f1819)
         }
@@ -257,7 +257,7 @@ internal fun NativeRequestsView.openRequestFormSheetInternal(
             for (opt in activeState.requestTypes) {
                 val active = opt.id == selectedTypeId
                 val rowBtn = Button(context).apply {
-                    text = opt.label
+                    text = ShiftRequestsHelper.translateRequestTypeLabel(context, opt.label)
                     isAllCaps = false
                     gravity = Gravity.START or Gravity.CENTER_VERTICAL
                     setTextColor(if (active) primaryColor else secondaryColor)
@@ -275,7 +275,7 @@ internal fun NativeRequestsView.openRequestFormSheetInternal(
                         if (opt.id != selectedTypeId) {
                             if (isDemo) {
                                 selectedTypeId = opt.id
-                                btnType.text = opt.label
+                                btnType.text = ShiftRequestsHelper.translateRequestTypeLabel(context, opt.label)
                                 return@setOnClickListener
                             }
                             val preservedInfo = editInfoRef?.text?.toString().orEmpty()
@@ -333,7 +333,7 @@ internal fun NativeRequestsView.openRequestFormSheetInternal(
                                         applySwitchedTypeState(reloaded)
                                     } else {
                                         selectedTypeId = opt.id
-                                        btnType.text = opt.label
+                                        btnType.text = ShiftRequestsHelper.translateRequestTypeLabel(context, opt.label)
                                         loadingBox.visibility = View.GONE
                                         formBox.visibility = View.VISIBLE
                                     }

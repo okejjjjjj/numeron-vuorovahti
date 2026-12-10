@@ -293,10 +293,10 @@ object DemoModeHelper {
             val dStr = pastWork.start.toLocalDate().format(FMT_FULL_DATE)
             val sStr = pastWork.start.toLocalTime().format(FMT_TIME)
             val eStr = pastWork.end.toLocalTime().format(FMT_TIME)
-            "$dStr | $eStr | Ulos\n$dStr | $sStr | Sisään"
+            "$dStr | $eStr | OUT\n$dStr | $sStr | IN"
         } else {
             val prev = today.minusDays(2).format(FMT_FULL_DATE)
-            "$prev | 15:00 | Ulos\n$prev | 07:00 | Sisään"
+            "$prev | 15:00 | OUT\n$prev | 07:00 | IN"
         }
     }
 
@@ -306,8 +306,8 @@ object DemoModeHelper {
         val nowTime = LocalTime.now().format(FMT_TIME)
         val defaultHistory = defaultDemoStampHistory(context)
         val oldHistory = prefs.getString("demo_stamp_history", defaultHistory) ?: defaultHistory
-        val dirFi = if (wantIn) "Sisään" else "Ulos"
-        val newHistory = ("$nowDate | $nowTime | $dirFi\n$oldHistory")
+        val dirToken = if (wantIn) "IN" else "OUT"
+        val newHistory = ("$nowDate | $nowTime | $dirToken\n$oldHistory")
             .lineSequence()
             .map { it.trim() }
             .filter { it.isNotEmpty() }
@@ -1181,7 +1181,7 @@ object DemoModeHelper {
                 if (parts.size < 3) return@forEach
                 val d = try { LocalDate.parse(parts[0], FMT_FULL_DATE) } catch (_: Exception) { null } ?: return@forEach
                 val t = try { LocalTime.parse(parts[1], FMT_TIME) } catch (_: Exception) { null } ?: return@forEach
-                val isIn = parts[2].equals("Sisään", true) || parts[2].equals("In", true)
+                val isIn = parts[2].equals("IN", true) || parts[2].equals("Sisään", true)
                 out.add(Triple(d, t, isIn))
             }
         return out
@@ -1192,7 +1192,7 @@ object DemoModeHelper {
             .sortedByDescending { LocalDateTime.of(it.first, it.second) }
             .take(MAX_DEMO_HISTORY_ROWS)
         val raw = sorted.joinToString("\n") { (d, t, isIn) ->
-            "${d.format(FMT_FULL_DATE)} | ${t.format(FMT_TIME)} | ${if (isIn) "Sisään" else "Ulos"}"
+            "${d.format(FMT_FULL_DATE)} | ${t.format(FMT_TIME)} | ${if (isIn) "IN" else "OUT"}"
         }
         val latestIn = sorted.firstOrNull()?.third ?: false
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -1205,7 +1205,7 @@ object DemoModeHelper {
     fun getDemoStampHistoryRows(context: Context): List<StampHistoryRow> {
         val today = LocalDate.now()
         return readDemoStampEntries(context).mapIndexed { idx, (d, t, isIn) ->
-            val dayDisplay = if (d == today) str(context, R.string.ui_0f2d125f) else d.format(FMT_FULL_DATE)
+            val dayDisplay = if (d == today) str(context, R.string.ui_0f2d125f) else d.format(ShiftDomainUtils.FMT_DATE_SINGLE)
             val dirLabel = str(context, if (isIn) R.string.stamp_dir_in else R.string.stamp_dir_out)
             StampHistoryRow(
                 rowId = (idx + 1).toString(),

@@ -856,7 +856,7 @@ class NativeRequestsView(
             val secondaryHex = UiStyleHelper.textSecondaryHex(context)
 
             val typeTv = TextView(context).apply {
-                text = item.type
+                text = ShiftRequestsHelper.translateRequestTypeLabel(context, item.type)
                 setTextColor(strongColor)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 16.5f)
                 setTypeface(typeface, Typeface.BOLD)
