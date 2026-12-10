@@ -398,7 +398,7 @@ internal fun NativeStampView.renderStampsTable(rows: List<StampHistoryRow>) {
         }
 
         val rawDayText = row.dayText.trim()
-        val parsedDayDate = ShiftDomainUtils.parseStampHistoryDate(rawDayText)
+        val parsedDayDate = ShiftDomainUtils.parseFlexibleServerDate(rawDayText)
         val normalizedDayText = if (parsedDayDate != null && rawDayText.contains('.')) {
             parsedDayDate.format(ShiftDomainUtils.FMT_DATE_SINGLE)
         } else {
