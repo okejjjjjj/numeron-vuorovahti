@@ -918,4 +918,9 @@
     <string name="notif_shifts_view_changes">Näytä muutokset</string>
     <string name="cal_chg_local_header">TYÖVUOROMUUTOKSET</string>
     <string name="cal_chg_local_sub">Havaitut uudet ja muuttuneet työvuorot:</string>
+    <string name="bulletin_open_period_in_calendar">Avaa jakso kalenterissa</string>
+    <string name="cal_actual_times_info_header">TYÖVUOROJEN AJAT KALENTERISSA</string>
+    <string name="cal_actual_times_info_body_1">Toteutuneiden työvuorojen kellonajat näkyvät kalenterissa siinä muodossa kuin esihenkilö on ne Numeronissa hyväksynyt.</string>
+    <string name="cal_actual_times_info_body_2">Jos toteutunut aika eroaa alkuperäisestä listasta, alkuperäinen suunniteltu vuoro näkyy päivän tiedoissa viikkolistassa (ja saldoseurannan ollessa päällä myös +/- erotus).</string>
+    <string name="cal_actual_times_info_ok">Selvä</string>
 </resources>

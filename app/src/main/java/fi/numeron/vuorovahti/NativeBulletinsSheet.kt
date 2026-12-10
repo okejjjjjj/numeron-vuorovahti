@@ -490,9 +490,8 @@ internal object NativeBulletinsSheet {
         }
 
         if (parsedDeadline != null && onOpenCalendarDate != null) {
-            val en = DemoModeHelper.isEnglish(context)
             val btnOpenCal = Button(context).apply {
-                text = if (en) "Open period in calendar" else "Avaa jakso kalenterissa"
+                text = DemoModeHelper.str(context, R.string.bulletin_open_period_in_calendar)
                 isAllCaps = false
                 setTextColor(Color.WHITE)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)

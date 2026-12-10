@@ -3,7 +3,6 @@ package fi.numeron.vuorovahti
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.temporal.TemporalAdjusters
-import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import java.time.Duration
 import java.time.ZoneId
@@ -176,7 +175,7 @@ object ShiftAllowanceHelper {
         val h = safeMin / 60
         val m = safeMin % 60
         if (m == 0) return DemoModeHelper.str(context, R.string.dur_h, h)
-        val dec = String.format(Locale.US, "%.1f", safeMin / 60.0).replace(".", if (en) "." else ",")
+        val dec = ShiftDomainUtils.formatHoursDecimal(safeMin, en)
         return DemoModeHelper.str(context, R.string.dur_hm_dec, h, m, dec)
     }
 

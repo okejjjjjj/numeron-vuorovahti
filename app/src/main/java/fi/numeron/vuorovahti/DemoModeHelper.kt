@@ -304,11 +304,12 @@ object DemoModeHelper {
         }
         val rows = ArrayList<String>(pastWorks.size * 2)
         for (ws in pastWorks) {
-            val dStr = ws.start.toLocalDate().format(FMT_FULL_DATE)
+            val startDateStr = ws.start.toLocalDate().format(FMT_FULL_DATE)
+            val endDateStr = ws.end.toLocalDate().format(FMT_FULL_DATE)
             val sStr = ws.start.toLocalTime().format(FMT_TIME)
             val eStr = ws.end.toLocalTime().format(FMT_TIME)
-            rows.add("$dStr | $eStr | OUT")
-            rows.add("$dStr | $sStr | IN")
+            rows.add("$endDateStr | $eStr | OUT")
+            rows.add("$startDateStr | $sStr | IN")
         }
         return rows.take(MAX_DEMO_HISTORY_ROWS).joinToString("\n")
     }
@@ -326,9 +327,22 @@ object DemoModeHelper {
             val d = ws.start.toLocalDate()
             val dayStamps = stampsByDate[d] ?: return@map ws
             val inTime = dayStamps.filter { it.third }.minOfOrNull { it.second } ?: return@map ws
-            val outTime = dayStamps.filter { !it.third }.maxOfOrNull { it.second } ?: return@map ws
+            val isOvernightBase = ws.end.toLocalDate().isAfter(d)
+            val sameDayOut = dayStamps.filter { !it.third && it.second.isAfter(inTime) }.maxOfOrNull { it.second }
+            val nextDayMorningOut = stampsByDate[d.plusDays(1)]
+                ?.filter { !it.third && it.second.isBefore(LocalTime.NOON) }
+                ?.minOfOrNull { it.second }
+            val (endDate, outTime) = when {
+                isOvernightBase && nextDayMorningOut != null -> d.plusDays(1) to nextDayMorningOut
+                sameDayOut != null -> d to sameDayOut
+                nextDayMorningOut != null -> d.plusDays(1) to nextDayMorningOut
+                else -> {
+                    val fallbackOut = dayStamps.filter { !it.third }.maxOfOrNull { it.second } ?: return@map ws
+                    val fallbackDate = if (!fallbackOut.isAfter(inTime)) d.plusDays(1) else d
+                    fallbackDate to fallbackOut
+                }
+            }
             val newStart = LocalDateTime.of(d, inTime)
-            val endDate = if (!outTime.isAfter(inTime)) d.plusDays(1) else d
             val newEnd = LocalDateTime.of(endDate, outTime)
             ws.copy(start = newStart, end = newEnd)
         }

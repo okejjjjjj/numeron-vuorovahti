@@ -721,8 +721,9 @@ class QuickStampActivity : AppCompatActivity() {
 
             // 3. Etuajassa sisäänleimaus (> 90 min ennen alkua) tai vapaapäivä
             var upcomingStart: LocalDateTime? = null
-            if (!cachedState?.shiftTimes.isNullOrBlank()) {
-                val bounds = parseShiftBoundsFromText(cachedState!!.shiftTimes, null)
+            val cachedShiftTimes = cachedState?.shiftTimes
+            if (!cachedShiftTimes.isNullOrBlank()) {
+                val bounds = parseShiftBoundsFromText(cachedShiftTimes, null)
                 if (bounds != null && now.isBefore(bounds.second)) {
                     upcomingStart = bounds.first
                 }
@@ -750,8 +751,9 @@ class QuickStampActivity : AppCompatActivity() {
             // 4. Etuajassa ulosleimaus (>= 30 min ennen vuoron loppua)
             val latestIn = cachedState?.latestStamps?.firstOrNull { it.isIn }
             val inDt = latestIn?.let { ShiftDomainUtils.parseStampRowDateTime(it) }
-            var bounds = if (!cachedState?.shiftTimes.isNullOrBlank()) {
-                parseShiftBoundsFromText(cachedState!!.shiftTimes, inDt)
+            val cachedOutShiftTimes = cachedState?.shiftTimes
+            var bounds = if (!cachedOutShiftTimes.isNullOrBlank()) {
+                parseShiftBoundsFromText(cachedOutShiftTimes, inDt)
             } else {
                 null
             }

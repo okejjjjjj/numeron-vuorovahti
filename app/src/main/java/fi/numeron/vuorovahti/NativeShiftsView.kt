@@ -394,14 +394,13 @@ class NativeShiftsView(
         if (prefs.getBoolean("cal_actual_times_info_shown", false)) return
         prefs.edit().putBoolean("cal_actual_times_info_shown", true).apply()
 
-        val en = DemoModeHelper.isEnglish(context)
         val root = LinearLayout(context).apply {
             orientation = VERTICAL
             setPadding(dp(20), dp(6), dp(20), dp(10))
         }
         root.addView(
             TextView(context).apply {
-                text = if (en) "SHIFT TIMES IN CALENDAR" else "TYÖVUOROJEN AJAT KALENTERISSA"
+                text = DemoModeHelper.str(context, R.string.cal_actual_times_info_header)
                 setTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.accentHex(context)))
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
                 setTypeface(typeface, Typeface.BOLD)
@@ -410,11 +409,7 @@ class NativeShiftsView(
         )
         root.addView(
             TextView(context).apply {
-                text = if (en) {
-                    "Completed shifts are shown with the actual times approved by your supervisor in Numeron."
-                } else {
-                    "Toteutuneiden työvuorojen kellonajat näkyvät kalenterissa siinä muodossa kuin esihenkilö on ne Numeronissa hyväksynyt."
-                }
+                text = DemoModeHelper.str(context, R.string.cal_actual_times_info_body_1)
                 setTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.textPrimaryHex(context)))
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
                 setLineSpacing(0f, 1.25f)
@@ -423,11 +418,7 @@ class NativeShiftsView(
         )
         root.addView(
             TextView(context).apply {
-                text = if (en) {
-                    "If the actual times differ from the original schedule, the original planned shift is shown in the day's details (and the +/- difference when period balance tracking is enabled)."
-                } else {
-                    "Jos toteutunut aika eroaa alkuperäisestä listasta, alkuperäinen suunniteltu vuoro näkyy päivän tiedoissa viikkolistassa (ja saldoseurannan ollessa päällä myös +/- erotus)."
-                }
+                text = DemoModeHelper.str(context, R.string.cal_actual_times_info_body_2)
                 setTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.textSecondaryHex(context)))
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
                 setLineSpacing(0f, 1.25f)
@@ -436,7 +427,7 @@ class NativeShiftsView(
         )
         val dialog = UiStyleHelper.createBottomSheetDialog(context, root)
         val btnOk = Button(context).apply {
-            text = if (en) "Got it" else "Selvä"
+            text = DemoModeHelper.str(context, R.string.cal_actual_times_info_ok)
             isAllCaps = false
             setTextColor(Color.WHITE)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)

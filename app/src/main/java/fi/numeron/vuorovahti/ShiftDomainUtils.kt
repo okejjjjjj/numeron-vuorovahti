@@ -11,6 +11,7 @@ import java.time.LocalTime
 import java.time.ZoneId
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
+import java.util.Locale
 
 /**
  * Keskitetty domain-logiikka vuorojen kestoille ja luokittelulle, kotiosastotarkistukselle,
@@ -181,6 +182,11 @@ internal object ShiftDomainUtils {
         shift: CalendarDisplayShift,
         zone: ZoneId = ZoneId.systemDefault()
     ): Int = shiftDurationMinutes(date, shift.startMinutes, shift.endMinutes, zone)
+
+    fun formatHoursDecimal(totalMinutes: Int, en: Boolean): String {
+        val sep = if (en) "." else ","
+        return String.format(Locale.US, "%.1f", totalMinutes / 60.0).replace(".", sep)
+    }
 
     fun normalizeUnitToken(raw: String): String {
         val noLeadingNums = raw.replace(LEADING_NUMS_REGEX, " ")

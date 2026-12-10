@@ -918,4 +918,9 @@
     <string name="notif_shifts_view_changes">View changes</string>
     <string name="cal_chg_local_header">SHIFT CHANGES</string>
     <string name="cal_chg_local_sub">Detected new and modified work shifts:</string>
+    <string name="bulletin_open_period_in_calendar">Open period in calendar</string>
+    <string name="cal_actual_times_info_header">SHIFT TIMES IN CALENDAR</string>
+    <string name="cal_actual_times_info_body_1">Completed shifts are shown with the actual times approved by your supervisor in Numeron.</string>
+    <string name="cal_actual_times_info_body_2">If the actual times differ from the original schedule, the original planned shift is shown in the day\'s details (and the +/- difference when period balance tracking is enabled).</string>
+    <string name="cal_actual_times_info_ok">Got it</string>
 </resources>

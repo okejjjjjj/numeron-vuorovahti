@@ -9,7 +9,6 @@ import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
-import java.util.Locale
 import kotlin.math.abs
 import android.os.Looper
 import java.time.temporal.ChronoUnit
@@ -788,7 +787,7 @@ object PeriodBalanceManager {
         if (absMin < 60 && absMin % 6 != 0) {
             return DemoModeHelper.str(context, R.string.dur_signed_m, sign, absMin)
         }
-        val hoursStr = String.format(Locale.US, "%.1f", absMin / 60.0).replace(".", sep)
+        val hoursStr = ShiftDomainUtils.formatHoursDecimal(absMin, en)
         return "$sign$hoursStr h"
     }
 
@@ -805,8 +804,6 @@ object PeriodBalanceManager {
         }
     }
 
-    fun formatHoursDecimal(totalMinutes: Int, en: Boolean): String {
-        val sep = if (en) "." else ","
-        return String.format(Locale.US, "%.1f", totalMinutes / 60.0).replace(".", sep)
-    }
+    fun formatHoursDecimal(totalMinutes: Int, en: Boolean): String =
+        ShiftDomainUtils.formatHoursDecimal(totalMinutes, en)
 }

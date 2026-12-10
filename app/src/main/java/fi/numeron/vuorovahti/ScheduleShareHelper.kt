@@ -22,7 +22,6 @@ import java.time.LocalDate
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
-import java.util.Locale
 import android.app.Activity
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -621,7 +620,7 @@ object ScheduleShareHelper {
         return if (totalMinutes % 60 == 0) {
             "${totalMinutes / 60}"
         } else {
-            String.format(Locale.US, "%.1f", totalMinutes / 60.0).replace(".", if (en) "." else ",")
+            ShiftDomainUtils.formatHoursDecimal(totalMinutes, en)
         }
     }
 }
