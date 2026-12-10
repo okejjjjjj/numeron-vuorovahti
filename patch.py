@@ -1,23 +1,19 @@
 #!/usr/bin/env python3
 # Numeron Vuorovahti - Yövuorojen yhtenäinen kalenteripalkki & demotilan peräkkäiset yövuorot (patch.py)
 #
+# Korjaa myös aiemman version `UiStyleHelper.resolveSurfaceStyle` / `SurfaceStyle` -näkyvyysvirheen
+# käyttämällä julkisia `UiStyleHelper.isLight(context)`- ja `UiStyleHelper.isAmoled(context)`-funktioita.
+#
 # 1. NativeShiftsGridRenderer.kt:
 #    - Piirtää keskiyön ylittävät yövuorot (`endMinutes in 1 until startMinutes`) yhtenäisenä
-#      palkkina aloitusyön päivän puolivälistä seuraavan päivän puoliväliin (kuten lomapalkki).
-#    - Peräkkäiset yövuorot (esim. 3 yötä putkeen) erottuvat selkeästi toisistaan keskellä päivää
-#      olevalla 4dp välillä (esim. `21:00 → 7:00`  `21:00 → 7:00`  `21:00 → 7:00`), ja viimeisen
-#      yön aamu päättyy nukkumapäivän puoliväliin.
-#    - Tukee myös viikonvaihteen (su -> ma) ja kuukaudenvaihteen yli jatkuvia yövuoroja
-#      (`21:00 →` sunnuntain oikeassa puoliskossa, `→ 7:00` maanantain vasemmassa puoliskossa).
+#      palkkina aloitusyön päivän puolivälistä seuraavan päivän puoliväliin (`21:00 → 7:00`).
+#    - Peräkkäiset yövuorot erottuvat toisistaan keskellä päivää olevalla 4dp välillä.
 # 2. NativeShiftsWeekListSheet.kt:
-#    - Näyttää viikko- ja päivänäkymässä edellisen yön vuoron päättymisen päiväkortin yläreunassa
-#      (`↳ Yövuoro päättyy 7:00 (alkoi 21:00)`), myös peräkkäisten öiden välissä ja sunnuntailta
-#      maanantaille.
+#    - Näyttää viikko- ja päivänäkymässä edellisen yön vuoron päättymisen päiväkortin yläreunassa.
 # 3. DemoModeHelper.kt:
-#    - Lisää demotilaan esimerkeiksi 3 peräkkäistä yövuoroa sekä menneen yövuoron, jotta
-#      yövuorojen jatkuvuus ja peräkkäisten öiden erottuminen näkyvät heti.
+#    - Lisää demotilaan 3 peräkkäistä yövuoroa sekä menneen yövuoron.
 # 4. values/strings.xml & values-fi/strings.xml:
-#    - Lisää lokalisoidut merkkijonot suomeksi ja englanniksi.
+#    - Lisää lokalisoidun `night_shift_ends_morning`-merkkijonon.
 #
 # Huom: app/build.gradle.kts-versiota ei koroteta, koska .github/workflows/build.yml hoitaa versionkorotuksen.
 
@@ -72,6 +68,36 @@ private fun buildSplitOvernightDrawable(
     rL: Float,
     rR: Float
 ): android.graphics.drawable.Drawable {
+    val radii = floatArrayOf(rL, rL, rR, rR, rR, rR, rL, rL)
+    if (!UiStyleHelper.isTintedShifts(context)) {
+        return GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadii = radii
+            setColor(rgb)
+        }
+    }
+    val isLight = UiStyleHelper.isLight(context)
+    val fillAlpha = when {
+        isLight -> 38
+        UiStyleHelper.isAmoled(context) -> 54
+        else -> 48
+    }
+    val strokeAlpha = if (isLight) 95 else 105
+    return GradientDrawable().apply {
+        shape = GradientDrawable.RECTANGLE
+        cornerRadii = radii
+        setColor(androidx.core.graphics.ColorUtils.setAlphaComponent(rgb, fillAlpha))
+        setStroke(1, androidx.core.graphics.ColorUtils.setAlphaComponent(rgb, strokeAlpha))
+    }
+}
+'''
+
+OLD_BROKEN_DRAWABLE = r'''private fun buildSplitOvernightDrawable(
+    context: Context,
+    rgb: Int,
+    rL: Float,
+    rR: Float
+): android.graphics.drawable.Drawable {
     val surface = UiStyleHelper.resolveSurfaceStyle(context)
     val radii = floatArrayOf(rL, rL, rR, rR, rR, rR, rL, rL)
     if (!UiStyleHelper.isTintedShifts(context)) {
@@ -93,8 +119,36 @@ private fun buildSplitOvernightDrawable(
         setColor(androidx.core.graphics.ColorUtils.setAlphaComponent(rgb, fillAlpha))
         setStroke(1, androidx.core.graphics.ColorUtils.setAlphaComponent(rgb, strokeAlpha))
     }
-}
-'''
+}'''
+
+FIXED_DRAWABLE = r'''private fun buildSplitOvernightDrawable(
+    context: Context,
+    rgb: Int,
+    rL: Float,
+    rR: Float
+): android.graphics.drawable.Drawable {
+    val radii = floatArrayOf(rL, rL, rR, rR, rR, rR, rL, rL)
+    if (!UiStyleHelper.isTintedShifts(context)) {
+        return GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadii = radii
+            setColor(rgb)
+        }
+    }
+    val isLight = UiStyleHelper.isLight(context)
+    val fillAlpha = when {
+        isLight -> 38
+        UiStyleHelper.isAmoled(context) -> 54
+        else -> 48
+    }
+    val strokeAlpha = if (isLight) 95 else 105
+    return GradientDrawable().apply {
+        shape = GradientDrawable.RECTANGLE
+        cornerRadii = radii
+        setColor(androidx.core.graphics.ColorUtils.setAlphaComponent(rgb, fillAlpha))
+        setStroke(1, androidx.core.graphics.ColorUtils.setAlphaComponent(rgb, strokeAlpha))
+    }
+}'''
 
 WEEK_NIGHT_SPANS_COLLECT = r'''        val weekNightSpans = mutableListOf<WeekOvernightSpan>()
         val prevSunDate = weekDates[0].minusDays(1)
@@ -229,25 +283,29 @@ def patch_grid_renderer(path: Path) -> bool:
     text, nl = read_text_keep_nl(path)
     orig = text
 
+    # Case 1: already patched by previous version -> fix private resolveSurfaceStyle / SurfaceStyle visibility
     if "private data class WeekOvernightSpan(" in text:
+        if OLD_BROKEN_DRAWABLE in text:
+            text = text.replace(OLD_BROKEN_DRAWABLE, FIXED_DRAWABLE, 1)
+            write_text_keep_nl(path, text, nl)
+            print("  [PÄIVITETTY - korjattu näkyvyys] NativeShiftsGridRenderer.kt")
+            return True
         print("  [OK - jo sovellettu] NativeShiftsGridRenderer.kt")
         return False
 
-    # 1. Insert WeekOvernightSpan & helpers before @SuppressLint("ClickableViewAccessibility")
+    # Case 2: fresh unpatched file -> apply full overnight bar rendering
     top_anchor = '@SuppressLint("ClickableViewAccessibility")'
     if top_anchor not in text:
         print("  [VIRHE] top_anchor ei löytynyt: NativeShiftsGridRenderer.kt")
         return False
     text = text.replace(top_anchor, GRID_HELPERS_TOP + "\n" + top_anchor, 1)
 
-    # 2. Collect weekNightSpans right before `val row = LinearLayout(context).apply {`
     row_anchor = "        val row = LinearLayout(context).apply {"
     if row_anchor not in text:
         print("  [VIRHE] row_anchor ei löytynyt: NativeShiftsGridRenderer.kt")
         return False
     text = text.replace(row_anchor, WEEK_NIGHT_SPANS_COLLECT + "\n" + row_anchor, 1)
 
-    # 3. Add nightPlaceholders array next to spanStartPlaceholders
     ph_anchor = "        val spanStartPlaceholders = HashMap<WeekAbsenceSpan, View>()"
     if ph_anchor not in text:
         print("  [VIRHE] ph_anchor ei löytynyt: NativeShiftsGridRenderer.kt")
@@ -258,7 +316,6 @@ def patch_grid_renderer(path: Path) -> bool:
         1,
     )
 
-    # 4. In cell shift section: reserve a single horizontal lane for overnight spans & render non-overnight shifts below it
     old_shift_loop = """            // 1. TYÖVUOROT AINA YLHÄÄLLÄ (tasaisessa linjassa joka päiväsolussa)
             dayData?.shifts?.forEach { shift ->"""
     new_shift_loop = """            // 1. TYÖVUOROT AINA YLHÄÄLLÄ (tasaisessa linjassa joka päiväsolussa)
@@ -289,7 +346,6 @@ def patch_grid_renderer(path: Path) -> bool:
         return False
     text = text.replace(old_shift_loop, new_shift_loop, 1)
 
-    # 5. Update weekFrame condition & overlay rendering to handle both weekSpans and weekNightSpans
     old_frame_cond = "        if (weekSpans.isEmpty()) {"
     new_frame_cond = "        if (weekSpans.isEmpty() && weekNightSpans.isEmpty()) {"
     if old_frame_cond not in text:
@@ -416,7 +472,6 @@ def patch_week_list_sheet(path: Path) -> bool:
         print("  [OK - jo sovellettu] NativeShiftsWeekListSheet.kt")
         return False
 
-    # 1. Pre-index entries by date right before `for (entry in entries)`
     loop_anchor = "        for (entry in entries) {"
     if loop_anchor not in text:
         print("  [VIRHE] loop_anchor ei löytynyt: NativeShiftsWeekListSheet.kt")
@@ -427,7 +482,6 @@ def patch_week_list_sheet(path: Path) -> bool:
         1,
     )
 
-    # 2. Render incoming overnight morning tail right before `for (sh in entry.shifts)`
     shifts_anchor = "            for (sh in entry.shifts) {"
     morning_tail_block = """            val prevDayDate = entry.date.minusDays(1)
             val prevDayShifts = entryShiftsByDate[prevDayDate] ?: combinedMap[prevDayDate]?.shifts.orEmpty()
@@ -477,7 +531,6 @@ def patch_week_list_sheet(path: Path) -> bool:
         return False
     text = text.replace(shifts_anchor, morning_tail_block + shifts_anchor, 1)
 
-    # 3. Ensure empty-day message does not show when incomingOvernightShifts is non-empty
     if "&& entry.shifts.isEmpty() && entry.absences.isEmpty()" in text:
         text = text.replace(
             "&& entry.shifts.isEmpty() && entry.absences.isEmpty()",
