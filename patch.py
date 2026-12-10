@@ -74,11 +74,17 @@ def ensure_import(text: str, imp: str) -> str:
         return text
     lines = text.splitlines()
     last_imp_idx = -1
+    pkg_idx = -1
     for idx, line in enumerate(lines):
         if line.startswith("import "):
             last_imp_idx = idx
+        elif pkg_idx < 0 and line.startswith("package "):
+            pkg_idx = idx
     if last_imp_idx >= 0:
         lines = lines[: last_imp_idx + 1] + [f"import {imp}"] + lines[last_imp_idx + 1 :]
+        return "\n".join(lines) + ("\n" if text.endswith("\n") else "")
+    if pkg_idx >= 0:
+        lines = lines[: pkg_idx + 1] + ["", f"import {imp}"] + lines[pkg_idx + 1 :]
         return "\n".join(lines) + ("\n" if text.endswith("\n") else "")
     return text
 
@@ -843,39 +849,51 @@ def patch_ktx_and_fqns(pkg: Path) -> int:
     )
 
     def tf_demo(t: str) -> str:
-        if "java.time.temporal.ChronoUnit" in t:
-            t = ensure_import(t, "java.time.temporal.ChronoUnit")
+        t = t.replace("import ChronoUnit\n", "import java.time.temporal.ChronoUnit\n")
+        if "java.time.temporal.ChronoUnit" in t and "import java.time.temporal.ChronoUnit" not in t:
             t = t.replace("java.time.temporal.ChronoUnit", "ChronoUnit")
+            t = ensure_import(t, "java.time.temporal.ChronoUnit")
+        elif "ChronoUnit." in t and "import java.time.temporal.ChronoUnit" not in t:
+            t = ensure_import(t, "java.time.temporal.ChronoUnit")
         if "kotlin.math.abs(" in t:
-            t = ensure_import(t, "kotlin.math.abs")
             t = t.replace("kotlin.math.abs(", "abs(")
+            t = ensure_import(t, "kotlin.math.abs")
         return t
 
     edit_file("DemoModeHelper.kt", tf_demo)
 
     def tf_muni(t: str) -> str:
-        if "java.util.concurrent.ConcurrentHashMap" in t:
-            t = ensure_import(t, "java.util.concurrent.ConcurrentHashMap")
+        t = t.replace("import ConcurrentHashMap\n", "import java.util.concurrent.ConcurrentHashMap\n")
+        if "java.util.concurrent.ConcurrentHashMap" in t and "import java.util.concurrent.ConcurrentHashMap" not in t:
             t = t.replace("java.util.concurrent.ConcurrentHashMap", "ConcurrentHashMap")
+            t = ensure_import(t, "java.util.concurrent.ConcurrentHashMap")
+        elif "ConcurrentHashMap<" in t and "import java.util.concurrent.ConcurrentHashMap" not in t:
+            t = ensure_import(t, "java.util.concurrent.ConcurrentHashMap")
         return t
 
     edit_file("FinnishMunicipalities.kt", tf_muni)
 
     def tf_dialogs(t: str) -> str:
         if "context: android.content.Context" in t:
-            t = ensure_import(t, "android.content.Context")
             t = t.replace("context: android.content.Context", "context: Context")
+            t = ensure_import(t, "android.content.Context")
         return t
 
     edit_file("NativeShiftsDialogs.kt", tf_dialogs)
 
     def tf_grid(t: str) -> str:
-        if "android.graphics.drawable.Drawable" in t:
-            t = ensure_import(t, "android.graphics.drawable.Drawable")
+        t = t.replace("import Drawable\n", "import android.graphics.drawable.Drawable\n")
+        t = t.replace("import ColorUtils\n", "import androidx.core.graphics.ColorUtils\n")
+        if "android.graphics.drawable.Drawable" in t and "import android.graphics.drawable.Drawable" not in t:
             t = t.replace("android.graphics.drawable.Drawable", "Drawable")
-        if "androidx.core.graphics.ColorUtils" in t:
-            t = ensure_import(t, "androidx.core.graphics.ColorUtils")
+            t = ensure_import(t, "android.graphics.drawable.Drawable")
+        elif "): Drawable {" in t and "import android.graphics.drawable.Drawable" not in t:
+            t = ensure_import(t, "android.graphics.drawable.Drawable")
+        if "androidx.core.graphics.ColorUtils" in t and "import androidx.core.graphics.ColorUtils" not in t:
             t = t.replace("androidx.core.graphics.ColorUtils", "ColorUtils")
+            t = ensure_import(t, "androidx.core.graphics.ColorUtils")
+        elif "ColorUtils." in t and "import androidx.core.graphics.ColorUtils" not in t:
+            t = ensure_import(t, "androidx.core.graphics.ColorUtils")
         return t
 
     edit_file("NativeShiftsGridRenderer.kt", tf_grid)
