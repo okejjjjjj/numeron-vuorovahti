@@ -113,9 +113,9 @@ object DemoModeHelper {
             LANG_EN -> return true
             LANG_FI -> return false
         }
-        val locales = context.resources.configuration.locales
-        val sysLang = if (!locales.isEmpty) {
-            locales.get(0)?.language ?: Locale.getDefault().language
+        val sysLocales = Resources.getSystem().configuration.locales
+        val sysLang = if (!sysLocales.isEmpty) {
+            sysLocales.get(0)?.language ?: Locale.getDefault().language
         } else {
             Locale.getDefault().language
         }
