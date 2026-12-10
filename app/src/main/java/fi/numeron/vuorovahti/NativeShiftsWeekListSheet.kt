@@ -229,6 +229,7 @@ internal fun NativeShiftsView.showSurroundingDaysListSheet(initialDate: LocalDat
         val availableMonths = combinedMap.keys.mapTo(LinkedHashSet()) { YearMonth.from(it).toString() }
         val periodBalanceCache = HashMap<LocalDate, PeriodBalanceResult?>()
 
+        val entryShiftsByDate = entries.associate { it.date to it.shifts }
         for (entry in entries) {
             val isSelectedDay = entry.date == focusDate
             val dayCard = LinearLayout(context).apply {
@@ -697,6 +698,48 @@ internal fun NativeShiftsView.showSurroundingDaysListSheet(initialDate: LocalDat
                     LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6) }
                 )
             }
+            val prevDayDate = entry.date.minusDays(1)
+            val prevDayShifts = entryShiftsByDate[prevDayDate] ?: combinedMap[prevDayDate]?.shifts.orEmpty()
+            val incomingOvernightShifts = prevDayShifts.filter { it.endMinutes in 1 until it.startMinutes }
+            for (prevSh in incomingOvernightShifts) {
+                dayHasContent = true
+                val bgRgb = pickShiftRgb(prevSh, morningRgb, eveningRgb, nightRgb)
+                val fgCol = UiStyleHelper.shiftBadgeTextColor(context, bgRgb, tintedOverride = true)
+                val isOtherLocList = highlightOther && isOtherLocationShift(prevSh, homeUnit)
+                val locRawClean = prevSh.location.replace(NativeShiftsView.LEADING_NUMS_REGEX, "").trim()
+                val locClean = ShiftDomainUtils.formatDisplayLocation(context, locRawClean, homeUnit)
+                val locWithTag = if (isOtherLocList) {
+                    val tag = DemoModeHelper.str(context, R.string.ui_d38cd966)
+                    if (locClean.isNotEmpty()) "$locClean ($tag)" else tag
+                } else {
+                    locClean
+                }
+                val endLabel = DemoModeHelper.str(
+                    context,
+                    R.string.night_shift_ends_morning,
+                    prevSh.endText,
+                    prevSh.startText
+                )
+                val detailLine = listOf(
+                    (if (isOtherLocList) "↗ ↳ " else "↳ ") + endLabel,
+                    locWithTag
+                ).filter { it.isNotBlank() }.joinToString(" • ")
+
+                dayCard.addView(
+                    TextView(context).apply {
+                        text = detailLine
+                        setTextColor(fgCol)
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                        setTypeface(typeface, Typeface.BOLD)
+                        background = UiStyleHelper.tintedShiftBadgeDrawable(context, bgRgb, 8f)
+                        setPadding(dp(10), dp(5), dp(10), dp(5))
+                        alpha = 0.88f
+                        UiStyleHelper.applyTabularNums(this)
+                    },
+                    LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6) }
+                )
+            }
+
             for (sh in entry.shifts) {
                 dayHasContent = true
                 val bgRgb = pickShiftRgb(sh, morningRgb, eveningRgb, nightRgb)
@@ -1054,7 +1097,7 @@ internal fun NativeShiftsView.showSurroundingDaysListSheet(initialDate: LocalDat
                 )
             }
 
-            if (existingPersonalNote.isEmpty() && existingCompensation == null && entry.shifts.isEmpty() && entry.absences.isEmpty() && entry.comments.isEmpty() && mergedDayRequests.isEmpty() && (weekHasWorkOrAbsence || entry.otherRequests.isEmpty())) {
+            if (existingPersonalNote.isEmpty() && existingCompensation == null && incomingOvernightShifts.isEmpty() && entry.shifts.isEmpty() && entry.absences.isEmpty() && entry.comments.isEmpty() && mergedDayRequests.isEmpty() && (weekHasWorkOrAbsence || entry.otherRequests.isEmpty())) {
                 dayCard.addView(
                     TextView(context).apply {
                         text = DemoModeHelper.str(context, R.string.ui_be5b76af)

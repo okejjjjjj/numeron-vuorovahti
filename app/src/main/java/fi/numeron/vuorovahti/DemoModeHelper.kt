@@ -243,6 +243,7 @@ object DemoModeHelper {
 
         val baseList = if ((variant and 1) == 0) {
             listOf(
+                demoShift(-12, 21, -11, 7, nightDesc),
                 demoShift(-10, 13, -10, 21, eveningDesc),
                 demoShift(-9, 7, -9, 15, morningDesc),
                 demoShift(-7, 7, -7, 15, morningDesc),
@@ -259,7 +260,9 @@ object DemoModeHelper {
                 demoShift(12, 7, 12, 15, morningDesc),
                 demoShift(15, 13, 15, 21, eveningDesc),
                 demoShift(16, 7, 16, 15, morningDesc),
+                demoShift(17, 21, 18, 7, nightDesc),
                 demoShift(18, 21, 19, 7, nightDesc),
+                demoShift(19, 21, 20, 7, nightDesc),
                 demoShift(22, 7, 22, 15, morningDesc),
                 demoShift(23, 13, 23, 21, eveningDesc),
                 demoShift(24, 7, 24, 15, morningDesc),
@@ -268,6 +271,7 @@ object DemoModeHelper {
             )
         } else {
             listOf(
+                demoShift(-12, 21, -11, 7, nightDesc),
                 demoShift(-10, 7, -10, 15, morningDesc),
                 demoShift(-9, 13, -9, 21, eveningDesc),
                 demoShift(-7, 13, -7, 21, eveningDesc),
@@ -286,8 +290,10 @@ object DemoModeHelper {
                 demoShift(18, 13, 18, 21, eveningDesc),
                 demoShift(21, 7, 21, 15, morningDesc),
                 demoShift(22, 21, 23, 7, nightDesc),
-                demoShift(25, 7, 25, 15, morningDesc),
-                demoShift(26, 13, 26, 21, eveningDesc)
+                demoShift(23, 21, 24, 7, nightDesc),
+                demoShift(24, 21, 25, 7, nightDesc),
+                demoShift(26, 7, 26, 15, morningDesc),
+                demoShift(27, 13, 27, 21, eveningDesc)
             )
         }
         return applyDemoShiftOverrides(context, baseList, shiftTitle, unitName)

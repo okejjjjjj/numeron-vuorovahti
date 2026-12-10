@@ -1005,4 +1005,5 @@
     <string name="demo_note_today">Student shadowing today</string>
     <string name="demo_note_past">Medication permits reviewed</string>
     <string name="demo_note_upcoming">Shift swap agreed with supervisor</string>
+    <string name="night_shift_ends_morning">Night shift ends %1$s (started %2$s)</string>
 </resources>

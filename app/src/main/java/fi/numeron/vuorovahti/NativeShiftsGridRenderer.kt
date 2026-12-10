@@ -34,6 +34,50 @@ import java.time.temporal.ChronoUnit
  * Kuukausikalenterin 7-sarakkeisen ruudukon, 3 viikon jakso-otsikoiden ja yhtenäisten
  * poissaolopalkkien piirtologiikka (erotettu NativeShiftsView.kt-tiedostosta).
  */
+private data class WeekOvernightSpan(
+    val startOffset: Int,
+    val endOffset: Int,
+    val startsAtMidpoint: Boolean,
+    val endsAtMidpoint: Boolean,
+    val label: String,
+    val bgRgb: Int,
+    val fgColor: Int,
+    val isOtherLoc: Boolean,
+    val hasCurrentMonthDay: Boolean
+)
+
+private fun isOvernightShift(shift: CalendarDisplayShift): Boolean =
+    shift.endMinutes in 1 until shift.startMinutes
+
+private fun buildSplitOvernightDrawable(
+    context: Context,
+    rgb: Int,
+    rL: Float,
+    rR: Float
+): android.graphics.drawable.Drawable {
+    val surface = UiStyleHelper.resolveSurfaceStyle(context)
+    val radii = floatArrayOf(rL, rL, rR, rR, rR, rR, rL, rL)
+    if (!UiStyleHelper.isTintedShifts(context)) {
+        return GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadii = radii
+            setColor(rgb)
+        }
+    }
+    val fillAlpha = when (surface) {
+        UiStyleHelper.SurfaceStyle.LIGHT -> 38
+        UiStyleHelper.SurfaceStyle.AMOLED -> 54
+        UiStyleHelper.SurfaceStyle.DARK -> 48
+    }
+    val strokeAlpha = if (surface == UiStyleHelper.SurfaceStyle.LIGHT) 95 else 105
+    return GradientDrawable().apply {
+        shape = GradientDrawable.RECTANGLE
+        cornerRadii = radii
+        setColor(androidx.core.graphics.ColorUtils.setAlphaComponent(rgb, fillAlpha))
+        setStroke(1, androidx.core.graphics.ColorUtils.setAlphaComponent(rgb, strokeAlpha))
+    }
+}
+
 @SuppressLint("ClickableViewAccessibility")
 internal fun NativeShiftsView.renderCalendarGridInternal() {
     gridContainer.removeAllViews()
@@ -466,6 +510,98 @@ internal fun NativeShiftsView.renderCalendarGridInternal() {
                 }
             }
         }
+        val weekNightSpans = mutableListOf<WeekOvernightSpan>()
+        val prevSunDate = weekDates[0].minusDays(1)
+        val prevSunData = combinedMap[prevSunDate]
+        val prevSunBalance = periodBalance?.dayDetails?.get(prevSunDate)
+        prevSunData?.shifts?.forEach { prevSh ->
+            if (isOvernightShift(prevSh)) {
+                val bgRgb = pickShiftRgb(prevSh, morningRgb, eveningRgb, nightRgb)
+                val fgColor = UiStyleHelper.shiftBadgeTextColor(context, bgRgb)
+                val isOtherLoc = highlightOther && isOtherLocationShift(prevSh, homeUnit)
+                val isAddedFromPlan = prevSunBalance?.changeKind == DayShiftChangeKind.ADDED
+                val isModifiedShift = prevSunBalance?.changeKind == DayShiftChangeKind.CHANGED ||
+                    prevSunDate in movedOrModifiedDates
+                val prefix = when {
+                    isOtherLoc && isAddedFromPlan -> "↗ + "
+                    isOtherLoc && isModifiedShift -> "↗ ~ "
+                    isOtherLoc -> "↗ "
+                    isAddedFromPlan -> "+ "
+                    isModifiedShift -> "~ "
+                    else -> ""
+                }
+                val monInMonth = (weekDates[0].monthValue == ym.monthValue && weekDates[0].year == ym.year)
+                weekNightSpans.add(
+                    WeekOvernightSpan(
+                        startOffset = 0,
+                        endOffset = 0,
+                        startsAtMidpoint = false,
+                        endsAtMidpoint = true,
+                        label = "$prefix→ ${prevSh.endText}",
+                        bgRgb = bgRgb,
+                        fgColor = fgColor,
+                        isOtherLoc = isOtherLoc,
+                        hasCurrentMonthDay = monInMonth
+                    )
+                )
+            }
+        }
+        for (off in 0..6) {
+            val d = weekDates[off]
+            val dd = weekDayData[off]
+            val db = weekDayBalances[off]
+            val curInMonth = (d.monthValue == ym.monthValue && d.year == ym.year)
+            dd?.shifts?.forEach { sh ->
+                if (isOvernightShift(sh)) {
+                    val bgRgb = pickShiftRgb(sh, morningRgb, eveningRgb, nightRgb)
+                    val fgColor = UiStyleHelper.shiftBadgeTextColor(context, bgRgb)
+                    val isOtherLoc = highlightOther && isOtherLocationShift(sh, homeUnit)
+                    val isAddedFromPlan = db?.changeKind == DayShiftChangeKind.ADDED
+                    val isModifiedShift = db?.changeKind == DayShiftChangeKind.CHANGED ||
+                        d in movedOrModifiedDates
+                    val prefix = when {
+                        isOtherLoc && isAddedFromPlan -> "↗ + "
+                        isOtherLoc && isModifiedShift -> "↗ ~ "
+                        isOtherLoc -> "↗ "
+                        isAddedFromPlan -> "+ "
+                        isModifiedShift -> "~ "
+                        else -> ""
+                    }
+                    if (off < 6) {
+                        val nextD = weekDates[off + 1]
+                        val nextInMonth = (nextD.monthValue == ym.monthValue && nextD.year == ym.year)
+                        weekNightSpans.add(
+                            WeekOvernightSpan(
+                                startOffset = off,
+                                endOffset = off + 1,
+                                startsAtMidpoint = true,
+                                endsAtMidpoint = true,
+                                label = "$prefix${sh.startText} → ${sh.endText}",
+                                bgRgb = bgRgb,
+                                fgColor = fgColor,
+                                isOtherLoc = isOtherLoc,
+                                hasCurrentMonthDay = curInMonth || nextInMonth
+                            )
+                        )
+                    } else {
+                        weekNightSpans.add(
+                            WeekOvernightSpan(
+                                startOffset = 6,
+                                endOffset = 6,
+                                startsAtMidpoint = true,
+                                endsAtMidpoint = false,
+                                label = "$prefix${sh.startText} →",
+                                bgRgb = bgRgb,
+                                fgColor = fgColor,
+                                isOtherLoc = isOtherLoc,
+                                hasCurrentMonthDay = curInMonth
+                            )
+                        )
+                    }
+                }
+            }
+        }
+
         val row = LinearLayout(context).apply {
             orientation = HORIZONTAL
             minimumHeight = dp(74)
@@ -487,6 +623,7 @@ internal fun NativeShiftsView.renderCalendarGridInternal() {
         val dayCells = arrayOfNulls<LinearLayout>(7)
         val dayClickActions = arrayOfNulls<() -> Unit>(7)
         val spanStartPlaceholders = HashMap<WeekAbsenceSpan, View>()
+        val nightPlaceholders = arrayOfNulls<View>(7)
 
         for (offset in 0..6) {
             val date = weekDates[offset]
@@ -641,7 +778,28 @@ internal fun NativeShiftsView.renderCalendarGridInternal() {
             cell.addView(topRow, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
 
             // 1. TYÖVUOROT AINA YLHÄÄLLÄ (tasaisessa linjassa joka päiväsolussa)
-            dayData?.shifts?.forEach { shift ->
+            if (weekNightSpans.any { offset in it.startOffset..it.endOffset }) {
+                val nightPlaceholder = TextView(context).apply {
+                    text = "21:00\n7:00"
+                    UiStyleHelper.applyCappedTextSize(this, 10f)
+                    setTypeface(typeface, Typeface.BOLD)
+                    gravity = Gravity.CENTER
+                    maxLines = 2
+                    includeFontPadding = false
+                    setLineSpacing(dp(1).toFloat(), 1f)
+                    setPadding(dp(2), dp(3), dp(2), dp(3))
+                    visibility = View.INVISIBLE
+                }
+                cell.addView(
+                    nightPlaceholder,
+                    LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                        bottomMargin = dp(2)
+                    }
+                )
+                nightPlaceholders[offset] = nightPlaceholder
+            }
+
+            dayData?.shifts?.filter { !isOvernightShift(it) }?.forEach { shift ->
                 val bgRgb = pickShiftRgb(shift, morningRgb, eveningRgb, nightRgb)
                 val fgColor = UiStyleHelper.shiftBadgeTextColor(context, bgRgb)
                 val isOtherLoc = highlightOther && isOtherLocationShift(shift, homeUnit)
@@ -920,7 +1078,7 @@ internal fun NativeShiftsView.renderCalendarGridInternal() {
         }
 
         val weekTarget = currentPeriodGroup ?: gridContainer
-        if (weekSpans.isEmpty()) {
+        if (weekSpans.isEmpty() && weekNightSpans.isEmpty()) {
             weekTarget.addView(row, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         } else {
             val weekFrame = FrameLayout(context).apply {
@@ -979,8 +1137,99 @@ internal fun NativeShiftsView.renderCalendarGridInternal() {
                 spanBindings.add(Triple(span, spanTv, placeholder))
             }
 
+            val nightSpanBindings = mutableListOf<Pair<WeekOvernightSpan, TextView>>()
+            for (nSpan in weekNightSpans) {
+                val r = dp(6).toFloat()
+                val rL = if (nSpan.startsAtMidpoint) r else 0f
+                val rR = if (nSpan.endsAtMidpoint) r else 0f
+                val baseBg = if (nSpan.startsAtMidpoint && nSpan.endsAtMidpoint) {
+                    UiStyleHelper.shiftBadgeDrawable(context, nSpan.bgRgb, 6f)
+                } else {
+                    buildSplitOvernightDrawable(context, nSpan.bgRgb, rL, rR)
+                }
+                val isHalfSegment = (nSpan.startOffset == nSpan.endOffset)
+                var lastNightTapX = -1f
+                val nightTv = TextView(context).apply {
+                    text = nSpan.label
+                    setTextColor(nSpan.fgColor)
+                    UiStyleHelper.applyCappedTextSize(this, if (isHalfSegment) 8.5f else 9.5f)
+                    setTypeface(typeface, Typeface.BOLD)
+                    gravity = Gravity.CENTER
+                    maxLines = 1
+                    ellipsize = TextUtils.TruncateAt.END
+                    includeFontPadding = false
+                    UiStyleHelper.applyTabularNums(this)
+                    background = if (nSpan.isOtherLoc) wrapOtherLocationDrawable(context, baseBg, 6f) else baseBg
+                    setPadding(if (isHalfSegment) dp(2) else dp(3), dp(3), if (isHalfSegment) dp(2) else dp(3), dp(3))
+                    alpha = if (nSpan.hasCurrentMonthDay) 1f else 0.45f
+                    visibility = View.INVISIBLE
+                    setOnTouchListener { _, ev ->
+                        when (ev.actionMasked) {
+                            MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP -> lastNightTapX = ev.x
+                            MotionEvent.ACTION_CANCEL -> lastNightTapX = -1f
+                        }
+                        false
+                    }
+                    setOnClickListener { v ->
+                        val spanDays = (nSpan.endOffset - nSpan.startOffset + 1).coerceAtLeast(1)
+                        val frac = if (v.width > 0 && lastNightTapX >= 0f) {
+                            (lastNightTapX / v.width.toFloat()).coerceIn(0f, 0.9999f)
+                        } else {
+                            0f
+                        }
+                        val tappedOffset = (nSpan.startOffset + (frac * spanDays).toInt())
+                            .coerceIn(nSpan.startOffset, nSpan.endOffset)
+                        dayClickActions[tappedOffset]?.invoke()
+                    }
+                }
+                weekFrame.addView(
+                    nightTv,
+                    FrameLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.START)
+                )
+                nightSpanBindings.add(nSpan to nightTv)
+            }
+
             val applySpanBounds: () -> Unit = {
                 val insetPx = dp(2)
+                val halfGapPx = dp(2)
+                for ((nSpan, nightTv) in nightSpanBindings) {
+                    val startCell = dayCells[nSpan.startOffset] ?: continue
+                    val endCell = dayCells[nSpan.endOffset] ?: continue
+                    val placeholder = nightPlaceholders[nSpan.startOffset] ?: nightPlaceholders[nSpan.endOffset] ?: continue
+                    val leftPx = if (nSpan.startsAtMidpoint) {
+                        startCell.left + (startCell.width / 2) + halfGapPx
+                    } else {
+                        startCell.left + dp(1)
+                    }
+                    val rightPx = if (nSpan.endsAtMidpoint) {
+                        endCell.left + (endCell.width / 2) - halfGapPx
+                    } else {
+                        endCell.right - dp(1)
+                    }
+                    val targetW = (rightPx - leftPx).coerceAtLeast(0)
+                    val targetH = placeholder.height
+                    val topPx = row.top + startCell.top + placeholder.top
+                    if (targetW > 0 && targetH > 0) {
+                        val lp = nightTv.layoutParams as FrameLayout.LayoutParams
+                        val changed = lp.width != targetW || lp.height != targetH || lp.leftMargin != leftPx || lp.topMargin != topPx
+                        if (changed) {
+                            lp.width = targetW
+                            lp.height = targetH
+                            lp.leftMargin = leftPx
+                            lp.topMargin = topPx
+                            nightTv.layoutParams = lp
+                            nightTv.requestLayout()
+                        }
+                        nightTv.measure(
+                            MeasureSpec.makeMeasureSpec(targetW, MeasureSpec.EXACTLY),
+                            MeasureSpec.makeMeasureSpec(targetH, MeasureSpec.EXACTLY)
+                        )
+                        nightTv.layout(leftPx, topPx, leftPx + targetW, topPx + targetH)
+                        if (nightTv.visibility != View.VISIBLE) {
+                            nightTv.visibility = View.VISIBLE
+                        }
+                    }
+                }
                 for ((span, spanTv, placeholder) in spanBindings) {
                     val startCell = dayCells[span.startOffset] ?: continue
                     val endCell = dayCells[span.endOffset] ?: continue

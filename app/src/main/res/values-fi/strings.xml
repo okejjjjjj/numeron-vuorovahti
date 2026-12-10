@@ -1005,4 +1005,5 @@
     <string name="demo_note_today">Opiskelija mukana vuorossa</string>
     <string name="demo_note_past">Lääkeluvat tarkistettu</string>
     <string name="demo_note_upcoming">Vuoronvaihto sovittu esihenkilön kanssa</string>
+    <string name="night_shift_ends_morning">Yövuoro päättyy %1$s (alkoi %2$s)</string>
 </resources>
