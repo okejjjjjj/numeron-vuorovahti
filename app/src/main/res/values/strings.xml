@@ -1163,4 +1163,26 @@
     <string name="app_ann_test_toast_on">All notices activated for testing</string>
     <string name="app_ann_test_toast_off">Notice test mode disabled</string>
     <string name="app_ann_test_toast_reset">Hidden and read notices reset</string>
+    <string name="yearly_medals_kicker">HOLIDAY MEDALS</string>
+    <string name="medal_tier_bronze">Bronze</string>
+    <string name="medal_tier_silver">Silver</string>
+    <string name="medal_tier_gold">Gold</string>
+    <string name="medal_xmas_bronze">Christmas Regular</string>
+    <string name="medal_xmas_silver">Christmas Stalwart</string>
+    <string name="medal_xmas_gold">Christmas Legend</string>
+    <string name="medal_xmas_sub">%1$d Christmases in a row (%2$s)</string>
+    <string name="medal_midsummer_bronze">Midsummer Guard</string>
+    <string name="medal_midsummer_silver">Midsummer Hero</string>
+    <string name="medal_midsummer_gold">Midsummer Legend</string>
+    <string name="medal_midsummer_sub">%1$d Midsummers in a row (%2$s)</string>
+    <string name="medal_newyear_bronze">New Year\'s Watch</string>
+    <string name="medal_newyear_silver">New Year\'s Regular</string>
+    <string name="medal_newyear_gold">New Year\'s Legend</string>
+    <string name="medal_newyear_sub">%1$d New Years in a row (%2$s)</string>
+    <string name="medal_easter_bronze">Easter Regular</string>
+    <string name="medal_easter_silver">Easter Stalwart</string>
+    <string name="medal_easter_gold">Easter Legend</string>
+    <string name="medal_easter_sub">%1$d Easters in a row (%2$s)</string>
+    <string name="medal_double_title">Holiday Double</string>
+    <string name="medal_double_sub">Worked both Midsummer &amp; Christmas in %1$d</string>
 </resources>

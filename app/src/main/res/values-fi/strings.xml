@@ -1163,4 +1163,26 @@
     <string name="app_ann_test_toast_on">Kaikki tiedotteet aktivoitu testiin</string>
     <string name="app_ann_test_toast_off">Tiedotteiden testitila pois päältä</string>
     <string name="app_ann_test_toast_reset">Piilotetut ja luetut tiedotteet nollattu</string>
+    <string name="yearly_medals_kicker">PYHÄMITALIT</string>
+    <string name="medal_tier_bronze">Pronssi</string>
+    <string name="medal_tier_silver">Hopea</string>
+    <string name="medal_tier_gold">Kulta</string>
+    <string name="medal_xmas_bronze">Joulun luottopakki</string>
+    <string name="medal_xmas_silver">Joulun vakiokasvo</string>
+    <string name="medal_xmas_gold">Joululegenda</string>
+    <string name="medal_xmas_sub">%1$d joulua putkeen (%2$s)</string>
+    <string name="medal_midsummer_bronze">Juhannuksen päivystäjä</string>
+    <string name="medal_midsummer_silver">Keskikesän sankari</string>
+    <string name="medal_midsummer_gold">Juhannuslegenda</string>
+    <string name="medal_midsummer_sub">%1$d juhannusta putkeen (%2$s)</string>
+    <string name="medal_newyear_bronze">Vuodenvaihteen vahti</string>
+    <string name="medal_newyear_silver">Uudenvuoden vakiokasvo</string>
+    <string name="medal_newyear_gold">Uudenvuoden legenda</string>
+    <string name="medal_newyear_sub">%1$d uuttavuotta putkeen (%2$s)</string>
+    <string name="medal_easter_bronze">Pääsiäisen luottopakki</string>
+    <string name="medal_easter_silver">Pääsiäisen vakiokasvo</string>
+    <string name="medal_easter_gold">Pääsiäislegenda</string>
+    <string name="medal_easter_sub">%1$d pääsiäistä putkeen (%2$s)</string>
+    <string name="medal_double_title">Pyhäpäivien tupla</string>
+    <string name="medal_double_sub">Töissä sekä juhannuksena että jouluna %1$d</string>
 </resources>

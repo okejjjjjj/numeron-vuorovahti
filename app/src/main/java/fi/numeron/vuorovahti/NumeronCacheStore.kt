@@ -56,6 +56,7 @@ internal object NumeronCacheStore {
             cachedRequestsByFilter.clear()
             requestsCacheVersion++
         }
+        HolidayMedalHelper.invalidateCache()
     }
 
     fun clearLanguageDependentDiskCaches(context: Context) {
@@ -310,6 +311,7 @@ internal object NumeronCacheStore {
             root.put("days", daysArr)
             writeFileAtomically(monthCacheFile(context, data.year, data.month), root.toString())
             YearlyArchiveStore.archiveMonth(context, data, onlyCompletedPast = true)
+            HolidayMedalHelper.invalidateCache()
         } catch (_: Exception) {
         }
     }

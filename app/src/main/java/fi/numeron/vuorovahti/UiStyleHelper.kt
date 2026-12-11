@@ -233,6 +233,28 @@ object UiStyleHelper {
     fun commentDotHex(context: Context): String = warningAccentHex(context)
     fun otherLocationStrokeHex(context: Context): String = warningAccentHex(context)
 
+    // === Pyhäpäivämitalien sävyt (1 = Pronssi, 2 = Hopea, 3 = Kulta) ===
+    fun medalColors(context: Context, tier: Int): Triple<String, String, String> = when (tier) {
+        3 -> if (isLight(context)) Triple("#F7F0DB", "#D9BE72", "#8A6318")
+        else Triple("#2C2412", "#55D4AF4E", "#EAD082")
+        2 -> if (isLight(context)) Triple("#ECEFF4", "#B6C2D1", "#4A5B70")
+        else Triple("#1E2530", "#5594A6BC", "#C6D3E3")
+        else -> if (isLight(context)) Triple("#F5EBE4", "#CFA082", "#8C4E27")
+        else Triple("#2B1F18", "#55C2855A", "#D99E73")
+    }
+
+    fun medalMetalHex(context: Context, tier: Int): String = when (tier) {
+        3 -> if (isLight(context)) "#C49222" else "#E3BC54"
+        2 -> if (isLight(context)) "#7D8FA3" else "#BAC8D9"
+        else -> if (isLight(context)) "#B56E3E" else "#D49263"
+    }
+
+    fun medalRibbonHex(context: Context, tier: Int): String = when (tier) {
+        3 -> if (isLight(context)) "#9E4B4B" else "#C97878"
+        2 -> if (isLight(context)) "#2B74A6" else "#5CA4D6"
+        else -> if (isLight(context)) "#2D6F56" else "#63A689"
+    }
+
     // === Painikegradientit & semanttiset napit ===
     fun primaryButtonGradient(context: Context): Pair<String, String> =
         if (isLight(context)) "#2B74A6" to "#1E5C87" else "#2F7AA8" to "#225F88"

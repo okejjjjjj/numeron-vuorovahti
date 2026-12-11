@@ -491,7 +491,8 @@ object YearlyFunStatsHelper {
         context: Context,
         parent: LinearLayout,
         stats: YearlyFunStats,
-        totalCommuteKm: Double
+        totalCommuteKm: Double,
+        holidayMedals: List<HolidayMedalHelper.HolidayMedal> = emptyList()
     ) {
         fun dp(v: Int): Int = context.dp(v)
 
@@ -599,6 +600,11 @@ object YearlyFunStatsHelper {
         profileCard.addView(profileTextCol, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
         parent.addView(profileCard, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) })
         animateReveal(profileCard, delayMs = 20L, enabled = animEnabled)
+
+        // 1b. Pyhäpäiväputkien mitalit (vain jos ansaittu)
+        if (holidayMedals.isNotEmpty()) {
+            HolidayMedalHelper.appendYearMedalsCard(context, parent, holidayMedals, animEnabled)
+        }
 
         // 2. Nippelifaktojen kortti
         val posDotHex = UiStyleHelper.positiveTextHex(context)

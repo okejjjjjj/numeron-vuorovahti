@@ -525,6 +525,7 @@ class NativeShiftsView(
             val demoShifts = DemoModeHelper.generateDemoWorkShifts(context)
             NumeronCacheStore.buildMonthDisplayFromCachedShifts(demoShifts, prevYm.year, prevYm.monthValue)?.days?.let { map.putAll(it) }
             NumeronCacheStore.buildMonthDisplayFromCachedShifts(demoShifts, nextYm.year, nextYm.monthValue)?.days?.let { map.putAll(it) }
+            HolidayMedalHelper.preloadYears(context, listOf(ym.year, prevYm.year, nextYm.year))
             return map to loadedKeys
         }
         val cachedShifts by lazy { CalendarSyncHelper.loadCachedShifts(context) }
@@ -540,6 +541,7 @@ class NativeShiftsView(
                 }?.days?.let { map.putAll(it) }
             }
         }
+        HolidayMedalHelper.preloadYears(context, listOf(ym.year, prevYm.year, nextYm.year))
         return map to loadedKeys
     }
 
@@ -565,7 +567,8 @@ class NativeShiftsView(
         val reqCacheTs = ShiftRequestsHelper.getRequestsCacheTimestamp(context)
         val dlVer = NumeronCacheStore.requestDeadlinesVersion
         val notesVer = DayNotesManager.version
-        return "$displayedMonth|$en|$isDemo|$themeKey|$tinted|$morningRgb|$highlightOther|$homeUnit|$eveningRgb|$nightRgb|$showPeriods|$showHolidays|$showShortRest|$balanceEnabled|$balVer|$currentMonthLoaded|${adjacentLoadedMonths.size}|$anchor|$openChangesKey|$reqCacheTs|$dlVer|$notesVer|${LocalDate.now()}"
+        val medalVer = HolidayMedalHelper.version
+        return "$displayedMonth|$en|$isDemo|$themeKey|$tinted|$morningRgb|$highlightOther|$homeUnit|$eveningRgb|$nightRgb|$showPeriods|$showHolidays|$showShortRest|$balanceEnabled|$balVer|$currentMonthLoaded|${adjacentLoadedMonths.size}|$anchor|$openChangesKey|$reqCacheTs|$dlVer|$notesVer|$medalVer|${LocalDate.now()}"
     }
 
     internal fun renderCalendarGridIfChanged(forceRender: Boolean = false) {
@@ -658,6 +661,7 @@ class NativeShiftsView(
             val nextYm = ym.plusMonths(1)
             NumeronCacheStore.buildMonthDisplayFromCachedShifts(demoShifts, prevYm.year, prevYm.monthValue)?.days?.let { adjMap.putAll(it) }
             NumeronCacheStore.buildMonthDisplayFromCachedShifts(demoShifts, nextYm.year, nextYm.monthValue)?.days?.let { adjMap.putAll(it) }
+            HolidayMedalHelper.preloadYears(context, listOf(ym.year, prevYm.year, nextYm.year))
             adjacentDayMap = adjMap
             adjacentLoadedMonths = emptySet()
             currentMonthLoaded = false

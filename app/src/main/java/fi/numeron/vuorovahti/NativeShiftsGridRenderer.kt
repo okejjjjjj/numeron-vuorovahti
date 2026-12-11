@@ -713,6 +713,22 @@ internal fun NativeShiftsView.renderCalendarGridInternal() {
             }
             topRow.addView(numWrap, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
 
+            val hasWorkForMedal = dayData?.shifts?.isNotEmpty() == true ||
+                combinedMap[date.minusDays(1)]?.shifts?.any { ShiftDomainUtils.isOvernightShift(it) } == true
+            val dayMedal = if (showHolidays && hasWorkForMedal) {
+                HolidayMedalHelper.getCachedMedalForDate(context, date, hasWorkShift = true)
+            } else {
+                null
+            }
+            if (dayMedal != null) {
+                topRow.addView(
+                    HolidayMedalHelper.createGridMedalBadge(context, dayMedal, contentAlpha),
+                    LayoutParams(dp(12), dp(12)).apply {
+                        marginEnd = dp(2)
+                    }
+                )
+            }
+
             if (shortRestMins != null) {
                 val warnIv = ImageView(context).apply {
                     setImageDrawable(UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_warning, warningIconHex))

@@ -1948,6 +1948,7 @@ object DemoModeHelper {
         clearDemoHistoryMemoryCache()
         NativeBulletinsSheet.clearDemoState()
         AppAnnouncementsHelper.clearDemoState()
+        HolidayMedalHelper.invalidateCache()
         DayNotesManager.clearDemoData(appCtx)
         ShiftAllowanceHelper.clearDemoSalarySettings(appCtx)
         val prefs = appCtx.numeronPrefs()

@@ -82,6 +82,7 @@ internal object YearlyArchiveStore {
         return try {
             val raw = buildRootJsonLocked().toString()
             ShiftDomainUtils.writeFileAtomically(archiveFile(appCtx), raw)
+            HolidayMedalHelper.invalidateCache()
             true
         } catch (_: Exception) {
             false
@@ -395,6 +396,7 @@ internal object YearlyArchiveStore {
                 archiveFile(appCtx).delete()
             } catch (_: Exception) {
             }
+            HolidayMedalHelper.invalidateCache()
         }
     }
 }

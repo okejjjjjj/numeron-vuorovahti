@@ -836,6 +836,20 @@ internal fun NativeShiftsView.showSurroundingDaysListSheet(initialDate: LocalDat
                 )
             }
 
+            val hasWorkForMedal = entry.shifts.isNotEmpty() || incomingOvernightShifts.isNotEmpty()
+            val entryMedal = if (showHolidays && hasWorkForMedal) {
+                HolidayMedalHelper.getCachedMedalForDate(context, entry.date, hasWorkShift = true)
+            } else {
+                null
+            }
+            if (entryMedal != null) {
+                dayHasContent = true
+                dayCard.addView(
+                    HolidayMedalHelper.createWeekMedalRow(context, entryMedal),
+                    LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6) }
+                )
+            }
+
             if (existingPersonalNote.isEmpty() && existingCompensation == null && incomingOvernightShifts.isEmpty() && entry.shifts.isEmpty() && entry.absences.isEmpty() && entry.comments.isEmpty() && mergedDayRequests.isEmpty() && (weekHasWorkOrAbsence || entry.otherRequests.isEmpty())) {
                 dayCard.addView(
                     TextView(context).apply {
@@ -902,6 +916,7 @@ internal fun NativeShiftsView.showSurroundingDaysListSheet(initialDate: LocalDat
                 if (list != null) {
                     NumeronCacheStore.saveNumeronComments(context, list)
                 }
+                HolidayMedalHelper.preloadYears(context, listOf(wkMon.year, wkSun.year))
                 ShiftRequestsHelper.loadDistinctUserRequests(context)
             }
             if (dialog.isShowing && activeAnchor == targetAnchor) {

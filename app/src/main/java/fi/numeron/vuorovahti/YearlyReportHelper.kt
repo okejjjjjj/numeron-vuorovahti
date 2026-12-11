@@ -76,7 +76,8 @@ object YearlyReportHelper {
         val rows: List<ShiftLogRow>,
         val missingMonths: List<Int> = emptyList(),
         val funStats: YearlyFunStatsHelper.YearlyFunStats? = null,
-        val extras: YearlyReportExtrasHelper.YearlyExtrasData? = null
+        val extras: YearlyReportExtrasHelper.YearlyExtrasData? = null,
+        val holidayMedals: List<HolidayMedalHelper.HolidayMedal> = emptyList()
     )
 
     private fun shiftKindLabel(context: Context, kind: ShiftDomainUtils.ShiftCategory): String {
@@ -232,6 +233,12 @@ object YearlyReportHelper {
             prevReport = prevReport
         )
 
+        val holidayMedals = if (includeComparison && workedDates.isNotEmpty()) {
+            HolidayMedalHelper.computeYearMedals(context, year)
+        } else {
+            emptyList()
+        }
+
         return YearlyReportData(
             year = year,
             coveredMonths = coveredMonths,
@@ -248,7 +255,8 @@ object YearlyReportHelper {
             rows = rows,
             missingMonths = missingMonths,
             funStats = funStats,
-            extras = extras
+            extras = extras,
+            holidayMedals = holidayMedals
         )
     }
 
@@ -1241,7 +1249,8 @@ object YearlyReportHelper {
                         context = context,
                         parent = contentHost,
                         stats = stats,
-                        totalCommuteKm = funCommuteKm
+                        totalCommuteKm = funCommuteKm,
+                        holidayMedals = report.holidayMedals
                     )
                 }
             }
