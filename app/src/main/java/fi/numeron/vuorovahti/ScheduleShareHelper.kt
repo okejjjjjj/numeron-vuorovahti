@@ -285,7 +285,8 @@ object ScheduleShareHelper {
                         old.delete()
                     }
                 }
-                val outFile = File(outDir, "vuorolista_${startDate}_${endDate}.png")
+                val pngPrefix = DemoModeHelper.str(appCtx, R.string.share_png_file_prefix)
+                val outFile = File(outDir, "${pngPrefix}_${startDate}_${endDate}.png")
                 try {
                     FileOutputStream(outFile).use { fos ->
                         bitmap.compress(Bitmap.CompressFormat.PNG, 95, fos)

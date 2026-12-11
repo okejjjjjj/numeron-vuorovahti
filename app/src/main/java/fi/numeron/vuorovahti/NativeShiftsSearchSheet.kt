@@ -419,7 +419,7 @@ internal fun NativeShiftsView.showShiftSearchSheet() {
                     )
                 }
 
-                if (note.isNotEmpty() && (dateHit || note.lowercase().contains(qLower) || qLower.contains("muist") || qLower.contains("note") || qLower.contains("komm") || qLower.contains("oma"))) {
+                if (note.isNotEmpty() && (dateHit || note.lowercase().contains(qLower) || qLower.contains("muist") || qLower.contains("note") || qLower.contains("komm") || qLower.contains("comm") || qLower.contains("oma"))) {
                     if (matchedParts.isEmpty()) badgeHex = UiStyleHelper.commentDotHex(context)
                     matchedParts.add(DemoModeHelper.str(context, R.string.search_prefix_own_note, note.take(64)))
                 }
@@ -427,7 +427,7 @@ internal fun NativeShiftsView.showShiftSearchSheet() {
                 if (comp != null) {
                     val amtStr = ShiftAllowanceHelper.formatEuros(comp.amountEuros, en)
                     val compHay = "$amtStr ${comp.label}".lowercase()
-                    if (dateHit || compHay.contains(qLower) || qLower.contains("korv") || qLower.contains("häly")) {
+                    if (dateHit || compHay.contains(qLower) || qLower.contains("korv") || qLower.contains("häly") || qLower.contains("comp") || qLower.contains("bonus") || qLower.contains("call")) {
                         if (matchedParts.isEmpty()) badgeHex = UiStyleHelper.compensationDotHex(context)
                         val lbl = if (comp.label.isNotBlank()) " • ${comp.label}" else ""
                         matchedParts.add("+$amtStr$lbl")
@@ -451,7 +451,8 @@ internal fun NativeShiftsView.showShiftSearchSheet() {
                 for (item in filteredReqs) {
                     if (rows.size >= 30) break
                     val statusStr = ShiftRequestsHelper.resolveStatusLabel(context, item)
-                    val reqHay = "${item.type} ${item.info} $statusStr".lowercase()
+                    val translatedType = ShiftRequestsHelper.translateRequestTypeLabel(context, item.type)
+                    val reqHay = "${item.type} $translatedType ${item.info} $statusStr".lowercase()
                     if (reqHay.contains(qLower)) {
                         val sDate = item.dateFrom ?: continue
                         val eDate = item.dateTo ?: sDate
@@ -462,7 +463,7 @@ internal fun NativeShiftsView.showShiftSearchSheet() {
                         } else {
                             "$dowStart ${sDate.format(FMT_SHORT_DATE)} – $dowEnd ${eDate.format(FMT_SHORT_DATE)}"
                         }
-                        val typeLabel = item.type.ifBlank { DemoModeHelper.str(context, R.string.ui_2b9745b6) }
+                        val typeLabel = translatedType.ifBlank { DemoModeHelper.str(context, R.string.ui_2b9745b6) }
                         val sub = listOf(typeLabel, item.info, statusStr).filter { it.isNotBlank() }.joinToString(" • ")
                         rows.add(SearchRow(sDate, rangeTitle, sub, accentHex))
                     }
@@ -576,7 +577,7 @@ internal fun NativeShiftsView.showShiftSearchSheet() {
                 } else {
                     "$dowStart ${sDate.format(FMT_SHORT_DATE)} – $dowEnd ${eDate.format(FMT_SHORT_DATE)}"
                 }
-                val typeLabel = item.type.ifBlank { DemoModeHelper.str(context, R.string.ui_2b9745b6) }
+                val typeLabel = ShiftRequestsHelper.translateRequestTypeLabel(context, item.type).ifBlank { DemoModeHelper.str(context, R.string.ui_2b9745b6) }
                 val timeStr = ShiftRequestsHelper.formatTimeRange(item)
                 val statusStr = ShiftRequestsHelper.resolveStatusLabel(context, item)
                 val sub = if (statusStr.isNotEmpty()) {

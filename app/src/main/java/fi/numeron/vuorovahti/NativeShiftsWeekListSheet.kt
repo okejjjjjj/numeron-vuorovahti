@@ -680,10 +680,11 @@ internal fun NativeShiftsView.showSurroundingDaysListSheet(initialDate: LocalDat
                 val statusText = ShiftRequestsHelper.resolveStatusLabel(context, matchedReq)
                 val timeRangeText = ShiftRequestsHelper.formatTimeRange(matchedReq)
                 val prefix = DemoModeHelper.str(context, R.string.ui_08f75b9d)
+                val shownReqTitle = ShiftRequestsHelper.translateRequestTypeLabel(context, reqTitle)
                 val displayText = if (statusText.isNotEmpty()) {
-                    "$prefix$reqTitle$timeRangeText • $statusText"
+                    "$prefix$shownReqTitle$timeRangeText • $statusText"
                 } else {
-                    "$prefix$reqTitle$timeRangeText"
+                    "$prefix$shownReqTitle$timeRangeText"
                 }
                 val (rBg, rBd, rFg) = when {
                     matchedReq == null -> UiStyleHelper.requestColors(context)

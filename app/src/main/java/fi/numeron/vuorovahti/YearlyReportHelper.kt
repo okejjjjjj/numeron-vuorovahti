@@ -938,7 +938,7 @@ object YearlyReportHelper {
                         nightColor to report.nightCount.toFloat()
                     ),
                     centerMain = report.totalShifts.toString(),
-                    centerSub = if (en) "shifts" else "vuoroa",
+                    centerSub = DemoModeHelper.str(context, if (report.totalShifts == 1) R.string.shift_word_one else R.string.shift_word_many),
                     mainTextColor = primaryColor,
                     subTextColor = mutedColor
                 )
@@ -1355,7 +1355,8 @@ object YearlyReportHelper {
                     sb.appendLine("${DemoModeHelper.str(appCtx, R.string.yearly_commute_total_label)};;;${formatKm(grandKm, en)}")
                 }
                 val outDir = ShiftDomainUtils.sharedSchedulesDir(appCtx)
-                File(outDir, "vuosikooste-${report.year}.csv").apply {
+                val csvPrefix = DemoModeHelper.str(appCtx, R.string.yearly_export_file_prefix)
+                File(outDir, "$csvPrefix-${report.year}.csv").apply {
                     writeText(sb.toString(), Charsets.UTF_8)
                 }
             } catch (_: Exception) {
@@ -1858,7 +1859,8 @@ object YearlyReportHelper {
                     pdf.finishPage(page)
 
                     val outDir = ShiftDomainUtils.sharedSchedulesDir(appCtx)
-                    val file = File(outDir, "vuosikooste-${report.year}.pdf")
+                    val pdfPrefix = DemoModeHelper.str(appCtx, R.string.yearly_export_file_prefix)
+                    val file = File(outDir, "$pdfPrefix-${report.year}.pdf")
                     FileOutputStream(file).use { fos -> pdf.writeTo(fos) }
                     file
                 } finally {

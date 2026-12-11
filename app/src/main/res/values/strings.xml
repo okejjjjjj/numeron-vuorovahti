@@ -1066,4 +1066,6 @@
     <string name="yearly_pdf_absences_sub">Sick %1$d • Other %2$d</string>
     <string name="yearly_pdf_commute_short">Commute</string>
     <string name="yearly_pdf_page_num">Page %1$d</string>
+    <string name="yearly_export_file_prefix">yearly-report</string>
+    <string name="share_png_file_prefix">shifts</string>
 </resources>

@@ -1066,4 +1066,6 @@
     <string name="yearly_pdf_absences_sub">SL %1$d • Muut %2$d</string>
     <string name="yearly_pdf_commute_short">Työmatkat</string>
     <string name="yearly_pdf_page_num">Sivu %1$d</string>
+    <string name="yearly_export_file_prefix">vuosikooste</string>
+    <string name="share_png_file_prefix">vuorolista</string>
 </resources>

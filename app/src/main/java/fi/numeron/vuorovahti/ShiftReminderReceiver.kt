@@ -1426,7 +1426,8 @@ class ShiftReminderReceiver : BroadcastReceiver() {
                                     ShiftSyncCoordinator.invalidateExtendedLeaveSync(context)
                                 }
                                 val dateStr = item.dateFrom?.format(FMT_DATE_DMY).orEmpty()
-                                val bodyText = if (dateStr.isNotEmpty()) "${item.type} ($dateStr)" else item.type
+                                val typeLabel = ShiftRequestsHelper.translateRequestTypeLabel(context, item.type)
+                                val bodyText = if (dateStr.isNotEmpty()) "$typeLabel ($dateStr)" else typeLabel
                                 showRequestDecisionNotification(
                                     context,
                                     DemoModeHelper.str(context, R.string.notif_req_processed_title, ShiftRequestsHelper.resolveStatusLabel(context, item)),

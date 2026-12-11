@@ -527,6 +527,7 @@ class NativeRequestsView(
             val okType = typeFilter == null || item.type.equals(typeFilter, ignoreCase = true)
             val okQuery = q.isEmpty() ||
                 item.type.lowercase().contains(q) ||
+                ShiftRequestsHelper.translateRequestTypeLabel(context, item.type).lowercase().contains(q) ||
                 item.info.lowercase().contains(q) ||
                 item.approvedBy.lowercase().contains(q) ||
                 item.statusDescription.lowercase().contains(q)
@@ -678,7 +679,7 @@ class NativeRequestsView(
         if (types.size > 1) {
             addSectionLabel(DemoModeHelper.str(context, R.string.req_filter_type))
             val typeOptions = mutableListOf<Pair<String?, String>>(null to allLabel)
-            types.forEach { t -> typeOptions.add(t to t) }
+            types.forEach { t -> typeOptions.add(t to ShiftRequestsHelper.translateRequestTypeLabel(context, t)) }
             addChipRow(typeOptions, { typeFilter }, { typeFilter = it })
         }
 

@@ -744,7 +744,7 @@ object ShiftSummaryCardsHelper {
 
             entries.add(
                 RangeReqEntry(
-                    label = "$dateRangeStr • ${item.type.ifBlank { DemoModeHelper.str(context, R.string.ui_2b9745b6) }}",
+                    label = "$dateRangeStr • ${ShiftRequestsHelper.translateRequestTypeLabel(context, item.type).ifBlank { DemoModeHelper.str(context, R.string.ui_2b9745b6) }}",
                     detail = detailParts.joinToString(" • "),
                     statusCode = item.statusCode,
                     statusDescription = item.statusDescription,
@@ -767,7 +767,7 @@ object ShiftSummaryCardsHelper {
                 if (!alreadyInCached) {
                     entries.add(
                         RangeReqEntry(
-                            label = "${d.format(FMT_SHORT_DATE)} • ${req.title}",
+                            label = "${d.format(FMT_SHORT_DATE)} • ${ShiftRequestsHelper.translateRequestTypeLabel(context, req.title)}",
                             detail = "",
                             statusCode = null,
                             statusDescription = "",
