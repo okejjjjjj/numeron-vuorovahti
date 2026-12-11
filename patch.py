@@ -1,26 +1,38 @@
 #!/usr/bin/env python3
-# Numeron Vuorovahti - Lomalaskuri, vuosikoosteen lisät/vertailu/pylväskaavio,
-# toistuvat Google-kalenteritapahtumat sekä käyttämättömien fonttien & merkkijonojen siivous (patch.py)
+# Numeron Vuorovahti - Aloitusvinkit, menneiden kuukausien hakuvinkki, 14 pv palaute-/tukivinkki
+# sekä helposti poistettava piilotettu testivalikko asetuksiin (patch.py)
 #
-# 1. Lomalaskuri leimaussivulle (`NativeStampShiftLogic.kt`, `NativeStampView.kt`):
-#    - Näyttää huomaamattoman, hillityn rivin "Lomaan X vuoroa (Y pv)" / "Lomaan Y pv"
-#      tämän päivän kortin alaosassa, kun seuraava >= 3 pv lomajakso on 1–120 pv päässä
-#      (näyttää vuoromäärän vain kun työvuorolista ulottuu lomaan saakka, muuten pelkät päivät).
-# 2. Vuosikoosteen laajennukset (`YearlyReportExtrasHelper.kt` [uusi], `YearlyReportHelper.kt`):
-#    - Vuosivertailu edelliseen vuoteen (esim. 2026 vs 2025): työpäivät, tunnit, sairauspoissaolot,
-#      lisätunnit ja työmatkat, kun edelliseltä vuodelta on tietoja (välimuisti / vuosiarkisto / demo).
-#    - Interaktiivinen 12 kuukauden pylväskaavio työtunneista (Tammi–Joulu), josta kuukautta
-#      napauttamalla näkee kyseisen kuukauden tunnit ja vuoromäärän.
-#    - Vuoden lisät (ilta, yö, la, su/pyhä) kuukausikohtaisella palkkahistoriahuomioinnilla sekä
-#      kertakorvaukset (hälytysrahat, vuoronvaihdot) sovelluksen korttiin sekä CSV- ja PDF-vienteihin.
-# 3. Toistuvat Google-kalenteritapahtumat (`CalendarSyncHelper.kt`):
-#    - Päivittää `findConflictsInRange`-haun käyttämään `CalendarContract.Instances.CONTENT_URI`-kyselyä,
-#      jolloin myös toistuvat tapahtumat (RRULE/RDATE/EXDATE) nousevat tiedotteiden tarkistukseen.
-# 4. Paketin kevennys (`res/font/inter.xml`, `inter_medium.ttf`, `inter_semibold.ttf`, `strings.xml`):
-#    - Poistaa käyttämättömät fonttitiedostot `inter_medium.ttf` (~411 Kt) ja `inter_semibold.ttf` (~414 Kt)
-#      sekä niiden viittaukset `inter.xml`-tiedostosta.
-#    - Skannaa koko `app/src/main`-hakemiston ja poistaa kaikki käyttämättömät `<string>`-resurssit
-#      molemmista `strings.xml`-tiedostoista (EN & FI).
+# Käyttö:
+#   python3 patch.py                    -> asentaa/päivittää kaikki tiedotteet ja piilotetun testitoiminnon
+#   python3 patch.py --remove-test-menu -> poistaa piilotetun testitoiminnon ja sen merkkijonot kokonaan
+#
+# Sisältö:
+# 1. AppAnnouncementsHelper.kt:
+#    - Aloitusvinkit ja ohjeet uutta käyttäjää varten (3 tiivistä, piilotettavaa vinkkiä:
+#      perusasetukset, synkronointi & muistutukset, kalenterin työkalut & vuosikooste).
+#    - Menneiden kuukausien hakuvinkki (`tip_past_fetch_v1`): näkyy oikealle käyttäjälle 3 päivän
+#      käytön jälkeen, jos menneitä kuukausia on paikallisessa välimuistissa/arkistossa alle 4 kk.
+#    - Vapaamuotoinen palaute- ja tukivinkki (`tip_feedback_support_v1`): näkyy oikealle käyttäjälle
+#      14 päivän käytön jälkeen suorilla painikkeilla Play-kauppaan ja Tietoja & tuki -välilehdelle.
+#    - Vuosikoostetiedote (`yearly_report_YYYY`, 15.12.–15.1.) säilyy ennallaan.
+#    - Piilotettu testivalikko (`ENABLE_TEST_MENU = true`): pitkä painallus Asetukset -> Tietoja ->
+#      Versio-riviltä avaa "Tiedotteiden testaus" -kortin, jolla kaikki tiedotteet saa aktivoitua
+#      kerralla ja piilotukset nollattua. Helposti poistettavissa vaihtamalla `ENABLE_TEST_MENU = false`
+#      tai ajamalla `python3 patch.py --remove-test-menu`.
+# 2. MainActivity.kt & SettingsDialogHelper.kt:
+#    - Lisää `openSettingsToTab(initialTabIndex)` ja `initialTabIndex: Int = 0`-parametrin, jotta
+#      tiedotteiden napit avaavat asetukset suoraan oikealle välilehdelle (0=Yhteys, 1=Kalenteri,
+#      2=Ilmoitukset, 3=Tietoja & tuki).
+# 3. SettingsAboutTabBuilder.kt:
+#    - Lisää piilotetun pitkän painalluksen versioriville (eristetty `[ANNOUNCEMENT_TEST_TRIGGER_START/END]`).
+# 4. NativeStampView.kt, DemoModeHelper.kt, SettingsSystemHelper.kt:
+#    - Varmistaa kortin 5 (`appBulletinsCard`) ja demotilan tyhjennyksen (idempotentti).
+# 5. values/strings.xml & values-fi/strings.xml:
+#    - Lisää kaikki uudet lokalisoidut tekstit (FI/EN).
+# 6. YearlyReportHelper.kt (bugikorjaus edellisen patchin käännösvirheeseen):
+#    - Siirtää virheellisesti `fun startNextPage()`-metodin sisään päätyneen PDF:n
+#      `// 6. Vuoden lisät ja kertakorvaukset`-lohkon oikealle paikalleen ennen lopullista
+#      `drawFooter(canvas, pageNum)` + `pdf.finishPage(page)` -kutsua (`Unresolved reference: ensureSpace`).
 #
 # Huom: app/build.gradle.kts-versiota ei koroteta, koska .github/workflows/build.yml hoitaa versionkorotuksen.
 
@@ -54,1170 +66,1211 @@ def write_text_keep_nl(path: Path, content: str, nl: str) -> None:
     path.write_bytes(out.encode("utf-8"))
 
 
-YEARLY_REPORT_EXTRAS_HELPER_KT = r'''package fi.numeron.vuorovahti
+APP_ANNOUNCEMENTS_HELPER_KT = r'''package fi.numeron.vuorovahti
 
-import android.animation.ValueAnimator
 import android.content.Context
-import android.graphics.Canvas
-import android.graphics.Paint
-import android.graphics.RectF
+import android.content.ContextWrapper
+import android.graphics.Color
 import android.graphics.Typeface
-import android.graphics.drawable.GradientDrawable
-import android.provider.Settings
+import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
-import android.view.MotionEvent
-import android.view.View
-import android.view.animation.DecelerateInterpolator
+import android.widget.Button
+import android.widget.ImageButton
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.LinearLayout.HORIZONTAL
 import android.widget.LinearLayout.LayoutParams
 import android.widget.LinearLayout.VERTICAL
 import android.widget.TextView
-import androidx.core.graphics.ColorUtils
+import android.widget.Toast
+import java.io.File
 import java.time.LocalDate
 import java.time.YearMonth
-import java.util.Locale
-import kotlin.math.abs
 
 /**
- * Vuosikoosteen laajennukset:
- * - Vuosivertailu edelliseen vuoteen (esim. 2026 vs 2025)
- * - Interaktiivinen 12 kuukauden pylväskaavio työtunneista (Tammi–Joulu)
- * - Vuoden haittatyölisätunnit (ilta, yö, la, su/pyhä), euroarviot ja kertakorvaukset
+ * Kevyt ja helposti laajennettava apuluokka Numeron Vuorovahdin omille tiedotteille leimaussivulla.
+ * Ei tee verkkopyyntöjä; ajastetut ja tilannepohjaiset tiedotteet määritellään paikallisesti
+ * `getActiveAnnouncements`-metodissa.
  */
-object YearlyReportExtrasHelper {
+internal object AppAnnouncementsHelper {
 
-    data class YearlyAllowanceBreakdown(
-        val eveningMinutes: Int,
-        val nightMinutes: Int,
-        val saturdayMinutes: Int,
-        val sundayMinutes: Int,
-        val totalAllowanceMinutes: Int,
-        val eveningEuros: Double?,
-        val nightEuros: Double?,
-        val saturdayEuros: Double?,
-        val sundayEuros: Double?,
-        val totalAllowanceEuros: Double?,
-        val compensationCount: Int,
-        val compensationTotalEuros: Double,
-        val combinedEuros: Double?
+    // Vaihda falseksi (tai aja `python3 patch.py --remove-test-menu`) poistaaksesi piilotetun testitoiminnon.
+    const val ENABLE_TEST_MENU = true
+
+    private const val PREF_HIDDEN_IDS = "hidden_app_announcement_ids"
+    private const val PREF_SEEN_IDS = "seen_app_announcement_ids"
+    private const val PREF_FIRST_REAL_USE_EPOCH_DAY = "app_ann_first_real_use_epoch_day"
+    private const val PREF_DEBUG_FORCE_ALL = "app_ann_debug_force_all"
+
+    private const val PAST_FETCH_TIP_MIN_DAYS = 3L
+    private const val PAST_FETCH_TIP_MAX_EXISTING_MONTHS = 4
+    private const val FEEDBACK_TIP_MIN_DAYS = 14L
+
+    private val MONTH_CACHE_REGEX = Regex("^vv_month_(\\d{4})_(\\d{1,2})\\.json$")
+
+    private val stateLock = Any()
+    private val demoHiddenIds = HashSet<String>()
+    private val demoSeenIds = HashSet<String>()
+
+    data class AppAnnouncement(
+        val id: String,
+        val title: String,
+        val dateBadge: String,
+        val bodyText: String,
+        val actionLabel: String? = null,
+        val onAction: ((Context) -> Unit)? = null,
+        val secondaryActionLabel: String? = null,
+        val onSecondaryAction: ((Context) -> Unit)? = null
     )
 
-    data class YearComparisonData(
-        val prevYear: Int,
-        val curCoveredMonths: Int,
-        val prevCoveredMonths: Int,
-        val workedDaysDiff: Int,
-        val totalMinutesDiff: Int,
-        val sickDaysDiff: Int,
-        val allowanceMinutesDiff: Int,
-        val commuteKmDiff: Double?
-    )
-
-    data class YearlyExtrasData(
-        val monthlyMinutes: IntArray,
-        val monthlyShifts: IntArray,
-        val allowances: YearlyAllowanceBreakdown,
-        val commuteTotalKm: Double,
-        val comparison: YearComparisonData?
-    )
-
-    fun computeExtras(
-        context: Context,
-        year: Int,
-        allDays: Map<LocalDate, CalendarDisplayDay>,
-        workedDays: Int,
-        totalMinutes: Int,
-        sickDays: Int,
-        coveredMonths: Int,
-        units: List<YearlyReportHelper.UnitStats>,
-        prevReport: YearlyReportHelper.YearlyReportData?
-    ): YearlyExtrasData {
-        val monthlyMinutes = IntArray(12)
-        val monthlyShifts = IntArray(12)
-
-        for ((date, day) in allDays) {
-            if (date.year != year || day.shifts.isEmpty()) continue
-            val mIdx = (date.monthValue - 1).coerceIn(0, 11)
-            for (sh in day.shifts) {
-                monthlyMinutes[mIdx] += ShiftDomainUtils.shiftDurationMinutes(date, sh)
-                monthlyShifts[mIdx]++
-            }
+    private fun findMainActivity(context: Context): MainActivity? {
+        var cur: Context? = context
+        while (cur is ContextWrapper) {
+            if (cur is MainActivity) return cur
+            cur = cur.baseContext
         }
-
-        // Lasketaan lisätunnit ja euroarviot kuukausittain, jotta kesken vuoden voimaan
-        // tulleet palkankorotukset (SalaryHistoryEntry) huomioidaan tarkasti.
-        var evMin = 0
-        var niMin = 0
-        var saMin = 0
-        var suMin = 0
-        var evEurSum = 0.0
-        var niEurSum = 0.0
-        var saEurSum = 0.0
-        var suEurSum = 0.0
-        var hasAnyEuro = false
-
-        for (month in 1..12) {
-            val ym = YearMonth.of(year, month)
-            val mStart = ym.atDay(1)
-            val mEnd = ym.atEndOfMonth()
-            val summary = ShiftAllowanceHelper.computeRangeAllowances(mStart, mEnd, allDays)
-            if (summary.shiftCount <= 0) continue
-            evMin += summary.eveningMinutes
-            niMin += summary.nightMinutes
-            saMin += summary.saturdayMinutes
-            suMin += summary.sundayMinutes
-
-            val est = ShiftAllowanceHelper.computeEuroEstimate(
-                context = context,
-                summary = summary,
-                referenceDate = mStart
-            )
-            if (est != null) {
-                hasAnyEuro = true
-                evEurSum += est.eveningEuros
-                niEurSum += est.nightEuros
-                saEurSum += est.saturdayEuros
-                suEurSum += est.sundayEuros
-            }
-        }
-
-        val totalAllowMin = evMin + niMin + saMin + suMin
-        val totalAllowEur = if (hasAnyEuro) evEurSum + niEurSum + saEurSum + suEurSum else null
-
-        val yearStart = LocalDate.of(year, 1, 1)
-        val yearEnd = LocalDate.of(year, 12, 31)
-        val comps = DayNotesManager.getCompensationsInRange(context, yearStart, yearEnd)
-        val compTotal = comps.values.sumOf { it.amountEuros }
-
-        val combinedEur = when {
-            totalAllowEur != null -> totalAllowEur + compTotal
-            compTotal > 0.0 -> compTotal
-            else -> null
-        }
-
-        val allowances = YearlyAllowanceBreakdown(
-            eveningMinutes = evMin,
-            nightMinutes = niMin,
-            saturdayMinutes = saMin,
-            sundayMinutes = suMin,
-            totalAllowanceMinutes = totalAllowMin,
-            eveningEuros = if (hasAnyEuro) evEurSum else null,
-            nightEuros = if (hasAnyEuro) niEurSum else null,
-            saturdayEuros = if (hasAnyEuro) saEurSum else null,
-            sundayEuros = if (hasAnyEuro) suEurSum else null,
-            totalAllowanceEuros = totalAllowEur,
-            compensationCount = comps.size,
-            compensationTotalEuros = compTotal,
-            combinedEuros = combinedEur
-        )
-
-        val commuteMap = YearlyReportHelper.getUnitCommuteKmMap(context)
-        val commuteTotalKm = units.sumOf { u ->
-            val oneWay = commuteMap[u.unitName] ?: 0.0
-            u.workedDays * 2.0 * oneWay
-        }
-
-        val comparison = if (prevReport != null && prevReport.workedDays > 0 && workedDays > 0) {
-            val prevExtras = prevReport.extras
-            val prevAllowMin = prevExtras?.allowances?.totalAllowanceMinutes ?: 0
-            val prevCommuteKm = prevExtras?.commuteTotalKm ?: 0.0
-            val kmDiff = if (commuteTotalKm > 0.0 && prevCommuteKm > 0.0) {
-                commuteTotalKm - prevCommuteKm
-            } else {
-                null
-            }
-            YearComparisonData(
-                prevYear = prevReport.year,
-                curCoveredMonths = coveredMonths,
-                prevCoveredMonths = prevReport.coveredMonths,
-                workedDaysDiff = workedDays - prevReport.workedDays,
-                totalMinutesDiff = totalMinutes - prevReport.totalMinutes,
-                sickDaysDiff = sickDays - prevReport.sickDays,
-                allowanceMinutesDiff = totalAllowMin - prevAllowMin,
-                commuteKmDiff = kmDiff
-            )
-        } else {
-            null
-        }
-
-        return YearlyExtrasData(
-            monthlyMinutes = monthlyMinutes,
-            monthlyShifts = monthlyShifts,
-            allowances = allowances,
-            commuteTotalKm = commuteTotalKm,
-            comparison = comparison
-        )
+        return cur as? MainActivity
     }
 
-    private fun areAnimationsEnabled(context: Context): Boolean {
-        return try {
-            Settings.Global.getFloat(
-                context.contentResolver,
-                Settings.Global.ANIMATOR_DURATION_SCALE,
-                1f
-            ) > 0f
+    private fun resolveRealUsageDays(context: Context, today: LocalDate): Long {
+        if (DemoModeHelper.isDemoEnabled(context)) return -1L
+        if (UrlNormalizer.getSavedBaseUrl(context).isBlank()) return -1L
+        val prefs = context.applicationContext.numeronPrefs()
+        val savedDay = prefs.getLong(PREF_FIRST_REAL_USE_EPOCH_DAY, 0L)
+        val todayEpoch = today.toEpochDay()
+        if (savedDay <= 0L) {
+            prefs.edit().putLong(PREF_FIRST_REAL_USE_EPOCH_DAY, todayEpoch).apply()
+            return 0L
+        }
+        return (todayEpoch - savedDay).coerceAtLeast(0L)
+    }
+
+    private fun countPastCachedMonths(context: Context, today: LocalDate): Int {
+        val appCtx = context.applicationContext
+        // Jos pysyvässä vuosiarkistossa on jo merkittävästi dataa, vanhaa historiaa on jo tallessa
+        try {
+            val archiveFile = File(appCtx.filesDir, "vv_yearly_archive.json")
+            if (archiveFile.exists() && archiveFile.length() > 1500L) {
+                return PAST_FETCH_TIP_MAX_EXISTING_MONTHS
+            }
         } catch (_: Exception) {
-            true
+        }
+        val nowYm = YearMonth.from(today)
+        var count = 0
+        try {
+            appCtx.cacheDir?.list()?.forEach { name ->
+                val m = MONTH_CACHE_REGEX.matchEntire(name) ?: return@forEach
+                val y = m.groupValues[1].toIntOrNull() ?: return@forEach
+                val mo = m.groupValues[2].toIntOrNull() ?: return@forEach
+                if (mo in 1..12 && YearMonth.of(y, mo).isBefore(nowYm)) {
+                    count++
+                }
+            }
+        } catch (_: Exception) {
+        }
+        return count
+    }
+
+    // [ANNOUNCEMENT_TEST_CODE_START]
+    fun isDebugForceAllEnabled(context: Context): Boolean {
+        if (!ENABLE_TEST_MENU) return false
+        return context.applicationContext
+            .numeronPrefs()
+            .getBoolean(PREF_DEBUG_FORCE_ALL, false)
+    }
+
+    fun setDebugForceAllEnabled(context: Context, enabled: Boolean) {
+        context.applicationContext
+            .numeronPrefs()
+            .edit()
+            .putBoolean(PREF_DEBUG_FORCE_ALL, enabled)
+            .apply()
+    }
+
+    fun resetAllAnnouncementStates(context: Context) {
+        synchronized(stateLock) {
+            demoHiddenIds.clear()
+            demoSeenIds.clear()
+            context.applicationContext
+                .numeronPrefs()
+                .edit()
+                .remove(PREF_HIDDEN_IDS)
+                .remove(PREF_SEEN_IDS)
+                .apply()
         }
     }
 
-    private fun formatSignedInt(diff: Int): String = when {
-        diff > 0 -> "+$diff"
-        diff < 0 -> "−${abs(diff)}"
-        else -> "±0"
-    }
-
-    private fun formatSignedHours(diffMinutes: Int, en: Boolean): String {
-        val sep = if (en) "." else ","
-        if (diffMinutes == 0) return "±0${sep}0 h"
-        val sign = if (diffMinutes > 0) "+" else "−"
-        val absStr = ShiftDomainUtils.formatHoursDecimal(abs(diffMinutes), en)
-        return "$sign$absStr h"
-    }
-
-    private fun formatSignedKm(diffKm: Double, en: Boolean): String {
-        val sep = if (en) "." else ","
-        val rounded = abs(diffKm)
-        if (rounded < 0.05) return "±0 km"
-        val sign = if (diffKm > 0) "+" else "−"
-        val raw = if (rounded >= 100.0 || abs(rounded - rounded.toLong().toDouble()) < 0.05) {
-            String.format(Locale.US, "%,.0f", rounded)
-        } else {
-            String.format(Locale.US, "%,.1f", rounded)
-        }
-        return "$sign${raw.replace(",", " ").replace(".", sep)} km"
-    }
-
-    fun appendComparisonAndBarChart(
+    fun showDebugTestSheet(
         context: Context,
-        parent: LinearLayout,
-        report: YearlyReportHelper.YearlyReportData
+        onStateChanged: (() -> Unit)? = null
     ) {
-        val extras = report.extras ?: return
-        fun dp(v: Int): Int = context.dp(v)
-
-        val en = DemoModeHelper.isEnglish(context)
-        val altBg = UiStyleHelper.cardAltHex(context)
+        if (!ENABLE_TEST_MENU) return
+        val dp = { v: Int -> UiStyleHelper.dp(context, v) }
         val accentHex = UiStyleHelper.accentHex(context)
         val accentColor = UiStyleHelper.parseColorCached(accentHex)
+        val strongColor = UiStyleHelper.parseColorCached(UiStyleHelper.textStrongHex(context))
+        val secondaryColor = UiStyleHelper.parseColorCached(UiStyleHelper.textSecondaryHex(context))
+        val mutedColor = UiStyleHelper.parseColorCached(UiStyleHelper.textMutedHex(context))
+        val cardAltHex = UiStyleHelper.cardAltHex(context)
+        val btnBgHex = UiStyleHelper.headerCellHex(context)
+        val (posBg, posBd, posFg) = UiStyleHelper.positiveColors(context)
+        val (negBg, negBd, negFg) = UiStyleHelper.negativeColors(context)
+
+        val root = LinearLayout(context).apply {
+            orientation = VERTICAL
+            setPadding(dp(20), dp(4), dp(20), dp(8))
+        }
+
+        root.addView(
+            TextView(context).apply {
+                text = DemoModeHelper.str(context, R.string.app_ann_test_kicker)
+                setTextColor(accentColor)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                setTypeface(typeface, Typeface.BOLD)
+                letterSpacing = 0.08f
+            },
+            LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
+        )
+        root.addView(
+            TextView(context).apply {
+                text = DemoModeHelper.str(context, R.string.app_ann_test_title)
+                setTextColor(strongColor)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
+                setTypeface(typeface, Typeface.BOLD)
+                setPadding(0, dp(4), 0, dp(6))
+            },
+            LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
+        )
+
+        val statusTv = TextView(context).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            background = UiStyleHelper.hairlineBg(context, cardAltHex, 12f)
+            UiStyleHelper.applyTabularNums(this)
+        }
+        root.addView(
+            statusTv,
+            LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = dp(12)
+            }
+        )
+
+        val btnToggleAll = Button(context).apply {
+            isAllCaps = false
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            setTypeface(typeface, Typeface.BOLD)
+        }
+        val btnResetStates = Button(context).apply {
+            text = DemoModeHelper.str(context, R.string.app_ann_test_reset_btn)
+            isAllCaps = false
+            setTextColor(secondaryColor)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+            setTypeface(typeface, Typeface.BOLD)
+            background = UiStyleHelper.rippleHairlineBg(context, btnBgHex, 12f)
+        }
+        val btnClose = Button(context).apply {
+            text = DemoModeHelper.str(context, R.string.ui_a4b30410)
+            isAllCaps = false
+            setTextColor(mutedColor)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+            setTypeface(typeface, Typeface.BOLD)
+            background = UiStyleHelper.rippleTransparentBg(context, 12f)
+        }
+
+        fun refreshSheetUi() {
+            val forced = isDebugForceAllEnabled(context)
+            val activeCount = getActiveAnnouncements(context).size
+            val visibleCount = getVisibleAnnouncements(context).size
+            val realDays = resolveRealUsageDays(context, LocalDate.now())
+            statusTv.setTextColor(secondaryColor)
+            statusTv.text = DemoModeHelper.str(
+                context,
+                R.string.app_ann_test_status,
+                DemoModeHelper.str(context, if (forced) R.string.app_ann_test_state_on else R.string.app_ann_test_state_off),
+                visibleCount,
+                activeCount,
+                if (realDays >= 0L) "$realDays d" else "Demo"
+            )
+            if (forced) {
+                btnToggleAll.text = DemoModeHelper.str(context, R.string.app_ann_test_disable_btn)
+                btnToggleAll.setTextColor(UiStyleHelper.parseColorCached(negFg))
+                btnToggleAll.background = UiStyleHelper.rippleHairlineBg(context, negBg, 12f, strokeHex = negBd)
+            } else {
+                btnToggleAll.text = DemoModeHelper.str(context, R.string.app_ann_test_enable_btn)
+                btnToggleAll.setTextColor(UiStyleHelper.parseColorCached(posFg))
+                btnToggleAll.background = UiStyleHelper.rippleHairlineBg(context, posBg, 12f, strokeHex = posBd)
+            }
+        }
+
+        val dialog = UiStyleHelper.createBottomSheetDialog(context, root, accentHex = accentHex)
+
+        btnToggleAll.setOnClickListener {
+            UiStyleHelper.performTickHaptic(it)
+            val next = !isDebugForceAllEnabled(context)
+            setDebugForceAllEnabled(context, next)
+            if (next) {
+                resetAllAnnouncementStates(context)
+            }
+            onStateChanged?.invoke()
+            refreshSheetUi()
+            Toast.makeText(
+                context,
+                DemoModeHelper.str(
+                    context,
+                    if (next) R.string.app_ann_test_toast_on else R.string.app_ann_test_toast_off
+                ),
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+
+        btnResetStates.setOnClickListener {
+            UiStyleHelper.performTickHaptic(it)
+            resetAllAnnouncementStates(context)
+            onStateChanged?.invoke()
+            refreshSheetUi()
+            Toast.makeText(
+                context,
+                DemoModeHelper.str(context, R.string.app_ann_test_toast_reset),
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+
+        btnClose.setOnClickListener {
+            UiStyleHelper.performTickHaptic(it)
+            dialog.dismiss()
+        }
+
+        root.addView(
+            btnToggleAll,
+            LayoutParams(LayoutParams.MATCH_PARENT, dp(44)).apply { bottomMargin = dp(8) }
+        )
+        root.addView(
+            btnResetStates,
+            LayoutParams(LayoutParams.MATCH_PARENT, dp(42)).apply { bottomMargin = dp(6) }
+        )
+        root.addView(btnClose, LayoutParams(LayoutParams.MATCH_PARENT, dp(40)))
+
+        refreshSheetUi()
+        dialog.show()
+    }
+    // [ANNOUNCEMENT_TEST_CODE_END]
+
+    /**
+     * Palauttaa tällä hetkellä ajankohtaiset Vuorovahdin omat tiedotteet tärkeysjärjestyksessä.
+     */
+    fun getActiveAnnouncements(
+        context: Context,
+        today: LocalDate = LocalDate.now()
+    ): List<AppAnnouncement> {
+        val list = ArrayList<AppAnnouncement>(6)
+        val isDemo = DemoModeHelper.isDemoEnabled(context)
+        val realDays = resolveRealUsageDays(context, today)
+        val forceAll = ENABLE_TEST_MENU && isDebugForceAllEnabled(context)
+        val badgeApp = DemoModeHelper.str(context, R.string.app_ann_yearly_badge)
+        val badgeTip = DemoModeHelper.str(context, R.string.app_ann_tip_badge)
+
+        // 1. Vuosikoostetiedote: aktiivinen 15.12. – 15.1.
+        val isYearlyWindow = (today.monthValue == 12 && today.dayOfMonth >= 15) ||
+            (today.monthValue == 1 && today.dayOfMonth <= 15)
+        if (forceAll || isYearlyWindow) {
+            val reportYear = if (today.monthValue == 1) today.year - 1 else today.year
+            list.add(
+                AppAnnouncement(
+                    id = "yearly_report_$reportYear",
+                    title = DemoModeHelper.str(context, R.string.app_ann_yearly_title, reportYear),
+                    dateBadge = badgeApp,
+                    bodyText = DemoModeHelper.str(context, R.string.app_ann_yearly_body, reportYear),
+                    actionLabel = DemoModeHelper.str(context, R.string.app_ann_yearly_open_btn, reportYear),
+                    onAction = { ctx -> YearlyReportHelper.showDialog(ctx, reportYear) }
+                )
+            )
+        }
+
+        // 2. Menneiden kuukausien hakuvinkki oikealle käyttäjälle (kun sovellus on tullut tutuksi >= 3 pv
+        //    eikä vanhaa historiaa ole vielä haettu).
+        val showPastFetchTip = forceAll || (
+            !isDemo &&
+                realDays >= PAST_FETCH_TIP_MIN_DAYS &&
+                countPastCachedMonths(context, today) < PAST_FETCH_TIP_MAX_EXISTING_MONTHS
+            )
+        if (showPastFetchTip) {
+            list.add(
+                AppAnnouncement(
+                    id = "tip_past_fetch_v1",
+                    title = DemoModeHelper.str(context, R.string.app_ann_past_fetch_title),
+                    dateBadge = badgeTip,
+                    bodyText = DemoModeHelper.str(context, R.string.app_ann_past_fetch_body),
+                    actionLabel = DemoModeHelper.str(context, R.string.app_ann_past_fetch_btn),
+                    onAction = { ctx -> findMainActivity(ctx)?.openSettingsToTab(0) }
+                )
+            )
+        }
+
+        // 3. Vapaamuotoinen kevyt palaute- ja tukivinkki oikealle käyttäjälle 14 pv käytön jälkeen.
+        val showFeedbackTip = forceAll || (!isDemo && realDays >= FEEDBACK_TIP_MIN_DAYS)
+        if (showFeedbackTip) {
+            list.add(
+                AppAnnouncement(
+                    id = "tip_feedback_support_v1",
+                    title = DemoModeHelper.str(context, R.string.app_ann_feedback_title),
+                    dateBadge = badgeApp,
+                    bodyText = DemoModeHelper.str(context, R.string.app_ann_feedback_body),
+                    actionLabel = DemoModeHelper.str(context, R.string.app_ann_feedback_rate_btn),
+                    onAction = { ctx -> SettingsSystemHelper.openPlayStorePage(ctx) },
+                    secondaryActionLabel = DemoModeHelper.str(context, R.string.app_ann_feedback_support_btn),
+                    onSecondaryAction = { ctx -> findMainActivity(ctx)?.openSettingsToTab(3) }
+                )
+            )
+        }
+
+        // 4–6. Aloitusvinkit ja ohjeet uutta käyttäjää varten (käyttäjä voi piilottaa kunkin kerralla pois).
+        list.add(
+            AppAnnouncement(
+                id = "onboarding_basics_v1",
+                title = DemoModeHelper.str(context, R.string.app_ann_onb_basics_title),
+                dateBadge = badgeTip,
+                bodyText = DemoModeHelper.str(context, R.string.app_ann_onb_basics_body),
+                actionLabel = DemoModeHelper.str(context, R.string.app_ann_onb_basics_btn),
+                onAction = { ctx -> findMainActivity(ctx)?.openSettingsToTab(1) }
+            )
+        )
+        list.add(
+            AppAnnouncement(
+                id = "onboarding_sync_notif_v1",
+                title = DemoModeHelper.str(context, R.string.app_ann_onb_sync_title),
+                dateBadge = badgeTip,
+                bodyText = DemoModeHelper.str(context, R.string.app_ann_onb_sync_body),
+                actionLabel = DemoModeHelper.str(context, R.string.app_ann_onb_sync_btn),
+                onAction = { ctx -> findMainActivity(ctx)?.openSettingsToTab(2) }
+            )
+        )
+        list.add(
+            AppAnnouncement(
+                id = "onboarding_tools_v1",
+                title = DemoModeHelper.str(context, R.string.app_ann_onb_tools_title),
+                dateBadge = badgeTip,
+                bodyText = DemoModeHelper.str(context, R.string.app_ann_onb_tools_body)
+            )
+        )
+
+        return list
+    }
+
+    private fun getHiddenIds(context: Context): Set<String> {
+        if (DemoModeHelper.isDemoEnabled(context)) {
+            return synchronized(stateLock) { demoHiddenIds.toSet() }
+        }
+        return synchronized(stateLock) {
+            context.applicationContext
+                .numeronPrefs()
+                .getStringSet(PREF_HIDDEN_IDS, null)
+                ?.toSet()
+                .orEmpty()
+        }
+    }
+
+    private fun getSeenIds(context: Context): Set<String> {
+        if (DemoModeHelper.isDemoEnabled(context)) {
+            return synchronized(stateLock) { demoSeenIds.toSet() }
+        }
+        return synchronized(stateLock) {
+            context.applicationContext
+                .numeronPrefs()
+                .getStringSet(PREF_SEEN_IDS, null)
+                ?.toSet()
+                .orEmpty()
+        }
+    }
+
+    fun getVisibleAnnouncements(
+        context: Context,
+        today: LocalDate = LocalDate.now()
+    ): List<AppAnnouncement> {
+        val active = getActiveAnnouncements(context, today)
+        if (active.isEmpty()) return emptyList()
+        val hidden = getHiddenIds(context)
+        if (hidden.isEmpty()) return active
+        return active.filterNot { it.id in hidden }
+    }
+
+    fun isUnread(context: Context, item: AppAnnouncement): Boolean {
+        return item.id !in getSeenIds(context)
+    }
+
+    fun markSeen(context: Context, item: AppAnnouncement) {
+        if (DemoModeHelper.isDemoEnabled(context)) {
+            synchronized(stateLock) { demoSeenIds.add(item.id) }
+            return
+        }
+        synchronized(stateLock) {
+            val prefs = context.applicationContext.numeronPrefs()
+            val updated = HashSet(prefs.getStringSet(PREF_SEEN_IDS, null).orEmpty())
+            if (updated.add(item.id)) {
+                prefs.edit().putStringSet(PREF_SEEN_IDS, updated).apply()
+            }
+        }
+    }
+
+    fun hideAnnouncement(context: Context, item: AppAnnouncement) {
+        if (DemoModeHelper.isDemoEnabled(context)) {
+            synchronized(stateLock) {
+                demoHiddenIds.add(item.id)
+                demoSeenIds.add(item.id)
+            }
+            return
+        }
+        synchronized(stateLock) {
+            val prefs = context.applicationContext.numeronPrefs()
+            val updatedHidden = HashSet(prefs.getStringSet(PREF_HIDDEN_IDS, null).orEmpty())
+            val updatedSeen = HashSet(prefs.getStringSet(PREF_SEEN_IDS, null).orEmpty())
+            updatedHidden.add(item.id)
+            updatedSeen.add(item.id)
+            prefs.edit()
+                .putStringSet(PREF_HIDDEN_IDS, updatedHidden)
+                .putStringSet(PREF_SEEN_IDS, updatedSeen)
+                .apply()
+        }
+    }
+
+    fun clearDemoState() {
+        synchronized(stateLock) {
+            demoHiddenIds.clear()
+            demoSeenIds.clear()
+        }
+    }
+
+    fun showAnnouncementDetailSheet(
+        context: Context,
+        item: AppAnnouncement,
+        onDismissReturn: (() -> Unit)? = null,
+        onStateChanged: (() -> Unit)? = null
+    ) {
+        val dp = { v: Int -> UiStyleHelper.dp(context, v) }
+        val accentHex = UiStyleHelper.accentHex(context)
+        val accentColor = UiStyleHelper.parseColorCached(accentHex)
+        val strongColor = UiStyleHelper.parseColorCached(UiStyleHelper.textStrongHex(context))
         val primaryColor = UiStyleHelper.parseColorCached(UiStyleHelper.textPrimaryHex(context))
         val secondaryColor = UiStyleHelper.parseColorCached(UiStyleHelper.textSecondaryHex(context))
         val mutedColor = UiStyleHelper.parseColorCached(UiStyleHelper.textMutedHex(context))
-        val posColor = UiStyleHelper.parseColorCached(UiStyleHelper.positiveTextHex(context))
-        val negColor = UiStyleHelper.parseColorCached(UiStyleHelper.negativeTextHex(context))
-        val hairlineColor = UiStyleHelper.parseColorCached(UiStyleHelper.hairlineHex(context))
+        val cardAltHex = UiStyleHelper.cardAltHex(context)
+        val btnBgHex = UiStyleHelper.headerCellHex(context)
+        val (negBg, negBd, negFg) = UiStyleHelper.negativeColors(context)
+        val (infoBg, infoBd, infoFg) = UiStyleHelper.infoColors(context)
 
-        // 1. Vuosivertailu (esim. 2026 vs 2025)
-        extras.comparison?.let { cmp ->
-            val cmpHeaderRow = LinearLayout(context).apply {
-                orientation = HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                setPadding(0, dp(2), 0, dp(6))
-            }
-            cmpHeaderRow.addView(
-                TextView(context).apply {
-                    text = DemoModeHelper.str(context, R.string.yearly_cmp_header, report.year, cmp.prevYear)
-                    setTextColor(accentColor)
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
-                    setTypeface(typeface, Typeface.BOLD)
-                    isAllCaps = true
-                    letterSpacing = 0.05f
-                },
-                LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)
-            )
-            if (cmp.curCoveredMonths != cmp.prevCoveredMonths) {
-                cmpHeaderRow.addView(
-                    TextView(context).apply {
-                        text = DemoModeHelper.str(context, R.string.yearly_cmp_months_note, cmp.curCoveredMonths, cmp.prevCoveredMonths)
-                        setTextColor(mutedColor)
-                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
-                        UiStyleHelper.applyTabularNums(this)
-                    }
-                )
-            }
-            parent.addView(cmpHeaderRow, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        markSeen(context, item)
+        onStateChanged?.invoke()
 
-            val cmpCard = LinearLayout(context).apply {
-                orientation = VERTICAL
-                background = UiStyleHelper.hairlineBg(context, altBg, 12f)
-                setPadding(dp(12), dp(8), dp(12), dp(8))
-            }
-
-            val rows = ArrayList<Triple<String, String, Int>>()
-            rows.add(
-                Triple(
-                    DemoModeHelper.str(context, R.string.yearly_stat_worked_days),
-                    DemoModeHelper.str(context, R.string.yearly_cmp_days_fmt, formatSignedInt(cmp.workedDaysDiff)),
-                    when {
-                        cmp.workedDaysDiff > 0 -> posColor
-                        cmp.workedDaysDiff < 0 -> secondaryColor
-                        else -> mutedColor
-                    }
-                )
-            )
-            rows.add(
-                Triple(
-                    DemoModeHelper.str(context, R.string.yearly_stat_shifts_hours),
-                    formatSignedHours(cmp.totalMinutesDiff, en),
-                    when {
-                        cmp.totalMinutesDiff > 0 -> posColor
-                        cmp.totalMinutesDiff < 0 -> secondaryColor
-                        else -> mutedColor
-                    }
-                )
-            )
-            rows.add(
-                Triple(
-                    DemoModeHelper.str(context, R.string.yearly_stat_sick_days),
-                    DemoModeHelper.str(context, R.string.yearly_cmp_days_fmt, formatSignedInt(cmp.sickDaysDiff)),
-                    when {
-                        cmp.sickDaysDiff < 0 -> posColor
-                        cmp.sickDaysDiff > 0 -> negColor
-                        else -> mutedColor
-                    }
-                )
-            )
-            if (extras.allowances.totalAllowanceMinutes > 0 || cmp.allowanceMinutesDiff != 0) {
-                rows.add(
-                    Triple(
-                        DemoModeHelper.str(context, R.string.yearly_cmp_allowances),
-                        formatSignedHours(cmp.allowanceMinutesDiff, en),
-                        when {
-                            cmp.allowanceMinutesDiff > 0 -> posColor
-                            cmp.allowanceMinutesDiff < 0 -> secondaryColor
-                            else -> mutedColor
-                        }
-                    )
-                )
-            }
-            if (cmp.commuteKmDiff != null) {
-                rows.add(
-                    Triple(
-                        DemoModeHelper.str(context, R.string.yearly_cmp_commute),
-                        formatSignedKm(cmp.commuteKmDiff, en),
-                        if (abs(cmp.commuteKmDiff) < 0.05) mutedColor else primaryColor
-                    )
-                )
-            }
-
-            rows.forEachIndexed { idx, (lbl, valStr, valColor) ->
-                val r = LinearLayout(context).apply {
-                    orientation = HORIZONTAL
-                    gravity = Gravity.CENTER_VERTICAL
-                    setPadding(0, dp(3), 0, dp(3))
-                }
-                r.addView(
-                    TextView(context).apply {
-                        text = lbl
-                        setTextColor(secondaryColor)
-                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
-                    },
-                    LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)
-                )
-                r.addView(
-                    TextView(context).apply {
-                        text = valStr
-                        setTextColor(valColor)
-                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
-                        setTypeface(typeface, Typeface.BOLD)
-                        UiStyleHelper.applyTabularNums(this)
-                    }
-                )
-                cmpCard.addView(r)
-                if (idx < rows.lastIndex) {
-                    cmpCard.addView(
-                        View(context).apply { setBackgroundColor(hairlineColor) },
-                        LayoutParams(LayoutParams.MATCH_PARENT, 1)
-                    )
-                }
-            }
-            parent.addView(cmpCard, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10) })
-        }
-
-        // 2. 12 kuukauden pylväskaavio työtunneista
-        if (report.totalShifts > 0 && extras.monthlyMinutes.any { it > 0 }) {
-            val activeMonths = extras.monthlyMinutes.count { it > 0 }.coerceAtLeast(1)
-            val avgMins = report.totalMinutes / activeMonths
-            val avgStr = DemoModeHelper.str(
-                context,
-                R.string.yearly_monthly_chart_avg,
-                ShiftDomainUtils.formatHoursDecimal(avgMins, en)
-            )
-            val fullMonths = DemoModeHelper.strArray(context, R.array.months_full)
-            val shortMonths = DemoModeHelper.strArray(context, R.array.months_short)
-
-            val chartHeaderRow = LinearLayout(context).apply {
-                orientation = HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                setPadding(0, dp(2), 0, dp(6))
-            }
-            chartHeaderRow.addView(
-                TextView(context).apply {
-                    text = DemoModeHelper.str(context, R.string.yearly_monthly_chart_header)
-                    setTextColor(accentColor)
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
-                    setTypeface(typeface, Typeface.BOLD)
-                    isAllCaps = true
-                    letterSpacing = 0.05f
-                },
-                LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)
-            )
-            val chartDetailTv = TextView(context).apply {
-                text = avgStr
-                setTextColor(secondaryColor)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-                setTypeface(typeface, Typeface.BOLD)
-                UiStyleHelper.applyTabularNums(this)
-            }
-            chartHeaderRow.addView(chartDetailTv)
-            parent.addView(chartHeaderRow, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-
-            val barCard = LinearLayout(context).apply {
-                orientation = VERTICAL
-                background = UiStyleHelper.hairlineBg(context, altBg, 12f)
-                setPadding(dp(10), dp(10), dp(10), dp(8))
-            }
-            val barChart = MonthlyHoursBarChartView(
-                context = context,
-                monthlyMinutes = extras.monthlyMinutes,
-                monthInitials = Array(12) { idx ->
-                    shortMonths.getOrElse(idx) { "${idx + 1}" }.take(1).uppercase(Locale.getDefault())
-                },
-                en = en,
-                animateEnabled = areAnimationsEnabled(context),
-                onMonthSelected = { mIdx ->
-                    if (mIdx == null) {
-                        chartDetailTv.text = avgStr
-                    } else {
-                        val mName = fullMonths.getOrElse(mIdx) { "${mIdx + 1}" }
-                        val mins = extras.monthlyMinutes[mIdx]
-                        val shCnt = extras.monthlyShifts[mIdx]
-                        if (mins <= 0) {
-                            chartDetailTv.text = DemoModeHelper.str(context, R.string.yearly_monthly_chart_empty_mo, mName)
-                        } else {
-                            val hStr = ShiftDomainUtils.formatHoursDecimal(mins, en)
-                            val shWord = DemoModeHelper.str(context, if (shCnt == 1) R.string.shift_word_one else R.string.shift_word_many)
-                            chartDetailTv.text = DemoModeHelper.str(context, R.string.yearly_monthly_chart_sel, mName, hStr, shCnt, shWord)
-                        }
-                    }
-                }
-            )
-            barCard.addView(barChart, LayoutParams(LayoutParams.MATCH_PARENT, dp(116)))
-            parent.addView(barCard, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10) })
-        }
-    }
-
-    fun appendAllowancesSection(
-        context: Context,
-        parent: LinearLayout,
-        report: YearlyReportHelper.YearlyReportData
-    ) {
-        val allow = report.extras?.allowances ?: return
-        if (allow.totalAllowanceMinutes <= 0 && allow.compensationCount <= 0) return
-
-        fun dp(v: Int): Int = context.dp(v)
-
-        val en = DemoModeHelper.isEnglish(context)
-        val altBg = UiStyleHelper.cardAltHex(context)
-        val accentHex = UiStyleHelper.accentHex(context)
-        val accentColor = UiStyleHelper.parseColorCached(accentHex)
-        val primaryColor = UiStyleHelper.parseColorCached(UiStyleHelper.textPrimaryHex(context))
-        val secondaryColor = UiStyleHelper.parseColorCached(UiStyleHelper.textSecondaryHex(context))
-        val posFgColor = UiStyleHelper.parseColorCached(UiStyleHelper.positiveTextHex(context))
-        val hairlineColor = UiStyleHelper.parseColorCached(UiStyleHelper.hairlineHex(context))
-
-        parent.addView(
-            TextView(context).apply {
-                text = DemoModeHelper.str(context, R.string.yearly_allowances_header)
-                setTextColor(accentColor)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
-                setTypeface(typeface, Typeface.BOLD)
-                isAllCaps = true
-                letterSpacing = 0.05f
-                setPadding(0, dp(2), 0, dp(6))
-            }
-        )
-
-        val box = LinearLayout(context).apply {
+        val root = LinearLayout(context).apply {
             orientation = VERTICAL
-            background = UiStyleHelper.hairlineBg(context, altBg, 12f)
-            setPadding(dp(12), dp(10), dp(12), dp(10))
+            setPadding(dp(20), dp(4), dp(20), dp(8))
         }
 
-        fun addAllowanceRow(label: String, mins: Int, dotHex: String, euroAmount: Double?) {
-            if (mins <= 0) return
-            val r = LinearLayout(context).apply {
-                orientation = HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                setPadding(0, dp(3), 0, dp(3))
-            }
-            r.addView(
-                View(context).apply {
-                    background = GradientDrawable().apply {
-                        shape = GradientDrawable.OVAL
-                        setColor(UiStyleHelper.parseColorCached(dotHex))
-                    }
-                },
-                LayoutParams(dp(7), dp(7)).apply { marginEnd = dp(8) }
-            )
-            r.addView(
-                TextView(context).apply {
-                    text = label
-                    setTextColor(secondaryColor)
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
-                },
-                LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(8) }
-            )
-            val rightCol = LinearLayout(context).apply {
-                orientation = VERTICAL
-                gravity = Gravity.END
-            }
-            rightCol.addView(
-                TextView(context).apply {
-                    text = ShiftAllowanceHelper.formatMinutesAsHoursAndMins(context, mins)
-                    setTextColor(primaryColor)
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
-                    setTypeface(typeface, Typeface.BOLD)
-                    gravity = Gravity.END
-                    UiStyleHelper.applyTabularNums(this)
-                }
-            )
-            if (euroAmount != null && euroAmount > 0.0) {
-                rightCol.addView(
-                    TextView(context).apply {
-                        text = "+${ShiftAllowanceHelper.formatEuros(euroAmount, en)}"
-                        setTextColor(posFgColor)
-                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-                        setTypeface(typeface, Typeface.BOLD)
-                        gravity = Gravity.END
-                        UiStyleHelper.applyTabularNums(this)
-                    }
-                )
-            }
-            r.addView(rightCol)
-            box.addView(r, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-        }
-
-        addAllowanceRow(
-            DemoModeHelper.str(context, R.string.ui_01a2b3ff),
-            allow.eveningMinutes,
-            UiStyleHelper.warningIconHex(context),
-            allow.eveningEuros
-        )
-        addAllowanceRow(
-            DemoModeHelper.str(context, R.string.ui_b9dc9dcb),
-            allow.nightMinutes,
-            UiStyleHelper.requestColors(context).third,
-            allow.nightEuros
-        )
-        addAllowanceRow(
-            DemoModeHelper.str(context, R.string.ui_1ae30146),
-            allow.saturdayMinutes,
-            accentHex,
-            allow.saturdayEuros
-        )
-        addAllowanceRow(
-            DemoModeHelper.str(context, R.string.ui_3faf5537),
-            allow.sundayMinutes,
-            UiStyleHelper.negativeTextHex(context),
-            allow.sundayEuros
-        )
-
-        if (allow.compensationCount > 0 && allow.compensationTotalEuros > 0.0) {
-            val compRow = LinearLayout(context).apply {
-                orientation = HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                setPadding(0, dp(3), 0, dp(3))
-            }
-            compRow.addView(
-                View(context).apply {
-                    background = GradientDrawable().apply {
-                        shape = GradientDrawable.OVAL
-                        setColor(posFgColor)
-                    }
-                },
-                LayoutParams(dp(7), dp(7)).apply { marginEnd = dp(8) }
-            )
-            compRow.addView(
-                TextView(context).apply {
-                    text = DemoModeHelper.str(context, R.string.allowance_extra_comp_row, allow.compensationCount)
-                    setTextColor(secondaryColor)
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
-                },
-                LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(8) }
-            )
-            compRow.addView(
-                TextView(context).apply {
-                    text = "+${ShiftAllowanceHelper.formatEuros(allow.compensationTotalEuros, en)}"
-                    setTextColor(posFgColor)
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
-                    setTypeface(typeface, Typeface.BOLD)
-                    UiStyleHelper.applyTabularNums(this)
-                }
-            )
-            box.addView(compRow, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-        }
-
-        // Yhteensä-rivi
-        box.addView(
-            View(context).apply { setBackgroundColor(hairlineColor) },
-            LayoutParams(LayoutParams.MATCH_PARENT, 1).apply {
-                topMargin = dp(6)
-                bottomMargin = dp(6)
-            }
-        )
-        val totalRow = LinearLayout(context).apply {
+        val topRow = LinearLayout(context).apply {
             orientation = HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        val showEuroTotal = allow.combinedEuros != null && allow.combinedEuros > 0.0
-        totalRow.addView(
+        topRow.addView(
             TextView(context).apply {
-                text = DemoModeHelper.str(
-                    context,
-                    if (showEuroTotal) R.string.yearly_allowances_total_label else R.string.yearly_allowances_hours_total
-                )
-                setTextColor(primaryColor)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                text = DemoModeHelper.str(context, R.string.app_ann_sheet_kicker)
+                setTextColor(accentColor)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
                 setTypeface(typeface, Typeface.BOLD)
+                letterSpacing = 0.08f
             },
             LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)
         )
-        val rightTot = LinearLayout(context).apply {
-            orientation = VERTICAL
-            gravity = Gravity.END
-        }
-        if (showEuroTotal) {
-            rightTot.addView(
+        if (item.dateBadge.isNotBlank()) {
+            topRow.addView(
                 TextView(context).apply {
-                    text = "+${ShiftAllowanceHelper.formatEuros(allow.combinedEuros ?: 0.0, en)}"
-                    setTextColor(posFgColor)
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-                    setTypeface(typeface, Typeface.BOLD)
-                    gravity = Gravity.END
+                    text = item.dateBadge
+                    setTextColor(mutedColor)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
                     UiStyleHelper.applyTabularNums(this)
                 }
             )
-            if (allow.totalAllowanceMinutes > 0) {
-                rightTot.addView(
+        }
+        root.addView(topRow, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+
+        root.addView(
+            TextView(context).apply {
+                text = item.title
+                setTextColor(strongColor)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
+                setTypeface(typeface, Typeface.BOLD)
+                setPadding(0, dp(6), 0, dp(14))
+            },
+            LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
+        )
+
+        val bodyCard = LinearLayout(context).apply {
+            orientation = VERTICAL
+            background = UiStyleHelper.hairlineBg(context, cardAltHex, 14f)
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+        }
+        bodyCard.addView(
+            TextView(context).apply {
+                text = item.bodyText
+                setTextColor(primaryColor)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+                setLineSpacing(0f, 1.3f)
+            },
+            LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
+        )
+        root.addView(
+            bodyCard,
+            LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = dp(14)
+            }
+        )
+
+        val dialog = UiStyleHelper.createBottomSheetDialog(context, root, accentHex = accentHex)
+        var navigatingAway = false
+        val returnOnDismiss = (onDismissReturn != null)
+        dialog.setOnDismissListener {
+            if (returnOnDismiss && !navigatingAway) {
+                onDismissReturn?.invoke()
+            }
+        }
+
+        val actionLabel = item.actionLabel
+        val onAction = item.onAction
+        if (!actionLabel.isNullOrBlank() && onAction != null) {
+            val btnAction = Button(context).apply {
+                text = actionLabel
+                isAllCaps = false
+                setTextColor(Color.WHITE)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+                setTypeface(typeface, Typeface.BOLD)
+                background = UiStyleHelper.rippleHairlineBg(context, accentHex, 12f, strokeHex = null)
+                UiStyleHelper.attachPressScale(this)
+                setOnClickListener {
+                    UiStyleHelper.performTickHaptic(it)
+                    navigatingAway = true
+                    dialog.dismiss()
+                    onAction.invoke(context)
+                }
+            }
+            root.addView(
+                btnAction,
+                LayoutParams(LayoutParams.MATCH_PARENT, dp(44)).apply {
+                    bottomMargin = dp(8)
+                }
+            )
+        }
+
+        val secondaryLabel = item.secondaryActionLabel
+        val onSecondary = item.onSecondaryAction
+        if (!secondaryLabel.isNullOrBlank() && onSecondary != null) {
+            val btnSecondary = Button(context).apply {
+                text = secondaryLabel
+                isAllCaps = false
+                setTextColor(UiStyleHelper.parseColorCached(infoFg))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+                setTypeface(typeface, Typeface.BOLD)
+                background = UiStyleHelper.rippleHairlineBg(context, infoBg, 12f, strokeHex = infoBd)
+                setOnClickListener {
+                    UiStyleHelper.performTickHaptic(it)
+                    navigatingAway = true
+                    dialog.dismiss()
+                    onSecondary.invoke(context)
+                }
+            }
+            root.addView(
+                btnSecondary,
+                LayoutParams(LayoutParams.MATCH_PARENT, dp(42)).apply {
+                    bottomMargin = dp(10)
+                }
+            )
+        }
+
+        val actionRow = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+        }
+        val btnHide = Button(context).apply {
+            text = DemoModeHelper.str(context, R.string.ui_44ffe2dc)
+            isAllCaps = false
+            setTextColor(UiStyleHelper.parseColorCached(negFg))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            setTypeface(typeface, Typeface.BOLD)
+            background = UiStyleHelper.rippleHairlineBg(context, negBg, 12f, strokeHex = negBd)
+            setOnClickListener {
+                UiStyleHelper.performTickHaptic(it)
+                hideAnnouncement(context, item)
+                onStateChanged?.invoke()
+                Toast.makeText(
+                    context,
+                    DemoModeHelper.str(context, R.string.ui_4ecdda68),
+                    Toast.LENGTH_SHORT
+                ).show()
+                dialog.dismiss()
+            }
+        }
+        val btnClose = Button(context).apply {
+            text = if (onDismissReturn != null) {
+                DemoModeHelper.str(context, R.string.ui_c4eb4e56)
+            } else {
+                DemoModeHelper.str(context, R.string.ui_a4b30410)
+            }
+            isAllCaps = false
+            setTextColor(secondaryColor)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            setTypeface(typeface, Typeface.BOLD)
+            background = UiStyleHelper.rippleHairlineBg(context, btnBgHex, 12f)
+            setOnClickListener {
+                UiStyleHelper.performTickHaptic(it)
+                dialog.dismiss()
+            }
+        }
+        actionRow.addView(btnHide, LayoutParams(0, dp(44), 1f).apply { marginEnd = dp(8) })
+        actionRow.addView(btnClose, LayoutParams(0, dp(44), 1.35f))
+        root.addView(actionRow, LayoutParams(LayoutParams.MATCH_PARENT, dp(44)))
+
+        dialog.show()
+    }
+
+    fun showAllAnnouncementsSheet(
+        context: Context,
+        onStateChanged: (() -> Unit)? = null
+    ) {
+        val initialVisible = getVisibleAnnouncements(context)
+        if (initialVisible.isEmpty()) return
+
+        val dp = { v: Int -> UiStyleHelper.dp(context, v) }
+        val accentHex = UiStyleHelper.accentHex(context)
+        val accentColor = UiStyleHelper.parseColorCached(accentHex)
+        val strongColor = UiStyleHelper.parseColorCached(UiStyleHelper.textStrongHex(context))
+        val secondaryColor = UiStyleHelper.parseColorCached(UiStyleHelper.textSecondaryHex(context))
+        val mutedHex = UiStyleHelper.textMutedHex(context)
+        val mutedColor = UiStyleHelper.parseColorCached(mutedHex)
+        val cardAltHex = UiStyleHelper.cardAltHex(context)
+        val btnBgHex = UiStyleHelper.headerCellHex(context)
+
+        val root = LinearLayout(context).apply {
+            orientation = VERTICAL
+            setPadding(dp(20), dp(4), dp(20), dp(8))
+        }
+
+        val headerTv = TextView(context).apply {
+            setTextColor(accentColor)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            setTypeface(typeface, Typeface.BOLD)
+            letterSpacing = 0.08f
+            setPadding(0, 0, 0, dp(10))
+        }
+        root.addView(headerTv, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+
+        val listHost = LinearLayout(context).apply { orientation = VERTICAL }
+        root.addView(listHost, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+
+        val dialog = UiStyleHelper.createBottomSheetDialog(context, root, accentHex = accentHex)
+
+        fun renderList() {
+            val visible = getVisibleAnnouncements(context)
+            if (visible.isEmpty()) {
+                dialog.dismiss()
+                return
+            }
+            headerTv.text = DemoModeHelper.str(context, R.string.app_ann_all_kicker, visible.size)
+            listHost.removeAllViews()
+
+            for ((i, item) in visible.withIndex()) {
+                val preview = item.bodyText.replace("\n", " ").trim()
+                val row = LinearLayout(context).apply {
+                    orientation = HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    background = UiStyleHelper.rippleHairlineBg(context, cardAltHex, 14f)
+                    setPadding(dp(14), dp(12), dp(8), dp(12))
+                    setOnClickListener {
+                        UiStyleHelper.performTickHaptic(it)
+                        dialog.dismiss()
+                        showAnnouncementDetailSheet(
+                            context = context,
+                            item = item,
+                            onDismissReturn = { showAllAnnouncementsSheet(context, onStateChanged) },
+                            onStateChanged = onStateChanged
+                        )
+                    }
+                }
+
+                val textCol = LinearLayout(context).apply { orientation = VERTICAL }
+                textCol.addView(
                     TextView(context).apply {
-                        text = ShiftAllowanceHelper.formatMinutesAsHoursAndMins(context, allow.totalAllowanceMinutes)
-                        setTextColor(secondaryColor)
-                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-                        gravity = Gravity.END
-                        UiStyleHelper.applyTabularNums(this)
+                        text = item.title
+                        setTextColor(strongColor)
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
+                        setTypeface(typeface, Typeface.BOLD)
+                        maxLines = 2
+                        ellipsize = TextUtils.TruncateAt.END
+                    },
+                    LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
+                )
+                if (item.dateBadge.isNotBlank()) {
+                    textCol.addView(
+                        TextView(context).apply {
+                            text = item.dateBadge
+                            setTextColor(mutedColor)
+                            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                            setPadding(0, dp(2), 0, 0)
+                        },
+                        LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
+                    )
+                }
+                if (preview.isNotEmpty()) {
+                    textCol.addView(
+                        TextView(context).apply {
+                            text = preview
+                            setTextColor(secondaryColor)
+                            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                            maxLines = 2
+                            ellipsize = TextUtils.TruncateAt.END
+                            setPadding(0, dp(4), 0, 0)
+                        },
+                        LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
+                    )
+                }
+
+                row.addView(textCol, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+                row.addView(
+                    ImageView(context).apply {
+                        setImageDrawable(UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_chevron_small, mutedHex))
+                        scaleType = ImageView.ScaleType.CENTER_INSIDE
+                    },
+                    LayoutParams(dp(18), dp(18)).apply { marginStart = dp(6) }
+                )
+                row.addView(
+                    ImageButton(context).apply {
+                        setImageDrawable(UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_nav_close, mutedHex, 15))
+                        background = UiStyleHelper.rippleTransparentBg(context, 99f)
+                        scaleType = ImageView.ScaleType.CENTER_INSIDE
+                        contentDescription = DemoModeHelper.str(context, R.string.ui_d6f3ec95)
+                        setOnClickListener {
+                            UiStyleHelper.performTickHaptic(it)
+                            hideAnnouncement(context, item)
+                            onStateChanged?.invoke()
+                            Toast.makeText(
+                                context,
+                                DemoModeHelper.str(context, R.string.ui_4ecdda68),
+                                Toast.LENGTH_SHORT
+                            ).show()
+                            renderList()
+                        }
+                    },
+                    LayoutParams(dp(34), dp(34)).apply { marginStart = dp(4) }
+                )
+
+                listHost.addView(
+                    row,
+                    LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                        bottomMargin = if (i < visible.lastIndex) dp(8) else dp(12)
                     }
                 )
             }
-        } else {
-            rightTot.addView(
-                TextView(context).apply {
-                    text = ShiftAllowanceHelper.formatMinutesAsHoursAndMins(context, allow.totalAllowanceMinutes)
-                    setTextColor(accentColor)
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-                    setTypeface(typeface, Typeface.BOLD)
-                    gravity = Gravity.END
-                    UiStyleHelper.applyTabularNums(this)
-                }
-            )
-        }
-        totalRow.addView(rightTot)
-        box.addView(totalRow, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-
-        parent.addView(box, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) })
-    }
-
-    /**
-     * Kevyt, interaktiivinen 12 kuukauden pylväskaavio työtunneille (Tammi–Joulu).
-     */
-    private class MonthlyHoursBarChartView(
-        context: Context,
-        private val monthlyMinutes: IntArray,
-        private val monthInitials: Array<String>,
-        private val en: Boolean,
-        private val animateEnabled: Boolean,
-        private val onMonthSelected: (Int?) -> Unit
-    ) : View(context) {
-
-        private val accentColor = UiStyleHelper.parseColorCached(UiStyleHelper.accentHex(context))
-        private val barSoftColor = ColorUtils.setAlphaComponent(accentColor, if (UiStyleHelper.isLight(context)) 115 else 135)
-        private val emptyStubColor = UiStyleHelper.parseColorCached(UiStyleHelper.hairlineHex(context))
-        private val gridColor = UiStyleHelper.parseColorCached(UiStyleHelper.gridDividerHex(context))
-        private val mutedColor = UiStyleHelper.parseColorCached(UiStyleHelper.textMutedHex(context))
-        private val primaryColor = UiStyleHelper.parseColorCached(UiStyleHelper.textPrimaryHex(context))
-
-        private val barPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
-        private val gridPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE
-            strokeWidth = UiStyleHelper.dpF(context, 1f)
-            color = gridColor
-        }
-        private val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            textSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 9.5f, context.resources.displayMetrics)
-            textAlign = Paint.Align.CENTER
-            color = mutedColor
-        }
-        private val valPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            textSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 9f, context.resources.displayMetrics)
-            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-            textAlign = Paint.Align.CENTER
-            color = primaryColor
-            fontFeatureSettings = "tnum"
         }
 
-        private val maxMinutes: Int = monthlyMinutes.maxOrNull()?.coerceAtLeast(1) ?: 1
-        private val peakIndex: Int = monthlyMinutes.indices.maxByOrNull { monthlyMinutes[it] } ?: -1
-        private var selectedIndex: Int? = null
-        private val tmpRect = RectF()
-        private var growProgress: Float = if (animateEnabled) 0f else 1f
-        private var growAnimator: ValueAnimator? = null
+        renderList()
 
-        override fun onAttachedToWindow() {
-            super.onAttachedToWindow()
-            if (animateEnabled && growAnimator == null) {
-                growProgress = 0f
-                growAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
-                    startDelay = 80L
-                    duration = 520L
-                    interpolator = DecelerateInterpolator()
-                    addUpdateListener {
-                        growProgress = it.animatedValue as Float
-                        invalidate()
-                    }
-                    start()
-                }
+        val btnClose = Button(context).apply {
+            text = DemoModeHelper.str(context, R.string.ui_a4b30410)
+            isAllCaps = false
+            setTextColor(secondaryColor)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            setTypeface(typeface, Typeface.BOLD)
+            background = UiStyleHelper.rippleHairlineBg(context, btnBgHex, 12f)
+            setOnClickListener {
+                UiStyleHelper.performTickHaptic(it)
+                dialog.dismiss()
             }
         }
-
-        override fun onDetachedFromWindow() {
-            growAnimator?.cancel()
-            growAnimator = null
-            super.onDetachedFromWindow()
-        }
-
-        override fun onTouchEvent(event: MotionEvent): Boolean {
-            when (event.actionMasked) {
-                MotionEvent.ACTION_DOWN -> return true
-                MotionEvent.ACTION_UP -> {
-                    val w = width.toFloat()
-                    if (w > 0f) {
-                        val slotW = w / 12f
-                        val idx = (event.x / slotW).toInt().coerceIn(0, 11)
-                        selectedIndex = if (selectedIndex == idx) null else idx
-                        UiStyleHelper.performTickHaptic(this)
-                        onMonthSelected(selectedIndex)
-                        invalidate()
-                        performClick()
-                    }
-                    return true
-                }
-            }
-            return super.onTouchEvent(event)
-        }
-
-        override fun performClick(): Boolean {
-            return super.performClick()
-        }
-
-        override fun onDraw(canvas: Canvas) {
-            super.onDraw(canvas)
-            val w = width.toFloat()
-            val h = height.toFloat()
-            if (w <= 0f || h <= 0f) return
-
-            val topPad = UiStyleHelper.dpF(context, 16f)
-            val bottomLabelH = UiStyleHelper.dpF(context, 18f)
-            val baselineY = h - bottomLabelH
-            val usableH = (baselineY - topPad).coerceAtLeast(16f)
-            val midY = baselineY - usableH * 0.5f
-
-            canvas.drawLine(0f, baselineY, w, baselineY, gridPaint)
-            canvas.drawLine(0f, midY, w, midY, gridPaint)
-
-            val slotW = w / 12f
-            val barW = (slotW * 0.56f).coerceIn(UiStyleHelper.dpF(context, 6f), UiStyleHelper.dpF(context, 18f))
-            val radius = (barW * 0.35f).coerceAtMost(UiStyleHelper.dpF(context, 5f))
-            val minStubH = UiStyleHelper.dpF(context, 3f)
-            val highlightIdx = selectedIndex ?: peakIndex
-
-            for (i in 0 until 12) {
-                val cx = slotW * i + slotW / 2f
-                val mins = monthlyMinutes[i]
-                val isHighlight = (i == highlightIdx) && mins > 0
-                val isSelected = (i == selectedIndex)
-
-                if (mins > 0) {
-                    val ratio = (mins.toFloat() / maxMinutes.toFloat()).coerceIn(0.06f, 1f)
-                    val barH = (usableH * ratio * growProgress).coerceAtLeast(minStubH)
-                    barPaint.color = if (isHighlight) accentColor else barSoftColor
-                    tmpRect.set(cx - barW / 2f, baselineY - barH, cx + barW / 2f, baselineY)
-                    canvas.drawRoundRect(tmpRect, radius, radius, barPaint)
-
-                    if (isHighlight && growProgress >= 0.85f) {
-                        val hStr = ShiftDomainUtils.formatHoursDecimal(mins, en)
-                        val labelY = (baselineY - barH - UiStyleHelper.dpF(context, 4f)).coerceAtLeast(UiStyleHelper.dpF(context, 10f))
-                        val clampedX = cx.coerceIn(UiStyleHelper.dpF(context, 16f), w - UiStyleHelper.dpF(context, 16f))
-                        canvas.drawText(hStr, clampedX, labelY, valPaint)
-                    }
-                } else {
-                    barPaint.color = emptyStubColor
-                    tmpRect.set(cx - barW / 2f, baselineY - minStubH, cx + barW / 2f, baselineY)
-                    canvas.drawRoundRect(tmpRect, radius, radius, barPaint)
-                }
-
-                labelPaint.color = when {
-                    isSelected -> accentColor
-                    isHighlight -> primaryColor
-                    else -> mutedColor
-                }
-                labelPaint.typeface = if (isSelected || isHighlight) {
-                    Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-                } else {
-                    Typeface.DEFAULT
-                }
-                canvas.drawText(monthInitials[i], cx, h - UiStyleHelper.dpF(context, 3f), labelPaint)
-            }
-        }
+        root.addView(btnClose, LayoutParams(LayoutParams.MATCH_PARENT, dp(44)))
+        dialog.show()
     }
 }
 '''
-VACATION_LOGIC_KT = r'''
-internal data class VacationCountdownModel(
-    val startDate: LocalDate,
-    val daysUntil: Int,
-    val shiftsRemaining: Int?
-)
 
-internal fun NativeStampView.formatVacationCountdownText(model: VacationCountdownModel?): String? {
-    if (model == null) return null
-    val rem = model.shiftsRemaining
-    return if (rem != null && rem > 0) {
-        val shWord = DemoModeHelper.str(context, if (rem == 1) R.string.shift_word_one else R.string.shift_word_many)
-        DemoModeHelper.str(context, R.string.stamp_vacation_countdown_shifts_days, rem, shWord, model.daysUntil)
-    } else {
-        DemoModeHelper.str(context, R.string.stamp_vacation_countdown_days_only, model.daysUntil)
-    }
-}
-
-internal fun NativeStampView.findUpcomingVacationCountdown(
-    preloadedShifts: List<WorkShift>? = null,
-    allowDiskFallback: Boolean = true
-): VacationCountdownModel? {
-    val shifts = preloadedShifts ?: if (allowDiskFallback) {
-        if (DemoModeHelper.isDemoEnabled(context)) {
-            DemoModeHelper.generateDemoWorkShifts(context)
-        } else {
-            CalendarSyncHelper.loadCachedShifts(context)
-        }
-    } else {
-        null
-    }
-    if (shifts.isNullOrEmpty()) return null
-
-    val today = LocalDate.now()
-    val now = LocalDateTime.now()
-
-    fun isVacationLeave(ws: WorkShift): Boolean {
-        if (!ws.isAllDayLeave) return false
-        val t = ws.title.lowercase()
-        if (t.contains("sair") || t.contains("sick") || t.contains("hoitovapaa")) return false
-        return t.contains("loma") ||
-            t.contains("säästövapaa") ||
-            t.contains("annual leave") ||
-            t.contains("vacation")
-    }
-
-    // Älä näytä lomalaskuria, jos käyttäjä on jo lomalla tänään
-    val onVacationToday = shifts.any { ws ->
-        isVacationLeave(ws) &&
-            !ws.start.toLocalDate().isAfter(today) &&
-            ws.end.toLocalDate().isAfter(today)
-    }
-    if (onVacationToday) return null
-
-    // Etsitään seuraava vähintään 3 pv mittainen tuleva lomajakso seuraavan 120 pv sisällä
-    val upcomingVac = shifts
-        .filter { ws ->
-            if (!isVacationLeave(ws)) return@filter false
-            val sDate = ws.start.toLocalDate()
-            val eExcl = ws.end.toLocalDate()
-            val lenDays = ChronoUnit.DAYS.between(sDate, eExcl)
-            val daysUntil = ChronoUnit.DAYS.between(today, sDate)
-            lenDays >= 3L && daysUntil in 1L..120L
-        }
-        .minByOrNull { it.start }
-        ?: return null
-
-    val vacStart = upcomingVac.start.toLocalDate()
-    val daysUntil = ChronoUnit.DAYS.between(today, vacStart).toInt()
-    val lastScheduledWorkDate = shifts
-        .asSequence()
-        .filter { !it.isAllDayLeave }
-        .map { it.start.toLocalDate() }
-        .maxOrNull()
-
-    val shiftsRemaining = if (lastScheduledWorkDate != null && !vacStart.isAfter(lastScheduledWorkDate.plusDays(10))) {
-        shifts.count { ws ->
-            !ws.isAllDayLeave &&
-                ws.end.isAfter(now) &&
-                ws.start.toLocalDate().isBefore(vacStart)
-        }
-    } else {
-        null
-    }
-
-    return VacationCountdownModel(
-        startDate = vacStart,
-        daysUntil = daysUntil,
-        shiftsRemaining = shiftsRemaining
-    )
-}
-'''
-NEW_FIND_CONFLICTS_KT = r'''    fun findConflictsInRange(
-        context: Context,
-        rangeStart: LocalDate,
-        rangeEnd: LocalDate,
-        calendarIdOverride: Long? = null
-    ): List<CalendarConflictEvent> {
-        if (rangeEnd.isBefore(rangeStart)) return emptyList()
-        if (ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CALENDAR) != PackageManager.PERMISSION_GRANTED) {
-            return emptyList()
-        }
-        val calId = calendarIdOverride ?: getTargetCalendarId(context) ?: return emptyList()
-        val zone = ZoneId.systemDefault()
-        val userTag = getUserTag(context)
-
-        val rangeStartLocalMs = rangeStart.atStartOfDay(zone).toInstant().toEpochMilli()
-        val rangeEndLocalMs = rangeEnd.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
-        val rangeStartUtcMs = rangeStart.atStartOfDay().toInstant(ZoneOffset.UTC).toEpochMilli()
-        val rangeEndUtcMs = rangeEnd.plusDays(1).atStartOfDay().toInstant(ZoneOffset.UTC).toEpochMilli()
-        val queryMinStartMs = minOf(rangeStartLocalMs, rangeStartUtcMs)
-        val queryMaxEndMs = maxOf(rangeEndLocalMs, rangeEndUtcMs)
-
-        // CalendarContract.Instances purkaa automaattisesti myös toistuvat tapahtumat (RRULE/RDATE/EXDATE)
-        val uriBuilder = CalendarContract.Instances.CONTENT_URI.buildUpon()
-        ContentUris.appendId(uriBuilder, queryMinStartMs)
-        ContentUris.appendId(uriBuilder, queryMaxEndMs)
-
-        val projection = arrayOf(
-            CalendarContract.Instances.EVENT_ID,
-            CalendarContract.Instances.TITLE,
-            CalendarContract.Instances.DESCRIPTION,
-            CalendarContract.Instances.BEGIN,
-            CalendarContract.Instances.END,
-            CalendarContract.Instances.ALL_DAY,
-            CalendarContract.Instances.STATUS
-        )
-        val selection = "${CalendarContract.Instances.CALENDAR_ID} = ?"
-        val selectionArgs = arrayOf(calId.toString())
-
-        val results = mutableListOf<CalendarConflictEvent>()
-        val seenKeys = HashSet<String>()
-        try {
-            context.contentResolver.query(uriBuilder.build(), projection, selection, selectionArgs, null)?.use { c ->
-                while (c.moveToNext()) {
-                    val id = c.getLong(0)
-                    val title = c.getString(1)?.trim().orEmpty()
-                    val desc = c.getString(2).orEmpty()
-                    val sMs = c.getLong(3)
-                    val eMs = c.getLong(4)
-                    val allDay = c.getInt(5) == 1
-                    val isCanceled = !c.isNull(6) && c.getInt(6) == CalendarContract.Events.STATUS_CANCELED
-
-                    if (isCanceled) continue
-                    if (belongsToCurrentUser(desc, title, userTag)) continue
-
-                    if (allDay) {
-                        val evStart = Instant.ofEpochMilli(sMs).atZone(ZoneOffset.UTC).toLocalDate()
-                        val evEndIncl = Instant.ofEpochMilli(eMs).atZone(ZoneOffset.UTC).toLocalDate().minusDays(1)
-                        val effEnd = if (evEndIncl.isBefore(evStart)) evStart else evEndIncl
-                        var d = maxOf(evStart, rangeStart)
-                        val lastD = minOf(effEnd, rangeEnd)
-                        while (!d.isAfter(lastD)) {
-                            if (seenKeys.add("$id|$d|$sMs")) {
-                                results.add(CalendarConflictEvent(id, title, d, true, sMs, eMs))
-                            }
-                            d = d.plusDays(1)
-                        }
-                    } else {
-                        val evStart = Instant.ofEpochMilli(sMs).atZone(zone).toLocalDate()
-                        val evEnd = Instant.ofEpochMilli(
-                            if (eMs > sMs) eMs - 1L else sMs
-                        ).atZone(zone).toLocalDate()
-                        var d = maxOf(evStart, rangeStart)
-                        val lastD = minOf(evEnd, rangeEnd)
-                        while (!d.isAfter(lastD)) {
-                            if (seenKeys.add("$id|$d|$sMs")) {
-                                results.add(CalendarConflictEvent(id, title, d, false, sMs, eMs))
-                            }
-                            d = d.plusDays(1)
-                        }
-                    }
-                }
-            }
-        } catch (_: Exception) {
-        }
-        return results.sortedWith(compareBy<CalendarConflictEvent> { it.date }.thenBy { it.startMs })
-    }'''
-INTER_XML_CLEAN = r'''<?xml version="1.0" encoding="utf-8"?>
-<font-family xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:app="http://schemas.android.com/apk/res-auto">
-    <font
-        android:fontStyle="normal"
-        android:fontWeight="400"
-        android:font="@font/inter_regular"
-        app:fontStyle="normal"
-        app:fontWeight="400"
-        app:font="@font/inter_regular" />
-    <font
-        android:fontStyle="normal"
-        android:fontWeight="700"
-        android:font="@font/inter_bold"
-        app:fontStyle="normal"
-        app:fontWeight="700"
-        app:font="@font/inter_bold" />
-</font-family>
-'''
+TEST_STRING_KEYS = [
+    "app_ann_test_kicker",
+    "app_ann_test_title",
+    "app_ann_test_status",
+    "app_ann_test_state_on",
+    "app_ann_test_state_off",
+    "app_ann_test_enable_btn",
+    "app_ann_test_disable_btn",
+    "app_ann_test_reset_btn",
+    "app_ann_test_toast_on",
+    "app_ann_test_toast_off",
+    "app_ann_test_toast_reset",
+]
 
 EN_STRINGS = [
-    ("stamp_vacation_countdown_shifts_days", "Vacation in %1$d %2$s (%3$d d)"),
-    ("stamp_vacation_countdown_days_only", "Vacation in %1$d d"),
-    ("yearly_cmp_header", "YEAR COMPARISON (%1$d VS %2$d)"),
-    ("yearly_cmp_months_note", "%1$d mo vs %2$d mo"),
-    ("yearly_cmp_days_fmt", "%1$s d"),
-    ("yearly_cmp_allowances", "Allowance hours"),
-    ("yearly_cmp_commute", "Commute"),
-    ("yearly_monthly_chart_header", "MONTHLY WORK HOURS"),
-    ("yearly_monthly_chart_avg", "Avg %1$s h / mo"),
-    ("yearly_monthly_chart_sel", "%1$s: %2$s h • %3$d %4$s"),
-    ("yearly_monthly_chart_empty_mo", "%1$s: 0 h"),
-    ("yearly_allowances_header", "ALLOWANCES &amp; COMPENSATIONS"),
-    ("yearly_allowances_total_label", "Allowances &amp; bonuses total"),
-    ("yearly_allowances_hours_total", "Allowance hours total"),
-    ("yearly_csv_allowances_header", "Allowances &amp; compensations;Hours;Estimated €"),
+    ("app_ann_card_caption", "VUOROVAHTI NOTICE"),
+    ("app_ann_sheet_kicker", "VUOROVAHTI NOTICE"),
+    ("app_ann_all_kicker", "VUOROVAHTI NOTICES (%1$d)"),
+    ("app_ann_yearly_badge", "Vuorovahti"),
+    ("app_ann_tip_badge", "Tip"),
+    ("app_ann_yearly_title", "Your %1$d Yearly Report is ready"),
+    (
+        "app_ann_yearly_body",
+        "Your %1$d work hours, shift split, traveled commutes, and year fun facts are ready to review.\\n\\n"
+        "You can find the report anytime via:\\n"
+        "Shifts tab → top-right menu (⋯) → Yearly &amp; commute report.\\n\\n"
+        "You can also open it directly using the button below, or hide this notice.",
+    ),
+    ("app_ann_yearly_open_btn", "Open %1$d Yearly Report"),
+    ("app_ann_onb_basics_title", "Tip: Make Vuorovahti yours"),
+    (
+        "app_ann_onb_basics_body",
+        "Take a quick look at Settings to tailor the app to your routine:\\n\\n"
+        "• Set your home unit so shifts at other locations get highlighted (↗).\\n"
+        "• Customize shift colors and choose Light, Dark, or AMOLED theme.\\n"
+        "• Enter your monthly or hourly salary in period summaries to see euro estimates for shift allowances.",
+    ),
+    ("app_ann_onb_basics_btn", "Open Calendar &amp; Look settings"),
+    ("app_ann_onb_sync_title", "Tip: Reminders, calendar sync &amp; quick stamp"),
+    (
+        "app_ann_onb_sync_body",
+        "Get the most out of background features:\\n\\n"
+        "• Enable Google Calendar sync to keep shifts automatically in your calendar.\\n"
+        "• Turn on shift reminders and the Live stamp notification.\\n"
+        "• Add the home-screen widget or Quick Settings tile for one-tap stamping.\\n"
+        "• Disable battery optimization for Vuorovahti so reminders arrive on time.",
+    ),
+    ("app_ann_onb_sync_btn", "Open Notifications settings"),
+    ("app_ann_onb_tools_title", "Tip: Calendar tools, notes &amp; yearly report"),
+    (
+        "app_ann_onb_tools_body",
+        "Handy tools built into the Shifts tab:\\n\\n"
+        "• Tap any day to view details, add personal notes, or log one-time compensations (e.g. call-out bonus).\\n"
+        "• Use the top-bar search to find free weekends, nights, leaves, requests, or notes.\\n"
+        "• Open top-right menu (⋯) → Yearly &amp; commute report to track annual hours, commutes, and fun stats.",
+    ),
+    ("app_ann_past_fetch_title", "Tip: Fetch past months for search &amp; yearly report"),
+    (
+        "app_ann_past_fetch_body",
+        "Now that you've settled into Vuorovahti, you can pull your earlier shifts and Numeron comments into local cache with a single one-time fetch.\\n\\n"
+        "This fills up your calendar search and Yearly Report right away — and it never modifies your Google Calendar.\\n\\n"
+        "You'll find it in Settings → Connection → Fetch past entries.",
+    ),
+    ("app_ann_past_fetch_btn", "Open Fetch past entries"),
+    ("app_ann_feedback_title", "How has Vuorovahti been working for you?"),
+    (
+        "app_ann_feedback_body",
+        "You've been using Vuorovahti for a couple of weeks now — hopefully it has made daily shifts and clocking in a bit smoother!\\n\\n"
+        "If the app has been helpful, a quick review on Google Play helps other shift workers discover it. You can also optionally support development with a small coffee tip on the About &amp; support tab.\\n\\n"
+        "Feel free to hide this notice anytime — thanks for using the app!",
+    ),
+    ("app_ann_feedback_rate_btn", "Leave feedback on Google Play"),
+    ("app_ann_feedback_support_btn", "Open About &amp; support"),
+    ("app_ann_test_kicker", "HIDDEN TEST TOOL"),
+    ("app_ann_test_title", "Vuorovahti notices testing"),
+    ("app_ann_test_status", "Force all active: %1$s\\nVisible now: %2$d / %3$d\\nReal usage counter: %4$s"),
+    ("app_ann_test_state_on", "ON"),
+    ("app_ann_test_state_off", "OFF"),
+    ("app_ann_test_enable_btn", "Activate all notices for testing"),
+    ("app_ann_test_disable_btn", "Turn off notice test mode"),
+    ("app_ann_test_reset_btn", "Reset hidden &amp; read notices"),
+    ("app_ann_test_toast_on", "All notices activated for testing"),
+    ("app_ann_test_toast_off", "Notice test mode disabled"),
+    ("app_ann_test_toast_reset", "Hidden and read notices reset"),
 ]
 
 FI_STRINGS = [
-    ("stamp_vacation_countdown_shifts_days", "Lomaan %1$d %2$s (%3$d pv)"),
-    ("stamp_vacation_countdown_days_only", "Lomaan %1$d pv"),
-    ("yearly_cmp_header", "VUOSIVERTAILU (%1$d VS %2$d)"),
-    ("yearly_cmp_months_note", "%1$d kk vs %2$d kk"),
-    ("yearly_cmp_days_fmt", "%1$s pv"),
-    ("yearly_cmp_allowances", "Lisätunnit"),
-    ("yearly_cmp_commute", "Työmatkat"),
-    ("yearly_monthly_chart_header", "KUUKAUSITTAINEN TYÖAIKA"),
-    ("yearly_monthly_chart_avg", "Ka. %1$s h / kk"),
-    ("yearly_monthly_chart_sel", "%1$s: %2$s h • %3$d %4$s"),
-    ("yearly_monthly_chart_empty_mo", "%1$s: 0 h"),
-    ("yearly_allowances_header", "LISÄT JA KERTAKORVAUKSET"),
-    ("yearly_allowances_total_label", "Lisät ja korvaukset yht."),
-    ("yearly_allowances_hours_total", "Lisätunnit yhteensä"),
-    ("yearly_csv_allowances_header", "Lisät ja kertakorvaukset;Tunnit;Arvio €"),
+    ("app_ann_card_caption", "VUOROVAHDIN TIEDOTE"),
+    ("app_ann_sheet_kicker", "VUOROVAHDIN TIEDOTE"),
+    ("app_ann_all_kicker", "VUOROVAHDIN TIEDOTTEET (%1$d)"),
+    ("app_ann_yearly_badge", "Vuorovahti"),
+    ("app_ann_tip_badge", "Vinkki"),
+    ("app_ann_yearly_title", "Vuoden %1$d vuosikooste on valmiina"),
+    (
+        "app_ann_yearly_body",
+        "Vuoden %1$d työtunnit, vuorojakauma, kuljetut työmatkat ja vuoden nippelit ovat nyt tarkasteltavissa.\\n\\n"
+        "Löydät vuosikoosteen milloin tahansa näin:\\n"
+        "Vuorot-välilehti → oikean yläkulman valikko (⋯) → Vuosi- ja työmatkakooste.\\n\\n"
+        "Voit myös avata koosteen suoraan alla olevasta painikkeesta tai piilottaa tämän tiedotteen.",
+    ),
+    ("app_ann_yearly_open_btn", "Avaa vuoden %1$d vuosikooste"),
+    ("app_ann_onb_basics_title", "Vinkki: Säädä perusasetukset omiksi"),
+    (
+        "app_ann_onb_basics_body",
+        "Asetuksista saat sovelluksen istumaan omaan arkeesi hetkessä:\\n\\n"
+        "• Aseta kotiyksikkö, jotta vieraiden osastojen vuorot korostuvat (↗).\\n"
+        "• Säädä vuorojen värit sekä vaalea, tumma tai AMOLED-teema.\\n"
+        "• Syötä kuukausi- tai tuntipalkka jaksoyhteenvedossa, niin näet ilta-, yö-, la- ja su-lisät euroarvioina.",
+    ),
+    ("app_ann_onb_basics_btn", "Avaa kalenteriasetukset"),
+    ("app_ann_onb_sync_title", "Vinkki: Muistutukset, kalenteri ja pikaleimaus"),
+    (
+        "app_ann_onb_sync_body",
+        "Ota taustatoiminnot halutessasi käyttöön:\\n\\n"
+        "• Aktivoi Google-kalenterisynkronointi, niin työvuorot päivittyvät kalenteriisi automaattisesti.\\n"
+        "• Ota käyttöön leimausmuistutukset ja Live-leimausilmoitus.\\n"
+        "• Lisää aloitusnäytön widget tai pika-asetusruutu nopeaa leimausta varten.\\n"
+        "• Poista akun optimointi Vuorovahdilta, jotta muistutukset tulevat ajallaan.",
+    ),
+    ("app_ann_onb_sync_btn", "Avaa ilmoitusasetukset"),
+    ("app_ann_onb_tools_title", "Vinkki: Kalenterin työkalut ja vuosikooste"),
+    (
+        "app_ann_onb_tools_body",
+        "Vuorot-välilehdeltä löytyy arkea helpottavia työkaluja:\\n\\n"
+        "• Napauta päivää nähdäksesi viikkonäkymän ja lisätäksesi muistiinpanoja tai kertakorvauksia (esim. hälytysraha).\\n"
+        "• Yläpalkin haulla löydät vapaat viikonloput, yövuorot, lomat, toiveet ja muistiinpanot.\\n"
+        "• Oikean yläkulman valikosta (⋯) → Vuosi- ja työmatkakooste näet koko vuoden tunnit, työmatkat ja nippelit.",
+    ),
+    ("app_ann_past_fetch_title", "Vinkki: Hae menneet kuukaudet talteen"),
+    (
+        "app_ann_past_fetch_body",
+        "Kun sovellus alkaa olla tuttu, voit hakea yhdellä kertahaulla aiempien kuukausien työvuorot ja Numeronin kommentit paikalliseen välimuistiin.\\n\\n"
+        "Näin saat heti kalenterihaun ja vuosikoosteen täyteen historiaa — haku ei koske Google-kalenteriin.\\n\\n"
+        "Toiminto löytyy: Asetukset → Yhteys → Hae menneet merkinnät.",
+    ),
+    ("app_ann_past_fetch_btn", "Avaa menneiden haku"),
+    ("app_ann_feedback_title", "Miten Vuorovahti on pelittänyt?"),
+    (
+        "app_ann_feedback_body",
+        "Olet käyttänyt Vuorovahtia nyt pari viikkoa – toivottavasti arki vuorojen ja leimausten kanssa on sujunut sen ansiosta vähän vaivattomammin!\\n\\n"
+        "Jos sovellus on ollut hyödyksi, lyhyt arvostelu Google Playssa auttaa muita vuorotyöläisiä löytämään sen. Kehitystä voi halutessaan tukea myös pienellä kahvirahalla Tietoja &amp; tuki -välilehdellä.\\n\\n"
+        "Tämän viestin voi huoletta piilottaa – kiitos kun käytät sovellusta!",
+    ),
+    ("app_ann_feedback_rate_btn", "Anna palautetta Play-kaupassa"),
+    ("app_ann_feedback_support_btn", "Avaa Tietoja &amp; tuki"),
+    ("app_ann_test_kicker", "PIILOTETTU TESTITYÖKALU"),
+    ("app_ann_test_title", "Vuorovahdin tiedotteiden testaus"),
+    ("app_ann_test_status", "Kaikki pakotettu aktiiviseksi: %1$s\\nNäkyvissä nyt: %2$d / %3$d\\nTodellisen käytön laskuri: %4$s"),
+    ("app_ann_test_state_on", "PÄÄLLÄ"),
+    ("app_ann_test_state_off", "POIS"),
+    ("app_ann_test_enable_btn", "Aktivoi kaikki tiedotteet testiin"),
+    ("app_ann_test_disable_btn", "Poista testitila käytöstä"),
+    ("app_ann_test_reset_btn", "Nollaa piilotetut ja luetut tiedotteet"),
+    ("app_ann_test_toast_on", "Kaikki tiedotteet aktivoitu testiin"),
+    ("app_ann_test_toast_off", "Tiedotteiden testitila pois päältä"),
+    ("app_ann_test_toast_reset", "Piilotetut ja luetut tiedotteet nollattu"),
 ]
 
 
-def replace_kotlin_function(text: str, fn_signature_prefix: str, replacement: str) -> str | None:
-    idx = text.find(fn_signature_prefix)
-    if idx == -1:
-        return None
-    brace_start = text.find("{", idx)
-    if brace_start == -1:
-        return None
-    depth = 0
-    pos = brace_start
-    in_str = in_char = in_triple = in_lc = in_bc = False
-    n = len(text)
-    while pos < n:
-        if in_lc:
-            if text[pos] == "\n":
-                in_lc = False
-            pos += 1
-            continue
-        if in_bc:
-            if text[pos:pos + 2] == "*/":
-                in_bc = False
-                pos += 2
-                continue
-            pos += 1
-            continue
-        if in_triple:
-            if text[pos:pos + 3] == '"""':
-                in_triple = False
-                pos += 3
-                continue
-            pos += 1
-            continue
-        if in_str:
-            if text[pos] == "\\" and pos + 1 < n:
-                pos += 2
-                continue
-            if text[pos] == '"':
-                in_str = False
-            pos += 1
-            continue
-        if in_char:
-            if text[pos] == "\\" and pos + 1 < n:
-                pos += 2
-                continue
-            if text[pos] == "'":
-                in_char = False
-            pos += 1
-            continue
-        if text[pos:pos + 2] == "//":
-            in_lc = True
-            pos += 2
-            continue
-        if text[pos:pos + 2] == "/*":
-            in_bc = True
-            pos += 2
-            continue
-        if text[pos:pos + 3] == '"""':
-            in_triple = True
-            pos += 3
-            continue
-        ch = text[pos]
-        if ch == '"':
-            in_str = True
-        elif ch == "'":
-            in_char = True
-        elif ch == "{":
-            depth += 1
-        elif ch == "}":
-            depth -= 1
-            if depth == 0:
-                return text[:idx] + replacement + text[pos + 1:]
-        pos += 1
-    return None
+def patch_strings_xml(path: Path, entries: list[tuple[str, str]], label: str) -> bool:
+    text, nl = read_text_keep_nl(path)
+    orig = text
+    to_append = []
+    for k, v in entries:
+        line = f'    <string name="{k}">{v}</string>'
+        pat = re.compile(rf'^[ \t]*<string name="{re.escape(k)}"[^>]*>.*?</string>[ \t]*$', re.MULTILINE | re.DOTALL)
+        if pat.search(text):
+            text = pat.sub(lambda _m, rep=line: rep, text, count=1)
+        else:
+            to_append.append(line + "\n")
+    if to_append:
+        if "</resources>" not in text:
+            print(f"  [VIRHE] </resources> ei löytynyt: {label}")
+            return False
+        text = text.replace("</resources>", "".join(to_append) + "</resources>", 1)
+    if text != orig:
+        write_text_keep_nl(path, text, nl)
+        print(f"  [PÄIVITETTY] {label}")
+        return True
+    print(f"  [OK - jo sovellettu] {label}")
+    return False
 
 
-def write_extras_helper(path: Path) -> bool:
-    norm_new = YEARLY_REPORT_EXTRAS_HELPER_KT.replace("\r\n", "\n")
+def write_announcements_helper(path: Path) -> bool:
+    norm_new = APP_ANNOUNCEMENTS_HELPER_KT.replace("\r\n", "\n")
     if path.exists():
         cur, nl = read_text_keep_nl(path)
         if cur == norm_new:
-            print("  [OK - jo sovellettu] YearlyReportExtrasHelper.kt")
+            print("  [OK - jo sovellettu] AppAnnouncementsHelper.kt")
             return False
         write_text_keep_nl(path, norm_new, nl)
-        print("  [PÄIVITETTY] YearlyReportExtrasHelper.kt")
+        print("  [PÄIVITETTY] AppAnnouncementsHelper.kt")
         return True
     path.write_text(norm_new, encoding="utf-8", newline="\n")
-    print("  [LUOTU] YearlyReportExtrasHelper.kt")
+    print("  [LUOTU] AppAnnouncementsHelper.kt")
     return True
 
 
-def patch_stamp_shift_logic(path: Path) -> bool:
+def patch_main_activity(path: Path) -> bool:
     text, nl = read_text_keep_nl(path)
     orig = text
-    if "internal data class VacationCountdownModel(" in text:
-        print("  [OK - jo sovellettu] NativeStampShiftLogic.kt")
+    if "internal fun openSettingsToTab(" in text:
+        print("  [OK - jo sovellettu] MainActivity.kt")
         return False
 
-    text = text.rstrip() + "\n" + VACATION_LOGIC_KT.lstrip("\n")
+    old_block = """        btnNavSettings.setOnClickListener {
+            UiStyleHelper.performTickHaptic(it)
+            SettingsDialogHelper.showSettingsDialog(
+                context = this,
+                onManualSync = { startCalendarSync() },
+                onManageChanges = { CalendarChangeTracker.showManageChangesDialog(this) },
+                onTestNotification = { mins, livePill -> triggerTestReminderNotification(mins, livePill) },
+                onBulletinsChanged = { nativeStampView?.refreshBulletinsDisplay() },
+                onImportBackup = {
+                    backupImportLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+                },
+                onSaved = {
+                    val appCtx = applicationContext
+                    AppCoroutines.launchIo {
+                        ShiftReminderScheduler.scheduleShiftReminders(appCtx)
+                        ShiftReminderReceiver.ensureBackgroundSyncScheduled(appCtx)
+                        ShiftWidgetProvider.updateAllWidgets(appCtx)
+                        QuickStampTileService.requestTileUpdate(appCtx)
+                    }
+                    pendingPermissionCheckAfterRecreate = true
+                    if (applyAppThemeColors()) {
+                        return@showSettingsDialog
+                    }
+                    pendingPermissionCheckAfterRecreate = false
+                    navigateToTab(currentTab)
+                    requestNeededPermissionsForSettings()
+                    maybeShowDemoWelcomeCard()
+                }
+            )
+        }"""
+
+    new_block = """        btnNavSettings.setOnClickListener {
+            UiStyleHelper.performTickHaptic(it)
+            openSettingsToTab(0)
+        }"""
+
+    helper_method = """
+    internal fun openSettingsToTab(initialTabIndex: Int = 0) {
+        SettingsDialogHelper.showSettingsDialog(
+            context = this,
+            onManualSync = { startCalendarSync() },
+            onManageChanges = { CalendarChangeTracker.showManageChangesDialog(this) },
+            onTestNotification = { mins, livePill -> triggerTestReminderNotification(mins, livePill) },
+            onBulletinsChanged = { nativeStampView?.refreshBulletinsDisplay() },
+            onImportBackup = {
+                backupImportLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+            },
+            initialTabIndex = initialTabIndex,
+            onSaved = {
+                val appCtx = applicationContext
+                AppCoroutines.launchIo {
+                    ShiftReminderScheduler.scheduleShiftReminders(appCtx)
+                    ShiftReminderReceiver.ensureBackgroundSyncScheduled(appCtx)
+                    ShiftWidgetProvider.updateAllWidgets(appCtx)
+                    QuickStampTileService.requestTileUpdate(appCtx)
+                }
+                pendingPermissionCheckAfterRecreate = true
+                if (applyAppThemeColors()) {
+                    return@showSettingsDialog
+                }
+                pendingPermissionCheckAfterRecreate = false
+                navigateToTab(currentTab)
+                requestNeededPermissionsForSettings()
+                maybeShowDemoWelcomeCard()
+            }
+        )
+    }
+"""
+
+    if old_block not in text:
+        print("  [VIRHE] btnNavSettings.setOnClickListener-ankkuria ei löytynyt: MainActivity.kt")
+        return False
+    text = text.replace(old_block, new_block, 1)
+
+    anchor_back = "    private fun setupBackNavigation() {"
+    if anchor_back not in text:
+        print("  [VIRHE] setupBackNavigation-ankkuria ei löytynyt: MainActivity.kt")
+        return False
+    text = text.replace(anchor_back, helper_method + "\n" + anchor_back, 1)
+
     if text != orig:
         write_text_keep_nl(path, text, nl)
-        print("  [PÄIVITETTY] NativeStampShiftLogic.kt")
+        print("  [PÄIVITETTY] MainActivity.kt")
+        return True
+    return False
+
+
+def patch_settings_dialog_helper(path: Path) -> bool:
+    text, nl = read_text_keep_nl(path)
+    orig = text
+    if "initialTabIndex: Int = 0" in text and "onBulletinsChanged = onBulletinsChanged," in text:
+        print("  [OK - jo sovellettu] SettingsDialogHelper.kt")
+        return False
+
+    old_sig = """        onBulletinsChanged: () -> Unit = {},
+        onImportBackup: (() -> Unit)? = null
+    ) {"""
+    new_sig = """        onBulletinsChanged: () -> Unit = {},
+        onImportBackup: (() -> Unit)? = null,
+        initialTabIndex: Int = 0
+    ) {"""
+    if "initialTabIndex: Int = 0" not in text:
+        if old_sig not in text:
+            print("  [VIRHE] showSettingsDialog-signatuuria ei löytynyt: SettingsDialogHelper.kt")
+            return False
+        text = text.replace(old_sig, new_sig, 1)
+
+    old_about_call = """        val aboutTab = SettingsAboutTabBuilder.build(
+            context = context,
+            secAbout = secAbout,
+            ui = ui,
+            onImportBackup = onImportBackup?.let {"""
+    new_about_call = """        val aboutTab = SettingsAboutTabBuilder.build(
+            context = context,
+            secAbout = secAbout,
+            ui = ui,
+            onBulletinsChanged = onBulletinsChanged,
+            onImportBackup = onImportBackup?.let {"""
+    if "onBulletinsChanged = onBulletinsChanged," not in text:
+        if old_about_call not in text:
+            print("  [VIRHE] SettingsAboutTabBuilder.build-kutsua ei löytynyt: SettingsDialogHelper.kt")
+            return False
+        text = text.replace(old_about_call, new_about_call, 1)
+
+    old_init_tab = "        selectSettingsTab(0, slideDirection = 0, animatePill = false)"
+    new_init_tab = "        selectSettingsTab(initialTabIndex.coerceIn(0, tabSections.lastIndex), slideDirection = 0, animatePill = false)"
+    if old_init_tab in text:
+        text = text.replace(old_init_tab, new_init_tab, 1)
+
+    if text != orig:
+        write_text_keep_nl(path, text, nl)
+        print("  [PÄIVITETTY] SettingsDialogHelper.kt")
+        return True
+    print("  [OK - jo sovellettu] SettingsDialogHelper.kt")
+    return False
+
+
+def patch_settings_about_tab_builder(path: Path) -> bool:
+    text, nl = read_text_keep_nl(path)
+    orig = text
+    if "[ANNOUNCEMENT_TEST_TRIGGER_START]" in text and "onBulletinsChanged: () -> Unit = {}," in text:
+        print("  [OK - jo sovellettu] SettingsAboutTabBuilder.kt")
+        return False
+
+    old_sig = """        ui: SettingsUiKit,
+        onImportBackup: (() -> Unit)? = null
+    ): SettingsAboutTabResult {"""
+    new_sig = """        ui: SettingsUiKit,
+        onBulletinsChanged: () -> Unit = {},
+        onImportBackup: (() -> Unit)? = null
+    ): SettingsAboutTabResult {"""
+    if "onBulletinsChanged: () -> Unit = {}," not in text:
+        if old_sig not in text:
+            print("  [VIRHE] SettingsAboutTabBuilder.build-signatuuria ei löytynyt: SettingsAboutTabBuilder.kt")
+            return False
+        text = text.replace(old_sig, new_sig, 1)
+
+    old_ver_click = "        aboutCard.getChildAt(aboutCard.childCount - 1).setOnClickListener { SettingsSystemHelper.openPlayStorePage(context) }"
+    new_ver_click = """        val versionRow = aboutCard.getChildAt(aboutCard.childCount - 1)
+        versionRow.setOnClickListener { SettingsSystemHelper.openPlayStorePage(context) }
+        // [ANNOUNCEMENT_TEST_TRIGGER_START]
+        if (AppAnnouncementsHelper.ENABLE_TEST_MENU) {
+            versionRow.setOnLongClickListener {
+                UiStyleHelper.performTickHaptic(it, strong = true)
+                AppAnnouncementsHelper.showDebugTestSheet(context, onBulletinsChanged)
+                true
+            }
+        }
+        // [ANNOUNCEMENT_TEST_TRIGGER_END]"""
+    if "[ANNOUNCEMENT_TEST_TRIGGER_START]" not in text:
+        if old_ver_click not in text:
+            print("  [VIRHE] versionRow-klikkausankkuria ei löytynyt: SettingsAboutTabBuilder.kt")
+            return False
+        text = text.replace(old_ver_click, new_ver_click, 1)
+
+    if text != orig:
+        write_text_keep_nl(path, text, nl)
+        print("  [PÄIVITETTY] SettingsAboutTabBuilder.kt")
         return True
     return False
 
@@ -1225,192 +1278,277 @@ def patch_stamp_shift_logic(path: Path) -> bool:
 def patch_native_stamp_view(path: Path) -> bool:
     text, nl = read_text_keep_nl(path)
     orig = text
-    if "private val txtVacationCountdown: TextView" in text and "updateVacationCountdownView()" in text:
+
+    if "private val appBulletinsCard: LinearLayout" in text and "private fun renderAppBulletinsCard()" in text:
         print("  [OK - jo sovellettu] NativeStampView.kt")
         return False
 
-    # 1. State fields
-    a_state = "    private var cachedNextShiftModel: NextShiftDisplayModel? = null\n"
-    if a_state not in text:
-        print("  [VIRHE] cachedNextShiftModel-ankkuria ei löytynyt: NativeStampView.kt")
+    anchor_fields = "    private val btnDismissLatestBulletin: ImageButton\n"
+    new_fields = anchor_fields + """    private val appBulletinsCard: LinearLayout
+    private val txtAppBulletinsCaption: TextView
+    private val appBulletinUnreadDot: View
+    private val btnAllAppBulletins: Button
+    private val appBulletinLatestRow: LinearLayout
+    private val txtAppBulletinTitle: TextView
+    private val txtAppBulletinMeta: TextView
+    private val imgAppBulletinIcon: ImageView
+    private val imgAppBulletinChevron: ImageView
+    private val btnDismissAppBulletin: ImageButton
+"""
+    if anchor_fields not in text:
+        print("  [VIRHE] btnDismissLatestBulletin-kenttäankkuria ei löytynyt: NativeStampView.kt")
         return False
-    text = text.replace(
-        a_state,
-        a_state + "    private var cachedVacationCountdown: VacationCountdownModel? = null\n",
-        1,
-    )
+    text = text.replace(anchor_fields, new_fields, 1)
 
-    # 2. View field
-    a_field = "    private val txtNextShift: TextView\n"
-    if a_field not in text:
-        print("  [VIRHE] txtNextShift-kenttäankkuria ei löytynyt: NativeStampView.kt")
-        return False
-    text = text.replace(
-        a_field,
-        a_field + "    private val txtVacationCountdown: TextView\n",
-        1,
-    )
-
-    # 3. View construction inside todayCard right below txtNextShift
-    a_build = """        todayCard.addView(
-            txtNextShift,
+    anchor_card = "        content.addView(bulletinsCard, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))\n"
+    new_card = """        content.addView(
+            bulletinsCard,
             LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
-                topMargin = dp(10)
+                bottomMargin = dp(12)
             }
-        )"""
-    if a_build not in text:
-        print("  [VIRHE] txtNextShift addView-ankkuria ei löytynyt: NativeStampView.kt")
-        return False
-    text = text.replace(
-        a_build,
-        a_build
-        + """
+        )
 
-        txtVacationCountdown = TextView(context).apply {
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-            maxLines = 1
-            ellipsize = TextUtils.TruncateAt.END
+        // === KORTTI 5: VUOROVAHDIN OMAT TIEDOTTEET ===
+        appBulletinsCard = LinearLayout(context).apply {
+            orientation = VERTICAL
+            setPadding(dp(16), dp(14), dp(16), dp(12))
             visibility = View.GONE
+        }
+
+        val appBulletinsHeader = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, 0, 0, dp(6))
+        }
+        txtAppBulletinsCaption = TextView(context).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            setTypeface(typeface, Typeface.BOLD)
+            letterSpacing = 0.08f
+        }
+        appBulletinsHeader.addView(txtAppBulletinsCaption, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
+
+        appBulletinUnreadDot = View(context).apply {
+            visibility = View.GONE
+        }
+        appBulletinsHeader.addView(
+            appBulletinUnreadDot,
+            LayoutParams(dp(7), dp(7)).apply {
+                marginStart = dp(7)
+            }
+        )
+
+        appBulletinsHeader.addView(View(context), LayoutParams(0, 1, 1f))
+
+        btnAllAppBulletins = Button(context).apply {
+            visibility = View.GONE
+            isAllCaps = false
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            setTypeface(typeface, Typeface.BOLD)
+            background = UiStyleHelper.rippleTransparentBg(context, 10f)
+            setPadding(dp(8), dp(4), dp(4), dp(4))
+            minHeight = 0
+            minimumHeight = dp(32)
+            minWidth = 0
+            minimumWidth = 0
+            setOnClickListener {
+                if (AppAnnouncementsHelper.getVisibleAnnouncements(context).isEmpty()) return@setOnClickListener
+                UiStyleHelper.performTickHaptic(it)
+                AppAnnouncementsHelper.showAllAnnouncementsSheet(
+                    context = context,
+                    onStateChanged = { renderAppBulletinsCard() }
+                )
+            }
+        }
+        appBulletinsHeader.addView(btnAllAppBulletins, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
+        appBulletinsCard.addView(appBulletinsHeader, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+
+        appBulletinLatestRow = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = UiStyleHelper.rippleTransparentBg(context, 10f)
+            setPadding(dp(4), dp(8), dp(2), dp(6))
+            setOnClickListener {
+                val latest = AppAnnouncementsHelper.getVisibleAnnouncements(context).firstOrNull()
+                    ?: return@setOnClickListener
+                UiStyleHelper.performTickHaptic(it)
+                AppAnnouncementsHelper.showAnnouncementDetailSheet(
+                    context = context,
+                    item = latest,
+                    onStateChanged = { renderAppBulletinsCard() }
+                )
+            }
+        }
+
+        imgAppBulletinIcon = ImageView(context).apply {
+            scaleType = ImageView.ScaleType.CENTER_INSIDE
+            setPadding(dp(8), dp(8), dp(8), dp(8))
+        }
+        appBulletinLatestRow.addView(
+            imgAppBulletinIcon,
+            LayoutParams(dp(38), dp(38)).apply {
+                marginEnd = dp(12)
+            }
+        )
+
+        val appBulletinTextCol = LinearLayout(context).apply {
+            orientation = VERTICAL
+        }
+        txtAppBulletinTitle = TextView(context).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
+            setTypeface(typeface, Typeface.BOLD)
+            maxLines = 2
+            ellipsize = TextUtils.TruncateAt.END
+        }
+        appBulletinTextCol.addView(txtAppBulletinTitle, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+
+        txtAppBulletinMeta = TextView(context).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setPadding(0, dp(3), 0, 0)
             UiStyleHelper.applyTabularNums(this)
         }
-        todayCard.addView(
-            txtVacationCountdown,
-            LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
-                topMargin = dp(7)
+        appBulletinTextCol.addView(txtAppBulletinMeta, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+
+        appBulletinLatestRow.addView(appBulletinTextCol, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+
+        btnDismissAppBulletin = ImageButton(context).apply {
+            scaleType = ImageView.ScaleType.CENTER_INSIDE
+            setOnClickListener {
+                val latest = AppAnnouncementsHelper.getVisibleAnnouncements(context).firstOrNull()
+                    ?: return@setOnClickListener
+                UiStyleHelper.performTickHaptic(it)
+                AppAnnouncementsHelper.hideAnnouncement(context, latest)
+                renderAppBulletinsCard()
+                Toast.makeText(
+                    context,
+                    DemoModeHelper.str(context, R.string.ui_4ecdda68),
+                    Toast.LENGTH_SHORT
+                ).show()
             }
-        )""",
-        1,
-    )
+        }
+        appBulletinLatestRow.addView(
+            btnDismissAppBulletin,
+            LayoutParams(dp(34), dp(34)).apply {
+                marginStart = dp(6)
+            }
+        )
 
-    # 4. Theme color in applyThemeColors
-    a_theme = "        txtNextShift.setTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.textSoftHex(context)))\n"
-    if a_theme not in text:
-        print("  [VIRHE] txtNextShift.setTextColor-ankkuria ei löytynyt: NativeStampView.kt")
+        imgAppBulletinChevron = ImageView(context).apply {
+            scaleType = ImageView.ScaleType.CENTER_INSIDE
+        }
+        appBulletinLatestRow.addView(
+            imgAppBulletinChevron,
+            LayoutParams(dp(18), dp(18)).apply {
+                marginStart = dp(2)
+            }
+        )
+        appBulletinsCard.addView(appBulletinLatestRow, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        content.addView(appBulletinsCard, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+"""
+    if anchor_card not in text:
+        print("  [VIRHE] bulletinsCard addView-ankkuria ei löytynyt: NativeStampView.kt")
         return False
-    text = text.replace(
-        a_theme,
-        a_theme
-        + "        txtVacationCountdown.setTextColor(mutedColor)\n"
-        + "        txtVacationCountdown.alpha = 0.85f\n",
-        1,
-    )
+    text = text.replace(anchor_card, new_card, 1)
 
-    # 5. Helper updateVacationCountdownView + call in updateLocalizedLabels
-    a_loc = "        updateOptionsToggleText()\n    }"
-    if a_loc not in text:
+    anchor_card_bg = """        bulletinsCard.background = UiStyleHelper.cardCornerAccentBg(
+            context = context,
+            fillHex = card,
+            radiusDp = 16f,
+            accentHex = accent,
+            strong = false
+        )"""
+    new_card_bg = anchor_card_bg + """
+        appBulletinsCard.background = UiStyleHelper.cardCornerAccentBg(
+            context = context,
+            fillHex = card,
+            radiusDp = 16f,
+            accentHex = UiStyleHelper.positiveTextHex(context),
+            strong = false
+        )"""
+    if anchor_card_bg not in text:
+        print("  [VIRHE] bulletinsCard.background-ankkuria ei löytynyt: NativeStampView.kt")
+        return False
+    text = text.replace(anchor_card_bg, new_card_bg, 1)
+
+    anchor_theme_items = "        btnDismissLatestBulletin.background = UiStyleHelper.rippleTransparentBg(context, 99f)"
+    new_theme_items = anchor_theme_items + """
+
+        val (posBgHex, posBdHex, posFgHex) = UiStyleHelper.positiveColors(context)
+        txtAppBulletinsCaption.setTextColor(mutedColor)
+        btnAllAppBulletins.setTextColor(accentColor)
+        txtAppBulletinTitle.setTextColor(strongColor)
+        txtAppBulletinMeta.setTextColor(mutedColor)
+        appBulletinUnreadDot.background = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(UiStyleHelper.parseColorCached(posFgHex))
+        }
+        imgAppBulletinIcon.setImageDrawable(
+            UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_bulletin_megaphone, posFgHex, 20)
+        )
+        imgAppBulletinIcon.background = UiStyleHelper.hairlineBg(context, posBgHex, 10f, posBdHex)
+        imgAppBulletinChevron.setImageDrawable(
+            UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_chevron_small, mutedHex)
+        )
+        btnDismissAppBulletin.setImageDrawable(
+            UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_nav_close, mutedHex, 15)
+        )
+        btnDismissAppBulletin.background = UiStyleHelper.rippleTransparentBg(context, 99f)"""
+    if anchor_theme_items not in text:
+        print("  [VIRHE] btnDismissLatestBulletin.background-ankkuria ei löytynyt: NativeStampView.kt")
+        return False
+    text = text.replace(anchor_theme_items, new_theme_items, 1)
+
+    anchor_loc = "        btnDismissLatestBulletin.contentDescription = DemoModeHelper.str(context, R.string.ui_d6f3ec95)\n"
+    new_loc = (
+        anchor_loc
+        + "        txtAppBulletinsCaption.text = DemoModeHelper.str(context, R.string.app_ann_card_caption)\n"
+        + "        btnDismissAppBulletin.contentDescription = DemoModeHelper.str(context, R.string.ui_d6f3ec95)\n"
+    )
+    if anchor_loc not in text:
         print("  [VIRHE] updateLocalizedLabels-ankkuria ei löytynyt: NativeStampView.kt")
         return False
-    text = text.replace(
-        a_loc,
-        "        updateVacationCountdownView()\n        updateOptionsToggleText()\n    }\n\n"
-        "    private fun updateVacationCountdownView() {\n"
-        "        val txt = formatVacationCountdownText(cachedVacationCountdown)\n"
-        "        if (txt != null) {\n"
-        "            txtVacationCountdown.text = txt\n"
-        "            txtVacationCountdown.visibility = View.VISIBLE\n"
-        "        } else {\n"
-        "            txtVacationCountdown.visibility = View.GONE\n"
-        "        }\n"
-        "    }",
-        1,
-    )
+    text = text.replace(anchor_loc, new_loc, 1)
 
-    # 6. Clear cachedVacationCountdown on session change
-    a_reset = "            cachedNextShiftModel = null\n"
-    if a_reset in text:
-        text = text.replace(a_reset, a_reset + "            cachedVacationCountdown = null\n", 1)
-
-    # 7. Populate in demo mode
-    a_demo = "            cachedNextShiftModel = findNextUpcomingShiftModel(demoShifts, allowDiskFallback = false)\n"
-    if a_demo not in text:
-        print("  [VIRHE] demo cachedNextShiftModel-ankkuria ei löytynyt: NativeStampView.kt")
+    anchor_blank = "            bulletinsCard.visibility = View.GONE\n"
+    new_blank = anchor_blank + "            appBulletinsCard.visibility = View.GONE\n"
+    if anchor_blank not in text:
+        print("  [VIRHE] bulletinsCard.visibility = View.GONE -ankkuria ei löytynyt: NativeStampView.kt")
         return False
-    text = text.replace(
-        a_demo,
-        a_demo + "            cachedVacationCountdown = findUpcomingVacationCountdown(demoShifts, allowDiskFallback = false)\n",
-        1,
-    )
+    text = text.replace(anchor_blank, new_blank, 1)
 
-    # 8. Hide when baseUrl is blank
-    a_blank = "            txtNextShift.visibility = View.GONE\n"
-    if a_blank in text:
-        text = text.replace(
-            a_blank,
-            a_blank
-            + "            cachedVacationCountdown = null\n"
-            + "            txtVacationCountdown.visibility = View.GONE\n",
-            1,
-        )
+    anchor_render = """    private fun renderBulletinsCard() {
+        val items = NativeBulletinsSheet.filterVisibleBulletins(context, currentBulletins)"""
+    new_render = """    private fun renderAppBulletinsCard() {
+        val items = AppAnnouncementsHelper.getVisibleAnnouncements(context)
+        if (items.isEmpty()) {
+            appBulletinsCard.visibility = View.GONE
+            return
+        }
+        val latest = items.first()
+        txtAppBulletinsCaption.text = DemoModeHelper.str(context, R.string.app_ann_card_caption)
+        appBulletinUnreadDot.visibility = if (AppAnnouncementsHelper.isUnread(context, latest)) View.VISIBLE else View.GONE
+        if (items.size > 1) {
+            btnAllAppBulletins.text = DemoModeHelper.str(context, R.string.bulletins_show_all_count, items.size)
+            btnAllAppBulletins.visibility = View.VISIBLE
+        } else {
+            btnAllAppBulletins.visibility = View.GONE
+        }
+        txtAppBulletinTitle.text = latest.title
+        val tapHint = DemoModeHelper.str(context, R.string.ui_62d564a9)
+        txtAppBulletinMeta.text = if (latest.dateBadge.isNotBlank()) {
+            "${latest.dateBadge}  •  $tapHint"
+        } else {
+            tapHint
+        }
+        appBulletinsCard.visibility = View.VISIBLE
+    }
 
-    # 9. Populate in fast cache hit & diskResult IO load
-    a_fast = """                    val nm = cachedNextShiftModel ?: findNextUpcomingShiftModel(cachedWorkShifts, allowDiskFallback = true)
-                    b to nm
-                }
-                if (SessionCookieStore.sessionEpoch != epoch) return@launch
-                cachedPeriodBalance = bal
-                if (cachedNextShiftModel == null && nextModel != null) {
-                    cachedNextShiftModel = nextModel
-                }"""
-    if a_fast in text:
-        text = text.replace(
-            a_fast,
-            """                    val nm = cachedNextShiftModel ?: findNextUpcomingShiftModel(cachedWorkShifts, allowDiskFallback = true)
-                    val vc = cachedVacationCountdown ?: findUpcomingVacationCountdown(cachedWorkShifts, allowDiskFallback = true)
-                    Triple(b, nm, vc)
-                }
-                if (SessionCookieStore.sessionEpoch != epoch) return@launch
-                cachedPeriodBalance = bal.first
-                if (cachedNextShiftModel == null && bal.second != null) {
-                    cachedNextShiftModel = bal.second
-                }
-                if (cachedVacationCountdown == null && bal.third != null) {
-                    cachedVacationCountdown = bal.third
-                }""",
-            1,
-        )
-        text = text.replace("val (bal, nextModel) = withContext(Dispatchers.IO) {", "val bal = withContext(Dispatchers.IO) {", 1)
-
-    a_disk_arr = "                arrayOf<Any?>(diskState, diskMs, nextShift, bal, shifts, cachedBuls)"
-    if a_disk_arr not in text:
-        print("  [VIRHE] diskResult arrayOf-ankkuria ei löytynyt: NativeStampView.kt")
+    private fun renderBulletinsCard() {
+        renderAppBulletinsCard()
+        val items = NativeBulletinsSheet.filterVisibleBulletins(context, currentBulletins)"""
+    if anchor_render not in text:
+        print("  [VIRHE] renderBulletinsCard-ankkuria ei löytynyt: NativeStampView.kt")
         return False
-    text = text.replace(
-        a_disk_arr,
-        "                val vacCd = findUpcomingVacationCountdown(shifts, allowDiskFallback = false)\n"
-        "                arrayOf<Any?>(diskState, diskMs, nextShift, bal, shifts, cachedBuls, vacCd)",
-        1,
-    )
-
-    a_disk_read = "            cachedNextShiftModel = diskResult[2] as? NextShiftDisplayModel\n"
-    if a_disk_read not in text:
-        print("  [VIRHE] diskResult[2]-ankkuria ei löytynyt: NativeStampView.kt")
-        return False
-    text = text.replace(
-        a_disk_read,
-        a_disk_read + "            cachedVacationCountdown = diskResult[6] as? VacationCountdownModel\n",
-        1,
-    )
-
-    # 10. Render inside renderState & fast-skip path of renderStateIfChanged
-    a_skip = "            updateWorkingStatusPill(comp)\n            updateOptionsToggleText()\n            return"
-    if a_skip in text:
-        text = text.replace(
-            a_skip,
-            "            updateWorkingStatusPill(comp)\n            updateVacationCountdownView()\n            updateOptionsToggleText()\n            return",
-            1,
-        )
-
-    a_render = """        } else {
-            txtNextShift.visibility = View.GONE
-        }"""
-    if a_render not in text:
-        print("  [VIRHE] renderState txtNextShift-ankkuria ei löytynyt: NativeStampView.kt")
-        return False
-    text = text.replace(
-        a_render,
-        a_render + "\n        updateVacationCountdownView()",
-        1,
-    )
+    text = text.replace(anchor_render, new_render, 1)
 
     if text != orig:
         write_text_keep_nl(path, text, nl)
@@ -1419,342 +1557,137 @@ def patch_native_stamp_view(path: Path) -> bool:
     return False
 
 
-def patch_yearly_report_helper(path: Path) -> bool:
+def patch_clear_demo_state(path: Path, label: str) -> bool:
     text, nl = read_text_keep_nl(path)
     orig = text
-
-    if "YearlyReportExtrasHelper.computeExtras(" in text and "YearlyReportExtrasHelper.appendAllowancesSection(" in text:
-        print("  [OK - jo sovellettu] YearlyReportHelper.kt")
+    if "AppAnnouncementsHelper.clearDemoState()" in text:
+        print(f"  [OK - jo sovellettu] {label}")
         return False
-
-    # 1. Add extras field to YearlyReportData
-    if "val extras: YearlyReportExtrasHelper.YearlyExtrasData?" not in text:
-        pat_data = re.compile(r'(data class YearlyReportData\([\s\S]*?)(\n    \))')
-        m = pat_data.search(text)
-        if not m:
-            print("  [VIRHE] YearlyReportData-ankkuria ei löytynyt: YearlyReportHelper.kt")
-            return False
-        body = m.group(1).rstrip()
-        if not body.endswith(","):
-            body += ","
-        text = text[:m.start()] + body + "\n        val extras: YearlyReportExtrasHelper.YearlyExtrasData? = null" + m.group(2) + text[m.end():]
-
-    # 2. Add includeComparison default param to computeReport
-    old_sig = "    fun computeReport(context: Context, year: Int): YearlyReportData {"
-    new_sig = "    fun computeReport(context: Context, year: Int, includeComparison: Boolean = true): YearlyReportData {"
-    if old_sig in text:
-        text = text.replace(old_sig, new_sig, 1)
-
-    # 3. Compute extras (+ prevReport comparison) in computeReport return
-    if "YearlyReportExtrasHelper.computeExtras(" not in text:
-        pat_ret = re.compile(r'(        return YearlyReportData\([\s\S]*?)(\n        \))')
-        m_ret = pat_ret.search(text)
-        if not m_ret:
-            print("  [VIRHE] return YearlyReportData-ankkuria ei löytynyt: YearlyReportHelper.kt")
-            return False
-        ret_body = m_ret.group(1).rstrip()
-        if not ret_body.endswith(","):
-            ret_body += ","
-        extras_compute = """        val prevReport = if (includeComparison && workedDates.isNotEmpty()) {
-            computeReport(context, year - 1, includeComparison = false)
-        } else {
-            null
-        }
-        val extras = YearlyReportExtrasHelper.computeExtras(
-            context = context,
-            year = year,
-            allDays = allDays,
-            workedDays = workedDates.size,
-            totalMinutes = totalMinutes,
-            sickDays = sickDates.size,
-            coveredMonths = coveredMonths,
-            units = units,
-            prevReport = prevReport
-        )
-
-"""
-        text = (
-            text[:m_ret.start()]
-            + extras_compute
-            + ret_body
-            + "\n            extras = extras"
-            + m_ret.group(2)
-            + text[m_ret.end():]
-        )
-
-    # 4. Insert comparison + 12-month bar chart right after donut chartCard block
-    if "YearlyReportExtrasHelper.appendComparisonAndBarChart(" not in text:
-        anchor_chart = """                contentHost.addView(
-                    chartCard,
-                    LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10) }
-                )
-            }"""
-        if anchor_chart not in text:
-            print("  [VIRHE] chartCard-ankkuria ei löytynyt: YearlyReportHelper.kt")
-            return False
-        text = text.replace(
-            anchor_chart,
-            anchor_chart
-            + "\n            YearlyReportExtrasHelper.appendComparisonAndBarChart(context, contentHost, report)",
-            1,
-        )
-
-    # 5. Insert annual allowances & compensations section right before funStats (or before yearly_cache_hint)
-    if "YearlyReportExtrasHelper.appendAllowancesSection(" not in text:
-        anchor_fun = "            report.funStats?.let { stats ->"
-        anchor_hint = """            contentHost.addView(
-                TextView(context).apply {
-                    text = DemoModeHelper.str(context, R.string.yearly_cache_hint)"""
-        allow_call = "            YearlyReportExtrasHelper.appendAllowancesSection(context, contentHost, report)\n\n"
-        if anchor_fun in text:
-            text = text.replace(anchor_fun, allow_call + anchor_fun, 1)
-        elif anchor_hint in text:
-            text = text.replace(anchor_hint, allow_call + anchor_hint, 1)
-        else:
-            print("  [VIRHE] allowances-sijoitusankkuria ei löytynyt: YearlyReportHelper.kt")
-            return False
-
-    # 6. Export allowances & compensations in CSV
-    if "R.string.yearly_csv_allowances_header" not in text:
-        anchor_csv = "                val outDir = ShiftDomainUtils.sharedSchedulesDir(appCtx)"
-        if anchor_csv in text:
-            csv_allow_block = """                val allowCsv = report.extras?.allowances
-                if (allowCsv != null && (allowCsv.totalAllowanceMinutes > 0 || allowCsv.compensationCount > 0)) {
-                    sb.appendLine()
-                    sb.appendLine(DemoModeHelper.str(appCtx, R.string.yearly_csv_allowances_header))
-                    fun appendCsvAllowRow(labelRes: Int, mins: Int, eur: Double?) {
-                        if (mins <= 0) return
-                        val hStr = PeriodBalanceManager.formatHoursDecimal(mins, en)
-                        val eStr = if (eur != null && eur > 0.0) ShiftAllowanceHelper.formatEuros(eur, en) else ""
-                        sb.appendLine("${csvEscape(DemoModeHelper.str(appCtx, labelRes))};$hStr h;$eStr")
-                    }
-                    appendCsvAllowRow(R.string.ui_01a2b3ff, allowCsv.eveningMinutes, allowCsv.eveningEuros)
-                    appendCsvAllowRow(R.string.ui_b9dc9dcb, allowCsv.nightMinutes, allowCsv.nightEuros)
-                    appendCsvAllowRow(R.string.ui_1ae30146, allowCsv.saturdayMinutes, allowCsv.saturdayEuros)
-                    appendCsvAllowRow(R.string.ui_3faf5537, allowCsv.sundayMinutes, allowCsv.sundayEuros)
-                    if (allowCsv.compensationCount > 0 && allowCsv.compensationTotalEuros > 0.0) {
-                        val cLbl = DemoModeHelper.str(appCtx, R.string.allowance_extra_comp_row, allowCsv.compensationCount)
-                        sb.appendLine("${csvEscape(cLbl)};;${ShiftAllowanceHelper.formatEuros(allowCsv.compensationTotalEuros, en)}")
-                    }
-                    val totH = if (allowCsv.totalAllowanceMinutes > 0) "${PeriodBalanceManager.formatHoursDecimal(allowCsv.totalAllowanceMinutes, en)} h" else ""
-                    val totE = if (allowCsv.combinedEuros != null && allowCsv.combinedEuros > 0.0) ShiftAllowanceHelper.formatEuros(allowCsv.combinedEuros, en) else ""
-                    sb.appendLine("${csvEscape(DemoModeHelper.str(appCtx, R.string.yearly_allowances_total_label))};$totH;$totE")
-                }
-"""
-            text = text.replace(anchor_csv, csv_allow_block + anchor_csv, 1)
-
-    # 7. Export allowances & compensations in modern PDF (when drawFooter exists from PDF redesign patch)
-    if "val allowPdf = report.extras?.allowances" not in text and "                    drawFooter(canvas, pageNum)" in text:
-        pdf_allow_block = """                    // 6. Vuoden lisät ja kertakorvaukset
-                    val allowPdf = report.extras?.allowances
-                    if (allowPdf != null && (allowPdf.totalAllowanceMinutes > 0 || allowPdf.compensationCount > 0)) {
-                        val allowRowsPdf = ArrayList<Pair<String, String>>()
-                        fun addPdfAllow(labelRes: Int, mins: Int, eur: Double?) {
-                            if (mins <= 0) return
-                            val dur = ShiftAllowanceHelper.formatMinutesAsHoursAndMins(appCtx, mins)
-                            val valTxt = if (eur != null && eur > 0.0) {
-                                "$dur  (+${ShiftAllowanceHelper.formatEuros(eur, en)})"
-                            } else {
-                                dur
-                            }
-                            allowRowsPdf.add(DemoModeHelper.str(appCtx, labelRes) to valTxt)
-                        }
-                        addPdfAllow(R.string.ui_01a2b3ff, allowPdf.eveningMinutes, allowPdf.eveningEuros)
-                        addPdfAllow(R.string.ui_b9dc9dcb, allowPdf.nightMinutes, allowPdf.nightEuros)
-                        addPdfAllow(R.string.ui_1ae30146, allowPdf.saturdayMinutes, allowPdf.saturdayEuros)
-                        addPdfAllow(R.string.ui_3faf5537, allowPdf.sundayMinutes, allowPdf.sundayEuros)
-                        if (allowPdf.compensationCount > 0 && allowPdf.compensationTotalEuros > 0.0) {
-                            allowRowsPdf.add(
-                                DemoModeHelper.str(appCtx, R.string.allowance_extra_comp_row, allowPdf.compensationCount) to
-                                    "+${ShiftAllowanceHelper.formatEuros(allowPdf.compensationTotalEuros, en)}"
-                            )
-                        }
-                        if (allowRowsPdf.isNotEmpty()) {
-                            val rowH = 23f
-                            val totalBarH = 30f
-                            val cardH = 8f + allowRowsPdf.size * rowH + totalBarH
-                            ensureSpace(minOf(26f + cardH, 110f))
-                            canvas.drawText(
-                                DemoModeHelper.str(appCtx, R.string.yearly_allowances_header).uppercase(Locale.getDefault()),
-                                margin,
-                                y,
-                                secPaint
-                            )
-                            y += 8f
-                            if (y + cardH > footerTopY - 12f) {
-                                startNextPage()
-                            }
-                            val cardTop = y
-                            val cardBottom = y + cardH
-                            val cardRect = RectF(margin, cardTop, rightEdge, cardBottom)
-                            val cardPath = Path().apply { addRoundRect(cardRect, 10f, 10f, Path.Direction.CW) }
-                            fillPaint.color = pdfColors.cardBg
-                            canvas.drawPath(cardPath, fillPaint)
-
-                            var cyRow = cardTop + 8f
-                            allowRowsPdf.forEachIndexed { idx, (lbl, valStr) ->
-                                val valW = rightBodyPaint.measureText(valStr)
-                                val nameMaxW = (contentW - 36f - valW).coerceAtLeast(100f)
-                                val baseline = cyRow + 13.5f
-                                canvas.drawText(ellipsize(lbl, bodyPaint, nameMaxW), margin + 14f, baseline, bodyPaint)
-                                canvas.drawText(valStr, rightEdge - 14f, baseline, rightBodyPaint)
-                                cyRow += rowH
-                                if (idx < allowRowsPdf.lastIndex) {
-                                    canvas.drawLine(margin + 14f, cyRow, rightEdge - 14f, cyRow, linePaint)
-                                }
-                            }
-
-                            val saveTot = canvas.save()
-                            canvas.clipPath(cardPath)
-                            fillPaint.color = pdfColors.accentSoft
-                            canvas.drawRect(margin, cyRow, rightEdge, cardBottom, fillPaint)
-                            canvas.drawLine(margin, cyRow, rightEdge, cyRow, linePaint)
-                            canvas.restoreToCount(saveTot)
-
-                            val showEuroTot = allowPdf.combinedEuros != null && allowPdf.combinedEuros > 0.0
-                            val totLbl = DemoModeHelper.str(
-                                appCtx,
-                                if (showEuroTot) R.string.yearly_allowances_total_label else R.string.yearly_allowances_hours_total
-                            )
-                            val totVal = if (showEuroTot) {
-                                "+${ShiftAllowanceHelper.formatEuros(allowPdf.combinedEuros ?: 0.0, en)}"
-                            } else {
-                                ShiftAllowanceHelper.formatMinutesAsHoursAndMins(appCtx, allowPdf.totalAllowanceMinutes)
-                            }
-                            val totBaseline = cyRow + totalBarH / 2f + 4f
-                            canvas.drawText(totLbl, margin + 14f, totBaseline, boldPaint)
-                            canvas.drawText(totVal, rightEdge - 14f, totBaseline, totalValuePaint)
-
-                            strokePaint.color = pdfColors.cardBorder
-                            canvas.drawPath(cardPath, strokePaint)
-                            y = cardBottom + 12f
-                        }
-                    }
-
-"""
-        text = text.replace("                    drawFooter(canvas, pageNum)", pdf_allow_block + "                    drawFooter(canvas, pageNum)", 1)
-
+    anchor = "        NativeBulletinsSheet.clearDemoState()"
+    if anchor not in text:
+        print(f"  [VIRHE] NativeBulletinsSheet.clearDemoState()-ankkuria ei löytynyt: {label}")
+        return False
+    text = text.replace(anchor, anchor + "\n        AppAnnouncementsHelper.clearDemoState()", 1)
     if text != orig:
         write_text_keep_nl(path, text, nl)
-        print("  [PÄIVITETTY] YearlyReportHelper.kt")
+        print(f"  [PÄIVITETTY] {label}")
         return True
     return False
 
 
-def patch_calendar_sync_helper(path: Path) -> bool:
+def patch_yearly_pdf_allowances_fix(path: Path) -> bool:
+    if not path.exists():
+        return False
     text, nl = read_text_keep_nl(path)
     orig = text
-    if "CalendarContract.Instances.CONTENT_URI.buildUpon()" in text:
-        print("  [OK - jo sovellettu] CalendarSyncHelper.kt")
-        return False
 
-    replaced = replace_kotlin_function(
-        text,
-        "    fun findConflictsInRange(",
-        NEW_FIND_CONFLICTS_KT,
+    pat_misplaced = re.compile(
+        r'(                    fun startNextPage\(\) \{\n)'
+        r'([ \t]*// 6\. Vuoden lisät ja kertakorvaukset\n[\s\S]*?                    \}\n\n)'
+        r'                    drawFooter\(canvas, pageNum\)\n'
+        r'(                        pdf\.finishPage\(page\))'
     )
-    if replaced is None:
-        print("  [VIRHE] findConflictsInRange-metodia ei löytynyt: CalendarSyncHelper.kt")
+    m = pat_misplaced.search(text)
+    if not m:
+        print("  [OK - jo korjattu] YearlyReportHelper.kt")
         return False
-    text = replaced
+
+    extracted_block = m.group(2)
+    # Normalisoi ensimmäisen kommenttirivin sisennys 20 välilyöntiin (24 -> 20)
+    extracted_block = re.sub(
+        r'^[ \t]*(// 6\. Vuoden lisät ja kertakorvaukset\n)',
+        r'                    \1',
+        extracted_block,
+        count=1,
+    )
+
+    # Palauta startNextPage() alkuperäiseen siistiin muotoon
+    fixed_start = (
+        m.group(1)
+        + "                        drawFooter(canvas, pageNum)\n"
+        + m.group(3)
+    )
+    text = text[:m.start()] + fixed_start + text[m.end():]
+
+    # Sijoita lohko oikealle paikalleen exportPdf:n loppuun (20 välilyönnin sisennyksellä)
+    end_anchor = "\n                    drawFooter(canvas, pageNum)\n                    pdf.finishPage(page)"
+    if end_anchor not in text:
+        print("  [VIRHE] exportPdf:n lopullista drawFooter-ankkuria ei löytynyt: YearlyReportHelper.kt")
+        return False
+    text = text.replace(end_anchor, "\n" + extracted_block + end_anchor.lstrip("\n"), 1)
 
     if text != orig:
         write_text_keep_nl(path, text, nl)
-        print("  [PÄIVITETTY] CalendarSyncHelper.kt")
+        print("  [KORJATTU] YearlyReportHelper.kt (PDF-lisälohko siirretty pois startNextPage-metodista)")
         return True
+    print("  [OK - jo korjattu] YearlyReportHelper.kt")
     return False
 
 
-def cleanup_unused_fonts(res: Path) -> int:
-    changed = 0
-    font_dir = res / "font"
-    for fname in ["inter_medium.ttf", "inter_semibold.ttf"]:
-        fp = font_dir / fname
-        if fp.exists():
-            fp.unlink()
-            print(f"  [POISTETTU] res/font/{fname}")
-            changed += 1
-        else:
-            print(f"  [OK - jo poistettu] res/font/{fname}")
-
-    inter_xml = font_dir / "inter.xml"
-    if inter_xml.exists():
-        cur, nl = read_text_keep_nl(inter_xml)
-        if cur.strip() != INTER_XML_CLEAN.strip():
-            write_text_keep_nl(inter_xml, INTER_XML_CLEAN, nl)
-            print("  [PÄIVITETTY] res/font/inter.xml")
-            changed += 1
-        else:
-            print("  [OK - jo sovellettu] res/font/inter.xml")
-    return changed
-
-
-def patch_and_prune_strings(root: Path) -> int:
+def remove_test_menu(root: Path) -> int:
+    pkg = root / "app/src/main/java/fi/numeron/vuorovahti"
     res = root / "app/src/main/res"
-    main_dir = root / "app/src/main"
     changed = 0
 
-    # 1. Lisää uudet merkkijonot molempiin strings.xml-tiedostoihin
-    for rel, entries in [
-        ("values/strings.xml", EN_STRINGS),
-        ("values-fi/strings.xml", FI_STRINGS),
-    ]:
-        p = res / rel
-        text, nl = read_text_keep_nl(p)
+    # 1. Poista piilotettu triggeri SettingsAboutTabBuilder.kt-tiedostosta
+    about_p = pkg / "SettingsAboutTabBuilder.kt"
+    if about_p.exists():
+        text, nl = read_text_keep_nl(about_p)
         orig = text
-        to_append = []
-        for k, v in entries:
-            line = f'    <string name="{k}">{v}</string>'
-            pat = re.compile(rf'^[ \t]*<string name="{re.escape(k)}"[^>]*>.*?</string>[ \t]*$', re.MULTILINE | re.DOTALL)
-            if pat.search(text):
-                text = pat.sub(lambda _m, rep=line: rep, text, count=1)
-            else:
-                to_append.append(line + "\n")
-        if to_append:
-            text = text.replace("</resources>", "".join(to_append) + "</resources>", 1)
+        text = re.sub(
+            r'\n[ \t]*// \[ANNOUNCEMENT_TEST_TRIGGER_START\][\s\S]*?// \[ANNOUNCEMENT_TEST_TRIGGER_END\]',
+            "",
+            text,
+        )
         if text != orig:
-            write_text_keep_nl(p, text, nl)
-            print(f"  [PÄIVITETTY] {rel} (uudet tekstit)")
+            write_text_keep_nl(about_p, text, nl)
+            print("  [POISTETTU TESTIVALIKKO] SettingsAboutTabBuilder.kt")
             changed += 1
+        else:
+            print("  [OK - jo poistettu] SettingsAboutTabBuilder.kt")
 
-    # 2. Skannaa koko app/src/main kaikki R.string.* ja @string/* viittaukset ja poista käyttämättömät
-    used_keys: set[str] = set()
-    for p in main_dir.rglob("*"):
-        if not p.is_file():
-            continue
-        if p.name == "strings.xml":
-            continue
-        if p.suffix not in (".kt", ".java", ".xml"):
-            continue
-        try:
-            content = p.read_text(encoding="utf-8")
-        except Exception:
-            continue
-        used_keys.update(re.findall(r"R\.string\.([a-zA-Z0-9_]+)", content))
-        used_keys.update(re.findall(r"@string/([a-zA-Z0-9_]+)", content))
+    # 2. Poista testivalikon metodit ja kytke ENABLE_TEST_MENU = false AppAnnouncementsHelper.kt:ssa
+    ann_p = pkg / "AppAnnouncementsHelper.kt"
+    if ann_p.exists():
+        text, nl = read_text_keep_nl(ann_p)
+        orig = text
+        text = text.replace("const val ENABLE_TEST_MENU = true", "const val ENABLE_TEST_MENU = false")
+        text = re.sub(
+            r'\n[ \t]*// \[ANNOUNCEMENT_TEST_CODE_START\][\s\S]*?// \[ANNOUNCEMENT_TEST_CODE_END\]\n?',
+            "\n",
+            text,
+        )
+        text = text.replace(
+            "        val forceAll = ENABLE_TEST_MENU && isDebugForceAllEnabled(context)",
+            "        val forceAll = false",
+        )
+        text = re.sub(r'^[ \t]*private const val PREF_DEBUG_FORCE_ALL = [^\n]+\n', "", text, flags=re.MULTILINE)
+        if text != orig:
+            write_text_keep_nl(ann_p, text, nl)
+            print("  [POISTETTU TESTIVALIKKO] AppAnnouncementsHelper.kt")
+            changed += 1
+        else:
+            print("  [OK - jo poistettu] AppAnnouncementsHelper.kt")
 
-    pruned_any: list[str] = []
+    # 3. Poista testivalikon merkkijonot molemmista strings.xml-tiedostoista
     for rel in ["values/strings.xml", "values-fi/strings.xml"]:
         p = res / rel
+        if not p.exists():
+            continue
         text, nl = read_text_keep_nl(p)
         orig = text
-        defined_keys = re.findall(r'<string name="([a-zA-Z0-9_]+)"', text)
-        unused_here = [k for k in defined_keys if k not in used_keys]
-        for k in unused_here:
+        for k in TEST_STRING_KEYS:
             pat = re.compile(rf'^[ \t]*<string name="{re.escape(k)}"[^>]*>.*?</string>[ \t]*\n?', re.MULTILINE | re.DOTALL)
             text = pat.sub("", text)
         if text != orig:
             write_text_keep_nl(p, text, nl)
-            if rel == "values/strings.xml":
-                pruned_any = unused_here
-            print(f"  [SIIVOTTU] {rel} (poistettu {len(unused_here)} käyttämätöntä merkkijonoa)")
+            print(f"  [POISTETTU TESTITEKSTIT] {rel}")
             changed += 1
         else:
-            print(f"  [OK - jo siivottu] {rel}")
+            print(f"  [OK - jo poistettu] {rel}")
 
-    if pruned_any:
-        print(f"  Poistetut merkkijonot: {', '.join(sorted(pruned_any))}")
-    return changed
+    print(f"\nTestitoiminnon poisto valmis! Muokattuja tiedostoja: {changed}.")
+    return 0
 
 
 def main() -> int:
@@ -1763,18 +1696,35 @@ def main() -> int:
         print("[VIRHE] Projektin juurihakemistoa ei löytynyt.")
         return 1
 
+    if "--remove-test-menu" in sys.argv[1:]:
+        return remove_test_menu(root)
+
     pkg = root / "app/src/main/java/fi/numeron/vuorovahti"
     res = root / "app/src/main/res"
     changed = 0
 
-    if write_extras_helper(pkg / "YearlyReportExtrasHelper.kt"):
+    for rel, entries in [
+        ("values/strings.xml", EN_STRINGS),
+        ("values-fi/strings.xml", FI_STRINGS),
+    ]:
+        p = res / rel
+        if not p.exists():
+            print(f"[VIRHE] Tiedostoa ei löytynyt: {rel}")
+            return 1
+        if patch_strings_xml(p, entries, rel):
+            changed += 1
+
+    if write_announcements_helper(pkg / "AppAnnouncementsHelper.kt"):
         changed += 1
 
     for fname, fn in [
-        ("NativeStampShiftLogic.kt", patch_stamp_shift_logic),
+        ("MainActivity.kt", patch_main_activity),
+        ("SettingsDialogHelper.kt", patch_settings_dialog_helper),
+        ("SettingsAboutTabBuilder.kt", patch_settings_about_tab_builder),
         ("NativeStampView.kt", patch_native_stamp_view),
-        ("YearlyReportHelper.kt", patch_yearly_report_helper),
-        ("CalendarSyncHelper.kt", patch_calendar_sync_helper),
+        ("DemoModeHelper.kt", lambda p: patch_clear_demo_state(p, "DemoModeHelper.kt")),
+        ("SettingsSystemHelper.kt", lambda p: patch_clear_demo_state(p, "SettingsSystemHelper.kt")),
+        ("YearlyReportHelper.kt", patch_yearly_pdf_allowances_fix),
     ]:
         p = pkg / fname
         if not p.exists():
@@ -1783,10 +1733,7 @@ def main() -> int:
         if fn(p):
             changed += 1
 
-    changed += cleanup_unused_fonts(res)
-    changed += patch_and_prune_strings(root)
-
-    print(f"\nValmis! Muokattuja/luotuja/poistettuja tiedostoja: {changed}.")
+    print(f"\nValmis! Muokattuja/luotuja tiedostoja: {changed}.")
     print("Huom: app/build.gradle.kts-versiota ei korotettu, koska build.yml hoitaa versionkorotuksen.")
     return 0
 
