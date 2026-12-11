@@ -133,6 +133,16 @@ class NativeStampView(
     private val imgBulletinIcon: ImageView
     private val imgBulletinChevron: ImageView
     private val btnDismissLatestBulletin: ImageButton
+    private val appBulletinsCard: LinearLayout
+    private val txtAppBulletinsCaption: TextView
+    private val appBulletinUnreadDot: View
+    private val btnAllAppBulletins: Button
+    private val appBulletinLatestRow: LinearLayout
+    private val txtAppBulletinTitle: TextView
+    private val txtAppBulletinMeta: TextView
+    private val imgAppBulletinIcon: ImageView
+    private val imgAppBulletinChevron: ImageView
+    private val btnDismissAppBulletin: ImageButton
 
     private val txtTodayCaption: TextView
     private val btnRefresh: ImageButton
@@ -702,7 +712,148 @@ class NativeStampView(
         )
         bulletinsCard.addView(bulletinLatestRow, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
 
-        content.addView(bulletinsCard, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        content.addView(
+            bulletinsCard,
+            LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = dp(12)
+            }
+        )
+
+        // === KORTTI 5: VUOROVAHDIN OMAT TIEDOTTEET ===
+        appBulletinsCard = LinearLayout(context).apply {
+            orientation = VERTICAL
+            setPadding(dp(16), dp(14), dp(16), dp(12))
+            visibility = View.GONE
+        }
+
+        val appBulletinsHeader = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, 0, 0, dp(6))
+        }
+        txtAppBulletinsCaption = TextView(context).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            setTypeface(typeface, Typeface.BOLD)
+            letterSpacing = 0.08f
+        }
+        appBulletinsHeader.addView(txtAppBulletinsCaption, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
+
+        appBulletinUnreadDot = View(context).apply {
+            visibility = View.GONE
+        }
+        appBulletinsHeader.addView(
+            appBulletinUnreadDot,
+            LayoutParams(dp(7), dp(7)).apply {
+                marginStart = dp(7)
+            }
+        )
+
+        appBulletinsHeader.addView(View(context), LayoutParams(0, 1, 1f))
+
+        btnAllAppBulletins = Button(context).apply {
+            visibility = View.GONE
+            isAllCaps = false
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            setTypeface(typeface, Typeface.BOLD)
+            background = UiStyleHelper.rippleTransparentBg(context, 10f)
+            setPadding(dp(8), dp(4), dp(4), dp(4))
+            minHeight = 0
+            minimumHeight = dp(32)
+            minWidth = 0
+            minimumWidth = 0
+            setOnClickListener {
+                if (AppAnnouncementsHelper.getVisibleAnnouncements(context).isEmpty()) return@setOnClickListener
+                UiStyleHelper.performTickHaptic(it)
+                AppAnnouncementsHelper.showAllAnnouncementsSheet(
+                    context = context,
+                    onStateChanged = { renderAppBulletinsCard() }
+                )
+            }
+        }
+        appBulletinsHeader.addView(btnAllAppBulletins, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
+        appBulletinsCard.addView(appBulletinsHeader, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+
+        appBulletinLatestRow = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = UiStyleHelper.rippleTransparentBg(context, 10f)
+            setPadding(dp(4), dp(8), dp(2), dp(6))
+            setOnClickListener {
+                val latest = AppAnnouncementsHelper.getVisibleAnnouncements(context).firstOrNull()
+                    ?: return@setOnClickListener
+                UiStyleHelper.performTickHaptic(it)
+                AppAnnouncementsHelper.showAnnouncementDetailSheet(
+                    context = context,
+                    item = latest,
+                    onStateChanged = { renderAppBulletinsCard() }
+                )
+            }
+        }
+
+        imgAppBulletinIcon = ImageView(context).apply {
+            scaleType = ImageView.ScaleType.CENTER_INSIDE
+            setPadding(dp(8), dp(8), dp(8), dp(8))
+        }
+        appBulletinLatestRow.addView(
+            imgAppBulletinIcon,
+            LayoutParams(dp(38), dp(38)).apply {
+                marginEnd = dp(12)
+            }
+        )
+
+        val appBulletinTextCol = LinearLayout(context).apply {
+            orientation = VERTICAL
+        }
+        txtAppBulletinTitle = TextView(context).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
+            setTypeface(typeface, Typeface.BOLD)
+            maxLines = 2
+            ellipsize = TextUtils.TruncateAt.END
+        }
+        appBulletinTextCol.addView(txtAppBulletinTitle, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+
+        txtAppBulletinMeta = TextView(context).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setPadding(0, dp(3), 0, 0)
+            UiStyleHelper.applyTabularNums(this)
+        }
+        appBulletinTextCol.addView(txtAppBulletinMeta, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+
+        appBulletinLatestRow.addView(appBulletinTextCol, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+
+        btnDismissAppBulletin = ImageButton(context).apply {
+            scaleType = ImageView.ScaleType.CENTER_INSIDE
+            setOnClickListener {
+                val latest = AppAnnouncementsHelper.getVisibleAnnouncements(context).firstOrNull()
+                    ?: return@setOnClickListener
+                UiStyleHelper.performTickHaptic(it)
+                AppAnnouncementsHelper.hideAnnouncement(context, latest)
+                renderAppBulletinsCard()
+                Toast.makeText(
+                    context,
+                    DemoModeHelper.str(context, R.string.ui_4ecdda68),
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+        }
+        appBulletinLatestRow.addView(
+            btnDismissAppBulletin,
+            LayoutParams(dp(34), dp(34)).apply {
+                marginStart = dp(6)
+            }
+        )
+
+        imgAppBulletinChevron = ImageView(context).apply {
+            scaleType = ImageView.ScaleType.CENTER_INSIDE
+        }
+        appBulletinLatestRow.addView(
+            imgAppBulletinChevron,
+            LayoutParams(dp(18), dp(18)).apply {
+                marginStart = dp(2)
+            }
+        )
+        appBulletinsCard.addView(appBulletinLatestRow, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        content.addView(appBulletinsCard, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         scroll.addView(content, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         swipeRefresh.addView(scroll)
         addView(swipeRefresh, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
@@ -752,6 +903,13 @@ class NativeStampView(
             fillHex = card,
             radiusDp = 16f,
             accentHex = accent,
+            strong = false
+        )
+        appBulletinsCard.background = UiStyleHelper.cardCornerAccentBg(
+            context = context,
+            fillHex = card,
+            radiusDp = 16f,
+            accentHex = UiStyleHelper.positiveTextHex(context),
             strong = false
         )
 
@@ -825,6 +983,27 @@ class NativeStampView(
             UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_nav_close, mutedHex, 15)
         )
         btnDismissLatestBulletin.background = UiStyleHelper.rippleTransparentBg(context, 99f)
+
+        val (posBgHex, posBdHex, posFgHex) = UiStyleHelper.positiveColors(context)
+        txtAppBulletinsCaption.setTextColor(mutedColor)
+        btnAllAppBulletins.setTextColor(accentColor)
+        txtAppBulletinTitle.setTextColor(strongColor)
+        txtAppBulletinMeta.setTextColor(mutedColor)
+        appBulletinUnreadDot.background = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(UiStyleHelper.parseColorCached(posFgHex))
+        }
+        imgAppBulletinIcon.setImageDrawable(
+            UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_bulletin_megaphone, posFgHex, 20)
+        )
+        imgAppBulletinIcon.background = UiStyleHelper.hairlineBg(context, posBgHex, 10f, posBdHex)
+        imgAppBulletinChevron.setImageDrawable(
+            UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_chevron_small, mutedHex)
+        )
+        btnDismissAppBulletin.setImageDrawable(
+            UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_nav_close, mutedHex, 15)
+        )
+        btnDismissAppBulletin.background = UiStyleHelper.rippleTransparentBg(context, 99f)
 
         btnRefresh.setImageDrawable(UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_refresh, accent))
         btnRefresh.background = UiStyleHelper.rippleHairlineBg(context, headerBtn, 99f, strokeHex = borderHex)
@@ -1114,6 +1293,8 @@ class NativeStampView(
         btnShowMore.text = DemoModeHelper.str(context, R.string.ui_942d7be7)
         txtBulletinsCaption.text = DemoModeHelper.str(context, R.string.ui_12952415)
         btnDismissLatestBulletin.contentDescription = DemoModeHelper.str(context, R.string.ui_d6f3ec95)
+        txtAppBulletinsCaption.text = DemoModeHelper.str(context, R.string.app_ann_card_caption)
+        btnDismissAppBulletin.contentDescription = DemoModeHelper.str(context, R.string.ui_d6f3ec95)
         renderBulletinsCard()
         updateOptionsToggleText()
     }
@@ -1296,6 +1477,7 @@ class NativeStampView(
             lastRenderedState = null
             currentBulletins = emptyList()
             bulletinsCard.visibility = View.GONE
+            appBulletinsCard.visibility = View.GONE
             btnPunch.isEnabled = true
             btnPunch.text = DemoModeHelper.str(context, R.string.ui_698c8260)
             val (priStart, priEnd) = UiStyleHelper.primaryButtonGradient(context)
@@ -1849,7 +2031,33 @@ class NativeStampView(
         }
     }
 
+    private fun renderAppBulletinsCard() {
+        val items = AppAnnouncementsHelper.getVisibleAnnouncements(context)
+        if (items.isEmpty()) {
+            appBulletinsCard.visibility = View.GONE
+            return
+        }
+        val latest = items.first()
+        txtAppBulletinsCaption.text = DemoModeHelper.str(context, R.string.app_ann_card_caption)
+        appBulletinUnreadDot.visibility = if (AppAnnouncementsHelper.isUnread(context, latest)) View.VISIBLE else View.GONE
+        if (items.size > 1) {
+            btnAllAppBulletins.text = DemoModeHelper.str(context, R.string.bulletins_show_all_count, items.size)
+            btnAllAppBulletins.visibility = View.VISIBLE
+        } else {
+            btnAllAppBulletins.visibility = View.GONE
+        }
+        txtAppBulletinTitle.text = latest.title
+        val tapHint = DemoModeHelper.str(context, R.string.ui_62d564a9)
+        txtAppBulletinMeta.text = if (latest.dateBadge.isNotBlank()) {
+            "${latest.dateBadge}  •  $tapHint"
+        } else {
+            tapHint
+        }
+        appBulletinsCard.visibility = View.VISIBLE
+    }
+
     private fun renderBulletinsCard() {
+        renderAppBulletinsCard()
         val items = NativeBulletinsSheet.filterVisibleBulletins(context, currentBulletins)
         if (items.isEmpty()) {
             bulletinsCard.visibility = View.GONE

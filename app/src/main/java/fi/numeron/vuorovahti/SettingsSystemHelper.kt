@@ -204,6 +204,7 @@ internal object SettingsSystemHelper {
         NumeronApiClient.clearStampPanelCaches(appCtx)
         NumeronRequestsApi.clearFormTemplateCache(appCtx)
         NativeBulletinsSheet.clearDemoState()
+        AppAnnouncementsHelper.clearDemoState()
         PeriodBalanceManager.clearAllBaselines(appCtx)
         YearlyArchiveStore.clearAll(appCtx)
         DayNotesManager.clearAllData(appCtx)

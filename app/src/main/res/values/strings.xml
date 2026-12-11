@@ -1123,4 +1123,11 @@
     <string name="yearly_commute_mode_walk">Walk</string>
     <string name="demo_extra_unit_1">Service Home Koivula</string>
     <string name="demo_extra_unit_2">Rehab Ward Kuusi</string>
+    <string name="app_ann_card_caption">VUOROVAHTI NOTICE</string>
+    <string name="app_ann_sheet_kicker">VUOROVAHTI NOTICE</string>
+    <string name="app_ann_all_kicker">VUOROVAHTI NOTICES (%1$d)</string>
+    <string name="app_ann_yearly_badge">Vuorovahti</string>
+    <string name="app_ann_yearly_title">Your %1$d Yearly Report is ready</string>
+    <string name="app_ann_yearly_body">Your %1$d work hours, shift split, traveled commutes, and year fun facts are ready to review.\n\nYou can find the report anytime via:\nShifts tab → top-right menu (⋯) → Yearly &amp; commute report.\n\nYou can also open it directly using the button below, or hide this notice.</string>
+    <string name="app_ann_yearly_open_btn">Open %1$d Yearly Report</string>
 </resources>

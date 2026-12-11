@@ -1947,6 +1947,7 @@ object DemoModeHelper {
         CalendarSyncHelper.clearCachedShifts(appCtx)
         clearDemoHistoryMemoryCache()
         NativeBulletinsSheet.clearDemoState()
+        AppAnnouncementsHelper.clearDemoState()
         DayNotesManager.clearDemoData(appCtx)
         ShiftAllowanceHelper.clearDemoSalarySettings(appCtx)
         val prefs = appCtx.numeronPrefs()

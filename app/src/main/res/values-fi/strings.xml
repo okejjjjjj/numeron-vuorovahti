@@ -1123,4 +1123,11 @@
     <string name="yearly_commute_mode_walk">Kävely</string>
     <string name="demo_extra_unit_1">Palvelutalo Koivula</string>
     <string name="demo_extra_unit_2">Kuntoutusosasto Kuusi</string>
+    <string name="app_ann_card_caption">VUOROVAHDIN TIEDOTE</string>
+    <string name="app_ann_sheet_kicker">VUOROVAHDIN TIEDOTE</string>
+    <string name="app_ann_all_kicker">VUOROVAHDIN TIEDOTTEET (%1$d)</string>
+    <string name="app_ann_yearly_badge">Vuorovahti</string>
+    <string name="app_ann_yearly_title">Vuoden %1$d vuosikooste on valmiina</string>
+    <string name="app_ann_yearly_body">Vuoden %1$d työtunnit, vuorojakauma, kuljetut työmatkat ja vuoden nippelit ovat nyt tarkasteltavissa.\n\nLöydät vuosikoosteen milloin tahansa näin:\nVuorot-välilehti → oikean yläkulman valikko (⋯) → Vuosi- ja työmatkakooste.\n\nVoit myös avata koosteen suoraan alla olevasta painikkeesta tai piilottaa tämän tiedotteen.</string>
+    <string name="app_ann_yearly_open_btn">Avaa vuoden %1$d vuosikooste</string>
 </resources>
