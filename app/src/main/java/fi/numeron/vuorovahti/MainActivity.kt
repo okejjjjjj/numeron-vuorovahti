@@ -265,6 +265,8 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    internal fun ensureNativeStampViewForRequest(): NativeStampView = ensureNativeStampView()
+
     private fun ensureNativeStampView(): NativeStampView {
         nativeStampView?.let { return it }
         val v = NativeStampView(

@@ -1056,4 +1056,8 @@
     <string name="past_fetch_cancel_btn">Cancel</string>
     <string name="past_fetch_cancelled">Fetch cancelled.</string>
     <string name="past_fetch_exit_blocked">Past entries fetch is running. Wait or cancel it first.</string>
+    <string name="bulletin_cal_conflicts_title">Calendar events during locking period (%1$d)</string>
+    <string name="bulletin_cal_conflict_untitled">Calendar event</string>
+    <string name="bulletin_cal_conflict_add_req">Tap to add request for this date →</string>
+    <string name="bulletin_cal_conflicts_more">+ %1$d more events in period</string>
 </resources>

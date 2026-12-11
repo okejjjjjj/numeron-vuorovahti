@@ -1056,4 +1056,8 @@
     <string name="past_fetch_cancel_btn">Peruuta</string>
     <string name="past_fetch_cancelled">Haku peruutettu.</string>
     <string name="past_fetch_exit_blocked">Menneiden merkintöjen haku on kesken. Odota tai peruuta haku.</string>
+    <string name="bulletin_cal_conflicts_title">Kalenterimerkinnät lukittautuvalla jaksolla (%1$d)</string>
+    <string name="bulletin_cal_conflict_untitled">Kalenterimerkintä</string>
+    <string name="bulletin_cal_conflict_add_req">Napauta lisätäksesi toiveen tälle päivälle →</string>
+    <string name="bulletin_cal_conflicts_more">+ %1$d muuta merkintää jaksolla</string>
 </resources>

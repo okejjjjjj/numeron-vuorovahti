@@ -450,6 +450,104 @@ internal object NativeBulletinsSheet {
             )
         }
 
+        val syncCalEnabled = !DemoModeHelper.isDemoEnabled(context) &&
+            context.numeronPrefs().getBoolean("sync_calendar_enabled", false)
+        val periodConflicts = if (syncCalEnabled && parsedDeadline != null) {
+            CalendarSyncHelper.findConflictsInRange(context, parsedDeadline.periodStart, parsedDeadline.periodEnd)
+        } else {
+            emptyList()
+        }
+        if (periodConflicts.isNotEmpty()) {
+            val (warnBgHex, warnBdHex, warnFgHex) = UiStyleHelper.warningColors(context)
+            val warnColor = UiStyleHelper.parseColorCached(warnFgHex)
+            val conflictCard = LinearLayout(context).apply {
+                orientation = VERTICAL
+                background = UiStyleHelper.hairlineBg(context, warnBgHex, 12f, warnBdHex)
+                setPadding(dp(12), dp(10), dp(12), dp(10))
+            }
+            conflictCard.addView(
+                TextView(context).apply {
+                    text = DemoModeHelper.str(context, R.string.bulletin_cal_conflicts_title, periodConflicts.size)
+                    setTextColor(warnColor)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                    setTypeface(typeface, Typeface.BOLD)
+                    UiStyleHelper.applyTabularNums(this)
+                }
+            )
+            val weekdays = ShiftDomainUtils.getWeekdaysShort(context)
+            for (ev in periodConflicts.take(8)) {
+                val dow = weekdays[ev.date.dayOfWeek.value - 1]
+                val dateLabel = "$dow ${ev.date.format(ShiftDomainUtils.FMT_DATE_SINGLE)}"
+                val evTitleSafe = ev.title.ifBlank { DemoModeHelper.str(context, R.string.bulletin_cal_conflict_untitled) }
+                val row = LinearLayout(context).apply {
+                    orientation = HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    background = UiStyleHelper.rippleHairlineBg(context, cardAltHex, 10f, strokeHex = null)
+                    setPadding(dp(10), dp(7), dp(10), dp(7))
+                    setOnClickListener {
+                        UiStyleHelper.performTickHaptic(it)
+                        navigatingToCalendar = true
+                        dialog.dismiss()
+                        val stampView = (context as? MainActivity)?.ensureNativeStampViewForRequest()
+                        if (stampView != null) {
+                            stampView.openRequestFormSheetInternal(
+                                requestId = null,
+                                preselectedDate = ev.date,
+                                preselectedTypeId = null
+                            )
+                        } else {
+                            onOpenCalendarDate?.invoke(ev.date)
+                        }
+                    }
+                }
+                val infoCol = LinearLayout(context).apply { orientation = VERTICAL }
+                infoCol.addView(
+                    TextView(context).apply {
+                        text = "$dateLabel  •  $evTitleSafe"
+                        setTextColor(primaryColor)
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                        setTypeface(typeface, Typeface.BOLD)
+                        UiStyleHelper.applyTabularNums(this)
+                    }
+                )
+                infoCol.addView(
+                    TextView(context).apply {
+                        text = DemoModeHelper.str(context, R.string.bulletin_cal_conflict_add_req)
+                        setTextColor(warnColor)
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                        setTypeface(typeface, Typeface.BOLD)
+                    }
+                )
+                row.addView(infoCol, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+                val chev = ImageView(context).apply {
+                    setImageDrawable(UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_chevron_small, UiStyleHelper.textMutedHex(context)))
+                }
+                row.addView(chev, LayoutParams(dp(16), dp(16)))
+                conflictCard.addView(
+                    row,
+                    LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                        topMargin = dp(6)
+                    }
+                )
+            }
+            if (periodConflicts.size > 8) {
+                conflictCard.addView(
+                    TextView(context).apply {
+                        text = DemoModeHelper.str(context, R.string.bulletin_cal_conflicts_more, periodConflicts.size - 8)
+                        setTextColor(mutedColor)
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                        setPadding(0, dp(4), 0, 0)
+                        UiStyleHelper.applyTabularNums(this)
+                    }
+                )
+            }
+            root.addView(
+                conflictCard,
+                LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                    bottomMargin = dp(12)
+                }
+            )
+        }
         val bodySpanned = formatBulletinSpanned(context, item.htmlBody)
         val bodyCard = LinearLayout(context).apply {
             orientation = VERTICAL

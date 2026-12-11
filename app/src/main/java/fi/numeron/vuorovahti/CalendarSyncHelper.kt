@@ -827,6 +827,92 @@ object CalendarSyncHelper {
         return parsed
     }
 
+    data class CalendarConflictEvent(
+        val eventId: Long,
+        val title: String,
+        val date: LocalDate,
+        val isAllDay: Boolean,
+        val startMs: Long,
+        val endMs: Long
+    )
+
+    fun findConflictsInRange(
+        context: Context,
+        rangeStart: LocalDate,
+        rangeEnd: LocalDate,
+        calendarIdOverride: Long? = null
+    ): List<CalendarConflictEvent> {
+        if (rangeEnd.isBefore(rangeStart)) return emptyList()
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CALENDAR) != PackageManager.PERMISSION_GRANTED) {
+            return emptyList()
+        }
+        val calId = calendarIdOverride ?: getTargetCalendarId(context) ?: return emptyList()
+        val zone = ZoneId.systemDefault()
+        val userTag = getUserTag(context)
+
+        val rangeStartLocalMs = rangeStart.atStartOfDay(zone).toInstant().toEpochMilli()
+        val rangeEndLocalMs = rangeEnd.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+        val rangeStartUtcMs = rangeStart.atStartOfDay().toInstant(ZoneOffset.UTC).toEpochMilli()
+        val rangeEndUtcMs = rangeEnd.plusDays(1).atStartOfDay().toInstant(ZoneOffset.UTC).toEpochMilli()
+        val queryMinStartMs = minOf(rangeStartLocalMs, rangeStartUtcMs)
+        val queryMaxEndMs = maxOf(rangeEndLocalMs, rangeEndUtcMs)
+
+        val projection = arrayOf(
+            CalendarContract.Events._ID,
+            CalendarContract.Events.TITLE,
+            CalendarContract.Events.DESCRIPTION,
+            CalendarContract.Events.DTSTART,
+            CalendarContract.Events.DTEND,
+            CalendarContract.Events.ALL_DAY
+        )
+        val selection = "${CalendarContract.Events.CALENDAR_ID} = ? AND " +
+            "${CalendarContract.Events.DTEND} > ? AND " +
+            "${CalendarContract.Events.DTSTART} < ? AND " +
+            "${CalendarContract.Events.DELETED} = 0"
+        val selectionArgs = arrayOf(calId.toString(), queryMinStartMs.toString(), queryMaxEndMs.toString())
+
+        val results = mutableListOf<CalendarConflictEvent>()
+        try {
+            context.contentResolver.query(CalendarContract.Events.CONTENT_URI, projection, selection, selectionArgs, null)?.use { c ->
+                while (c.moveToNext()) {
+                    val id = c.getLong(0)
+                    val title = c.getString(1)?.trim().orEmpty()
+                    val desc = c.getString(2).orEmpty()
+                    val sMs = c.getLong(3)
+                    val eMs = c.getLong(4)
+                    val allDay = c.getInt(5) == 1
+
+                    if (belongsToCurrentUser(desc, title, userTag)) continue
+
+                    if (allDay) {
+                        val evStart = Instant.ofEpochMilli(sMs).atZone(ZoneOffset.UTC).toLocalDate()
+                        val evEndIncl = Instant.ofEpochMilli(eMs).atZone(ZoneOffset.UTC).toLocalDate().minusDays(1)
+                        val effEnd = if (evEndIncl.isBefore(evStart)) evStart else evEndIncl
+                        var d = maxOf(evStart, rangeStart)
+                        val lastD = minOf(effEnd, rangeEnd)
+                        while (!d.isAfter(lastD)) {
+                            results.add(CalendarConflictEvent(id, title, d, true, sMs, eMs))
+                            d = d.plusDays(1)
+                        }
+                    } else {
+                        val evStart = Instant.ofEpochMilli(sMs).atZone(zone).toLocalDate()
+                        val evEnd = Instant.ofEpochMilli(
+                            if (eMs > sMs) eMs - 1L else sMs
+                        ).atZone(zone).toLocalDate()
+                        var d = maxOf(evStart, rangeStart)
+                        val lastD = minOf(evEnd, rangeEnd)
+                        while (!d.isAfter(lastD)) {
+                            results.add(CalendarConflictEvent(id, title, d, false, sMs, eMs))
+                            d = d.plusDays(1)
+                        }
+                    }
+                }
+            }
+        } catch (_: Exception) {
+        }
+        return results.sortedWith(compareBy<CalendarConflictEvent> { it.date }.thenBy { it.startMs })
+    }
+
     private fun queryFutureOwnedEventIds(
         context: Context,
         calendarId: Long,
