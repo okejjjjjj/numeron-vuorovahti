@@ -1,24 +1,22 @@
 #!/usr/bin/env python3
-# Numeron Vuorovahti - Viikkonäkymän kuluvan päivän korostus, vuosikoosteen tietojen haku & 24 kk säilytys (patch.py)
+# Numeron Vuorovahti - Moderni vuosikoosteen PDF-ulkoasu ja sovelluksen Inter-fontti (patch.py)
 #
-# 1. NativeShiftsWeekListSheet.kt:
-#    - Korostaa kuluvan päivän (`isToday`) selkeästi `todayCellHex`-taustalla, `accentHex`-reunuksella
-#      ja päivämäärän viereisellä "Tänään"-pillerillä (`R.string.ui_0f2d125f`).
-#    - Korostaa valitun muun päivän (`isSelectedDay`) selkeämmin `todayCellHex`-taustalla ja vahvalla
-#      kulmakorostuksella, ja vierittää automaattisesti kuluvaan päivään kun viikkoa selataan.
-# 2. ShiftSyncCoordinator.kt & YearlyReportHelper.kt:
-#    - Lisää `ShiftSyncCoordinator.fetchYearMonths(...)`, joka hakee valitun vuoden puuttuvat kuukaudet
-#      rinnakkaisesti (4 säiettä) paikalliseen välimuistiin koskematta Google-kalenteriin.
-#    - Sallii vuosikoosteessa selaamisen edellisiin vuosiin (5 vuoden ikkuna) myös ilman aiempaa välimuistia.
-#    - Näyttää vuosikoosteessa "Hae vuoden YYYY tiedot" / "Hae puuttuvat kuukaudet (X kk)" -napin,
-#      jolla puuttuvat kuukaudet voi hakea suoraan koosteesta edistymisnäytöllä.
-# 3. 24 kuukauden säilytysaika sovelluksen laajuisesti:
-#    - ShiftReminderReceiver.kt: kuukausivälimuistien siivousraja 12 kk -> 24 kk.
-#    - NativeShiftsSearchSheet.kt: kalenterihaun latausikkuna -12L..5L -> -24L..5L.
-#    - PeriodBalanceManager.kt: jäädytettyjen jaksoyhteenvetojen säilytys 450 pv -> 730 pv (24 kk).
-#    - ShiftSyncCoordinator.kt: `BALANCE_SNAPSHOT_MAX_AGE_MONTHS` 15L -> 24L.
-# 4. values/strings.xml & values-fi/strings.xml:
-#    - Lisää vuosikoosteen hakupainikkeen, edistymisen ja virheen tekstit (FI/EN).
+# 1. UiStyleHelper.kt:
+#    - Laajentaa `PdfPrintColors`-palettia paperille optimoiduilla, sovelluksen pohjoismaiseen
+#      slate-värimaailmaan sointuvilla sävyillä (otsikkokortti, KPI-kortit, reunukset,
+#      korostussininen ja vaalea yksikköpaletti).
+# 2. YearlyReportHelper.kt:
+#    - Ottaa PDF:ssä käyttöön sovelluksen oman Inter-fontin (`R.font.inter_regular` & `R.font.inter_bold`)
+#      ja tasalevyiset numerot (`fontFeatureSettings = "tnum"`).
+#    - Uudistaa `exportPdf`-asettelun moderniksi A4-raportiksi:
+#      * Yläosan pyöristetty otsikkokortti korostusraidalla ja vuosilukupillerillä
+#      * 4 rinnakkaista KPI-tunnuslukukorttia (työpäivät + keskiarvo, tunnit + vuorot, poissaolot, työmatkat/kuukaudet)
+#      * Vektoridonitsikaavio käyttäjän omilla vuoroväreillä + osuuspalkit ja selitteet
+#      * Toimipistekortti pinotulla suhdepalkilla ja siistillä taulukolla (leveysmitattu katkaisu)
+#      * Kuljettujen työmatkojen kortti korostetulla yhteensä-rivillä
+#      * Alatunniste sivunumerolla ja välimuistihuomautuksella
+# 3. values/strings.xml & values-fi/strings.xml:
+#    - Lisää PDF:n uudet lokalisoidut otsikot (FI/EN).
 #
 # Huom: app/build.gradle.kts-versiota ei koroteta, koska .github/workflows/build.yml hoitaa versionkorotuksen.
 
@@ -52,135 +50,564 @@ def write_text_keep_nl(path: Path, content: str, nl: str) -> None:
     path.write_bytes(out.encode("utf-8"))
 
 
-FETCH_YEAR_MONTHS_KT = r'''    /**
-     * Hakee valitun vuoden puuttuvat kuukaudet (esim. edellisen vuoden vuosikoostetta varten)
-     * paikalliseen kuukausivälimuistiin ja työvuorovälimuistiin. Ei koske Google-kalenteriin.
-     */
-    suspend fun fetchYearMonths(
-        context: Context,
-        baseUrl: String,
-        year: Int,
-        months: List<Int>,
-        onProgress: (done: Int, total: Int) -> Unit
-    ): PastFetchResult = withContext(Dispatchers.IO) {
-        if (baseUrl.isBlank() || DemoModeHelper.isDemoEnabled(context)) {
-            return@withContext PastFetchResult(0, 0, 0, authOrNetworkFailed = true)
-        }
+PDF_COLORS_BLOCK = r'''    data class PdfPrintColors(
+        val title: Int,
+        val subtitle: Int,
+        val section: Int,
+        val body: Int,
+        val bold: Int,
+        val line: Int,
+        val muted: Int,
+        val headerBg: Int,
+        val accent: Int,
+        val accentSoft: Int,
+        val onAccent: Int,
+        val cardBg: Int,
+        val cardBorder: Int,
+        val unitPalette: IntArray
+    )
 
-        try {
-            val appCtx = context.applicationContext
-            val nowYm = YearMonth.now()
-            val balanceCutoffYm = nowYm.minusMonths(BALANCE_SNAPSHOT_MAX_AGE_MONTHS)
-            val targetMonths = months
-                .filter { it in 1..12 }
-                .distinct()
-                .sorted()
-                .map { YearMonth.of(year, it) }
-                .filter { !it.isAfter(nowYm) }
+    fun pdfPrintColors(): PdfPrintColors = PdfPrintColors(
+        title = parseColorCached("#0F172A"),
+        subtitle = parseColorCached("#475569"),
+        section = parseColorCached("#256B9A"),
+        body = parseColorCached("#1E293B"),
+        bold = parseColorCached("#0F172A"),
+        line = parseColorCached("#DCE5EF"),
+        muted = parseColorCached("#64748B"),
+        headerBg = parseColorCached("#EEF4FA"),
+        accent = parseColorCached("#256B9A"),
+        accentSoft = parseColorCached("#E4EFF7"),
+        onAccent = parseColorCached("#FFFFFF"),
+        cardBg = parseColorCached("#F8FAFC"),
+        cardBorder = parseColorCached("#DCE5EF"),
+        unitPalette = intArrayOf(
+            parseColorCached("#3B6E9C"),
+            parseColorCached("#2F7E74"),
+            parseColorCached("#B08338"),
+            parseColorCached("#755A99"),
+            parseColorCached("#A85562"),
+            parseColorCached("#56657A")
+        )
+    )'''
+EXPORT_PDF_KT = r'''    fun exportPdf(context: Context, report: YearlyReportData) {
+        if (isExporting) return
+        isExporting = true
+        val appCtx = context.applicationContext
+        AppCoroutines.launchIo {
+            val outFile = try {
+                val pdf = PdfDocument()
+                try {
+                    val en = DemoModeHelper.isEnglish(appCtx)
+                    val pageW = 595
+                    val pageH = 842
+                    val margin = 36f
+                    val contentW = pageW - margin * 2f
+                    val rightEdge = pageW - margin
+                    val footerTopY = pageH - 38f
+                    var pageNum = 1
 
-            if (targetMonths.isEmpty()) {
-                return@withContext PastFetchResult(0, 0, 0, authOrNetworkFailed = false)
-            }
+                    val fontRegular = try {
+                        appCtx.resources.getFont(R.font.inter_regular)
+                    } catch (_: Exception) {
+                        Typeface.DEFAULT
+                    }
+                    val fontBold = try {
+                        appCtx.resources.getFont(R.font.inter_bold)
+                    } catch (_: Exception) {
+                        Typeface.create(fontRegular, Typeface.BOLD)
+                    }
 
-            val totalMonths = targetMonths.size
-            val collectorLock = Any()
-            val fetchedMonths = LinkedHashSet<YearMonth>(totalMonths)
-            val rawShifts = mutableListOf<WorkShift>()
-            val processedCounter = AtomicInteger(0)
-            val hadNetworkFailure = AtomicBoolean(false)
+                    val pdfColors = UiStyleHelper.pdfPrintColors()
+                    val prefs = appCtx.numeronPrefs()
+                    val morningRgb = prefs.getInt("color_morning_rgb", SettingsDialogHelper.DEFAULT_MORNING_RGB)
+                    val eveningRgb = prefs.getInt("color_evening_rgb", SettingsDialogHelper.DEFAULT_EVENING_RGB)
+                    val nightRgb = prefs.getInt("color_night_rgb", SettingsDialogHelper.DEFAULT_NIGHT_RGB)
 
-            onProgress(0, totalMonths)
+                    fun makePaint(
+                        sizePt: Float,
+                        colorInt: Int,
+                        bold: Boolean = false,
+                        tabular: Boolean = false,
+                        align: Paint.Align = Paint.Align.LEFT,
+                        letterSp: Float = 0f
+                    ): Paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        textSize = sizePt
+                        color = colorInt
+                        typeface = if (bold) fontBold else fontRegular
+                        textAlign = align
+                        if (tabular) fontFeatureSettings = "tnum"
+                        if (letterSp != 0f) letterSpacing = letterSp
+                    }
 
-            if (SessionCookieStore.getCookieMap(appCtx, baseUrl).isEmpty()) {
-                if (!BackgroundAuthHelper.ensureAuthenticatedSession(appCtx)) {
-                    return@withContext PastFetchResult(
-                        fetchedMonths = 0,
-                        totalMonths = totalMonths,
-                        commentDatesCount = 0,
-                        authOrNetworkFailed = true
-                    )
-                }
-            }
+                    fun ellipsize(raw: String, paint: Paint, maxW: Float): String {
+                        if (paint.measureText(raw) <= maxW) return raw
+                        val ellipsis = "…"
+                        val target = (maxW - paint.measureText(ellipsis)).coerceAtLeast(8f)
+                        var lo = 0
+                        var hi = raw.length
+                        while (lo < hi) {
+                            val mid = (lo + hi + 1) / 2
+                            if (paint.measureText(raw, 0, mid) <= target) lo = mid else hi = mid - 1
+                        }
+                        return raw.substring(0, lo).trimEnd() + ellipsis
+                    }
 
-            val semaphore = Semaphore(PAST_FETCH_CONCURRENCY)
-            coroutineScope {
-                targetMonths.map { ym ->
-                    async(Dispatchers.IO) {
-                        semaphore.withPermit {
-                            try {
-                                val html = BackgroundAuthHelper
-                                    .fetchAuthenticatedPagesAllowPartial(appCtx, listOf(buildMonthUrl(baseUrl, ym)))
-                                    ?.firstOrNull()
-                                if (!html.isNullOrBlank()) {
-                                    val doc = Jsoup.parse(html)
-                                    val parsed = NumeronParser.parseCalendarDoc(doc)
-                                    if (parsed != null) {
-                                        val displayData = NumeronParser.parseMonthForDisplayDoc(doc)
-                                        val shouldRecordBalance = !ym.isBefore(balanceCutoffYm)
-                                        synchronized(collectorLock) {
-                                            if (displayData != null) {
-                                                NumeronCacheStore.saveMonthDisplayCache(appCtx, displayData)
-                                                if (shouldRecordBalance) {
-                                                    PeriodBalanceManager.recordMonthSnapshot(appCtx, displayData)
-                                                }
-                                            }
-                                            fetchedMonths.add(ym)
-                                            rawShifts.addAll(parsed)
-                                        }
-                                    }
-                                } else {
-                                    hadNetworkFailure.set(true)
-                                }
-                            } catch (ce: CancellationException) {
-                                throw ce
-                            } catch (_: Throwable) {
-                                hadNetworkFailure.set(true)
-                            } finally {
-                                onProgress(processedCounter.incrementAndGet(), totalMonths)
-                            }
+                    val brandPaint = makePaint(8.5f, pdfColors.accent, bold = true, letterSp = 0.08f)
+                    val titlePaint = makePaint(18f, pdfColors.title, bold = true)
+                    val subPaint = makePaint(9.5f, pdfColors.subtitle, tabular = true)
+                    val yearBadgePaint = makePaint(18f, pdfColors.onAccent, bold = true, tabular = true, align = Paint.Align.CENTER)
+                    val secPaint = makePaint(9.5f, pdfColors.section, bold = true, letterSp = 0.07f)
+                    val kpiLabelPaint = makePaint(7.8f, pdfColors.muted, bold = true, letterSp = 0.05f)
+                    val kpiValuePaint = makePaint(16f, pdfColors.title, bold = true, tabular = true)
+                    val kpiAccentValuePaint = makePaint(15f, pdfColors.accent, bold = true, tabular = true)
+                    val kpiSubPaint = makePaint(8.5f, pdfColors.subtitle, tabular = true)
+                    val bodyPaint = makePaint(10f, pdfColors.body)
+                    val boldPaint = makePaint(10f, pdfColors.bold, bold = true)
+                    val rightBoldPaint = makePaint(10f, pdfColors.bold, bold = true, tabular = true, align = Paint.Align.RIGHT)
+                    val rightBodyPaint = makePaint(9.5f, pdfColors.subtitle, tabular = true, align = Paint.Align.RIGHT)
+                    val totalValuePaint = makePaint(12f, pdfColors.accent, bold = true, tabular = true, align = Paint.Align.RIGHT)
+                    val donutBigPaint = makePaint(15f, pdfColors.title, bold = true, tabular = true, align = Paint.Align.CENTER)
+                    val donutSubPaint = makePaint(8.2f, pdfColors.muted, align = Paint.Align.CENTER)
+                    val footerLeftPaint = makePaint(8f, pdfColors.muted)
+                    val footerRightPaint = makePaint(8f, pdfColors.muted, tabular = true, align = Paint.Align.RIGHT)
+
+                    val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+                    val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        style = Paint.Style.STROKE
+                        strokeWidth = 0.85f
+                        color = pdfColors.cardBorder
+                    }
+                    val linePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        color = pdfColors.line
+                        strokeWidth = 0.75f
+                    }
+
+                    var page = pdf.startPage(PdfDocument.PageInfo.Builder(pageW, pageH, pageNum).create())
+                    var canvas = page.canvas
+                    var y = margin
+
+                    fun drawFooter(c: Canvas, pNum: Int) {
+                        c.drawLine(margin, footerTopY, rightEdge, footerTopY, linePaint)
+                        val hintText = DemoModeHelper.str(appCtx, R.string.yearly_cache_hint)
+                        c.drawText(ellipsize(hintText, footerLeftPaint, contentW - 70f), margin, footerTopY + 14f, footerLeftPaint)
+                        c.drawText(DemoModeHelper.str(appCtx, R.string.yearly_pdf_page_num, pNum), rightEdge, footerTopY + 14f, footerRightPaint)
+                    }
+
+                    fun startNextPage() {
+                        drawFooter(canvas, pageNum)
+                        pdf.finishPage(page)
+                        pageNum++
+                        page = pdf.startPage(PdfDocument.PageInfo.Builder(pageW, pageH, pageNum).create())
+                        canvas = page.canvas
+                        y = margin + 6f
+                    }
+
+                    fun ensureSpace(needed: Float) {
+                        if (y + needed > footerTopY - 12f) {
+                            startNextPage()
                         }
                     }
-                }.awaitAll()
+
+                    fun drawCardBox(left: Float, top: Float, right: Float, bottom: Float, bgColor: Int, radius: Float = 10f) {
+                        val rect = RectF(left, top, right, bottom)
+                        fillPaint.color = bgColor
+                        canvas.drawRoundRect(rect, radius, radius, fillPaint)
+                        strokePaint.color = pdfColors.cardBorder
+                        canvas.drawRoundRect(rect, radius, radius, strokePaint)
+                    }
+
+                    // 1. Otsikkokortti
+                    val headerH = 78f
+                    val headerRect = RectF(margin, y, rightEdge, y + headerH)
+                    val headerPath = Path().apply { addRoundRect(headerRect, 12f, 12f, Path.Direction.CW) }
+                    fillPaint.color = pdfColors.headerBg
+                    canvas.drawPath(headerPath, fillPaint)
+                    val saveHdr = canvas.save()
+                    canvas.clipPath(headerPath)
+                    fillPaint.color = pdfColors.accent
+                    canvas.drawRect(margin, y, margin + 5f, y + headerH, fillPaint)
+                    canvas.restoreToCount(saveHdr)
+                    strokePaint.color = pdfColors.cardBorder
+                    canvas.drawPath(headerPath, strokePaint)
+
+                    val badgeW = 78f
+                    val badgeH = 38f
+                    val badgeLeft = rightEdge - 16f - badgeW
+                    val badgeTop = y + (headerH - badgeH) / 2f
+                    fillPaint.color = pdfColors.accent
+                    canvas.drawRoundRect(RectF(badgeLeft, badgeTop, badgeLeft + badgeW, badgeTop + badgeH), 10f, 10f, fillPaint)
+                    val yearFm = yearBadgePaint.fontMetrics
+                    val yearCy = badgeTop + badgeH / 2f - (yearFm.ascent + yearFm.descent) / 2f
+                    canvas.drawText(report.year.toString(), badgeLeft + badgeW / 2f, yearCy, yearBadgePaint)
+
+                    val hdrTextX = margin + 18f
+                    val hdrMaxW = (badgeLeft - hdrTextX - 14f).coerceAtLeast(120f)
+                    canvas.drawText(
+                        ellipsize(DemoModeHelper.str(appCtx, R.string.app_name).uppercase(Locale.getDefault()), brandPaint, hdrMaxW),
+                        hdrTextX,
+                        y + 22f,
+                        brandPaint
+                    )
+                    canvas.drawText(
+                        ellipsize(DemoModeHelper.str(appCtx, R.string.yearly_report_title), titlePaint, hdrMaxW),
+                        hdrTextX,
+                        y + 45f,
+                        titlePaint
+                    )
+                    val generatedDate = LocalDate.now().format(ShiftDomainUtils.FMT_DATE_PADDED)
+                    val coveredLabel = "${DemoModeHelper.str(appCtx, R.string.yearly_stat_months_covered)}: ${report.coveredMonths} / 12"
+                    canvas.drawText(
+                        ellipsize("$generatedDate  •  $coveredLabel", subPaint, hdrMaxW),
+                        hdrTextX,
+                        y + 63f,
+                        subPaint
+                    )
+                    y += headerH + 16f
+
+                    // Lasketaan työmatkat jo etukäteen KPI-kortteja ja työmatkaosiota varten
+                    val commuteMapPdf = getUnitCommuteKmMap(appCtx)
+                    val commutePdfRows = report.units.mapNotNull { u ->
+                        val oneWay = commuteMapPdf[u.unitName] ?: return@mapNotNull null
+                        Triple(u, oneWay, u.workedDays * 2.0 * oneWay)
+                    }
+                    val grandKmPdf = commutePdfRows.sumOf { it.third }
+                    val totalHoursStr = PeriodBalanceManager.formatHoursDecimal(report.totalMinutes, en)
+                    val shiftWord = DemoModeHelper.str(appCtx, if (report.totalShifts == 1) R.string.shift_word_one else R.string.shift_word_many)
+                    val avgPerDayStr = if (report.workedDays > 0) {
+                        val avgMin = (report.totalMinutes.toDouble() / report.workedDays).toInt()
+                        val unitStr = if (en) "h / d" else "h / pv"
+                        "${PeriodBalanceManager.formatHoursDecimal(avgMin, en)} $unitStr"
+                    } else {
+                        "—"
+                    }
+                    val totalAbsences = report.sickDays + report.otherAbsenceDays
+
+                    // 2. KPI-tunnuslukukortit (4 rinnakkaista korttia)
+                    val kpiGap = 10f
+                    val kpiW = (contentW - kpiGap * 3f) / 4f
+                    val kpiH = 66f
+                    val kpiItems = listOf(
+                        Triple(
+                            DemoModeHelper.str(appCtx, R.string.yearly_stat_worked_days),
+                            "${report.workedDays}",
+                            avgPerDayStr
+                        ),
+                        Triple(
+                            DemoModeHelper.str(appCtx, R.string.yearly_stat_shifts_hours),
+                            "$totalHoursStr h",
+                            "${report.totalShifts} $shiftWord"
+                        ),
+                        Triple(
+                            DemoModeHelper.str(appCtx, R.string.yearly_pdf_absences_label),
+                            "$totalAbsences",
+                            DemoModeHelper.str(appCtx, R.string.yearly_pdf_absences_sub, report.sickDays, report.otherAbsenceDays)
+                        ),
+                        if (commutePdfRows.isNotEmpty()) {
+                            Triple(
+                                DemoModeHelper.str(appCtx, R.string.yearly_pdf_commute_short),
+                                formatKm(grandKmPdf, en),
+                                "${commutePdfRows.size} ${DemoModeHelper.str(appCtx, R.string.yearly_units_header).lowercase(Locale.getDefault())}"
+                            )
+                        } else {
+                            Triple(
+                                DemoModeHelper.str(appCtx, R.string.yearly_stat_months_covered),
+                                "${report.coveredMonths} / 12",
+                                DemoModeHelper.str(appCtx, R.string.yearly_dist_fmt, report.morningCount, report.eveningCount, report.nightCount)
+                            )
+                        }
+                    )
+                    kpiItems.forEachIndexed { idx, (lbl, mainVal, subVal) ->
+                        val left = margin + idx * (kpiW + kpiGap)
+                        val isCommuteHighlight = (idx == 3 && commutePdfRows.isNotEmpty())
+                        drawCardBox(left, y, left + kpiW, y + kpiH, if (isCommuteHighlight) pdfColors.accentSoft else pdfColors.cardBg, 10f)
+                        val padX = 10f
+                        val innerW = kpiW - padX * 2f
+                        canvas.drawText(ellipsize(lbl.uppercase(Locale.getDefault()), kpiLabelPaint, innerW), left + padX, y + 18f, kpiLabelPaint)
+                        val valPaint = if (isCommuteHighlight) kpiAccentValuePaint else kpiValuePaint
+                        canvas.drawText(ellipsize(mainVal, valPaint, innerW), left + padX, y + 40f, valPaint)
+                        canvas.drawText(ellipsize(subVal, kpiSubPaint, innerW), left + padX, y + 56f, kpiSubPaint)
+                    }
+                    y += kpiH + 18f
+
+                    // 3. Vuorojakauma (vektoridonitsi + selite)
+                    if (report.totalShifts > 0) {
+                        ensureSpace(136f)
+                        canvas.drawText(
+                            DemoModeHelper.str(appCtx, R.string.yearly_stat_distribution).uppercase(Locale.getDefault()),
+                            margin,
+                            y,
+                            secPaint
+                        )
+                        y += 8f
+
+                        val distCardH = 110f
+                        drawCardBox(margin, y, rightEdge, y + distCardH, pdfColors.cardBg, 10f)
+
+                        val donutR = 36f
+                        val donutStroke = 13f
+                        val cx = margin + 62f
+                        val cy = y + distCardH / 2f
+                        val oval = RectF(cx - donutR, cy - donutR, cx + donutR, cy + donutR)
+                        val arcPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                            style = Paint.Style.STROKE
+                            strokeWidth = donutStroke
+                            strokeCap = Paint.Cap.BUTT
+                        }
+                        arcPaint.color = pdfColors.line
+                        canvas.drawArc(oval, 0f, 360f, false, arcPaint)
+
+                        val slices = listOf(
+                            morningRgb to report.morningCount.toFloat(),
+                            eveningRgb to report.eveningCount.toFloat(),
+                            nightRgb to report.nightCount.toFloat()
+                        )
+                        val totalF = report.totalShifts.toFloat()
+                        val nonZeroCount = slices.count { it.second > 0f }
+                        val gapDeg = if (nonZeroCount > 1) 2.5f else 0f
+                        var startAngle = -90f
+                        for ((col, value) in slices) {
+                            if (value <= 0f) continue
+                            val sweep = (value / totalF) * 360f
+                            val drawSweep = (sweep - gapDeg).coerceAtLeast(1.5f)
+                            arcPaint.color = col
+                            canvas.drawArc(oval, startAngle + gapDeg / 2f, drawSweep, false, arcPaint)
+                            startAngle += sweep
+                        }
+
+                        canvas.drawText("${report.totalShifts}", cx, cy + 2f, donutBigPaint)
+                        canvas.drawText(shiftWord, cx, cy + 14f, donutSubPaint)
+
+                        val legendX = margin + 132f
+                        val legendRight = rightEdge - 16f
+                        val barStartX = legendX + 96f
+                        val barEndX = legendRight - 82f
+                        val legendRows = listOf(
+                            Triple(morningRgb, DemoModeHelper.str(appCtx, R.string.yearly_type_morning), report.morningCount),
+                            Triple(eveningRgb, DemoModeHelper.str(appCtx, R.string.yearly_type_evening), report.eveningCount),
+                            Triple(nightRgb, DemoModeHelper.str(appCtx, R.string.yearly_type_night), report.nightCount)
+                        )
+                        var ly = y + 32f
+                        for ((dotColor, label, count) in legendRows) {
+                            val pct = ((count / totalF) * 100f).toInt()
+                            fillPaint.color = dotColor
+                            canvas.drawCircle(legendX + 4f, ly - 3.5f, 4.2f, fillPaint)
+                            canvas.drawText(ellipsize(label, bodyPaint, 80f), legendX + 15f, ly, bodyPaint)
+
+                            if (barEndX - barStartX > 40f) {
+                                val barTop = ly - 6.5f
+                                val barH = 5.5f
+                                fillPaint.color = pdfColors.line
+                                canvas.drawRoundRect(RectF(barStartX, barTop, barEndX, barTop + barH), 3f, 3f, fillPaint)
+                                val fillW = ((count / totalF) * (barEndX - barStartX)).coerceAtLeast(if (count > 0) 4f else 0f)
+                                if (fillW > 0f) {
+                                    fillPaint.color = dotColor
+                                    canvas.drawRoundRect(RectF(barStartX, barTop, barStartX + fillW, barTop + barH), 3f, 3f, fillPaint)
+                                }
+                            }
+                            canvas.drawText("$count ($pct %)", legendRight, ly, rightBoldPaint)
+                            ly += 26f
+                        }
+                        y += distCardH + 18f
+                    }
+
+                    // 4. Toimipisteet (pinottu osuuspalkki + korttitaulukko)
+                    if (report.units.isNotEmpty()) {
+                        ensureSpace(64f)
+                        canvas.drawText(
+                            DemoModeHelper.str(appCtx, R.string.yearly_units_header).uppercase(Locale.getDefault()),
+                            margin,
+                            y,
+                            secPaint
+                        )
+                        y += 8f
+
+                        val unitPalette = pdfColors.unitPalette
+                        val totalUnitMins = report.units.sumOf { it.totalMinutes }.coerceAtLeast(1)
+                        val rowH = 26f
+                        val barAreaH = 24f
+
+                        // Piirretään toimipistekortti (tarvittaessa sivutettuna, jos yksiköitä on erittäin paljon)
+                        var uStart = 0
+                        while (uStart < report.units.size) {
+                            val showBar = (uStart == 0)
+                            val headerSpace = if (showBar) barAreaH else 8f
+                            val availH = (footerTopY - 12f) - y - headerSpace - 8f
+                            val maxRowsHere = (availH / rowH).toInt()
+                            if (maxRowsHere <= 0) {
+                                startNextPage()
+                                continue
+                            }
+                            val uEnd = minOf(report.units.size, uStart + maxRowsHere)
+                            val chunkCount = uEnd - uStart
+                            val cardH = headerSpace + chunkCount * rowH + 8f
+                            drawCardBox(margin, y, rightEdge, y + cardH, pdfColors.cardBg, 10f)
+
+                            var cyRow = y + 12f
+                            if (showBar) {
+                                val barL = margin + 14f
+                                val barR = rightEdge - 14f
+                                val barH = 9f
+                                val barRect = RectF(barL, cyRow, barR, cyRow + barH)
+                                val barPath = Path().apply { addRoundRect(barRect, barH / 2f, barH / 2f, Path.Direction.CW) }
+                                val saveBar = canvas.save()
+                                canvas.clipPath(barPath)
+                                fillPaint.color = pdfColors.line
+                                canvas.drawRect(barRect, fillPaint)
+                                val segGap = 1.5f
+                                val nonZeroUnits = report.units.count { it.totalMinutes > 0 }
+                                val availBarW = ((barR - barL) - segGap * (nonZeroUnits - 1).coerceAtLeast(0)).coerceAtLeast(1f)
+                                var sx = barL
+                                report.units.forEachIndexed { idx, u ->
+                                    if (u.totalMinutes <= 0) return@forEachIndexed
+                                    val sw = (u.totalMinutes.toFloat() / totalUnitMins.toFloat()) * availBarW
+                                    fillPaint.color = unitPalette[idx % unitPalette.size]
+                                    canvas.drawRect(sx, cyRow, sx + sw, cyRow + barH, fillPaint)
+                                    sx += sw + segGap
+                                }
+                                canvas.restoreToCount(saveBar)
+                                cyRow += barH + 10f
+                            } else {
+                                cyRow += 2f
+                            }
+
+                            for (idx in uStart until uEnd) {
+                                val u = report.units[idx]
+                                val dotCol = unitPalette[idx % unitPalette.size]
+                                val uHours = PeriodBalanceManager.formatHoursDecimal(u.totalMinutes, en)
+                                val uPct = ((u.totalMinutes.toFloat() / totalUnitMins.toFloat()) * 100f).toInt()
+                                val valStr = "${DemoModeHelper.str(appCtx, R.string.yearly_unit_row_val, u.workedDays, uHours)} ($uPct %)"
+                                val valW = rightBoldPaint.measureText(valStr)
+                                val nameMaxW = (contentW - 44f - valW).coerceAtLeast(100f)
+
+                                val textBaseline = cyRow + 15f
+                                fillPaint.color = dotCol
+                                canvas.drawCircle(margin + 18f, textBaseline - 3.5f, 3.8f, fillPaint)
+                                canvas.drawText(ellipsize(u.unitName, boldPaint, nameMaxW), margin + 28f, textBaseline, boldPaint)
+                                canvas.drawText(valStr, rightEdge - 14f, textBaseline, rightBoldPaint)
+
+                                cyRow += rowH
+                                if (idx < uEnd - 1) {
+                                    canvas.drawLine(margin + 14f, cyRow, rightEdge - 14f, cyRow, linePaint)
+                                }
+                            }
+
+                            y += cardH + 14f
+                            uStart = uEnd
+                        }
+                    }
+
+                    // 5. Kuljetut työmatkat
+                    if (commutePdfRows.isNotEmpty()) {
+                        val rowH = 24f
+                        val totalBarH = 32f
+                        val neededTotal = 26f + commutePdfRows.size * rowH + totalBarH + 10f
+                        ensureSpace(minOf(neededTotal, 110f))
+
+                        canvas.drawText(
+                            DemoModeHelper.str(appCtx, R.string.yearly_commute_section_header).uppercase(Locale.getDefault()),
+                            margin,
+                            y,
+                            secPaint
+                        )
+                        y += 8f
+
+                        val cardH = 8f + commutePdfRows.size * rowH + totalBarH
+                        if (y + cardH > footerTopY - 12f) {
+                            startNextPage()
+                        }
+                        val cardTop = y
+                        val cardBottom = y + cardH
+                        val cardRect = RectF(margin, cardTop, rightEdge, cardBottom)
+                        val cardPath = Path().apply { addRoundRect(cardRect, 10f, 10f, Path.Direction.CW) }
+                        fillPaint.color = pdfColors.cardBg
+                        canvas.drawPath(cardPath, fillPaint)
+
+                        var cyRow = cardTop + 8f
+                        commutePdfRows.forEachIndexed { idx, (u, oneWay, totalKm) ->
+                            val detailStr = DemoModeHelper.str(
+                                appCtx,
+                                R.string.yearly_commute_row_val,
+                                u.workedDays,
+                                formatKm(oneWay, en),
+                                formatKm(totalKm, en)
+                            )
+                            val detailW = rightBodyPaint.measureText(detailStr)
+                            val nameMaxW = (contentW - 36f - detailW).coerceAtLeast(100f)
+                            val baseline = cyRow + 14f
+                            canvas.drawText(ellipsize(u.unitName, bodyPaint, nameMaxW), margin + 14f, baseline, bodyPaint)
+                            canvas.drawText(detailStr, rightEdge - 14f, baseline, rightBodyPaint)
+                            cyRow += rowH
+                            if (idx < commutePdfRows.lastIndex) {
+                                canvas.drawLine(margin + 14f, cyRow, rightEdge - 14f, cyRow, linePaint)
+                            }
+                        }
+
+                        // Korostettu yhteensä-rivi kortin alaosassa
+                        val saveTot = canvas.save()
+                        canvas.clipPath(cardPath)
+                        fillPaint.color = pdfColors.accentSoft
+                        canvas.drawRect(margin, cyRow, rightEdge, cardBottom, fillPaint)
+                        canvas.drawLine(margin, cyRow, rightEdge, cyRow, linePaint)
+                        canvas.restoreToCount(saveTot)
+
+                        val totBaseline = cyRow + totalBarH / 2f + 4f
+                        canvas.drawText(
+                            DemoModeHelper.str(appCtx, R.string.yearly_commute_total_label),
+                            margin + 14f,
+                            totBaseline,
+                            boldPaint
+                        )
+                        canvas.drawText(formatKm(grandKmPdf, en), rightEdge - 14f, totBaseline, totalValuePaint)
+
+                        strokePaint.color = pdfColors.cardBorder
+                        canvas.drawPath(cardPath, strokePaint)
+                        y = cardBottom + 12f
+                    }
+
+                    drawFooter(canvas, pageNum)
+                    pdf.finishPage(page)
+
+                    val outDir = ShiftDomainUtils.sharedSchedulesDir(appCtx)
+                    val file = File(outDir, "vuosikooste-${report.year}.pdf")
+                    FileOutputStream(file).use { fos -> pdf.writeTo(fos) }
+                    file
+                } finally {
+                    pdf.close()
+                }
+            } catch (_: Exception) {
+                null
             }
-
-            if (fetchedMonths.isEmpty()) {
-                return@withContext PastFetchResult(0, totalMonths, 0, authOrNetworkFailed = true)
+            withContext(Dispatchers.Main) {
+                try {
+                    val hostAct = context as? Activity
+                    if (hostAct != null && (hostAct.isFinishing || hostAct.isDestroyed)) return@withContext
+                    if (outFile == null) {
+                        Toast.makeText(hostAct ?: appCtx, DemoModeHelper.str(appCtx, R.string.yearly_export_failed), Toast.LENGTH_LONG).show()
+                        return@withContext
+                    }
+                    ShiftDomainUtils.shareFileViaProvider(hostAct ?: appCtx, outFile, "application/pdf")
+                } catch (_: Exception) {
+                    Toast.makeText(appCtx, DemoModeHelper.str(appCtx, R.string.yearly_export_failed), Toast.LENGTH_LONG).show()
+                } finally {
+                    isExporting = false
+                }
             }
-
-            val merged = NumeronParser.mergeConsecutiveLeaves(rawShifts)
-            CalendarSyncHelper.mergeAndSaveCachedShifts(
-                context = appCtx,
-                fetchedMonths = fetchedMonths,
-                newShifts = merged,
-                updateWidgets = false
-            )
-
-            PastFetchResult(
-                fetchedMonths = fetchedMonths.size,
-                totalMonths = totalMonths,
-                commentDatesCount = 0,
-                authOrNetworkFailed = hadNetworkFailure.get() && fetchedMonths.isEmpty()
-            )
-        } catch (ce: CancellationException) {
-            throw ce
-        } catch (_: Throwable) {
-            PastFetchResult(0, 0, 0, authOrNetworkFailed = true)
         }
-    }
-'''
+    }'''
 
 EN_STRINGS = [
-    ("yearly_fetch_year_btn", "Fetch %1$d data from Numeron"),
-    ("yearly_fetch_missing_btn", "Fetch missing months (%1$d mo)"),
-    ("yearly_fetch_progress", "Fetching %1$d (%2$d/%3$d)…"),
-    ("yearly_fetch_failed", "Could not fetch data from Numeron."),
+    ("yearly_pdf_absences_label", "Absences"),
+    ("yearly_pdf_absences_sub", "Sick %1$d • Other %2$d"),
+    ("yearly_pdf_commute_short", "Commute"),
+    ("yearly_pdf_page_num", "Page %1$d"),
 ]
 
 FI_STRINGS = [
-    ("yearly_fetch_year_btn", "Hae vuoden %1$d tiedot Numeronista"),
-    ("yearly_fetch_missing_btn", "Hae puuttuvat kuukaudet (%1$d kk)"),
-    ("yearly_fetch_progress", "Haetaan %1$d (%2$d/%3$d)…"),
-    ("yearly_fetch_failed", "Tietojen haku Numeronista epäonnistui."),
+    ("yearly_pdf_absences_label", "Poissaolot"),
+    ("yearly_pdf_absences_sub", "SL %1$d • Muut %2$d"),
+    ("yearly_pdf_commute_short", "Työmatkat"),
+    ("yearly_pdf_page_num", "Sivu %1$d"),
 ]
 
 
@@ -208,418 +635,137 @@ def patch_strings_xml(path: Path, entries: list[tuple[str, str]], label: str) ->
     return False
 
 
-def patch_week_list_sheet(path: Path) -> bool:
+def patch_ui_style_helper(path: Path) -> bool:
     text, nl = read_text_keep_nl(path)
     orig = text
 
-    if "val isToday = entry.date == today" in text:
-        print("  [OK - jo sovellettu] NativeShiftsWeekListSheet.kt")
+    if "val headerBg: Int," in text and "val unitPalette: IntArray" in text:
+        print("  [OK - jo sovellettu] UiStyleHelper.kt")
         return False
 
-    old_loop = """        val entryShiftsByDate = entries.associate { it.date to it.shifts }
-        for (entry in entries) {
-            val isSelectedDay = entry.date == focusDate
-            val dayCard = LinearLayout(context).apply {
-                orientation = VERTICAL
-                background = if (isSelectedDay) {
-                    UiStyleHelper.cardCornerAccentBg(
-                        context = context,
-                        fillHex = cardHex,
-                        radiusDp = 14f,
-                        accentHex = accentHex,
-                        strong = true
-                    )
-                } else {
-                    UiStyleHelper.hairlineBg(context, altBg, 14f)
-                }
-                setPadding(dp(13), dp(11), dp(13), dp(11))
-            }
-            if (entry.date == focusDate) {
-                targetView = dayCard
-            }
-
-            val dow = ShiftDomainUtils.getWeekdaysShort(context)[entry.date.dayOfWeek.value - 1]
-            val holiday = if (showHolidays) FinnishHolidays.getHolidayName(context, entry.date) else null
-
-            val dayHeaderRow = LinearLayout(context).apply {
-                orientation = HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-            }
-            dayHeaderRow.addView(
-                TextView(context).apply {
-                    text = "$dow ${entry.date.format(FMT_SHORT_DATE)}"
-                    setTextColor(if (isSelectedDay) accentColor else primaryColor)
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-                    setTypeface(typeface, Typeface.BOLD)
-                    UiStyleHelper.applyTabularNums(this)
-                }
-            )"""
-
-    new_loop = """        val today = LocalDate.now()
-        val todayBgHex = UiStyleHelper.todayCellHex(context)
-        val (todayPillBgHex, todayPillBdHex, todayPillFgHex) = UiStyleHelper.infoColors(context)
-        val entryShiftsByDate = entries.associate { it.date to it.shifts }
-        for (entry in entries) {
-            val isToday = entry.date == today
-            val isSelectedDay = entry.date == focusDate
-            val dayCard = LinearLayout(context).apply {
-                orientation = VERTICAL
-                background = when {
-                    isToday -> UiStyleHelper.roundedBg(context, todayBgHex, accentHex, 14f, 1)
-                    isSelectedDay -> UiStyleHelper.cardCornerAccentBg(
-                        context = context,
-                        fillHex = todayBgHex,
-                        radiusDp = 14f,
-                        accentHex = accentHex,
-                        strong = true
-                    )
-                    else -> UiStyleHelper.hairlineBg(context, altBg, 14f)
-                }
-                setPadding(dp(13), dp(11), dp(13), dp(11))
-            }
-            if (isSelectedDay || (focusDate == null && isToday)) {
-                targetView = dayCard
-            }
-
-            val dow = ShiftDomainUtils.getWeekdaysShort(context)[entry.date.dayOfWeek.value - 1]
-            val holiday = if (showHolidays) FinnishHolidays.getHolidayName(context, entry.date) else null
-
-            val dayHeaderRow = LinearLayout(context).apply {
-                orientation = HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-            }
-            dayHeaderRow.addView(
-                TextView(context).apply {
-                    text = "$dow ${entry.date.format(FMT_SHORT_DATE)}"
-                    setTextColor(if (isToday || isSelectedDay) accentColor else primaryColor)
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-                    setTypeface(typeface, Typeface.BOLD)
-                    UiStyleHelper.applyTabularNums(this)
-                }
-            )
-            if (isToday) {
-                dayHeaderRow.addView(
-                    TextView(context).apply {
-                        text = DemoModeHelper.str(context, R.string.ui_0f2d125f)
-                        setTextColor(UiStyleHelper.parseColorCached(todayPillFgHex))
-                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
-                        setTypeface(typeface, Typeface.BOLD)
-                        background = UiStyleHelper.hairlineBg(context, todayPillBgHex, 99f, todayPillBdHex)
-                        setPadding(dp(7), dp(2), dp(7), dp(2))
-                    },
-                    LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
-                        marginStart = dp(8)
-                    }
-                )
-            }"""
-
-    if old_loop not in text:
-        print("  [VIRHE] dayCard-silmukka-ankkuria ei löytynyt: NativeShiftsWeekListSheet.kt")
-        return False
-    text = text.replace(old_loop, new_loop, 1)
-
-    if text != orig:
-        write_text_keep_nl(path, text, nl)
-        print("  [PÄIVITETTY] NativeShiftsWeekListSheet.kt")
-        return True
-    print("  [OK - jo sovellettu] NativeShiftsWeekListSheet.kt")
-    return False
-
-
-def patch_shift_sync_coordinator(path: Path) -> bool:
-    text, nl = read_text_keep_nl(path)
-    orig = text
-
-    text = text.replace(
-        "private const val BALANCE_SNAPSHOT_MAX_AGE_MONTHS = 15L",
-        "private const val BALANCE_SNAPSHOT_MAX_AGE_MONTHS = 24L",
+    # Case 1: PdfPrintColors already exists (from earlier color patch) -> replace it cleanly
+    pat_existing = re.compile(
+        r'    data class PdfPrintColors\([\s\S]*?    fun pdfPrintColors\(\): PdfPrintColors = PdfPrintColors\([\s\S]*?\n    \)'
     )
-
-    if "suspend fun fetchYearMonths(" not in text:
-        anchor = "    suspend fun fetchPastHistoryMonths("
-        if anchor not in text:
-            print("  [VIRHE] fetchPastHistoryMonths-ankkuria ei löytynyt: ShiftSyncCoordinator.kt")
+    if pat_existing.search(text):
+        text = pat_existing.sub(lambda _m: PDF_COLORS_BLOCK, text, count=1)
+    else:
+        # Case 2: Base repo without PdfPrintColors yet -> insert after negativeTextHex
+        pat_anchor = re.compile(r'(    fun negativeTextHex\(context: Context\): String = [^\n]+)')
+        if not pat_anchor.search(text):
+            print("  [VIRHE] negativeTextHex-ankkuria ei löytynyt: UiStyleHelper.kt")
             return False
-        text = text.replace(anchor, FETCH_YEAR_MONTHS_KT + "\n" + anchor, 1)
+        text = pat_anchor.sub(lambda m: m.group(1) + "\n\n" + PDF_COLORS_BLOCK, text, count=1)
 
     if text != orig:
         write_text_keep_nl(path, text, nl)
-        print("  [PÄIVITETTY] ShiftSyncCoordinator.kt")
+        print("  [PÄIVITETTY] UiStyleHelper.kt")
         return True
-    print("  [OK - jo sovellettu] ShiftSyncCoordinator.kt")
+    print("  [OK - jo sovellettu] UiStyleHelper.kt")
     return False
+
+
+def replace_kotlin_function(text: str, fn_signature_prefix: str, replacement: str) -> str | None:
+    idx = text.find(fn_signature_prefix)
+    if idx == -1:
+        return None
+    brace_start = text.find("{", idx)
+    if brace_start == -1:
+        return None
+    depth = 0
+    pos = brace_start
+    in_str = False
+    in_char = False
+    in_triple = False
+    in_lc = False
+    in_bc = False
+    n = len(text)
+    while pos < n:
+        if in_lc:
+            if text[pos] == "\n":
+                in_lc = False
+            pos += 1
+            continue
+        if in_bc:
+            if text[pos:pos + 2] == "*/":
+                in_bc = False
+                pos += 2
+                continue
+            pos += 1
+            continue
+        if in_triple:
+            if text[pos:pos + 3] == '"""':
+                in_triple = False
+                pos += 3
+                continue
+            pos += 1
+            continue
+        if in_str:
+            if text[pos] == "\\" and pos + 1 < n:
+                pos += 2
+                continue
+            if text[pos] == '"':
+                in_str = False
+            pos += 1
+            continue
+        if in_char:
+            if text[pos] == "\\" and pos + 1 < n:
+                pos += 2
+                continue
+            if text[pos] == "'":
+                in_char = False
+            pos += 1
+            continue
+        if text[pos:pos + 2] == "//":
+            in_lc = True
+            pos += 2
+            continue
+        if text[pos:pos + 2] == "/*":
+            in_bc = True
+            pos += 2
+            continue
+        if text[pos:pos + 3] == '"""':
+            in_triple = True
+            pos += 3
+            continue
+        ch = text[pos]
+        if ch == '"':
+            in_str = True
+        elif ch == "'":
+            in_char = True
+        elif ch == "{":
+            depth += 1
+        elif ch == "}":
+            depth -= 1
+            if depth == 0:
+                return text[:idx] + replacement + text[pos + 1:]
+        pos += 1
+    return None
 
 
 def patch_yearly_report_helper(path: Path) -> bool:
     text, nl = read_text_keep_nl(path)
     orig = text
 
-    if "R.string.yearly_fetch_year_btn" in text:
+    if "appCtx.resources.getFont(R.font.inter_regular)" in text and "yearly_pdf_page_num" in text:
         print("  [OK - jo sovellettu] YearlyReportHelper.kt")
         return False
 
-    # 1. Imports: YearMonth & Job
-    if "import java.time.YearMonth" not in text:
-        text = text.replace("import java.time.LocalDate\n", "import java.time.LocalDate\nimport java.time.YearMonth\n", 1)
-    if "import kotlinx.coroutines.Job" not in text:
-        text = text.replace("import kotlinx.coroutines.Dispatchers\n", "import kotlinx.coroutines.Dispatchers\nimport kotlinx.coroutines.Job\n", 1)
-
-    # 2. Add missingMonths to YearlyReportData
-    old_data = """        val units: List<UnitStats>,
-        val rows: List<ShiftLogRow>
-    )"""
-    new_data = """        val units: List<UnitStats>,
-        val rows: List<ShiftLogRow>,
-        val missingMonths: List<Int> = emptyList()
-    )"""
-    if old_data not in text:
-        print("  [VIRHE] YearlyReportData-ankkuria ei löytynyt: YearlyReportHelper.kt")
+    replaced = replace_kotlin_function(
+        text,
+        "    fun exportPdf(context: Context, report: YearlyReportData) {",
+        EXPORT_PDF_KT,
+    )
+    if replaced is None:
+        print("  [VIRHE] exportPdf-metodia ei löytynyt: YearlyReportHelper.kt")
         return False
-    text = text.replace(old_data, new_data, 1)
-
-    # 3. Track missingMonths in computeReport
-    old_months_loop = """        val allDays = LinkedHashMap<LocalDate, CalendarDisplayDay>()
-        var coveredMonths = 0
-
-        for (month in 1..12) {
-            val md = if (isDemo) {
-                NumeronCacheStore.buildMonthDisplayFromCachedShifts(demoShifts, year, month)
-            } else {
-                NumeronCacheStore.loadMonthDisplayCache(context, year, month)
-                    ?: fallbackShifts.takeIf { it.isNotEmpty() }?.let {
-                        NumeronCacheStore.buildMonthDisplayFromCachedShifts(it, year, month)
-                    }
-            }
-            if (md != null && md.days.isNotEmpty()) {
-                coveredMonths++
-                for ((d, day) in md.days) {
-                    if (d.year == year) {
-                        allDays[d] = day
-                    }
-                }
-            }
-        }"""
-
-    new_months_loop = """        val allDays = LinkedHashMap<LocalDate, CalendarDisplayDay>()
-        var coveredMonths = 0
-        val nowYm = YearMonth.now()
-        val maxFetchableMonth = when {
-            year < nowYm.year -> 12
-            year == nowYm.year -> nowYm.monthValue
-            else -> 0
-        }
-        val missingMonths = ArrayList<Int>()
-
-        for (month in 1..12) {
-            val diskCache = if (isDemo) null else NumeronCacheStore.loadMonthDisplayCache(context, year, month)
-            val md = if (isDemo) {
-                NumeronCacheStore.buildMonthDisplayFromCachedShifts(demoShifts, year, month)
-            } else {
-                diskCache ?: fallbackShifts.takeIf { it.isNotEmpty() }?.let {
-                    NumeronCacheStore.buildMonthDisplayFromCachedShifts(it, year, month)
-                }
-            }
-            if (!isDemo && month <= maxFetchableMonth && diskCache == null) {
-                missingMonths.add(month)
-            }
-            if (md != null && md.days.isNotEmpty()) {
-                coveredMonths++
-                for ((d, day) in md.days) {
-                    if (d.year == year) {
-                        allDays[d] = day
-                    }
-                }
-            }
-        }"""
-
-    if old_months_loop not in text:
-        print("  [VIRHE] computeReport-kuukausisilmukkaa ei löytynyt: YearlyReportHelper.kt")
-        return False
-    text = text.replace(old_months_loop, new_months_loop, 1)
-
-    old_ret = """            units = units,
-            rows = rows
-        )"""
-    new_ret = """            units = units,
-            rows = rows,
-            missingMonths = missingMonths
-        )"""
-    if old_ret not in text:
-        print("  [VIRHE] YearlyReportData return-ankkuria ei löytynyt: YearlyReportHelper.kt")
-        return False
-    text = text.replace(old_ret, new_ret, 1)
-
-    # 4. Allow stepping back up to 4 previous years in resolveAvailableYears (non-demo)
-    old_avail = """        } else {
-            try {
-                context.applicationContext.cacheDir?.listFiles()?.forEach { f ->"""
-    new_avail = """        } else {
-            for (yOff in 1..4) {
-                years.add(maxYear - yOff)
-            }
-            try {
-                context.applicationContext.cacheDir?.listFiles()?.forEach { f ->"""
-    if old_avail not in text:
-        print("  [VIRHE] resolveAvailableYears-ankkuria ei löytynyt: YearlyReportHelper.kt")
-        return False
-    text = text.replace(old_avail, new_avail, 1)
-
-    # 5. Add yearFetchJob state & onDismiss cleanup in showDialog
-    old_seq = "        var loadSeq = 0\n"
-    new_seq = "        var loadSeq = 0\n        var yearFetchJob: Job? = null\n"
-    if old_seq not in text:
-        print("  [VIRHE] loadSeq-ankkuria ei löytynyt: YearlyReportHelper.kt")
-        return False
-    text = text.replace(old_seq, new_seq, 1)
-
-    old_refresh_decl = "        var refreshYear: (() -> Unit)? = null\n"
-    new_refresh_decl = "        dialog.setOnDismissListener { yearFetchJob?.cancel() }\n        var refreshYear: (() -> Unit)? = null\n"
-    if old_refresh_decl not in text:
-        print("  [VIRHE] refreshYear-ankkuria ei löytynyt: YearlyReportHelper.kt")
-        return False
-    text = text.replace(old_refresh_decl, new_refresh_decl, 1)
-
-    # 6. Show inline fetch button right below summaryBox when months are missing
-    old_summary_add = "            contentHost.addView(summaryBox, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10) })\n"
-    fetch_btn_block = old_summary_add + """
-            val savedBaseUrl = UrlNormalizer.getSavedBaseUrl(context)
-            if (!DemoModeHelper.isDemoEnabled(context) && report.missingMonths.isNotEmpty() && savedBaseUrl.isNotBlank()) {
-                val (infoBgHex, infoBdHex, infoFgHex) = UiStyleHelper.infoColors(context)
-                val btnFetchYear = Button(context).apply {
-                    text = if (report.coveredMonths == 0) {
-                        DemoModeHelper.str(context, R.string.yearly_fetch_year_btn, report.year)
-                    } else {
-                        DemoModeHelper.str(context, R.string.yearly_fetch_missing_btn, report.missingMonths.size)
-                    }
-                    isAllCaps = false
-                    setTextColor(UiStyleHelper.parseColorCached(infoFgHex))
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-                    setTypeface(typeface, Typeface.BOLD)
-                    background = UiStyleHelper.rippleHairlineBg(context, infoBgHex, 12f, strokeHex = infoBdHex)
-                    UiStyleHelper.applyTabularNums(this)
-                    setOnClickListener {
-                        UiStyleHelper.performTickHaptic(it)
-                        val targetYear = report.year
-                        val toFetch = report.missingMonths
-                        isEnabled = false
-                        alpha = 0.78f
-                        text = DemoModeHelper.str(context, R.string.yearly_fetch_progress, targetYear, 0, toFetch.size)
-                        yearFetchJob?.cancel()
-                        yearFetchJob = AppCoroutines.launchIo {
-                            val res = ShiftSyncCoordinator.fetchYearMonths(
-                                context = appCtx,
-                                baseUrl = savedBaseUrl,
-                                year = targetYear,
-                                months = toFetch,
-                                onProgress = { done, total ->
-                                    post {
-                                        if (dialog.isShowing && selectedYear == targetYear) {
-                                            text = DemoModeHelper.str(context, R.string.yearly_fetch_progress, targetYear, done, total)
-                                        }
-                                    }
-                                }
-                            )
-                            withContext(Dispatchers.Main) {
-                                val hostAct = context as? Activity
-                                if (hostAct != null && (hostAct.isFinishing || hostAct.isDestroyed)) return@withContext
-                                if (!dialog.isShowing || selectedYear != targetYear) return@withContext
-                                if (res.fetchedMonths > 0) {
-                                    refreshYear?.invoke()
-                                } else {
-                                    isEnabled = true
-                                    alpha = 1f
-                                    text = if (report.coveredMonths == 0) {
-                                        DemoModeHelper.str(context, R.string.yearly_fetch_year_btn, report.year)
-                                    } else {
-                                        DemoModeHelper.str(context, R.string.yearly_fetch_missing_btn, report.missingMonths.size)
-                                    }
-                                    Toast.makeText(
-                                        context,
-                                        DemoModeHelper.str(context, R.string.yearly_fetch_failed),
-                                        Toast.LENGTH_SHORT
-                                    ).show()
-                                }
-                            }
-                        }
-                    }
-                }
-                contentHost.addView(
-                    btnFetchYear,
-                    LayoutParams(LayoutParams.MATCH_PARENT, dp(42)).apply { bottomMargin = dp(10) }
-                )
-            }
-"""
-    if old_summary_add not in text:
-        print("  [VIRHE] summaryBox-ankkuria ei löytynyt: YearlyReportHelper.kt")
-        return False
-    text = text.replace(old_summary_add, fetch_btn_block, 1)
-
-    # 7. Cancel yearFetchJob when switching years
-    old_render_year = "        fun renderYear() {\n            val targetYear = selectedYear\n"
-    new_render_year = "        fun renderYear() {\n            yearFetchJob?.cancel()\n            val targetYear = selectedYear\n"
-    if old_render_year not in text:
-        print("  [VIRHE] renderYear-ankkuria ei löytynyt: YearlyReportHelper.kt")
-        return False
-    text = text.replace(old_render_year, new_render_year, 1)
+    text = replaced
 
     if text != orig:
         write_text_keep_nl(path, text, nl)
         print("  [PÄIVITETTY] YearlyReportHelper.kt")
         return True
     print("  [OK - jo sovellettu] YearlyReportHelper.kt")
-    return False
-
-
-def patch_shift_reminder_receiver(path: Path) -> bool:
-    text, nl = read_text_keep_nl(path)
-    orig = text
-
-    reps = [
-        ("val twelveMonthsAgo = LocalDate.now().minusMonths(12)", "val twentyFourMonthsAgo = LocalDate.now().minusMonths(24)"),
-        ("// 2. Poista yli 12 kuukautta vanhat kuukausivälimuistit (vv_month_YYYY_M(M).json) ja vanhat .tmp-tiedostot", "// 2. Poista yli 24 kuukautta vanhat kuukausivälimuistit (vv_month_YYYY_M(M).json) ja vanhat .tmp-tiedostot"),
-        ("if (ymDate != null && ymDate.isBefore(twelveMonthsAgo)) {", "if (ymDate != null && ymDate.isBefore(twentyFourMonthsAgo)) {"),
-        ("// 3. Kaksitasoisen saldoseurannan huolto (60 pv jäädytys / 450 pv vanheneminen)", "// 3. Kaksitasoisen saldoseurannan huolto (60 pv jäädytys / 730 pv vanheneminen)"),
-    ]
-    for old, new in reps:
-        if old in text:
-            text = text.replace(old, new)
-
-    if text != orig:
-        write_text_keep_nl(path, text, nl)
-        print("  [PÄIVITETTY] ShiftReminderReceiver.kt")
-        return True
-    print("  [OK - jo sovellettu] ShiftReminderReceiver.kt")
-    return False
-
-
-def patch_search_sheet(path: Path) -> bool:
-    text, nl = read_text_keep_nl(path)
-    orig = text
-    if "for (mOff in -12L..5L)" in text:
-        text = text.replace("for (mOff in -12L..5L)", "for (mOff in -24L..5L)", 1)
-    if text != orig:
-        write_text_keep_nl(path, text, nl)
-        print("  [PÄIVITETTY] NativeShiftsSearchSheet.kt")
-        return True
-    print("  [OK - jo sovellettu] NativeShiftsSearchSheet.kt")
-    return False
-
-
-def patch_period_balance_manager(path: Path) -> bool:
-    text, nl = read_text_keep_nl(path)
-    orig = text
-    reps = [
-        ("private const val FROZEN_SUMMARY_RETENTION_DAYS = 450L", "private const val FROZEN_SUMMARY_RETENTION_DAYS = 730L"),
-        ("// 1. Poista yli 15 kk (450 pv) sitten päättyneet jaksot kokonaan", "// 1. Poista yli 24 kk (730 pv) sitten päättyneet jaksot kokonaan"),
-    ]
-    for old, new in reps:
-        if old in text:
-            text = text.replace(old, new)
-    if text != orig:
-        write_text_keep_nl(path, text, nl)
-        print("  [PÄIVITETTY] PeriodBalanceManager.kt")
-        return True
-    print("  [OK - jo sovellettu] PeriodBalanceManager.kt")
     return False
 
 
@@ -645,12 +791,8 @@ def main() -> int:
             changed += 1
 
     for fname, fn in [
-        ("NativeShiftsWeekListSheet.kt", patch_week_list_sheet),
-        ("ShiftSyncCoordinator.kt", patch_shift_sync_coordinator),
+        ("UiStyleHelper.kt", patch_ui_style_helper),
         ("YearlyReportHelper.kt", patch_yearly_report_helper),
-        ("ShiftReminderReceiver.kt", patch_shift_reminder_receiver),
-        ("NativeShiftsSearchSheet.kt", patch_search_sheet),
-        ("PeriodBalanceManager.kt", patch_period_balance_manager),
     ]:
         p = pkg / fname
         if not p.exists():
