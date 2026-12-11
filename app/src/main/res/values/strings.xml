@@ -35,7 +35,6 @@
     <string name="ui_12952415">BULLETINS</string>
     <string name="ui_d6f3ec95">Hide bulletin</string>
     <string name="ui_079a731b">Normal working time</string>
-    <string name="ui_83c99d11">Period balance</string>
     <string name="ui_53c64688">Welcome</string>
     <string name="ui_d2107101">Set organization ID in Settings</string>
     <string name="ui_698c8260">Open settings</string>
@@ -556,7 +555,6 @@
     <string name="grid_sick_credited_tag"> • %1$d SL credited</string>
     <string name="grid_plan_hours">Plan %1$s h</string>
     <string name="grid_balance_short">Bal %1$s</string>
-    <string name="search_wk_note">Wk %1$d • %2$s</string>
     <string name="search_wk_free_weekend">Wk %1$d • Sat &amp; Sun off</string>
     <string name="short_rest_banner">Short rest: %1$s since previous shift</string>
     <string name="credited_sick_banner">Credited sick leave:%1$s (%2$s h) — no negative balance</string>
@@ -1027,15 +1025,8 @@
     <string name="search_empty_compensations">No one-off compensations found.</string>
     <string name="search_empty_other_unit">No upcoming shifts at another unit.</string>
     <string name="search_numeron_comment_tag">Shift comment</string>
-    <string name="search_scope_upcoming">Upcoming only</string>
-    <string name="search_scope_all_entries">All entries</string>
-    <string name="search_scope_all_cached">All (12 mo)</string>
     <string name="search_prefix_own_note">✎ Note: %1$s</string>
     <string name="search_prefix_numeron_comment">Numeron: %1$s</string>
-    <string name="sync_past_until_label">Sync past entries back to</string>
-    <string name="sync_past_until_none">Not set (current &amp; upcoming only)</string>
-    <string name="sync_past_until_pick">Pick date</string>
-    <string name="sync_past_until_clear">Clear</string>
     <string name="search_scope_tab_upcoming">Upcoming</string>
     <string name="search_scope_tab_past">Past</string>
     <string name="search_scope_tab_all">All</string>
@@ -1130,4 +1121,19 @@
     <string name="app_ann_yearly_title">Your %1$d Yearly Report is ready</string>
     <string name="app_ann_yearly_body">Your %1$d work hours, shift split, traveled commutes, and year fun facts are ready to review.\n\nYou can find the report anytime via:\nShifts tab → top-right menu (⋯) → Yearly &amp; commute report.\n\nYou can also open it directly using the button below, or hide this notice.</string>
     <string name="app_ann_yearly_open_btn">Open %1$d Yearly Report</string>
+    <string name="stamp_vacation_countdown_shifts_days">Vacation in %1$d %2$s (%3$d d)</string>
+    <string name="stamp_vacation_countdown_days_only">Vacation in %1$d d</string>
+    <string name="yearly_cmp_header">YEAR COMPARISON (%1$d VS %2$d)</string>
+    <string name="yearly_cmp_months_note">%1$d mo vs %2$d mo</string>
+    <string name="yearly_cmp_days_fmt">%1$s d</string>
+    <string name="yearly_cmp_allowances">Allowance hours</string>
+    <string name="yearly_cmp_commute">Commute</string>
+    <string name="yearly_monthly_chart_header">MONTHLY WORK HOURS</string>
+    <string name="yearly_monthly_chart_avg">Avg %1$s h / mo</string>
+    <string name="yearly_monthly_chart_sel">%1$s: %2$s h • %3$d %4$s</string>
+    <string name="yearly_monthly_chart_empty_mo">%1$s: 0 h</string>
+    <string name="yearly_allowances_header">ALLOWANCES &amp; COMPENSATIONS</string>
+    <string name="yearly_allowances_total_label">Allowances &amp; bonuses total</string>
+    <string name="yearly_allowances_hours_total">Allowance hours total</string>
+    <string name="yearly_csv_allowances_header">Allowances &amp; compensations;Hours;Estimated €</string>
 </resources>

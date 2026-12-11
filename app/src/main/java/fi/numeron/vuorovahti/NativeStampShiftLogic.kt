@@ -536,3 +536,93 @@ internal fun NativeStampView.detectEarlyClockOut(state: StampingPageState): Pair
         null
     }
 }
+internal data class VacationCountdownModel(
+    val startDate: LocalDate,
+    val daysUntil: Int,
+    val shiftsRemaining: Int?
+)
+
+internal fun NativeStampView.formatVacationCountdownText(model: VacationCountdownModel?): String? {
+    if (model == null) return null
+    val rem = model.shiftsRemaining
+    return if (rem != null && rem > 0) {
+        val shWord = DemoModeHelper.str(context, if (rem == 1) R.string.shift_word_one else R.string.shift_word_many)
+        DemoModeHelper.str(context, R.string.stamp_vacation_countdown_shifts_days, rem, shWord, model.daysUntil)
+    } else {
+        DemoModeHelper.str(context, R.string.stamp_vacation_countdown_days_only, model.daysUntil)
+    }
+}
+
+internal fun NativeStampView.findUpcomingVacationCountdown(
+    preloadedShifts: List<WorkShift>? = null,
+    allowDiskFallback: Boolean = true
+): VacationCountdownModel? {
+    val shifts = preloadedShifts ?: if (allowDiskFallback) {
+        if (DemoModeHelper.isDemoEnabled(context)) {
+            DemoModeHelper.generateDemoWorkShifts(context)
+        } else {
+            CalendarSyncHelper.loadCachedShifts(context)
+        }
+    } else {
+        null
+    }
+    if (shifts.isNullOrEmpty()) return null
+
+    val today = LocalDate.now()
+    val now = LocalDateTime.now()
+
+    fun isVacationLeave(ws: WorkShift): Boolean {
+        if (!ws.isAllDayLeave) return false
+        val t = ws.title.lowercase()
+        if (t.contains("sair") || t.contains("sick") || t.contains("hoitovapaa")) return false
+        return t.contains("loma") ||
+            t.contains("säästövapaa") ||
+            t.contains("annual leave") ||
+            t.contains("vacation")
+    }
+
+    // Älä näytä lomalaskuria, jos käyttäjä on jo lomalla tänään
+    val onVacationToday = shifts.any { ws ->
+        isVacationLeave(ws) &&
+            !ws.start.toLocalDate().isAfter(today) &&
+            ws.end.toLocalDate().isAfter(today)
+    }
+    if (onVacationToday) return null
+
+    // Etsitään seuraava vähintään 3 pv mittainen tuleva lomajakso seuraavan 120 pv sisällä
+    val upcomingVac = shifts
+        .filter { ws ->
+            if (!isVacationLeave(ws)) return@filter false
+            val sDate = ws.start.toLocalDate()
+            val eExcl = ws.end.toLocalDate()
+            val lenDays = ChronoUnit.DAYS.between(sDate, eExcl)
+            val daysUntil = ChronoUnit.DAYS.between(today, sDate)
+            lenDays >= 3L && daysUntil in 1L..120L
+        }
+        .minByOrNull { it.start }
+        ?: return null
+
+    val vacStart = upcomingVac.start.toLocalDate()
+    val daysUntil = ChronoUnit.DAYS.between(today, vacStart).toInt()
+    val lastScheduledWorkDate = shifts
+        .asSequence()
+        .filter { !it.isAllDayLeave }
+        .map { it.start.toLocalDate() }
+        .maxOrNull()
+
+    val shiftsRemaining = if (lastScheduledWorkDate != null && !vacStart.isAfter(lastScheduledWorkDate.plusDays(10))) {
+        shifts.count { ws ->
+            !ws.isAllDayLeave &&
+                ws.end.isAfter(now) &&
+                ws.start.toLocalDate().isBefore(vacStart)
+        }
+    } else {
+        null
+    }
+
+    return VacationCountdownModel(
+        startDate = vacStart,
+        daysUntil = daysUntil,
+        shiftsRemaining = shiftsRemaining
+    )
+}

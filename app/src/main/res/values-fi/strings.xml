@@ -35,7 +35,6 @@
     <string name="ui_12952415">TIEDOTTEET</string>
     <string name="ui_d6f3ec95">Piilota tiedote</string>
     <string name="ui_079a731b">Normaali työaika</string>
-    <string name="ui_83c99d11">Jakson saldo</string>
     <string name="ui_53c64688">Tervetuloa</string>
     <string name="ui_d2107101">Aseta organisaatiotunnus asetuksista</string>
     <string name="ui_698c8260">Avaa asetukset</string>
@@ -556,7 +555,6 @@
     <string name="grid_sick_credited_tag"> • %1$d SL hyvitetty</string>
     <string name="grid_plan_hours">Alkup. %1$s h</string>
     <string name="grid_balance_short">Saldo %1$s</string>
-    <string name="search_wk_note">Vko %1$d • %2$s</string>
     <string name="search_wk_free_weekend">Vko %1$d • La &amp; Su vapaana</string>
     <string name="short_rest_banner">Lyhyt lepoaika: %1$s edellisestä vuorosta</string>
     <string name="credited_sick_banner">Hyvitetty sairausloma:%1$s (%2$s h) — ei kerrytä miinussaldoa</string>
@@ -1027,15 +1025,8 @@
     <string name="search_empty_compensations">Kertakorvauksia ei löytynyt.</string>
     <string name="search_empty_other_unit">Ei tulevia vuoroja muulla osastolla.</string>
     <string name="search_numeron_comment_tag">Vuorokommentti</string>
-    <string name="search_scope_upcoming">Vain tulevat</string>
-    <string name="search_scope_all_entries">Kaikki merkinnät</string>
-    <string name="search_scope_all_cached">Kaikki (12 kk)</string>
     <string name="search_prefix_own_note">✎ Oma: %1$s</string>
     <string name="search_prefix_numeron_comment">Numeron: %1$s</string>
-    <string name="sync_past_until_label">Synkronoi menneet merkinnät päivään</string>
-    <string name="sync_past_until_none">Ei asetettu (vain nykyiset ja tulevat)</string>
-    <string name="sync_past_until_pick">Valitse pvm</string>
-    <string name="sync_past_until_clear">Tyhjennä</string>
     <string name="search_scope_tab_upcoming">Tulevat</string>
     <string name="search_scope_tab_past">Menneet</string>
     <string name="search_scope_tab_all">Kaikki</string>
@@ -1130,4 +1121,19 @@
     <string name="app_ann_yearly_title">Vuoden %1$d vuosikooste on valmiina</string>
     <string name="app_ann_yearly_body">Vuoden %1$d työtunnit, vuorojakauma, kuljetut työmatkat ja vuoden nippelit ovat nyt tarkasteltavissa.\n\nLöydät vuosikoosteen milloin tahansa näin:\nVuorot-välilehti → oikean yläkulman valikko (⋯) → Vuosi- ja työmatkakooste.\n\nVoit myös avata koosteen suoraan alla olevasta painikkeesta tai piilottaa tämän tiedotteen.</string>
     <string name="app_ann_yearly_open_btn">Avaa vuoden %1$d vuosikooste</string>
+    <string name="stamp_vacation_countdown_shifts_days">Lomaan %1$d %2$s (%3$d pv)</string>
+    <string name="stamp_vacation_countdown_days_only">Lomaan %1$d pv</string>
+    <string name="yearly_cmp_header">VUOSIVERTAILU (%1$d VS %2$d)</string>
+    <string name="yearly_cmp_months_note">%1$d kk vs %2$d kk</string>
+    <string name="yearly_cmp_days_fmt">%1$s pv</string>
+    <string name="yearly_cmp_allowances">Lisätunnit</string>
+    <string name="yearly_cmp_commute">Työmatkat</string>
+    <string name="yearly_monthly_chart_header">KUUKAUSITTAINEN TYÖAIKA</string>
+    <string name="yearly_monthly_chart_avg">Ka. %1$s h / kk</string>
+    <string name="yearly_monthly_chart_sel">%1$s: %2$s h • %3$d %4$s</string>
+    <string name="yearly_monthly_chart_empty_mo">%1$s: 0 h</string>
+    <string name="yearly_allowances_header">LISÄT JA KERTAKORVAUKSET</string>
+    <string name="yearly_allowances_total_label">Lisät ja korvaukset yht.</string>
+    <string name="yearly_allowances_hours_total">Lisätunnit yhteensä</string>
+    <string name="yearly_csv_allowances_header">Lisät ja kertakorvaukset;Tunnit;Arvio €</string>
 </resources>

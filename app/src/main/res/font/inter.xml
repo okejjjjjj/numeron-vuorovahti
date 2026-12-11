@@ -10,20 +10,6 @@
         app:font="@font/inter_regular" />
     <font
         android:fontStyle="normal"
-        android:fontWeight="500"
-        android:font="@font/inter_medium"
-        app:fontStyle="normal"
-        app:fontWeight="500"
-        app:font="@font/inter_medium" />
-    <font
-        android:fontStyle="normal"
-        android:fontWeight="600"
-        android:font="@font/inter_semibold"
-        app:fontStyle="normal"
-        app:fontWeight="600"
-        app:font="@font/inter_semibold" />
-    <font
-        android:fontStyle="normal"
         android:fontWeight="700"
         android:font="@font/inter_bold"
         app:fontStyle="normal"

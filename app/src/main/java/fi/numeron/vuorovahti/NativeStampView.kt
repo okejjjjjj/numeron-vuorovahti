@@ -92,6 +92,7 @@ class NativeStampView(
     private var lastRenderedCompletedKey: String? = null
     private var lastRenderedClockInReady: Boolean? = null
     private var cachedNextShiftModel: NextShiftDisplayModel? = null
+    private var cachedVacationCountdown: VacationCountdownModel? = null
     internal var cachedWorkShifts: List<WorkShift>? = null
     private var cachedPeriodBalance: PeriodBalanceResult? = null
     private var visibleStampsLimit: Int = INITIAL_VISIBLE_STAMPS
@@ -165,6 +166,7 @@ class NativeStampView(
     internal val shiftProgressRest: View
     private val txtPeriodBalance: TextView
     private val txtNextShift: TextView
+    private val txtVacationCountdown: TextView
 
     private val txtStampCaption: TextView
     private val btnPunch: Button
@@ -369,6 +371,20 @@ class NativeStampView(
             txtNextShift,
             LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
                 topMargin = dp(10)
+            }
+        )
+
+        txtVacationCountdown = TextView(context).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            visibility = View.GONE
+            UiStyleHelper.applyTabularNums(this)
+        }
+        todayCard.addView(
+            txtVacationCountdown,
+            LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                topMargin = dp(7)
             }
         )
 
@@ -922,6 +938,8 @@ class NativeStampView(
         shiftHeroDivider.background = UiStyleHelper.roundedBg(context, UiStyleHelper.borderHex(context), UiStyleHelper.transparentHex(), 99f, 0)
         txtShiftRemaining.setTextColor(secondaryColor)
         txtNextShift.setTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.textSoftHex(context)))
+        txtVacationCountdown.setTextColor(mutedColor)
+        txtVacationCountdown.alpha = 0.85f
 
         txtStampCaption.setTextColor(mutedColor)
         btnOptionsToggle.setTextColor(secondaryColor)
@@ -1296,7 +1314,18 @@ class NativeStampView(
         txtAppBulletinsCaption.text = DemoModeHelper.str(context, R.string.app_ann_card_caption)
         btnDismissAppBulletin.contentDescription = DemoModeHelper.str(context, R.string.ui_d6f3ec95)
         renderBulletinsCard()
+        updateVacationCountdownView()
         updateOptionsToggleText()
+    }
+
+    private fun updateVacationCountdownView() {
+        val txt = formatVacationCountdownText(cachedVacationCountdown)
+        if (txt != null) {
+            txtVacationCountdown.text = txt
+            txtVacationCountdown.visibility = View.VISIBLE
+        } else {
+            txtVacationCountdown.visibility = View.GONE
+        }
     }
 
     internal fun updateOptionsToggleText() {
@@ -1398,6 +1427,7 @@ class NativeStampView(
             lastRenderedVisibleLimit == visibleStampsLimit
         ) {
             updateWorkingStatusPill(comp)
+            updateVacationCountdownView()
             updateOptionsToggleText()
             return
         }
@@ -1426,6 +1456,7 @@ class NativeStampView(
             lastNetworkFetchMs = 0L
             lastRenderedState = null
             cachedNextShiftModel = null
+            cachedVacationCountdown = null
             cachedWorkShifts = null
             cachedPeriodBalance = null
             lastRenderedCompletedKey = null
@@ -1443,6 +1474,7 @@ class NativeStampView(
             val demoShifts = DemoModeHelper.generateDemoWorkShifts(context)
             cachedWorkShifts = demoShifts
             cachedNextShiftModel = findNextUpcomingShiftModel(demoShifts, allowDiskFallback = false)
+            cachedVacationCountdown = findUpcomingVacationCountdown(demoShifts, allowDiskFallback = false)
             currentBulletins = DemoModeHelper.generateDemoBulletins(context)
             renderBulletinsCard()
             val demoState = buildDemoState()
@@ -1463,6 +1495,8 @@ class NativeStampView(
             shiftProgressContainer.visibility = View.GONE
             txtPeriodBalance.visibility = View.GONE
             txtNextShift.visibility = View.GONE
+            cachedVacationCountdown = null
+            txtVacationCountdown.visibility = View.GONE
             txtShiftTimes.visibility = View.VISIBLE
             txtShiftTimes.alpha = 1f
             txtShiftTimes.setTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.textStrongHex(context)))
@@ -1506,15 +1540,19 @@ class NativeStampView(
             renderBulletinsCard()
             loadBulletinsAsync(forceNetwork = false, epoch = epoch)
             loadJob = scope.launch {
-                val (bal, nextModel) = withContext(Dispatchers.IO) {
+                val bal = withContext(Dispatchers.IO) {
                     val b = PeriodBalanceManager.computeCurrentPeriodBalance(context)
                     val nm = cachedNextShiftModel ?: findNextUpcomingShiftModel(cachedWorkShifts, allowDiskFallback = true)
-                    b to nm
+                    val vc = cachedVacationCountdown ?: findUpcomingVacationCountdown(cachedWorkShifts, allowDiskFallback = true)
+                    Triple(b, nm, vc)
                 }
                 if (SessionCookieStore.sessionEpoch != epoch) return@launch
-                cachedPeriodBalance = bal
-                if (cachedNextShiftModel == null && nextModel != null) {
-                    cachedNextShiftModel = nextModel
+                cachedPeriodBalance = bal.first
+                if (cachedNextShiftModel == null && bal.second != null) {
+                    cachedNextShiftModel = bal.second
+                }
+                if (cachedVacationCountdown == null && bal.third != null) {
+                    cachedVacationCountdown = bal.third
                 }
                 renderStateIfChanged(existing)
             }
@@ -1540,13 +1578,15 @@ class NativeStampView(
                 } else {
                     currentBulletins
                 }
-                arrayOf<Any?>(diskState, diskMs, nextShift, bal, shifts, cachedBuls)
+                val vacCd = findUpcomingVacationCountdown(shifts, allowDiskFallback = false)
+                arrayOf<Any?>(diskState, diskMs, nextShift, bal, shifts, cachedBuls, vacCd)
             }
             if (SessionCookieStore.sessionEpoch != epoch) return@launch
 
             cached = diskResult[0] as? StampingPageState
             cachedAtMs = (diskResult[1] as? Long) ?: 0L
             cachedNextShiftModel = diskResult[2] as? NextShiftDisplayModel
+            cachedVacationCountdown = diskResult[6] as? VacationCountdownModel
             cachedPeriodBalance = diskResult[3] as? PeriodBalanceResult
             @Suppress("UNCHECKED_CAST")
             cachedWorkShifts = diskResult[4] as? List<WorkShift>
@@ -1701,6 +1741,7 @@ class NativeStampView(
         } else {
             txtNextShift.visibility = View.GONE
         }
+        updateVacationCountdownView()
 
         updateOptionsToggleText()
 

@@ -75,7 +75,8 @@ object YearlyReportHelper {
         val units: List<UnitStats>,
         val rows: List<ShiftLogRow>,
         val missingMonths: List<Int> = emptyList(),
-        val funStats: YearlyFunStatsHelper.YearlyFunStats? = null
+        val funStats: YearlyFunStatsHelper.YearlyFunStats? = null,
+        val extras: YearlyReportExtrasHelper.YearlyExtrasData? = null
     )
 
     private fun shiftKindLabel(context: Context, kind: ShiftDomainUtils.ShiftCategory): String {
@@ -86,7 +87,7 @@ object YearlyReportHelper {
         }
     }
 
-    fun computeReport(context: Context, year: Int): YearlyReportData {
+    fun computeReport(context: Context, year: Int, includeComparison: Boolean = true): YearlyReportData {
         val isDemo = DemoModeHelper.isDemoEnabled(context)
         val demoShifts by lazy { if (isDemo) DemoModeHelper.generateDemoWorkShifts(context) else emptyList() }
         val fallbackShifts by lazy { if (!isDemo) CalendarSyncHelper.loadCachedShifts(context).orEmpty() else emptyList() }
@@ -214,6 +215,23 @@ object YearlyReportHelper {
             unitsCount = units.size
         )
 
+        val prevReport = if (includeComparison && workedDates.isNotEmpty()) {
+            computeReport(context, year - 1, includeComparison = false)
+        } else {
+            null
+        }
+        val extras = YearlyReportExtrasHelper.computeExtras(
+            context = context,
+            year = year,
+            allDays = allDays,
+            workedDays = workedDates.size,
+            totalMinutes = totalMinutes,
+            sickDays = sickDates.size,
+            coveredMonths = coveredMonths,
+            units = units,
+            prevReport = prevReport
+        )
+
         return YearlyReportData(
             year = year,
             coveredMonths = coveredMonths,
@@ -229,7 +247,8 @@ object YearlyReportHelper {
             units = units,
             rows = rows,
             missingMonths = missingMonths,
-            funStats = funStats
+            funStats = funStats,
+            extras = extras
         )
     }
 
@@ -1013,6 +1032,7 @@ object YearlyReportHelper {
                     LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10) }
                 )
             }
+            YearlyReportExtrasHelper.appendComparisonAndBarChart(context, contentHost, report)
 
 
             if (report.units.isNotEmpty()) {
@@ -1208,6 +1228,8 @@ object YearlyReportHelper {
                 )
             }
 
+            YearlyReportExtrasHelper.appendAllowancesSection(context, contentHost, report)
+
             report.funStats?.let { stats ->
                 if (report.totalShifts > 0) {
                     val funCommuteMap = getUnitCommuteKmMap(context)
@@ -1390,6 +1412,28 @@ object YearlyReportHelper {
                     val grandKm = commuteRows.sumOf { it.third }
                     sb.appendLine("${DemoModeHelper.str(appCtx, R.string.yearly_commute_total_label)};;;${formatKm(grandKm, en)}")
                 }
+                val allowCsv = report.extras?.allowances
+                if (allowCsv != null && (allowCsv.totalAllowanceMinutes > 0 || allowCsv.compensationCount > 0)) {
+                    sb.appendLine()
+                    sb.appendLine(DemoModeHelper.str(appCtx, R.string.yearly_csv_allowances_header))
+                    fun appendCsvAllowRow(labelRes: Int, mins: Int, eur: Double?) {
+                        if (mins <= 0) return
+                        val hStr = PeriodBalanceManager.formatHoursDecimal(mins, en)
+                        val eStr = if (eur != null && eur > 0.0) ShiftAllowanceHelper.formatEuros(eur, en) else ""
+                        sb.appendLine("${csvEscape(DemoModeHelper.str(appCtx, labelRes))};$hStr h;$eStr")
+                    }
+                    appendCsvAllowRow(R.string.ui_01a2b3ff, allowCsv.eveningMinutes, allowCsv.eveningEuros)
+                    appendCsvAllowRow(R.string.ui_b9dc9dcb, allowCsv.nightMinutes, allowCsv.nightEuros)
+                    appendCsvAllowRow(R.string.ui_1ae30146, allowCsv.saturdayMinutes, allowCsv.saturdayEuros)
+                    appendCsvAllowRow(R.string.ui_3faf5537, allowCsv.sundayMinutes, allowCsv.sundayEuros)
+                    if (allowCsv.compensationCount > 0 && allowCsv.compensationTotalEuros > 0.0) {
+                        val cLbl = DemoModeHelper.str(appCtx, R.string.allowance_extra_comp_row, allowCsv.compensationCount)
+                        sb.appendLine("${csvEscape(cLbl)};;${ShiftAllowanceHelper.formatEuros(allowCsv.compensationTotalEuros, en)}")
+                    }
+                    val totH = if (allowCsv.totalAllowanceMinutes > 0) "${PeriodBalanceManager.formatHoursDecimal(allowCsv.totalAllowanceMinutes, en)} h" else ""
+                    val totE = if (allowCsv.combinedEuros != null && allowCsv.combinedEuros > 0.0) ShiftAllowanceHelper.formatEuros(allowCsv.combinedEuros, en) else ""
+                    sb.appendLine("${csvEscape(DemoModeHelper.str(appCtx, R.string.yearly_allowances_total_label))};$totH;$totE")
+                }
                 val outDir = ShiftDomainUtils.sharedSchedulesDir(appCtx)
                 val csvPrefix = DemoModeHelper.str(appCtx, R.string.yearly_export_file_prefix)
                 File(outDir, "$csvPrefix-${report.year}.csv").apply {
@@ -1521,7 +1565,93 @@ object YearlyReportHelper {
                     }
 
                     fun startNextPage() {
-                        drawFooter(canvas, pageNum)
+                        // 6. Vuoden lisät ja kertakorvaukset
+                    val allowPdf = report.extras?.allowances
+                    if (allowPdf != null && (allowPdf.totalAllowanceMinutes > 0 || allowPdf.compensationCount > 0)) {
+                        val allowRowsPdf = ArrayList<Pair<String, String>>()
+                        fun addPdfAllow(labelRes: Int, mins: Int, eur: Double?) {
+                            if (mins <= 0) return
+                            val dur = ShiftAllowanceHelper.formatMinutesAsHoursAndMins(appCtx, mins)
+                            val valTxt = if (eur != null && eur > 0.0) {
+                                "$dur  (+${ShiftAllowanceHelper.formatEuros(eur, en)})"
+                            } else {
+                                dur
+                            }
+                            allowRowsPdf.add(DemoModeHelper.str(appCtx, labelRes) to valTxt)
+                        }
+                        addPdfAllow(R.string.ui_01a2b3ff, allowPdf.eveningMinutes, allowPdf.eveningEuros)
+                        addPdfAllow(R.string.ui_b9dc9dcb, allowPdf.nightMinutes, allowPdf.nightEuros)
+                        addPdfAllow(R.string.ui_1ae30146, allowPdf.saturdayMinutes, allowPdf.saturdayEuros)
+                        addPdfAllow(R.string.ui_3faf5537, allowPdf.sundayMinutes, allowPdf.sundayEuros)
+                        if (allowPdf.compensationCount > 0 && allowPdf.compensationTotalEuros > 0.0) {
+                            allowRowsPdf.add(
+                                DemoModeHelper.str(appCtx, R.string.allowance_extra_comp_row, allowPdf.compensationCount) to
+                                    "+${ShiftAllowanceHelper.formatEuros(allowPdf.compensationTotalEuros, en)}"
+                            )
+                        }
+                        if (allowRowsPdf.isNotEmpty()) {
+                            val rowH = 23f
+                            val totalBarH = 30f
+                            val cardH = 8f + allowRowsPdf.size * rowH + totalBarH
+                            ensureSpace(minOf(26f + cardH, 110f))
+                            canvas.drawText(
+                                DemoModeHelper.str(appCtx, R.string.yearly_allowances_header).uppercase(Locale.getDefault()),
+                                margin,
+                                y,
+                                secPaint
+                            )
+                            y += 8f
+                            if (y + cardH > footerTopY - 12f) {
+                                startNextPage()
+                            }
+                            val cardTop = y
+                            val cardBottom = y + cardH
+                            val cardRect = RectF(margin, cardTop, rightEdge, cardBottom)
+                            val cardPath = Path().apply { addRoundRect(cardRect, 10f, 10f, Path.Direction.CW) }
+                            fillPaint.color = pdfColors.cardBg
+                            canvas.drawPath(cardPath, fillPaint)
+
+                            var cyRow = cardTop + 8f
+                            allowRowsPdf.forEachIndexed { idx, (lbl, valStr) ->
+                                val valW = rightBodyPaint.measureText(valStr)
+                                val nameMaxW = (contentW - 36f - valW).coerceAtLeast(100f)
+                                val baseline = cyRow + 13.5f
+                                canvas.drawText(ellipsize(lbl, bodyPaint, nameMaxW), margin + 14f, baseline, bodyPaint)
+                                canvas.drawText(valStr, rightEdge - 14f, baseline, rightBodyPaint)
+                                cyRow += rowH
+                                if (idx < allowRowsPdf.lastIndex) {
+                                    canvas.drawLine(margin + 14f, cyRow, rightEdge - 14f, cyRow, linePaint)
+                                }
+                            }
+
+                            val saveTot = canvas.save()
+                            canvas.clipPath(cardPath)
+                            fillPaint.color = pdfColors.accentSoft
+                            canvas.drawRect(margin, cyRow, rightEdge, cardBottom, fillPaint)
+                            canvas.drawLine(margin, cyRow, rightEdge, cyRow, linePaint)
+                            canvas.restoreToCount(saveTot)
+
+                            val showEuroTot = allowPdf.combinedEuros != null && allowPdf.combinedEuros > 0.0
+                            val totLbl = DemoModeHelper.str(
+                                appCtx,
+                                if (showEuroTot) R.string.yearly_allowances_total_label else R.string.yearly_allowances_hours_total
+                            )
+                            val totVal = if (showEuroTot) {
+                                "+${ShiftAllowanceHelper.formatEuros(allowPdf.combinedEuros ?: 0.0, en)}"
+                            } else {
+                                ShiftAllowanceHelper.formatMinutesAsHoursAndMins(appCtx, allowPdf.totalAllowanceMinutes)
+                            }
+                            val totBaseline = cyRow + totalBarH / 2f + 4f
+                            canvas.drawText(totLbl, margin + 14f, totBaseline, boldPaint)
+                            canvas.drawText(totVal, rightEdge - 14f, totBaseline, totalValuePaint)
+
+                            strokePaint.color = pdfColors.cardBorder
+                            canvas.drawPath(cardPath, strokePaint)
+                            y = cardBottom + 12f
+                        }
+                    }
+
+                    drawFooter(canvas, pageNum)
                         pdf.finishPage(page)
                         pageNum++
                         page = pdf.startPage(PdfDocument.PageInfo.Builder(pageW, pageH, pageNum).create())

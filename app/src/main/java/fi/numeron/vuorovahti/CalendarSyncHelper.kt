@@ -857,23 +857,27 @@ object CalendarSyncHelper {
         val queryMinStartMs = minOf(rangeStartLocalMs, rangeStartUtcMs)
         val queryMaxEndMs = maxOf(rangeEndLocalMs, rangeEndUtcMs)
 
+        // CalendarContract.Instances purkaa automaattisesti myös toistuvat tapahtumat (RRULE/RDATE/EXDATE)
+        val uriBuilder = CalendarContract.Instances.CONTENT_URI.buildUpon()
+        ContentUris.appendId(uriBuilder, queryMinStartMs)
+        ContentUris.appendId(uriBuilder, queryMaxEndMs)
+
         val projection = arrayOf(
-            CalendarContract.Events._ID,
-            CalendarContract.Events.TITLE,
-            CalendarContract.Events.DESCRIPTION,
-            CalendarContract.Events.DTSTART,
-            CalendarContract.Events.DTEND,
-            CalendarContract.Events.ALL_DAY
+            CalendarContract.Instances.EVENT_ID,
+            CalendarContract.Instances.TITLE,
+            CalendarContract.Instances.DESCRIPTION,
+            CalendarContract.Instances.BEGIN,
+            CalendarContract.Instances.END,
+            CalendarContract.Instances.ALL_DAY,
+            CalendarContract.Instances.STATUS
         )
-        val selection = "${CalendarContract.Events.CALENDAR_ID} = ? AND " +
-            "${CalendarContract.Events.DTEND} > ? AND " +
-            "${CalendarContract.Events.DTSTART} < ? AND " +
-            "${CalendarContract.Events.DELETED} = 0"
-        val selectionArgs = arrayOf(calId.toString(), queryMinStartMs.toString(), queryMaxEndMs.toString())
+        val selection = "${CalendarContract.Instances.CALENDAR_ID} = ?"
+        val selectionArgs = arrayOf(calId.toString())
 
         val results = mutableListOf<CalendarConflictEvent>()
+        val seenKeys = HashSet<String>()
         try {
-            context.contentResolver.query(CalendarContract.Events.CONTENT_URI, projection, selection, selectionArgs, null)?.use { c ->
+            context.contentResolver.query(uriBuilder.build(), projection, selection, selectionArgs, null)?.use { c ->
                 while (c.moveToNext()) {
                     val id = c.getLong(0)
                     val title = c.getString(1)?.trim().orEmpty()
@@ -881,7 +885,9 @@ object CalendarSyncHelper {
                     val sMs = c.getLong(3)
                     val eMs = c.getLong(4)
                     val allDay = c.getInt(5) == 1
+                    val isCanceled = !c.isNull(6) && c.getInt(6) == CalendarContract.Events.STATUS_CANCELED
 
+                    if (isCanceled) continue
                     if (belongsToCurrentUser(desc, title, userTag)) continue
 
                     if (allDay) {
@@ -891,7 +897,9 @@ object CalendarSyncHelper {
                         var d = maxOf(evStart, rangeStart)
                         val lastD = minOf(effEnd, rangeEnd)
                         while (!d.isAfter(lastD)) {
-                            results.add(CalendarConflictEvent(id, title, d, true, sMs, eMs))
+                            if (seenKeys.add("$id|$d|$sMs")) {
+                                results.add(CalendarConflictEvent(id, title, d, true, sMs, eMs))
+                            }
                             d = d.plusDays(1)
                         }
                     } else {
@@ -902,7 +910,9 @@ object CalendarSyncHelper {
                         var d = maxOf(evStart, rangeStart)
                         val lastD = minOf(evEnd, rangeEnd)
                         while (!d.isAfter(lastD)) {
-                            results.add(CalendarConflictEvent(id, title, d, false, sMs, eMs))
+                            if (seenKeys.add("$id|$d|$sMs")) {
+                                results.add(CalendarConflictEvent(id, title, d, false, sMs, eMs))
+                            }
                             d = d.plusDays(1)
                         }
                     }
