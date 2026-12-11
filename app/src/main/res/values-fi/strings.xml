@@ -1062,4 +1062,8 @@
     <string name="yearly_fetch_missing_btn">Hae puuttuvat kuukaudet (%1$d kk)</string>
     <string name="yearly_fetch_progress">Haetaan %1$d (%2$d/%3$d)…</string>
     <string name="yearly_fetch_failed">Tietojen haku Numeronista epäonnistui.</string>
+    <string name="yearly_pdf_absences_label">Poissaolot</string>
+    <string name="yearly_pdf_absences_sub">SL %1$d • Muut %2$d</string>
+    <string name="yearly_pdf_commute_short">Työmatkat</string>
+    <string name="yearly_pdf_page_num">Sivu %1$d</string>
 </resources>

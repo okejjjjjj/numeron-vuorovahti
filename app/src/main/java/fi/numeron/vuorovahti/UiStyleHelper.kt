@@ -333,7 +333,15 @@ object UiStyleHelper {
         val section: Int,
         val body: Int,
         val bold: Int,
-        val line: Int
+        val line: Int,
+        val muted: Int,
+        val headerBg: Int,
+        val accent: Int,
+        val accentSoft: Int,
+        val onAccent: Int,
+        val cardBg: Int,
+        val cardBorder: Int,
+        val unitPalette: IntArray
     )
 
     fun pdfPrintColors(): PdfPrintColors = PdfPrintColors(
@@ -342,7 +350,22 @@ object UiStyleHelper {
         section = parseColorCached("#256B9A"),
         body = parseColorCached("#1E293B"),
         bold = parseColorCached("#0F172A"),
-        line = parseColorCached("#CBD5E1")
+        line = parseColorCached("#DCE5EF"),
+        muted = parseColorCached("#64748B"),
+        headerBg = parseColorCached("#EEF4FA"),
+        accent = parseColorCached("#256B9A"),
+        accentSoft = parseColorCached("#E4EFF7"),
+        onAccent = parseColorCached("#FFFFFF"),
+        cardBg = parseColorCached("#F8FAFC"),
+        cardBorder = parseColorCached("#DCE5EF"),
+        unitPalette = intArrayOf(
+            parseColorCached("#3B6E9C"),
+            parseColorCached("#2F7E74"),
+            parseColorCached("#B08338"),
+            parseColorCached("#755A99"),
+            parseColorCached("#A85562"),
+            parseColorCached("#56657A")
+        )
     )
 
     fun dp(context: Context, value: Int): Int {
