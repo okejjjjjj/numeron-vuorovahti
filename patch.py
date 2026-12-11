@@ -3,13 +3,11 @@
 #
 # 1. CalendarSyncHelper.kt:
 #    - Lisää `findConflictsInRange(context, rangeStart, rangeEnd)`, joka hakee kohdekalenterista
-#      kyseiselle aikavälille osuvat omat/ulkopuoliset merkinnät (`!belongsToCurrentUser`) ja palauttaa
-#      ne päiväkohtaisina `CalendarConflictEvent`-merkintöinä.
+#      kyseiselle aikavälille osuvat merkinnät (`!belongsToCurrentUser`) päiväkohtaisina.
 # 2. NativeBulletinsSheet.kt:
-#    - Kun Google-kalenterisynkronointi on päällä ja tiedotteessa on lukittautuvan jakson aikaväli,
-#      lisää varoituskortin kyseisen jakson kalenterimerkinnöistä `dialog` ja `navigatingToCalendar`
-#      -muuttujien määrittelyn jälkeen ja avaa merkintää napauttamalla suoraan uuden toiveen lomakkeen
-#      esivalitulla päivällä (`preselectedDate = ev.date`).
+#    - Siivoaa mahdolliset aiemmat duplikaatti- tai väärään kohtaan osuneet `syncCalEnabled`/`periodConflicts`-lohkot.
+#    - Lisää varoituskortin `dialog`- ja `navigatingToCalendar`-muuttujien määrittelyn jälkeen ja avaa
+#      merkintää napauttamalla uuden toiveen lomakkeen esivalitulla päivällä (`preselectedDate = ev.date`).
 # 3. MainActivity.kt:
 #    - Lisää apumetodin `ensureNativeRequestsViewForRequest()`, jotta `NativeRequestsView.openRequestFormSheet`
 #      voidaan kutsua oikealla vastaanottajatyypillä.
@@ -293,23 +291,64 @@ def patch_calendar_sync_helper(path: Path) -> bool:
     return False
 
 
+def _remove_existing_conflict_blocks(text: str) -> str:
+    marker = "val syncCalEnabled ="
+    while marker in text:
+        idx = text.index(marker)
+        line_start = text.rfind("\n", 0, idx)
+        start_pos = 0 if line_start == -1 else line_start + 1
+        if_idx = text.find("if (periodConflicts.isNotEmpty()) {", idx)
+        if if_idx == -1:
+            break
+        brace_start = text.index("{", if_idx)
+        depth = 0
+        pos = brace_start
+        in_str = False
+        escaped = False
+        while pos < len(text):
+            ch = text[pos]
+            if in_str:
+                if escaped:
+                    escaped = False
+                elif ch == "\\":
+                    escaped = True
+                elif ch == '"':
+                    in_str = False
+            else:
+                if ch == '"':
+                    in_str = True
+                elif ch == "{":
+                    depth += 1
+                elif ch == "}":
+                    depth -= 1
+                    if depth == 0:
+                        end_pos = pos + 1
+                        if end_pos < len(text) and text[end_pos] == "\n":
+                            end_pos += 1
+                        text = text[:start_pos] + text[end_pos:]
+                        break
+            pos += 1
+        else:
+            break
+    return text
+
+
 def patch_bulletins_sheet(path: Path) -> bool:
     text, nl = read_text_keep_nl(path)
     orig = text
-    if "findConflictsInRange(" in text and "ensureNativeRequestsViewForRequest()" in text:
-        print("  [OK - jo sovellettu] NativeBulletinsSheet.kt")
-        return False
 
+    cleaned = _remove_existing_conflict_blocks(text)
     anchor = "        val returnOnDismiss = (onDismissReturn != null)"
-    if anchor not in text:
+    if anchor not in cleaned:
         print("  [VIRHE] returnOnDismiss-ankkuria ei löytynyt: NativeBulletinsSheet.kt")
         return False
 
-    text = text.replace(anchor, anchor + "\n" + BULLETIN_CONFLICT_BLOCK, 1)
-    if text != orig:
-        write_text_keep_nl(path, text, nl)
+    desired = cleaned.replace(anchor, anchor + "\n" + BULLETIN_CONFLICT_BLOCK.rstrip("\n"), 1)
+    if desired != orig:
+        write_text_keep_nl(path, desired, nl)
         print("  [PÄIVITETTY] NativeBulletinsSheet.kt")
         return True
+    print("  [OK - jo sovellettu] NativeBulletinsSheet.kt")
     return False
 
 
