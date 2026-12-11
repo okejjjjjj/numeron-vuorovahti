@@ -631,6 +631,36 @@ internal object NumeronCacheStore {
         }
     }
 
+    fun saveNumeronCommentStrings(context: Context, commentsByDate: Map<LocalDate, List<String>>) {
+        if (DemoModeHelper.isDemoEnabled(context) || commentsByDate.isEmpty()) return
+        try {
+            val file = File(context.applicationContext.cacheDir, "vv_numeron_comments.json")
+            val root = if (file.exists()) {
+                try { JSONObject(file.readText(Charsets.UTF_8)) } catch (_: Exception) { JSONObject() }
+            } else {
+                JSONObject()
+            }
+            var changed = false
+            for ((date, rawList) in commentsByDate) {
+                val key = date.toString()
+                val cleaned = rawList.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+                if (cleaned.isNotEmpty()) {
+                    val arr = JSONArray()
+                    cleaned.forEach { arr.put(it) }
+                    val newStr = arr.toString()
+                    if (root.optJSONArray(key)?.toString() != newStr) {
+                        root.put(key, arr)
+                        changed = true
+                    }
+                }
+            }
+            if (changed) {
+                writeFileAtomically(file, root.toString())
+            }
+        } catch (_: Exception) {
+        }
+    }
+
     fun getMonthCacheSavedAtMs(context: Context, year: Int, month: Int): Long {
         val file = monthCacheFile(context, year, month)
         return if (file.exists()) file.lastModified() else 0L

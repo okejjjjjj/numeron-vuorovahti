@@ -42,6 +42,7 @@ object SettingsBackupManager {
         "notify_shift_changes_enabled",
         "calendar_sync_enabled",
         "calendar_user_tag",
+            "past_sync_until_date",
         "sync_all_day_leaves",
         "cal_color_morning",
         "cal_color_evening",

@@ -437,6 +437,18 @@ object NumeronParser {
 
         if (commentsMap.isEmpty()) return shifts
 
+        val byDate = LinkedHashMap<LocalDate, MutableList<String>>()
+        for ((dateKey, txt) in commentsMap) {
+            val cleaned = txt.trim()
+            if (cleaned.isNotEmpty()) {
+                val list = byDate.getOrPut(dateKey.first) { mutableListOf() }
+                if (cleaned !in list) list.add(cleaned)
+            }
+        }
+        if (byDate.isNotEmpty()) {
+            NumeronCacheStore.saveNumeronCommentStrings(context, byDate)
+        }
+
         return shifts.map { shift ->
             if (shift.isAllDayLeave) {
                 shift

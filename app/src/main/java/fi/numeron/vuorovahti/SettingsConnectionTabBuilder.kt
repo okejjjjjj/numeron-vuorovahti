@@ -1,6 +1,7 @@
 package fi.numeron.vuorovahti
 
 import android.app.Activity
+import android.app.DatePickerDialog
 import android.content.Context
 import android.content.SharedPreferences
 import android.graphics.Paint
@@ -43,6 +44,7 @@ internal data class SettingsConnectionTabResult(
     val batteryOptSubTv: TextView,
     val btnManageBulletins: Button,
     val updateBulletinsButtonLabel: (List<BulletinItem>?) -> Unit,
+    val getSelectedPastUntilIso: () -> String,
     val cancelTestCredentialsJob: () -> Unit
 )
 
@@ -315,6 +317,78 @@ internal object SettingsConnectionTabBuilder {
                 }
             }
         }
+        val pastUntilCard = ui.createSectionCard(secConn, DemoModeHelper.str(context, R.string.sync_past_until_label))
+        var selectedPastUntilIso = (prefs.getString("past_sync_until_date", "") ?: "").trim()
+        val pastUntilStatusTv = TextView(context).apply {
+            textSize = 13f
+            setTextColor(ui.mutedTextColor)
+            setPadding(0, 0, 0, dp(8))
+        }
+        fun refreshPastUntilLabel() {
+            pastUntilStatusTv.text = if (selectedPastUntilIso.isNotEmpty()) {
+                selectedPastUntilIso
+            } else {
+                DemoModeHelper.str(context, R.string.sync_past_until_none)
+            }
+        }
+        refreshPastUntilLabel()
+        pastUntilCard.addView(pastUntilStatusTv)
+
+        val pastUntilBtnRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val btnPickPastUntil = Button(context).apply {
+            text = DemoModeHelper.str(context, R.string.sync_past_until_pick)
+            ui.styleButton(this, themeInfoBg, themeInfoBd, themeInfoFg)
+            setOnClickListener {
+                val initDate = try {
+                    if (selectedPastUntilIso.isNotEmpty()) java.time.LocalDate.parse(selectedPastUntilIso)
+                    else java.time.LocalDate.now().minusMonths(1)
+                } catch (_: Exception) {
+                    java.time.LocalDate.now().minusMonths(1)
+                }
+                DatePickerDialog(
+                    context,
+                    { _, y, m, d ->
+                        selectedPastUntilIso = String.format(java.util.Locale.US, "%04d-%02d-%02d", y, m + 1, d)
+                        refreshPastUntilLabel()
+                    },
+                    initDate.year,
+                    initDate.monthValue - 1,
+                    initDate.dayOfMonth
+                ).apply {
+                    datePicker.maxDate = System.currentTimeMillis()
+                }.show()
+            }
+        }
+        val btnClearPastUntil = Button(context).apply {
+            text = DemoModeHelper.str(context, R.string.sync_past_until_clear)
+            ui.styleButton(this, themeNegBg, themeNegBd, themeNegFg)
+            setOnClickListener {
+                selectedPastUntilIso = ""
+                refreshPastUntilLabel()
+            }
+        }
+        pastUntilBtnRow.addView(btnPickPastUntil, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+            marginEnd = dp(8)
+        })
+        pastUntilBtnRow.addView(btnClearPastUntil, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        pastUntilCard.addView(pastUntilBtnRow)
+
+        fun updatePastUntilVisibility() {
+            val u = editUser.text.toString().trim()
+            val p = editPass.text.toString()
+            val o = editOrg.text.toString().trim()
+            val hasCreds = u.isNotEmpty() || p.isNotEmpty() || existingPasswordProvider().isNotEmpty()
+            val isDemoCreds = o.isEmpty() || UrlNormalizer.isDemoInput(o) || DemoModeHelper.isDemoCredentials(o, u, p)
+            pastUntilCard.visibility = if (hasCreds && !isDemoCreds) View.VISIBLE else View.GONE
+        }
+        updatePastUntilVisibility()
+        editOrg.doAfterTextChanged { updatePastUntilVisibility() }
+        editUser.doAfterTextChanged { updatePastUntilVisibility() }
+        editPass.doAfterTextChanged { updatePastUntilVisibility() }
+
         authCard.addView(btnTestCredentials)
         authCard.addView(tvTestStatus)
         authCard.addView(TextView(context).apply {
@@ -497,6 +571,7 @@ internal object SettingsConnectionTabBuilder {
 
         secConn.removeAllViews()
         secConn.addView(authCard)
+        secConn.addView(pastUntilCard)
         secConn.addView(themeCard)
         secConn.addView(bulletinsSettingsCard)
         secConn.addView(statusCard)
@@ -524,6 +599,7 @@ internal object SettingsConnectionTabBuilder {
             batteryOptSubTv = batteryOptSubTv,
             btnManageBulletins = btnManageBulletins,
             updateBulletinsButtonLabel = updateBulletinsButtonLabel,
+            getSelectedPastUntilIso = { selectedPastUntilIso },
             cancelTestCredentialsJob = { testCredentialsJob?.cancel() }
         )
     }

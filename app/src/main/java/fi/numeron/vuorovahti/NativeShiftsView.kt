@@ -779,6 +779,32 @@ class NativeShiftsView(
                     val syncEnabled = context.numeronPrefs()
                         .getBoolean("sync_calendar_enabled", false)
                     val baseUrlForSync = UrlNormalizer.getSavedBaseUrl(context)
+                    val circleDatesForComments = parsed.days.values
+                        .filter { it.hasCommentCircle }
+                        .mapTo(mutableSetOf()) { it.date }
+                    if (!DemoModeHelper.isDemoEnabled(context) &&
+                        !syncEnabled &&
+                        baseUrlForSync.isNotBlank() &&
+                        circleDatesForComments.isNotEmpty() &&
+                        !BackgroundAuthHelper.isCredentialBlocked(context)
+                    ) {
+                        val appCtxComments = context.applicationContext
+                        val parsedDocForComments = doc
+                        AppCoroutines.launchIo {
+                            try {
+                                val workShiftsForComments = NumeronParser.parseCalendarDoc(parsedDocForComments).orEmpty()
+                                if (workShiftsForComments.isNotEmpty()) {
+                                    NumeronParser.enrichShiftsWithListCommentsFromCircleDates(
+                                        context = appCtxComments,
+                                        baseUrl = baseUrlForSync,
+                                        circleDates = circleDatesForComments,
+                                        shifts = workShiftsForComments
+                                    )
+                                }
+                            } catch (_: Exception) {
+                            }
+                        }
+                    }
                     if (!DemoModeHelper.isDemoEnabled(context) &&
                         syncEnabled &&
                         baseUrlForSync.isNotBlank() &&

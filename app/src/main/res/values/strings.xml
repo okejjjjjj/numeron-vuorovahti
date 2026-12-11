@@ -1034,4 +1034,8 @@
     <string name="search_scope_all_cached">All (12 mo)</string>
     <string name="search_prefix_own_note">✎ Note: %1$s</string>
     <string name="search_prefix_numeron_comment">Numeron: %1$s</string>
+    <string name="sync_past_until_label">Sync past entries back to</string>
+    <string name="sync_past_until_none">Not set (current &amp; upcoming only)</string>
+    <string name="sync_past_until_pick">Pick date</string>
+    <string name="sync_past_until_clear">Clear</string>
 </resources>

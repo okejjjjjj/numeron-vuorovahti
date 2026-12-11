@@ -1034,4 +1034,8 @@
     <string name="search_scope_all_cached">Kaikki (12 kk)</string>
     <string name="search_prefix_own_note">✎ Oma: %1$s</string>
     <string name="search_prefix_numeron_comment">Numeron: %1$s</string>
+    <string name="sync_past_until_label">Synkronoi menneet merkinnät päivään</string>
+    <string name="sync_past_until_none">Ei asetettu (vain nykyiset ja tulevat)</string>
+    <string name="sync_past_until_pick">Valitse pvm</string>
+    <string name="sync_past_until_clear">Tyhjennä</string>
 </resources>

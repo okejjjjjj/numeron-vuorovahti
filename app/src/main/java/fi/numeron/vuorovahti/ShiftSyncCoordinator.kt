@@ -75,8 +75,40 @@ internal object ShiftSyncCoordinator {
         if (baseUrl.isBlank() || DemoModeHelper.isDemoEnabled(context)) return@withContext null
 
         val nowYm = YearMonth.now()
+        val pastUntilDate: LocalDate? = context.numeronPrefs()
+            .getString("past_sync_until_date", "")
+            .orEmpty()
+            .trim()
+            .takeIf { it.isNotEmpty() }
+            ?.let { raw ->
+                try {
+                    val parsedD = LocalDate.parse(raw)
+                    val todayD = LocalDate.now()
+                    if (parsedD.isBefore(todayD)) parsedD else null
+                } catch (_: Exception) {
+                    null
+                }
+            }
+        val pastMonths: List<YearMonth> = if (pastUntilDate != null) {
+            val startYm = YearMonth.from(pastUntilDate)
+            val endPastYm = nowYm.minusMonths(1)
+            if (!startYm.isAfter(endPastYm)) {
+                val list = ArrayList<YearMonth>()
+                var curYm = startYm
+                while (!curYm.isAfter(endPastYm)) {
+                    list.add(curYm)
+                    curYm = curYm.plusMonths(1)
+                }
+                list
+            } else {
+                emptyList()
+            }
+        } else {
+            emptyList()
+        }
         val monthsAhead = if (includeExtendedLeaves) EXTENDED_MONTHS_AHEAD else NORMAL_MONTHS_AHEAD
-        val targetMonths = (0..monthsAhead).map { nowYm.plusMonths(it.toLong()) }
+        val futureMonths = (0..monthsAhead).map { nowYm.plusMonths(it.toLong()) }
+        val targetMonths = (pastMonths + futureMonths).distinct()
         val urls = targetMonths.map { buildMonthUrl(baseUrl, it) }
 
         val pages = BackgroundAuthHelper.fetchAuthenticatedPagesAllowPartial(context, urls)
@@ -90,7 +122,8 @@ internal object ShiftSyncCoordinator {
         var allExtendedSucceeded = includeExtendedLeaves
 
         for (i in targetMonths.indices) {
-            val isNearMonth = i <= NORMAL_MONTHS_AHEAD
+            val ymItem = targetMonths[i]
+            val isNearMonth = !ymItem.isBefore(nowYm) && ymItem <= nowYm.plusMonths(NORMAL_MONTHS_AHEAD.toLong())
             val pageHtml = pages[i]
             if (pageHtml == null) {
                 if (isNearMonth) return@withContext null
@@ -139,7 +172,18 @@ internal object ShiftSyncCoordinator {
             circleDates = circleDates,
             shifts = rawShifts
         )
-        val merged = NumeronParser.mergeConsecutiveLeaves(enriched)
+        val filteredForSync = if (pastUntilDate != null) {
+            enriched.filter { sh ->
+                if (sh.isAllDayLeave) {
+                    !sh.end.toLocalDate().isBefore(pastUntilDate)
+                } else {
+                    !sh.start.toLocalDate().isBefore(pastUntilDate)
+                }
+            }
+        } else {
+            enriched
+        }
+        val merged = NumeronParser.mergeConsecutiveLeaves(filteredForSync)
 
         if (includeExtendedLeaves && allExtendedSucceeded) {
             context.numeronPrefs()
