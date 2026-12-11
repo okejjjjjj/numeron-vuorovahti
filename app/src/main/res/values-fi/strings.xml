@@ -1052,4 +1052,5 @@
     <string name="past_fetch_done">Valmis! Haettu %1$d/%2$d kk.</string>
     <string name="past_fetch_done_with_comments">Valmis! Haettu %1$d/%2$d kk (kommentit %3$d pv).</string>
     <string name="past_fetch_failed">Haku epäonnistui. Tarkista verkkoyhteys ja tunnukset.</string>
+    <string name="past_fetch_progress_comments_count">Haetaan Numeronin kommentteja (%1$d/%2$d)…</string>
 </resources>

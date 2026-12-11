@@ -408,7 +408,11 @@ internal object SettingsConnectionTabBuilder {
                             pastFetchStatusTv.post {
                                 if (isDialogDismissedProvider()) return@post
                                 pastFetchStatusTv.text = if (phaseComments) {
-                                    DemoModeHelper.str(context, R.string.past_fetch_progress_comments)
+                                    if (total > 0) {
+                                        DemoModeHelper.str(context, R.string.past_fetch_progress_comments_count, done, total)
+                                    } else {
+                                        DemoModeHelper.str(context, R.string.past_fetch_progress_comments)
+                                    }
                                 } else {
                                     DemoModeHelper.str(context, R.string.past_fetch_progress_months, done, total)
                                 }

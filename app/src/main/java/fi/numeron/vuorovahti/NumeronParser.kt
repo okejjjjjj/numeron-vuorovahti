@@ -12,6 +12,13 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.roundToInt
 import android.content.Context
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
+import java.util.concurrent.atomic.AtomicInteger
 
 data class WorkShift(
     val title: String,
@@ -409,11 +416,83 @@ object NumeronParser {
         return comments
     }
 
+    suspend fun fetchAndCacheListCommentsFromCircleDates(
+        context: Context,
+        baseUrl: String,
+        circleDates: Set<LocalDate>,
+        maxConcurrency: Int = 6,
+        onProgress: ((done: Int, total: Int) -> Unit)? = null
+    ): Map<Pair<LocalDate, LocalTime?>, String> {
+        if (baseUrl.isBlank() || circleDates.isEmpty()) return emptyMap()
+
+        val weekSampleDates = circleDates
+            .groupBy { it.with(DayOfWeek.MONDAY) }
+            .values
+            .map { it.first() }
+            .sorted()
+        if (weekSampleDates.isEmpty()) return emptyMap()
+
+        val urls = weekSampleDates.map { buildListUrl(baseUrl, it) }
+        val total = urls.size
+        val commentsMap = mutableMapOf<Pair<LocalDate, LocalTime?>, String>()
+        val safeConcurrency = maxConcurrency.coerceIn(1, 8)
+
+        if (total <= safeConcurrency) {
+            onProgress?.invoke(0, total)
+            val pages = BackgroundAuthHelper.fetchAuthenticatedPagesAllowPartial(context, urls).orEmpty()
+            for (listHtml in pages) {
+                if (!listHtml.isNullOrBlank()) {
+                    commentsMap.putAll(parseListCommentsHtml(listHtml))
+                }
+            }
+            onProgress?.invoke(total, total)
+        } else {
+            onProgress?.invoke(0, total)
+            val semaphore = Semaphore(safeConcurrency)
+            val doneCounter = AtomicInteger(0)
+            val perWeekMaps = coroutineScope {
+                urls.map { url ->
+                    async(Dispatchers.IO) {
+                        semaphore.withPermit {
+                            val html = BackgroundAuthHelper
+                                .fetchAuthenticatedPagesAllowPartial(context, listOf(url))
+                                ?.firstOrNull()
+                            val parsed = if (!html.isNullOrBlank()) parseListCommentsHtml(html) else emptyMap()
+                            onProgress?.invoke(doneCounter.incrementAndGet(), total)
+                            parsed
+                        }
+                    }
+                }.awaitAll()
+            }
+            for (m in perWeekMaps) {
+                commentsMap.putAll(m)
+            }
+        }
+
+        if (commentsMap.isNotEmpty()) {
+            val byDate = LinkedHashMap<LocalDate, MutableList<String>>()
+            for ((dateKey, txt) in commentsMap) {
+                val cleaned = txt.trim()
+                if (cleaned.isNotEmpty()) {
+                    val list = byDate.getOrPut(dateKey.first) { mutableListOf() }
+                    if (cleaned !in list) list.add(cleaned)
+                }
+            }
+            if (byDate.isNotEmpty()) {
+                NumeronCacheStore.saveNumeronCommentStrings(context, byDate)
+            }
+        }
+
+        return commentsMap
+    }
+
     suspend fun enrichShiftsWithListCommentsFromCircleDates(
         context: Context,
         baseUrl: String,
         circleDates: Set<LocalDate>,
-        shifts: List<WorkShift>
+        shifts: List<WorkShift>,
+        maxConcurrency: Int = 6,
+        onProgress: ((done: Int, total: Int) -> Unit)? = null
     ): List<WorkShift> {
         if (baseUrl.isBlank() || shifts.isEmpty() || circleDates.isEmpty()) return shifts
 
@@ -422,33 +501,14 @@ object NumeronParser {
             .mapTo(mutableSetOf()) { it.start.toLocalDate() }
         if (relevantDates.isEmpty()) return shifts
 
-        val weekSampleDates = relevantDates
-            .groupBy { it.with(DayOfWeek.MONDAY) }
-            .values
-            .map { it.first() }
-
-        val urls = weekSampleDates.map { buildListUrl(baseUrl, it) }
-        val pages = BackgroundAuthHelper.fetchAuthenticatedPagesAllowPartial(context, urls).orEmpty()
-        val commentsMap = mutableMapOf<Pair<LocalDate, LocalTime?>, String>()
-        for (listHtml in pages) {
-            if (!listHtml.isNullOrBlank()) {
-                commentsMap.putAll(parseListCommentsHtml(listHtml))
-            }
-        }
-
+        val commentsMap = fetchAndCacheListCommentsFromCircleDates(
+            context = context,
+            baseUrl = baseUrl,
+            circleDates = relevantDates,
+            maxConcurrency = maxConcurrency,
+            onProgress = onProgress
+        )
         if (commentsMap.isEmpty()) return shifts
-
-        val byDate = LinkedHashMap<LocalDate, MutableList<String>>()
-        for ((dateKey, txt) in commentsMap) {
-            val cleaned = txt.trim()
-            if (cleaned.isNotEmpty()) {
-                val list = byDate.getOrPut(dateKey.first) { mutableListOf() }
-                if (cleaned !in list) list.add(cleaned)
-            }
-        }
-        if (byDate.isNotEmpty()) {
-            NumeronCacheStore.saveNumeronCommentStrings(context, byDate)
-        }
 
         return shifts.map { shift ->
             if (shift.isAllDayLeave) {
