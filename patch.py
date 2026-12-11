@@ -1,21 +1,15 @@
 #!/usr/bin/env python3
-# Numeron Vuorovahti - Kuukausinäkymän .circle-kommenttien talteenotto + menneiden merkintöjen synkronointi päivään X saakka (patch.py)
+# Numeron Vuorovahti - Kalenterihaun aikarajausvalitsin (Tulevat / Menneet / Kaikki) tekstikentän alle (patch.py)
 #
-# 1. NumeronCacheStore.kt:
-#    - Lisää `saveNumeronCommentStrings(context, commentsByDate)`-metodin `vv_numeron_comments.json`-välimuistiin.
-# 2. NumeronParser.kt:
-#    - Tallentaa `enrichShiftsWithListCommentsFromCircleDates`-haussa löydetyt listakommentit päiväkohtaisesti
-#      `NumeronCacheStore.saveNumeronCommentStrings`-metodilla, jolloin `.circle`-päivien kommentit
-#      tulevat hakuun myös ilman viikkolistan avaamista.
-# 3. NativeShiftsView.kt:
-#    - Kun kuukausi ladataan verkosta ja päivillä on `.circle`-merkki, hakee ja tallentaa listakommentit
-#      myös silloin kun Google-kalenterisynkronointi ei ole päällä.
-# 4. SettingsConnectionTabBuilder.kt, SettingsDialogHelper.kt, ShiftSyncCoordinator.kt,
-#    SettingsBackupManager.kt & strings.xml (EN/FI):
-#    - Lisää asetuksiin menneiden merkintöjen synkronointirajan (`past_sync_until_date`, YYYY-MM-DD)
-#      päivämäärävalitsimella ja tyhjennysnapilla.
-#    - `ShiftSyncCoordinator.fetchAndParseMonths` hakee ja välimuistittaa myös menneet kuukaudet ja
-#      niiden `.circle`-kommentit valittuun päivämäärään `X` asti.
+# 1. NativeShiftsSearchSheet.kt:
+#    - Poistaa ylänurkan staattisen `Vain tulevat`-pillerin otsikkoriviltä.
+#    - Lisää hakukentän alapuolelle liukuvan 3-osaisen `SlidingSegmentBar`-valitsimen:
+#      **Tulevat** / **Menneet** / **Kaikki** (oletus: Tulevat).
+#    - Kaikki suodattimet (Vapaat vkl, Aamut, Illat, Yöt, Lomat, Toiveet, Kommentit, Korvaukset,
+#      Muu osasto) sekä vapaatekstihaku noudattavat valittua aikarajausta (Tulevat nousevasti,
+#      Menneet & Kaikki uusimmat ensin).
+# 2. values/strings.xml & values-fi/strings.xml:
+#    - Lisää valitsimen lokalisoidut nimet suomeksi ja englanniksi.
 #
 # Huom: app/build.gradle.kts-versiota ei koroteta, koska .github/workflows/build.yml hoitaa versionkorotuksen.
 
@@ -49,49 +43,903 @@ def write_text_keep_nl(path: Path, content: str, nl: str) -> None:
     path.write_bytes(out.encode("utf-8"))
 
 
-CACHE_METHODS = r'''    fun saveNumeronCommentStrings(context: Context, commentsByDate: Map<LocalDate, List<String>>) {
-        if (DemoModeHelper.isDemoEnabled(context) || commentsByDate.isEmpty()) return
-        try {
-            val file = File(context.applicationContext.cacheDir, "vv_numeron_comments.json")
-            val root = if (file.exists()) {
-                try { JSONObject(file.readText(Charsets.UTF_8)) } catch (_: Exception) { JSONObject() }
-            } else {
-                JSONObject()
+NEW_SEARCH_SHEET_KT = r'''package fi.numeron.vuorovahti
+
+import android.animation.ValueAnimator
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.text.InputType
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.View
+import android.view.animation.DecelerateInterpolator
+import android.widget.Button
+import android.widget.EditText
+import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.LinearLayout.HORIZONTAL
+import android.widget.LinearLayout.LayoutParams
+import android.widget.LinearLayout.VERTICAL
+import android.widget.ScrollView
+import android.widget.TextView
+import androidx.core.animation.addListener
+import androidx.core.widget.doAfterTextChanged
+import fi.numeron.vuorovahti.NativeShiftsView.Companion.FMT_DATE_SINGLE
+import fi.numeron.vuorovahti.NativeShiftsView.Companion.FMT_SHORT_DATE
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.time.DayOfWeek
+import java.time.LocalDate
+import java.time.YearMonth
+import java.time.temporal.TemporalAdjusters
+import java.time.temporal.WeekFields
+import java.util.Locale
+
+internal data class SearchRow(
+    val date: LocalDate,
+    val title: String,
+    val subtitle: String,
+    val badgeHex: String
+)
+
+internal fun NativeShiftsView.showShiftSearchSheet() {
+    val cardBg = UiStyleHelper.cardHex(context)
+    val altBg = UiStyleHelper.cardAltHex(context)
+    val chipBg = UiStyleHelper.headerCellHex(context)
+    val accentHex = UiStyleHelper.accentHex(context)
+    val primaryColor = UiStyleHelper.parseColorCached(UiStyleHelper.textPrimaryHex(context))
+    val secondaryColor = UiStyleHelper.parseColorCached(UiStyleHelper.textSecondaryHex(context))
+    val mutedColor = UiStyleHelper.parseColorCached(UiStyleHelper.textMutedHex(context))
+
+    val root = LinearLayout(context).apply {
+        orientation = VERTICAL
+        setPadding(dp(20), dp(4), dp(20), dp(6))
+    }
+
+    root.addView(
+        TextView(context).apply {
+            text = DemoModeHelper.str(context, R.string.ui_5a61bd57)
+            setTextColor(UiStyleHelper.parseColorCached(accentHex))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            setTypeface(typeface, Typeface.BOLD)
+            letterSpacing = 0.06f
+            setPadding(0, 0, 0, dp(8))
+        },
+        LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
+    )
+
+    val resultsMaxH = (resources.displayMetrics.heightPixels * 0.42f).toInt().coerceAtLeast(dp(190))
+    val resultsHost = LinearLayout(context).apply { orientation = VERTICAL }
+    resultsHost.addView(
+        TextView(context).apply {
+            text = DemoModeHelper.str(context, R.string.ui_4b96051f)
+            setTextColor(mutedColor)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            setPadding(dp(4), dp(12), dp(4), dp(12))
+        }
+    )
+    val resultsScroll = object : ScrollView(context) {
+        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+            val capped = View.MeasureSpec.makeMeasureSpec(resultsMaxH, View.MeasureSpec.AT_MOST)
+            super.onMeasure(widthMeasureSpec, capped)
+        }
+    }.apply {
+        overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
+        addView(resultsHost, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+    }
+    root.addView(resultsScroll, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+
+    var searchQuery = ""
+    val searchBox = LinearLayout(context).apply {
+        orientation = HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        background = UiStyleHelper.hairlineBg(context, altBg, 12f)
+        setPadding(dp(12), dp(2), dp(6), dp(2))
+    }
+    val editQuery = EditText(context).apply {
+        hint = DemoModeHelper.str(context, R.string.search_query_hint)
+        setTextColor(primaryColor)
+        setHintTextColor(mutedColor)
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+        isSingleLine = true
+        inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+        background = null
+        setPadding(0, dp(8), dp(4), dp(8))
+    }
+    val btnClearQuery = TextView(context).apply {
+        text = "✕"
+        gravity = Gravity.CENTER
+        setTextColor(mutedColor)
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+        setTypeface(typeface, Typeface.BOLD)
+        visibility = View.GONE
+        setPadding(dp(8), dp(6), dp(8), dp(6))
+        setOnClickListener {
+            UiStyleHelper.performTickHaptic(it)
+            editQuery.setText("")
+        }
+    }
+    searchBox.addView(editQuery, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+    searchBox.addView(btnClearQuery, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
+    root.addView(
+        searchBox,
+        LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+            topMargin = dp(8)
+        }
+    )
+
+    var selectedScope = "UPCOMING"
+    val scopeDefs = listOf(
+        "UPCOMING" to DemoModeHelper.str(context, R.string.search_scope_tab_upcoming),
+        "PAST" to DemoModeHelper.str(context, R.string.search_scope_tab_past),
+        "ALL" to DemoModeHelper.str(context, R.string.search_scope_tab_all)
+    )
+    val scopeSegBar = UiStyleHelper.SlidingSegmentBar(context, paddingDp = 2).apply {
+        applyTheme(altBg)
+    }
+    root.addView(
+        scopeSegBar,
+        LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+            topMargin = dp(8)
+        }
+    )
+
+    val filterRow = LinearLayout(context).apply {
+        orientation = HORIZONTAL
+        setPadding(0, 0, dp(24), 0)
+    }
+    val filterScroll = HorizontalScrollView(context).apply {
+        isHorizontalScrollBarEnabled = false
+        overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
+        addView(filterRow)
+    }
+    val cardBgColor = UiStyleHelper.parseColorCached(cardBg)
+    val filterFadeRight = FrameLayout(context).apply {
+        isClickable = false
+        isFocusable = false
+        background = GradientDrawable(
+            GradientDrawable.Orientation.LEFT_RIGHT,
+            intArrayOf(Color.TRANSPARENT, cardBgColor)
+        )
+        addView(
+            TextView(context).apply {
+                text = "›"
+                setTextColor(mutedColor)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+                setTypeface(typeface, Typeface.BOLD)
+                gravity = Gravity.CENTER_VERTICAL or Gravity.END
+                setPadding(0, 0, dp(2), dp(2))
+            },
+            FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
+        )
+    }
+    fun updateFilterScrollHint() {
+        val canMoreRight = filterScroll.canScrollHorizontally(1)
+        filterFadeRight.visibility = if (canMoreRight) View.VISIBLE else View.GONE
+    }
+    filterScroll.setOnScrollChangeListener { _, _, _, _, _ ->
+        updateFilterScrollHint()
+    }
+    val filterContainer = FrameLayout(context).apply {
+        addView(filterScroll, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        addView(
+            filterFadeRight,
+            FrameLayout.LayoutParams(dp(30), dp(32), Gravity.END or Gravity.CENTER_VERTICAL)
+        )
+    }
+    root.addView(
+        filterContainer,
+        LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+            topMargin = dp(8)
+            bottomMargin = dp(4)
+        }
+    )
+
+    val dialog = UiStyleHelper.createBottomSheetDialog(
+        context = context,
+        contentView = root,
+        wrapInScrollView = false,
+        dragHeaderExtraPx = dp(48),
+        canChildScrollUp = { resultsScroll.scrollY > 0 || resultsScroll.canScrollVertically(-1) }
+    )
+    var searchLoadJob: Job? = null
+    var resultsHeightAnimator: ValueAnimator? = null
+    dialog.setOnDismissListener {
+        resultsHeightAnimator?.cancel()
+        resultsHeightAnimator = null
+        resultsHost.animate().cancel()
+        searchLoadJob?.cancel()
+        searchLoadJob = null
+    }
+
+    root.addView(
+        createDialogCloseButton { dialog.dismiss() },
+        LayoutParams(LayoutParams.MATCH_PARENT, dp(40)).apply { topMargin = dp(6) }
+    )
+
+    var selectedFilter = "FREE_WEEKENDS"
+    val filterDefs = listOf(
+        "FREE_WEEKENDS" to DemoModeHelper.str(context, R.string.ui_fba74a9e),
+        "MORNING" to DemoModeHelper.str(context, R.string.ui_7aa8f1bd),
+        "EVENING" to DemoModeHelper.str(context, R.string.ui_cd7d34c7),
+        "NIGHT" to DemoModeHelper.str(context, R.string.ui_98f9b672),
+        "LEAVES" to DemoModeHelper.str(context, R.string.ui_e4be8b72),
+        "REQUESTS" to DemoModeHelper.str(context, R.string.nav_requests),
+        "NOTES" to DemoModeHelper.str(context, R.string.search_filter_notes),
+        "COMPENSATIONS" to DemoModeHelper.str(context, R.string.search_filter_compensations),
+        "OTHER_UNIT" to DemoModeHelper.str(context, R.string.search_filter_other_unit)
+    )
+    val filterButtons = mutableMapOf<String, Button>()
+    var loadedDaysMap: Map<LocalDate, CalendarDisplayDay> = emptyMap()
+    var loadedYearMonths: Set<YearMonth> = emptySet()
+    var maxKnownDate: LocalDate = LocalDate.now()
+    var loadedNotesMap: Map<LocalDate, String> = emptyMap()
+    var loadedCompsMap: Map<LocalDate, DayCompensation> = emptyMap()
+    var loadedRequestsList: List<PersonRequestItem> = emptyList()
+    var loadedNumeronCommentsMap: Map<LocalDate, List<String>> = emptyMap()
+
+    fun jumpToDate(targetDate: LocalDate) {
+        dialog.dismiss()
+        val targetYm = YearMonth.from(targetDate)
+        if (displayedMonth != targetYm) {
+            displayedMonth = targetYm
+            loadMonth(forceNetwork = false, fromSwipe = false)
+        }
+        postDelayed({
+            if (isAttachedToWindow) {
+                showSurroundingDaysListSheet(targetDate)
             }
-            var changed = false
-            for ((date, rawList) in commentsByDate) {
-                val key = date.toString()
-                val cleaned = rawList.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
-                if (cleaned.isNotEmpty()) {
-                    val arr = JSONArray()
-                    cleaned.forEach { arr.put(it) }
-                    val newStr = arr.toString()
-                    if (root.optJSONArray(key)?.toString() != newStr) {
-                        root.put(key, arr)
-                        changed = true
+        }, 140L)
+    }
+
+    fun renderFilterResults(animate: Boolean = false) {
+        val activeQuery = searchQuery.trim()
+        val isTextSearch = activeQuery.isNotEmpty()
+        filterContainer.alpha = if (isTextSearch) 0.45f else 1f
+
+        for ((k, b) in filterButtons) {
+            val active = (!isTextSearch && k == selectedFilter)
+            b.background = if (active) {
+                UiStyleHelper.rippleHairlineBg(context, "#1982C4", 99f, "#44FFFFFF", strokeHex = null)
+            } else {
+                UiStyleHelper.rippleHairlineBg(context, chipBg, 99f, strokeHex = null)
+            }
+            b.setTextColor(if (active) Color.WHITE else secondaryColor)
+        }
+
+        val prevScrollH = resultsScroll.height
+        resultsHeightAnimator?.cancel()
+        resultsHost.animate().cancel()
+        if (animate) {
+            resultsHost.alpha = 0f
+        } else {
+            resultsHost.alpha = 1f
+            resultsScroll.layoutParams = resultsScroll.layoutParams.apply { height = LayoutParams.WRAP_CONTENT }
+        }
+        resultsHost.removeAllViews()
+        resultsScroll.scrollTo(0, 0)
+
+        fun finishResultsTransition() {
+            if (!animate) return
+            val w = resultsScroll.width
+            if (w > 0 && prevScrollH > 0) {
+                val wSpec = View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY)
+                val hSpec = View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+                resultsHost.measure(wSpec, hSpec)
+                val targetH = resultsHost.measuredHeight.coerceAtMost(resultsMaxH)
+                if (targetH > 0 && targetH != prevScrollH) {
+                    resultsHeightAnimator = ValueAnimator.ofInt(prevScrollH, targetH).apply {
+                        duration = 180L
+                        interpolator = DecelerateInterpolator()
+                        addUpdateListener { anim ->
+                            resultsScroll.layoutParams = resultsScroll.layoutParams.apply {
+                                height = anim.animatedValue as Int
+                            }
+                            resultsScroll.requestLayout()
+                        }
+                        var animCancelled = false
+                        addListener(
+                            onCancel = { animCancelled = true },
+                            onEnd = {
+                                if (!animCancelled) {
+                                    resultsScroll.layoutParams = resultsScroll.layoutParams.apply {
+                                        height = LayoutParams.WRAP_CONTENT
+                                    }
+                                    resultsScroll.requestLayout()
+                                }
+                            }
+                        )
+                        start()
                     }
                 }
             }
-            if (changed) {
-                writeFileAtomically(file, root.toString())
+            resultsHost.animate().alpha(1f).setDuration(150L).start()
+        }
+
+        val today = LocalDate.now()
+        val en = DemoModeHelper.isEnglish(context)
+        val rows = mutableListOf<SearchRow>()
+        val prefs = context.numeronPrefs()
+        val morningRgb = prefs.getInt("color_morning_rgb", SettingsDialogHelper.DEFAULT_MORNING_RGB)
+        val eveningRgb = prefs.getInt("color_evening_rgb", SettingsDialogHelper.DEFAULT_EVENING_RGB)
+        val nightRgb = prefs.getInt("color_night_rgb", SettingsDialogHelper.DEFAULT_NIGHT_RGB)
+        val highlightOther = DemoModeHelper.isHighlightOtherLocationEnabled(context)
+        val homeUnit = DemoModeHelper.resolveHomeUnitName(context)
+        val weekdaysShort = ShiftDomainUtils.getWeekdaysShort(context)
+        val maxListRows = if (selectedScope == "UPCOMING") 14 else 24
+
+        fun matchesDateScope(d: LocalDate): Boolean = when (selectedScope) {
+            "UPCOMING" -> !d.isBefore(today)
+            "PAST" -> d.isBefore(today)
+            else -> true
+        }
+
+        fun matchesRangeScope(start: LocalDate, end: LocalDate): Boolean = when (selectedScope) {
+            "UPCOMING" -> !end.isBefore(today)
+            "PAST" -> end.isBefore(today)
+            else -> true
+        }
+
+        fun sortDatesByScope(dates: Collection<LocalDate>): List<LocalDate> =
+            if (selectedScope == "UPCOMING") dates.sorted() else dates.sortedDescending()
+
+        fun cleanSearchAbsenceTitle(raw: String): String {
+            val trimmed = raw.trim()
+            return if (trimmed.startsWith("vuosiloma, ennalta tiedetty", ignoreCase = true)) {
+                "Vuosiloma"
+            } else {
+                trimmed
             }
-        } catch (_: Exception) {
+        }
+
+        if (isTextSearch) {
+            val qLower = activeQuery.lowercase()
+            val allDates = LinkedHashSet<LocalDate>().apply {
+                addAll(loadedDaysMap.keys)
+                addAll(loadedNotesMap.keys)
+                addAll(loadedCompsMap.keys)
+                addAll(loadedNumeronCommentsMap.keys)
+            }
+            val sortedDates = sortDatesByScope(allDates.filter { matchesDateScope(it) })
+            for (d in sortedDates) {
+                if (rows.size >= 30) break
+                val day = loadedDaysMap[d]
+                val note = loadedNotesMap[d].orEmpty()
+                val comp = loadedCompsMap[d]
+                val dow = weekdaysShort[d.dayOfWeek.value - 1]
+                val dateLabel = "$dow ${d.format(FMT_DATE_SINGLE)}"
+                val dateHit = dateLabel.lowercase().contains(qLower) ||
+                    d.format(ShiftDomainUtils.FMT_DATE_PADDED).contains(qLower)
+
+                val matchedParts = mutableListOf<String>()
+                var badgeHex = accentHex
+
+                if (day != null) {
+                    for (s in day.shifts) {
+                        val displayLoc = ShiftDomainUtils.formatDisplayLocation(context, s.location, homeUnit)
+                        val shiftHay = listOf(s.startText, s.endText, s.location, displayLoc, s.shiftName, s.role)
+                            .joinToString(" ")
+                            .lowercase()
+                        if (dateHit || shiftHay.contains(qLower)) {
+                            val rgb = pickShiftRgb(s, morningRgb, eveningRgb, nightRgb)
+                            badgeHex = String.format(Locale.US, "#%06X", 0xFFFFFF and rgb)
+                            val locPart = displayLoc.takeIf { it.isNotBlank() }?.let { " • $it" }.orEmpty()
+                            matchedParts.add("${s.startText}–${s.endText}$locPart")
+                        }
+                    }
+                    for (a in day.absences) {
+                        val cleaned = cleanSearchAbsenceTitle(a.title)
+                        if (dateHit || cleaned.lowercase().contains(qLower)) {
+                            if (matchedParts.isEmpty()) {
+                                badgeHex = if (a.kind == "sick") "#C95B5B" else "#16A34A"
+                            }
+                            matchedParts.add(cleaned)
+                        }
+                    }
+                }
+
+                var matchedDayComment = false
+                for (c in loadedNumeronCommentsMap[d].orEmpty()) {
+                    val cTrim = c.trim()
+                    if (cTrim.isEmpty()) continue
+                    if (dateHit || cTrim.lowercase().contains(qLower) || qLower.contains("komm") || qLower.contains("comm") || qLower.contains("numeron")) {
+                        if (matchedParts.isEmpty()) badgeHex = "#38BDF8"
+                        matchedParts.add(DemoModeHelper.str(context, R.string.search_prefix_numeron_comment, cTrim.take(64)))
+                        matchedDayComment = true
+                    }
+                }
+                if (!matchedDayComment && day?.hasCommentCircle == true && (qLower.contains("komm") || qLower.contains("comm") || qLower.contains("numeron"))) {
+                    if (matchedParts.isEmpty()) badgeHex = "#38BDF8"
+                    matchedParts.add(
+                        DemoModeHelper.str(
+                            context,
+                            R.string.search_prefix_numeron_comment,
+                            DemoModeHelper.str(context, R.string.search_numeron_comment_tag)
+                        )
+                    )
+                }
+
+                if (note.isNotEmpty() && (dateHit || note.lowercase().contains(qLower) || qLower.contains("muist") || qLower.contains("note") || qLower.contains("komm") || qLower.contains("oma"))) {
+                    if (matchedParts.isEmpty()) badgeHex = "#F59E0B"
+                    matchedParts.add(DemoModeHelper.str(context, R.string.search_prefix_own_note, note.take(64)))
+                }
+
+                if (comp != null) {
+                    val amtStr = ShiftAllowanceHelper.formatEuros(comp.amountEuros, en)
+                    val compHay = "$amtStr ${comp.label}".lowercase()
+                    if (dateHit || compHay.contains(qLower) || qLower.contains("korv") || qLower.contains("häly")) {
+                        if (matchedParts.isEmpty()) badgeHex = "#10B981"
+                        val lbl = if (comp.label.isNotBlank()) " • ${comp.label}" else ""
+                        matchedParts.add("+$amtStr$lbl")
+                    }
+                }
+
+                if (matchedParts.isNotEmpty()) {
+                    rows.add(SearchRow(d, dateLabel, matchedParts.joinToString(" • "), badgeHex))
+                }
+            }
+
+            if (rows.size < 30) {
+                val filteredReqs = loadedRequestsList.filter { item ->
+                    val sDate = item.dateFrom ?: return@filter false
+                    val eDate = item.dateTo ?: sDate
+                    matchesRangeScope(sDate, eDate)
+                }.let { list ->
+                    if (selectedScope == "UPCOMING") list.sortedBy { it.dateFrom ?: LocalDate.MAX }
+                    else list.sortedByDescending { it.dateFrom ?: LocalDate.MIN }
+                }
+                for (item in filteredReqs) {
+                    if (rows.size >= 30) break
+                    val statusStr = ShiftRequestsHelper.resolveStatusLabel(context, item)
+                    val reqHay = "${item.type} ${item.info} $statusStr".lowercase()
+                    if (reqHay.contains(qLower)) {
+                        val sDate = item.dateFrom ?: continue
+                        val eDate = item.dateTo ?: sDate
+                        val dowStart = weekdaysShort[sDate.dayOfWeek.value - 1]
+                        val dowEnd = weekdaysShort[eDate.dayOfWeek.value - 1]
+                        val rangeTitle = if (sDate == eDate) {
+                            "$dowStart ${sDate.format(FMT_DATE_SINGLE)}"
+                        } else {
+                            "$dowStart ${sDate.format(FMT_SHORT_DATE)} – $dowEnd ${eDate.format(FMT_SHORT_DATE)}"
+                        }
+                        val typeLabel = item.type.ifBlank { DemoModeHelper.str(context, R.string.ui_2b9745b6) }
+                        val sub = listOf(typeLabel, item.info, statusStr).filter { it.isNotBlank() }.joinToString(" • ")
+                        rows.add(SearchRow(sDate, rangeTitle, sub, accentHex))
+                    }
+                }
+            }
+        } else if (selectedFilter == "FREE_WEEKENDS") {
+            val anchorMonday = ShiftDomainUtils.resolvePeriodAnchorMonday(context)
+            val scheduledPeriodIndices = HashSet<Long>()
+            var minScheduledPeriodStart: LocalDate? = null
+            var maxScheduledPeriodEnd: LocalDate? = null
+            for ((d, day) in loadedDaysMap) {
+                if (day.shifts.isNotEmpty() || day.absences.isNotEmpty()) {
+                    val pr = resolvePeriodRange(d, anchorMonday)
+                    scheduledPeriodIndices.add(pr.index)
+                    if (minScheduledPeriodStart == null || pr.start.isBefore(minScheduledPeriodStart)) {
+                        minScheduledPeriodStart = pr.start
+                    }
+                    if (maxScheduledPeriodEnd == null || pr.end.isAfter(maxScheduledPeriodEnd)) {
+                        maxScheduledPeriodEnd = pr.end
+                    }
+                }
+            }
+            val effectiveHorizon = maxScheduledPeriodEnd ?: maxKnownDate
+            val effectiveStart = minScheduledPeriodStart ?: today
+            val wf = WeekFields.ISO
+            val candidateSats = mutableListOf<LocalDate>()
+            var sat = effectiveStart.with(TemporalAdjusters.nextOrSame(DayOfWeek.SATURDAY))
+            while (!sat.isAfter(effectiveHorizon)) {
+                val sun = sat.plusDays(1)
+                if (matchesRangeScope(sat, sun)) {
+                    val satYm = YearMonth.from(sat)
+                    val sunYm = YearMonth.from(sun)
+                    val satPeriod = resolvePeriodRange(sat, anchorMonday)
+                    val sunPeriod = resolvePeriodRange(sun, anchorMonday)
+                    val inScheduledPeriod = (satPeriod.index in scheduledPeriodIndices) || (sunPeriod.index in scheduledPeriodIndices)
+                    if (inScheduledPeriod && (satYm in loadedYearMonths || sunYm in loadedYearMonths)) {
+                        val satDay = loadedDaysMap[sat]
+                        val sunDay = loadedDaysMap[sun]
+                        val satBusy = (satDay?.shifts?.isNotEmpty() == true) || (satDay?.absences?.isNotEmpty() == true)
+                        val sunBusy = (sunDay?.shifts?.isNotEmpty() == true) || (sunDay?.absences?.isNotEmpty() == true)
+                        if (!satBusy && !sunBusy) {
+                            candidateSats.add(sat)
+                        }
+                    }
+                }
+                sat = sat.plusWeeks(1)
+            }
+            val orderedSats = sortDatesByScope(candidateSats).take(maxListRows)
+            for (s in orderedSats) {
+                val sun = s.plusDays(1)
+                val wk = s.get(wf.weekOfWeekBasedYear())
+                val title = "${s.format(FMT_SHORT_DATE)}–${sun.format(FMT_DATE_SINGLE)}"
+                val sub = DemoModeHelper.str(context, R.string.search_wk_free_weekend, wk)
+                rows.add(SearchRow(s, title, sub, "#22C55E"))
+            }
+        } else if (selectedFilter == "LEAVES") {
+            val leaveDays = loadedDaysMap.entries
+                .filter { it.value.absences.isNotEmpty() }
+                .sortedBy { it.key }
+            val leaveRows = mutableListOf<SearchRow>()
+            var idx = 0
+            while (idx < leaveDays.size) {
+                val startEntry = leaveDays[idx]
+                val firstAbs = startEntry.value.absences.first()
+                val baseTitle = cleanSearchAbsenceTitle(firstAbs.title)
+                val normKey = "${firstAbs.kind}|${baseTitle.lowercase()}"
+                var endDate = startEntry.key
+                var nextIdx = idx + 1
+                while (nextIdx < leaveDays.size) {
+                    val cand = leaveDays[nextIdx]
+                    val candAbs = cand.value.absences.firstOrNull()
+                    val candKey = candAbs?.let { "${it.kind}|${cleanSearchAbsenceTitle(it.title).lowercase()}" }
+                    if (cand.key == endDate.plusDays(1) && candKey == normKey) {
+                        endDate = cand.key
+                        nextIdx++
+                    } else {
+                        break
+                    }
+                }
+                if (matchesRangeScope(startEntry.key, endDate)) {
+                    val title = if (startEntry.key == endDate) {
+                        startEntry.key.format(FMT_DATE_SINGLE)
+                    } else {
+                        "${startEntry.key.format(FMT_SHORT_DATE)}–${endDate.format(FMT_DATE_SINGLE)}"
+                    }
+                    val badge = if (firstAbs.kind == "sick") "#C95B5B" else "#16A34A"
+                    leaveRows.add(SearchRow(startEntry.key, title, baseTitle, badge))
+                }
+                idx = nextIdx
+            }
+            val orderedLeaves = if (selectedScope == "UPCOMING") leaveRows else leaveRows.asReversed()
+            rows.addAll(orderedLeaves.take(maxListRows))
+        } else if (selectedFilter == "REQUESTS") {
+            val scopedReqs = loadedRequestsList
+                .filter { item ->
+                    val fromD = item.dateFrom ?: return@filter false
+                    val toD = item.dateTo ?: fromD
+                    matchesRangeScope(fromD, toD)
+                }
+                .let { list ->
+                    if (selectedScope == "UPCOMING") list.sortedBy { it.dateFrom ?: LocalDate.MAX }
+                    else list.sortedByDescending { it.dateFrom ?: LocalDate.MIN }
+                }
+            for (item in scopedReqs.take(maxListRows)) {
+                val sDate = item.dateFrom ?: continue
+                val eDate = item.dateTo ?: sDate
+                val dowStart = weekdaysShort[sDate.dayOfWeek.value - 1]
+                val dowEnd = weekdaysShort[eDate.dayOfWeek.value - 1]
+                val rangeTitle = if (sDate == eDate) {
+                    "$dowStart ${sDate.format(FMT_DATE_SINGLE)}"
+                } else {
+                    "$dowStart ${sDate.format(FMT_SHORT_DATE)} – $dowEnd ${eDate.format(FMT_SHORT_DATE)}"
+                }
+                val typeLabel = item.type.ifBlank { DemoModeHelper.str(context, R.string.ui_2b9745b6) }
+                val timeStr = ShiftRequestsHelper.formatTimeRange(item)
+                val statusStr = ShiftRequestsHelper.resolveStatusLabel(context, item)
+                val sub = if (statusStr.isNotEmpty()) {
+                    "$typeLabel$timeStr • $statusStr"
+                } else {
+                    "$typeLabel$timeStr"
+                }
+                val badgeHex = when (ShiftRequestsHelper.resolveStatusCode(item.statusCode, item.statusDescription)) {
+                    50 -> "#22C55E"
+                    40 -> "#F59E0B"
+                    80 -> "#C95B5B"
+                    else -> accentHex
+                }
+                val targetJump = if (selectedScope == "UPCOMING" && sDate.isBefore(today)) today else sDate
+                rows.add(SearchRow(targetJump, rangeTitle, sub, badgeHex))
+            }
+        } else if (selectedFilter == "NOTES") {
+            val noteDates = sortDatesByScope(
+                LinkedHashSet<LocalDate>().apply {
+                    addAll(loadedNotesMap.keys)
+                    addAll(loadedNumeronCommentsMap.keys)
+                    loadedDaysMap.forEach { (d, day) ->
+                        if (day.hasCommentCircle) add(d)
+                    }
+                }.filter { matchesDateScope(it) }
+            )
+            for (d in noteDates) {
+                if (rows.size >= 24) break
+                val dow = weekdaysShort[d.dayOfWeek.value - 1]
+                val note = loadedNotesMap[d].orEmpty()
+                val day = loadedDaysMap[d]
+                val shiftPart = day?.shifts?.firstOrNull()?.let { "${it.startText}–${it.endText}" }.orEmpty()
+                val numeronComments = loadedNumeronCommentsMap[d].orEmpty().map { it.trim() }.filter { it.isNotEmpty() }
+                val textParts = mutableListOf<String>()
+                if (note.isNotEmpty()) {
+                    textParts.add(DemoModeHelper.str(context, R.string.search_prefix_own_note, note.take(64)))
+                }
+                if (numeronComments.isNotEmpty()) {
+                    textParts.add(
+                        DemoModeHelper.str(
+                            context,
+                            R.string.search_prefix_numeron_comment,
+                            numeronComments.joinToString(" • ").take(64)
+                        )
+                    )
+                } else if (day?.hasCommentCircle == true) {
+                    textParts.add(
+                        DemoModeHelper.str(
+                            context,
+                            R.string.search_prefix_numeron_comment,
+                            DemoModeHelper.str(context, R.string.search_numeron_comment_tag)
+                        )
+                    )
+                }
+                val badge = if (note.isNotEmpty()) "#F59E0B" else "#38BDF8"
+                val sub = (listOf(shiftPart) + textParts).filter { it.isNotBlank() }.joinToString(" • ")
+                rows.add(SearchRow(d, "$dow ${d.format(FMT_DATE_SINGLE)}", sub, badge))
+            }
+        } else if (selectedFilter == "COMPENSATIONS") {
+            val compDates = sortDatesByScope(loadedCompsMap.keys.filter { matchesDateScope(it) })
+            for (d in compDates) {
+                if (rows.size >= 24) break
+                val comp = loadedCompsMap[d] ?: continue
+                val dow = weekdaysShort[d.dayOfWeek.value - 1]
+                val amtStr = "+${ShiftAllowanceHelper.formatEuros(comp.amountEuros, en)}"
+                val sub = if (comp.label.isNotBlank()) "$amtStr • ${comp.label}" else amtStr
+                rows.add(SearchRow(d, "$dow ${d.format(FMT_DATE_SINGLE)}", sub, "#10B981"))
+            }
+        } else if (selectedFilter == "OTHER_UNIT") {
+            val sortedDates = sortDatesByScope(loadedDaysMap.keys.filter { matchesDateScope(it) })
+            for (d in sortedDates) {
+                if (rows.size >= 24) break
+                val day = loadedDaysMap[d] ?: continue
+                val dow = weekdaysShort[d.dayOfWeek.value - 1]
+                for (s in day.shifts) {
+                    if (isOtherLocationShift(s, homeUnit)) {
+                        val rgb = pickShiftRgb(s, morningRgb, eveningRgb, nightRgb)
+                        val col = String.format(Locale.US, "#%06X", 0xFFFFFF and rgb)
+                        val displayLoc = ShiftDomainUtils.formatDisplayLocation(context, s.location, homeUnit)
+                        val loc = displayLoc.takeIf { it.isNotBlank() }?.let { " • $it" }.orEmpty()
+                        rows.add(SearchRow(d, "$dow ${d.format(FMT_DATE_SINGLE)}", "↗ ${s.startText}–${s.endText}$loc", col))
+                    }
+                }
+            }
+        } else {
+            val sortedDates = sortDatesByScope(loadedDaysMap.keys.filter { matchesDateScope(it) })
+            for (d in sortedDates) {
+                if (rows.size >= maxListRows) break
+                val day = loadedDaysMap[d] ?: continue
+                val dow = weekdaysShort[d.dayOfWeek.value - 1]
+                for (s in day.shifts) {
+                    val kind = classifyShift(s)
+                    if (kind.name == selectedFilter) {
+                        val rgb = pickShiftRgb(s, morningRgb, eveningRgb, nightRgb)
+                        val col = String.format(Locale.US, "#%06X", 0xFFFFFF and rgb)
+                        val isOtherLoc = highlightOther && isOtherLocationShift(s, homeUnit)
+                        val otherPrefix = if (isOtherLoc) "↗ " else ""
+                        val displayLoc = ShiftDomainUtils.formatDisplayLocation(context, s.location, homeUnit)
+                        val loc = displayLoc.takeIf { it.isNotBlank() }?.let { " • $it" }.orEmpty()
+                        rows.add(SearchRow(d, "$dow ${d.format(FMT_DATE_SINGLE)}", "$otherPrefix${s.startText}–${s.endText}$loc", col))
+                    }
+                }
+            }
+        }
+
+        if (rows.isEmpty()) {
+            val emptyRes = if (isTextSearch) {
+                R.string.search_empty_query
+            } else {
+                when (selectedFilter) {
+                    "FREE_WEEKENDS" -> R.string.search_empty_free_weekends
+                    "MORNING" -> R.string.search_empty_morning
+                    "EVENING" -> R.string.search_empty_evening
+                    "NIGHT" -> R.string.search_empty_night
+                    "LEAVES" -> R.string.search_empty_leaves
+                    "REQUESTS" -> R.string.search_empty_requests
+                    "NOTES" -> R.string.search_empty_notes
+                    "COMPENSATIONS" -> R.string.search_empty_compensations
+                    "OTHER_UNIT" -> R.string.search_empty_other_unit
+                    else -> R.string.ui_f9a1c7c7
+                }
+            }
+            resultsHost.addView(
+                TextView(context).apply {
+                    text = DemoModeHelper.str(context, emptyRes)
+                    setTextColor(mutedColor)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                    setPadding(dp(4), dp(12), dp(4), dp(12))
+                }
+            )
+            finishResultsTransition()
+            return
+        }
+
+        for (r in rows) {
+            val itemView = LinearLayout(context).apply {
+                orientation = HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                background = UiStyleHelper.rippleHairlineBg(context, altBg, 12f, strokeHex = null)
+                setPadding(dp(12), dp(10), dp(10), dp(10))
+                setOnClickListener { jumpToDate(r.date) }
+            }
+            val dot = View(context).apply {
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(UiStyleHelper.parseColorCached(r.badgeHex))
+                }
+            }
+            itemView.addView(dot, LayoutParams(dp(8), dp(8)).apply { marginEnd = dp(10) })
+
+            val textCol = LinearLayout(context).apply { orientation = VERTICAL }
+            textCol.addView(
+                TextView(context).apply {
+                    text = r.title
+                    setTextColor(primaryColor)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+                    setTypeface(typeface, Typeface.BOLD)
+                    UiStyleHelper.applyTabularNums(this)
+                }
+            )
+            textCol.addView(
+                TextView(context).apply {
+                    text = r.subtitle
+                    setTextColor(mutedColor)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                    UiStyleHelper.applyTabularNums(this)
+                }
+            )
+            itemView.addView(textCol, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+
+            val arrow = ImageView(context).apply {
+                setImageDrawable(UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_chevron_small, UiStyleHelper.textMutedHex(context)))
+            }
+            itemView.addView(arrow, LayoutParams(dp(16), dp(16)))
+            resultsHost.addView(
+                itemView,
+                LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                    bottomMargin = dp(6)
+                }
+            )
+        }
+        finishResultsTransition()
+    }
+
+    scopeDefs.forEachIndexed { idx, (scopeKey, scopeLabel) ->
+        val segBtn = Button(context).apply {
+            text = scopeLabel
+            isAllCaps = false
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setPadding(dp(4), 0, dp(4), 0)
+            minWidth = 0
+            minimumWidth = 0
+            minHeight = 0
+            minimumHeight = dp(30)
+            setOnClickListener {
+                if (selectedScope != scopeKey) {
+                    UiStyleHelper.performTickHaptic(it)
+                    selectedScope = scopeKey
+                    scopeSegBar.selectIndex(idx, animate = true)
+                    renderFilterResults(animate = true)
+                }
+            }
+        }
+        scopeSegBar.addSegmentButton(segBtn, heightDp = 30)
+    }
+    scopeSegBar.selectIndex(0, animate = false)
+
+    editQuery.doAfterTextChanged { s ->
+        searchQuery = s?.toString().orEmpty()
+        btnClearQuery.visibility = if (searchQuery.isNotEmpty()) View.VISIBLE else View.GONE
+        renderFilterResults(animate = false)
+    }
+
+    for ((key, label) in filterDefs) {
+        val btn = Button(context).apply {
+            text = label
+            isAllCaps = false
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setTypeface(typeface, Typeface.BOLD)
+            setPadding(dp(12), dp(2), dp(12), dp(2))
+            minWidth = 0
+            minimumWidth = 0
+            minHeight = 0
+            minimumHeight = dp(32)
+            setOnClickListener {
+                if (searchQuery.isNotEmpty()) {
+                    editQuery.setText("")
+                }
+                if (selectedFilter != key) {
+                    selectedFilter = key
+                    renderFilterResults(animate = true)
+                }
+            }
+        }
+        filterButtons[key] = btn
+        filterRow.addView(btn, LayoutParams(LayoutParams.WRAP_CONTENT, dp(32)).apply { marginEnd = dp(6) })
+    }
+
+    dialog.show()
+    filterScroll.post { updateFilterScrollHint() }
+
+    searchLoadJob = scope.launch {
+        val collected = withContext(Dispatchers.IO) {
+            val map = LinkedHashMap<LocalDate, CalendarDisplayDay>()
+            val monthsWithData = LinkedHashSet<YearMonth>()
+            val nowYm = YearMonth.now()
+            if (DemoModeHelper.isDemoEnabled(context)) {
+                val demoShifts = DemoModeHelper.generateDemoWorkShifts(context)
+                for (mOff in -6L..5L) {
+                    val ym = nowYm.plusMonths(mOff)
+                    val data = NumeronCacheStore.buildMonthDisplayFromCachedShifts(demoShifts, ym.year, ym.monthValue)
+                    if (data != null) {
+                        map.putAll(data.days)
+                        monthsWithData.add(ym)
+                    }
+                }
+            } else {
+                val cachedShifts by lazy { CalendarSyncHelper.loadCachedShifts(context) }
+                for (mOff in -12L..5L) {
+                    val ym = nowYm.plusMonths(mOff)
+                    val mem = getMemoryMonth(ym)?.first
+                    val disk = mem ?: NumeronCacheStore.loadMonthDisplayCache(context, ym.year, ym.monthValue)?.also { loaded ->
+                        val savedAt = NumeronCacheStore.getMonthCacheSavedAtMs(context, ym.year, ym.monthValue)
+                        storeMemoryMonth(ym, loaded, savedAt)
+                    }
+                    val data = disk ?: cachedShifts?.let {
+                        NumeronCacheStore.buildMonthDisplayFromCachedShifts(it, ym.year, ym.monthValue)
+                    }
+                    if (data != null) {
+                        map.putAll(data.days)
+                        if (disk != null || data.days.values.any { it.shifts.isNotEmpty() || it.absences.isNotEmpty() }) {
+                            monthsWithData.add(ym)
+                        }
+                    }
+                }
+            }
+            val lastShiftDate = map.entries
+                .filter { it.value.shifts.isNotEmpty() }
+                .maxOfOrNull { it.key }
+                ?: nowYm.atEndOfMonth()
+            val horizon = resolvePeriodRange(lastShiftDate, ShiftDomainUtils.resolvePeriodAnchorMonday(context)).end
+            val allNotes = DayNotesManager.getAllNotes(context)
+            val allComps = DayNotesManager.getAllCompensations(context)
+            val allReqs = ShiftRequestsHelper.loadDistinctUserRequests(context)
+            val allNumeronComments = NumeronCacheStore.loadNumeronComments(context)
+            arrayOf<Any>(map, monthsWithData, horizon, allNotes, allComps, allReqs, allNumeronComments)
+        }
+        if (dialog.isShowing) {
+            @Suppress("UNCHECKED_CAST")
+            loadedDaysMap = collected[0] as Map<LocalDate, CalendarDisplayDay>
+            @Suppress("UNCHECKED_CAST")
+            loadedYearMonths = collected[1] as Set<YearMonth>
+            maxKnownDate = collected[2] as LocalDate
+            @Suppress("UNCHECKED_CAST")
+            loadedNotesMap = collected[3] as Map<LocalDate, String>
+            @Suppress("UNCHECKED_CAST")
+            loadedCompsMap = collected[4] as Map<LocalDate, DayCompensation>
+            @Suppress("UNCHECKED_CAST")
+            loadedRequestsList = collected[5] as List<PersonRequestItem>
+            @Suppress("UNCHECKED_CAST")
+            loadedNumeronCommentsMap = collected[6] as Map<LocalDate, List<String>>
+            renderFilterResults()
+            filterScroll.post { updateFilterScrollHint() }
         }
     }
+}
 '''
 
 EN_STRINGS = [
-    ("sync_past_until_label", "Sync past entries back to"),
-    ("sync_past_until_none", "Not set (current &amp; upcoming only)"),
-    ("sync_past_until_pick", "Pick date"),
-    ("sync_past_until_clear", "Clear"),
+    ("search_scope_tab_upcoming", "Upcoming"),
+    ("search_scope_tab_past", "Past"),
+    ("search_scope_tab_all", "All"),
 ]
 
 FI_STRINGS = [
-    ("sync_past_until_label", "Synkronoi menneet merkinnät päivään"),
-    ("sync_past_until_none", "Ei asetettu (vain nykyiset ja tulevat)"),
-    ("sync_past_until_pick", "Valitse pvm"),
-    ("sync_past_until_clear", "Tyhjennä"),
+    ("search_scope_tab_upcoming", "Tulevat"),
+    ("search_scope_tab_past", "Menneet"),
+    ("search_scope_tab_all", "Kaikki"),
 ]
 
 
@@ -119,361 +967,15 @@ def patch_strings_xml(path: Path, entries: list[tuple[str, str]]) -> bool:
     return False
 
 
-def patch_cache_store(path: Path) -> bool:
+def patch_search_sheet(path: Path) -> bool:
     text, nl = read_text_keep_nl(path)
-    orig = text
-    if "fun saveNumeronCommentStrings(" in text:
-        print("  [OK - jo sovellettu] NumeronCacheStore.kt")
+    norm_new = NEW_SEARCH_SHEET_KT.replace("\r\n", "\n")
+    if text == norm_new:
+        print("  [OK - jo sovellettu] NativeShiftsSearchSheet.kt")
         return False
-    anchor = "    fun getMonthCacheSavedAtMs(context: Context, year: Int, month: Int): Long {"
-    if anchor not in text:
-        print("  [VIRHE] getMonthCacheSavedAtMs-ankkuria ei löytynyt: NumeronCacheStore.kt")
-        return False
-    text = text.replace(anchor, CACHE_METHODS + "\n" + anchor, 1)
-    if text != orig:
-        write_text_keep_nl(path, text, nl)
-        print("  [PÄIVITETTY] NumeronCacheStore.kt")
-        return True
-    return False
-
-
-def patch_parser(path: Path) -> bool:
-    text, nl = read_text_keep_nl(path)
-    orig = text
-    if "NumeronCacheStore.saveNumeronCommentStrings(" in text:
-        print("  [OK - jo sovellettu] NumeronParser.kt")
-        return False
-    anchor = "        if (commentsMap.isEmpty()) return shifts\n"
-    addition = """        if (commentsMap.isEmpty()) return shifts
-
-        val byDate = LinkedHashMap<LocalDate, MutableList<String>>()
-        for ((dateKey, txt) in commentsMap) {
-            val cleaned = txt.trim()
-            if (cleaned.isNotEmpty()) {
-                val list = byDate.getOrPut(dateKey.first) { mutableListOf() }
-                if (cleaned !in list) list.add(cleaned)
-            }
-        }
-        if (byDate.isNotEmpty()) {
-            NumeronCacheStore.saveNumeronCommentStrings(context, byDate)
-        }
-"""
-    if anchor not in text:
-        print("  [VIRHE] commentsMap.isEmpty-ankkuria ei löytynyt: NumeronParser.kt")
-        return False
-    text = text.replace(anchor, addition, 1)
-    if text != orig:
-        write_text_keep_nl(path, text, nl)
-        print("  [PÄIVITETTY] NumeronParser.kt")
-        return True
-    return False
-
-
-def patch_native_shifts_view(path: Path) -> bool:
-    text, nl = read_text_keep_nl(path)
-    orig = text
-    if "circleDatesForComments" in text:
-        print("  [OK - jo sovellettu] NativeShiftsView.kt")
-        return False
-    anchor = """                    val syncEnabled = context.numeronPrefs()
-                        .getBoolean("sync_calendar_enabled", false)
-                    val baseUrlForSync = UrlNormalizer.getSavedBaseUrl(context)"""
-    addition = """                    val syncEnabled = context.numeronPrefs()
-                        .getBoolean("sync_calendar_enabled", false)
-                    val baseUrlForSync = UrlNormalizer.getSavedBaseUrl(context)
-                    val circleDatesForComments = parsed.days.values
-                        .filter { it.hasCommentCircle }
-                        .mapTo(mutableSetOf()) { it.date }
-                    if (!DemoModeHelper.isDemoEnabled(context) &&
-                        !syncEnabled &&
-                        baseUrlForSync.isNotBlank() &&
-                        circleDatesForComments.isNotEmpty() &&
-                        !BackgroundAuthHelper.isCredentialBlocked(context)
-                    ) {
-                        val appCtxComments = context.applicationContext
-                        val parsedDocForComments = doc
-                        AppCoroutines.launchIo {
-                            try {
-                                val workShiftsForComments = NumeronParser.parseCalendarDoc(parsedDocForComments).orEmpty()
-                                if (workShiftsForComments.isNotEmpty()) {
-                                    NumeronParser.enrichShiftsWithListCommentsFromCircleDates(
-                                        context = appCtxComments,
-                                        baseUrl = baseUrlForSync,
-                                        circleDates = circleDatesForComments,
-                                        shifts = workShiftsForComments
-                                    )
-                                }
-                            } catch (_: Exception) {
-                            }
-                        }
-                    }"""
-    if anchor not in text:
-        print("  [VIRHE] syncEnabled/baseUrlForSync-ankkuria ei löytynyt: NativeShiftsView.kt")
-        return False
-    text = text.replace(anchor, addition, 1)
-    if text != orig:
-        write_text_keep_nl(path, text, nl)
-        print("  [PÄIVITETTY] NativeShiftsView.kt")
-        return True
-    return False
-
-
-def patch_sync_coordinator(path: Path) -> bool:
-    text, nl = read_text_keep_nl(path)
-    orig = text
-    if "past_sync_until_date" in text:
-        print("  [OK - jo sovellettu] ShiftSyncCoordinator.kt")
-        return False
-
-    old_range = """        val nowYm = YearMonth.now()
-        val monthsAhead = if (includeExtendedLeaves) EXTENDED_MONTHS_AHEAD else NORMAL_MONTHS_AHEAD
-        val targetMonths = (0..monthsAhead).map { nowYm.plusMonths(it.toLong()) }
-        val urls = targetMonths.map { buildMonthUrl(baseUrl, it) }"""
-
-    new_range = """        val nowYm = YearMonth.now()
-        val pastUntilDate: LocalDate? = context.numeronPrefs()
-            .getString("past_sync_until_date", "")
-            .orEmpty()
-            .trim()
-            .takeIf { it.isNotEmpty() }
-            ?.let { raw ->
-                try {
-                    val parsedD = LocalDate.parse(raw)
-                    val todayD = LocalDate.now()
-                    if (parsedD.isBefore(todayD)) parsedD else null
-                } catch (_: Exception) {
-                    null
-                }
-            }
-        val pastMonths: List<YearMonth> = if (pastUntilDate != null) {
-            val startYm = YearMonth.from(pastUntilDate)
-            val endPastYm = nowYm.minusMonths(1)
-            if (!startYm.isAfter(endPastYm)) {
-                val list = ArrayList<YearMonth>()
-                var curYm = startYm
-                while (!curYm.isAfter(endPastYm)) {
-                    list.add(curYm)
-                    curYm = curYm.plusMonths(1)
-                }
-                list
-            } else {
-                emptyList()
-            }
-        } else {
-            emptyList()
-        }
-        val monthsAhead = if (includeExtendedLeaves) EXTENDED_MONTHS_AHEAD else NORMAL_MONTHS_AHEAD
-        val futureMonths = (0..monthsAhead).map { nowYm.plusMonths(it.toLong()) }
-        val targetMonths = (pastMonths + futureMonths).distinct()
-        val urls = targetMonths.map { buildMonthUrl(baseUrl, it) }"""
-
-    if old_range not in text:
-        print("  [VIRHE] targetMonths-ankkuria ei löytynyt: ShiftSyncCoordinator.kt")
-        return False
-    text = text.replace(old_range, new_range, 1)
-
-    old_loop_head = """        for (i in targetMonths.indices) {
-            val isNearMonth = i <= NORMAL_MONTHS_AHEAD"""
-    new_loop_head = """        for (i in targetMonths.indices) {
-            val ymItem = targetMonths[i]
-            val isNearMonth = !ymItem.isBefore(nowYm) && ymItem <= nowYm.plusMonths(NORMAL_MONTHS_AHEAD.toLong())"""
-    if old_loop_head not in text:
-        print("  [VIRHE] isNearMonth-ankkuria ei löytynyt: ShiftSyncCoordinator.kt")
-        return False
-    text = text.replace(old_loop_head, new_loop_head, 1)
-
-    old_merge = """        val merged = NumeronParser.mergeConsecutiveLeaves(enriched)"""
-    new_merge = """        val filteredForSync = if (pastUntilDate != null) {
-            enriched.filter { sh ->
-                if (sh.isAllDayLeave) {
-                    !sh.end.toLocalDate().isBefore(pastUntilDate)
-                } else {
-                    !sh.start.toLocalDate().isBefore(pastUntilDate)
-                }
-            }
-        } else {
-            enriched
-        }
-        val merged = NumeronParser.mergeConsecutiveLeaves(filteredForSync)"""
-    if old_merge not in text:
-        print("  [VIRHE] mergeConsecutiveLeaves-ankkuria ei löytynyt: ShiftSyncCoordinator.kt")
-        return False
-    text = text.replace(old_merge, new_merge, 1)
-
-    if text != orig:
-        write_text_keep_nl(path, text, nl)
-        print("  [PÄIVITETTY] ShiftSyncCoordinator.kt")
-        return True
-    return False
-
-
-def patch_connection_tab(path: Path) -> bool:
-    text, nl = read_text_keep_nl(path)
-    orig = text
-    if "past_sync_until_date" in text:
-        print("  [OK - jo sovellettu] SettingsConnectionTabBuilder.kt")
-        return False
-
-    if "import android.app.DatePickerDialog" not in text:
-        text = text.replace("import android.app.Activity\n", "import android.app.Activity\nimport android.app.DatePickerDialog\n", 1)
-
-    anchor = "        authCard.addView(btnTestCredentials)"
-    ui_block = """        val pastUntilCard = ui.createSectionCard(secConn, DemoModeHelper.str(context, R.string.sync_past_until_label))
-        var selectedPastUntilIso = (prefs.getString("past_sync_until_date", "") ?: "").trim()
-        val pastUntilStatusTv = TextView(context).apply {
-            textSize = 13f
-            setTextColor(ui.mutedTextColor)
-            setPadding(0, 0, 0, dp(8))
-        }
-        fun refreshPastUntilLabel() {
-            pastUntilStatusTv.text = if (selectedPastUntilIso.isNotEmpty()) {
-                selectedPastUntilIso
-            } else {
-                DemoModeHelper.str(context, R.string.sync_past_until_none)
-            }
-        }
-        refreshPastUntilLabel()
-        pastUntilCard.addView(pastUntilStatusTv)
-
-        val pastUntilBtnRow = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        val btnPickPastUntil = Button(context).apply {
-            text = DemoModeHelper.str(context, R.string.sync_past_until_pick)
-            ui.styleButton(this, themeInfoBg, themeInfoBd, themeInfoFg)
-            setOnClickListener {
-                val initDate = try {
-                    if (selectedPastUntilIso.isNotEmpty()) java.time.LocalDate.parse(selectedPastUntilIso)
-                    else java.time.LocalDate.now().minusMonths(1)
-                } catch (_: Exception) {
-                    java.time.LocalDate.now().minusMonths(1)
-                }
-                DatePickerDialog(
-                    context,
-                    { _, y, m, d ->
-                        selectedPastUntilIso = String.format(java.util.Locale.US, "%04d-%02d-%02d", y, m + 1, d)
-                        refreshPastUntilLabel()
-                    },
-                    initDate.year,
-                    initDate.monthValue - 1,
-                    initDate.dayOfMonth
-                ).apply {
-                    datePicker.maxDate = System.currentTimeMillis()
-                }.show()
-            }
-        }
-        val btnClearPastUntil = Button(context).apply {
-            text = DemoModeHelper.str(context, R.string.sync_past_until_clear)
-            ui.styleButton(this, themeNegBg, themeNegBd, themeNegFg)
-            setOnClickListener {
-                selectedPastUntilIso = ""
-                refreshPastUntilLabel()
-            }
-        }
-        pastUntilBtnRow.addView(btnPickPastUntil, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-            marginEnd = dp(8)
-        })
-        pastUntilBtnRow.addView(btnClearPastUntil, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
-        pastUntilCard.addView(pastUntilBtnRow)
-
-        fun updatePastUntilVisibility() {
-            val u = editUser.text.toString().trim()
-            val p = editPass.text.toString()
-            val o = editOrg.text.toString().trim()
-            val hasCreds = u.isNotEmpty() || p.isNotEmpty() || existingPasswordProvider().isNotEmpty()
-            val isDemoCreds = o.isEmpty() || UrlNormalizer.isDemoInput(o) || DemoModeHelper.isDemoCredentials(o, u, p)
-            pastUntilCard.visibility = if (hasCreds && !isDemoCreds) View.VISIBLE else View.GONE
-        }
-        updatePastUntilVisibility()
-        editOrg.doAfterTextChanged { updatePastUntilVisibility() }
-        editUser.doAfterTextChanged { updatePastUntilVisibility() }
-        editPass.doAfterTextChanged { updatePastUntilVisibility() }
-
-        authCard.addView(btnTestCredentials)"""
-
-    if anchor not in text:
-        print("  [VIRHE] btnTestCredentials-ankkuria ei löytynyt: SettingsConnectionTabBuilder.kt")
-        return False
-    text = text.replace(anchor, ui_block, 1)
-
-    add_card_anchor = "        secConn.addView(authCard)"
-    if add_card_anchor not in text:
-        print("  [VIRHE] secConn.addView(authCard)-ankkuria ei löytynyt: SettingsConnectionTabBuilder.kt")
-        return False
-    text = text.replace(add_card_anchor, "        secConn.addView(authCard)\n        secConn.addView(pastUntilCard)", 1)
-
-    old_res_end = "    val cancelTestCredentialsJob: () -> Unit\n)"
-    new_res_end = "    val getSelectedPastUntilIso: () -> String,\n    val cancelTestCredentialsJob: () -> Unit\n)"
-    if old_res_end not in text:
-        print("  [VIRHE] SettingsConnectionTabResult-ankkuria ei löytynyt: SettingsConnectionTabBuilder.kt")
-        return False
-    text = text.replace(old_res_end, new_res_end, 1)
-
-    old_ret_end = "            cancelTestCredentialsJob = { testCredentialsJob?.cancel() }\n        )"
-    new_ret_end = "            getSelectedPastUntilIso = { selectedPastUntilIso },\n            cancelTestCredentialsJob = { testCredentialsJob?.cancel() }\n        )"
-    if old_ret_end not in text:
-        print("  [VIRHE] return SettingsConnectionTabResult-ankkuria ei löytynyt: SettingsConnectionTabBuilder.kt")
-        return False
-    text = text.replace(old_ret_end, new_ret_end, 1)
-
-    if text != orig:
-        write_text_keep_nl(path, text, nl)
-        print("  [PÄIVITETTY] SettingsConnectionTabBuilder.kt")
-        return True
-    return False
-
-
-def patch_settings_dialog_helper(path: Path) -> bool:
-    text, nl = read_text_keep_nl(path)
-    orig = text
-    if "getSelectedPastUntilIso" in text:
-        print("  [OK - jo sovellettu] SettingsDialogHelper.kt")
-        return False
-
-    anchor_get = "            val reminderMins = reminderPicker.getValue()"
-    if anchor_get not in text:
-        print("  [VIRHE] reminderMins-ankkuria ei löytynyt: SettingsDialogHelper.kt")
-        return False
-    text = text.replace(
-        anchor_get,
-        anchor_get + "\n            val pastSyncUntilIso = if (editUser.text.toString().trim().isEmpty() && existingPassword.isEmpty()) \"\" else connTab.getSelectedPastUntilIso()",
-        1,
-    )
-
-    anchor_save = '                    .putString("calendar_user_tag", userTag)'
-    if anchor_save not in text:
-        print("  [VIRHE] calendar_user_tag-ankkuria ei löytynyt: SettingsDialogHelper.kt")
-        return False
-    text = text.replace(
-        anchor_save,
-        anchor_save + '\n                    .putString("past_sync_until_date", if (isDemo) "" else pastSyncUntilIso)',
-        1,
-    )
-
-    if text != orig:
-        write_text_keep_nl(path, text, nl)
-        print("  [PÄIVITETTY] SettingsDialogHelper.kt")
-        return True
-    return False
-
-
-def patch_backup_manager(path: Path) -> bool:
-    text, nl = read_text_keep_nl(path)
-    orig = text
-    if '"past_sync_until_date"' in text:
-        print("  [OK - jo sovellettu] SettingsBackupManager.kt")
-        return False
-    anchor = '"calendar_user_tag"'
-    if anchor not in text:
-        print("  [VIRHE] calendar_user_tag-ankkuria ei löytynyt: SettingsBackupManager.kt")
-        return False
-    text = text.replace(anchor, '"calendar_user_tag",\n            "past_sync_until_date"', 1)
-    if text != orig:
-        write_text_keep_nl(path, text, nl)
-        print("  [PÄIVITETTY] SettingsBackupManager.kt")
-        return True
-    return False
+    write_text_keep_nl(path, norm_new, nl)
+    print("  [PÄIVITETTY] NativeShiftsSearchSheet.kt")
+    return True
 
 
 def main() -> int:
@@ -494,22 +996,12 @@ def main() -> int:
         if patch_strings_xml(p, entries):
             changed += 1
 
-    pkg = root / "app/src/main/java/fi/numeron/vuorovahti"
-    for fname, fn in [
-        ("NumeronCacheStore.kt", patch_cache_store),
-        ("NumeronParser.kt", patch_parser),
-        ("NativeShiftsView.kt", patch_native_shifts_view),
-        ("ShiftSyncCoordinator.kt", patch_sync_coordinator),
-        ("SettingsConnectionTabBuilder.kt", patch_connection_tab),
-        ("SettingsDialogHelper.kt", patch_settings_dialog_helper),
-        ("SettingsBackupManager.kt", patch_backup_manager),
-    ]:
-        p = pkg / fname
-        if not p.exists():
-            print(f"[VIRHE] Tiedostoa ei löytynyt: {fname}")
-            return 1
-        if fn(p):
-            changed += 1
+    target = root / "app/src/main/java/fi/numeron/vuorovahti/NativeShiftsSearchSheet.kt"
+    if not target.exists():
+        print("[VIRHE] Tiedostoa ei löytynyt: NativeShiftsSearchSheet.kt")
+        return 1
+    if patch_search_sheet(target):
+        changed += 1
 
     print(f"\nValmis! Muokattuja tiedostoja: {changed}.")
     print("Huom: app/build.gradle.kts-versiota ei korotettu, koska build.yml hoitaa versionkorotuksen.")
