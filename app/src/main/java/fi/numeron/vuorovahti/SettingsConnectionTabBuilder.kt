@@ -342,7 +342,6 @@ internal object SettingsConnectionTabBuilder {
             visibility = View.GONE
         }
 
-        var pastFetchJob: Job? = null
         val pastFetchBtnRow = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -370,85 +369,111 @@ internal object SettingsConnectionTabBuilder {
         val btnRunPastFetch = Button(context).apply {
             text = DemoModeHelper.str(context, R.string.past_fetch_run_btn)
             ui.styleButton(this, themeInfoBg, themeInfoBd, themeInfoFg)
-            setOnClickListener {
-                UiStyleHelper.performTickHaptic(it)
-                val normalizedUrl = UrlNormalizer.normalizeOrgUrl(editOrg.text.toString())
-                val typedUser = editUser.text.toString().trim()
-                val typedPass = editPass.text.toString()
-                val savedUrlNow = UrlNormalizer.getSavedBaseUrl(context)
-                val isDemoNow = DemoModeHelper.isDemoEnabled(context)
-                val unsavedCredsChange = isDemoNow ||
-                    normalizedUrl.isEmpty() ||
-                    normalizedUrl != savedUrlNow ||
-                    typedPass.isNotEmpty() ||
-                    typedUser.isEmpty()
+        }
 
-                if (unsavedCredsChange) {
+        fun applyPastFetchUiState(state: ShiftSyncCoordinator.PastFetchUiState) {
+            if (isDialogDismissedProvider()) return
+            when (state.status) {
+                ShiftSyncCoordinator.PastFetchStatus.IDLE -> {
+                    btnPickPastFrom.isEnabled = true
+                    btnRunPastFetch.text = DemoModeHelper.str(context, R.string.past_fetch_run_btn)
+                    ui.styleButton(btnRunPastFetch, themeInfoBg, themeInfoBd, themeInfoFg)
+                }
+                ShiftSyncCoordinator.PastFetchStatus.RUNNING -> {
+                    btnPickPastFrom.isEnabled = false
+                    btnRunPastFetch.text = DemoModeHelper.str(context, R.string.past_fetch_cancel_btn)
+                    ui.styleButton(btnRunPastFetch, themeNegBg, themeNegBd, themeNegFg)
+                    pastFetchStatusTv.visibility = View.VISIBLE
+                    pastFetchStatusTv.setTextColor(ui.accentColor)
+                    pastFetchStatusTv.text = if (state.phaseComments) {
+                        if (state.total > 0) {
+                            DemoModeHelper.str(context, R.string.past_fetch_progress_comments_count, state.done, state.total)
+                        } else {
+                            DemoModeHelper.str(context, R.string.past_fetch_progress_comments)
+                        }
+                    } else {
+                        DemoModeHelper.str(context, R.string.past_fetch_progress_months, state.done, state.total)
+                    }
+                }
+                ShiftSyncCoordinator.PastFetchStatus.DONE -> {
+                    btnPickPastFrom.isEnabled = true
+                    btnRunPastFetch.text = DemoModeHelper.str(context, R.string.past_fetch_run_btn)
+                    ui.styleButton(btnRunPastFetch, themeInfoBg, themeInfoBd, themeInfoFg)
+                    pastFetchStatusTv.visibility = View.VISIBLE
+                    pastFetchStatusTv.setTextColor(ui.posTextColor)
+                    pastFetchStatusTv.text = if (state.commentDatesCount > 0) {
+                        DemoModeHelper.str(
+                            context,
+                            R.string.past_fetch_done_with_comments,
+                            state.done,
+                            state.total,
+                            state.commentDatesCount
+                        )
+                    } else {
+                        DemoModeHelper.str(
+                            context,
+                            R.string.past_fetch_done,
+                            state.done,
+                            state.total
+                        )
+                    }
+                }
+                ShiftSyncCoordinator.PastFetchStatus.CANCELLED -> {
+                    btnPickPastFrom.isEnabled = true
+                    btnRunPastFetch.text = DemoModeHelper.str(context, R.string.past_fetch_run_btn)
+                    ui.styleButton(btnRunPastFetch, themeInfoBg, themeInfoBd, themeInfoFg)
+                    pastFetchStatusTv.visibility = View.VISIBLE
+                    pastFetchStatusTv.setTextColor(ui.mutedTextColor)
+                    pastFetchStatusTv.text = DemoModeHelper.str(context, R.string.past_fetch_cancelled)
+                }
+                ShiftSyncCoordinator.PastFetchStatus.FAILED -> {
+                    btnPickPastFrom.isEnabled = true
+                    btnRunPastFetch.text = DemoModeHelper.str(context, R.string.past_fetch_run_btn)
+                    ui.styleButton(btnRunPastFetch, themeInfoBg, themeInfoBd, themeInfoFg)
                     pastFetchStatusTv.visibility = View.VISIBLE
                     pastFetchStatusTv.setTextColor(ui.negTextColor)
-                    pastFetchStatusTv.text = DemoModeHelper.str(context, R.string.past_fetch_save_first)
-                    return@setOnClickListener
-                }
-
-                isEnabled = false
-                btnPickPastFrom.isEnabled = false
-                pastFetchStatusTv.visibility = View.VISIBLE
-                pastFetchStatusTv.setTextColor(ui.accentColor)
-                pastFetchStatusTv.text = DemoModeHelper.str(context, R.string.past_fetch_progress_months, 0, 1)
-
-                val appCtx = context.applicationContext
-                val targetFromDate = selectedPastFromDate
-                pastFetchJob?.cancel()
-                pastFetchJob = AppCoroutines.launchIo {
-                    val result = ShiftSyncCoordinator.fetchPastHistoryMonths(
-                        context = appCtx,
-                        baseUrl = savedUrlNow,
-                        fromDate = targetFromDate,
-                        onProgress = { done, total, phaseComments ->
-                            pastFetchStatusTv.post {
-                                if (isDialogDismissedProvider()) return@post
-                                pastFetchStatusTv.text = if (phaseComments) {
-                                    if (total > 0) {
-                                        DemoModeHelper.str(context, R.string.past_fetch_progress_comments_count, done, total)
-                                    } else {
-                                        DemoModeHelper.str(context, R.string.past_fetch_progress_comments)
-                                    }
-                                } else {
-                                    DemoModeHelper.str(context, R.string.past_fetch_progress_months, done, total)
-                                }
-                            }
-                        }
-                    )
-                    withContext(Dispatchers.Main) {
-                        if (isDialogDismissedProvider()) return@withContext
-                        isEnabled = true
-                        btnPickPastFrom.isEnabled = true
-                        if (result.authOrNetworkFailed && result.fetchedMonths == 0) {
-                            pastFetchStatusTv.setTextColor(ui.negTextColor)
-                            pastFetchStatusTv.text = DemoModeHelper.str(context, R.string.past_fetch_failed)
-                        } else {
-                            pastFetchStatusTv.setTextColor(ui.posTextColor)
-                            pastFetchStatusTv.text = if (result.commentDatesCount > 0) {
-                                DemoModeHelper.str(
-                                    context,
-                                    R.string.past_fetch_done_with_comments,
-                                    result.fetchedMonths,
-                                    result.totalMonths,
-                                    result.commentDatesCount
-                                )
-                            } else {
-                                DemoModeHelper.str(
-                                    context,
-                                    R.string.past_fetch_done,
-                                    result.fetchedMonths,
-                                    result.totalMonths
-                                )
-                            }
-                        }
-                    }
+                    pastFetchStatusTv.text = DemoModeHelper.str(context, R.string.past_fetch_failed)
                 }
             }
         }
+
+        val pastFetchUiListener: (ShiftSyncCoordinator.PastFetchUiState) -> Unit = { st ->
+            pastFetchStatusTv.post { applyPastFetchUiState(st) }
+        }
+        ShiftSyncCoordinator.addPastFetchListener(pastFetchUiListener)
+
+        btnRunPastFetch.setOnClickListener {
+            UiStyleHelper.performTickHaptic(it)
+            if (ShiftSyncCoordinator.isPastHistoryFetchRunning()) {
+                ShiftSyncCoordinator.cancelPastHistoryFetch()
+                return@setOnClickListener
+            }
+
+            val normalizedUrl = UrlNormalizer.normalizeOrgUrl(editOrg.text.toString())
+            val typedUser = editUser.text.toString().trim()
+            val typedPass = editPass.text.toString()
+            val savedUrlNow = UrlNormalizer.getSavedBaseUrl(context)
+            val isDemoNow = DemoModeHelper.isDemoEnabled(context)
+            val unsavedCredsChange = isDemoNow ||
+                normalizedUrl.isEmpty() ||
+                normalizedUrl != savedUrlNow ||
+                typedPass.isNotEmpty() ||
+                typedUser.isEmpty()
+
+            if (unsavedCredsChange) {
+                pastFetchStatusTv.visibility = View.VISIBLE
+                pastFetchStatusTv.setTextColor(ui.negTextColor)
+                pastFetchStatusTv.text = DemoModeHelper.str(context, R.string.past_fetch_save_first)
+                return@setOnClickListener
+            }
+
+            ShiftSyncCoordinator.startPastHistoryFetch(
+                context = context.applicationContext,
+                baseUrl = savedUrlNow,
+                fromDate = selectedPastFromDate
+            )
+        }
+
         pastFetchBtnRow.addView(
             btnPickPastFrom,
             LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(8) }
@@ -683,7 +708,7 @@ internal object SettingsConnectionTabBuilder {
             batteryOptSubTv = batteryOptSubTv,
             btnManageBulletins = btnManageBulletins,
             updateBulletinsButtonLabel = updateBulletinsButtonLabel,
-            cancelPastFetchJob = { pastFetchJob?.cancel() },
+            cancelPastFetchJob = { ShiftSyncCoordinator.removePastFetchListener(pastFetchUiListener) },
             cancelTestCredentialsJob = { testCredentialsJob?.cancel() }
         )
     }

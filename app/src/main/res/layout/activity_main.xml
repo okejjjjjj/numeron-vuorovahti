@@ -19,6 +19,43 @@
         android:paddingVertical="4dp"
         android:visibility="gone" />
 
+    <LinearLayout
+        android:id="@+id/bannerPastFetch"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="#1982C4"
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:paddingHorizontal="12dp"
+        android:paddingVertical="4dp"
+        android:visibility="gone">
+
+        <TextView
+            android:id="@+id/bannerPastFetchText"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:textColor="#FFFFFF"
+            android:textSize="12sp"
+            android:textStyle="bold"
+            android:singleLine="true"
+            android:ellipsize="end" />
+
+        <TextView
+            android:id="@+id/bannerPastFetchCancel"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="@string/past_fetch_cancel_btn"
+            android:textColor="#FFFFFF"
+            android:textSize="12sp"
+            android:textStyle="bold"
+            android:paddingHorizontal="10dp"
+            android:paddingVertical="2dp"
+            android:background="?attr/selectableItemBackground"
+            android:clickable="true"
+            android:focusable="true" />
+    </LinearLayout>
+
     <FrameLayout
         android:id="@+id/contentContainer"
         android:layout_width="match_parent"

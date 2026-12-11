@@ -454,12 +454,18 @@ object NumeronParser {
                 urls.map { url ->
                     async(Dispatchers.IO) {
                         semaphore.withPermit {
-                            val html = BackgroundAuthHelper
-                                .fetchAuthenticatedPagesAllowPartial(context, listOf(url))
-                                ?.firstOrNull()
-                            val parsed = if (!html.isNullOrBlank()) parseListCommentsHtml(html) else emptyMap()
-                            onProgress?.invoke(doneCounter.incrementAndGet(), total)
-                            parsed
+                            try {
+                                val html = BackgroundAuthHelper
+                                    .fetchAuthenticatedPagesAllowPartial(context, listOf(url))
+                                    ?.firstOrNull()
+                                if (!html.isNullOrBlank()) parseListCommentsHtml(html) else emptyMap()
+                            } catch (ce: kotlinx.coroutines.CancellationException) {
+                                throw ce
+                            } catch (_: Throwable) {
+                                emptyMap()
+                            } finally {
+                                onProgress?.invoke(doneCounter.incrementAndGet(), total)
+                            }
                         }
                     }
                 }.awaitAll()

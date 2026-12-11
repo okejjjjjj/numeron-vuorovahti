@@ -64,6 +64,10 @@ class MainActivity : AppCompatActivity() {
     private var nativeRequestsView: NativeRequestsView? = null
 
     private lateinit var bannerDemoMode: TextView
+    private lateinit var bannerPastFetch: LinearLayout
+    private lateinit var bannerPastFetchText: TextView
+    private lateinit var bannerPastFetchCancel: TextView
+    private var pastFetchBannerListener: ((ShiftSyncCoordinator.PastFetchUiState) -> Unit)? = null
     private lateinit var btnNavStamp: Button
     private lateinit var btnNavRequests: Button
     private lateinit var btnNavShifts: Button
@@ -163,6 +167,22 @@ class MainActivity : AppCompatActivity() {
         nativeRequestsContainer = findViewById(R.id.nativeRequestsContainer)
 
         bannerDemoMode = findViewById(R.id.bannerDemoMode)
+        bannerPastFetch = findViewById(R.id.bannerPastFetch)
+        bannerPastFetchText = findViewById(R.id.bannerPastFetchText)
+        bannerPastFetchCancel = findViewById(R.id.bannerPastFetchCancel)
+        bannerPastFetchCancel.setOnClickListener {
+            UiStyleHelper.performTickHaptic(it)
+            ShiftSyncCoordinator.cancelPastHistoryFetch()
+        }
+        val pfListener: (ShiftSyncCoordinator.PastFetchUiState) -> Unit = { st ->
+            runOnUiThread {
+                if (!isFinishing && !isDestroyed) {
+                    updatePastFetchBanner(st)
+                }
+            }
+        }
+        pastFetchBannerListener = pfListener
+        ShiftSyncCoordinator.addPastFetchListener(pfListener)
         btnNavStamp = findViewById(R.id.btnNavStamp)
         btnNavRequests = findViewById(R.id.btnNavRequests)
         btnNavShifts = findViewById(R.id.btnNavShifts)
@@ -403,6 +423,24 @@ class MainActivity : AppCompatActivity() {
         btnNavSettings.text = DemoModeHelper.str(this, R.string.nav_settings)
     }
 
+    private fun updatePastFetchBanner(state: ShiftSyncCoordinator.PastFetchUiState) {
+        if (state.status == ShiftSyncCoordinator.PastFetchStatus.RUNNING) {
+            bannerPastFetch.visibility = View.VISIBLE
+            bannerPastFetchCancel.text = DemoModeHelper.str(this, R.string.past_fetch_cancel_btn)
+            bannerPastFetchText.text = if (state.phaseComments) {
+                if (state.total > 0) {
+                    DemoModeHelper.str(this, R.string.past_fetch_progress_comments_count, state.done, state.total)
+                } else {
+                    DemoModeHelper.str(this, R.string.past_fetch_progress_comments)
+                }
+            } else {
+                DemoModeHelper.str(this, R.string.past_fetch_progress_months, state.done, state.total)
+            }
+        } else {
+            bannerPastFetch.visibility = View.GONE
+        }
+    }
+
     private fun navigateToTab(tab: Tab, triggerOnShow: Boolean = true) {
         currentTab = tab
         updateDemoBanner()
@@ -549,7 +587,15 @@ class MainActivity : AppCompatActivity() {
                             navigateToTab(Tab.STAMP)
                         }
                         Tab.STAMP -> {
-                            finishAndRemoveTask()
+                            if (ShiftSyncCoordinator.isPastHistoryFetchRunning()) {
+                                Toast.makeText(
+                                    this@MainActivity,
+                                    DemoModeHelper.str(this@MainActivity, R.string.past_fetch_exit_blocked),
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            } else {
+                                finishAndRemoveTask()
+                            }
                         }
                     }
                 }
@@ -1069,6 +1115,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        pastFetchBannerListener?.let { ShiftSyncCoordinator.removePastFetchListener(it) }
+        pastFetchBannerListener = null
         scope.cancel()
         super.onDestroy()
     }

@@ -1,7 +1,9 @@
 package fi.numeron.vuorovahti
 
 import android.content.Context
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -12,6 +14,7 @@ import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
 import java.time.LocalDate
 import java.time.YearMonth
+import java.util.concurrent.CopyOnWriteArraySet
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -23,7 +26,8 @@ internal object ShiftSyncCoordinator {
     private const val NORMAL_MONTHS_AHEAD = 1
     private const val EXTENDED_MONTHS_AHEAD = 4
     private const val MAX_PAST_FETCH_MONTHS = 60
-    private const val PAST_FETCH_CONCURRENCY = 6
+    private const val PAST_FETCH_CONCURRENCY = 4
+    private const val BALANCE_SNAPSHOT_MAX_AGE_MONTHS = 15L
 
     data class SyncResult(
         val shifts: List<WorkShift>,
@@ -36,6 +40,132 @@ internal object ShiftSyncCoordinator {
         val commentDatesCount: Int,
         val authOrNetworkFailed: Boolean
     )
+
+    enum class PastFetchStatus {
+        IDLE,
+        RUNNING,
+        DONE,
+        CANCELLED,
+        FAILED
+    }
+
+    data class PastFetchUiState(
+        val status: PastFetchStatus = PastFetchStatus.IDLE,
+        val done: Int = 0,
+        val total: Int = 0,
+        val phaseComments: Boolean = false,
+        val commentDatesCount: Int = 0
+    )
+
+    private val pastFetchStateLock = Any()
+    @Volatile
+    private var activePastFetchJob: Job? = null
+    @Volatile
+    private var currentPastFetchState: PastFetchUiState = PastFetchUiState()
+    private val pastFetchListeners = CopyOnWriteArraySet<(PastFetchUiState) -> Unit>()
+
+    fun isPastHistoryFetchRunning(): Boolean =
+        currentPastFetchState.status == PastFetchStatus.RUNNING && activePastFetchJob?.isActive == true
+
+    fun getPastHistoryFetchState(): PastFetchUiState = currentPastFetchState
+
+    fun addPastFetchListener(listener: (PastFetchUiState) -> Unit) {
+        pastFetchListeners.add(listener)
+        listener(currentPastFetchState)
+    }
+
+    fun removePastFetchListener(listener: (PastFetchUiState) -> Unit) {
+        pastFetchListeners.remove(listener)
+    }
+
+    private fun updatePastFetchState(newState: PastFetchUiState) {
+        currentPastFetchState = newState
+        for (listener in pastFetchListeners) {
+            try {
+                listener(newState)
+            } catch (_: Throwable) {
+            }
+        }
+    }
+
+    fun cancelPastHistoryFetch() {
+        val jobToCancel: Job?
+        synchronized(pastFetchStateLock) {
+            jobToCancel = activePastFetchJob
+            activePastFetchJob = null
+            if (currentPastFetchState.status == PastFetchStatus.RUNNING) {
+                updatePastFetchState(PastFetchUiState(status = PastFetchStatus.CANCELLED))
+            }
+        }
+        jobToCancel?.cancel()
+    }
+
+    fun startPastHistoryFetch(
+        context: Context,
+        baseUrl: String,
+        fromDate: LocalDate
+    ) {
+        val appCtx = context.applicationContext
+        synchronized(pastFetchStateLock) {
+            if (activePastFetchJob?.isActive == true) return
+            updatePastFetchState(
+                PastFetchUiState(
+                    status = PastFetchStatus.RUNNING,
+                    done = 0,
+                    total = 1,
+                    phaseComments = false
+                )
+            )
+            activePastFetchJob = AppCoroutines.launchIo {
+                try {
+                    val result = fetchPastHistoryMonths(
+                        context = appCtx,
+                        baseUrl = baseUrl,
+                        fromDate = fromDate,
+                        onProgress = { done, total, phaseComments ->
+                            if (currentPastFetchState.status == PastFetchStatus.RUNNING) {
+                                updatePastFetchState(
+                                    PastFetchUiState(
+                                        status = PastFetchStatus.RUNNING,
+                                        done = done,
+                                        total = total,
+                                        phaseComments = phaseComments
+                                    )
+                                )
+                            }
+                        }
+                    )
+                    synchronized(pastFetchStateLock) {
+                        activePastFetchJob = null
+                        if (currentPastFetchState.status == PastFetchStatus.CANCELLED) return@launchIo
+                        if (result.authOrNetworkFailed && result.fetchedMonths == 0) {
+                            updatePastFetchState(PastFetchUiState(status = PastFetchStatus.FAILED))
+                        } else {
+                            updatePastFetchState(
+                                PastFetchUiState(
+                                    status = PastFetchStatus.DONE,
+                                    done = result.fetchedMonths,
+                                    total = result.totalMonths,
+                                    phaseComments = false,
+                                    commentDatesCount = result.commentDatesCount
+                                )
+                            )
+                        }
+                    }
+                } catch (_: CancellationException) {
+                    synchronized(pastFetchStateLock) {
+                        activePastFetchJob = null
+                        updatePastFetchState(PastFetchUiState(status = PastFetchStatus.CANCELLED))
+                    }
+                } catch (_: Throwable) {
+                    synchronized(pastFetchStateLock) {
+                        activePastFetchJob = null
+                        updatePastFetchState(PastFetchUiState(status = PastFetchStatus.FAILED))
+                    }
+                }
+            }
+        }
+    }
 
     fun isExtendedLeaveSyncDue(context: Context, nowMs: Long = System.currentTimeMillis()): Boolean {
         val lastMs = context.numeronPrefs()
@@ -177,8 +307,8 @@ internal object ShiftSyncCoordinator {
 
     /**
      * Kertaluontoinen menneiden merkintöjen ja kommenttien haku paikalliseen välimuistiin.
-     * Käyttää liukuvaa rinnakkaisuutta (6 samanaikaista pyyntöä + rinnakkainen Jsoup-parsinta)
-     * ja hakee kaikki pyydetyt kuukaudet sekä niiden kommentit tuoreena verkosta.
+     * Käyttää säieturvallista liukuvaa rinnakkaisuutta (4 samanaikaista pyyntöä) ja
+     * serialisoi välimuisti- ja jaksosaldokirjoitukset lukolla kaatumisten estämiseksi.
      * Ei koske Google-kalenteriin eikä jää kuormittamaan taustasynkronointia.
      */
     suspend fun fetchPastHistoryMonths(
@@ -191,108 +321,136 @@ internal object ShiftSyncCoordinator {
             return@withContext PastFetchResult(0, 0, 0, authOrNetworkFailed = true)
         }
 
-        val appCtx = context.applicationContext
-        val nowYm = YearMonth.now()
-        val earliestAllowedYm = nowYm.minusMonths((MAX_PAST_FETCH_MONTHS - 1).toLong())
-        val requestedStartYm = YearMonth.from(fromDate)
-        val startYm = if (requestedStartYm.isBefore(earliestAllowedYm)) earliestAllowedYm else requestedStartYm
+        try {
+            val appCtx = context.applicationContext
+            val nowYm = YearMonth.now()
+            val earliestAllowedYm = nowYm.minusMonths((MAX_PAST_FETCH_MONTHS - 1).toLong())
+            val requestedStartYm = YearMonth.from(fromDate)
+            val startYm = if (requestedStartYm.isBefore(earliestAllowedYm)) earliestAllowedYm else requestedStartYm
+            val balanceCutoffYm = nowYm.minusMonths(BALANCE_SNAPSHOT_MAX_AGE_MONTHS)
 
-        val targetMonths = ArrayList<YearMonth>()
-        var curYm = startYm
-        while (!curYm.isAfter(nowYm)) {
-            targetMonths.add(curYm)
-            curYm = curYm.plusMonths(1)
-        }
-        if (targetMonths.isEmpty()) {
-            targetMonths.add(nowYm)
-        }
-
-        val totalMonths = targetMonths.size
-        val collectorLock = Any()
-        val fetchedMonths = LinkedHashSet<YearMonth>(totalMonths)
-        val circleDates = mutableSetOf<LocalDate>()
-        val rawShifts = mutableListOf<WorkShift>()
-        val processedCounter = AtomicInteger(0)
-        val hadNetworkFailure = AtomicBoolean(false)
-
-        onProgress(0, totalMonths, false)
-
-        if (SessionCookieStore.getCookieMap(appCtx, baseUrl).isEmpty()) {
-            if (!BackgroundAuthHelper.ensureAuthenticatedSession(appCtx)) {
-                return@withContext PastFetchResult(
-                    fetchedMonths = 0,
-                    totalMonths = totalMonths,
-                    commentDatesCount = 0,
-                    authOrNetworkFailed = true
-                )
+            val targetMonths = ArrayList<YearMonth>()
+            var curYm = startYm
+            while (!curYm.isAfter(nowYm)) {
+                targetMonths.add(curYm)
+                curYm = curYm.plusMonths(1)
             }
-        }
+            if (targetMonths.isEmpty()) {
+                targetMonths.add(nowYm)
+            }
 
-        val semaphore = Semaphore(PAST_FETCH_CONCURRENCY)
-        coroutineScope {
-            targetMonths.map { ym ->
-                async(Dispatchers.IO) {
-                    semaphore.withPermit {
-                        val html = BackgroundAuthHelper
-                            .fetchAuthenticatedPagesAllowPartial(appCtx, listOf(buildMonthUrl(baseUrl, ym)))
-                            ?.firstOrNull()
-                        if (!html.isNullOrBlank()) {
-                            val doc = Jsoup.parse(html)
-                            val parsed = NumeronParser.parseCalendarDoc(doc)
-                            if (parsed != null) {
-                                val localCircles = mutableSetOf<LocalDate>()
-                                processMonthDoc(
-                                    appCtx,
-                                    doc,
-                                    recordEmptyMonthBalance = true,
-                                    circleDates = localCircles
-                                )
-                                synchronized(collectorLock) {
-                                    fetchedMonths.add(ym)
-                                    rawShifts.addAll(parsed)
-                                    circleDates.addAll(localCircles)
-                                }
-                            }
-                        } else {
-                            hadNetworkFailure.set(true)
-                        }
-                        onProgress(processedCounter.incrementAndGet(), totalMonths, false)
-                    }
+            val totalMonths = targetMonths.size
+            val collectorLock = Any()
+            val fetchedMonths = LinkedHashSet<YearMonth>(totalMonths)
+            val circleDates = mutableSetOf<LocalDate>()
+            val rawShifts = mutableListOf<WorkShift>()
+            val processedCounter = AtomicInteger(0)
+            val hadNetworkFailure = AtomicBoolean(false)
+
+            onProgress(0, totalMonths, false)
+
+            if (SessionCookieStore.getCookieMap(appCtx, baseUrl).isEmpty()) {
+                if (!BackgroundAuthHelper.ensureAuthenticatedSession(appCtx)) {
+                    return@withContext PastFetchResult(
+                        fetchedMonths = 0,
+                        totalMonths = totalMonths,
+                        commentDatesCount = 0,
+                        authOrNetworkFailed = true
+                    )
                 }
-            }.awaitAll()
-        }
+            }
 
-        if (fetchedMonths.isEmpty()) {
-            return@withContext PastFetchResult(0, totalMonths, 0, authOrNetworkFailed = true)
-        }
+            val semaphore = Semaphore(PAST_FETCH_CONCURRENCY)
+            coroutineScope {
+                targetMonths.map { ym ->
+                    async(Dispatchers.IO) {
+                        semaphore.withPermit {
+                            try {
+                                val html = BackgroundAuthHelper
+                                    .fetchAuthenticatedPagesAllowPartial(appCtx, listOf(buildMonthUrl(baseUrl, ym)))
+                                    ?.firstOrNull()
+                                if (!html.isNullOrBlank()) {
+                                    val doc = Jsoup.parse(html)
+                                    val parsed = NumeronParser.parseCalendarDoc(doc)
+                                    if (parsed != null) {
+                                        val displayData = NumeronParser.parseMonthForDisplayDoc(doc)
+                                        val localCircles = if (displayData != null) {
+                                            displayData.days.values
+                                                .filter { it.hasCommentCircle }
+                                                .mapTo(mutableSetOf()) { it.date }
+                                        } else {
+                                            NumeronParser.extractCircleDatesFromDoc(doc).toMutableSet()
+                                        }
+                                        val shouldRecordBalance = !ym.isBefore(balanceCutoffYm)
+                                        synchronized(collectorLock) {
+                                            if (displayData != null) {
+                                                NumeronCacheStore.saveMonthDisplayCache(appCtx, displayData)
+                                                if (shouldRecordBalance) {
+                                                    PeriodBalanceManager.recordMonthSnapshot(appCtx, displayData)
+                                                }
+                                            }
+                                            fetchedMonths.add(ym)
+                                            rawShifts.addAll(parsed)
+                                            circleDates.addAll(localCircles)
+                                        }
+                                    }
+                                } else {
+                                    hadNetworkFailure.set(true)
+                                }
+                            } catch (ce: CancellationException) {
+                                throw ce
+                            } catch (_: Throwable) {
+                                hadNetworkFailure.set(true)
+                            } finally {
+                                onProgress(processedCounter.incrementAndGet(), totalMonths, false)
+                            }
+                        }
+                    }
+                }.awaitAll()
+            }
 
-        val relevantCircleDates = circleDates.filter { !it.isBefore(fromDate) }.toSet()
-        val enriched = if (relevantCircleDates.isNotEmpty() && rawShifts.isNotEmpty()) {
-            NumeronParser.enrichShiftsWithListCommentsFromCircleDates(
+            if (fetchedMonths.isEmpty()) {
+                return@withContext PastFetchResult(0, totalMonths, 0, authOrNetworkFailed = true)
+            }
+
+            val relevantCircleDates = circleDates.filter { !it.isBefore(fromDate) }.toSet()
+            val enriched = if (relevantCircleDates.isNotEmpty() && rawShifts.isNotEmpty()) {
+                try {
+                    NumeronParser.enrichShiftsWithListCommentsFromCircleDates(
+                        context = appCtx,
+                        baseUrl = baseUrl,
+                        circleDates = relevantCircleDates,
+                        shifts = rawShifts,
+                        maxConcurrency = PAST_FETCH_CONCURRENCY,
+                        onProgress = { cDone, cTotal -> onProgress(cDone, cTotal, true) }
+                    )
+                } catch (ce: CancellationException) {
+                    throw ce
+                } catch (_: Throwable) {
+                    rawShifts
+                }
+            } else {
+                rawShifts
+            }
+
+            val merged = NumeronParser.mergeConsecutiveLeaves(enriched)
+            CalendarSyncHelper.mergeAndSaveCachedShifts(
                 context = appCtx,
-                baseUrl = baseUrl,
-                circleDates = relevantCircleDates,
-                shifts = rawShifts,
-                maxConcurrency = PAST_FETCH_CONCURRENCY,
-                onProgress = { cDone, cTotal -> onProgress(cDone, cTotal, true) }
+                fetchedMonths = fetchedMonths,
+                newShifts = merged,
+                updateWidgets = false
             )
-        } else {
-            rawShifts
+
+            PastFetchResult(
+                fetchedMonths = fetchedMonths.size,
+                totalMonths = totalMonths,
+                commentDatesCount = relevantCircleDates.size,
+                authOrNetworkFailed = hadNetworkFailure.get() && fetchedMonths.isEmpty()
+            )
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (_: Throwable) {
+            PastFetchResult(0, 0, 0, authOrNetworkFailed = true)
         }
-
-        val merged = NumeronParser.mergeConsecutiveLeaves(enriched)
-        CalendarSyncHelper.mergeAndSaveCachedShifts(
-            context = appCtx,
-            fetchedMonths = fetchedMonths,
-            newShifts = merged,
-            updateWidgets = false
-        )
-
-        PastFetchResult(
-            fetchedMonths = fetchedMonths.size,
-            totalMonths = totalMonths,
-            commentDatesCount = relevantCircleDates.size,
-            authOrNetworkFailed = hadNetworkFailure.get() && fetchedMonths.isEmpty()
-        )
     }
 }

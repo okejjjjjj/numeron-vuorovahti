@@ -1053,4 +1053,7 @@
     <string name="past_fetch_done_with_comments">Done! Fetched %1$d/%2$d months (comments on %3$d days).</string>
     <string name="past_fetch_failed">Fetch failed. Check your network connection and credentials.</string>
     <string name="past_fetch_progress_comments_count">Fetching Numeron comments (%1$d/%2$d)…</string>
+    <string name="past_fetch_cancel_btn">Cancel</string>
+    <string name="past_fetch_cancelled">Fetch cancelled.</string>
+    <string name="past_fetch_exit_blocked">Past entries fetch is running. Wait or cancel it first.</string>
 </resources>
