@@ -821,7 +821,7 @@ internal fun NativeShiftsView.showShiftSearchSheet() {
             val nowYm = YearMonth.now()
             if (DemoModeHelper.isDemoEnabled(context)) {
                 val demoShifts = DemoModeHelper.generateDemoWorkShifts(context)
-                for (mOff in -6L..5L) {
+                for (mOff in -24L..5L) {
                     val ym = nowYm.plusMonths(mOff)
                     val data = NumeronCacheStore.buildMonthDisplayFromCachedShifts(demoShifts, ym.year, ym.monthValue)
                     if (data != null) {

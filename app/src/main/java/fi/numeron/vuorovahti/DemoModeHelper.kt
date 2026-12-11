@@ -18,6 +18,7 @@ import org.json.JSONObject
 import java.time.Duration
 import java.time.ZoneId
 import java.util.UUID
+import java.util.Random
 import android.app.NotificationManager
 import java.time.Instant
 import java.time.temporal.ChronoUnit
@@ -71,6 +72,7 @@ object DemoModeHelper {
 
     fun invalidateLanguageCache() {
         cachedAppLanguage = null
+        clearDemoHistoryMemoryCache()
     }
 
     fun getAppLanguage(context: Context): String {
@@ -166,6 +168,392 @@ object DemoModeHelper {
 
     fun strArrayByLang(context: Context, en: Boolean, @ArrayRes resId: Int): Array<String> =
         getLocalizedResources(context, en).getStringArray(resId)
+
+    private const val KEY_DEMO_HISTORY_SEED = "demo_history_seed"
+    private val demoHistoryLock = Any()
+    private var cachedDemoHistoryKey: String? = null
+    private var cachedDemoHistoryShifts: List<WorkShift>? = null
+
+    private fun clearDemoHistoryMemoryCache() {
+        synchronized(demoHistoryLock) {
+            cachedDemoHistoryKey = null
+            cachedDemoHistoryShifts = null
+        }
+    }
+
+    private fun getOrCreateDemoHistorySeed(context: Context): Long {
+        val prefs = context.numeronPrefs()
+        val existing = prefs.getLong(KEY_DEMO_HISTORY_SEED, 0L)
+        if (existing != 0L) return existing
+        val generated = (System.nanoTime() xor UUID.randomUUID().mostSignificantBits).let { raw ->
+            if (raw == 0L) 0x5EED1234L else raw
+        }
+        prefs.edit().putLong(KEY_DEMO_HISTORY_SEED, generated).apply()
+        return generated
+    }
+
+    private fun seedDemoCommuteKmIfNeeded(context: Context, seed: Long) {
+        val prefs = context.numeronPrefs()
+        if (!prefs.getString("demo_unit_commute_km_json", "").isNullOrBlank()) return
+        val rnd = Random(seed xor 0x434F4D4DL)
+        val homeKm = 3.5 + rnd.nextInt(19) * 0.5        // 3.5 .. 12.5 km
+        val otherKm = 8.0 + rnd.nextInt(29) * 0.5       // 8.0 .. 22.0 km
+        val extra1Km = 5.0 + rnd.nextInt(23) * 0.5      // 5.0 .. 16.0 km
+        val extra2Km = 10.0 + rnd.nextInt(37) * 0.5     // 10.0 .. 28.0 km
+
+        val entries = listOf(
+            R.string.ui_121a8b54 to homeKm,
+            R.string.demo_other_unit_name to otherKm,
+            R.string.demo_extra_unit_1 to extra1Km,
+            R.string.demo_extra_unit_2 to extra2Km
+        )
+        val obj = JSONObject()
+        for ((resId, km) in entries) {
+            obj.put(strByLang(context, false, resId), km)
+            obj.put(strByLang(context, true, resId), km)
+        }
+        prefs.edit().putString("demo_unit_commute_km_json", obj.toString()).apply()
+    }
+
+    private fun getOrGenerateDemoHistoryShifts(
+        context: Context,
+        today: LocalDate,
+        shiftTitle: String,
+        unitName: String,
+        otherUnitName: String,
+        morningDesc: String,
+        eveningDesc: String,
+        nightDesc: String,
+        leaveTitle: String
+    ): List<WorkShift> {
+        val seed = getOrCreateDemoHistorySeed(context)
+        val en = isEnglish(context)
+        val cacheKey = "$seed|$today|$en"
+        synchronized(demoHistoryLock) {
+            if (cachedDemoHistoryKey == cacheKey) {
+                cachedDemoHistoryShifts?.let { return it }
+            }
+        }
+
+        val rnd = Random(seed)
+        val extraUnit1 = str(context, R.string.demo_extra_unit_1)
+        val extraUnit2 = str(context, R.string.demo_extra_unit_2)
+        val sickTitle = str(context, R.string.ui_6f95e6ef)
+        val sickDesc = str(context, R.string.ui_0b6cfdee)
+        val leaveDesc = str(context, R.string.ui_db9d273d)
+        val shortDesc = str(context, R.string.ui_4274953f)
+
+        // Kokeilijakohtainen profiilipainotus (vaihtelee eri kokeilijoilla):
+        // 0 = Aamuvirkku, 1 = Iltavirkku, 2 = Yökyöpeli, 3 = Kiertävä / tasainen
+        val profileArchetype = abs((seed % 4L).toInt())
+
+        val historyStart = LocalDate.of(today.year - 1, 1, 1)
+        val historyEnd = today.minusDays(13)
+        if (historyEnd.isBefore(historyStart)) return emptyList()
+
+        // Suunnitellaan vuosittaiset lomat ja satunnaiset lyhyet sairauslomajaksot
+        val vacationDays = HashSet<LocalDate>()
+        val sickDays = HashSet<LocalDate>()
+        val result = ArrayList<WorkShift>(420)
+
+        for (yr in historyStart.year..historyEnd.year) {
+            // Talviloma helmi-maaliskuussa (5–7 pv)
+            val winterStart = LocalDate.of(yr, 2, 10).plusDays(rnd.nextInt(32).toLong())
+            val winterLen = 5 + rnd.nextInt(3)
+            val winterEndExcl = winterStart.plusDays(winterLen.toLong())
+            if (!winterStart.isBefore(historyStart) && !winterEndExcl.minusDays(1).isAfter(historyEnd)) {
+                result.add(
+                    WorkShift(
+                        title = leaveTitle,
+                        start = winterStart.atStartOfDay(),
+                        end = winterEndExcl.atStartOfDay(),
+                        isAllDayLeave = true,
+                        location = unitName,
+                        description = leaveDesc
+                    )
+                )
+                var d = winterStart
+                while (d.isBefore(winterEndExcl)) {
+                    vacationDays.add(d)
+                    d = d.plusDays(1)
+                }
+            }
+
+            // Kesäloma kesä-elokuussa (14–21 pv)
+            val summerStart = LocalDate.of(yr, 6, 8).plusDays(rnd.nextInt(48).toLong())
+            val summerLen = 14 + rnd.nextInt(8)
+            val summerEndExcl = summerStart.plusDays(summerLen.toLong())
+            val clampedSummerStart = if (summerStart.isBefore(historyStart)) historyStart else summerStart
+            val clampedSummerEnd = if (summerEndExcl.isAfter(historyEnd.plusDays(1))) historyEnd.plusDays(1) else summerEndExcl
+            if (clampedSummerEnd.isAfter(clampedSummerStart.plusDays(4))) {
+                result.add(
+                    WorkShift(
+                        title = leaveTitle,
+                        start = clampedSummerStart.atStartOfDay(),
+                        end = clampedSummerEnd.atStartOfDay(),
+                        isAllDayLeave = true,
+                        location = unitName,
+                        description = leaveDesc
+                    )
+                )
+                var d = clampedSummerStart
+                while (d.isBefore(clampedSummerEnd)) {
+                    vacationDays.add(d)
+                    d = d.plusDays(1)
+                }
+            }
+
+            // 1–2 lyhyttä 1–3 pv sairauslomaa per vuosi (ei lomien päälle)
+            val sickCount = 1 + rnd.nextInt(2)
+            for (sIdx in 0 until sickCount) {
+                val baseMonth = if (sIdx == 0) 3 + rnd.nextInt(3) else 9 + rnd.nextInt(3)
+                val sStart = LocalDate.of(yr, baseMonth, 3 + rnd.nextInt(22))
+                val sLen = 1 + rnd.nextInt(3)
+                val sEndExcl = sStart.plusDays(sLen.toLong())
+                if (sStart.isBefore(historyStart) || sEndExcl.minusDays(1).isAfter(historyEnd)) continue
+                var overlaps = false
+                var chk = sStart
+                while (chk.isBefore(sEndExcl)) {
+                    if (chk in vacationDays || chk in sickDays) {
+                        overlaps = true
+                        break
+                    }
+                    chk = chk.plusDays(1)
+                }
+                if (!overlaps) {
+                    result.add(
+                        WorkShift(
+                            title = sickTitle,
+                            start = sStart.atStartOfDay(),
+                            end = sEndExcl.atStartOfDay(),
+                            isAllDayLeave = true,
+                            location = unitName,
+                            description = sickDesc
+                        )
+                    )
+                    var d = sStart
+                    while (d.isBefore(sEndExcl)) {
+                        sickDays.add(d)
+                        d = d.plusDays(1)
+                    }
+                }
+            }
+        }
+
+        // Realistiset kellonajat (alkuH, alkuM, loppuH, loppuM)
+        val morningSlots = arrayOf(
+            intArrayOf(7, 0, 15, 0),
+            intArrayOf(7, 0, 14, 30),
+            intArrayOf(7, 30, 15, 30),
+            intArrayOf(6, 45, 14, 45)
+        )
+        val eveningSlots = arrayOf(
+            intArrayOf(13, 0, 21, 0),
+            intArrayOf(12, 30, 20, 30),
+            intArrayOf(13, 15, 21, 15),
+            intArrayOf(14, 0, 21, 30)
+        )
+        val nightSlots = arrayOf(
+            intArrayOf(21, 0, 7, 0),
+            intArrayOf(21, 15, 7, 15)
+        )
+
+        fun pickLocation(): String {
+            val roll = rnd.nextInt(100)
+            return when (profileArchetype) {
+                3 -> when {
+                    roll < 58 -> unitName
+                    roll < 74 -> otherUnitName
+                    roll < 88 -> extraUnit1
+                    else -> extraUnit2
+                }
+                else -> when {
+                    roll < 78 -> unitName
+                    roll < 92 -> otherUnitName
+                    else -> extraUnit1
+                }
+            }
+        }
+
+        // Kulkee päivä päivältä uskottavilla 2–5 pv työputkilla ja 1–3 pv vapaaputkilla
+        var cursor = historyStart
+        var workingPhase = rnd.nextBoolean()
+        var phaseDaysLeft = if (workingPhase) 2 + rnd.nextInt(3) else 1 + rnd.nextInt(2)
+        var lastKind = 0 // 0=vapaa, 1=aamu, 2=ilta, 3=yö
+        var nightStreak = 0
+
+        while (!cursor.isAfter(historyEnd)) {
+            if (cursor in vacationDays || cursor in sickDays) {
+                lastKind = 0
+                nightStreak = 0
+                workingPhase = true
+                phaseDaysLeft = 2 + rnd.nextInt(3)
+                cursor = cursor.plusDays(1)
+                continue
+            }
+
+            if (phaseDaysLeft <= 0) {
+                workingPhase = !workingPhase
+                phaseDaysLeft = if (workingPhase) {
+                    2 + rnd.nextInt(4) // 2..5 työpäivää putkeen
+                } else {
+                    1 + rnd.nextInt(3) // 1..3 vapaapäivää
+                }
+                if (!workingPhase) {
+                    lastKind = 0
+                    nightStreak = 0
+                }
+            }
+
+            if (!workingPhase) {
+                phaseDaysLeft--
+                lastKind = 0
+                nightStreak = 0
+                cursor = cursor.plusDays(1)
+                continue
+            }
+
+            // Valitaan vuorotyyppi (ei koskaan aamu/ilta suoraan yövuoron perään)
+            val kind: Int = if (lastKind == 3) {
+                if (nightStreak < 3 && phaseDaysLeft > 1 && rnd.nextInt(100) < 62) {
+                    3
+                } else {
+                    // Yöputki päättyy -> pakollinen 2–3 pv palautumisvapaa
+                    workingPhase = false
+                    phaseDaysLeft = 2 + rnd.nextInt(2)
+                    lastKind = 0
+                    nightStreak = 0
+                    cursor = cursor.plusDays(1)
+                    continue
+                }
+            } else if (lastKind == 2) {
+                val r = rnd.nextInt(100)
+                when {
+                    r < 16 -> 1 // realistinen ilta->aamu-kääntö (<11 h lepo)
+                    r < 84 -> 2
+                    profileArchetype == 2 -> 3
+                    else -> 2
+                }
+            } else {
+                val r = rnd.nextInt(100)
+                when (profileArchetype) {
+                    0 -> when { // Aamuvirkku
+                        r < 70 -> 1
+                        r < 93 -> 2
+                        else -> 3
+                    }
+                    1 -> when { // Iltavirkku
+                        r < 24 -> 1
+                        r < 92 -> 2
+                        else -> 3
+                    }
+                    2 -> when { // Yökyöpeli
+                        r < 34 -> 1
+                        r < 64 -> 2
+                        else -> 3
+                    }
+                    else -> when { // Tasainen / kiertävä
+                        r < 45 -> 1
+                        r < 86 -> 2
+                        else -> 3
+                    }
+                }
+            }
+
+            val loc = pickLocation()
+            when (kind) {
+                1 -> {
+                    val specialRoll = rnd.nextInt(100)
+                    val ws = when {
+                        specialRoll < 2 -> WorkShift(
+                            title = shiftTitle,
+                            start = LocalDateTime.of(cursor, LocalTime.of(8, 0)),
+                            end = LocalDateTime.of(cursor, LocalTime.of(12, 0)),
+                            isAllDayLeave = false,
+                            location = loc,
+                            description = shortDesc
+                        )
+                        specialRoll == 2 -> WorkShift(
+                            title = shiftTitle,
+                            start = LocalDateTime.of(cursor, LocalTime.of(7, 0)),
+                            end = LocalDateTime.of(cursor, LocalTime.of(19, 0)),
+                            isAllDayLeave = false,
+                            location = loc,
+                            description = morningDesc
+                        )
+                        else -> {
+                            val sl = morningSlots[rnd.nextInt(morningSlots.size)]
+                            WorkShift(
+                                title = shiftTitle,
+                                start = LocalDateTime.of(cursor, LocalTime.of(sl[0], sl[1])),
+                                end = LocalDateTime.of(cursor, LocalTime.of(sl[2], sl[3])),
+                                isAllDayLeave = false,
+                                location = loc,
+                                description = morningDesc
+                            )
+                        }
+                    }
+                    result.add(ws)
+                    nightStreak = 0
+                }
+                2 -> {
+                    val sl = eveningSlots[rnd.nextInt(eveningSlots.size)]
+                    result.add(
+                        WorkShift(
+                            title = shiftTitle,
+                            start = LocalDateTime.of(cursor, LocalTime.of(sl[0], sl[1])),
+                            end = LocalDateTime.of(cursor, LocalTime.of(sl[2], sl[3])),
+                            isAllDayLeave = false,
+                            location = loc,
+                            description = eveningDesc
+                        )
+                    )
+                    nightStreak = 0
+                }
+                else -> {
+                    // Varmistetaan ettei yövuoro vuoda kiinteään -12 pv lähijaksoon
+                    if (!cursor.plusDays(1).isAfter(historyEnd)) {
+                        val sl = nightSlots[rnd.nextInt(nightSlots.size)]
+                        result.add(
+                            WorkShift(
+                                title = shiftTitle,
+                                start = LocalDateTime.of(cursor, LocalTime.of(sl[0], sl[1])),
+                                end = LocalDateTime.of(cursor.plusDays(1), LocalTime.of(sl[2], sl[3])),
+                                isAllDayLeave = false,
+                                location = loc,
+                                description = nightDesc
+                            )
+                        )
+                        nightStreak++
+                    } else {
+                        val sl = eveningSlots[0]
+                        result.add(
+                            WorkShift(
+                                title = shiftTitle,
+                                start = LocalDateTime.of(cursor, LocalTime.of(sl[0], sl[1])),
+                                end = LocalDateTime.of(cursor, LocalTime.of(sl[2], sl[3])),
+                                isAllDayLeave = false,
+                                location = loc,
+                                description = eveningDesc
+                            )
+                        )
+                        nightStreak = 0
+                    }
+                }
+            }
+
+            lastKind = kind
+            phaseDaysLeft--
+            cursor = cursor.plusDays(1)
+        }
+
+        val sorted = result.sortedBy { it.start }
+        synchronized(demoHistoryLock) {
+            cachedDemoHistoryKey = cacheKey
+            cachedDemoHistoryShifts = sorted
+        }
+        return sorted
+    }
 
     fun generateDemoWorkShifts(context: Context): List<WorkShift> {
         val base = generateBaseDemoWorkShifts(context)
@@ -297,13 +685,32 @@ object DemoModeHelper {
                 demoShift(27, 13, 27, 21, eveningDesc)
             )
         }
-        return applyDemoShiftOverrides(context, baseList, shiftTitle, unitName)
+        val historyList = getOrGenerateDemoHistoryShifts(
+            context = context,
+            today = today,
+            shiftTitle = shiftTitle,
+            unitName = unitName,
+            otherUnitName = otherUnitName,
+            morningDesc = morningDesc,
+            eveningDesc = eveningDesc,
+            nightDesc = nightDesc,
+            leaveTitle = leaveTitle
+        )
+        val combinedList = ArrayList<WorkShift>(historyList.size + baseList.size).apply {
+            addAll(historyList)
+            addAll(baseList)
+        }
+        return applyDemoShiftOverrides(context, combinedList, shiftTitle, unitName)
     }
 
     fun defaultDemoStampHistory(context: Context): String {
         val today = LocalDate.now()
+        val recentCutoff = today.minusDays(14)
         val pastWorks = generateBaseDemoWorkShifts(context)
-            .filter { !it.isAllDayLeave && it.start.toLocalDate().isBefore(today) }
+            .filter {
+                val d = it.start.toLocalDate()
+                !it.isAllDayLeave && !d.isBefore(recentCutoff) && d.isBefore(today)
+            }
             .sortedByDescending { it.start }
         if (pastWorks.isEmpty()) {
             val prev = today.minusDays(2).format(FMT_FULL_DATE)
@@ -432,7 +839,7 @@ object DemoModeHelper {
     private const val KEY_DEMO_REQUESTS_REV = "demo_requests_rev"
     private const val KEY_DEMO_EXTRAS_SEED_VERSION = "demo_extras_seed_version"
     private const val KEY_DEMO_EXTRAS_SEED_DATE = "demo_extras_seed_date"
-    private const val CURRENT_DEMO_EXTRAS_SEED_VERSION = 1
+    private const val CURRENT_DEMO_EXTRAS_SEED_VERSION = 2
     private const val DEMO_INITIAL_SHIFT_LEAD_MS = 5L * 60_000L
     private const val DEMO_INITIAL_REQUEST_DECISION_DELAY_MS = 3L * 60_000L
 
@@ -557,6 +964,8 @@ object DemoModeHelper {
                 applyToOlder = true
             )
         }
+
+        seedDemoCommuteKmIfNeeded(context, getOrCreateDemoHistorySeed(context))
 
         prefs.edit()
             .putInt(KEY_DEMO_EXTRAS_SEED_VERSION, CURRENT_DEMO_EXTRAS_SEED_VERSION)
@@ -1536,6 +1945,7 @@ object DemoModeHelper {
         val appCtx = context.applicationContext
         ShiftReminderScheduler.cancelAllShiftReminders(appCtx)
         CalendarSyncHelper.clearCachedShifts(appCtx)
+        clearDemoHistoryMemoryCache()
         NativeBulletinsSheet.clearDemoState()
         DayNotesManager.clearDemoData(appCtx)
         ShiftAllowanceHelper.clearDemoSalarySettings(appCtx)
@@ -1566,6 +1976,7 @@ object DemoModeHelper {
             .remove("demo_stamped_in")
             .remove("demo_stamp_history")
             .remove("demo_shift_variant")
+            .remove(KEY_DEMO_HISTORY_SEED)
             .remove(KEY_DEMO_CUSTOM_REQUESTS)
             .remove(KEY_DEMO_DELETED_REQUESTS)
             .remove(KEY_DEMO_REQ_SEQ)

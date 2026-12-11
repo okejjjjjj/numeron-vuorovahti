@@ -1121,4 +1121,6 @@
     <string name="yearly_commute_mode_car">Car</string>
     <string name="yearly_commute_mode_bike">Bike</string>
     <string name="yearly_commute_mode_walk">Walk</string>
+    <string name="demo_extra_unit_1">Service Home Koivula</string>
+    <string name="demo_extra_unit_2">Rehab Ward Kuusi</string>
 </resources>

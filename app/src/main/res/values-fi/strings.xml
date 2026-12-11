@@ -1121,4 +1121,6 @@
     <string name="yearly_commute_mode_car">Auto</string>
     <string name="yearly_commute_mode_bike">Pyörä</string>
     <string name="yearly_commute_mode_walk">Kävely</string>
+    <string name="demo_extra_unit_1">Palvelutalo Koivula</string>
+    <string name="demo_extra_unit_2">Kuntoutusosasto Kuusi</string>
 </resources>

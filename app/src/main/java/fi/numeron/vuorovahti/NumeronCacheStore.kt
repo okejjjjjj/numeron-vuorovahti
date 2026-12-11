@@ -407,8 +407,8 @@ internal object NumeronCacheStore {
                 var d = shift.start.toLocalDate()
                 val endExcl = shift.end.toLocalDate()
                 val kind = when {
-                    shift.title.contains("sairaus", true) || shift.title.contains("hoitovapaa", true) -> "sick"
-                    shift.title.contains("loma", true) || shift.title.contains("säästövapaa", true) -> "vacation"
+                    shift.title.contains("sairaus", true) || shift.title.contains("hoitovapaa", true) || shift.title.contains("sick", true) -> "sick"
+                    shift.title.contains("loma", true) || shift.title.contains("säästövapaa", true) || shift.title.contains("annual leave", true) || shift.title.contains("vacation", true) -> "vacation"
                     else -> "other"
                 }
                 while (d.isBefore(endExcl)) {
