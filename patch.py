@@ -1,18 +1,19 @@
 #!/usr/bin/env python3
-# Numeron Vuorovahti - Hienovarainen, pehmeä ja porrastettu metallikiilto mitaleihin (patch.py)
+# Numeron Vuorovahti - Vuosikoosteen sulava vuodenvaihtosiirtymä (patch.py)
 #
-# Korjaa HolidayMedalHelper.kt-tiedoston mitalikiillon kolme kohtaa:
-# 1. Hienovaraisempi sävy: laskee kiillon huippukirkkautta (128 -> 52 tumma / 62 vaalea),
-#    sävyttää kiillon metallisävyyn puhtaan valkoisen sijaan ja käyttää pehmeää 7-pisteistä
-#    kellokäyrägradienttia (bandHalf = 0.44r).
-# 2. Pehmeä koko kiekon ylitys ilman ennenaikaista töksähdystä: liukuu tasaisella, rauhallisella
-#    vauhdilla (1,4 s) kokonaan ylävasemmalta reunan ulkopuolelta (-1.65r) täysin alaoikealle
-#    reunan ulkopuolelle (+1.65r), reunahäivytys vasta aivan uloimmalla 10 %:lla.
-# 3. Porrastettu aalto usealle mitalille: peräkkäiset mitalit vuosikoosteessa saavat
-#    `staggerIndex`-vaihesiirron (~0,67 s välein, sykli 5,6 s), joten mitalit eivät enää
-#    välähdä yhtä aikaa samaan tahtiin.
+# Korjaa YearlyReportHelper.kt-tiedostossa vuosikoosteen vuodenvaihdon niin, ettei
+# koko kortti enää romahda kasaan ja välähdä takaisin:
+# 1. Lukitsee vieritysalueen korkeuden (`scroll.minimumHeight`) ensimmäisen raportin
+#    latauduttua, jotta kortin ulkokehys pysyy vakaana vuosia selatessa.
+# 2. Ei korvaa nykyistä raporttia tyhjällä spinnerillä vuotta vaihdettaessa (spinneri
+#    näkyy vain kortin ensiavauksessa).
+# 3. Välimuistittaa saman dialogin sisällä jo lasketut vuodet (`reportCache`), jolloin
+#    vuosien välillä selaaminen on välitöntä (välimuisti nollautuu, jos käyttäjä muokkaa
+#    työmatkoja/yksiköitä tai hakee puuttuvia kuukausia).
+# 4. Lisää sulavan sivuliuku- ja häivytyssiirtymän sekä vuosiotsikkoon että sisältöön
+#    (`◀` liukuu vasemmalta, `▶` oikealta; saman vuoden päivitys säilyttää vierityskohdan),
+#    kunnioittaen järjestelmän `ANIMATOR_DURATION_SCALE`-asetusta.
 #
-# Toimii idempotentisti sekä aiemman kiiltopatchin päällä että suoraan mitalipatchin päällä.
 # Huom: app/build.gradle.kts-versiota ei koroteta, koska .github/workflows/build.yml hoitaa versionkorotuksen.
 
 import re
@@ -22,9 +23,9 @@ from pathlib import Path
 
 def find_repo_root() -> Path | None:
     for c in [Path("."), Path("numeron-vuorovahti-2-with-light-theme")]:
-        if (c / "app/src/main/java/fi/numeron/vuorovahti/HolidayMedalHelper.kt").is_file():
+        if (c / "app/src/main/java/fi/numeron/vuorovahti/YearlyReportHelper.kt").is_file():
             return c
-    for p in Path(".").rglob("HolidayMedalHelper.kt"):
+    for p in Path(".").rglob("YearlyReportHelper.kt"):
         if ".git" not in p.parts and "build" not in p.parts:
             for parent in p.parents:
                 if (parent / "app/src/main/AndroidManifest.xml").exists():
@@ -45,186 +46,403 @@ def write_text_keep_nl(path: Path, content: str, nl: str) -> None:
     path.write_bytes(out.encode("utf-8"))
 
 
-NEW_SHINE_FIELDS_AND_ANIM = """        private val shineColor = ColorUtils.blendARGB(metalHighlight, Color.WHITE, 0.55f)
-        private val shineTransparent = ColorUtils.setAlphaComponent(shineColor, 0)
-        private val maxShineAlpha = if (UiStyleHelper.isLight(context)) 62f else 52f
-        private var shineProgress: Float = -1f
-        private var wasShiningLastFrame: Boolean = false
-        private var animator: ValueAnimator? = null
+OLD_SCROLL_BLOCK = """        val scroll = object : ScrollView(context) {
+            override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+                val cappedHSpec = MeasureSpec.makeMeasureSpec(maxScrollH, MeasureSpec.AT_MOST)
+                super.onMeasure(widthMeasureSpec, cappedHSpec)
+            }
+        }.apply {
+            overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
+            addView(contentHost)
+        }"""
 
-        override fun onAttachedToWindow() {
-            super.onAttachedToWindow()
-            if (animateEnabled && animator == null) {
-                val phaseOffset = 0.06f + (staggerIndex % 6) * 0.12f
-                val sweepFraction = 0.25f
-                animator = ValueAnimator.ofFloat(0f, 1f).apply {
-                    duration = 5600L
-                    repeatCount = ValueAnimator.INFINITE
-                    repeatMode = ValueAnimator.RESTART
-                    interpolator = LinearInterpolator()
-                    addUpdateListener {
-                        val raw = it.animatedValue as Float
-                        val shifted = (raw - phaseOffset + 1f) % 1f
-                        if (shifted < sweepFraction) {
-                            shineProgress = shifted / sweepFraction
-                            wasShiningLastFrame = true
-                            invalidate()
-                        } else {
-                            shineProgress = -1f
-                            if (wasShiningLastFrame) {
-                                wasShiningLastFrame = false
-                                invalidate()
-                            }
-                        }
+NEW_SCROLL_BLOCK = """        val scroll = object : ScrollView(context) {
+            override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+                val cappedHSpec = MeasureSpec.makeMeasureSpec(maxScrollH, MeasureSpec.AT_MOST)
+                super.onMeasure(widthMeasureSpec, cappedHSpec)
+            }
+        }.apply {
+            overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
+            clipChildren = true
+            clipToPadding = true
+            addView(contentHost)
+        }"""
+
+OLD_DISMISS_LINE = "        dialog.setOnDismissListener { yearFetchJob?.cancel() }"
+
+NEW_DISMISS_BLOCK = """        val reportCache = HashMap<Int, YearlyReportData>()
+        var lockedScrollMinH = 0
+        val animationsEnabled = try {
+            Settings.Global.getFloat(
+                context.contentResolver,
+                Settings.Global.ANIMATOR_DURATION_SCALE,
+                1f
+            ) > 0f
+        } catch (_: Exception) {
+            true
+        }
+
+        dialog.setOnDismissListener {
+            yearFetchJob?.cancel()
+            contentHost.animate().cancel()
+            yearTitleTv.animate().cancel()
+        }"""
+
+OLD_RENDER_AND_NAV = """        fun renderYear() {
+            yearFetchJob?.cancel()
+            val targetYear = selectedYear
+            val seq = ++loadSeq
+            yearTitleTv.text = targetYear.toString()
+            currentReport = null
+            btnCsv.isEnabled = false
+            btnCsv.alpha = 0.55f
+            btnPdf.isEnabled = false
+            btnPdf.alpha = 0.55f
+            contentHost.removeAllViews()
+            contentHost.addView(
+                ProgressBar(context).apply {
+                    isIndeterminate = true
+                    indeterminateTintList = ColorStateList.valueOf(accentColor)
+                    setPadding(0, dp(32), 0, dp(32))
+                },
+                LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
+                    gravity = Gravity.CENTER_HORIZONTAL
+                }
+            )
+            AppCoroutines.launchIo {
+                val computed = computeReport(appCtx, targetYear)
+                withContext(Dispatchers.Main) {
+                    val hostAct = context as? Activity
+                    if (hostAct != null && (hostAct.isFinishing || hostAct.isDestroyed)) return@withContext
+                    if (dialog.isShowing && seq == loadSeq) {
+                        bindReport(computed)
                     }
-                    start()
                 }
             }
         }
 
-        override fun onDetachedFromWindow() {
-            animator?.cancel()
-            animator = null
-            shineProgress = -1f
-            wasShiningLastFrame = false
-            super.onDetachedFromWindow()
+        lateinit var btnPrev: Button
+        lateinit var btnNext: Button
+
+        fun updateYearNavButtons() {
+            val canPrev = availableYears.any { it < selectedYear }
+            val canNext = selectedYear < currentYear && availableYears.any { it > selectedYear && it <= currentYear }
+            btnPrev.isEnabled = canPrev
+            btnPrev.alpha = if (canPrev) 1f else 0.32f
+            btnNext.isEnabled = canNext
+            btnNext.alpha = if (canNext) 1f else 0.32f
+        }
+
+        btnPrev = Button(context).apply {
+            text = "◀"
+            setTextColor(primaryColor)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            background = UiStyleHelper.rippleHairlineBg(context, btnBg, 10f)
+            isEnabled = false
+            alpha = 0.32f
+            setOnClickListener {
+                val prevYear = availableYears.lastOrNull { it < selectedYear } ?: return@setOnClickListener
+                UiStyleHelper.performTickHaptic(it)
+                selectedYear = prevYear
+                updateYearNavButtons()
+                renderYear()
+            }
+        }
+        btnNext = Button(context).apply {
+            text = "▶"
+            setTextColor(primaryColor)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            background = UiStyleHelper.rippleHairlineBg(context, btnBg, 10f)
+            isEnabled = false
+            alpha = 0.32f
+            setOnClickListener {
+                val nextYear = availableYears.firstOrNull { it > selectedYear && it <= currentYear } ?: return@setOnClickListener
+                UiStyleHelper.performTickHaptic(it)
+                selectedYear = nextYear
+                updateYearNavButtons()
+                renderYear()
+            }
         }"""
 
-NEW_SHINE_DRAW = """            // 5. Hienovarainen, pehmeä viisto metallikiilto (liukuu koko kiekon yli reunasta reunaan)
-            if (animateEnabled && shineProgress in 0f..1f) {
-                val u = shineProgress
-                val smooth = u * u * (3f - 2f * u)
-                val motion = 0.85f * u + 0.15f * smooth
-                val edgeFade = when {
-                    u < 0.10f -> {
-                        val t = u / 0.10f
-                        t * t * (3f - 2f * t)
+NEW_RENDER_AND_NAV = """        fun animateYearTitle(newYearText: String, slideDirection: Int) {
+            yearTitleTv.animate().cancel()
+            yearTitleTv.text = newYearText
+            if (slideDirection == 0 || !animationsEnabled) {
+                yearTitleTv.translationX = 0f
+                yearTitleTv.alpha = 1f
+                return
+            }
+            yearTitleTv.translationX = dp(14).toFloat() * slideDirection
+            yearTitleTv.alpha = 0f
+            yearTitleTv.animate()
+                .translationX(0f)
+                .alpha(1f)
+                .setDuration(160L)
+                .setInterpolator(DecelerateInterpolator())
+                .start()
+        }
+
+        fun applyComputedReportWithTransition(
+            computed: YearlyReportData,
+            slideDirection: Int,
+            hadVisibleReport: Boolean,
+            seq: Int
+        ) {
+            if (!dialog.isShowing || seq != loadSeq) return
+            contentHost.animate().cancel()
+
+            fun lockScrollHeightAfterBind() {
+                scroll.post {
+                    if (!dialog.isShowing) return@post
+                    val h = scroll.height.coerceAtMost(maxScrollH)
+                    if (h > lockedScrollMinH) {
+                        lockedScrollMinH = h
+                        scroll.minimumHeight = lockedScrollMinH
                     }
-                    u > 0.90f -> {
-                        val t = (1f - u) / 0.10f
-                        t * t * (3f - 2f * t)
+                }
+            }
+
+            if (!animationsEnabled) {
+                if (slideDirection != 0) scroll.scrollTo(0, 0)
+                bindReport(computed)
+                contentHost.translationX = 0f
+                contentHost.alpha = 1f
+                lockScrollHeightAfterBind()
+                return
+            }
+
+            if (!hadVisibleReport) {
+                scroll.scrollTo(0, 0)
+                bindReport(computed)
+                contentHost.translationX = 0f
+                contentHost.alpha = 0f
+                contentHost.animate()
+                    .alpha(1f)
+                    .setDuration(170L)
+                    .setInterpolator(DecelerateInterpolator())
+                    .start()
+                lockScrollHeightAfterBind()
+                return
+            }
+
+            if (slideDirection == 0) {
+                val savedScrollY = scroll.scrollY
+                bindReport(computed)
+                scroll.post {
+                    if (dialog.isShowing) scroll.scrollTo(0, savedScrollY)
+                }
+                contentHost.translationX = 0f
+                contentHost.alpha = 0.72f
+                contentHost.animate()
+                    .alpha(1f)
+                    .setDuration(140L)
+                    .setInterpolator(DecelerateInterpolator())
+                    .start()
+                lockScrollHeightAfterBind()
+                return
+            }
+
+            val outShift = -dp(24).toFloat() * slideDirection
+            val inShift = dp(32).toFloat() * slideDirection
+            contentHost.animate()
+                .translationX(outShift)
+                .alpha(0f)
+                .setDuration(95L)
+                .withEndAction {
+                    if (!dialog.isShowing || seq != loadSeq) return@withEndAction
+                    scroll.scrollTo(0, 0)
+                    bindReport(computed)
+                    contentHost.translationX = inShift
+                    contentHost.alpha = 0f
+                    contentHost.animate()
+                        .translationX(0f)
+                        .alpha(1f)
+                        .setDuration(190L)
+                        .setInterpolator(DecelerateInterpolator())
+                        .start()
+                    lockScrollHeightAfterBind()
+                }
+                .start()
+        }
+
+        fun renderYear(slideDirection: Int = 0, forceRecompute: Boolean = false) {
+            yearFetchJob?.cancel()
+            val targetYear = selectedYear
+            val seq = ++loadSeq
+            val hadVisibleReport = currentReport != null && contentHost.childCount > 0
+
+            if (scroll.height > lockedScrollMinH) {
+                lockedScrollMinH = scroll.height.coerceAtMost(maxScrollH)
+                scroll.minimumHeight = lockedScrollMinH
+            }
+
+            animateYearTitle(targetYear.toString(), slideDirection)
+
+            val cached = if (!forceRecompute) reportCache[targetYear] else null
+            if (cached != null) {
+                applyComputedReportWithTransition(cached, slideDirection, hadVisibleReport, seq)
+                return
+            }
+
+            if (!hadVisibleReport) {
+                currentReport = null
+                btnCsv.isEnabled = false
+                btnCsv.alpha = 0.55f
+                btnPdf.isEnabled = false
+                btnPdf.alpha = 0.55f
+                contentHost.removeAllViews()
+                contentHost.addView(
+                    ProgressBar(context).apply {
+                        isIndeterminate = true
+                        indeterminateTintList = ColorStateList.valueOf(accentColor)
+                        setPadding(0, dp(32), 0, dp(32))
+                    },
+                    LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
+                        gravity = Gravity.CENTER_HORIZONTAL
                     }
-                    else -> 1f
+                )
+            } else {
+                btnCsv.isEnabled = false
+                btnCsv.alpha = 0.55f
+                btnPdf.isEnabled = false
+                btnPdf.alpha = 0.55f
+                if (animationsEnabled && slideDirection != 0) {
+                    contentHost.animate().cancel()
+                    contentHost.animate()
+                        .alpha(0.55f)
+                        .setDuration(80L)
+                        .start()
                 }
-                val peakAlpha = (maxShineAlpha * edgeFade).toInt().coerceIn(0, 255)
-                if (peakAlpha > 1) {
-                    val save = canvas.save()
-                    tmpPath.reset()
-                    tmpPath.addCircle(cx, cy, r, Path.Direction.CW)
-                    canvas.clipPath(tmpPath)
-                    val dirX = 0.80f
-                    val dirY = 0.60f
-                    val offset = (-1.65f + 3.30f * motion) * r
-                    val bandHalf = 0.44f * r
-                    val mx = cx + dirX * offset
-                    val my = cy + dirY * offset
-                    val midAlpha = (peakAlpha * 0.55f).toInt()
-                    val edgeAlpha = (peakAlpha * 0.12f).toInt()
-                    shinePaint.shader = LinearGradient(
-                        mx - dirX * bandHalf,
-                        my - dirY * bandHalf,
-                        mx + dirX * bandHalf,
-                        my + dirY * bandHalf,
-                        intArrayOf(
-                            shineTransparent,
-                            ColorUtils.setAlphaComponent(shineColor, edgeAlpha),
-                            ColorUtils.setAlphaComponent(shineColor, midAlpha),
-                            ColorUtils.setAlphaComponent(shineColor, peakAlpha),
-                            ColorUtils.setAlphaComponent(shineColor, midAlpha),
-                            ColorUtils.setAlphaComponent(shineColor, edgeAlpha),
-                            shineTransparent
-                        ),
-                        floatArrayOf(0f, 0.16f, 0.34f, 0.50f, 0.66f, 0.84f, 1f),
-                        Shader.TileMode.CLAMP
-                    )
-                    canvas.drawCircle(cx, cy, r, shinePaint)
-                    canvas.restoreToCount(save)
+            }
+
+            AppCoroutines.launchIo {
+                val computed = computeReport(appCtx, targetYear)
+                withContext(Dispatchers.Main) {
+                    val hostAct = context as? Activity
+                    if (hostAct != null && (hostAct.isFinishing || hostAct.isDestroyed)) return@withContext
+                    if (dialog.isShowing && seq == loadSeq) {
+                        reportCache[targetYear] = computed
+                        applyComputedReportWithTransition(computed, slideDirection, hadVisibleReport, seq)
+                    }
                 }
-            }"""
+            }
+        }
+
+        lateinit var btnPrev: Button
+        lateinit var btnNext: Button
+
+        fun updateYearNavButtons() {
+            val canPrev = availableYears.any { it < selectedYear }
+            val canNext = selectedYear < currentYear && availableYears.any { it > selectedYear && it <= currentYear }
+            btnPrev.isEnabled = canPrev
+            btnPrev.alpha = if (canPrev) 1f else 0.32f
+            btnNext.isEnabled = canNext
+            btnNext.alpha = if (canNext) 1f else 0.32f
+        }
+
+        btnPrev = Button(context).apply {
+            text = "◀"
+            setTextColor(primaryColor)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            background = UiStyleHelper.rippleHairlineBg(context, btnBg, 10f)
+            isEnabled = false
+            alpha = 0.32f
+            setOnClickListener {
+                val prevYear = availableYears.lastOrNull { it < selectedYear } ?: return@setOnClickListener
+                UiStyleHelper.performTickHaptic(it)
+                selectedYear = prevYear
+                updateYearNavButtons()
+                renderYear(slideDirection = -1)
+            }
+        }
+        btnNext = Button(context).apply {
+            text = "▶"
+            setTextColor(primaryColor)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            background = UiStyleHelper.rippleHairlineBg(context, btnBg, 10f)
+            isEnabled = false
+            alpha = 0.32f
+            setOnClickListener {
+                val nextYear = availableYears.firstOrNull { it > selectedYear && it <= currentYear } ?: return@setOnClickListener
+                UiStyleHelper.performTickHaptic(it)
+                selectedYear = nextYear
+                updateYearNavButtons()
+                renderYear(slideDirection = 1)
+            }
+        }"""
+
+OLD_REFRESH_LINE = "        refreshYear = { renderYear() }"
+NEW_REFRESH_LINE = """        refreshYear = {
+            reportCache.clear()
+            renderYear(slideDirection = 0, forceRecompute = true)
+        }"""
 
 
-def patch_holiday_medal_helper(path: Path) -> bool:
+def patch_yearly_report_helper(path: Path) -> bool:
     if not path.exists():
-        print("  [VIRHE] Tiedostoa ei löytynyt: HolidayMedalHelper.kt")
+        print("  [VIRHE] Tiedostoa ei löytynyt: YearlyReportHelper.kt")
         return False
 
     text, nl = read_text_keep_nl(path)
     orig = text
 
-    if (
-        "private val staggerIndex: Int = 0" in text
-        and "val phaseOffset = 0.06f + (staggerIndex % 6) * 0.12f" in text
-        and "val bandHalf = 0.44f * r" in text
-    ):
-        print("  [OK - jo sovellettu] HolidayMedalHelper.kt")
+    if "fun applyComputedReportWithTransition(" in text and "val reportCache = HashMap<Int, YearlyReportData>()" in text:
+        print("  [OK - jo sovellettu] YearlyReportHelper.kt")
         return False
 
-    # 1. Välitä idx -> staggerIndex vuosikoosteen mitalilistassa
-    old_call = "val medalView = HolidayMedalView(context, medal, animateEnabled)"
-    new_call = "val medalView = HolidayMedalView(context, medal, animateEnabled, staggerIndex = idx)"
-    if new_call not in text:
-        if old_call not in text:
-            print("  [VIRHE] HolidayMedalView-kutsua ei löytynyt: HolidayMedalHelper.kt")
-            return False
-        text = text.replace(old_call, new_call, 1)
-
-    # 2. Lisää staggerIndex-parametri HolidayMedalView-luokkaan
-    old_ctor = """    private class HolidayMedalView(
-        context: Context,
-        private val medal: HolidayMedal,
-        private val animateEnabled: Boolean
-    ) : View(context) {"""
-    new_ctor = """    private class HolidayMedalView(
-        context: Context,
-        private val medal: HolidayMedal,
-        private val animateEnabled: Boolean,
-        private val staggerIndex: Int = 0
-    ) : View(context) {"""
-    if "private val staggerIndex: Int = 0" not in text:
-        if old_ctor not in text:
-            print("  [VIRHE] HolidayMedalView-konstruktoria ei löytynyt: HolidayMedalHelper.kt")
-            return False
-        text = text.replace(old_ctor, new_ctor, 1)
-
-    # 3. Korvaa kiiltoanimaation kentät, onAttachedToWindow ja onDetachedFromWindow
-    anim_pat = re.compile(
-        r'        private var shine(?:Phase|Progress): Float = [^\n]+\n'
-        r'[\s\S]*?'
-        r'        override fun onDetachedFromWindow\(\) \{[\s\S]*?\n        \}'
-    )
-    if not anim_pat.search(text):
-        print("  [VIRHE] Kiiltoanimaation lohkoa ei löytynyt: HolidayMedalHelper.kt")
+    # 1. Tarvittavat importit
+    anchor_imp = "import java.util.Locale\n"
+    if anchor_imp not in text:
+        print("  [VIRHE] import java.util.Locale -ankkuria ei löytynyt: YearlyReportHelper.kt")
         return False
-    text = anim_pat.sub(lambda _m: NEW_SHINE_FIELDS_AND_ANIM, text, count=1)
+    extra_imps = []
+    if "import android.provider.Settings" not in text:
+        extra_imps.append("import android.provider.Settings\n")
+    if "import android.view.animation.DecelerateInterpolator" not in text:
+        extra_imps.append("import android.view.animation.DecelerateInterpolator\n")
+    if extra_imps:
+        text = text.replace(anchor_imp, anchor_imp + "".join(extra_imps), 1)
 
-    # 4. Korvaa onDraw:n step 5 -kiiltolohko (toimii sekä alkuperäisen että edellisen kiiltopatchin päällä)
-    draw_pat = re.compile(
-        r'            // 5\. [^\n]+\n'
-        r'            if \(animateEnabled && shine(?:Phase|Progress) in [^\n]+\) \{[\s\S]*?\n'
-        r'            \}\n'
-        r'        \}'
-    )
-    if not draw_pat.search(text):
-        print("  [VIRHE] onDraw step 5 -kiiltolohkoa ei löytynyt: HolidayMedalHelper.kt")
+    # 2. ScrollView clipChildren / clipToPadding
+    if OLD_SCROLL_BLOCK not in text:
+        print("  [VIRHE] ScrollView-ankkuria ei löytynyt: YearlyReportHelper.kt")
         return False
-    text = draw_pat.sub(lambda _m: NEW_SHINE_DRAW + "\n        }", text, count=1)
+    text = text.replace(OLD_SCROLL_BLOCK, NEW_SCROLL_BLOCK, 1)
+
+    # 3. Dismiss-kuuntelija + reportCache + lockedScrollMinH + animationsEnabled
+    if OLD_DISMISS_LINE not in text:
+        print("  [VIRHE] dialog.setOnDismissListener-ankkuria ei löytynyt: YearlyReportHelper.kt")
+        return False
+    text = text.replace(OLD_DISMISS_LINE, NEW_DISMISS_BLOCK, 1)
+
+    # 4. renderYear + animoitu vuodenvaihto + btnPrev/btnNext
+    if OLD_RENDER_AND_NAV not in text:
+        print("  [VIRHE] renderYear / btnPrev / btnNext -ankkuria ei löytynyt: YearlyReportHelper.kt")
+        return False
+    text = text.replace(OLD_RENDER_AND_NAV, NEW_RENDER_AND_NAV, 1)
+
+    # 5. refreshYear nollaa dialogin raporttivälimuistin ja päivittää ilman sivuliukua
+    if OLD_REFRESH_LINE not in text:
+        print("  [VIRHE] refreshYear-ankkuria ei löytynyt: YearlyReportHelper.kt")
+        return False
+    text = text.replace(OLD_REFRESH_LINE, NEW_REFRESH_LINE, 1)
 
     if text != orig:
         write_text_keep_nl(path, text, nl)
-        print("  [PÄIVITETTY] HolidayMedalHelper.kt")
+        print("  [PÄIVITETTY] YearlyReportHelper.kt")
         return True
-    print("  [OK - jo sovellettu] HolidayMedalHelper.kt")
+    print("  [OK - jo sovellettu] YearlyReportHelper.kt")
     return False
 
 
 def main() -> int:
     root = find_repo_root()
     if root is None:
-        print("[VIRHE] Projektin juurihakemistoa tai HolidayMedalHelper.kt-tiedostoa ei löytynyt.")
+        print("[VIRHE] Projektin juurihakemistoa tai YearlyReportHelper.kt-tiedostoa ei löytynyt.")
         return 1
 
-    target = root / "app/src/main/java/fi/numeron/vuorovahti/HolidayMedalHelper.kt"
-    changed = 1 if patch_holiday_medal_helper(target) else 0
+    target = root / "app/src/main/java/fi/numeron/vuorovahti/YearlyReportHelper.kt"
+    changed = 1 if patch_yearly_report_helper(target) else 0
     print(f"\nValmis! Muokattuja tiedostoja: {changed}.")
     print("Huom: app/build.gradle.kts-versiota ei korotettu, koska build.yml hoitaa versionkorotuksen.")
     return 0
