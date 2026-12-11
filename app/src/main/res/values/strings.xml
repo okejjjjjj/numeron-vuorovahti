@@ -1212,4 +1212,5 @@
     <string name="medal_rescue_angel_sub">%1$d logged call-outs or shift bonuses</string>
     <string name="medal_road_runner_title">Road Runner</string>
     <string name="medal_road_runner_sub">%1$s km commuted during the year</string>
+    <string name="medal_double_streak_sub">%1$d years in a row: Midsummer &amp; Christmas (%2$s)</string>
 </resources>

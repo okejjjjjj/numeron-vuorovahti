@@ -354,12 +354,18 @@ object HolidayMedalHelper {
             )
             earnedMedals.add(grandSlamMedal)
         } else if (xmasStreak >= 1 && midStreak >= 1) {
+            val doubleStreak = minOf(xmasStreak, midStreak)
+            val doubleTier = when {
+                doubleStreak >= 3 -> MedalTier.GOLD
+                doubleStreak == 2 -> MedalTier.SILVER
+                else -> MedalTier.BRONZE
+            }
             doubleMedal = HolidayMedal(
                 kind = HolidayKind.DOUBLE,
-                tier = MedalTier.GOLD,
+                tier = doubleTier,
                 year = year,
-                streakYears = 1,
-                startYear = year
+                streakYears = doubleStreak,
+                startYear = year - doubleStreak + 1
             )
             earnedMedals.add(doubleMedal)
         }
@@ -718,7 +724,11 @@ object HolidayMedalHelper {
             HolidayKind.INDEPENDENCE -> DemoModeHelper.str(context, R.string.medal_indep_sub, medal.streakYears, range)
             HolidayKind.LEAP_DAY -> DemoModeHelper.str(context, R.string.medal_leap_sub, medal.year)
             HolidayKind.GRAND_SLAM -> DemoModeHelper.str(context, R.string.medal_grand_slam_sub, medal.year)
-            HolidayKind.DOUBLE -> DemoModeHelper.str(context, R.string.medal_double_sub, medal.year)
+            HolidayKind.DOUBLE -> if (medal.streakYears >= 2) {
+                DemoModeHelper.str(context, R.string.medal_double_streak_sub, medal.streakYears, range)
+            } else {
+                DemoModeHelper.str(context, R.string.medal_double_sub, medal.year)
+            }
             HolidayKind.NIGHT_VETERAN -> DemoModeHelper.str(context, R.string.medal_night_vet_sub, medal.metricValue)
             HolidayKind.MARATHON_STREAK -> DemoModeHelper.str(context, R.string.medal_marathon_sub, medal.metricValue)
             HolidayKind.QUICK_TURNAROUND -> DemoModeHelper.str(context, R.string.medal_turnaround_sub, medal.metricValue)
@@ -743,7 +753,7 @@ object HolidayMedalHelper {
 
     private fun compactMedalBadgeText(medal: HolidayMedal): String = when (medal.kind) {
         HolidayKind.GRAND_SLAM -> "4/4"
-        HolidayKind.DOUBLE -> "×2"
+        HolidayKind.DOUBLE -> if (medal.streakYears >= 2) "${medal.streakYears}" else "×2"
         HolidayKind.LEAP_DAY -> "29.2"
         HolidayKind.IRON_HEALTH -> "0"
         HolidayKind.ROAD_RUNNER -> "${medal.metricValue / 1000}k"
