@@ -371,18 +371,23 @@ internal object SettingsConnectionTabBuilder {
             ui.styleButton(this, themeInfoBg, themeInfoBd, themeInfoFg)
         }
 
+        fun styleRunPastFetchColors(bgHex: String, strokeHex: String, textHex: String) {
+            btnRunPastFetch.background = UiStyleHelper.rippleHairlineBg(context, bgHex, 12f, strokeHex = strokeHex)
+            btnRunPastFetch.setTextColor(UiStyleHelper.parseColorCached(textHex))
+        }
+
         fun applyPastFetchUiState(state: ShiftSyncCoordinator.PastFetchUiState) {
             if (isDialogDismissedProvider()) return
             when (state.status) {
                 ShiftSyncCoordinator.PastFetchStatus.IDLE -> {
                     btnPickPastFrom.isEnabled = true
                     btnRunPastFetch.text = DemoModeHelper.str(context, R.string.past_fetch_run_btn)
-                    ui.styleButton(btnRunPastFetch, themeInfoBg, themeInfoBd, themeInfoFg)
+                    styleRunPastFetchColors(themeInfoBg, themeInfoBd, themeInfoFg)
                 }
                 ShiftSyncCoordinator.PastFetchStatus.RUNNING -> {
                     btnPickPastFrom.isEnabled = false
                     btnRunPastFetch.text = DemoModeHelper.str(context, R.string.past_fetch_cancel_btn)
-                    ui.styleButton(btnRunPastFetch, themeNegBg, themeNegBd, themeNegFg)
+                    styleRunPastFetchColors(themeNegBg, themeNegBd, themeNegFg)
                     pastFetchStatusTv.visibility = View.VISIBLE
                     pastFetchStatusTv.setTextColor(ui.accentColor)
                     pastFetchStatusTv.text = if (state.phaseComments) {
@@ -398,7 +403,7 @@ internal object SettingsConnectionTabBuilder {
                 ShiftSyncCoordinator.PastFetchStatus.DONE -> {
                     btnPickPastFrom.isEnabled = true
                     btnRunPastFetch.text = DemoModeHelper.str(context, R.string.past_fetch_run_btn)
-                    ui.styleButton(btnRunPastFetch, themeInfoBg, themeInfoBd, themeInfoFg)
+                    styleRunPastFetchColors(themeInfoBg, themeInfoBd, themeInfoFg)
                     pastFetchStatusTv.visibility = View.VISIBLE
                     pastFetchStatusTv.setTextColor(ui.posTextColor)
                     pastFetchStatusTv.text = if (state.commentDatesCount > 0) {
@@ -421,7 +426,7 @@ internal object SettingsConnectionTabBuilder {
                 ShiftSyncCoordinator.PastFetchStatus.CANCELLED -> {
                     btnPickPastFrom.isEnabled = true
                     btnRunPastFetch.text = DemoModeHelper.str(context, R.string.past_fetch_run_btn)
-                    ui.styleButton(btnRunPastFetch, themeInfoBg, themeInfoBd, themeInfoFg)
+                    styleRunPastFetchColors(themeInfoBg, themeInfoBd, themeInfoFg)
                     pastFetchStatusTv.visibility = View.VISIBLE
                     pastFetchStatusTv.setTextColor(ui.mutedTextColor)
                     pastFetchStatusTv.text = DemoModeHelper.str(context, R.string.past_fetch_cancelled)
@@ -429,7 +434,7 @@ internal object SettingsConnectionTabBuilder {
                 ShiftSyncCoordinator.PastFetchStatus.FAILED -> {
                     btnPickPastFrom.isEnabled = true
                     btnRunPastFetch.text = DemoModeHelper.str(context, R.string.past_fetch_run_btn)
-                    ui.styleButton(btnRunPastFetch, themeInfoBg, themeInfoBd, themeInfoFg)
+                    styleRunPastFetchColors(themeInfoBg, themeInfoBd, themeInfoFg)
                     pastFetchStatusTv.visibility = View.VISIBLE
                     pastFetchStatusTv.setTextColor(ui.negTextColor)
                     pastFetchStatusTv.text = DemoModeHelper.str(context, R.string.past_fetch_failed)
