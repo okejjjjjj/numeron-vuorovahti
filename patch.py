@@ -7,11 +7,12 @@
 #      ne päiväkohtaisina `CalendarConflictEvent`-merkintöinä.
 # 2. NativeBulletinsSheet.kt:
 #    - Kun Google-kalenterisynkronointi on päällä ja tiedotteessa on lukittautuvan jakson aikaväli,
-#      näyttää varoituskortin kyseisen jakson kalenterimerkinnöistä ja avaa merkintää napauttamalla
-#      suoraan uuden toiveen lomakkeen esivalitulla päivällä (`preselectedDate = ev.date`).
+#      lisää varoituskortin kyseisen jakson kalenterimerkinnöistä `dialog` ja `navigatingToCalendar`
+#      -muuttujien määrittelyn jälkeen ja avaa merkintää napauttamalla suoraan uuden toiveen lomakkeen
+#      esivalitulla päivällä (`preselectedDate = ev.date`).
 # 3. MainActivity.kt:
-#    - Lisää apumetodin `ensureNativeStampViewForRequest()`, jotta toivelomake voidaan avata myös
-#      kun `nativeStampView` ei ole vielä alustettu.
+#    - Lisää apumetodin `ensureNativeRequestsViewForRequest()`, jotta `NativeRequestsView.openRequestFormSheet`
+#      voidaan kutsua oikealla vastaanottajatyypillä.
 # 4. values/strings.xml & values-fi/strings.xml:
 #    - Lisää lokalisoidut tekstit (FI/EN).
 #
@@ -171,9 +172,9 @@ BULLETIN_CONFLICT_BLOCK = r'''        val syncCalEnabled = !DemoModeHelper.isDem
                         UiStyleHelper.performTickHaptic(it)
                         navigatingToCalendar = true
                         dialog.dismiss()
-                        val stampView = (context as? MainActivity)?.ensureNativeStampViewForRequest()
-                        if (stampView != null) {
-                            stampView.openRequestFormSheetInternal(
+                        val reqView = (context as? MainActivity)?.ensureNativeRequestsViewForRequest()
+                        if (reqView != null) {
+                            reqView.openRequestFormSheet(
                                 requestId = null,
                                 preselectedDate = ev.date,
                                 preselectedTypeId = null
@@ -295,16 +296,16 @@ def patch_calendar_sync_helper(path: Path) -> bool:
 def patch_bulletins_sheet(path: Path) -> bool:
     text, nl = read_text_keep_nl(path)
     orig = text
-    if "findConflictsInRange(" in text:
+    if "findConflictsInRange(" in text and "ensureNativeRequestsViewForRequest()" in text:
         print("  [OK - jo sovellettu] NativeBulletinsSheet.kt")
         return False
 
-    anchor = "        val bodySpanned = formatBulletinSpanned(context, item.htmlBody)"
+    anchor = "        val returnOnDismiss = (onDismissReturn != null)"
     if anchor not in text:
-        print("  [VIRHE] bodySpanned-ankkuria ei löytynyt: NativeBulletinsSheet.kt")
+        print("  [VIRHE] returnOnDismiss-ankkuria ei löytynyt: NativeBulletinsSheet.kt")
         return False
 
-    text = text.replace(anchor, BULLETIN_CONFLICT_BLOCK + anchor, 1)
+    text = text.replace(anchor, anchor + "\n" + BULLETIN_CONFLICT_BLOCK, 1)
     if text != orig:
         write_text_keep_nl(path, text, nl)
         print("  [PÄIVITETTY] NativeBulletinsSheet.kt")
@@ -315,16 +316,16 @@ def patch_bulletins_sheet(path: Path) -> bool:
 def patch_main_activity(path: Path) -> bool:
     text, nl = read_text_keep_nl(path)
     orig = text
-    if "fun ensureNativeStampViewForRequest(" in text:
+    if "fun ensureNativeRequestsViewForRequest(" in text:
         print("  [OK - jo sovellettu] MainActivity.kt")
         return False
 
-    anchor = "    private fun ensureNativeStampView(): NativeStampView {"
+    anchor = "    private fun ensureNativeRequestsView(): NativeRequestsView {"
     if anchor not in text:
-        print("  [VIRHE] ensureNativeStampView-ankkuria ei löytynyt: MainActivity.kt")
+        print("  [VIRHE] ensureNativeRequestsView-ankkuria ei löytynyt: MainActivity.kt")
         return False
 
-    fn_def = "    internal fun ensureNativeStampViewForRequest(): NativeStampView = ensureNativeStampView()\n\n" + anchor
+    fn_def = "    internal fun ensureNativeRequestsViewForRequest(): NativeRequestsView = ensureNativeRequestsView()\n\n" + anchor
     text = text.replace(anchor, fn_def, 1)
     if text != orig:
         write_text_keep_nl(path, text, nl)
