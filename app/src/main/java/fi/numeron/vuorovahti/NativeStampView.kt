@@ -286,12 +286,32 @@ class NativeStampView(
             orientation = VERTICAL
             gravity = Gravity.CENTER_VERTICAL
         }
+        val workplaceRow = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL or Gravity.END
+        }
         txtShiftWorkplace = TextView(context).apply {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
             setTypeface(typeface, Typeface.BOLD)
             maxLines = 2
         }
-        shiftMetaCol.addView(txtShiftWorkplace, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        workplaceRow.addView(txtShiftWorkplace, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+
+        txtPeriodBalance = TextView(context).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setTypeface(typeface, Typeface.BOLD)
+            maxLines = 1
+            gravity = Gravity.END
+            visibility = View.GONE
+            UiStyleHelper.applyTabularNums(this)
+        }
+        workplaceRow.addView(
+            txtPeriodBalance,
+            LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
+                marginStart = dp(8)
+            }
+        )
+        shiftMetaCol.addView(workplaceRow, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
 
         txtShiftDetails = TextView(context).apply {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
@@ -326,20 +346,6 @@ class NativeStampView(
         shiftProgressTrack.addView(shiftProgressRest, LayoutParams(0, LayoutParams.MATCH_PARENT, 1f))
         shiftProgressContainer.addView(shiftProgressTrack, LayoutParams(LayoutParams.MATCH_PARENT, dp(5)))
         todayCard.addView(shiftProgressContainer, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-
-        txtPeriodBalance = TextView(context).apply {
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
-            setTypeface(typeface, Typeface.BOLD)
-            setPadding(dp(12), dp(8), dp(12), dp(8))
-            visibility = View.GONE
-            UiStyleHelper.applyTabularNums(this)
-        }
-        todayCard.addView(
-            txtPeriodBalance,
-            LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
-                topMargin = dp(10)
-            }
-        )
 
         txtNextShift = TextView(context).apply {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
@@ -753,6 +759,7 @@ class NativeStampView(
         txtStatus.setTextColor(mutedColor)
         txtShiftTimes.setTextColor(strongColor)
         txtShiftWorkplace.setTextColor(accentColor)
+        updatePeriodBalanceBanner()
         txtShiftDetails.setTextColor(secondaryColor)
         shiftHeroDivider.background = UiStyleHelper.roundedBg(context, UiStyleHelper.borderHex(context), UiStyleHelper.transparentHex(), 99f, 0)
         txtShiftRemaining.setTextColor(secondaryColor)
@@ -1164,7 +1171,6 @@ class NativeStampView(
     }
 
     private fun updatePeriodBalanceBanner() {
-        val en = DemoModeHelper.isEnglish(context)
         val bal = cachedPeriodBalance
         if (!PeriodBalanceManager.isEnabled(context) ||
             DemoModeHelper.isDemoEnabled(context) ||
@@ -1174,20 +1180,15 @@ class NativeStampView(
             txtPeriodBalance.visibility = View.GONE
             return
         }
-        val rangeStr = "${bal.periodStart.format(FMT_SHORT_DATE)}–${bal.periodEnd.format(FMT_SHORT_DATE)}"
         val diffStr = PeriodBalanceManager.formatSignedExact(context, bal.diffMinutes)
-        val planH = PeriodBalanceManager.formatHoursDecimal(bal.plannedMinutes, en)
-        val effH = PeriodBalanceManager.formatHoursDecimal(bal.effectiveMinutes, en)
-        val prefix = DemoModeHelper.str(context, R.string.ui_83c99d11)
-        txtPeriodBalance.text = "$prefix ($rangeStr): $diffStr  ($planH → $effH h)"
-
-        val (bgH, bdH, fgH) = if (bal.diffMinutes > 0) {
-            UiStyleHelper.positiveColors(context)
+        txtPeriodBalance.text = DemoModeHelper.str(context, R.string.grid_balance_short, diffStr)
+        val fgHex = if (bal.diffMinutes > 0) {
+            UiStyleHelper.positiveTextHex(context)
         } else {
-            UiStyleHelper.negativeColors(context)
+            UiStyleHelper.negativeTextHex(context)
         }
-        txtPeriodBalance.setTextColor(UiStyleHelper.parseColorCached(fgH))
-        txtPeriodBalance.background = UiStyleHelper.hairlineBg(context, bgH, 12f, bdH)
+        txtPeriodBalance.setTextColor(UiStyleHelper.parseColorCached(fgHex))
+        txtPeriodBalance.alpha = 0.88f
         txtPeriodBalance.visibility = View.VISIBLE
     }
 
@@ -1503,7 +1504,7 @@ class NativeStampView(
             txtShiftDetails.alpha = 1f
         }
 
-        val hasRightMeta = txtShiftWorkplace.visibility == View.VISIBLE || txtShiftDetails.visibility == View.VISIBLE
+        val hasRightMeta = txtShiftWorkplace.visibility == View.VISIBLE || txtShiftDetails.visibility == View.VISIBLE || txtPeriodBalance.visibility == View.VISIBLE
         shiftHeroDivider.visibility = if (txtShiftTimes.visibility == View.VISIBLE && hasRightMeta) View.VISIBLE else View.GONE
         shiftHeroDivider.alpha = if (dimDisplayedShift) 0.55f else 0.85f
 
