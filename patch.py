@@ -1,21 +1,13 @@
 #!/usr/bin/env python3
-# Numeron Vuorovahti - Nopeutettu menneiden merkintöjen kertahaku (patch.py)
+# Numeron Vuorovahti - Poista yli 2 kk vanhojen kuukausien/kommenttien välimuistiohitus kertahausta (patch.py)
 #
 # 1. ShiftSyncCoordinator.kt:
-#    - Korvaa `chunked(3)`-aallot liukuvalla 6-kertaisella rinnakkaisuudella (`Semaphore(6)`)
-#      ja rinnakkaisella Jsoup-parsinnalla + levytallennuksella.
-#    - Ohittaa yli 2 kk vanhat jo paikallisessa välimuistissa olevat kuukaudet ja jo haetut
-#      vanhat Numeron-kommentit, jolloin uusintahaku tai aikavälin laajennus menee sekunneissa.
-# 2. NumeronParser.kt:
-#    - Lisää `fetchAndCacheListCommentsFromCircleDates`-funktion liukuvalla 6-kertaisella
-#      rinnakkaisuudella ja edistymisseurannalla, ja käyttää sitä `enrichShiftsWithListCommentsFromCircleDates`-
-#      metodissa (taaksepäin yhteensopiva oletusparametreilla).
-# 3. SettingsConnectionTabBuilder.kt & values/strings.xml & values-fi/strings.xml:
-#    - Näyttää edistymisen myös kommenttivaiheessa: `Haetaan Numeronin kommentteja (X/Y)…`.
+#    - Poistaa `PAST_CACHE_SKIP_OLDER_MONTHS`-ohituksen `fetchPastHistoryMonths`-metodista,
+#      jotta kertaluontoinen haku hakee aina kaikki valitun aikavälin kuukaudet ja `.circle`-kommentit
+#      tuoreena verkosta liukuvalla 6-kertaisella rinnakkaisuudella (`Semaphore(6)`).
 #
 # Huom: app/build.gradle.kts-versiota ei koroteta, koska .github/workflows/build.yml hoitaa versionkorotuksen.
 
-import re
 import sys
 from pathlib import Path
 
@@ -45,120 +37,6 @@ def write_text_keep_nl(path: Path, content: str, nl: str) -> None:
     path.write_bytes(out.encode("utf-8"))
 
 
-NEW_ENRICH_BLOCK = r'''    suspend fun fetchAndCacheListCommentsFromCircleDates(
-        context: Context,
-        baseUrl: String,
-        circleDates: Set<LocalDate>,
-        maxConcurrency: Int = 6,
-        onProgress: ((done: Int, total: Int) -> Unit)? = null
-    ): Map<Pair<LocalDate, LocalTime?>, String> {
-        if (baseUrl.isBlank() || circleDates.isEmpty()) return emptyMap()
-
-        val weekSampleDates = circleDates
-            .groupBy { it.with(DayOfWeek.MONDAY) }
-            .values
-            .map { it.first() }
-            .sorted()
-        if (weekSampleDates.isEmpty()) return emptyMap()
-
-        val urls = weekSampleDates.map { buildListUrl(baseUrl, it) }
-        val total = urls.size
-        val commentsMap = mutableMapOf<Pair<LocalDate, LocalTime?>, String>()
-        val safeConcurrency = maxConcurrency.coerceIn(1, 8)
-
-        if (total <= safeConcurrency) {
-            onProgress?.invoke(0, total)
-            val pages = BackgroundAuthHelper.fetchAuthenticatedPagesAllowPartial(context, urls).orEmpty()
-            for (listHtml in pages) {
-                if (!listHtml.isNullOrBlank()) {
-                    commentsMap.putAll(parseListCommentsHtml(listHtml))
-                }
-            }
-            onProgress?.invoke(total, total)
-        } else {
-            onProgress?.invoke(0, total)
-            val semaphore = Semaphore(safeConcurrency)
-            val doneCounter = AtomicInteger(0)
-            val perWeekMaps = coroutineScope {
-                urls.map { url ->
-                    async(Dispatchers.IO) {
-                        semaphore.withPermit {
-                            val html = BackgroundAuthHelper
-                                .fetchAuthenticatedPagesAllowPartial(context, listOf(url))
-                                ?.firstOrNull()
-                            val parsed = if (!html.isNullOrBlank()) parseListCommentsHtml(html) else emptyMap()
-                            onProgress?.invoke(doneCounter.incrementAndGet(), total)
-                            parsed
-                        }
-                    }
-                }.awaitAll()
-            }
-            for (m in perWeekMaps) {
-                commentsMap.putAll(m)
-            }
-        }
-
-        if (commentsMap.isNotEmpty()) {
-            val byDate = LinkedHashMap<LocalDate, MutableList<String>>()
-            for ((dateKey, txt) in commentsMap) {
-                val cleaned = txt.trim()
-                if (cleaned.isNotEmpty()) {
-                    val list = byDate.getOrPut(dateKey.first) { mutableListOf() }
-                    if (cleaned !in list) list.add(cleaned)
-                }
-            }
-            if (byDate.isNotEmpty()) {
-                NumeronCacheStore.saveNumeronCommentStrings(context, byDate)
-            }
-        }
-
-        return commentsMap
-    }
-
-    suspend fun enrichShiftsWithListCommentsFromCircleDates(
-        context: Context,
-        baseUrl: String,
-        circleDates: Set<LocalDate>,
-        shifts: List<WorkShift>,
-        maxConcurrency: Int = 6,
-        onProgress: ((done: Int, total: Int) -> Unit)? = null
-    ): List<WorkShift> {
-        if (baseUrl.isBlank() || shifts.isEmpty() || circleDates.isEmpty()) return shifts
-
-        val relevantDates = shifts
-            .filter { !it.isAllDayLeave && it.start.toLocalDate() in circleDates }
-            .mapTo(mutableSetOf()) { it.start.toLocalDate() }
-        if (relevantDates.isEmpty()) return shifts
-
-        val commentsMap = fetchAndCacheListCommentsFromCircleDates(
-            context = context,
-            baseUrl = baseUrl,
-            circleDates = relevantDates,
-            maxConcurrency = maxConcurrency,
-            onProgress = onProgress
-        )
-        if (commentsMap.isEmpty()) return shifts
-
-        return shifts.map { shift ->
-            if (shift.isAllDayLeave) {
-                shift
-            } else {
-                val shiftDate = shift.start.toLocalDate()
-                val shiftTime = shift.start.toLocalTime()
-                val comment = commentsMap[shiftDate to shiftTime] ?: commentsMap[shiftDate to null]
-                if (!comment.isNullOrBlank() && !shift.description.contains(comment, ignoreCase = true)) {
-                    val newDesc = if (shift.description.isNotBlank()) {
-                        "${shift.description}\n$comment"
-                    } else {
-                        comment
-                    }
-                    shift.copy(description = newDesc)
-                } else {
-                    shift
-                }
-            }
-        }
-    }'''
 NEW_SHIFT_SYNC_COORDINATOR_KT = r'''package fi.numeron.vuorovahti
 
 import android.content.Context
@@ -185,7 +63,6 @@ internal object ShiftSyncCoordinator {
     private const val EXTENDED_MONTHS_AHEAD = 4
     private const val MAX_PAST_FETCH_MONTHS = 60
     private const val PAST_FETCH_CONCURRENCY = 6
-    private const val PAST_CACHE_SKIP_OLDER_MONTHS = 2L
 
     data class SyncResult(
         val shifts: List<WorkShift>,
@@ -340,7 +217,7 @@ internal object ShiftSyncCoordinator {
     /**
      * Kertaluontoinen menneiden merkintöjen ja kommenttien haku paikalliseen välimuistiin.
      * Käyttää liukuvaa rinnakkaisuutta (6 samanaikaista pyyntöä + rinnakkainen Jsoup-parsinta)
-     * ja ohittaa yli 2 kk vanhat jo välimuistissa olevat kuukaudet.
+     * ja hakee kaikki pyydetyt kuukaudet sekä niiden kommentit tuoreena verkosta.
      * Ei koske Google-kalenteriin eikä jää kuormittamaan taustasynkronointia.
      */
     suspend fun fetchPastHistoryMonths(
@@ -370,208 +247,95 @@ internal object ShiftSyncCoordinator {
         }
 
         val totalMonths = targetMonths.size
-        val cacheSkipCutoffYm = nowYm.minusMonths(PAST_CACHE_SKIP_OLDER_MONTHS)
         val collectorLock = Any()
         val fetchedMonths = LinkedHashSet<YearMonth>(totalMonths)
         val circleDates = mutableSetOf<LocalDate>()
         val rawShifts = mutableListOf<WorkShift>()
-        val monthsToFetch = ArrayList<YearMonth>(totalMonths)
         val processedCounter = AtomicInteger(0)
-        var cachedSkipCount = 0
+        val hadNetworkFailure = AtomicBoolean(false)
 
         onProgress(0, totalMonths, false)
 
-        for (ym in targetMonths) {
-            if (ym.isBefore(cacheSkipCutoffYm)) {
-                val cached = NumeronCacheStore.loadMonthDisplayCache(appCtx, ym.year, ym.monthValue)
-                if (cached != null) {
-                    cached.days.values.forEach { day ->
-                        if (day.hasCommentCircle) circleDates.add(day.date)
-                    }
-                    cachedSkipCount++
-                    processedCounter.incrementAndGet()
-                    continue
-                }
+        if (SessionCookieStore.getCookieMap(appCtx, baseUrl).isEmpty()) {
+            if (!BackgroundAuthHelper.ensureAuthenticatedSession(appCtx)) {
+                return@withContext PastFetchResult(
+                    fetchedMonths = 0,
+                    totalMonths = totalMonths,
+                    commentDatesCount = 0,
+                    authOrNetworkFailed = true
+                )
             }
-            monthsToFetch.add(ym)
         }
 
-        if (cachedSkipCount > 0) {
-            onProgress(processedCounter.get(), totalMonths, false)
-        }
-
-        val hadNetworkFailure = AtomicBoolean(false)
-        if (monthsToFetch.isNotEmpty()) {
-            if (SessionCookieStore.getCookieMap(appCtx, baseUrl).isEmpty()) {
-                if (!BackgroundAuthHelper.ensureAuthenticatedSession(appCtx)) {
-                    return@withContext PastFetchResult(
-                        fetchedMonths = cachedSkipCount,
-                        totalMonths = totalMonths,
-                        commentDatesCount = 0,
-                        authOrNetworkFailed = true
-                    )
-                }
-            }
-
-            val semaphore = Semaphore(PAST_FETCH_CONCURRENCY)
-            coroutineScope {
-                monthsToFetch.map { ym ->
-                    async(Dispatchers.IO) {
-                        semaphore.withPermit {
-                            val html = BackgroundAuthHelper
-                                .fetchAuthenticatedPagesAllowPartial(appCtx, listOf(buildMonthUrl(baseUrl, ym)))
-                                ?.firstOrNull()
-                            if (!html.isNullOrBlank()) {
-                                val doc = Jsoup.parse(html)
-                                val parsed = NumeronParser.parseCalendarDoc(doc)
-                                if (parsed != null) {
-                                    val localCircles = mutableSetOf<LocalDate>()
-                                    processMonthDoc(
-                                        appCtx,
-                                        doc,
-                                        recordEmptyMonthBalance = true,
-                                        circleDates = localCircles
-                                    )
-                                    synchronized(collectorLock) {
-                                        fetchedMonths.add(ym)
-                                        rawShifts.addAll(parsed)
-                                        circleDates.addAll(localCircles)
-                                    }
+        val semaphore = Semaphore(PAST_FETCH_CONCURRENCY)
+        coroutineScope {
+            targetMonths.map { ym ->
+                async(Dispatchers.IO) {
+                    semaphore.withPermit {
+                        val html = BackgroundAuthHelper
+                            .fetchAuthenticatedPagesAllowPartial(appCtx, listOf(buildMonthUrl(baseUrl, ym)))
+                            ?.firstOrNull()
+                        if (!html.isNullOrBlank()) {
+                            val doc = Jsoup.parse(html)
+                            val parsed = NumeronParser.parseCalendarDoc(doc)
+                            if (parsed != null) {
+                                val localCircles = mutableSetOf<LocalDate>()
+                                processMonthDoc(
+                                    appCtx,
+                                    doc,
+                                    recordEmptyMonthBalance = true,
+                                    circleDates = localCircles
+                                )
+                                synchronized(collectorLock) {
+                                    fetchedMonths.add(ym)
+                                    rawShifts.addAll(parsed)
+                                    circleDates.addAll(localCircles)
                                 }
-                            } else {
-                                hadNetworkFailure.set(true)
                             }
-                            onProgress(processedCounter.incrementAndGet(), totalMonths, false)
+                        } else {
+                            hadNetworkFailure.set(true)
                         }
+                        onProgress(processedCounter.incrementAndGet(), totalMonths, false)
                     }
-                }.awaitAll()
-            }
+                }
+            }.awaitAll()
         }
 
-        val totalReadyMonths = fetchedMonths.size + cachedSkipCount
-        if (totalReadyMonths == 0) {
+        if (fetchedMonths.isEmpty()) {
             return@withContext PastFetchResult(0, totalMonths, 0, authOrNetworkFailed = true)
         }
 
-        val existingComments = NumeronCacheStore.loadNumeronComments(appCtx)
-        val relevantCircleDates = circleDates.filter { d ->
-            !d.isBefore(fromDate) && (!YearMonth.from(d).isBefore(cacheSkipCutoffYm) || d !in existingComments)
-        }.toSet()
-
-        val enriched = if (relevantCircleDates.isNotEmpty()) {
-            if (rawShifts.isNotEmpty()) {
-                NumeronParser.enrichShiftsWithListCommentsFromCircleDates(
-                    context = appCtx,
-                    baseUrl = baseUrl,
-                    circleDates = relevantCircleDates,
-                    shifts = rawShifts,
-                    maxConcurrency = PAST_FETCH_CONCURRENCY,
-                    onProgress = { cDone, cTotal -> onProgress(cDone, cTotal, true) }
-                )
-            } else {
-                NumeronParser.fetchAndCacheListCommentsFromCircleDates(
-                    context = appCtx,
-                    baseUrl = baseUrl,
-                    circleDates = relevantCircleDates,
-                    maxConcurrency = PAST_FETCH_CONCURRENCY,
-                    onProgress = { cDone, cTotal -> onProgress(cDone, cTotal, true) }
-                )
-                rawShifts
-            }
+        val relevantCircleDates = circleDates.filter { !it.isBefore(fromDate) }.toSet()
+        val enriched = if (relevantCircleDates.isNotEmpty() && rawShifts.isNotEmpty()) {
+            NumeronParser.enrichShiftsWithListCommentsFromCircleDates(
+                context = appCtx,
+                baseUrl = baseUrl,
+                circleDates = relevantCircleDates,
+                shifts = rawShifts,
+                maxConcurrency = PAST_FETCH_CONCURRENCY,
+                onProgress = { cDone, cTotal -> onProgress(cDone, cTotal, true) }
+            )
         } else {
             rawShifts
         }
 
-        if (fetchedMonths.isNotEmpty()) {
-            val merged = NumeronParser.mergeConsecutiveLeaves(enriched)
-            CalendarSyncHelper.mergeAndSaveCachedShifts(
-                context = appCtx,
-                fetchedMonths = fetchedMonths,
-                newShifts = merged,
-                updateWidgets = false
-            )
-        }
+        val merged = NumeronParser.mergeConsecutiveLeaves(enriched)
+        CalendarSyncHelper.mergeAndSaveCachedShifts(
+            context = appCtx,
+            fetchedMonths = fetchedMonths,
+            newShifts = merged,
+            updateWidgets = false
+        )
 
         PastFetchResult(
-            fetchedMonths = totalReadyMonths,
+            fetchedMonths = fetchedMonths.size,
             totalMonths = totalMonths,
             commentDatesCount = relevantCircleDates.size,
-            authOrNetworkFailed = hadNetworkFailure.get() && totalReadyMonths == 0
+            authOrNetworkFailed = hadNetworkFailure.get() && fetchedMonths.isEmpty()
         )
     }
 }
 '''
-
-EN_STRINGS = [
-    ("past_fetch_progress_comments_count", "Fetching Numeron comments (%1$d/%2$d)…"),
-]
-
-FI_STRINGS = [
-    ("past_fetch_progress_comments_count", "Haetaan Numeronin kommentteja (%1$d/%2$d)…"),
-]
-
-
-def patch_strings_xml(path: Path, entries: list[tuple[str, str]]) -> bool:
-    text, nl = read_text_keep_nl(path)
-    orig = text
-    to_append = []
-    for k, v in entries:
-        line = f'    <string name="{k}">{v}</string>'
-        pat = re.compile(rf'^[ \t]*<string name="{re.escape(k)}"[^>]*>.*?</string>[ \t]*$', re.MULTILINE | re.DOTALL)
-        if pat.search(text):
-            text = pat.sub(lambda _m, rep=line: rep, text, count=1)
-        else:
-            to_append.append(line + "\n")
-    if to_append:
-        if "</resources>" not in text:
-            print(f"  [VIRHE] </resources> ei löytynyt: {path}")
-            return False
-        text = text.replace("</resources>", "".join(to_append) + "</resources>", 1)
-    if text != orig:
-        write_text_keep_nl(path, text, nl)
-        print(f"  [PÄIVITETTY] {path.relative_to(path.parents[3])}")
-        return True
-    print(f"  [OK - jo sovellettu] {path.relative_to(path.parents[3])}")
-    return False
-
-
-def patch_parser(path: Path) -> bool:
-    text, nl = read_text_keep_nl(path)
-    orig = text
-
-    if "fun fetchAndCacheListCommentsFromCircleDates(" in text:
-        print("  [OK - jo sovellettu] NumeronParser.kt")
-        return False
-
-    needed_imports = [
-        "import kotlinx.coroutines.Dispatchers",
-        "import kotlinx.coroutines.async",
-        "import kotlinx.coroutines.awaitAll",
-        "import kotlinx.coroutines.coroutineScope",
-        "import kotlinx.coroutines.sync.Semaphore",
-        "import kotlinx.coroutines.sync.withPermit",
-        "import java.util.concurrent.atomic.AtomicInteger",
-    ]
-    missing_imports = [imp for imp in needed_imports if imp not in text]
-    if missing_imports:
-        anchor_imp = "import android.content.Context\n"
-        if anchor_imp not in text:
-            anchor_imp = "import org.jsoup.Jsoup\n"
-        text = text.replace(anchor_imp, anchor_imp + "\n".join(missing_imports) + "\n", 1)
-
-    pat = re.compile(
-        r'    suspend fun enrichShiftsWithListCommentsFromCircleDates\([\s\S]*?\n    \}\n\n(?=    fun mergeConsecutive)',
-    )
-    if not pat.search(text):
-        print("  [VIRHE] enrichShiftsWithListCommentsFromCircleDates-lohkoa ei löytynyt: NumeronParser.kt")
-        return False
-    text = pat.sub(lambda _m: NEW_ENRICH_BLOCK + "\n\n", text, count=1)
-
-    if text != orig:
-        write_text_keep_nl(path, text, nl)
-        print("  [PÄIVITETTY] NumeronParser.kt")
-        return True
-    return False
 
 
 def patch_sync_coordinator(path: Path) -> bool:
@@ -585,67 +349,18 @@ def patch_sync_coordinator(path: Path) -> bool:
     return True
 
 
-def patch_connection_tab(path: Path) -> bool:
-    text, nl = read_text_keep_nl(path)
-    orig = text
-
-    if "R.string.past_fetch_progress_comments_count" in text:
-        print("  [OK - jo sovellettu] SettingsConnectionTabBuilder.kt")
-        return False
-
-    old_prog = """                                pastFetchStatusTv.text = if (phaseComments) {
-                                    DemoModeHelper.str(context, R.string.past_fetch_progress_comments)
-                                } else {"""
-    new_prog = """                                pastFetchStatusTv.text = if (phaseComments) {
-                                    if (total > 0) {
-                                        DemoModeHelper.str(context, R.string.past_fetch_progress_comments_count, done, total)
-                                    } else {
-                                        DemoModeHelper.str(context, R.string.past_fetch_progress_comments)
-                                    }
-                                } else {"""
-    if old_prog not in text:
-        print("  [HUOM] pastFetchStatusTv-edistymislohkoa ei löytynyt (ohitetaan): SettingsConnectionTabBuilder.kt")
-        return False
-    text = text.replace(old_prog, new_prog, 1)
-
-    if text != orig:
-        write_text_keep_nl(path, text, nl)
-        print("  [PÄIVITETTY] SettingsConnectionTabBuilder.kt")
-        return True
-    return False
-
-
 def main() -> int:
     root = find_repo_root()
     if root is None:
         print("[VIRHE] Projektin juurihakemistoa ei löytynyt.")
         return 1
 
-    changed = 0
-    for rel, entries in [
-        ("app/src/main/res/values/strings.xml", EN_STRINGS),
-        ("app/src/main/res/values-fi/strings.xml", FI_STRINGS),
-    ]:
-        p = root / rel
-        if not p.exists():
-            print(f"[VIRHE] Tiedostoa ei löytynyt: {rel}")
-            return 1
-        if patch_strings_xml(p, entries):
-            changed += 1
+    target = root / "app/src/main/java/fi/numeron/vuorovahti/ShiftSyncCoordinator.kt"
+    if not target.exists():
+        print("[VIRHE] Tiedostoa ei löytynyt: ShiftSyncCoordinator.kt")
+        return 1
 
-    pkg = root / "app/src/main/java/fi/numeron/vuorovahti"
-    for fname, fn in [
-        ("NumeronParser.kt", patch_parser),
-        ("ShiftSyncCoordinator.kt", patch_sync_coordinator),
-        ("SettingsConnectionTabBuilder.kt", patch_connection_tab),
-    ]:
-        p = pkg / fname
-        if not p.exists():
-            print(f"[VIRHE] Tiedostoa ei löytynyt: {fname}")
-            return 1
-        if fn(p):
-            changed += 1
-
+    changed = 1 if patch_sync_coordinator(target) else 0
     print(f"\nValmis! Muokattuja tiedostoja: {changed}.")
     print("Huom: app/build.gradle.kts-versiota ei korotettu, koska build.yml hoitaa versionkorotuksen.")
     return 0
