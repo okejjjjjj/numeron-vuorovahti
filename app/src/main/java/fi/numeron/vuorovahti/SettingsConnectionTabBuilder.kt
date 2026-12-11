@@ -44,7 +44,7 @@ internal data class SettingsConnectionTabResult(
     val batteryOptSubTv: TextView,
     val btnManageBulletins: Button,
     val updateBulletinsButtonLabel: (List<BulletinItem>?) -> Unit,
-    val getSelectedPastUntilIso: () -> String,
+    val cancelPastFetchJob: () -> Unit,
     val cancelTestCredentialsJob: () -> Unit
 )
 
@@ -317,77 +317,157 @@ internal object SettingsConnectionTabBuilder {
                 }
             }
         }
-        val pastUntilCard = ui.createSectionCard(secConn, DemoModeHelper.str(context, R.string.sync_past_until_label))
-        var selectedPastUntilIso = (prefs.getString("past_sync_until_date", "") ?: "").trim()
-        val pastUntilStatusTv = TextView(context).apply {
-            textSize = 13f
-            setTextColor(ui.mutedTextColor)
-            setPadding(0, 0, 0, dp(8))
-        }
-        fun refreshPastUntilLabel() {
-            pastUntilStatusTv.text = if (selectedPastUntilIso.isNotEmpty()) {
-                selectedPastUntilIso
-            } else {
-                DemoModeHelper.str(context, R.string.sync_past_until_none)
+        val pastFetchCard = ui.createSectionCard(secConn, DemoModeHelper.str(context, R.string.past_fetch_card_title))
+        pastFetchCard.addView(
+            TextView(context).apply {
+                text = DemoModeHelper.str(context, R.string.past_fetch_card_desc)
+                textSize = 12f
+                setTextColor(ui.mutedTextColor)
+                setPadding(0, 0, 0, dp(8))
             }
+        )
+        val todayForPast = java.time.LocalDate.now()
+        var selectedPastFromDate = if (todayForPast.monthValue <= 2) {
+            todayForPast.minusMonths(3).withDayOfMonth(1)
+        } else {
+            todayForPast.withDayOfYear(1)
         }
-        refreshPastUntilLabel()
-        pastUntilCard.addView(pastUntilStatusTv)
+        val pastDateFmt = java.time.format.DateTimeFormatter.ofPattern("d.M.yyyy")
 
-        val pastUntilBtnRow = LinearLayout(context).apply {
+        val pastFetchStatusTv = TextView(context).apply {
+            text = ""
+            textSize = 12.5f
+            setTextColor(ui.mutedTextColor)
+            setPadding(0, dp(6), 0, 0)
+            visibility = View.GONE
+        }
+
+        var pastFetchJob: Job? = null
+        val pastFetchBtnRow = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        val btnPickPastUntil = Button(context).apply {
-            text = DemoModeHelper.str(context, R.string.sync_past_until_pick)
-            ui.styleButton(this, themeInfoBg, themeInfoBd, themeInfoFg)
+        val btnPickPastFrom = Button(context).apply {
+            ui.styleButton(this, ui.themeBtnHex, ui.themeBorderHex, ui.themeTextPrimary)
             setOnClickListener {
-                val initDate = try {
-                    if (selectedPastUntilIso.isNotEmpty()) java.time.LocalDate.parse(selectedPastUntilIso)
-                    else java.time.LocalDate.now().minusMonths(1)
-                } catch (_: Exception) {
-                    java.time.LocalDate.now().minusMonths(1)
-                }
+                UiStyleHelper.performTickHaptic(it)
                 DatePickerDialog(
                     context,
                     { _, y, m, d ->
-                        selectedPastUntilIso = String.format(java.util.Locale.US, "%04d-%02d-%02d", y, m + 1, d)
-                        refreshPastUntilLabel()
+                        selectedPastFromDate = java.time.LocalDate.of(y, m + 1, d)
+                        text = DemoModeHelper.str(context, R.string.past_fetch_from_btn, selectedPastFromDate.format(pastDateFmt))
                     },
-                    initDate.year,
-                    initDate.monthValue - 1,
-                    initDate.dayOfMonth
+                    selectedPastFromDate.year,
+                    selectedPastFromDate.monthValue - 1,
+                    selectedPastFromDate.dayOfMonth
                 ).apply {
                     datePicker.maxDate = System.currentTimeMillis()
                 }.show()
             }
         }
-        val btnClearPastUntil = Button(context).apply {
-            text = DemoModeHelper.str(context, R.string.sync_past_until_clear)
-            ui.styleButton(this, themeNegBg, themeNegBd, themeNegFg)
+        btnPickPastFrom.text = DemoModeHelper.str(context, R.string.past_fetch_from_btn, selectedPastFromDate.format(pastDateFmt))
+
+        val btnRunPastFetch = Button(context).apply {
+            text = DemoModeHelper.str(context, R.string.past_fetch_run_btn)
+            ui.styleButton(this, themeInfoBg, themeInfoBd, themeInfoFg)
             setOnClickListener {
-                selectedPastUntilIso = ""
-                refreshPastUntilLabel()
+                UiStyleHelper.performTickHaptic(it)
+                val normalizedUrl = UrlNormalizer.normalizeOrgUrl(editOrg.text.toString())
+                val typedUser = editUser.text.toString().trim()
+                val typedPass = editPass.text.toString()
+                val savedUrlNow = UrlNormalizer.getSavedBaseUrl(context)
+                val isDemoNow = DemoModeHelper.isDemoEnabled(context)
+                val unsavedCredsChange = isDemoNow ||
+                    normalizedUrl.isEmpty() ||
+                    normalizedUrl != savedUrlNow ||
+                    typedPass.isNotEmpty() ||
+                    typedUser.isEmpty()
+
+                if (unsavedCredsChange) {
+                    pastFetchStatusTv.visibility = View.VISIBLE
+                    pastFetchStatusTv.setTextColor(ui.negTextColor)
+                    pastFetchStatusTv.text = DemoModeHelper.str(context, R.string.past_fetch_save_first)
+                    return@setOnClickListener
+                }
+
+                isEnabled = false
+                btnPickPastFrom.isEnabled = false
+                pastFetchStatusTv.visibility = View.VISIBLE
+                pastFetchStatusTv.setTextColor(ui.accentColor)
+                pastFetchStatusTv.text = DemoModeHelper.str(context, R.string.past_fetch_progress_months, 0, 1)
+
+                val appCtx = context.applicationContext
+                val targetFromDate = selectedPastFromDate
+                pastFetchJob?.cancel()
+                pastFetchJob = AppCoroutines.launchIo {
+                    val result = ShiftSyncCoordinator.fetchPastHistoryMonths(
+                        context = appCtx,
+                        baseUrl = savedUrlNow,
+                        fromDate = targetFromDate,
+                        onProgress = { done, total, phaseComments ->
+                            pastFetchStatusTv.post {
+                                if (isDialogDismissedProvider()) return@post
+                                pastFetchStatusTv.text = if (phaseComments) {
+                                    DemoModeHelper.str(context, R.string.past_fetch_progress_comments)
+                                } else {
+                                    DemoModeHelper.str(context, R.string.past_fetch_progress_months, done, total)
+                                }
+                            }
+                        }
+                    )
+                    withContext(Dispatchers.Main) {
+                        if (isDialogDismissedProvider()) return@withContext
+                        isEnabled = true
+                        btnPickPastFrom.isEnabled = true
+                        if (result.authOrNetworkFailed && result.fetchedMonths == 0) {
+                            pastFetchStatusTv.setTextColor(ui.negTextColor)
+                            pastFetchStatusTv.text = DemoModeHelper.str(context, R.string.past_fetch_failed)
+                        } else {
+                            pastFetchStatusTv.setTextColor(ui.posTextColor)
+                            pastFetchStatusTv.text = if (result.commentDatesCount > 0) {
+                                DemoModeHelper.str(
+                                    context,
+                                    R.string.past_fetch_done_with_comments,
+                                    result.fetchedMonths,
+                                    result.totalMonths,
+                                    result.commentDatesCount
+                                )
+                            } else {
+                                DemoModeHelper.str(
+                                    context,
+                                    R.string.past_fetch_done,
+                                    result.fetchedMonths,
+                                    result.totalMonths
+                                )
+                            }
+                        }
+                    }
+                }
             }
         }
-        pastUntilBtnRow.addView(btnPickPastUntil, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-            marginEnd = dp(8)
-        })
-        pastUntilBtnRow.addView(btnClearPastUntil, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
-        pastUntilCard.addView(pastUntilBtnRow)
+        pastFetchBtnRow.addView(
+            btnPickPastFrom,
+            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(8) }
+        )
+        pastFetchBtnRow.addView(
+            btnRunPastFetch,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+        )
+        pastFetchCard.addView(pastFetchBtnRow)
+        pastFetchCard.addView(pastFetchStatusTv)
 
-        fun updatePastUntilVisibility() {
+        fun updatePastFetchVisibility() {
             val u = editUser.text.toString().trim()
             val p = editPass.text.toString()
             val o = editOrg.text.toString().trim()
             val hasCreds = u.isNotEmpty() || p.isNotEmpty() || existingPasswordProvider().isNotEmpty()
             val isDemoCreds = o.isEmpty() || UrlNormalizer.isDemoInput(o) || DemoModeHelper.isDemoCredentials(o, u, p)
-            pastUntilCard.visibility = if (hasCreds && !isDemoCreds) View.VISIBLE else View.GONE
+            pastFetchCard.visibility = if (hasCreds && !isDemoCreds) View.VISIBLE else View.GONE
         }
-        updatePastUntilVisibility()
-        editOrg.doAfterTextChanged { updatePastUntilVisibility() }
-        editUser.doAfterTextChanged { updatePastUntilVisibility() }
-        editPass.doAfterTextChanged { updatePastUntilVisibility() }
+        updatePastFetchVisibility()
+        editOrg.doAfterTextChanged { updatePastFetchVisibility() }
+        editUser.doAfterTextChanged { updatePastFetchVisibility() }
+        editPass.doAfterTextChanged { updatePastFetchVisibility() }
 
         authCard.addView(btnTestCredentials)
         authCard.addView(tvTestStatus)
@@ -571,7 +651,7 @@ internal object SettingsConnectionTabBuilder {
 
         secConn.removeAllViews()
         secConn.addView(authCard)
-        secConn.addView(pastUntilCard)
+        secConn.addView(pastFetchCard)
         secConn.addView(themeCard)
         secConn.addView(bulletinsSettingsCard)
         secConn.addView(statusCard)
@@ -599,7 +679,7 @@ internal object SettingsConnectionTabBuilder {
             batteryOptSubTv = batteryOptSubTv,
             btnManageBulletins = btnManageBulletins,
             updateBulletinsButtonLabel = updateBulletinsButtonLabel,
-            getSelectedPastUntilIso = { selectedPastUntilIso },
+            cancelPastFetchJob = { pastFetchJob?.cancel() },
             cancelTestCredentialsJob = { testCredentialsJob?.cancel() }
         )
     }

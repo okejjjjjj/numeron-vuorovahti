@@ -4,20 +4,29 @@ import android.content.Context
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.jsoup.Jsoup
+import org.jsoup.nodes.Document
 import java.time.LocalDate
 import java.time.YearMonth
-import org.jsoup.nodes.Document
 
 internal object ShiftSyncCoordinator {
 
     const val PREF_LAST_EXTENDED_LEAVE_SYNC_MS = "last_extended_leave_sync_ms"
+    private const val PREF_LEGACY_PAST_SYNC_UNTIL = "past_sync_until_date"
     private const val EXTENDED_SYNC_INTERVAL_MS = 7L * 24L * 60L * 60L * 1000L
     private const val NORMAL_MONTHS_AHEAD = 1
     private const val EXTENDED_MONTHS_AHEAD = 4
+    private const val MAX_PAST_FETCH_MONTHS = 60
 
     data class SyncResult(
         val shifts: List<WorkShift>,
         val fetchedMonths: Set<YearMonth>
+    )
+
+    data class PastFetchResult(
+        val fetchedMonths: Int,
+        val totalMonths: Int,
+        val commentDatesCount: Int,
+        val authOrNetworkFailed: Boolean
     )
 
     fun isExtendedLeaveSyncDue(context: Context, nowMs: Long = System.currentTimeMillis()): Boolean {
@@ -74,41 +83,14 @@ internal object ShiftSyncCoordinator {
     ): SyncResult? = withContext(Dispatchers.IO) {
         if (baseUrl.isBlank() || DemoModeHelper.isDemoEnabled(context)) return@withContext null
 
-        val nowYm = YearMonth.now()
-        val pastUntilDate: LocalDate? = context.numeronPrefs()
-            .getString("past_sync_until_date", "")
-            .orEmpty()
-            .trim()
-            .takeIf { it.isNotEmpty() }
-            ?.let { raw ->
-                try {
-                    val parsedD = LocalDate.parse(raw)
-                    val todayD = LocalDate.now()
-                    if (parsedD.isBefore(todayD)) parsedD else null
-                } catch (_: Exception) {
-                    null
-                }
-            }
-        val pastMonths: List<YearMonth> = if (pastUntilDate != null) {
-            val startYm = YearMonth.from(pastUntilDate)
-            val endPastYm = nowYm.minusMonths(1)
-            if (!startYm.isAfter(endPastYm)) {
-                val list = ArrayList<YearMonth>()
-                var curYm = startYm
-                while (!curYm.isAfter(endPastYm)) {
-                    list.add(curYm)
-                    curYm = curYm.plusMonths(1)
-                }
-                list
-            } else {
-                emptyList()
-            }
-        } else {
-            emptyList()
+        val prefs = context.numeronPrefs()
+        if (prefs.contains(PREF_LEGACY_PAST_SYNC_UNTIL)) {
+            prefs.edit().remove(PREF_LEGACY_PAST_SYNC_UNTIL).apply()
         }
+
+        val nowYm = YearMonth.now()
         val monthsAhead = if (includeExtendedLeaves) EXTENDED_MONTHS_AHEAD else NORMAL_MONTHS_AHEAD
-        val futureMonths = (0..monthsAhead).map { nowYm.plusMonths(it.toLong()) }
-        val targetMonths = (pastMonths + futureMonths).distinct()
+        val targetMonths = (0..monthsAhead).map { nowYm.plusMonths(it.toLong()) }
         val urls = targetMonths.map { buildMonthUrl(baseUrl, it) }
 
         val pages = BackgroundAuthHelper.fetchAuthenticatedPagesAllowPartial(context, urls)
@@ -122,8 +104,7 @@ internal object ShiftSyncCoordinator {
         var allExtendedSucceeded = includeExtendedLeaves
 
         for (i in targetMonths.indices) {
-            val ymItem = targetMonths[i]
-            val isNearMonth = !ymItem.isBefore(nowYm) && ymItem <= nowYm.plusMonths(NORMAL_MONTHS_AHEAD.toLong())
+            val isNearMonth = i <= NORMAL_MONTHS_AHEAD
             val pageHtml = pages[i]
             if (pageHtml == null) {
                 if (isNearMonth) return@withContext null
@@ -172,22 +153,10 @@ internal object ShiftSyncCoordinator {
             circleDates = circleDates,
             shifts = rawShifts
         )
-        val filteredForSync = if (pastUntilDate != null) {
-            enriched.filter { sh ->
-                if (sh.isAllDayLeave) {
-                    !sh.end.toLocalDate().isBefore(pastUntilDate)
-                } else {
-                    !sh.start.toLocalDate().isBefore(pastUntilDate)
-                }
-            }
-        } else {
-            enriched
-        }
-        val merged = NumeronParser.mergeConsecutiveLeaves(filteredForSync)
+        val merged = NumeronParser.mergeConsecutiveLeaves(enriched)
 
         if (includeExtendedLeaves && allExtendedSucceeded) {
-            context.numeronPrefs()
-                .edit()
+            prefs.edit()
                 .putLong(PREF_LAST_EXTENDED_LEAVE_SYNC_MS, System.currentTimeMillis())
                 .apply()
         }
@@ -195,6 +164,105 @@ internal object ShiftSyncCoordinator {
         SyncResult(
             shifts = merged,
             fetchedMonths = fetchedMonths
+        )
+    }
+
+    /**
+     * Kertaluontoinen menneiden merkintöjen ja kommenttien haku paikalliseen välimuistiin.
+     * Ei koske Google-kalenteriin eikä jää kuormittamaan taustasynkronointia.
+     */
+    suspend fun fetchPastHistoryMonths(
+        context: Context,
+        baseUrl: String,
+        fromDate: LocalDate,
+        onProgress: (done: Int, total: Int, phaseComments: Boolean) -> Unit
+    ): PastFetchResult = withContext(Dispatchers.IO) {
+        if (baseUrl.isBlank() || DemoModeHelper.isDemoEnabled(context)) {
+            return@withContext PastFetchResult(0, 0, 0, authOrNetworkFailed = true)
+        }
+
+        val appCtx = context.applicationContext
+        val nowYm = YearMonth.now()
+        val earliestAllowedYm = nowYm.minusMonths((MAX_PAST_FETCH_MONTHS - 1).toLong())
+        val requestedStartYm = YearMonth.from(fromDate)
+        val startYm = if (requestedStartYm.isBefore(earliestAllowedYm)) earliestAllowedYm else requestedStartYm
+
+        val targetMonths = ArrayList<YearMonth>()
+        var curYm = startYm
+        while (!curYm.isAfter(nowYm)) {
+            targetMonths.add(curYm)
+            curYm = curYm.plusMonths(1)
+        }
+        if (targetMonths.isEmpty()) {
+            targetMonths.add(nowYm)
+        }
+
+        val totalMonths = targetMonths.size
+        val fetchedMonths = LinkedHashSet<YearMonth>(totalMonths)
+        val circleDates = mutableSetOf<LocalDate>()
+        val rawShifts = mutableListOf<WorkShift>()
+        var processedCount = 0
+
+        onProgress(0, totalMonths, false)
+
+        for (chunk in targetMonths.chunked(3)) {
+            val urls = chunk.map { buildMonthUrl(baseUrl, it) }
+            val pages = BackgroundAuthHelper.fetchAuthenticatedPagesAllowPartial(appCtx, urls)
+            if (pages == null) {
+                return@withContext PastFetchResult(
+                    fetchedMonths = fetchedMonths.size,
+                    totalMonths = totalMonths,
+                    commentDatesCount = 0,
+                    authOrNetworkFailed = true
+                )
+            }
+            for (idx in chunk.indices) {
+                val ym = chunk[idx]
+                val html = pages.getOrNull(idx)
+                if (!html.isNullOrBlank()) {
+                    val doc = Jsoup.parse(html)
+                    val parsed = NumeronParser.parseCalendarDoc(doc)
+                    if (parsed != null) {
+                        processMonthDoc(appCtx, doc, recordEmptyMonthBalance = true, circleDates = circleDates)
+                        fetchedMonths.add(ym)
+                        rawShifts.addAll(parsed)
+                    }
+                }
+                processedCount++
+            }
+            onProgress(processedCount, totalMonths, false)
+        }
+
+        if (fetchedMonths.isEmpty()) {
+            return@withContext PastFetchResult(0, totalMonths, 0, authOrNetworkFailed = true)
+        }
+
+        val relevantCircleDates = circleDates.filter { !it.isBefore(fromDate) }.toSet()
+        val enriched = if (relevantCircleDates.isNotEmpty() && rawShifts.isNotEmpty()) {
+            onProgress(totalMonths, totalMonths, true)
+            NumeronParser.enrichShiftsWithListCommentsFromCircleDates(
+                context = appCtx,
+                baseUrl = baseUrl,
+                circleDates = relevantCircleDates,
+                shifts = rawShifts
+            )
+        } else {
+            rawShifts
+        }
+
+        val merged = NumeronParser.mergeConsecutiveLeaves(enriched)
+        CalendarSyncHelper.mergeAndSaveCachedShifts(
+            context = appCtx,
+            fetchedMonths = fetchedMonths,
+            newShifts = merged,
+            updateWidgets = false
+        )
+
+        PastFetchResult(
+            fetchedMonths = fetchedMonths.size,
+            totalMonths = totalMonths,
+            commentDatesCount = relevantCircleDates.size,
+            authOrNetworkFailed = false
         )
     }
 }

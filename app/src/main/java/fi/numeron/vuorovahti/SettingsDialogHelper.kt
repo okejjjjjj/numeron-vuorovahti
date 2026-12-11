@@ -774,7 +774,6 @@ object SettingsDialogHelper {
             val selectedNightRgb = calTab.getSelectedNightRgb()
             val userTag = editUserTag.text.toString().trim()
             val reminderMins = reminderPicker.getValue()
-            val pastSyncUntilIso = if (editUser.text.toString().trim().isEmpty() && existingPassword.isEmpty()) "" else connTab.getSelectedPastUntilIso()
 
             val typedUser = editUser.text.toString().trim()
             val typedPass = editPass.text.toString()
@@ -852,7 +851,7 @@ object SettingsDialogHelper {
                     .putBoolean("forgotten_stamp_guard_enabled", newGuardEnabled)
                     .putInt("forgotten_stamp_guard_minutes", guardMins)
                     .putString("calendar_user_tag", userTag)
-                    .putString("past_sync_until_date", if (isDemo) "" else pastSyncUntilIso)
+                    .remove("past_sync_until_date")
                     .putInt("reminder_minutes", reminderMins)
                     .putInt("color_morning_rgb", selectedMorningRgb)
                     .putInt("color_evening_rgb", selectedEveningRgb)
@@ -1098,6 +1097,7 @@ object SettingsDialogHelper {
             pendingAfterSaveIsManualSync = false
             ui.cancelAllAnimations()
             connTab.cancelTestCredentialsJob()
+            connTab.cancelPastFetchJob()
             dialogScope.cancel()
             rootContainer.viewTreeObserver.removeOnWindowFocusChangeListener(focusListener)
             billingHelper.destroy()

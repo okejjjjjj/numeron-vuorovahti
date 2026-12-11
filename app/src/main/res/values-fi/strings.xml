@@ -1042,4 +1042,14 @@
     <string name="search_scope_tab_past">Menneet</string>
     <string name="search_scope_tab_all">Kaikki</string>
     <string name="allowance_euro_gross_estimate_with_holidays">Peruspalkka (%1$s + %2$s h pyhä) + lisät</string>
+    <string name="past_fetch_card_title">Hae menneet merkinnät</string>
+    <string name="past_fetch_card_desc">Hakee menneet työvuorot ja Numeronin kommentit paikalliseen välimuistiin valitusta päivästä nykyhetkeen (kertaluontoinen haku, ei lisää Google-kalenteriin).</string>
+    <string name="past_fetch_from_btn">Alkaen: %1$s</string>
+    <string name="past_fetch_run_btn">Hae nyt</string>
+    <string name="past_fetch_save_first">Tallenna ensin tunnukset ennen menneiden merkintöjen hakua.</string>
+    <string name="past_fetch_progress_months">Haetaan kuukausia (%1$d/%2$d)…</string>
+    <string name="past_fetch_progress_comments">Haetaan Numeronin kommentteja…</string>
+    <string name="past_fetch_done">Valmis! Haettu %1$d/%2$d kk.</string>
+    <string name="past_fetch_done_with_comments">Valmis! Haettu %1$d/%2$d kk (kommentit %3$d pv).</string>
+    <string name="past_fetch_failed">Haku epäonnistui. Tarkista verkkoyhteys ja tunnukset.</string>
 </resources>

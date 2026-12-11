@@ -1042,4 +1042,14 @@
     <string name="search_scope_tab_past">Past</string>
     <string name="search_scope_tab_all">All</string>
     <string name="allowance_euro_gross_estimate_with_holidays">Base (%1$s + %2$s h hol.) + allowances</string>
+    <string name="past_fetch_card_title">Fetch past entries</string>
+    <string name="past_fetch_card_desc">Fetches past shifts and Numeron comments into local cache from the selected date to today (one-time fetch, does not add to Google Calendar).</string>
+    <string name="past_fetch_from_btn">From: %1$s</string>
+    <string name="past_fetch_run_btn">Fetch now</string>
+    <string name="past_fetch_save_first">Save your credentials first before fetching past entries.</string>
+    <string name="past_fetch_progress_months">Fetching months (%1$d/%2$d)…</string>
+    <string name="past_fetch_progress_comments">Fetching Numeron comments…</string>
+    <string name="past_fetch_done">Done! Fetched %1$d/%2$d months.</string>
+    <string name="past_fetch_done_with_comments">Done! Fetched %1$d/%2$d months (comments on %3$d days).</string>
+    <string name="past_fetch_failed">Fetch failed. Check your network connection and credentials.</string>
 </resources>
