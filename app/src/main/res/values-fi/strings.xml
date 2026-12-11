@@ -1068,4 +1068,57 @@
     <string name="yearly_pdf_page_num">Sivu %1$d</string>
     <string name="yearly_export_file_prefix">vuosikooste</string>
     <string name="share_png_file_prefix">vuorolista</string>
+    <string-array name="weekdays_full">
+        <item>Maanantai</item>
+        <item>Tiistai</item>
+        <item>Keskiviikko</item>
+        <item>Torstai</item>
+        <item>Perjantai</item>
+        <item>Lauantai</item>
+        <item>Sunnuntai</item>
+    </string-array>
+    <string name="yearly_fun_section_header">VUODEN NIPPELIT</string>
+    <string name="yearly_profile_kicker">VUODEN PROFIILI</string>
+    <string name="yearly_profile_night_owl">Yökyöpeli</string>
+    <string name="yearly_profile_night_owl_sub">%1$d yövuoroa (%2$d %% vuodesta)</string>
+    <string name="yearly_profile_holiday_hero">Pyhäpäivien luottopakki</string>
+    <string name="yearly_profile_holiday_hero_sub">Töissä %1$d pyhäpäivänä tai aattona</string>
+    <string name="yearly_profile_unit_explorer">Osastojen kiertolainen</string>
+    <string name="yearly_profile_unit_explorer_sub">Vuoroja %1$d eri toimipisteessä</string>
+    <string name="yearly_profile_evening_fox">Iltavirkku</string>
+    <string name="yearly_profile_evening_fox_sub">%1$d %% vuoroista iltavuoroja</string>
+    <string name="yearly_profile_early_bird">Aamuvirkku</string>
+    <string name="yearly_profile_early_bird_sub">%1$d %% vuoroista aamuvuoroja</string>
+    <string name="yearly_profile_steady">Tasaisen varma suorittaja</string>
+    <string name="yearly_profile_steady_sub">Monipuolinen kattaus (%1$d vuoroa)</string>
+    <string name="yearly_fun_work_24h">Työaika vuorokausina</string>
+    <string name="yearly_fun_work_24h_val">%1$s vrk (24 h)</string>
+    <string name="yearly_fun_longest_work_streak">Pisin työputki</string>
+    <string name="yearly_fun_longest_off_streak">Pisin vapaaputki</string>
+    <string name="yearly_fun_days_with_range">%1$d pv (%2$s)</string>
+    <string name="yearly_fun_longest_day">Pisin työpäivä</string>
+    <string name="yearly_fun_shortest_day">Lyhin työpäivä</string>
+    <string name="yearly_fun_short_rests">Tiukat lepovälit (&lt;11 h)</string>
+    <string name="yearly_fun_short_rests_val">%1$d kpl • lyhin %2$s</string>
+    <string name="yearly_fun_tightest_rest">Lyhin palautumisaika</string>
+    <string name="yearly_fun_busiest_month">Ahkerin kuukausi</string>
+    <string name="yearly_fun_lightest_month">Kevyin kuukausi</string>
+    <string name="yearly_fun_busiest_weekday">Työteliäin viikonpäivä</string>
+    <string name="yearly_fun_free_weekends">Vapaat viikonloput</string>
+    <string name="yearly_fun_holidays_worked">Pyhäpäivät töissä</string>
+    <string name="yearly_fun_holidays_count">%1$d pyhäpäivää</string>
+    <string name="yearly_fun_holidays_with_names">%1$d (mm. %2$s)</string>
+    <string name="yearly_fun_clock_extremes">Aikaisin alku / myöhäisin loppu</string>
+    <string name="yearly_fun_clock_extremes_overnight">%1$s / %2$s (+1 pv)</string>
+    <string name="yearly_fun_map_kicker">TYÖMATKA KARTALLA</string>
+    <string name="yearly_fun_map_route_match">Vastaa väliä Helsinki ↔ %1$s edestakaisin (~%2$d km)</string>
+    <string name="yearly_fun_map_route_mult">%1$s × Helsinki ↔ %2$s edestakaisin</string>
+    <string name="yearly_fun_earth_pct">%1$s %% maapallon ympärysmitasta</string>
+    <string name="yearly_fun_travel_time_label">Arvioitu matka-aika</string>
+    <string name="yearly_fun_travel_time_val_days">~%1$s h (%2$s vrk)</string>
+    <string name="yearly_fun_travel_time_val_hours">~%1$s h</string>
+    <string name="yearly_fun_travel_speed_note">Keskinopeudella %1$d km/h</string>
+    <string name="yearly_commute_mode_car">Auto</string>
+    <string name="yearly_commute_mode_bike">Pyörä</string>
+    <string name="yearly_commute_mode_walk">Kävely</string>
 </resources>

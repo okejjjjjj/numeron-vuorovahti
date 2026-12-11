@@ -1068,4 +1068,57 @@
     <string name="yearly_pdf_page_num">Page %1$d</string>
     <string name="yearly_export_file_prefix">yearly-report</string>
     <string name="share_png_file_prefix">shifts</string>
+    <string-array name="weekdays_full">
+        <item>Monday</item>
+        <item>Tuesday</item>
+        <item>Wednesday</item>
+        <item>Thursday</item>
+        <item>Friday</item>
+        <item>Saturday</item>
+        <item>Sunday</item>
+    </string-array>
+    <string name="yearly_fun_section_header">YEAR IN FUN FACTS</string>
+    <string name="yearly_profile_kicker">YOUR YEAR PROFILE</string>
+    <string name="yearly_profile_night_owl">Night Owl</string>
+    <string name="yearly_profile_night_owl_sub">%1$d night shifts (%2$d %% of the year)</string>
+    <string name="yearly_profile_holiday_hero">Holiday Hero</string>
+    <string name="yearly_profile_holiday_hero_sub">On duty on %1$d public holidays or eves</string>
+    <string name="yearly_profile_unit_explorer">Unit Explorer</string>
+    <string name="yearly_profile_unit_explorer_sub">Worked across %1$d different units this year</string>
+    <string name="yearly_profile_evening_fox">Evening Fox</string>
+    <string name="yearly_profile_evening_fox_sub">%1$d %% of your shifts were evening shifts</string>
+    <string name="yearly_profile_early_bird">Early Bird</string>
+    <string name="yearly_profile_early_bird_sub">%1$d %% of your shifts were morning shifts</string>
+    <string name="yearly_profile_steady">Steady All-Rounder</string>
+    <string name="yearly_profile_steady_sub">Balanced mix across %1$d shifts</string>
+    <string name="yearly_fun_work_24h">Total time in full days</string>
+    <string name="yearly_fun_work_24h_val">%1$s days (24 h)</string>
+    <string name="yearly_fun_longest_work_streak">Longest work streak</string>
+    <string name="yearly_fun_longest_off_streak">Longest break</string>
+    <string name="yearly_fun_days_with_range">%1$d d (%2$s)</string>
+    <string name="yearly_fun_longest_day">Longest workday</string>
+    <string name="yearly_fun_shortest_day">Shortest workday</string>
+    <string name="yearly_fun_short_rests">Quick turnarounds (&lt;11 h)</string>
+    <string name="yearly_fun_short_rests_val">%1$d × • min %2$s</string>
+    <string name="yearly_fun_tightest_rest">Shortest rest between shifts</string>
+    <string name="yearly_fun_busiest_month">Busiest month</string>
+    <string name="yearly_fun_lightest_month">Lightest month</string>
+    <string name="yearly_fun_busiest_weekday">Busiest weekday</string>
+    <string name="yearly_fun_free_weekends">Full weekends off</string>
+    <string name="yearly_fun_holidays_worked">Holidays worked</string>
+    <string name="yearly_fun_holidays_count">%1$d holidays</string>
+    <string name="yearly_fun_holidays_with_names">%1$d (e.g. %2$s)</string>
+    <string name="yearly_fun_clock_extremes">Earliest start / latest end</string>
+    <string name="yearly_fun_clock_extremes_overnight">%1$s / %2$s (+1 d)</string>
+    <string name="yearly_fun_map_kicker">COMMUTE ON THE MAP</string>
+    <string name="yearly_fun_map_route_match">Matches Helsinki ↔ %1$s round trip (~%2$d km)</string>
+    <string name="yearly_fun_map_route_mult">%1$s × Helsinki ↔ %2$s round trip</string>
+    <string name="yearly_fun_earth_pct">%1$s %% around the Earth</string>
+    <string name="yearly_fun_travel_time_label">Estimated commute time</string>
+    <string name="yearly_fun_travel_time_val_days">~%1$s h (%2$s d)</string>
+    <string name="yearly_fun_travel_time_val_hours">~%1$s h</string>
+    <string name="yearly_fun_travel_speed_note">At avg %1$d km/h</string>
+    <string name="yearly_commute_mode_car">Car</string>
+    <string name="yearly_commute_mode_bike">Bike</string>
+    <string name="yearly_commute_mode_walk">Walk</string>
 </resources>

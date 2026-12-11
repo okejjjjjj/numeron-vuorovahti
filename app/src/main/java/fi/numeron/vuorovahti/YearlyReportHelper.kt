@@ -74,7 +74,8 @@ object YearlyReportHelper {
         val noteCount: Int,
         val units: List<UnitStats>,
         val rows: List<ShiftLogRow>,
-        val missingMonths: List<Int> = emptyList()
+        val missingMonths: List<Int> = emptyList(),
+        val funStats: YearlyFunStatsHelper.YearlyFunStats? = null
     )
 
     private fun shiftKindLabel(context: Context, kind: ShiftDomainUtils.ShiftCategory): String {
@@ -198,6 +199,18 @@ object YearlyReportHelper {
             )
         }.sortedWith(compareByDescending<UnitStats> { it.workedDays }.thenByDescending { it.totalMinutes })
 
+        val funStats = YearlyFunStatsHelper.compute(
+            context = context,
+            year = year,
+            allDays = allDays,
+            totalShifts = totalShifts,
+            totalMinutes = totalMinutes,
+            morningCount = morningCount,
+            eveningCount = eveningCount,
+            nightCount = nightCount,
+            unitsCount = units.size
+        )
+
         return YearlyReportData(
             year = year,
             coveredMonths = coveredMonths,
@@ -212,7 +225,8 @@ object YearlyReportHelper {
             noteCount = yearNotes.size,
             units = units,
             rows = rows,
-            missingMonths = missingMonths
+            missingMonths = missingMonths,
+            funStats = funStats
         )
     }
 
@@ -1186,6 +1200,22 @@ object YearlyReportHelper {
                         setPadding(0, dp(4), 0, dp(8))
                     }
                 )
+            }
+
+            report.funStats?.let { stats ->
+                if (report.totalShifts > 0) {
+                    val funCommuteMap = getUnitCommuteKmMap(context)
+                    val funCommuteKm = report.units.sumOf { u ->
+                        val oneWay = funCommuteMap[u.unitName] ?: 0.0
+                        u.workedDays * 2.0 * oneWay
+                    }
+                    YearlyFunStatsHelper.appendFunStatsSection(
+                        context = context,
+                        parent = contentHost,
+                        stats = stats,
+                        totalCommuteKm = funCommuteKm
+                    )
+                }
             }
 
             contentHost.addView(

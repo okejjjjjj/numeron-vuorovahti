@@ -52,7 +52,8 @@ object SettingsBackupManager {
         "allowance_monthly_divisor",
         "allowance_salary_history_json",
         "unit_commute_km_json",
-        "unit_merge_map_json"
+        "unit_merge_map_json",
+        "yearly_commute_mode"
     )
 
     data class ImportResult(
