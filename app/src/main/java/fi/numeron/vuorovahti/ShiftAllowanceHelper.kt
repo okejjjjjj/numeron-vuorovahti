@@ -27,7 +27,8 @@ data class AllowanceEuroEstimate(
     val totalAllowanceEuros: Double,
     val basePayEuros: Double,
     val totalGrossEstimateEuros: Double,
-    val appliedEntry: SalaryHistoryEntry? = null
+    val appliedEntry: SalaryHistoryEntry? = null,
+    val paidHolidayMinutes: Int = 0
 )
 
 data class ShiftAllowanceSummary(
@@ -50,6 +51,7 @@ data class ShiftAllowanceSummary(
  */
 object ShiftAllowanceHelper {
 
+    const val ARKIPYHA_REDUCTION_MINUTES = 459 // 7 h 39 min (SOTE-TES arkipyhälyhennys)
     private const val MAX_CACHED_YEARS = 32
     private val officialHolidayCache = ConcurrentHashMap<Int, Set<LocalDate>>()
 
@@ -387,7 +389,8 @@ object ShiftAllowanceHelper {
     fun computeEuroEstimate(
         context: Context,
         summary: ShiftAllowanceSummary,
-        referenceDate: LocalDate = LocalDate.now()
+        referenceDate: LocalDate = LocalDate.now(),
+        paidHolidayMinutes: Int = 0
     ): AllowanceEuroEstimate? {
         val entry = resolveSalaryForDate(context, referenceDate) ?: return null
         val hourly = if (entry.mode == SALARY_MODE_HOURLY) {
@@ -400,7 +403,8 @@ object ShiftAllowanceHelper {
         val saturday = (summary.saturdayMinutes / 60.0) * hourly * RATE_SATURDAY
         val sunday = (summary.sundayMinutes / 60.0) * hourly * RATE_SUNDAY
         val totalAllow = evening + night + saturday + sunday
-        val basePay = (summary.totalMinutes / 60.0) * hourly
+        val safeHolidayMinutes = paidHolidayMinutes.coerceAtLeast(0)
+        val basePay = ((summary.totalMinutes + safeHolidayMinutes) / 60.0) * hourly
         return AllowanceEuroEstimate(
             hourlyRate = hourly,
             eveningEuros = evening,
@@ -410,7 +414,8 @@ object ShiftAllowanceHelper {
             totalAllowanceEuros = totalAllow,
             basePayEuros = basePay,
             totalGrossEstimateEuros = basePay + totalAllow,
-            appliedEntry = entry
+            appliedEntry = entry,
+            paidHolidayMinutes = safeHolidayMinutes
         )
     }
 

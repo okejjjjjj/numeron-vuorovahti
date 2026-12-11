@@ -1041,4 +1041,5 @@
     <string name="search_scope_tab_upcoming">Tulevat</string>
     <string name="search_scope_tab_past">Menneet</string>
     <string name="search_scope_tab_all">Kaikki</string>
+    <string name="allowance_euro_gross_estimate_with_holidays">Peruspalkka (%1$s + %2$s h pyhä) + lisät</string>
 </resources>

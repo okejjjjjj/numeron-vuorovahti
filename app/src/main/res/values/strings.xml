@@ -1041,4 +1041,5 @@
     <string name="search_scope_tab_upcoming">Upcoming</string>
     <string name="search_scope_tab_past">Past</string>
     <string name="search_scope_tab_all">All</string>
+    <string name="allowance_euro_gross_estimate_with_holidays">Base (%1$s + %2$s h hol.) + allowances</string>
 </resources>

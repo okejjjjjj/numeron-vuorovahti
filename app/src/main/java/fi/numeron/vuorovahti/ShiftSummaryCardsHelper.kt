@@ -83,7 +83,17 @@ object ShiftSummaryCardsHelper {
         fun populate() {
             box.removeAllViews()
             val en = DemoModeHelper.isEnglish(context)
-            val euroEst = ShiftAllowanceHelper.computeEuroEstimate(context, summary, referenceDate)
+            val paidHolidayMins = if (summary.totalMinutes > 0 && rangeStart != null && rangeEnd != null) {
+                collectWeekdayHolidays(context, rangeStart, rangeEnd).size * ShiftAllowanceHelper.ARKIPYHA_REDUCTION_MINUTES
+            } else {
+                0
+            }
+            val euroEst = ShiftAllowanceHelper.computeEuroEstimate(
+                context = context,
+                summary = summary,
+                referenceDate = referenceDate,
+                paidHolidayMinutes = paidHolidayMins
+            )
             val rangeComps = if (rangeStart != null && rangeEnd != null) {
                 DayNotesManager.getCompensationsInRange(context, rangeStart, rangeEnd)
             } else {
@@ -287,8 +297,14 @@ object ShiftSummaryCardsHelper {
                     boldValue = true
                 )
                 val totalHoursStr = PeriodBalanceManager.formatHoursDecimal(summary.totalMinutes, en)
+                val grossLabel = if (euroEst.paidHolidayMinutes > 0) {
+                    val holHoursStr = PeriodBalanceManager.formatHoursDecimal(euroEst.paidHolidayMinutes, en)
+                    DemoModeHelper.str(context, R.string.allowance_euro_gross_estimate_with_holidays, totalHoursStr, holHoursStr)
+                } else {
+                    DemoModeHelper.str(context, R.string.allowance_euro_gross_estimate, totalHoursStr)
+                }
                 addEuroLine(
-                    DemoModeHelper.str(context, R.string.allowance_euro_gross_estimate, totalHoursStr),
+                    grossLabel,
                     ShiftAllowanceHelper.formatEuros(euroEst.totalGrossEstimateEuros + extraCompTotal, en),
                     boldValue = false
                 )
