@@ -34,6 +34,8 @@ import android.text.InputType
 import android.widget.EditText
 import org.json.JSONObject
 import java.util.Locale
+import android.provider.Settings
+import android.view.animation.DecelerateInterpolator
 
 /**
  * Vuosi- ja työmatkakooste (CSV & PDF).
@@ -837,6 +839,8 @@ object YearlyReportHelper {
             }
         }.apply {
             overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
+            clipChildren = true
+            clipToPadding = true
             addView(contentHost)
         }
 
@@ -848,7 +852,23 @@ object YearlyReportHelper {
             canChildScrollUp = { scroll.scrollY > 0 || scroll.canScrollVertically(-1) }
         )
 
-        dialog.setOnDismissListener { yearFetchJob?.cancel() }
+        val reportCache = HashMap<Int, YearlyReportData>()
+        var lockedScrollMinH = 0
+        val animationsEnabled = try {
+            Settings.Global.getFloat(
+                context.contentResolver,
+                Settings.Global.ANIMATOR_DURATION_SCALE,
+                1f
+            ) > 0f
+        } catch (_: Exception) {
+            true
+        }
+
+        dialog.setOnDismissListener {
+            yearFetchJob?.cancel()
+            contentHost.animate().cancel()
+            yearTitleTv.animate().cancel()
+        }
         var refreshYear: (() -> Unit)? = null
 
         fun bindReport(report: YearlyReportData) {
@@ -1276,34 +1296,165 @@ object YearlyReportHelper {
             )
         }
 
-        fun renderYear() {
+        fun animateYearTitle(newYearText: String, slideDirection: Int) {
+            yearTitleTv.animate().cancel()
+            yearTitleTv.text = newYearText
+            if (slideDirection == 0 || !animationsEnabled) {
+                yearTitleTv.translationX = 0f
+                yearTitleTv.alpha = 1f
+                return
+            }
+            yearTitleTv.translationX = dp(14).toFloat() * slideDirection
+            yearTitleTv.alpha = 0f
+            yearTitleTv.animate()
+                .translationX(0f)
+                .alpha(1f)
+                .setDuration(160L)
+                .setInterpolator(DecelerateInterpolator())
+                .start()
+        }
+
+        fun applyComputedReportWithTransition(
+            computed: YearlyReportData,
+            slideDirection: Int,
+            hadVisibleReport: Boolean,
+            seq: Int
+        ) {
+            if (!dialog.isShowing || seq != loadSeq) return
+            contentHost.animate().cancel()
+
+            fun lockScrollHeightAfterBind() {
+                scroll.post {
+                    if (!dialog.isShowing) return@post
+                    val h = scroll.height.coerceAtMost(maxScrollH)
+                    if (h > lockedScrollMinH) {
+                        lockedScrollMinH = h
+                        scroll.minimumHeight = lockedScrollMinH
+                    }
+                }
+            }
+
+            if (!animationsEnabled) {
+                if (slideDirection != 0) scroll.scrollTo(0, 0)
+                bindReport(computed)
+                contentHost.translationX = 0f
+                contentHost.alpha = 1f
+                lockScrollHeightAfterBind()
+                return
+            }
+
+            if (!hadVisibleReport) {
+                scroll.scrollTo(0, 0)
+                bindReport(computed)
+                contentHost.translationX = 0f
+                contentHost.alpha = 0f
+                contentHost.animate()
+                    .alpha(1f)
+                    .setDuration(170L)
+                    .setInterpolator(DecelerateInterpolator())
+                    .start()
+                lockScrollHeightAfterBind()
+                return
+            }
+
+            if (slideDirection == 0) {
+                val savedScrollY = scroll.scrollY
+                bindReport(computed)
+                scroll.post {
+                    if (dialog.isShowing) scroll.scrollTo(0, savedScrollY)
+                }
+                contentHost.translationX = 0f
+                contentHost.alpha = 0.72f
+                contentHost.animate()
+                    .alpha(1f)
+                    .setDuration(140L)
+                    .setInterpolator(DecelerateInterpolator())
+                    .start()
+                lockScrollHeightAfterBind()
+                return
+            }
+
+            val outShift = -dp(24).toFloat() * slideDirection
+            val inShift = dp(32).toFloat() * slideDirection
+            contentHost.animate()
+                .translationX(outShift)
+                .alpha(0f)
+                .setDuration(95L)
+                .withEndAction {
+                    if (!dialog.isShowing || seq != loadSeq) return@withEndAction
+                    scroll.scrollTo(0, 0)
+                    bindReport(computed)
+                    contentHost.translationX = inShift
+                    contentHost.alpha = 0f
+                    contentHost.animate()
+                        .translationX(0f)
+                        .alpha(1f)
+                        .setDuration(190L)
+                        .setInterpolator(DecelerateInterpolator())
+                        .start()
+                    lockScrollHeightAfterBind()
+                }
+                .start()
+        }
+
+        fun renderYear(slideDirection: Int = 0, forceRecompute: Boolean = false) {
             yearFetchJob?.cancel()
             val targetYear = selectedYear
             val seq = ++loadSeq
-            yearTitleTv.text = targetYear.toString()
-            currentReport = null
-            btnCsv.isEnabled = false
-            btnCsv.alpha = 0.55f
-            btnPdf.isEnabled = false
-            btnPdf.alpha = 0.55f
-            contentHost.removeAllViews()
-            contentHost.addView(
-                ProgressBar(context).apply {
-                    isIndeterminate = true
-                    indeterminateTintList = ColorStateList.valueOf(accentColor)
-                    setPadding(0, dp(32), 0, dp(32))
-                },
-                LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
-                    gravity = Gravity.CENTER_HORIZONTAL
+            val hadVisibleReport = currentReport != null && contentHost.childCount > 0
+
+            if (scroll.height > lockedScrollMinH) {
+                lockedScrollMinH = scroll.height.coerceAtMost(maxScrollH)
+                scroll.minimumHeight = lockedScrollMinH
+            }
+
+            animateYearTitle(targetYear.toString(), slideDirection)
+
+            val cached = if (!forceRecompute) reportCache[targetYear] else null
+            if (cached != null) {
+                applyComputedReportWithTransition(cached, slideDirection, hadVisibleReport, seq)
+                return
+            }
+
+            if (!hadVisibleReport) {
+                currentReport = null
+                btnCsv.isEnabled = false
+                btnCsv.alpha = 0.55f
+                btnPdf.isEnabled = false
+                btnPdf.alpha = 0.55f
+                contentHost.removeAllViews()
+                contentHost.addView(
+                    ProgressBar(context).apply {
+                        isIndeterminate = true
+                        indeterminateTintList = ColorStateList.valueOf(accentColor)
+                        setPadding(0, dp(32), 0, dp(32))
+                    },
+                    LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
+                        gravity = Gravity.CENTER_HORIZONTAL
+                    }
+                )
+            } else {
+                btnCsv.isEnabled = false
+                btnCsv.alpha = 0.55f
+                btnPdf.isEnabled = false
+                btnPdf.alpha = 0.55f
+                if (animationsEnabled && slideDirection != 0) {
+                    contentHost.animate().cancel()
+                    contentHost.animate()
+                        .alpha(0.55f)
+                        .setDuration(80L)
+                        .start()
                 }
-            )
+            }
+
             AppCoroutines.launchIo {
                 val computed = computeReport(appCtx, targetYear)
                 withContext(Dispatchers.Main) {
                     val hostAct = context as? Activity
                     if (hostAct != null && (hostAct.isFinishing || hostAct.isDestroyed)) return@withContext
                     if (dialog.isShowing && seq == loadSeq) {
-                        bindReport(computed)
+                        reportCache[targetYear] = computed
+                        applyComputedReportWithTransition(computed, slideDirection, hadVisibleReport, seq)
                     }
                 }
             }
@@ -1333,7 +1484,7 @@ object YearlyReportHelper {
                 UiStyleHelper.performTickHaptic(it)
                 selectedYear = prevYear
                 updateYearNavButtons()
-                renderYear()
+                renderYear(slideDirection = -1)
             }
         }
         btnNext = Button(context).apply {
@@ -1348,7 +1499,7 @@ object YearlyReportHelper {
                 UiStyleHelper.performTickHaptic(it)
                 selectedYear = nextYear
                 updateYearNavButtons()
-                renderYear()
+                renderYear(slideDirection = 1)
             }
         }
         yearRow.addView(btnPrev, LayoutParams(dp(44), dp(36)))
@@ -1371,7 +1522,10 @@ object YearlyReportHelper {
         btnRow.addView(btnPdf, LayoutParams(0, dp(42), 1f))
         root.addView(btnRow)
 
-        refreshYear = { renderYear() }
+        refreshYear = {
+            reportCache.clear()
+            renderYear(slideDirection = 0, forceRecompute = true)
+        }
         updateYearNavButtons()
         dialog.show()
         renderYear()
