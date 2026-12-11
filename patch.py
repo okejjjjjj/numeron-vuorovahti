@@ -6,7 +6,7 @@
 # 1. HolidayMedalHelper.kt:
 #    - 9 pyhä- ja kalenterimitalia (näkyvät vuosikoosteessa, viikkonäkymässä ja kalenteriruudukossa):
 #      Joulu, Juhannus, Uusivuosi, Pääsiäinen, Vappuvahti (30.4.–1.5.), Sinivalkoinen vuoro (6.12.),
-#      Karkauspäivän harvinaisuus (29.2., Kulta), Pyhäpäivien tupla (Kulta) ja Pyhäpäivien Grand Slam (Kulta).
+#      Karkauspäivän harvinaisuus (29.2., Kulta), Pyhäpäivien tupla (1 v Pronssi / 2 v Hopea / 3+ v Kulta) ja Pyhäpäivien Grand Slam (Kulta).
 #    - 7 vuorotyön saavutus- ja selviytymismitalia (vuosikoosteen mitalikortissa):
 #      Yövuoroveteraani (20/40/60+), Maratonputki (6/7/8+ pv), Pikakääntöjen selviytyjä (5/10/15+),
 #      Rautakunto (0 SL-päivää / >=10 kk, Kulta), Osastokiertolainen (3/5/7+ toimipistettä),
@@ -414,12 +414,18 @@ object HolidayMedalHelper {
             )
             earnedMedals.add(grandSlamMedal)
         } else if (xmasStreak >= 1 && midStreak >= 1) {
+            val doubleStreak = minOf(xmasStreak, midStreak)
+            val doubleTier = when {
+                doubleStreak >= 3 -> MedalTier.GOLD
+                doubleStreak == 2 -> MedalTier.SILVER
+                else -> MedalTier.BRONZE
+            }
             doubleMedal = HolidayMedal(
                 kind = HolidayKind.DOUBLE,
-                tier = MedalTier.GOLD,
+                tier = doubleTier,
                 year = year,
-                streakYears = 1,
-                startYear = year
+                streakYears = doubleStreak,
+                startYear = year - doubleStreak + 1
             )
             earnedMedals.add(doubleMedal)
         }
@@ -778,7 +784,11 @@ object HolidayMedalHelper {
             HolidayKind.INDEPENDENCE -> DemoModeHelper.str(context, R.string.medal_indep_sub, medal.streakYears, range)
             HolidayKind.LEAP_DAY -> DemoModeHelper.str(context, R.string.medal_leap_sub, medal.year)
             HolidayKind.GRAND_SLAM -> DemoModeHelper.str(context, R.string.medal_grand_slam_sub, medal.year)
-            HolidayKind.DOUBLE -> DemoModeHelper.str(context, R.string.medal_double_sub, medal.year)
+            HolidayKind.DOUBLE -> if (medal.streakYears >= 2) {
+                DemoModeHelper.str(context, R.string.medal_double_streak_sub, medal.streakYears, range)
+            } else {
+                DemoModeHelper.str(context, R.string.medal_double_sub, medal.year)
+            }
             HolidayKind.NIGHT_VETERAN -> DemoModeHelper.str(context, R.string.medal_night_vet_sub, medal.metricValue)
             HolidayKind.MARATHON_STREAK -> DemoModeHelper.str(context, R.string.medal_marathon_sub, medal.metricValue)
             HolidayKind.QUICK_TURNAROUND -> DemoModeHelper.str(context, R.string.medal_turnaround_sub, medal.metricValue)
@@ -803,7 +813,7 @@ object HolidayMedalHelper {
 
     private fun compactMedalBadgeText(medal: HolidayMedal): String = when (medal.kind) {
         HolidayKind.GRAND_SLAM -> "4/4"
-        HolidayKind.DOUBLE -> "×2"
+        HolidayKind.DOUBLE -> if (medal.streakYears >= 2) "${medal.streakYears}" else "×2"
         HolidayKind.LEAP_DAY -> "29.2"
         HolidayKind.IRON_HEALTH -> "0"
         HolidayKind.ROAD_RUNNER -> "${medal.metricValue / 1000}k"
@@ -1643,6 +1653,7 @@ EN_STRINGS = [
     ("medal_grand_slam_sub", "Easter, Midsummer, Christmas &amp; New Year in %1$d"),
     ("medal_double_title", "Holiday Double"),
     ("medal_double_sub", "Worked both Midsummer &amp; Christmas in %1$d"),
+    ("medal_double_streak_sub", "%1$d years in a row: Midsummer &amp; Christmas (%2$s)"),
     ("medal_night_vet_title", "Night Shift Veteran"),
     ("medal_night_vet_sub", "%1$d night shifts during the year"),
     ("medal_marathon_title", "Marathon Streak"),
@@ -1695,6 +1706,7 @@ FI_STRINGS = [
     ("medal_grand_slam_sub", "Pääsiäinen, juhannus, joulu &amp; uusivuosi %1$d"),
     ("medal_double_title", "Pyhäpäivien tupla"),
     ("medal_double_sub", "Töissä sekä juhannuksena että jouluna %1$d"),
+    ("medal_double_streak_sub", "%1$d vuotta putkeen juhannus &amp; joulu (%2$s)"),
     ("medal_night_vet_title", "Yövuoroveteraani"),
     ("medal_night_vet_sub", "%1$d yövuoroa vuoden aikana"),
     ("medal_marathon_title", "Maratonputki"),
