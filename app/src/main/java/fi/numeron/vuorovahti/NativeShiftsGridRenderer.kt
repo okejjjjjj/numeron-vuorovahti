@@ -723,7 +723,7 @@ internal fun NativeShiftsView.renderCalendarGridInternal() {
             if (dayMedal != null) {
                 topRow.addView(
                     HolidayMedalHelper.createGridMedalBadge(context, dayMedal, contentAlpha),
-                    LayoutParams(dp(12), dp(12)).apply {
+                    LayoutParams(dp(13), dp(13)).apply {
                         marginEnd = dp(2)
                     }
                 )

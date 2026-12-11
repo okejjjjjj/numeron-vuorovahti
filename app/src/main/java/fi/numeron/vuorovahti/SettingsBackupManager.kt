@@ -78,6 +78,7 @@ object SettingsBackupManager {
                 is String -> prefsJson.put(key, JSONObject().put("t", "s").put("v", v))
             }
         }
+        YearlyArchiveStore.archiveCompletedCachedMonths(context)
         return JSONObject().apply {
             put("app", "NumeronVuorovahti")
             put("formatVersion", FORMAT_VERSION)

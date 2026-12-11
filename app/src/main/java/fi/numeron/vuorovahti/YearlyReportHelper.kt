@@ -234,7 +234,18 @@ object YearlyReportHelper {
         )
 
         val holidayMedals = if (includeComparison && workedDates.isNotEmpty()) {
-            HolidayMedalHelper.computeYearMedals(context, year)
+            HolidayMedalHelper.computeYearMedals(
+                context = context,
+                year = year,
+                coveredMonths = coveredMonths,
+                nightCount = nightCount,
+                sickDays = sickDates.size,
+                unitsCount = units.size,
+                longestWorkStreakDays = funStats?.longestWorkStreakDays ?: 0,
+                shortRestCount = funStats?.shortRestCount ?: 0,
+                compensationCount = extras.allowances.compensationCount,
+                commuteTotalKm = extras.commuteTotalKm
+            )
         } else {
             emptyList()
         }
