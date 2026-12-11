@@ -392,6 +392,8 @@ class MainActivity : AppCompatActivity() {
         nativeRequestsContainer.setBackgroundColor(bg)
         bottomNavDividerView?.setBackgroundColor(divider)
         bottomNavBarView?.setBackgroundColor(bar)
+        bannerDemoMode.setBackgroundColor(UiStyleHelper.parseColorCached(UiStyleHelper.demoBannerHex(this)))
+        bannerPastFetch.setBackgroundColor(UiStyleHelper.parseColorCached(UiStyleHelper.pastFetchBannerHex(this)))
 
         btnNavSettings.setTextColor(mutedColor)
         TextViewCompat.setCompoundDrawableTintList(btnNavSettings, ColorStateList.valueOf(mutedColor))
@@ -884,10 +886,10 @@ class MainActivity : AppCompatActivity() {
             val btnAllow = Button(this).apply {
                 text = DemoModeHelper.str(this@MainActivity, R.string.demo_welcome_allow_notif)
                 isAllCaps = false
-                setTextColor(UiStyleHelper.parseColorCached("#FFFFFF"))
+                setTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.onAccentTextHex()))
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
                 setTypeface(typeface, Typeface.BOLD)
-                background = UiStyleHelper.rippleHairlineBg(this@MainActivity, accentHex, 12f, rippleHex = "#44FFFFFF", strokeHex = null)
+                background = UiStyleHelper.primaryButtonBg(this@MainActivity, 12f)
                 setOnClickListener {
                     UiStyleHelper.performTickHaptic(it)
                     DemoModeHelper.markDemoWelcomeDismissed(this@MainActivity)
@@ -931,10 +933,10 @@ class MainActivity : AppCompatActivity() {
             val btnOk = Button(this).apply {
                 text = DemoModeHelper.str(this@MainActivity, R.string.demo_welcome_ok)
                 isAllCaps = false
-                setTextColor(UiStyleHelper.parseColorCached("#FFFFFF"))
+                setTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.onAccentTextHex()))
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
                 setTypeface(typeface, Typeface.BOLD)
-                background = UiStyleHelper.rippleHairlineBg(this@MainActivity, accentHex, 12f, rippleHex = "#44FFFFFF", strokeHex = null)
+                background = UiStyleHelper.primaryButtonBg(this@MainActivity, 12f)
                 setOnClickListener {
                     UiStyleHelper.performTickHaptic(it)
                     DemoModeHelper.markDemoWelcomeDismissed(this@MainActivity)

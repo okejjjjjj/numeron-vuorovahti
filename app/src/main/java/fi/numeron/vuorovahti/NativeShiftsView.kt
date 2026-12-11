@@ -430,7 +430,7 @@ class NativeShiftsView(
             setTextColor(Color.WHITE)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
             setTypeface(typeface, Typeface.BOLD)
-            background = UiStyleHelper.rippleGradientRoundedBg(context, "#2090D8", "#1675B5", 12f)
+            background = UiStyleHelper.primaryButtonBg(context, 12f)
             setOnClickListener {
                 UiStyleHelper.performTickHaptic(it)
                 dialog.dismiss()
@@ -1061,7 +1061,7 @@ class NativeShiftsView(
             shape = GradientDrawable.RECTANGLE
             cornerRadius = r
             setColor(Color.TRANSPARENT)
-            setStroke(UiStyleHelper.dp(context, 2), UiStyleHelper.parseColorCached("#F59E0B"))
+            setStroke(UiStyleHelper.dp(context, 2), UiStyleHelper.parseColorCached(UiStyleHelper.otherLocationStrokeHex(context)))
         }
         return LayerDrawable(arrayOf(baseDrawable, stroke))
     }

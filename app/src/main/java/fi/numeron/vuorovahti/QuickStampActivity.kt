@@ -263,7 +263,7 @@ class QuickStampActivity : AppCompatActivity() {
             setTextColor(Color.WHITE)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
             setTypeface(typeface, Typeface.BOLD)
-            background = UiStyleHelper.rippleGradientRoundedBg(this@QuickStampActivity, "#D97706", "#B45309", 12f)
+            background = UiStyleHelper.warningButtonBg(this@QuickStampActivity, 12f)
             UiStyleHelper.attachPressScale(this)
         }
         confirmRow.addView(btnConfirmCancel, LinearLayout.LayoutParams(0, dp(42), 1f).apply { marginEnd = dp(8) })
@@ -399,10 +399,10 @@ class QuickStampActivity : AppCompatActivity() {
             ResultStyle.ERROR -> UiStyleHelper.negativeColors(this)
         }
         val barColorHex = when (style) {
-            ResultStyle.SUCCESS -> if (UiStyleHelper.isLight(this)) "#16A34A" else "#22C55E"
+            ResultStyle.SUCCESS -> UiStyleHelper.positiveAccentHex(this)
             ResultStyle.INFO -> UiStyleHelper.accentHex(this)
-            ResultStyle.WARNING -> "#F59E0B"
-            ResultStyle.ERROR -> "#C95B5B"
+            ResultStyle.WARNING -> UiStyleHelper.warningAccentHex(this)
+            ResultStyle.ERROR -> UiStyleHelper.negativeAccentHex(this)
         }
         val targetAccentColor = UiStyleHelper.parseColorCached(barColorHex)
         cardContainer.animateAccentColor(targetAccentColor, durationMs = 340L)
@@ -794,7 +794,7 @@ class QuickStampActivity : AppCompatActivity() {
         UiStyleHelper.performStampInfoHaptic(this)
 
         val (warnBg, warnStroke, warnFg) = UiStyleHelper.warningColors(this)
-        cardContainer.animateAccentColor(UiStyleHelper.parseColorCached("#F59E0B"), durationMs = 260L)
+        cardContainer.animateAccentColor(UiStyleHelper.parseColorCached(UiStyleHelper.warningAccentHex(this)), durationMs = 260L)
         indicatorView.animateToResult(
             isSuccess = false,
             fillColor = UiStyleHelper.parseColorCached(warnBg),

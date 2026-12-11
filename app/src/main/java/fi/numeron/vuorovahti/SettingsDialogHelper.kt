@@ -322,7 +322,8 @@ object SettingsDialogHelper {
         updateBanner.addView(updateBannerSubTv)
         val btnBannerUpdate = Button(context).apply {
             text = DemoModeHelper.str(context, R.string.ui_d626165f)
-            ui.styleButton(this, "#D97706", "#FBBF24", "#FFFFFF")
+            val (uBg, uBd, uFg) = UiStyleHelper.updateBannerButtonColors(context)
+            ui.styleButton(this, uBg, uBd, uFg)
             (layoutParams as? LinearLayout.LayoutParams)?.topMargin = dp(2)
             setOnClickListener { SettingsSystemHelper.openPlayStorePage(context) }
         }
@@ -492,7 +493,7 @@ object SettingsDialogHelper {
 
         val btnSave = Button(context).apply {
             text = DemoModeHelper.str(context, R.string.ui_0cf2248b)
-            background = UiStyleHelper.rippleGradientRoundedBg(context, "#2090D8", "#1675B5", 12f)
+            background = UiStyleHelper.primaryButtonBg(context, 12f)
             setTextColor(Color.WHITE)
             isAllCaps = false
             textSize = 14f

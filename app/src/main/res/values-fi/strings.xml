@@ -937,7 +937,7 @@
     <string name="backup_import_read_error">Valittua tiedostoa ei voitu lukea.</string>
     <string name="backup_import_invalid">Valittu tiedosto ei ole kelvollinen Numeron Vuorovahti -varmuuskopio.</string>
     <string name="backup_import_ok">Palautettu %1$d asetusta, %2$d muistiinpanoa ja %3$d saldopohjaa.</string>
-    <string name="yearly_menu_action">Vuosi- ja työmatkakooste (CSV/PDF)</string>
+    <string name="yearly_menu_action">Vuosi- ja työmatkakooste</string>
     <string name="yearly_report_title">Vuosi- ja työmatkakooste</string>
     <string name="yearly_stat_worked_days">Työpäivät</string>
     <string name="yearly_stat_shifts_hours">Vuorot ja tunnit</string>
@@ -946,7 +946,7 @@
     <string name="yearly_stat_sick_days">Sairauspoissaolopäivät</string>
     <string name="yearly_stat_other_abs">Muut poissaolopäivät</string>
     <string name="yearly_stat_months_covered">Välimuistissa olevat kuukaudet</string>
-    <string name="yearly_units_header">Toimipisteet (matkakuluihin / verotukseen)</string>
+    <string name="yearly_units_header">Toimipisteet</string>
     <string name="yearly_unit_row_val">%1$d pv • %2$s h</string>
     <string name="yearly_empty_hint">Tälle vuodelle ei löytynyt vielä välimuistissa olevia vuoroja. Selaa kuukausia kalenterissa lisätäksesi ne koosteeseen.</string>
     <string name="yearly_cache_hint">Perustuu sovelluksen paikalliseen kuukausivälimuistiin.</string>
@@ -958,8 +958,6 @@
     <string name="yearly_type_evening">Ilta</string>
     <string name="yearly_type_night">Yö</string>
     <string name="yearly_csv_units_header">Yksikkö;Työpäivät;Vuorot;Tunnit</string>
-    <string name="yearly_csv_shifts_header">Päivämäärä;Alku;Loppu;Tunnit;Tyyppi;Yksikkö;Muistiinpano</string>
-    <string name="yearly_pdf_shifts_header">Vuoroluettelo</string>
     <string name="allowance_salary_chip_add">+ Palkka-arvio</string>
     <string name="allowance_salary_chip_edit">Muokkaa palkkaa</string>
     <string name="allowance_salary_dialog_title">PALKKA- JA LISÄARVIO</string>

@@ -160,65 +160,190 @@ object UiStyleHelper {
     fun pastCellHex(context: Context): String = pickSurface(context, "#F1F5F9", "#030508", "#0C131D")
     fun pastWeekendCellHex(context: Context): String = pickSurface(context, "#E8F0FC", "#05080D", "#0E1621")
     fun otherMonthCellHex(context: Context): String = pickSurface(context, "#E9EEF5", "#020305", "#090F17")
-    fun periodBarStartHex(context: Context): String = pickSurface(context, "#E0F2FE", "#0E1724", "#152336")
+    fun periodBarStartHex(context: Context): String = pickSurface(context, "#E2EEF7", "#0E1622", "#152233")
     fun periodBarMidHex(context: Context): String = pickSurface(context, "#E8EEF5", "#080D14", "#101A28")
-    fun holidayCellHex(context: Context): String = pickSurface(context, "#FEF2F2", "#160A0E", "#1D1520")
-    fun todayCellHex(context: Context): String = pickSurface(context, "#E0F2FE", "#0C1B2E", "#14273E")
-    fun heroStartHex(context: Context): String = pickSurface(context, "#E6F4FE", "#111824", "#19283D")
-    fun heroEndHex(context: Context): String = pickSurface(context, "#ECFDF5", "#090C12", "#121B28")
+    fun holidayCellHex(context: Context): String = pickSurface(context, "#F7ECEC", "#160C10", "#1D151C")
+    fun todayCellHex(context: Context): String = pickSurface(context, "#E3EFF8", "#0D1928", "#142538")
+    fun heroStartHex(context: Context): String = pickSurface(context, "#E6F0F8", "#101722", "#172436")
+    fun heroEndHex(context: Context): String = pickSurface(context, "#EBF3F1", "#090C12", "#111B26")
 
-    // === Tekstit & korostus ===
+    // === Tekstit & korostus (hillitty pohjoismainen slate-paletti) ===
     fun textPrimaryHex(context: Context): String = if (isLight(context)) "#0F172A" else "#F1F5F9"
     fun textStrongHex(context: Context): String = if (isLight(context)) "#0F172A" else "#FFFFFF"
     fun textSoftHex(context: Context): String = if (isLight(context)) "#1E293B" else "#E2E8F0"
     fun textSecondaryHex(context: Context): String = if (isLight(context)) "#334155" else "#CBD5E1"
     fun textMutedHex(context: Context): String = if (isLight(context)) "#64748B" else "#94A3B8"
     fun textHintHex(context: Context): String = if (isLight(context)) "#94A3B8" else "#64748B"
+    fun onAccentTextHex(): String = "#FFFFFF"
+    fun transparentHex(): String = "#00000000"
 
-    fun accentHex(context: Context): String = if (isLight(context)) "#0284C7" else "#38BDF8"
-    fun accentSoftHex(context: Context): String = if (isLight(context)) "#0369A1" else "#7DD3FC"
-    fun accentAltHex(context: Context): String = if (isLight(context)) "#D97706" else "#F59E0B"
+    fun accentHex(context: Context): String = if (isLight(context)) "#256B9A" else "#5CA4D6"
+    fun accentSoftHex(context: Context): String = if (isLight(context)) "#1F5A82" else "#85BBE0"
+    fun accentAltHex(context: Context): String = if (isLight(context)) "#A6762C" else "#CFA054"
 
-    fun weekendTextHex(context: Context): String = if (isLight(context)) "#2563EB" else "#93C5FD"
-    fun holidayTextHex(context: Context): String = if (isLight(context)) "#B84A4A" else "#F87171"
-    fun holidaySubTextHex(context: Context): String = if (isLight(context)) "#993A3A" else "#FCA5A5"
+    fun weekendTextHex(context: Context): String = if (isLight(context)) "#33629C" else "#8EB4DE"
+    fun holidayTextHex(context: Context): String = if (isLight(context)) "#9E4B4B" else "#D48A8A"
+    fun holidaySubTextHex(context: Context): String = if (isLight(context)) "#8A4141" else "#DEB0B0"
     fun otherMonthTextHex(context: Context): String = if (isLight(context)) "#94A3B8" else "#64748B"
-    fun otherMonthWeekendTextHex(context: Context): String = if (isLight(context)) "#93B4E8" else "#556B85"
-    fun otherMonthHolidayTextHex(context: Context): String = if (isLight(context)) "#DBA0A6" else "#8C4A52"
+    fun otherMonthWeekendTextHex(context: Context): String = if (isLight(context)) "#93B0D6" else "#556B85"
+    fun otherMonthHolidayTextHex(context: Context): String = if (isLight(context)) "#C99DA0" else "#855359"
     fun todayCircleTextHex(context: Context): String = if (isLight(context)) "#FFFFFF" else "#09101A"
     fun sheetHandleHex(context: Context): String = if (isLight(context)) "#260F172A" else "#38FFFFFF"
-    fun rippleAccentHex(context: Context): String = if (isLight(context)) "#220284C7" else "#2A38BDF8"
+    fun rippleAccentHex(context: Context): String = if (isLight(context)) "#22256B9A" else "#2A5CA4D6"
+    fun whiteRippleHex(): String = "#38FFFFFF"
+    fun subtleWhiteStrokeHex(): String = "#26FFFFFF"
+    fun positiveRippleHex(context: Context): String = if (isLight(context)) "#262D6F56" else "#3363A689"
+    fun negativeRippleHex(context: Context): String = if (isLight(context)) "#269E4B4B" else "#33C47A7A"
+    fun neutralRippleHex(context: Context): String = if (isLight(context)) "#2064748B" else "#2294A3B8"
 
     // === Tilapillerit (Triple: bgHex, borderHex, textHex) ===
     fun positiveColors(context: Context): Triple<String, String, String> =
-        if (isLight(context)) Triple("#DCFCE7", "#86EFAC", "#15803D")
-        else Triple("#102C24", "#4422C55E", "#4ADE80")
+        if (isLight(context)) Triple("#E4F0EA", "#9CC4B0", "#246148")
+        else Triple("#132620", "#445A9E80", "#7AB89B")
 
     fun negativeColors(context: Context): Triple<String, String, String> =
-        if (isLight(context)) Triple("#FEE2E2", "#FCA5A5", "#993A3A")
-        else Triple("#321820", "#44F87171", "#F87171")
+        if (isLight(context)) Triple("#F5E6E6", "#D4A5A5", "#8F4242")
+        else Triple("#2C191E", "#44C47A7A", "#D48A8A")
 
     fun warningColors(context: Context): Triple<String, String, String> =
-        if (isLight(context)) Triple("#FEF3C7", "#FCD34D", "#B45309")
-        else Triple("#332310", "#55F59E0B", "#FEF3C7")
+        if (isLight(context)) Triple("#F6EFE0", "#D8BE86", "#8F6524")
+        else Triple("#2B2214", "#55C79A4B", "#E2C78E")
 
     fun warningIconHex(context: Context): String =
-        if (isLight(context)) "#D97706" else "#FBBF24"
+        if (isLight(context)) "#A6762C" else "#CFA054"
 
     fun commentColors(context: Context): Triple<String, String, String> =
-        if (isLight(context)) Triple("#FEF9C3", "#FACC15", "#854D0E")
-        else Triple("#2A2210", "#55F59E0B", "#FDE68A")
+        if (isLight(context)) Triple("#F5F0DF", "#D6C285", "#785D22")
+        else Triple("#272115", "#55C7A552", "#E5D29A")
 
     fun requestColors(context: Context): Triple<String, String, String> =
-        if (isLight(context)) Triple("#F3E8FF", "#C084FC", "#6B21A8")
-        else Triple("#2E1F47", "#668B5CF6", "#EDE9FE")
+        if (isLight(context)) Triple("#EFEAF7", "#BFAEDB", "#5E4785")
+        else Triple("#251E36", "#558E74B8", "#CEC0E6")
 
     fun infoColors(context: Context): Triple<String, String, String> =
-        if (isLight(context)) Triple("#E0F2FE", "#7DD3FC", "#0369A1")
-        else Triple("#152A44", "#5538BDF8", "#7DD3FC")
+        if (isLight(context)) Triple("#E4EFF7", "#97BED9", "#225D85")
+        else Triple("#162638", "#555CA4D6", "#8DC2E6")
 
-    fun positiveTextHex(context: Context): String = if (isLight(context)) "#15803D" else "#4ADE80"
-    fun negativeTextHex(context: Context): String = if (isLight(context)) "#B84A4A" else "#F87171"
+    fun positiveTextHex(context: Context): String = if (isLight(context)) "#246148" else "#7AB89B"
+    fun negativeTextHex(context: Context): String = if (isLight(context)) "#9E4B4B" else "#D48A8A"
+    fun positiveAccentHex(context: Context): String = if (isLight(context)) "#2D6F56" else "#63A689"
+    fun negativeAccentHex(context: Context): String = if (isLight(context)) "#9E4B4B" else "#C97878"
+    fun warningAccentHex(context: Context): String = if (isLight(context)) "#A6762C" else "#CFA054"
+    fun compensationDotHex(context: Context): String = if (isLight(context)) "#2E786E" else "#5EA398"
+    fun commentDotHex(context: Context): String = warningAccentHex(context)
+    fun otherLocationStrokeHex(context: Context): String = warningAccentHex(context)
+
+    // === Painikegradientit & semanttiset napit ===
+    fun primaryButtonGradient(context: Context): Pair<String, String> =
+        if (isLight(context)) "#2B74A6" to "#1E5C87" else "#2F7AA8" to "#225F88"
+
+    fun fabGradient(context: Context): Pair<String, String> =
+        if (isLight(context)) "#317DB0" to "#215E8A" else "#3380B2" to "#23628E"
+
+    fun positiveButtonGradient(context: Context): Pair<String, String> =
+        if (isLight(context)) "#2D6F56" to "#225944" else "#2E7359" to "#235B46"
+
+    fun negativeButtonGradient(context: Context): Pair<String, String> =
+        if (isLight(context)) "#9E4B4B" to "#823B3B" else "#9A4A4A" to "#7E3B3B"
+
+    fun warningButtonGradient(context: Context): Pair<String, String> =
+        if (isLight(context)) "#B07D32" to "#8F6324" else "#A8772E" to "#875D21"
+
+    fun primaryButtonBg(context: Context, radiusDp: Float = 12f): Drawable {
+        val (s, e) = primaryButtonGradient(context)
+        return rippleGradientRoundedBg(context, s, e, radiusDp)
+    }
+
+    fun positiveButtonBg(context: Context, radiusDp: Float = 12f): Drawable {
+        val (s, e) = positiveButtonGradient(context)
+        return rippleGradientRoundedBg(context, s, e, radiusDp)
+    }
+
+    fun negativeButtonBg(context: Context, radiusDp: Float = 12f): Drawable {
+        val (s, e) = negativeButtonGradient(context)
+        return rippleGradientRoundedBg(context, s, e, radiusDp)
+    }
+
+    fun warningButtonBg(context: Context, radiusDp: Float = 12f): Drawable {
+        val (s, e) = warningButtonGradient(context)
+        return rippleGradientRoundedBg(context, s, e, radiusDp)
+    }
+
+    fun dangerOutlineButtonBg(context: Context, radiusDp: Float = 12f): Drawable {
+        val (negBg, negBd, _) = negativeColors(context)
+        return rippleHairlineBg(context, negBg, radiusDp, negativeRippleHex(context), negBd)
+    }
+
+    fun fabStrokeHex(context: Context): String = if (isAmoled(context)) "#44FFFFFF" else "#26FFFFFF"
+    fun fabSpotShadowHex(context: Context): String = if (isLight(context)) "#66256B9A" else "#99256B9A"
+    fun fabAmbientShadowHex(context: Context): String = if (isLight(context)) "#33256B9A" else "#4D256B9A"
+
+    // === Kalenteri-, haku-, lisä- ja bannerivärit ===
+    fun allowanceEveningDotHex(context: Context): String = warningAccentHex(context)
+    fun allowanceNightDotHex(context: Context): String = if (isLight(context)) "#6D5494" else "#9D84C2"
+    fun allowanceSaturdayDotHex(context: Context): String = accentHex(context)
+    fun allowanceSundayDotHex(context: Context): String = negativeAccentHex(context)
+
+    fun requestStatusAccentHex(context: Context, statusCode: Int): String = when (statusCode) {
+        50 -> positiveAccentHex(context)
+        40 -> warningAccentHex(context)
+        80 -> negativeAccentHex(context)
+        else -> accentHex(context)
+    }
+
+    fun vacationBadgeBgHex(context: Context): String = if (isLight(context)) "#2C6E56" else "#27634E"
+    fun sickBadgeBgHex(context: Context): String = if (isLight(context)) "#8A4141" else "#7E3A3E"
+    fun sickPlannedCellBgHex(context: Context): String = if (isLight(context)) "#F5E6E6" else "#663136"
+    fun sickPlannedCellBorderHex(context: Context): String = if (isLight(context)) "#D4A5A5" else "#55C47A7A"
+    fun sickSubTextHex(): String = "#E8C5C5"
+    fun otherAbsenceBadgeBgHex(context: Context): String = if (isLight(context)) "#475569" else "#364457"
+    fun otherAbsenceBadgeFgHex(): String = "#F1F5F9"
+    fun darkBadgeTextHex(): String = "#0B111A"
+
+    fun demoBannerHex(context: Context): String = if (isLight(context)) "#9E6E2B" else "#8E6225"
+    fun pastFetchBannerHex(context: Context): String = if (isAmoled(context)) "#1F5478" else "#26658E"
+    fun activeChipBgHex(context: Context): String = if (isLight(context)) "#256B9A" else "#2A6F9C"
+    fun syncActionButtonColors(context: Context): Triple<String, String, String> =
+        Triple(activeChipBgHex(context), accentHex(context), onAccentTextHex())
+    fun updateBannerButtonColors(context: Context): Triple<String, String, String> =
+        Triple(demoBannerHex(context), warningIconHex(context), onAccentTextHex())
+    fun notificationStampAccentHex(isEnding: Boolean): String = if (isEnding) "#A85D32" else "#2D6F56"
+
+    // === Kytkimet & värivalitsinpallukat ===
+    fun switchThumbOffHex(context: Context): String = if (isLight(context)) "#FFFFFF" else "#94A3B8"
+    fun switchTrackOnHex(context: Context): String = if (isLight(context)) "#B8D6EA" else "#23415C"
+    fun switchTrackOffHex(context: Context): String = if (isLight(context)) "#CBD5E1" else "#233040"
+    fun dotActiveStrokeHex(context: Context): String = if (isLight(context)) "#0F172A" else "#FFFFFF"
+    fun dotIdleStrokeHex(context: Context): String = if (isLight(context)) "#330F172A" else "#33FFFFFF"
+    fun calendarDotStrokeHex(context: Context): String = if (isLight(context)) "#260F172A" else "#33FFFFFF"
+
+    // === Vuosikoosteen kaaviot & PDF-tuloste ===
+    fun unitChartPalette(context: Context): IntArray {
+        val hexes = if (isLight(context)) {
+            arrayOf("#3B6E9C", "#2F7E74", "#B08338", "#755A99", "#A85562", "#56657A")
+        } else {
+            arrayOf("#5B8FB8", "#4D9B91", "#C79C52", "#957BB8", "#C47480", "#76879C")
+        }
+        return IntArray(hexes.size) { parseColorCached(hexes[it]) }
+    }
+
+    data class PdfPrintColors(
+        val title: Int,
+        val subtitle: Int,
+        val section: Int,
+        val body: Int,
+        val bold: Int,
+        val line: Int
+    )
+
+    fun pdfPrintColors(): PdfPrintColors = PdfPrintColors(
+        title = parseColorCached("#0F172A"),
+        subtitle = parseColorCached("#475569"),
+        section = parseColorCached("#256B9A"),
+        body = parseColorCached("#1E293B"),
+        bold = parseColorCached("#0F172A"),
+        line = parseColorCached("#CBD5E1")
+    )
 
     fun dp(context: Context, value: Int): Int {
         return TypedValue.applyDimension(
@@ -541,9 +666,9 @@ object UiStyleHelper {
         startHex: String,
         endHex: String,
         radiusDp: Float,
-        rippleHex: String = "#44FFFFFF",
+        rippleHex: String = whiteRippleHex(),
         orientation: GradientDrawable.Orientation = GradientDrawable.Orientation.TOP_BOTTOM,
-        strokeHex: String? = "#26FFFFFF"
+        strokeHex: String? = subtleWhiteStrokeHex()
     ): Drawable = wrapRipple(
         context,
         gradientRoundedBg(context, startHex, endHex, radiusDp, orientation, strokeHex),
@@ -738,10 +863,11 @@ object UiStyleHelper {
         paddingDp: Int = 3
     ) : FrameLayout(context) {
         private val indicatorView = View(context).apply {
+            val (gStart, gEnd) = primaryButtonGradient(context)
             background = gradientRoundedBg(
                 context = context,
-                startHex = "#2090D8",
-                endHex = "#1675B5",
+                startHex = gStart,
+                endHex = gEnd,
                 radiusDp = 9f,
                 orientation = GradientDrawable.Orientation.TOP_BOTTOM,
                 strokeHex = null
@@ -1204,9 +1330,9 @@ object UiStyleHelper {
             ConfirmStyle.ACCENT -> accentHex(context)
         }
         val (gradStart, gradEnd) = when (style) {
-            ConfirmStyle.DANGER -> "#B84A4A" to "#993A3A"
-            ConfirmStyle.WARNING -> "#D97706" to "#B45309"
-            ConfirmStyle.ACCENT -> "#2090D8" to "#1675B5"
+            ConfirmStyle.DANGER -> negativeButtonGradient(context)
+            ConfirmStyle.WARNING -> warningButtonGradient(context)
+            ConfirmStyle.ACCENT -> primaryButtonGradient(context)
         }
 
         val root = LinearLayout(context).apply {

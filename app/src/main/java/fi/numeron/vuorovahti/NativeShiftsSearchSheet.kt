@@ -260,7 +260,7 @@ internal fun NativeShiftsView.showShiftSearchSheet() {
         for ((k, b) in filterButtons) {
             val active = (!isTextSearch && k == selectedFilter)
             b.background = if (active) {
-                UiStyleHelper.rippleHairlineBg(context, "#1982C4", 99f, "#44FFFFFF", strokeHex = null)
+                UiStyleHelper.rippleHairlineBg(context, UiStyleHelper.activeChipBgHex(context), 99f, UiStyleHelper.whiteRippleHex(), strokeHex = null)
             } else {
                 UiStyleHelper.rippleHairlineBg(context, chipBg, 99f, strokeHex = null)
             }
@@ -391,7 +391,7 @@ internal fun NativeShiftsView.showShiftSearchSheet() {
                         val cleaned = cleanSearchAbsenceTitle(a.title)
                         if (dateHit || cleaned.lowercase().contains(qLower)) {
                             if (matchedParts.isEmpty()) {
-                                badgeHex = if (a.kind == "sick") "#C95B5B" else "#16A34A"
+                                badgeHex = if (a.kind == "sick") UiStyleHelper.negativeAccentHex(context) else UiStyleHelper.positiveAccentHex(context)
                             }
                             matchedParts.add(cleaned)
                         }
@@ -403,13 +403,13 @@ internal fun NativeShiftsView.showShiftSearchSheet() {
                     val cTrim = c.trim()
                     if (cTrim.isEmpty()) continue
                     if (dateHit || cTrim.lowercase().contains(qLower) || qLower.contains("komm") || qLower.contains("comm") || qLower.contains("numeron")) {
-                        if (matchedParts.isEmpty()) badgeHex = "#38BDF8"
+                        if (matchedParts.isEmpty()) badgeHex = UiStyleHelper.accentHex(context)
                         matchedParts.add(DemoModeHelper.str(context, R.string.search_prefix_numeron_comment, cTrim.take(64)))
                         matchedDayComment = true
                     }
                 }
                 if (!matchedDayComment && day?.hasCommentCircle == true && (qLower.contains("komm") || qLower.contains("comm") || qLower.contains("numeron"))) {
-                    if (matchedParts.isEmpty()) badgeHex = "#38BDF8"
+                    if (matchedParts.isEmpty()) badgeHex = UiStyleHelper.accentHex(context)
                     matchedParts.add(
                         DemoModeHelper.str(
                             context,
@@ -420,7 +420,7 @@ internal fun NativeShiftsView.showShiftSearchSheet() {
                 }
 
                 if (note.isNotEmpty() && (dateHit || note.lowercase().contains(qLower) || qLower.contains("muist") || qLower.contains("note") || qLower.contains("komm") || qLower.contains("oma"))) {
-                    if (matchedParts.isEmpty()) badgeHex = "#F59E0B"
+                    if (matchedParts.isEmpty()) badgeHex = UiStyleHelper.commentDotHex(context)
                     matchedParts.add(DemoModeHelper.str(context, R.string.search_prefix_own_note, note.take(64)))
                 }
 
@@ -428,7 +428,7 @@ internal fun NativeShiftsView.showShiftSearchSheet() {
                     val amtStr = ShiftAllowanceHelper.formatEuros(comp.amountEuros, en)
                     val compHay = "$amtStr ${comp.label}".lowercase()
                     if (dateHit || compHay.contains(qLower) || qLower.contains("korv") || qLower.contains("häly")) {
-                        if (matchedParts.isEmpty()) badgeHex = "#10B981"
+                        if (matchedParts.isEmpty()) badgeHex = UiStyleHelper.compensationDotHex(context)
                         val lbl = if (comp.label.isNotBlank()) " • ${comp.label}" else ""
                         matchedParts.add("+$amtStr$lbl")
                     }
@@ -516,7 +516,7 @@ internal fun NativeShiftsView.showShiftSearchSheet() {
                 val wk = s.get(wf.weekOfWeekBasedYear())
                 val title = "${s.format(FMT_SHORT_DATE)}–${sun.format(FMT_DATE_SINGLE)}"
                 val sub = DemoModeHelper.str(context, R.string.search_wk_free_weekend, wk)
-                rows.add(SearchRow(s, title, sub, "#22C55E"))
+                rows.add(SearchRow(s, title, sub, UiStyleHelper.positiveAccentHex(context)))
             }
         } else if (selectedFilter == "LEAVES") {
             val leaveDays = loadedDaysMap.entries
@@ -548,7 +548,7 @@ internal fun NativeShiftsView.showShiftSearchSheet() {
                     } else {
                         "${startEntry.key.format(FMT_SHORT_DATE)}–${endDate.format(FMT_DATE_SINGLE)}"
                     }
-                    val badge = if (firstAbs.kind == "sick") "#C95B5B" else "#16A34A"
+                    val badge = if (firstAbs.kind == "sick") UiStyleHelper.negativeAccentHex(context) else UiStyleHelper.positiveAccentHex(context)
                     leaveRows.add(SearchRow(startEntry.key, title, baseTitle, badge))
                 }
                 idx = nextIdx
@@ -584,12 +584,7 @@ internal fun NativeShiftsView.showShiftSearchSheet() {
                 } else {
                     "$typeLabel$timeStr"
                 }
-                val badgeHex = when (ShiftRequestsHelper.resolveStatusCode(item.statusCode, item.statusDescription)) {
-                    50 -> "#22C55E"
-                    40 -> "#F59E0B"
-                    80 -> "#C95B5B"
-                    else -> accentHex
-                }
+                val badgeHex = UiStyleHelper.requestStatusAccentHex(context, ShiftRequestsHelper.resolveStatusCode(item.statusCode, item.statusDescription))
                 val targetJump = if (selectedScope == "UPCOMING" && sDate.isBefore(today)) today else sDate
                 rows.add(SearchRow(targetJump, rangeTitle, sub, badgeHex))
             }
@@ -631,7 +626,7 @@ internal fun NativeShiftsView.showShiftSearchSheet() {
                         )
                     )
                 }
-                val badge = if (note.isNotEmpty()) "#F59E0B" else "#38BDF8"
+                val badge = if (note.isNotEmpty()) UiStyleHelper.commentDotHex(context) else UiStyleHelper.accentHex(context)
                 val sub = (listOf(shiftPart) + textParts).filter { it.isNotBlank() }.joinToString(" • ")
                 rows.add(SearchRow(d, "$dow ${d.format(FMT_DATE_SINGLE)}", sub, badge))
             }
@@ -643,7 +638,7 @@ internal fun NativeShiftsView.showShiftSearchSheet() {
                 val dow = weekdaysShort[d.dayOfWeek.value - 1]
                 val amtStr = "+${ShiftAllowanceHelper.formatEuros(comp.amountEuros, en)}"
                 val sub = if (comp.label.isNotBlank()) "$amtStr • ${comp.label}" else amtStr
-                rows.add(SearchRow(d, "$dow ${d.format(FMT_DATE_SINGLE)}", sub, "#10B981"))
+                rows.add(SearchRow(d, "$dow ${d.format(FMT_DATE_SINGLE)}", sub, UiStyleHelper.compensationDotHex(context)))
             }
         } else if (selectedFilter == "OTHER_UNIT") {
             val sortedDates = sortDatesByScope(loadedDaysMap.keys.filter { matchesDateScope(it) })

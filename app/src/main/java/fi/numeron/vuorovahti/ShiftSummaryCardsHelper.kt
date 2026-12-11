@@ -204,10 +204,10 @@ object ShiftSummaryCardsHelper {
                 box.addView(r, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
             }
 
-            addRow(DemoModeHelper.str(context, R.string.ui_01a2b3ff), summary.eveningMinutes, "#F59E0B", euroEst?.eveningEuros)
-            addRow(DemoModeHelper.str(context, R.string.ui_b9dc9dcb), summary.nightMinutes, "#A855F7", euroEst?.nightEuros)
-            addRow(DemoModeHelper.str(context, R.string.ui_1ae30146), summary.saturdayMinutes, "#38BDF8", euroEst?.saturdayEuros)
-            addRow(DemoModeHelper.str(context, R.string.ui_3faf5537), summary.sundayMinutes, "#F87171", euroEst?.sundayEuros)
+            addRow(DemoModeHelper.str(context, R.string.ui_01a2b3ff), summary.eveningMinutes, UiStyleHelper.allowanceEveningDotHex(context), euroEst?.eveningEuros)
+            addRow(DemoModeHelper.str(context, R.string.ui_b9dc9dcb), summary.nightMinutes, UiStyleHelper.allowanceNightDotHex(context), euroEst?.nightEuros)
+            addRow(DemoModeHelper.str(context, R.string.ui_1ae30146), summary.saturdayMinutes, UiStyleHelper.allowanceSaturdayDotHex(context), euroEst?.saturdayEuros)
+            addRow(DemoModeHelper.str(context, R.string.ui_3faf5537), summary.sundayMinutes, UiStyleHelper.allowanceSundayDotHex(context), euroEst?.sundayEuros)
 
             if (extraCompTotal > 0.0) {
                 shownRows++
@@ -219,7 +219,7 @@ object ShiftSummaryCardsHelper {
                 val compDot = View(context).apply {
                     background = GradientDrawable().apply {
                         shape = GradientDrawable.OVAL
-                        setColor(UiStyleHelper.parseColorCached("#10B981"))
+                        setColor(UiStyleHelper.parseColorCached(UiStyleHelper.compensationDotHex(context)))
                     }
                 }
                 compRow.addView(
@@ -423,7 +423,7 @@ object ShiftSummaryCardsHelper {
             setTextColor(Color.WHITE)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
             setTypeface(typeface, Typeface.BOLD)
-            background = UiStyleHelper.rippleGradientRoundedBg(context, "#2090D8", "#1675B5", 12f)
+            background = UiStyleHelper.primaryButtonBg(context, 12f)
             setOnClickListener {
                 UiStyleHelper.performTickHaptic(it)
                 confirmDialog.dismiss()
@@ -655,7 +655,7 @@ object ShiftSummaryCardsHelper {
             setTextColor(Color.WHITE)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
             setTypeface(typeface, Typeface.BOLD)
-            background = UiStyleHelper.rippleGradientRoundedBg(context, "#2090D8", "#1675B5", 10f)
+            background = UiStyleHelper.primaryButtonBg(context, 10f)
             setOnClickListener {
                 UiStyleHelper.performTickHaptic(it)
                 val parsed = ShiftDomainUtils.parsePositiveDecimal(editAmount.text?.toString())

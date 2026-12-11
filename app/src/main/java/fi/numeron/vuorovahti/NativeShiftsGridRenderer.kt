@@ -126,13 +126,13 @@ internal fun NativeShiftsView.renderCalendarGridInternal() {
     val accentColor = UiStyleHelper.parseColorCached(accentHex)
     val positiveTextColor = UiStyleHelper.parseColorCached(UiStyleHelper.positiveTextHex(context))
     val negativeTextColor = UiStyleHelper.parseColorCached(UiStyleHelper.negativeTextHex(context))
-    val commentDotColor = UiStyleHelper.parseColorCached("#F59E0B")
-    val compDotColor = UiStyleHelper.parseColorCached("#10B981")
-    val sickSubTextColor = UiStyleHelper.parseColorCached("#FECACA")
-    val vacBgColor = UiStyleHelper.parseColorCached("#15803D")
-    val sickBgColor = UiStyleHelper.parseColorCached("#993A3A")
-    val otherAbsBgColor = UiStyleHelper.parseColorCached("#334155")
-    val otherAbsFgColor = UiStyleHelper.parseColorCached("#F1F5F9")
+    val commentDotColor = UiStyleHelper.parseColorCached(UiStyleHelper.commentDotHex(context))
+    val compDotColor = UiStyleHelper.parseColorCached(UiStyleHelper.compensationDotHex(context))
+    val sickSubTextColor = UiStyleHelper.parseColorCached(UiStyleHelper.sickSubTextHex())
+    val vacBgColor = UiStyleHelper.parseColorCached(UiStyleHelper.vacationBadgeBgHex(context))
+    val sickBgColor = UiStyleHelper.parseColorCached(UiStyleHelper.sickBadgeBgHex(context))
+    val otherAbsBgColor = UiStyleHelper.parseColorCached(UiStyleHelper.otherAbsenceBadgeBgHex(context))
+    val otherAbsFgColor = UiStyleHelper.parseColorCached(UiStyleHelper.otherAbsenceBadgeFgHex())
 
     // Pehmeä viikonpäiväotsikkorivi ilman raskaita ristikon pystyviivoja
     val headerRow = LinearLayout(context).apply {
@@ -884,7 +884,7 @@ internal fun NativeShiftsView.renderCalendarGridInternal() {
                         background = if (isLightSick) {
                             UiStyleHelper.hairlineBg(context, negBg, 6f, negBd)
                         } else {
-                            UiStyleHelper.hairlineBg(context, "#853232", 6f, "#66F87171")
+                            UiStyleHelper.hairlineBg(context, UiStyleHelper.sickPlannedCellBgHex(context), 6f, UiStyleHelper.sickPlannedCellBorderHex(context))
                         }
                         setPadding(dp(2), dp(3), dp(2), dp(3))
                         alpha = contentAlpha

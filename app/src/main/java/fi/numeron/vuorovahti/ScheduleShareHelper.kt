@@ -84,7 +84,7 @@ object ScheduleShareHelper {
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
                 setTypeface(typeface, Typeface.BOLD)
                 background = if (primary) {
-                    UiStyleHelper.rippleGradientRoundedBg(context, "#2090D8", "#1675B5", 12f)
+                    UiStyleHelper.primaryButtonBg(context, 12f)
                 } else {
                     UiStyleHelper.rippleHairlineBg(context, btnBg, 12f)
                 }
@@ -347,7 +347,7 @@ object ScheduleShareHelper {
         val showHolidays = prefs.getBoolean("show_finnish_holidays", true)
         val highlightOther = DemoModeHelper.isHighlightOtherLocationEnabled(context)
         val homeUnit = DemoModeHelper.resolveHomeUnitName(context)
-        val otherLocStrokeColor = UiStyleHelper.parseColorCached("#F59E0B")
+        val otherLocStrokeColor = UiStyleHelper.parseColorCached(UiStyleHelper.otherLocationStrokeHex(context))
         val tintedShifts = UiStyleHelper.isTintedShifts(context)
         val isLightPng = UiStyleHelper.isLight(context)
 
@@ -368,10 +368,10 @@ object ScheduleShareHelper {
         val otherMonthTextColor = UiStyleHelper.parseColorCached(UiStyleHelper.otherMonthTextHex(context))
         val holidayTextColor = UiStyleHelper.parseColorCached(UiStyleHelper.holidayTextHex(context))
         val holidaySubTextColor = UiStyleHelper.parseColorCached(UiStyleHelper.holidaySubTextHex(context))
-        val darkBadgeTextColor = UiStyleHelper.parseColorCached("#0B111A")
-        val vacBgColor = UiStyleHelper.parseColorCached("#15803D")
-        val sickBgColor = UiStyleHelper.parseColorCached("#993A3A")
-        val otherAbsBgColor = UiStyleHelper.parseColorCached("#334155")
+        val darkBadgeTextColor = UiStyleHelper.parseColorCached(UiStyleHelper.darkBadgeTextHex())
+        val vacBgColor = UiStyleHelper.parseColorCached(UiStyleHelper.vacationBadgeBgHex(context))
+        val sickBgColor = UiStyleHelper.parseColorCached(UiStyleHelper.sickBadgeBgHex(context))
+        val otherAbsBgColor = UiStyleHelper.parseColorCached(UiStyleHelper.otherAbsenceBadgeBgHex(context))
 
         val gridStart = startDate.with(DayOfWeek.MONDAY)
         val gridEnd = endDate.with(DayOfWeek.SUNDAY)

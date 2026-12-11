@@ -441,7 +441,7 @@ object YearlyReportHelper {
             setTextColor(Color.WHITE)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
             setTypeface(typeface, Typeface.BOLD)
-            background = UiStyleHelper.rippleGradientRoundedBg(context, "#2090D8", "#1675B5", 10f)
+            background = UiStyleHelper.primaryButtonBg(context, 10f)
             setOnClickListener {
                 UiStyleHelper.performTickHaptic(it)
                 val parsed = ShiftDomainUtils.parsePositiveDecimal(editKm.text?.toString())
@@ -644,14 +644,7 @@ object YearlyReportHelper {
         }
     }
 
-    private val UNIT_CHART_PALETTE = intArrayOf(
-        Color.parseColor("#2563EB"),
-        Color.parseColor("#0D9488"),
-        Color.parseColor("#D97706"),
-        Color.parseColor("#7C3AED"),
-        Color.parseColor("#E11D48"),
-        Color.parseColor("#475569")
-    )
+
 
     @Volatile
     private var isExporting: Boolean = false
@@ -743,7 +736,7 @@ object YearlyReportHelper {
             setTextColor(Color.WHITE)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
             setTypeface(typeface, Typeface.BOLD)
-            background = UiStyleHelper.rippleGradientRoundedBg(context, "#2090D8", "#1675B5", 12f)
+            background = UiStyleHelper.primaryButtonBg(context, 12f)
             isEnabled = false
             alpha = 0.55f
         }
@@ -753,7 +746,7 @@ object YearlyReportHelper {
             setTextColor(Color.WHITE)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
             setTypeface(typeface, Typeface.BOLD)
-            background = UiStyleHelper.rippleGradientRoundedBg(context, "#16A34A", "#15803D", 12f)
+            background = UiStyleHelper.positiveButtonBg(context, 12f)
             isEnabled = false
             alpha = 0.55f
         }
@@ -934,16 +927,17 @@ object YearlyReportHelper {
                     background = UiStyleHelper.hairlineBg(context, altBg, 12f)
                     setPadding(dp(12), dp(10), dp(12), dp(8))
                 }
+                val unitChartPalette = UiStyleHelper.unitChartPalette(context)
                 val totalUnitMins = report.units.sumOf { it.totalMinutes }.coerceAtLeast(1)
                 val unitSegments = report.units.mapIndexed { idx, u ->
-                    UNIT_CHART_PALETTE[idx % UNIT_CHART_PALETTE.size] to u.totalMinutes.toFloat()
+                    unitChartPalette[idx % unitChartPalette.size] to u.totalMinutes.toFloat()
                 }
                 unitsBox.addView(
                     StackedBarView(context, unitSegments),
                     LayoutParams(LayoutParams.MATCH_PARENT, dp(12)).apply { bottomMargin = dp(9) }
                 )
                 for ((idx, u) in report.units.withIndex()) {
-                    val uColor = UNIT_CHART_PALETTE[idx % UNIT_CHART_PALETTE.size]
+                    val uColor = unitChartPalette[idx % unitChartPalette.size]
                     val uHours = PeriodBalanceManager.formatHoursDecimal(u.totalMinutes, en)
                     val uPct = Math.round((u.totalMinutes.toFloat() / totalUnitMins.toFloat()) * 100f)
                     val oneWayKm = commuteMap[u.unitName]
@@ -1273,14 +1267,6 @@ object YearlyReportHelper {
                     val grandKm = commuteRows.sumOf { it.third }
                     sb.appendLine("${DemoModeHelper.str(appCtx, R.string.yearly_commute_total_label)};;;${formatKm(grandKm, en)}")
                 }
-                sb.appendLine()
-                sb.appendLine(DemoModeHelper.str(appCtx, R.string.yearly_csv_shifts_header))
-                for (r in report.rows) {
-                    val hStr = PeriodBalanceManager.formatHoursDecimal(r.durationMinutes, en)
-                    sb.appendLine(
-                        "${r.date.format(ShiftDomainUtils.FMT_DATE_PADDED)};${r.startText};${r.endText};$hStr;${csvEscape(r.shiftType)};${csvEscape(r.unitName)};${csvEscape(r.note)}"
-                    )
-                }
                 val outDir = ShiftDomainUtils.sharedSchedulesDir(appCtx)
                 File(outDir, "vuosikooste-${report.year}.csv").apply {
                     writeText(sb.toString(), Charsets.UTF_8)
@@ -1324,31 +1310,32 @@ object YearlyReportHelper {
                     var canvas = page.canvas
                     var y = 52f
 
+                    val pdfColors = UiStyleHelper.pdfPrintColors()
                     val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                        color = Color.parseColor("#0F172A")
+                        color = pdfColors.title
                         textSize = 18f
                         typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
                     }
                     val subPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                        color = Color.parseColor("#475569")
+                        color = pdfColors.subtitle
                         textSize = 10.5f
                     }
                     val secPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                        color = Color.parseColor("#1D4ED8")
+                        color = pdfColors.section
                         textSize = 12f
                         typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
                     }
                     val bodyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                        color = Color.parseColor("#1E293B")
+                        color = pdfColors.body
                         textSize = 10.5f
                     }
                     val boldPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                        color = Color.parseColor("#0F172A")
+                        color = pdfColors.bold
                         textSize = 10.5f
                         typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
                     }
                     val linePaint = Paint().apply {
-                        color = Color.parseColor("#CBD5E1")
+                        color = pdfColors.line
                         strokeWidth = 1f
                     }
 
@@ -1431,26 +1418,6 @@ object YearlyReportHelper {
                         canvas.drawText(DemoModeHelper.str(appCtx, R.string.yearly_commute_total_label), margin, y, boldPaint)
                         canvas.drawText(formatKm(grandKmPdf, en), 280f, y, secPaint)
                         y += 16f
-                    }
-
-                    if (report.rows.isNotEmpty()) {
-                        y += 14f
-                        ensureSpace(40f)
-                        canvas.drawText(DemoModeHelper.str(appCtx, R.string.yearly_pdf_shifts_header), margin, y, secPaint)
-                        y += 16f
-                        canvas.drawLine(margin, y - 6f, pageW - margin, y - 6f, linePaint)
-                        for (r in report.rows) {
-                            ensureSpace(16f)
-                            val dateStr = r.date.format(ShiftDomainUtils.FMT_DATE_PADDED)
-                            val lineText = "$dateStr  ${r.startText}–${r.endText}  ${r.shiftType}  •  ${r.unitName.take(28)}"
-                            canvas.drawText(lineText, margin, y, bodyPaint)
-                            y += 14f
-                            if (r.note.isNotBlank()) {
-                                ensureSpace(14f)
-                                canvas.drawText("    ${r.note.take(70)}", margin, y, subPaint)
-                                y += 13f
-                            }
-                        }
                     }
 
                     pdf.finishPage(page)

@@ -179,13 +179,14 @@ class NativeRequestsView(
         btnAdd = ImageButton(context).apply {
             scaleType = ImageView.ScaleType.CENTER
             contentDescription = DemoModeHelper.str(context, R.string.ui_fb0e4405)
-            setImageDrawable(UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_plus, "#FFFFFF", 22))
-            background = UiStyleHelper.rippleGradientRoundedBg(context, "#259CE8", "#1368A3", 99f)
+            setImageDrawable(UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_plus, UiStyleHelper.onAccentTextHex(), 22))
+            val (fabStart, fabEnd) = UiStyleHelper.fabGradient(context)
+            background = UiStyleHelper.rippleGradientRoundedBg(context, fabStart, fabEnd, 99f)
             elevation = dp(12).toFloat()
             translationZ = dp(4).toFloat()
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                outlineSpotShadowColor = UiStyleHelper.parseColorCached("#990284C7")
-                outlineAmbientShadowColor = UiStyleHelper.parseColorCached("#550284C7")
+                outlineSpotShadowColor = UiStyleHelper.parseColorCached(UiStyleHelper.fabSpotShadowHex(context))
+                outlineAmbientShadowColor = UiStyleHelper.parseColorCached(UiStyleHelper.fabAmbientShadowHex(context))
             }
             outlineProvider = ViewOutlineProvider.BACKGROUND
             clipToOutline = true
@@ -220,23 +221,17 @@ class NativeRequestsView(
         filterSegmentBar.applyTheme(card)
         btnRefresh.setImageDrawable(UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_refresh, accent))
         btnRefresh.background = UiStyleHelper.rippleHairlineBg(context, headerBtn, 99f, strokeHex = null)
-        val isAmoled = UiStyleHelper.isAmoled(context)
-        val isLight = UiStyleHelper.isLight(context)
-        val fabStrokeHex = if (isAmoled) "#55FFFFFF" else "#26FFFFFF"
+        val (fabStartHex, fabEndHex) = UiStyleHelper.fabGradient(context)
         btnAdd.background = UiStyleHelper.rippleGradientRoundedBg(
             context = context,
-            startHex = "#259CE8",
-            endHex = "#1368A3",
+            startHex = fabStartHex,
+            endHex = fabEndHex,
             radiusDp = 99f,
-            strokeHex = fabStrokeHex
+            strokeHex = UiStyleHelper.fabStrokeHex(context)
         )
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            btnAdd.outlineSpotShadowColor = UiStyleHelper.parseColorCached(
-                if (isLight) "#990284C7" else "#CC0284C7"
-            )
-            btnAdd.outlineAmbientShadowColor = UiStyleHelper.parseColorCached(
-                if (isLight) "#550284C7" else "#660284C7"
-            )
+            btnAdd.outlineSpotShadowColor = UiStyleHelper.parseColorCached(UiStyleHelper.fabSpotShadowHex(context))
+            btnAdd.outlineAmbientShadowColor = UiStyleHelper.parseColorCached(UiStyleHelper.fabAmbientShadowHex(context))
         }
         updateSearchButtonStyle()
         updateFilterStyles(animate = false)
@@ -507,8 +502,8 @@ class NativeRequestsView(
         val headerBtn = UiStyleHelper.headerCellHex(context)
         val accent = UiStyleHelper.accentHex(context)
         if (hasActiveRequestFilters()) {
-            btnSearch.setImageDrawable(UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_search, "#FFFFFF"))
-            btnSearch.background = UiStyleHelper.rippleGradientRoundedBg(context, "#2090D8", "#1675B5", 99f)
+            btnSearch.setImageDrawable(UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_search, UiStyleHelper.onAccentTextHex()))
+            btnSearch.background = UiStyleHelper.primaryButtonBg(context, 99f)
         } else {
             btnSearch.setImageDrawable(UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_search, accent))
             btnSearch.background = UiStyleHelper.rippleHairlineBg(context, headerBtn, 99f, strokeHex = null)
@@ -646,7 +641,7 @@ class NativeRequestsView(
                     b.setTextColor(if (active) Color.WHITE else secondaryColor)
                     b.setTypeface(b.typeface, if (active) Typeface.BOLD else Typeface.NORMAL)
                     b.background = if (active) {
-                        UiStyleHelper.rippleGradientRoundedBg(context, "#2090D8", "#1675B5", 99f)
+                        UiStyleHelper.primaryButtonBg(context, 99f)
                     } else {
                         UiStyleHelper.rippleHairlineBg(context, chipBg, 99f)
                     }
@@ -710,7 +705,7 @@ class NativeRequestsView(
             setTextColor(Color.WHITE)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
             setTypeface(typeface, Typeface.BOLD)
-            background = UiStyleHelper.rippleGradientRoundedBg(context, "#2090D8", "#1675B5", 12f)
+            background = UiStyleHelper.primaryButtonBg(context, 12f)
             UiStyleHelper.attachPressScale(this)
             setOnClickListener { dialog.dismiss() }
         }
@@ -822,12 +817,7 @@ class NativeRequestsView(
                 80 -> Triple(negColors.first, negColors.second, negFgColor)
                 else -> Triple(infoColors.first, infoColors.second, infoFgColor)
             }
-            val barAccentHex = when (item.statusCode) {
-                50 -> "#22C55E"
-                40 -> "#F59E0B"
-                80 -> "#C95B5B"
-                else -> accentHex
-            }
+            val barAccentHex = UiStyleHelper.requestStatusAccentHex(context, item.statusCode)
 
             val cardOuter = LinearLayout(context).apply {
                 orientation = HORIZONTAL

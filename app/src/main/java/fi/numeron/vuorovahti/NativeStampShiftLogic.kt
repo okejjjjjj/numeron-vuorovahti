@@ -96,9 +96,9 @@ internal fun NativeStampView.updateShiftProgressBar(state: StampingPageState, in
     }
     txtShiftRemaining.text = statusLabel
     val fillColorHex = when {
-        remainingMins < 0L -> "#F59E0B"
-        ratio >= 0.85f -> "#22C55E"
-        else -> "#38BDF8"
+        remainingMins < 0L -> UiStyleHelper.warningAccentHex(context)
+        ratio >= 0.85f -> UiStyleHelper.positiveAccentHex(context)
+        else -> UiStyleHelper.accentHex(context)
     }
     shiftProgressFill.background = UiStyleHelper.roundedBg(context, fillColorHex, fillColorHex, 99f, 0)
 

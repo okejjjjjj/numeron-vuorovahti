@@ -594,7 +594,7 @@ internal object NativeBulletinsSheet {
                 setTextColor(Color.WHITE)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
                 setTypeface(typeface, Typeface.BOLD)
-                background = UiStyleHelper.rippleGradientRoundedBg(context, "#2090D8", "#1675B5", 12f)
+                background = UiStyleHelper.primaryButtonBg(context, 12f)
                 setOnClickListener {
                     UiStyleHelper.performTickHaptic(it)
                     navigatingToCalendar = true
@@ -637,7 +637,7 @@ internal object NativeBulletinsSheet {
             } else {
                 text = DemoModeHelper.str(context, R.string.ui_44ffe2dc)
                 setTextColor(UiStyleHelper.parseColorCached(negFg))
-                background = UiStyleHelper.rippleHairlineBg(context, negBg, 12f, "#33F87171", negBd)
+                background = UiStyleHelper.dangerOutlineButtonBg(context, 12f)
                 setOnClickListener {
                     UiStyleHelper.performTickHaptic(it)
                     hideBulletin(context, item)

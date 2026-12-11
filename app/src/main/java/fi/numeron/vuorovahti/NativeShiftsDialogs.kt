@@ -374,7 +374,7 @@ internal fun NativeShiftsView.showPeriodSummaryDialog(
                 setTextColor(UiStyleHelper.parseColorCached(negFg))
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
                 setTypeface(typeface, Typeface.BOLD)
-                background = UiStyleHelper.rippleHairlineBg(context, negBg, 10f, "#33F87171", negBd)
+                background = UiStyleHelper.dangerOutlineButtonBg(context, 10f)
                 setPadding(dp(8), dp(4), dp(8), dp(4))
                 minHeight = 0
                 minimumHeight = dp(36)
@@ -493,7 +493,7 @@ internal fun NativeShiftsView.showPeriodSummaryDialog(
         setTextColor(Color.WHITE)
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
         setTypeface(typeface, Typeface.BOLD)
-        background = UiStyleHelper.rippleGradientRoundedBg(context, "#2090D8", "#1675B5", 12f)
+        background = UiStyleHelper.primaryButtonBg(context, 12f)
         UiStyleHelper.attachPressScale(this)
         setOnClickListener {
             dialog.dismiss()
@@ -635,7 +635,7 @@ internal fun NativeShiftsView.showMonthJumpDialog() {
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
                     setTypeface(typeface, Typeface.BOLD)
                     background = if (isSelected) {
-                        UiStyleHelper.rippleGradientRoundedBg(context, "#2090D8", "#1675B5", 10f)
+                        UiStyleHelper.primaryButtonBg(context, 10f)
                     } else if (isCurrent) {
                         UiStyleHelper.rippleHairlineBg(context, altBg, 10f, strokeHex = UiStyleHelper.accentHex(context))
                     } else {

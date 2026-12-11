@@ -610,7 +610,7 @@ internal fun NativeRequestsView.openRequestFormSheetInternal(
             setTextColor(Color.WHITE)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
             setTypeface(typeface, Typeface.BOLD)
-            background = UiStyleHelper.rippleGradientRoundedBg(context, "#2090D8", "#1675B5", 12f)
+            background = UiStyleHelper.primaryButtonBg(context, 12f)
             UiStyleHelper.attachPressScale(this)
             visibility = if (activeState.canSave) View.VISIBLE else View.GONE
         }
@@ -621,7 +621,7 @@ internal fun NativeRequestsView.openRequestFormSheetInternal(
             setTextColor(UiStyleHelper.parseColorCached(negFg))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
             setTypeface(typeface, Typeface.BOLD)
-            background = UiStyleHelper.rippleHairlineBg(context, negBg, 12f, "#33F87171", negBd)
+            background = UiStyleHelper.dangerOutlineButtonBg(context, 12f)
             visibility = if (activeState.canDelete) View.VISIBLE else View.GONE
         }
 

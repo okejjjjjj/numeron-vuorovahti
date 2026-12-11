@@ -134,8 +134,7 @@ internal fun NativeStampView.showStampFormSheet(stampId: Long?) {
 
     val targetId = stampId ?: 0L
     val isEdit = targetId > 0L
-    val isLight = UiStyleHelper.isLight(context)
-    val sheetAccentHex = if (isEdit) UiStyleHelper.accentHex(context) else (if (isLight) "#16A34A" else "#22C55E")
+    val sheetAccentHex = if (isEdit) UiStyleHelper.accentHex(context) else UiStyleHelper.positiveAccentHex(context)
     val altBg = UiStyleHelper.headerCellHex(context)
     val primaryColor = UiStyleHelper.parseColorCached(UiStyleHelper.textPrimaryHex(context))
     val secondaryColor = UiStyleHelper.parseColorCached(UiStyleHelper.textSecondaryHex(context))
@@ -147,8 +146,8 @@ internal fun NativeStampView.showStampFormSheet(stampId: Long?) {
         setPadding(dp(20), dp(4), dp(20), dp(8))
     }
 
-    val greenAccentColor = UiStyleHelper.parseColorCached(if (isLight) "#16A34A" else "#22C55E")
-    val redAccentColor = UiStyleHelper.parseColorCached(if (isLight) "#B84A4A" else "#C95B5B")
+    val greenAccentColor = UiStyleHelper.parseColorCached(UiStyleHelper.positiveAccentHex(context))
+    val redAccentColor = UiStyleHelper.parseColorCached(UiStyleHelper.negativeAccentHex(context))
     val stampTitleTv = TextView(context).apply {
         text = (if (isEdit) {
             DemoModeHelper.str(context, R.string.ui_81b5c69c)
@@ -592,7 +591,7 @@ internal fun NativeStampView.showStampFormSheet(stampId: Long?) {
             setTextColor(Color.WHITE)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
             setTypeface(typeface, Typeface.BOLD)
-            background = UiStyleHelper.rippleGradientRoundedBg(context, "#16A34A", "#15803D", 12f)
+            background = UiStyleHelper.positiveButtonBg(context, 12f)
             UiStyleHelper.attachPressScale(this)
         }
         var lastDirOut: Boolean? = null
@@ -601,13 +600,15 @@ internal fun NativeStampView.showStampFormSheet(stampId: Long?) {
             val prevOut = lastDirOut
             lastDirOut = isOut
 
+            val (outStartHex, outEndHex) = UiStyleHelper.negativeButtonGradient(context)
+            val (inStartHex, inEndHex) = UiStyleHelper.positiveButtonGradient(context)
             val targetTitleCol = if (isOut) redAccentColor else greenAccentColor
-            val targetStartCol = UiStyleHelper.parseColorCached(if (isOut) "#B84A4A" else "#16A34A")
-            val targetEndCol = UiStyleHelper.parseColorCached(if (isOut) "#993A3A" else "#15803D")
+            val targetStartCol = UiStyleHelper.parseColorCached(if (isOut) outStartHex else inStartHex)
+            val targetEndCol = UiStyleHelper.parseColorCached(if (isOut) outEndHex else inEndHex)
             val finalSaveBg = if (isOut) {
-                UiStyleHelper.rippleGradientRoundedBg(context, "#B84A4A", "#993A3A", 12f)
+                UiStyleHelper.negativeButtonBg(context, 12f)
             } else {
-                UiStyleHelper.rippleGradientRoundedBg(context, "#16A34A", "#15803D", 12f)
+                UiStyleHelper.positiveButtonBg(context, 12f)
             }
 
             dirAccentAnimator?.cancel()
@@ -615,8 +616,8 @@ internal fun NativeStampView.showStampFormSheet(stampId: Long?) {
 
             if (animate && prevOut != null && prevOut != isOut) {
                 val fromTitleCol = stampTitleTv.currentTextColor
-                val fromStartCol = UiStyleHelper.parseColorCached(if (prevOut) "#B84A4A" else "#16A34A")
-                val fromEndCol = UiStyleHelper.parseColorCached(if (prevOut) "#993A3A" else "#15803D")
+                val fromStartCol = UiStyleHelper.parseColorCached(if (prevOut) outStartHex else inStartHex)
+                val fromEndCol = UiStyleHelper.parseColorCached(if (prevOut) outEndHex else inEndHex)
                 val radiusPx = UiStyleHelper.dpF(context, 12f)
                 val animGrad = GradientDrawable(
                     GradientDrawable.Orientation.TOP_BOTTOM,
@@ -631,7 +632,7 @@ internal fun NativeStampView.showStampFormSheet(stampId: Long?) {
                     setColor(Color.WHITE)
                 }
                 btnSaveSheet.background = RippleDrawable(
-                    ColorStateList.valueOf(UiStyleHelper.parseColorCached("#44FFFFFF")),
+                    ColorStateList.valueOf(UiStyleHelper.parseColorCached(UiStyleHelper.whiteRippleHex())),
                     animGrad,
                     mask
                 )
@@ -679,7 +680,7 @@ internal fun NativeStampView.showStampFormSheet(stampId: Long?) {
             setTextColor(UiStyleHelper.parseColorCached(negFg))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
             setTypeface(typeface, Typeface.BOLD)
-            background = UiStyleHelper.rippleHairlineBg(context, negBg, 12f, "#33F87171", negBd)
+            background = UiStyleHelper.dangerOutlineButtonBg(context, 12f)
             visibility = if (panelState.canDelete) View.VISIBLE else View.GONE
         }
 

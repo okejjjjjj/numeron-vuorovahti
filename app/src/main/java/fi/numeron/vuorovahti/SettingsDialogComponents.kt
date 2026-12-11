@@ -316,14 +316,14 @@ internal class SettingsUiKit(private val context: Context) {
                 arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
                 intArrayOf(
                     accentColor,
-                    UiStyleHelper.parseColorCached(if (isLight) "#FFFFFF" else "#94A3B8")
+                    UiStyleHelper.parseColorCached(UiStyleHelper.switchThumbOffHex(context))
                 )
             )
             trackTintList = ColorStateList(
                 arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
                 intArrayOf(
-                    UiStyleHelper.parseColorCached(if (isLight) "#BAE6FD" else "#1E3A5F"),
-                    UiStyleHelper.parseColorCached(if (isLight) "#CBD5E1" else "#233040")
+                    UiStyleHelper.parseColorCached(UiStyleHelper.switchTrackOnHex(context)),
+                    UiStyleHelper.parseColorCached(UiStyleHelper.switchTrackOffHex(context))
                 )
             )
             setOnCheckedChangeListener { swView, checked ->
@@ -389,8 +389,8 @@ internal class SettingsUiKit(private val context: Context) {
         initialRgb: Int,
         onPicked: (Int) -> Unit
     ): (Int) -> Unit {
-        val dotActiveStrokeColor = if (isLight) UiStyleHelper.parseColorCached("#0F172A") else Color.WHITE
-        val dotIdleStrokeColor = UiStyleHelper.parseColorCached(if (isLight) "#330F172A" else "#33FFFFFF")
+        val dotActiveStrokeColor = UiStyleHelper.parseColorCached(UiStyleHelper.dotActiveStrokeHex(context))
+        val dotIdleStrokeColor = UiStyleHelper.parseColorCached(UiStyleHelper.dotIdleStrokeHex(context))
         var currentRgb = initialRgb
         val nameOf: (Int) -> String = { rgb ->
             localizedColors.firstOrNull { it.rgb == rgb }?.toString() ?: ""
@@ -480,7 +480,7 @@ internal class SettingsUiKit(private val context: Context) {
     fun createCalendarColorDotDrawable(calColor: Int, sizeDp: Int = 10): Drawable {
         val px = dp(sizeDp)
         val resolved = if (calColor != 0) (calColor or (0xFF shl 24)) else accentColor
-        val stroke = UiStyleHelper.parseColorCached(if (isLight) "#260F172A" else "#33FFFFFF")
+        val stroke = UiStyleHelper.parseColorCached(UiStyleHelper.calendarDotStrokeHex(context))
         return GradientDrawable().apply {
             shape = GradientDrawable.OVAL
             setColor(resolved)
@@ -793,7 +793,7 @@ internal class SettingsUiKit(private val context: Context) {
                         setTextColor(Color.WHITE)
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
                         setTypeface(typeface, Typeface.BOLD)
-                        background = UiStyleHelper.rippleGradientRoundedBg(context, "#2090D8", "#1675B5", 12f)
+                        background = UiStyleHelper.primaryButtonBg(context, 12f)
                         setOnClickListener {
                             val parsed = customEt.text.toString().trim().toIntOrNull()
                             if (parsed != null) {
@@ -894,7 +894,7 @@ internal class SettingsUiKit(private val context: Context) {
             setTextColor(negTextColor)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
             setTypeface(typeface, Typeface.BOLD)
-            background = UiStyleHelper.rippleHairlineBg(context, themeNegBg, 12f, "#33F87171", themeNegBd)
+            background = UiStyleHelper.dangerOutlineButtonBg(context, 12f)
             setOnClickListener {
                 sheet.dismiss()
                 onDiscard()
@@ -906,7 +906,7 @@ internal class SettingsUiKit(private val context: Context) {
             setTextColor(Color.WHITE)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
             setTypeface(typeface, Typeface.BOLD)
-            background = UiStyleHelper.rippleGradientRoundedBg(context, "#16A34A", "#15803D", 12f)
+            background = UiStyleHelper.positiveButtonBg(context, 12f)
             UiStyleHelper.attachPressScale(this)
             setOnClickListener {
                 sheet.dismiss()

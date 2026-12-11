@@ -937,7 +937,7 @@
     <string name="backup_import_read_error">Could not read the selected file.</string>
     <string name="backup_import_invalid">The selected file is not a valid Numeron Vuorovahti backup.</string>
     <string name="backup_import_ok">Restored %1$d settings, %2$d notes, and %3$d period baselines.</string>
-    <string name="yearly_menu_action">Yearly &amp; commute report (CSV/PDF)</string>
+    <string name="yearly_menu_action">Yearly &amp; commute report</string>
     <string name="yearly_report_title">Yearly &amp; Commute Report</string>
     <string name="yearly_stat_worked_days">Worked days</string>
     <string name="yearly_stat_shifts_hours">Shifts &amp; hours</string>
@@ -946,7 +946,7 @@
     <string name="yearly_stat_sick_days">Sick leave days</string>
     <string name="yearly_stat_other_abs">Other absence days</string>
     <string name="yearly_stat_months_covered">Cached months in year</string>
-    <string name="yearly_units_header">Work units (for commuting / tax)</string>
+    <string name="yearly_units_header">Work units</string>
     <string name="yearly_unit_row_val">%1$d d • %2$s h</string>
     <string name="yearly_empty_hint">No cached shifts found for this year yet. Browse months in the calendar to include them.</string>
     <string name="yearly_cache_hint">Based on months cached locally in the app.</string>
@@ -958,8 +958,6 @@
     <string name="yearly_type_evening">Evening</string>
     <string name="yearly_type_night">Night</string>
     <string name="yearly_csv_units_header">Unit;Worked days;Shifts;Hours</string>
-    <string name="yearly_csv_shifts_header">Date;Start;End;Hours;Type;Unit;Note</string>
-    <string name="yearly_pdf_shifts_header">Shift log</string>
     <string name="allowance_salary_chip_add">+ Pay est.</string>
     <string name="allowance_salary_chip_edit">Edit pay</string>
     <string name="allowance_salary_dialog_title">PAY &amp; ALLOWANCE ESTIMATE</string>

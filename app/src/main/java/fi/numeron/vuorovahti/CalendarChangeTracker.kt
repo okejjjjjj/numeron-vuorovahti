@@ -698,7 +698,7 @@ object CalendarChangeTracker {
                     isAllCaps = false
                     textSize = 13f
                     setTypeface(typeface, Typeface.BOLD)
-                    background = UiStyleHelper.rippleHairlineBg(context, negBg, 10f, "#33F87171", negBd)
+                    background = UiStyleHelper.dangerOutlineButtonBg(context, 10f)
                     setTextColor(negFgColor)
                     setPadding(dp(12), dp(8), dp(12), dp(8))
                     minHeight = 0
@@ -766,7 +766,7 @@ object CalendarChangeTracker {
                 isAllCaps = false
                 textSize = 13f
                 setTypeface(typeface, Typeface.BOLD)
-                background = UiStyleHelper.rippleHairlineBg(context, negBg, 12f, "#33F87171", negBd)
+                background = UiStyleHelper.dangerOutlineButtonBg(context, 12f)
                 setTextColor(negFgColor)
                 setPadding(dp(12), dp(10), dp(12), dp(10))
                 setOnClickListener {
@@ -796,7 +796,7 @@ object CalendarChangeTracker {
             isAllCaps = false
             textSize = 13.5f
             setTypeface(typeface, Typeface.BOLD)
-            background = UiStyleHelper.rippleGradientRoundedBg(context, "#16A34A", "#15803D", 12f)
+            background = UiStyleHelper.positiveButtonBg(context, 12f)
             setTextColor(Color.WHITE)
             UiStyleHelper.attachPressScale(this)
             setOnClickListener {
@@ -989,7 +989,7 @@ object CalendarChangeTracker {
             text = DemoModeHelper.str(context, R.string.ui_0cf2248b)
             isAllCaps = false
             setTypeface(typeface, Typeface.BOLD)
-            background = UiStyleHelper.rippleGradientRoundedBg(context, "#2090D8", "#1675B5", 12f)
+            background = UiStyleHelper.primaryButtonBg(context, 12f)
             setTextColor(Color.WHITE)
             setPadding(dp(20), dp(10), dp(20), dp(10))
             UiStyleHelper.attachPressScale(this)

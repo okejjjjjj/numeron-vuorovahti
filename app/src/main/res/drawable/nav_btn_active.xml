@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <ripple xmlns:android="http://schemas.android.com/apk/res/android"
-    android:color="#3338BDF8">
+    android:color="#335CA4D6">
     <item android:id="@android:id/mask">
         <shape android:shape="rectangle">
             <solid android:color="#FFFFFF" />
@@ -13,7 +13,7 @@
         android:top="4dp"
         android:gravity="top|center_horizontal">
         <shape android:shape="rectangle">
-            <solid android:color="#2638BDF8" />
+            <solid android:color="#265CA4D6" />
             <corners android:radius="99dp" />
         </shape>
     </item>

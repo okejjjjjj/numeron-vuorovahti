@@ -282,7 +282,8 @@ internal object SettingsCalendarTabBuilder {
         val calActionsCard = ui.createSectionCard(secCal, DemoModeHelper.str(context, R.string.ui_d3ff0e17))
         val btnSync = Button(context).apply {
             text = DemoModeHelper.str(context, R.string.ui_d56c95b7)
-            ui.styleButton(this, "#1982C4", "#38BDF8", "#FFFFFF")
+            val (sBg, sBd, sFg) = UiStyleHelper.syncActionButtonColors(context)
+            ui.styleButton(this, sBg, sBd, sFg)
         }
         calActionsCard.addView(btnSync)
 

@@ -754,7 +754,7 @@ class NativeStampView(
         txtShiftTimes.setTextColor(strongColor)
         txtShiftWorkplace.setTextColor(accentColor)
         txtShiftDetails.setTextColor(secondaryColor)
-        shiftHeroDivider.background = UiStyleHelper.roundedBg(context, UiStyleHelper.borderHex(context), "#00000000", 99f, 0)
+        shiftHeroDivider.background = UiStyleHelper.roundedBg(context, UiStyleHelper.borderHex(context), UiStyleHelper.transparentHex(), 99f, 0)
         txtShiftRemaining.setTextColor(secondaryColor)
         txtNextShift.setTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.textSoftHex(context)))
 
@@ -825,7 +825,7 @@ class NativeStampView(
         btnOptionsToggle.background = UiStyleHelper.rippleHairlineBg(context, headerBtn, 12f, strokeHex = borderHex)
         btnReasonSelector.background = UiStyleHelper.rippleHairlineBg(context, headerBtn, 12f, strokeHex = borderHex)
         editComment.background = UiStyleHelper.hairlineBg(context, headerBtn, 12f, strokeHex = UiStyleHelper.borderHex(context))
-        shiftProgressTrack.background = UiStyleHelper.roundedBg(context, cardAlt, "#00000000", 99f, 0)
+        shiftProgressTrack.background = UiStyleHelper.roundedBg(context, cardAlt, UiStyleHelper.transparentHex(), 99f, 0)
 
         if (reRenderState) {
             currentState?.let { renderStateIfChanged(it) }
@@ -1297,14 +1297,15 @@ class NativeStampView(
             bulletinsCard.visibility = View.GONE
             btnPunch.isEnabled = true
             btnPunch.text = DemoModeHelper.str(context, R.string.ui_698c8260)
+            val (priStart, priEnd) = UiStyleHelper.primaryButtonGradient(context)
             applyPunchButtonStyle(
                 mode = "SETTINGS",
-                startColor = UiStyleHelper.parseColorCached("#2090D8"),
-                endColor = UiStyleHelper.parseColorCached("#1675B5"),
+                startColor = UiStyleHelper.parseColorCached(priStart),
+                endColor = UiStyleHelper.parseColorCached(priEnd),
                 textColor = Color.WHITE,
-                rippleHex = "#44FFFFFF",
-                strokeHex = "#26FFFFFF",
-                finalDrawable = UiStyleHelper.rippleGradientRoundedBg(context, "#2090D8", "#1675B5", 12f)
+                rippleHex = UiStyleHelper.whiteRippleHex(),
+                strokeHex = UiStyleHelper.subtleWhiteStrokeHex(),
+                finalDrawable = UiStyleHelper.primaryButtonBg(context, 12f)
             )
             btnPunch.setOnClickListener { onOpenSettings() }
             return
@@ -1535,7 +1536,7 @@ class NativeStampView(
             !isClockInReadyWindow(state)
         val isNeutralPunchBtn = !isOutNext && (completed != null || isUnscheduledIn)
         val punchIconRes = if (isOutNext) R.drawable.ic_notif_stamp_out else R.drawable.ic_notif_stamp_in
-        val punchIconHex = if (isNeutralPunchBtn) UiStyleHelper.textSecondaryHex(context) else "#FFFFFF"
+        val punchIconHex = if (isNeutralPunchBtn) UiStyleHelper.textSecondaryHex(context) else UiStyleHelper.onAccentTextHex()
         val punchIcon = UiStyleHelper.tintedIconDrawable(context, punchIconRes, punchIconHex, 19)
         if (punchIcon != null) {
             val ssb = SpannableStringBuilder("  ").append(punchLabel)
@@ -1545,40 +1546,41 @@ class NativeStampView(
         } else {
             btnPunch.text = punchLabel
         }
-        val isLightTheme = UiStyleHelper.isLight(context)
         val stampCardHex = UiStyleHelper.cardHex(context)
         if (isOutNext) {
+            val (outStart, outEnd) = UiStyleHelper.negativeButtonGradient(context)
             applyPunchButtonStyle(
                 mode = "OUT",
-                startColor = UiStyleHelper.parseColorCached("#B84A4A"),
-                endColor = UiStyleHelper.parseColorCached("#993A3A"),
+                startColor = UiStyleHelper.parseColorCached(outStart),
+                endColor = UiStyleHelper.parseColorCached(outEnd),
                 textColor = Color.WHITE,
-                rippleHex = "#44FFFFFF",
-                strokeHex = "#26FFFFFF",
-                finalDrawable = UiStyleHelper.rippleGradientRoundedBg(context, "#B84A4A", "#993A3A", 12f)
+                rippleHex = UiStyleHelper.whiteRippleHex(),
+                strokeHex = UiStyleHelper.subtleWhiteStrokeHex(),
+                finalDrawable = UiStyleHelper.negativeButtonBg(context, 12f)
             )
             stampCard.background = UiStyleHelper.cardCornerAccentBg(
                 context = context,
                 fillHex = stampCardHex,
                 radiusDp = 16f,
-                accentHex = if (isLightTheme) "#B84A4A" else "#F87171",
+                accentHex = UiStyleHelper.negativeAccentHex(context),
                 strong = true
             )
         } else if (completed != null) {
             val (_, posBorder, _) = UiStyleHelper.positiveColors(context)
             val neutralColor = UiStyleHelper.parseColorCached(UiStyleHelper.headerCellHex(context))
+            val posRipple = UiStyleHelper.positiveRippleHex(context)
             applyPunchButtonStyle(
                 mode = "DONE",
                 startColor = neutralColor,
                 endColor = neutralColor,
                 textColor = UiStyleHelper.parseColorCached(UiStyleHelper.textSecondaryHex(context)),
-                rippleHex = "#3322C55E",
+                rippleHex = posRipple,
                 strokeHex = posBorder,
                 finalDrawable = UiStyleHelper.rippleHairlineBg(
                     context,
                     UiStyleHelper.headerCellHex(context),
                     12f,
-                    "#3322C55E",
+                    posRipple,
                     posBorder
                 )
             )
@@ -1592,18 +1594,19 @@ class NativeStampView(
         } else if (isUnscheduledIn) {
             val neutralColor = UiStyleHelper.parseColorCached(UiStyleHelper.headerCellHex(context))
             val borderHex = UiStyleHelper.borderHex(context)
+            val neutRipple = UiStyleHelper.neutralRippleHex(context)
             applyPunchButtonStyle(
                 mode = "UNSCHEDULED_IN",
                 startColor = neutralColor,
                 endColor = neutralColor,
                 textColor = UiStyleHelper.parseColorCached(UiStyleHelper.textSecondaryHex(context)),
-                rippleHex = "#2294A3B8",
+                rippleHex = neutRipple,
                 strokeHex = borderHex,
                 finalDrawable = UiStyleHelper.rippleHairlineBg(
                     context,
                     UiStyleHelper.headerCellHex(context),
                     12f,
-                    "#2294A3B8",
+                    neutRipple,
                     borderHex
                 )
             )
@@ -1615,20 +1618,21 @@ class NativeStampView(
                 strong = false
             )
         } else {
+            val (inStart, inEnd) = UiStyleHelper.positiveButtonGradient(context)
             applyPunchButtonStyle(
                 mode = "IN",
-                startColor = UiStyleHelper.parseColorCached("#16A34A"),
-                endColor = UiStyleHelper.parseColorCached("#15803D"),
+                startColor = UiStyleHelper.parseColorCached(inStart),
+                endColor = UiStyleHelper.parseColorCached(inEnd),
                 textColor = Color.WHITE,
-                rippleHex = "#44FFFFFF",
-                strokeHex = "#26FFFFFF",
-                finalDrawable = UiStyleHelper.rippleGradientRoundedBg(context, "#16A34A", "#15803D", 12f)
+                rippleHex = UiStyleHelper.whiteRippleHex(),
+                strokeHex = UiStyleHelper.subtleWhiteStrokeHex(),
+                finalDrawable = UiStyleHelper.positiveButtonBg(context, 12f)
             )
             stampCard.background = UiStyleHelper.cardCornerAccentBg(
                 context = context,
                 fillHex = stampCardHex,
                 radiusDp = 16f,
-                accentHex = if (isLightTheme) "#16A34A" else "#22C55E",
+                accentHex = UiStyleHelper.positiveAccentHex(context),
                 strong = true
             )
         }
@@ -1810,7 +1814,7 @@ class NativeStampView(
                         setTextColor(Color.WHITE)
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
                         setTypeface(typeface, Typeface.BOLD)
-                        background = UiStyleHelper.rippleGradientRoundedBg(context, "#2090D8", "#1675B5", 12f)
+                        background = UiStyleHelper.primaryButtonBg(context, 12f)
                         setOnClickListener { dialog.dismiss() }
                     }
                     root.addView(btnOk, LayoutParams(LayoutParams.MATCH_PARENT, dp(44)))

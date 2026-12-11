@@ -99,7 +99,7 @@ internal object DayExtrasDialogs {
                 if (existingNote.isNotEmpty()) R.string.day_add_opt_note_edit else R.string.day_add_opt_note
             ),
             sub = DemoModeHelper.str(context, R.string.day_add_opt_note_sub),
-            badgeColorHex = "#F59E0B"
+            badgeColorHex = UiStyleHelper.commentDotHex(context)
         ) { showNoteEditorDialog(context, date, onChanged) }
 
         addChoiceRow(
@@ -108,7 +108,7 @@ internal object DayExtrasDialogs {
                 if (existingComp != null) R.string.day_add_opt_comp_edit else R.string.day_add_opt_comp
             ),
             sub = DemoModeHelper.str(context, R.string.day_add_opt_comp_sub),
-            badgeColorHex = "#10B981"
+            badgeColorHex = UiStyleHelper.compensationDotHex(context)
         ) { showCompensationEditorDialog(context, date, onChanged) }
 
         chooserDialog.show()
@@ -178,7 +178,7 @@ internal object DayExtrasDialogs {
             setTextColor(Color.WHITE)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
             setTypeface(typeface, Typeface.BOLD)
-            background = UiStyleHelper.rippleGradientRoundedBg(context, "#2090D8", "#1675B5", 10f)
+            background = UiStyleHelper.primaryButtonBg(context, 10f)
             setOnClickListener {
                 UiStyleHelper.performTickHaptic(it)
                 DayNotesManager.setNote(context, date, noteEdit.text?.toString().orEmpty())
@@ -323,7 +323,7 @@ internal object DayExtrasDialogs {
             setTextColor(Color.WHITE)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
             setTypeface(typeface, Typeface.BOLD)
-            background = UiStyleHelper.rippleGradientRoundedBg(context, "#2090D8", "#1675B5", 10f)
+            background = UiStyleHelper.primaryButtonBg(context, 10f)
             setOnClickListener {
                 UiStyleHelper.performTickHaptic(it)
                 val parsed = ShiftDomainUtils.parsePositiveDecimal(amountEdit.text?.toString())

@@ -148,9 +148,9 @@ internal class QuickStampIndicatorView(context: Context) : View(context) {
     private var mode: Mode = Mode.LOADING
     private var isSuccessSymbol: Boolean = true
     private var loadingColor: Int = UiStyleHelper.parseColorCached(UiStyleHelper.accentHex(context))
-    private var resultFillColor: Int = UiStyleHelper.parseColorCached("#102C24")
-    private var resultStrokeColor: Int = UiStyleHelper.parseColorCached("#22C55E")
-    private var resultIconColor: Int = UiStyleHelper.parseColorCached("#4ADE80")
+    private var resultFillColor: Int = UiStyleHelper.parseColorCached(UiStyleHelper.positiveColors(context).first)
+    private var resultStrokeColor: Int = UiStyleHelper.parseColorCached(UiStyleHelper.positiveAccentHex(context))
+    private var resultIconColor: Int = UiStyleHelper.parseColorCached(UiStyleHelper.positiveTextHex(context))
 
     private var spinPhase: Float = 0f
     private var resultProgress: Float = 0f
