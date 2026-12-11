@@ -60,7 +60,8 @@ object SettingsDialogHelper {
         onTestNotification: (Int, Boolean?) -> Unit,
         onSaved: () -> Unit,
         onBulletinsChanged: () -> Unit = {},
-        onImportBackup: (() -> Unit)? = null
+        onImportBackup: (() -> Unit)? = null,
+        initialTabIndex: Int = 0
     ) {
         val en = DemoModeHelper.isEnglish(context)
         val isDemoActive = DemoModeHelper.isDemoEnabled(context)
@@ -452,6 +453,7 @@ object SettingsDialogHelper {
             context = context,
             secAbout = secAbout,
             ui = ui,
+            onBulletinsChanged = onBulletinsChanged,
             onImportBackup = onImportBackup?.let { cb ->
                 {
                     isDialogDismissed = true
@@ -636,7 +638,7 @@ object SettingsDialogHelper {
             }
         }
 
-        selectSettingsTab(0, slideDirection = 0, animatePill = false)
+        selectSettingsTab(initialTabIndex.coerceIn(0, tabSections.lastIndex), slideDirection = 0, animatePill = false)
 
         // Ladataan raskas I/O taustasäikeessä (kalenterit, salatut tunnukset, estotila, muutosten määrä)
         val dialogScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)

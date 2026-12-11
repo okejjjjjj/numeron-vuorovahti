@@ -23,6 +23,7 @@ internal object SettingsAboutTabBuilder {
         context: Context,
         secAbout: LinearLayout,
         ui: SettingsUiKit,
+        onBulletinsChanged: () -> Unit = {},
         onImportBackup: (() -> Unit)? = null
     ): SettingsAboutTabResult {
         val (themeInfoBg, themeInfoBd, themeInfoFg) = ui.infoColors
@@ -105,7 +106,17 @@ internal object SettingsAboutTabBuilder {
             "v$installedVersionName ($installedVersionCode)",
             DemoModeHelper.str(context, R.string.ui_adb78804)
         )
-        aboutCard.getChildAt(aboutCard.childCount - 1).setOnClickListener { SettingsSystemHelper.openPlayStorePage(context) }
+        val versionRow = aboutCard.getChildAt(aboutCard.childCount - 1)
+        versionRow.setOnClickListener { SettingsSystemHelper.openPlayStorePage(context) }
+        // [ANNOUNCEMENT_TEST_TRIGGER_START]
+        if (AppAnnouncementsHelper.ENABLE_TEST_MENU) {
+            versionRow.setOnLongClickListener {
+                UiStyleHelper.performTickHaptic(it, strong = true)
+                AppAnnouncementsHelper.showDebugTestSheet(context, onBulletinsChanged)
+                true
+            }
+        }
+        // [ANNOUNCEMENT_TEST_TRIGGER_END]
 
         val btnPrivacyPolicy = Button(context).apply {
             text = DemoModeHelper.str(context, R.string.ui_16c2262e)

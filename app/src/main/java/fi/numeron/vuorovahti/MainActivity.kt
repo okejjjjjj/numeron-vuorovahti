@@ -544,35 +544,41 @@ class MainActivity : AppCompatActivity() {
 
         btnNavSettings.setOnClickListener {
             UiStyleHelper.performTickHaptic(it)
-            SettingsDialogHelper.showSettingsDialog(
-                context = this,
-                onManualSync = { startCalendarSync() },
-                onManageChanges = { CalendarChangeTracker.showManageChangesDialog(this) },
-                onTestNotification = { mins, livePill -> triggerTestReminderNotification(mins, livePill) },
-                onBulletinsChanged = { nativeStampView?.refreshBulletinsDisplay() },
-                onImportBackup = {
-                    backupImportLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
-                },
-                onSaved = {
-                    val appCtx = applicationContext
-                    AppCoroutines.launchIo {
-                        ShiftReminderScheduler.scheduleShiftReminders(appCtx)
-                        ShiftReminderReceiver.ensureBackgroundSyncScheduled(appCtx)
-                        ShiftWidgetProvider.updateAllWidgets(appCtx)
-                        QuickStampTileService.requestTileUpdate(appCtx)
-                    }
-                    pendingPermissionCheckAfterRecreate = true
-                    if (applyAppThemeColors()) {
-                        return@showSettingsDialog
-                    }
-                    pendingPermissionCheckAfterRecreate = false
-                    navigateToTab(currentTab)
-                    requestNeededPermissionsForSettings()
-                    maybeShowDemoWelcomeCard()
-                }
-            )
+            openSettingsToTab(0)
         }
 
+    }
+
+
+    internal fun openSettingsToTab(initialTabIndex: Int = 0) {
+        SettingsDialogHelper.showSettingsDialog(
+            context = this,
+            onManualSync = { startCalendarSync() },
+            onManageChanges = { CalendarChangeTracker.showManageChangesDialog(this) },
+            onTestNotification = { mins, livePill -> triggerTestReminderNotification(mins, livePill) },
+            onBulletinsChanged = { nativeStampView?.refreshBulletinsDisplay() },
+            onImportBackup = {
+                backupImportLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+            },
+            initialTabIndex = initialTabIndex,
+            onSaved = {
+                val appCtx = applicationContext
+                AppCoroutines.launchIo {
+                    ShiftReminderScheduler.scheduleShiftReminders(appCtx)
+                    ShiftReminderReceiver.ensureBackgroundSyncScheduled(appCtx)
+                    ShiftWidgetProvider.updateAllWidgets(appCtx)
+                    QuickStampTileService.requestTileUpdate(appCtx)
+                }
+                pendingPermissionCheckAfterRecreate = true
+                if (applyAppThemeColors()) {
+                    return@showSettingsDialog
+                }
+                pendingPermissionCheckAfterRecreate = false
+                navigateToTab(currentTab)
+                requestNeededPermissionsForSettings()
+                maybeShowDemoWelcomeCard()
+            }
+        )
     }
 
     private fun setupBackNavigation() {
