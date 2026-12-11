@@ -1038,4 +1038,7 @@
     <string name="sync_past_until_none">Ei asetettu (vain nykyiset ja tulevat)</string>
     <string name="sync_past_until_pick">Valitse pvm</string>
     <string name="sync_past_until_clear">Tyhjennä</string>
+    <string name="search_scope_tab_upcoming">Tulevat</string>
+    <string name="search_scope_tab_past">Menneet</string>
+    <string name="search_scope_tab_all">Kaikki</string>
 </resources>

@@ -28,8 +28,8 @@ android {
         applicationId = "com.numeron_vuorovahti"
         minSdk = 26
         targetSdk = 36
-        versionCode = 445
-        versionName = "3.2.503"
+        versionCode = 446
+        versionName = "3.2.504"
         resourceConfigurations += listOf("fi", "en")
     }
 
