@@ -1,26 +1,23 @@
 #!/usr/bin/env python3
-# Numeron Vuorovahti - Demotilan kokeilijakohtainen 1–2 vuoden satunnaishistoria vuosikoostetta varten (patch.py)
+# Numeron Vuorovahti - Vuorovahdin omien tiedotteiden kortti leimaussivulle (patch.py)
 #
-# 1. DemoModeHelper.kt:
-#    - Arpoo jokaiselle demokokeilijalle (ja uudelle demokerralle) oman pysyvän `demo_history_seed`-siemenluvun,
-#      jonka pohjalta generoidaan uskottava 1–2 vuoden työvuorohistoria (edellisen vuoden tammikuusta
-#      nykyhetkeen -13 pv) nykyisen käsikirjoitetun lähijakson (`-12..+27` pv) taakse.
-#    - Sisältää 4 profiilipainotusta (aamuvirkku, iltavirkku, yökyöpeli, kiertävä/tasainen), realistiset
-#      2–5 pv työputket ja 1–3 pv vapaaputket, yöputkien jälkeiset lepovapaat, satunnaiset <11 h
-#      ilta–aamu-käännöt, talvi- ja kesälomat, sairauslomapätkät sekä 2–4 toimipistettä.
-#    - Välimuistittaa generoidun historian muistiin avaimella `(seed, today, en)` suorituskyvyn takaamiseksi
-#      ja nollaa välimuistin kielenvaihdossa sekä demotilasta poistuttaessa.
-#    - Alustaa demotilaan valmiiksi realistiset työmatkakilometrit (`demo_unit_commute_km_json`, FI & EN)
-#      vuosikoosteen työmatkaosiota ja Suomen karttaa varten.
-#    - Rajaa `defaultDemoStampHistory`-leimaushistorian viimeiseen 14 päivään, jotta leimauslista pysyy siistinä.
-# 2. NativeShiftsSearchSheet.kt:
-#    - Nostaa demotilan kalenterihaun kuukausi-ikkunan `-6L..5L` -> `-24L..5L`.
-# 3. NumeronCacheStore.kt:
-#    - Tunnistaa myös englanninkieliset lomat ja sairauslomat (`sick`, `annual leave`, `vacation`)
-#      `buildMonthDisplayFromCachedShifts`-metodissa, jotta englanninkielinen demokalenteri ja
-#      vuosikooste luokittelevat ne oikein.
+# 1. AppAnnouncementsHelper.kt (uusi):
+#    - Kevyt, verkkoyhteydetön ja helposti laajennettava tiedotejärjestelmä sovelluksen omille
+#      ajastetuille tiedotteille (kuten Numeronin tiedotteet, mutta oma selkeä tila).
+#    - Ensimmäisenä tiedotteena vuosikoostemuistutus 15.12.–15.1., joka kertoo ohjeet mistä
+#      vuosikooste löytyy (Vuorot → ⋯ → Vuosi- ja työmatkakooste) ja tarjoaa suoran
+#      "Avaa vuoden YYYY vuosikooste" -painikkeen.
+#    - Käyttäjä voi piilottaa tiedotteen joko kortin ×-napista tai lukukortin "Piilota"-napista;
+#      piilotus tallentuu kausikohtaisesti tunnisteella `yearly_report_YYYY` (demotilassa
+#      muistissa ja nollautuu demosta poistuttaessa).
+# 2. NativeStampView.kt:
+#    - Lisää leimaussivulle kortin 5 (`appBulletinsCard`) Numeronin tiedotteiden tyyliin
+#      (lukemattoman piste, ×-piilotus, lukukortti, teeman ja kielen päivitys).
+#    - Kaikki värit tulevat 100 % UiStyleHelperistä (vaalea / tumma / AMOLED).
+# 3. DemoModeHelper.kt & SettingsSystemHelper.kt:
+#    - Nollaa demotilan piilotustilan demosta poistuttaessa ja tietojen täysnollauksessa.
 # 4. values/strings.xml & values-fi/strings.xml:
-#    - Lisää kaksi lisätoimipistettä demotilaan (`demo_extra_unit_1`, `demo_extra_unit_2`).
+#    - Lisää lokalisoidut tekstit suomeksi ja englanniksi.
 #
 # Huom: app/build.gradle.kts-versiota ei koroteta, koska .github/workflows/build.yml hoitaa versionkorotuksen.
 
@@ -54,401 +51,512 @@ def write_text_keep_nl(path: Path, content: str, nl: str) -> None:
     path.write_bytes(out.encode("utf-8"))
 
 
-DEMO_HISTORY_METHODS_KT = r'''    private const val KEY_DEMO_HISTORY_SEED = "demo_history_seed"
-    private val demoHistoryLock = Any()
-    private var cachedDemoHistoryKey: String? = null
-    private var cachedDemoHistoryShifts: List<WorkShift>? = null
+APP_ANNOUNCEMENTS_HELPER_KT = r'''package fi.numeron.vuorovahti
 
-    private fun clearDemoHistoryMemoryCache() {
-        synchronized(demoHistoryLock) {
-            cachedDemoHistoryKey = null
-            cachedDemoHistoryShifts = null
-        }
-    }
+import android.content.Context
+import android.graphics.Color
+import android.graphics.Typeface
+import android.text.TextUtils
+import android.util.TypedValue
+import android.view.Gravity
+import android.widget.Button
+import android.widget.ImageButton
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.LinearLayout.HORIZONTAL
+import android.widget.LinearLayout.LayoutParams
+import android.widget.LinearLayout.VERTICAL
+import android.widget.TextView
+import android.widget.Toast
+import java.time.LocalDate
 
-    private fun getOrCreateDemoHistorySeed(context: Context): Long {
-        val prefs = context.numeronPrefs()
-        val existing = prefs.getLong(KEY_DEMO_HISTORY_SEED, 0L)
-        if (existing != 0L) return existing
-        val generated = (System.nanoTime() xor UUID.randomUUID().mostSignificantBits).let { raw ->
-            if (raw == 0L) 0x5EED1234L else raw
-        }
-        prefs.edit().putLong(KEY_DEMO_HISTORY_SEED, generated).apply()
-        return generated
-    }
+/**
+ * Kevyt ja helposti laajennettava apuluokka Numeron Vuorovahdin omille tiedotteille leimaussivulla.
+ * Ei tee verkkopyyntöjä; ajastetut tiedotteet määritellään paikallisesti `getActiveAnnouncements`-metodissa.
+ */
+internal object AppAnnouncementsHelper {
 
-    private fun seedDemoCommuteKmIfNeeded(context: Context, seed: Long) {
-        val prefs = context.numeronPrefs()
-        if (!prefs.getString("demo_unit_commute_km_json", "").isNullOrBlank()) return
-        val rnd = Random(seed xor 0x434F4D4DL)
-        val homeKm = 3.5 + rnd.nextInt(19) * 0.5        // 3.5 .. 12.5 km
-        val otherKm = 8.0 + rnd.nextInt(29) * 0.5       // 8.0 .. 22.0 km
-        val extra1Km = 5.0 + rnd.nextInt(23) * 0.5      // 5.0 .. 16.0 km
-        val extra2Km = 10.0 + rnd.nextInt(37) * 0.5     // 10.0 .. 28.0 km
+    private const val PREF_HIDDEN_IDS = "hidden_app_announcement_ids"
+    private const val PREF_SEEN_IDS = "seen_app_announcement_ids"
 
-        val entries = listOf(
-            R.string.ui_121a8b54 to homeKm,
-            R.string.demo_other_unit_name to otherKm,
-            R.string.demo_extra_unit_1 to extra1Km,
-            R.string.demo_extra_unit_2 to extra2Km
-        )
-        val obj = JSONObject()
-        for ((resId, km) in entries) {
-            obj.put(strByLang(context, false, resId), km)
-            obj.put(strByLang(context, true, resId), km)
-        }
-        prefs.edit().putString("demo_unit_commute_km_json", obj.toString()).apply()
-    }
+    private val stateLock = Any()
+    private val demoHiddenIds = HashSet<String>()
+    private val demoSeenIds = HashSet<String>()
 
-    private fun getOrGenerateDemoHistoryShifts(
+    data class AppAnnouncement(
+        val id: String,
+        val title: String,
+        val dateBadge: String,
+        val bodyText: String,
+        val actionLabel: String? = null,
+        val onAction: ((Context) -> Unit)? = null
+    )
+
+    /**
+     * Palauttaa tällä hetkellä ajankohtaiset Vuorovahdin omat tiedotteet.
+     * Uusia tiedotteita voi lisätä tähän listaan kevyesti päivämäärä- tai versioehdoilla.
+     */
+    fun getActiveAnnouncements(
         context: Context,
-        today: LocalDate,
-        shiftTitle: String,
-        unitName: String,
-        otherUnitName: String,
-        morningDesc: String,
-        eveningDesc: String,
-        nightDesc: String,
-        leaveTitle: String
-    ): List<WorkShift> {
-        val seed = getOrCreateDemoHistorySeed(context)
-        val en = isEnglish(context)
-        val cacheKey = "$seed|$today|$en"
-        synchronized(demoHistoryLock) {
-            if (cachedDemoHistoryKey == cacheKey) {
-                cachedDemoHistoryShifts?.let { return it }
-            }
-        }
+        today: LocalDate = LocalDate.now()
+    ): List<AppAnnouncement> {
+        val list = ArrayList<AppAnnouncement>(2)
 
-        val rnd = Random(seed)
-        val extraUnit1 = str(context, R.string.demo_extra_unit_1)
-        val extraUnit2 = str(context, R.string.demo_extra_unit_2)
-        val sickTitle = str(context, R.string.ui_6f95e6ef)
-        val sickDesc = str(context, R.string.ui_0b6cfdee)
-        val leaveDesc = str(context, R.string.ui_db9d273d)
-        val shortDesc = str(context, R.string.ui_4274953f)
-
-        // Kokeilijakohtainen profiilipainotus (vaihtelee eri kokeilijoilla):
-        // 0 = Aamuvirkku, 1 = Iltavirkku, 2 = Yökyöpeli, 3 = Kiertävä / tasainen
-        val profileArchetype = abs((seed % 4L).toInt())
-
-        val historyStart = LocalDate.of(today.year - 1, 1, 1)
-        val historyEnd = today.minusDays(13)
-        if (historyEnd.isBefore(historyStart)) return emptyList()
-
-        // Suunnitellaan vuosittaiset lomat ja satunnaiset lyhyet sairauslomajaksot
-        val vacationDays = HashSet<LocalDate>()
-        val sickDays = HashSet<LocalDate>()
-        val result = ArrayList<WorkShift>(420)
-
-        for (yr in historyStart.year..historyEnd.year) {
-            // Talviloma helmi-maaliskuussa (5–7 pv)
-            val winterStart = LocalDate.of(yr, 2, 10).plusDays(rnd.nextInt(32).toLong())
-            val winterLen = 5 + rnd.nextInt(3)
-            val winterEndExcl = winterStart.plusDays(winterLen.toLong())
-            if (!winterStart.isBefore(historyStart) && !winterEndExcl.minusDays(1).isAfter(historyEnd)) {
-                result.add(
-                    WorkShift(
-                        title = leaveTitle,
-                        start = winterStart.atStartOfDay(),
-                        end = winterEndExcl.atStartOfDay(),
-                        isAllDayLeave = true,
-                        location = unitName,
-                        description = leaveDesc
-                    )
+        // Vuosikoostetiedote: aktiivinen 15.12. – 15.1.
+        val isYearlyWindow = (today.monthValue == 12 && today.dayOfMonth >= 15) ||
+            (today.monthValue == 1 && today.dayOfMonth <= 15)
+        if (isYearlyWindow) {
+            val reportYear = if (today.monthValue == 12) today.year else today.year - 1
+            list.add(
+                AppAnnouncement(
+                    id = "yearly_report_$reportYear",
+                    title = DemoModeHelper.str(context, R.string.app_ann_yearly_title, reportYear),
+                    dateBadge = DemoModeHelper.str(context, R.string.app_ann_yearly_badge),
+                    bodyText = DemoModeHelper.str(context, R.string.app_ann_yearly_body, reportYear),
+                    actionLabel = DemoModeHelper.str(context, R.string.app_ann_yearly_open_btn, reportYear),
+                    onAction = { ctx -> YearlyReportHelper.showDialog(ctx, reportYear) }
                 )
-                var d = winterStart
-                while (d.isBefore(winterEndExcl)) {
-                    vacationDays.add(d)
-                    d = d.plusDays(1)
-                }
-            }
-
-            // Kesäloma kesä-elokuussa (14–21 pv)
-            val summerStart = LocalDate.of(yr, 6, 8).plusDays(rnd.nextInt(48).toLong())
-            val summerLen = 14 + rnd.nextInt(8)
-            val summerEndExcl = summerStart.plusDays(summerLen.toLong())
-            val clampedSummerStart = if (summerStart.isBefore(historyStart)) historyStart else summerStart
-            val clampedSummerEnd = if (summerEndExcl.isAfter(historyEnd.plusDays(1))) historyEnd.plusDays(1) else summerEndExcl
-            if (clampedSummerEnd.isAfter(clampedSummerStart.plusDays(4))) {
-                result.add(
-                    WorkShift(
-                        title = leaveTitle,
-                        start = clampedSummerStart.atStartOfDay(),
-                        end = clampedSummerEnd.atStartOfDay(),
-                        isAllDayLeave = true,
-                        location = unitName,
-                        description = leaveDesc
-                    )
-                )
-                var d = clampedSummerStart
-                while (d.isBefore(clampedSummerEnd)) {
-                    vacationDays.add(d)
-                    d = d.plusDays(1)
-                }
-            }
-
-            // 1–2 lyhyttä 1–3 pv sairauslomaa per vuosi (ei lomien päälle)
-            val sickCount = 1 + rnd.nextInt(2)
-            for (sIdx in 0 until sickCount) {
-                val baseMonth = if (sIdx == 0) 3 + rnd.nextInt(3) else 9 + rnd.nextInt(3)
-                val sStart = LocalDate.of(yr, baseMonth, 3 + rnd.nextInt(22))
-                val sLen = 1 + rnd.nextInt(3)
-                val sEndExcl = sStart.plusDays(sLen.toLong())
-                if (sStart.isBefore(historyStart) || sEndExcl.minusDays(1).isAfter(historyEnd)) continue
-                var overlaps = false
-                var chk = sStart
-                while (chk.isBefore(sEndExcl)) {
-                    if (chk in vacationDays || chk in sickDays) {
-                        overlaps = true
-                        break
-                    }
-                    chk = chk.plusDays(1)
-                }
-                if (!overlaps) {
-                    result.add(
-                        WorkShift(
-                            title = sickTitle,
-                            start = sStart.atStartOfDay(),
-                            end = sEndExcl.atStartOfDay(),
-                            isAllDayLeave = true,
-                            location = unitName,
-                            description = sickDesc
-                        )
-                    )
-                    var d = sStart
-                    while (d.isBefore(sEndExcl)) {
-                        sickDays.add(d)
-                        d = d.plusDays(1)
-                    }
-                }
-            }
+            )
         }
 
-        // Realistiset kellonajat (alkuH, alkuM, loppuH, loppuM)
-        val morningSlots = arrayOf(
-            intArrayOf(7, 0, 15, 0),
-            intArrayOf(7, 0, 14, 30),
-            intArrayOf(7, 30, 15, 30),
-            intArrayOf(6, 45, 14, 45)
-        )
-        val eveningSlots = arrayOf(
-            intArrayOf(13, 0, 21, 0),
-            intArrayOf(12, 30, 20, 30),
-            intArrayOf(13, 15, 21, 15),
-            intArrayOf(14, 0, 21, 30)
-        )
-        val nightSlots = arrayOf(
-            intArrayOf(21, 0, 7, 0),
-            intArrayOf(21, 15, 7, 15)
-        )
-
-        fun pickLocation(): String {
-            val roll = rnd.nextInt(100)
-            return when (profileArchetype) {
-                3 -> when {
-                    roll < 58 -> unitName
-                    roll < 74 -> otherUnitName
-                    roll < 88 -> extraUnit1
-                    else -> extraUnit2
-                }
-                else -> when {
-                    roll < 78 -> unitName
-                    roll < 92 -> otherUnitName
-                    else -> extraUnit1
-                }
-            }
-        }
-
-        // Kulkee päivä päivältä uskottavilla 2–5 pv työputkilla ja 1–3 pv vapaaputkilla
-        var cursor = historyStart
-        var workingPhase = rnd.nextBoolean()
-        var phaseDaysLeft = if (workingPhase) 2 + rnd.nextInt(3) else 1 + rnd.nextInt(2)
-        var lastKind = 0 // 0=vapaa, 1=aamu, 2=ilta, 3=yö
-        var nightStreak = 0
-
-        while (!cursor.isAfter(historyEnd)) {
-            if (cursor in vacationDays || cursor in sickDays) {
-                lastKind = 0
-                nightStreak = 0
-                workingPhase = true
-                phaseDaysLeft = 2 + rnd.nextInt(3)
-                cursor = cursor.plusDays(1)
-                continue
-            }
-
-            if (phaseDaysLeft <= 0) {
-                workingPhase = !workingPhase
-                phaseDaysLeft = if (workingPhase) {
-                    2 + rnd.nextInt(4) // 2..5 työpäivää putkeen
-                } else {
-                    1 + rnd.nextInt(3) // 1..3 vapaapäivää
-                }
-                if (!workingPhase) {
-                    lastKind = 0
-                    nightStreak = 0
-                }
-            }
-
-            if (!workingPhase) {
-                phaseDaysLeft--
-                lastKind = 0
-                nightStreak = 0
-                cursor = cursor.plusDays(1)
-                continue
-            }
-
-            // Valitaan vuorotyyppi (ei koskaan aamu/ilta suoraan yövuoron perään)
-            val kind: Int = if (lastKind == 3) {
-                if (nightStreak < 3 && phaseDaysLeft > 1 && rnd.nextInt(100) < 62) {
-                    3
-                } else {
-                    // Yöputki päättyy -> pakollinen 2–3 pv palautumisvapaa
-                    workingPhase = false
-                    phaseDaysLeft = 2 + rnd.nextInt(2)
-                    lastKind = 0
-                    nightStreak = 0
-                    cursor = cursor.plusDays(1)
-                    continue
-                }
-            } else if (lastKind == 2) {
-                val r = rnd.nextInt(100)
-                when {
-                    r < 16 -> 1 // realistinen ilta->aamu-kääntö (<11 h lepo)
-                    r < 84 -> 2
-                    profileArchetype == 2 -> 3
-                    else -> 2
-                }
-            } else {
-                val r = rnd.nextInt(100)
-                when (profileArchetype) {
-                    0 -> when { // Aamuvirkku
-                        r < 70 -> 1
-                        r < 93 -> 2
-                        else -> 3
-                    }
-                    1 -> when { // Iltavirkku
-                        r < 24 -> 1
-                        r < 92 -> 2
-                        else -> 3
-                    }
-                    2 -> when { // Yökyöpeli
-                        r < 34 -> 1
-                        r < 64 -> 2
-                        else -> 3
-                    }
-                    else -> when { // Tasainen / kiertävä
-                        r < 45 -> 1
-                        r < 86 -> 2
-                        else -> 3
-                    }
-                }
-            }
-
-            val loc = pickLocation()
-            when (kind) {
-                1 -> {
-                    val specialRoll = rnd.nextInt(100)
-                    val ws = when {
-                        specialRoll < 2 -> WorkShift(
-                            title = shiftTitle,
-                            start = LocalDateTime.of(cursor, LocalTime.of(8, 0)),
-                            end = LocalDateTime.of(cursor, LocalTime.of(12, 0)),
-                            isAllDayLeave = false,
-                            location = loc,
-                            description = shortDesc
-                        )
-                        specialRoll == 2 -> WorkShift(
-                            title = shiftTitle,
-                            start = LocalDateTime.of(cursor, LocalTime.of(7, 0)),
-                            end = LocalDateTime.of(cursor, LocalTime.of(19, 0)),
-                            isAllDayLeave = false,
-                            location = loc,
-                            description = morningDesc
-                        )
-                        else -> {
-                            val sl = morningSlots[rnd.nextInt(morningSlots.size)]
-                            WorkShift(
-                                title = shiftTitle,
-                                start = LocalDateTime.of(cursor, LocalTime.of(sl[0], sl[1])),
-                                end = LocalDateTime.of(cursor, LocalTime.of(sl[2], sl[3])),
-                                isAllDayLeave = false,
-                                location = loc,
-                                description = morningDesc
-                            )
-                        }
-                    }
-                    result.add(ws)
-                    nightStreak = 0
-                }
-                2 -> {
-                    val sl = eveningSlots[rnd.nextInt(eveningSlots.size)]
-                    result.add(
-                        WorkShift(
-                            title = shiftTitle,
-                            start = LocalDateTime.of(cursor, LocalTime.of(sl[0], sl[1])),
-                            end = LocalDateTime.of(cursor, LocalTime.of(sl[2], sl[3])),
-                            isAllDayLeave = false,
-                            location = loc,
-                            description = eveningDesc
-                        )
-                    )
-                    nightStreak = 0
-                }
-                else -> {
-                    // Varmistetaan ettei yövuoro vuoda kiinteään -12 pv lähijaksoon
-                    if (!cursor.plusDays(1).isAfter(historyEnd)) {
-                        val sl = nightSlots[rnd.nextInt(nightSlots.size)]
-                        result.add(
-                            WorkShift(
-                                title = shiftTitle,
-                                start = LocalDateTime.of(cursor, LocalTime.of(sl[0], sl[1])),
-                                end = LocalDateTime.of(cursor.plusDays(1), LocalTime.of(sl[2], sl[3])),
-                                isAllDayLeave = false,
-                                location = loc,
-                                description = nightDesc
-                            )
-                        )
-                        nightStreak++
-                    } else {
-                        val sl = eveningSlots[0]
-                        result.add(
-                            WorkShift(
-                                title = shiftTitle,
-                                start = LocalDateTime.of(cursor, LocalTime.of(sl[0], sl[1])),
-                                end = LocalDateTime.of(cursor, LocalTime.of(sl[2], sl[3])),
-                                isAllDayLeave = false,
-                                location = loc,
-                                description = eveningDesc
-                            )
-                        )
-                        nightStreak = 0
-                    }
-                }
-            }
-
-            lastKind = kind
-            phaseDaysLeft--
-            cursor = cursor.plusDays(1)
-        }
-
-        val sorted = result.sortedBy { it.start }
-        synchronized(demoHistoryLock) {
-            cachedDemoHistoryKey = cacheKey
-            cachedDemoHistoryShifts = sorted
-        }
-        return sorted
+        return list
     }
+
+    private fun getHiddenIds(context: Context): Set<String> {
+        if (DemoModeHelper.isDemoEnabled(context)) {
+            return synchronized(stateLock) { demoHiddenIds.toSet() }
+        }
+        return synchronized(stateLock) {
+            context.applicationContext
+                .numeronPrefs()
+                .getStringSet(PREF_HIDDEN_IDS, null)
+                ?.toSet()
+                .orEmpty()
+        }
+    }
+
+    private fun getSeenIds(context: Context): Set<String> {
+        if (DemoModeHelper.isDemoEnabled(context)) {
+            return synchronized(stateLock) { demoSeenIds.toSet() }
+        }
+        return synchronized(stateLock) {
+            context.applicationContext
+                .numeronPrefs()
+                .getStringSet(PREF_SEEN_IDS, null)
+                ?.toSet()
+                .orEmpty()
+        }
+    }
+
+    fun getVisibleAnnouncements(
+        context: Context,
+        today: LocalDate = LocalDate.now()
+    ): List<AppAnnouncement> {
+        val active = getActiveAnnouncements(context, today)
+        if (active.isEmpty()) return emptyList()
+        val hidden = getHiddenIds(context)
+        if (hidden.isEmpty()) return active
+        return active.filterNot { it.id in hidden }
+    }
+
+    fun isUnread(context: Context, item: AppAnnouncement): Boolean {
+        return item.id !in getSeenIds(context)
+    }
+
+    fun markSeen(context: Context, item: AppAnnouncement) {
+        if (DemoModeHelper.isDemoEnabled(context)) {
+            synchronized(stateLock) { demoSeenIds.add(item.id) }
+            return
+        }
+        synchronized(stateLock) {
+            val prefs = context.applicationContext.numeronPrefs()
+            val updated = HashSet(prefs.getStringSet(PREF_SEEN_IDS, null).orEmpty())
+            if (updated.add(item.id)) {
+                prefs.edit().putStringSet(PREF_SEEN_IDS, updated).apply()
+            }
+        }
+    }
+
+    fun hideAnnouncement(context: Context, item: AppAnnouncement) {
+        if (DemoModeHelper.isDemoEnabled(context)) {
+            synchronized(stateLock) {
+                demoHiddenIds.add(item.id)
+                demoSeenIds.add(item.id)
+            }
+            return
+        }
+        synchronized(stateLock) {
+            val prefs = context.applicationContext.numeronPrefs()
+            val updatedHidden = HashSet(prefs.getStringSet(PREF_HIDDEN_IDS, null).orEmpty())
+            val updatedSeen = HashSet(prefs.getStringSet(PREF_SEEN_IDS, null).orEmpty())
+            updatedHidden.add(item.id)
+            updatedSeen.add(item.id)
+            prefs.edit()
+                .putStringSet(PREF_HIDDEN_IDS, updatedHidden)
+                .putStringSet(PREF_SEEN_IDS, updatedSeen)
+                .apply()
+        }
+    }
+
+    fun clearDemoState() {
+        synchronized(stateLock) {
+            demoHiddenIds.clear()
+            demoSeenIds.clear()
+        }
+    }
+
+    fun showAnnouncementDetailSheet(
+        context: Context,
+        item: AppAnnouncement,
+        onDismissReturn: (() -> Unit)? = null,
+        onStateChanged: (() -> Unit)? = null
+    ) {
+        val dp = { v: Int -> UiStyleHelper.dp(context, v) }
+        val accentHex = UiStyleHelper.accentHex(context)
+        val accentColor = UiStyleHelper.parseColorCached(accentHex)
+        val strongColor = UiStyleHelper.parseColorCached(UiStyleHelper.textStrongHex(context))
+        val primaryColor = UiStyleHelper.parseColorCached(UiStyleHelper.textPrimaryHex(context))
+        val secondaryColor = UiStyleHelper.parseColorCached(UiStyleHelper.textSecondaryHex(context))
+        val mutedColor = UiStyleHelper.parseColorCached(UiStyleHelper.textMutedHex(context))
+        val cardAltHex = UiStyleHelper.cardAltHex(context)
+        val btnBgHex = UiStyleHelper.headerCellHex(context)
+        val (negBg, negBd, negFg) = UiStyleHelper.negativeColors(context)
+
+        markSeen(context, item)
+        onStateChanged?.invoke()
+
+        val root = LinearLayout(context).apply {
+            orientation = VERTICAL
+            setPadding(dp(20), dp(4), dp(20), dp(8))
+        }
+
+        val topRow = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        topRow.addView(
+            TextView(context).apply {
+                text = DemoModeHelper.str(context, R.string.app_ann_sheet_kicker)
+                setTextColor(accentColor)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                setTypeface(typeface, Typeface.BOLD)
+                letterSpacing = 0.08f
+            },
+            LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)
+        )
+        if (item.dateBadge.isNotBlank()) {
+            topRow.addView(
+                TextView(context).apply {
+                    text = item.dateBadge
+                    setTextColor(mutedColor)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                    UiStyleHelper.applyTabularNums(this)
+                }
+            )
+        }
+        root.addView(topRow, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+
+        root.addView(
+            TextView(context).apply {
+                text = item.title
+                setTextColor(strongColor)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
+                setTypeface(typeface, Typeface.BOLD)
+                setPadding(0, dp(6), 0, dp(14))
+            },
+            LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
+        )
+
+        val bodyCard = LinearLayout(context).apply {
+            orientation = VERTICAL
+            background = UiStyleHelper.hairlineBg(context, cardAltHex, 14f)
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+        }
+        bodyCard.addView(
+            TextView(context).apply {
+                text = item.bodyText
+                setTextColor(primaryColor)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+                setLineSpacing(0f, 1.3f)
+            },
+            LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
+        )
+        root.addView(
+            bodyCard,
+            LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = dp(14)
+            }
+        )
+
+        val dialog = UiStyleHelper.createBottomSheetDialog(context, root, accentHex = accentHex)
+        var navigatingAway = false
+        val returnOnDismiss = (onDismissReturn != null)
+        dialog.setOnDismissListener {
+            if (returnOnDismiss && !navigatingAway) {
+                onDismissReturn?.invoke()
+            }
+        }
+
+        val actionLabel = item.actionLabel
+        val onAction = item.onAction
+        if (!actionLabel.isNullOrBlank() && onAction != null) {
+            val btnAction = Button(context).apply {
+                text = actionLabel
+                isAllCaps = false
+                setTextColor(Color.WHITE)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+                setTypeface(typeface, Typeface.BOLD)
+                background = UiStyleHelper.rippleHairlineBg(context, accentHex, 12f, strokeHex = null)
+                UiStyleHelper.attachPressScale(this)
+                setOnClickListener {
+                    UiStyleHelper.performTickHaptic(it)
+                    navigatingAway = true
+                    dialog.dismiss()
+                    onAction.invoke(context)
+                }
+            }
+            root.addView(
+                btnAction,
+                LayoutParams(LayoutParams.MATCH_PARENT, dp(44)).apply {
+                    bottomMargin = dp(10)
+                }
+            )
+        }
+
+        val actionRow = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+        }
+        val btnHide = Button(context).apply {
+            text = DemoModeHelper.str(context, R.string.ui_44ffe2dc)
+            isAllCaps = false
+            setTextColor(UiStyleHelper.parseColorCached(negFg))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            setTypeface(typeface, Typeface.BOLD)
+            background = UiStyleHelper.rippleHairlineBg(context, negBg, 12f, strokeHex = negBd)
+            setOnClickListener {
+                UiStyleHelper.performTickHaptic(it)
+                hideAnnouncement(context, item)
+                onStateChanged?.invoke()
+                Toast.makeText(
+                    context,
+                    DemoModeHelper.str(context, R.string.ui_4ecdda68),
+                    Toast.LENGTH_SHORT
+                ).show()
+                dialog.dismiss()
+            }
+        }
+        val btnClose = Button(context).apply {
+            text = if (onDismissReturn != null) {
+                DemoModeHelper.str(context, R.string.ui_c4eb4e56)
+            } else {
+                DemoModeHelper.str(context, R.string.ui_a4b30410)
+            }
+            isAllCaps = false
+            setTextColor(secondaryColor)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            setTypeface(typeface, Typeface.BOLD)
+            background = UiStyleHelper.rippleHairlineBg(context, btnBgHex, 12f)
+            setOnClickListener {
+                UiStyleHelper.performTickHaptic(it)
+                dialog.dismiss()
+            }
+        }
+        actionRow.addView(btnHide, LayoutParams(0, dp(44), 1f).apply { marginEnd = dp(8) })
+        actionRow.addView(btnClose, LayoutParams(0, dp(44), 1.35f))
+        root.addView(actionRow, LayoutParams(LayoutParams.MATCH_PARENT, dp(44)))
+
+        dialog.show()
+    }
+
+    fun showAllAnnouncementsSheet(
+        context: Context,
+        onStateChanged: (() -> Unit)? = null
+    ) {
+        val initialVisible = getVisibleAnnouncements(context)
+        if (initialVisible.isEmpty()) return
+
+        val dp = { v: Int -> UiStyleHelper.dp(context, v) }
+        val accentHex = UiStyleHelper.accentHex(context)
+        val accentColor = UiStyleHelper.parseColorCached(accentHex)
+        val strongColor = UiStyleHelper.parseColorCached(UiStyleHelper.textStrongHex(context))
+        val secondaryColor = UiStyleHelper.parseColorCached(UiStyleHelper.textSecondaryHex(context))
+        val mutedHex = UiStyleHelper.textMutedHex(context)
+        val mutedColor = UiStyleHelper.parseColorCached(mutedHex)
+        val cardAltHex = UiStyleHelper.cardAltHex(context)
+        val btnBgHex = UiStyleHelper.headerCellHex(context)
+
+        val root = LinearLayout(context).apply {
+            orientation = VERTICAL
+            setPadding(dp(20), dp(4), dp(20), dp(8))
+        }
+
+        val headerTv = TextView(context).apply {
+            setTextColor(accentColor)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            setTypeface(typeface, Typeface.BOLD)
+            letterSpacing = 0.08f
+            setPadding(0, 0, 0, dp(10))
+        }
+        root.addView(headerTv, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+
+        val listHost = LinearLayout(context).apply { orientation = VERTICAL }
+        root.addView(listHost, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+
+        val dialog = UiStyleHelper.createBottomSheetDialog(context, root, accentHex = accentHex)
+
+        fun renderList() {
+            val visible = getVisibleAnnouncements(context)
+            if (visible.isEmpty()) {
+                dialog.dismiss()
+                return
+            }
+            headerTv.text = DemoModeHelper.str(context, R.string.app_ann_all_kicker, visible.size)
+            listHost.removeAllViews()
+
+            for ((i, item) in visible.withIndex()) {
+                val preview = item.bodyText.replace("\n", " ").trim()
+                val row = LinearLayout(context).apply {
+                    orientation = HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    background = UiStyleHelper.rippleHairlineBg(context, cardAltHex, 14f)
+                    setPadding(dp(14), dp(12), dp(8), dp(12))
+                    setOnClickListener {
+                        UiStyleHelper.performTickHaptic(it)
+                        dialog.dismiss()
+                        showAnnouncementDetailSheet(
+                            context = context,
+                            item = item,
+                            onDismissReturn = { showAllAnnouncementsSheet(context, onStateChanged) },
+                            onStateChanged = onStateChanged
+                        )
+                    }
+                }
+
+                val textCol = LinearLayout(context).apply { orientation = VERTICAL }
+                textCol.addView(
+                    TextView(context).apply {
+                        text = item.title
+                        setTextColor(strongColor)
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
+                        setTypeface(typeface, Typeface.BOLD)
+                        maxLines = 2
+                        ellipsize = TextUtils.TruncateAt.END
+                    },
+                    LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
+                )
+                if (item.dateBadge.isNotBlank()) {
+                    textCol.addView(
+                        TextView(context).apply {
+                            text = item.dateBadge
+                            setTextColor(mutedColor)
+                            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                            setPadding(0, dp(2), 0, 0)
+                        },
+                        LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
+                    )
+                }
+                if (preview.isNotEmpty()) {
+                    textCol.addView(
+                        TextView(context).apply {
+                            text = preview
+                            setTextColor(secondaryColor)
+                            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                            maxLines = 2
+                            ellipsize = TextUtils.TruncateAt.END
+                            setPadding(0, dp(4), 0, 0)
+                        },
+                        LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
+                    )
+                }
+
+                row.addView(textCol, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+                row.addView(
+                    ImageView(context).apply {
+                        setImageDrawable(UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_chevron_small, mutedHex))
+                        scaleType = ImageView.ScaleType.CENTER_INSIDE
+                    },
+                    LayoutParams(dp(18), dp(18)).apply { marginStart = dp(6) }
+                )
+                row.addView(
+                    ImageButton(context).apply {
+                        setImageDrawable(UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_nav_close, mutedHex, 15))
+                        background = UiStyleHelper.rippleTransparentBg(context, 99f)
+                        scaleType = ImageView.ScaleType.CENTER_INSIDE
+                        contentDescription = DemoModeHelper.str(context, R.string.ui_d6f3ec95)
+                        setOnClickListener {
+                            UiStyleHelper.performTickHaptic(it)
+                            hideAnnouncement(context, item)
+                            onStateChanged?.invoke()
+                            Toast.makeText(
+                                context,
+                                DemoModeHelper.str(context, R.string.ui_4ecdda68),
+                                Toast.LENGTH_SHORT
+                            ).show()
+                            renderList()
+                        }
+                    },
+                    LayoutParams(dp(34), dp(34)).apply { marginStart = dp(4) }
+                )
+
+                listHost.addView(
+                    row,
+                    LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                        bottomMargin = if (i < visible.lastIndex) dp(8) else dp(12)
+                    }
+                )
+            }
+        }
+
+        renderList()
+
+        val btnClose = Button(context).apply {
+            text = DemoModeHelper.str(context, R.string.ui_a4b30410)
+            isAllCaps = false
+            setTextColor(secondaryColor)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            setTypeface(typeface, Typeface.BOLD)
+            background = UiStyleHelper.rippleHairlineBg(context, btnBgHex, 12f)
+            setOnClickListener {
+                UiStyleHelper.performTickHaptic(it)
+                dialog.dismiss()
+            }
+        }
+        root.addView(btnClose, LayoutParams(LayoutParams.MATCH_PARENT, dp(44)))
+        dialog.show()
+    }
+}
 '''
 
 EN_STRINGS = [
-    ("demo_extra_unit_1", "Service Home Koivula"),
-    ("demo_extra_unit_2", "Rehab Ward Kuusi"),
+    ("app_ann_card_caption", "VUOROVAHTI NOTICE"),
+    ("app_ann_sheet_kicker", "VUOROVAHTI NOTICE"),
+    ("app_ann_all_kicker", "VUOROVAHTI NOTICES (%1$d)"),
+    ("app_ann_yearly_badge", "Vuorovahti"),
+    ("app_ann_yearly_title", "Your %1$d Yearly Report is ready"),
+    (
+        "app_ann_yearly_body",
+        "Your %1$d work hours, shift split, traveled commutes, and year fun facts are ready to review.\\n\\n"
+        "You can find the report anytime via:\\n"
+        "Shifts tab → top-right menu (⋯) → Yearly &amp; commute report.\\n\\n"
+        "You can also open it directly using the button below, or hide this notice.",
+    ),
+    ("app_ann_yearly_open_btn", "Open %1$d Yearly Report"),
 ]
 
 FI_STRINGS = [
-    ("demo_extra_unit_1", "Palvelutalo Koivula"),
-    ("demo_extra_unit_2", "Kuntoutusosasto Kuusi"),
+    ("app_ann_card_caption", "VUOROVAHDIN TIEDOTE"),
+    ("app_ann_sheet_kicker", "VUOROVAHDIN TIEDOTE"),
+    ("app_ann_all_kicker", "VUOROVAHDIN TIEDOTTEET (%1$d)"),
+    ("app_ann_yearly_badge", "Vuorovahti"),
+    ("app_ann_yearly_title", "Vuoden %1$d vuosikooste on valmiina"),
+    (
+        "app_ann_yearly_body",
+        "Vuoden %1$d työtunnit, vuorojakauma, kuljetut työmatkat ja vuoden nippelit ovat nyt tarkasteltavissa.\\n\\n"
+        "Löydät vuosikoosteen milloin tahansa näin:\\n"
+        "Vuorot-välilehti → oikean yläkulman valikko (⋯) → Vuosi- ja työmatkakooste.\\n\\n"
+        "Voit myös avata koosteen suoraan alla olevasta painikkeesta tai piilottaa tämän tiedotteen.",
+    ),
+    ("app_ann_yearly_open_btn", "Avaa vuoden %1$d vuosikooste"),
 ]
 
 
@@ -476,155 +584,324 @@ def patch_strings_xml(path: Path, entries: list[tuple[str, str]], label: str) ->
     return False
 
 
-def patch_demo_mode_helper(path: Path) -> bool:
-    text, nl = read_text_keep_nl(path)
-    orig = text
-
-    if "KEY_DEMO_HISTORY_SEED" in text and "getOrGenerateDemoHistoryShifts(" in text:
-        print("  [OK - jo sovellettu] DemoModeHelper.kt")
-        return False
-
-    # 1. Import java.util.Random
-    if "import java.util.Random" not in text:
-        anchor_imp = "import java.util.UUID\n"
-        if anchor_imp not in text:
-            print("  [VIRHE] import java.util.UUID ei löytynyt: DemoModeHelper.kt")
+def write_announcements_helper(path: Path) -> bool:
+    norm_new = APP_ANNOUNCEMENTS_HELPER_KT.replace("\r\n", "\n")
+    if path.exists():
+        cur, nl = read_text_keep_nl(path)
+        if cur == norm_new:
+            print("  [OK - jo sovellettu] AppAnnouncementsHelper.kt")
             return False
-        text = text.replace(anchor_imp, anchor_imp + "import java.util.Random\n", 1)
+        write_text_keep_nl(path, norm_new, nl)
+        print("  [PÄIVITETTY] AppAnnouncementsHelper.kt")
+        return True
+    path.write_text(norm_new, encoding="utf-8", newline="\n")
+    print("  [LUOTU] AppAnnouncementsHelper.kt")
+    return True
 
-    # 2. Clear history cache in invalidateLanguageCache()
-    old_inv = """    fun invalidateLanguageCache() {
-        cachedAppLanguage = null
-    }"""
-    new_inv = """    fun invalidateLanguageCache() {
-        cachedAppLanguage = null
-        clearDemoHistoryMemoryCache()
-    }"""
-    if old_inv not in text:
-        print("  [VIRHE] invalidateLanguageCache-ankkuria ei löytynyt: DemoModeHelper.kt")
+
+def patch_native_stamp_view(path: Path) -> bool:
+    text, nl = read_text_keep_nl(path)
+    orig = text
+
+    if "private val appBulletinsCard: LinearLayout" in text and "private fun renderAppBulletinsCard()" in text:
+        print("  [OK - jo sovellettu] NativeStampView.kt")
         return False
-    text = text.replace(old_inv, new_inv, 1)
 
-    # 3. Insert history generator methods right before generateDemoWorkShifts
-    anchor_gen = "    fun generateDemoWorkShifts(context: Context): List<WorkShift> {"
-    if anchor_gen not in text:
-        print("  [VIRHE] generateDemoWorkShifts-ankkuria ei löytynyt: DemoModeHelper.kt")
+    # 1. Kentät
+    anchor_fields = "    private val btnDismissLatestBulletin: ImageButton\n"
+    new_fields = anchor_fields + """    private val appBulletinsCard: LinearLayout
+    private val txtAppBulletinsCaption: TextView
+    private val appBulletinUnreadDot: View
+    private val btnAllAppBulletins: Button
+    private val appBulletinLatestRow: LinearLayout
+    private val txtAppBulletinTitle: TextView
+    private val txtAppBulletinMeta: TextView
+    private val imgAppBulletinIcon: ImageView
+    private val imgAppBulletinChevron: ImageView
+    private val btnDismissAppBulletin: ImageButton
+"""
+    if anchor_fields not in text:
+        print("  [VIRHE] btnDismissLatestBulletin-kenttäankkuria ei löytynyt: NativeStampView.kt")
         return False
-    text = text.replace(anchor_gen, DEMO_HISTORY_METHODS_KT + "\n" + anchor_gen, 1)
+    text = text.replace(anchor_fields, new_fields, 1)
 
-    # 4. Combine generated 1–2 year history with scripted near-term window
-    old_ret = "        return applyDemoShiftOverrides(context, baseList, shiftTitle, unitName)"
-    new_ret = """        val historyList = getOrGenerateDemoHistoryShifts(
-            context = context,
-            today = today,
-            shiftTitle = shiftTitle,
-            unitName = unitName,
-            otherUnitName = otherUnitName,
-            morningDesc = morningDesc,
-            eveningDesc = eveningDesc,
-            nightDesc = nightDesc,
-            leaveTitle = leaveTitle
-        )
-        val combinedList = ArrayList<WorkShift>(historyList.size + baseList.size).apply {
-            addAll(historyList)
-            addAll(baseList)
-        }
-        return applyDemoShiftOverrides(context, combinedList, shiftTitle, unitName)"""
-    if old_ret not in text:
-        print("  [VIRHE] applyDemoShiftOverrides return-ankkuria ei löytynyt: DemoModeHelper.kt")
-        return False
-    text = text.replace(old_ret, new_ret, 1)
-
-    # 5. Keep defaultDemoStampHistory focused on recent 14 days
-    old_stamp_hist = """        val pastWorks = generateBaseDemoWorkShifts(context)
-            .filter { !it.isAllDayLeave && it.start.toLocalDate().isBefore(today) }
-            .sortedByDescending { it.start }"""
-    new_stamp_hist = """        val recentCutoff = today.minusDays(14)
-        val pastWorks = generateBaseDemoWorkShifts(context)
-            .filter {
-                val d = it.start.toLocalDate()
-                !it.isAllDayLeave && !d.isBefore(recentCutoff) && d.isBefore(today)
+    # 2. Kortin 5 rakentaminen heti bulletinsCardin jälkeen (lisätään bulletinsCardille bottomMargin = dp(12))
+    anchor_card = "        content.addView(bulletinsCard, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))\n"
+    new_card = """        content.addView(
+            bulletinsCard,
+            LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = dp(12)
             }
-            .sortedByDescending { it.start }"""
-    if old_stamp_hist not in text:
-        print("  [VIRHE] defaultDemoStampHistory-ankkuria ei löytynyt: DemoModeHelper.kt")
-        return False
-    text = text.replace(old_stamp_hist, new_stamp_hist, 1)
+        )
 
-    # 6. Bump demo extras seed version & seed commute km for yearly report & map
-    text = text.replace(
-        "private const val CURRENT_DEMO_EXTRAS_SEED_VERSION = 1",
-        "private const val CURRENT_DEMO_EXTRAS_SEED_VERSION = 2",
-        1,
+        // === KORTTI 5: VUOROVAHDIN OMAT TIEDOTTEET ===
+        appBulletinsCard = LinearLayout(context).apply {
+            orientation = VERTICAL
+            setPadding(dp(16), dp(14), dp(16), dp(12))
+            visibility = View.GONE
+        }
+
+        val appBulletinsHeader = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, 0, 0, dp(6))
+        }
+        txtAppBulletinsCaption = TextView(context).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            setTypeface(typeface, Typeface.BOLD)
+            letterSpacing = 0.08f
+        }
+        appBulletinsHeader.addView(txtAppBulletinsCaption, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
+
+        appBulletinUnreadDot = View(context).apply {
+            visibility = View.GONE
+        }
+        appBulletinsHeader.addView(
+            appBulletinUnreadDot,
+            LayoutParams(dp(7), dp(7)).apply {
+                marginStart = dp(7)
+            }
+        )
+
+        appBulletinsHeader.addView(View(context), LayoutParams(0, 1, 1f))
+
+        btnAllAppBulletins = Button(context).apply {
+            visibility = View.GONE
+            isAllCaps = false
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            setTypeface(typeface, Typeface.BOLD)
+            background = UiStyleHelper.rippleTransparentBg(context, 10f)
+            setPadding(dp(8), dp(4), dp(4), dp(4))
+            minHeight = 0
+            minimumHeight = dp(32)
+            minWidth = 0
+            minimumWidth = 0
+            setOnClickListener {
+                if (AppAnnouncementsHelper.getVisibleAnnouncements(context).isEmpty()) return@setOnClickListener
+                UiStyleHelper.performTickHaptic(it)
+                AppAnnouncementsHelper.showAllAnnouncementsSheet(
+                    context = context,
+                    onStateChanged = { renderAppBulletinsCard() }
+                )
+            }
+        }
+        appBulletinsHeader.addView(btnAllAppBulletins, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
+        appBulletinsCard.addView(appBulletinsHeader, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+
+        appBulletinLatestRow = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = UiStyleHelper.rippleTransparentBg(context, 10f)
+            setPadding(dp(4), dp(8), dp(2), dp(6))
+            setOnClickListener {
+                val latest = AppAnnouncementsHelper.getVisibleAnnouncements(context).firstOrNull()
+                    ?: return@setOnClickListener
+                UiStyleHelper.performTickHaptic(it)
+                AppAnnouncementsHelper.showAnnouncementDetailSheet(
+                    context = context,
+                    item = latest,
+                    onStateChanged = { renderAppBulletinsCard() }
+                )
+            }
+        }
+
+        imgAppBulletinIcon = ImageView(context).apply {
+            scaleType = ImageView.ScaleType.CENTER_INSIDE
+            setPadding(dp(8), dp(8), dp(8), dp(8))
+        }
+        appBulletinLatestRow.addView(
+            imgAppBulletinIcon,
+            LayoutParams(dp(38), dp(38)).apply {
+                marginEnd = dp(12)
+            }
+        )
+
+        val appBulletinTextCol = LinearLayout(context).apply {
+            orientation = VERTICAL
+        }
+        txtAppBulletinTitle = TextView(context).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
+            setTypeface(typeface, Typeface.BOLD)
+            maxLines = 2
+            ellipsize = TextUtils.TruncateAt.END
+        }
+        appBulletinTextCol.addView(txtAppBulletinTitle, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+
+        txtAppBulletinMeta = TextView(context).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setPadding(0, dp(3), 0, 0)
+            UiStyleHelper.applyTabularNums(this)
+        }
+        appBulletinTextCol.addView(txtAppBulletinMeta, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+
+        appBulletinLatestRow.addView(appBulletinTextCol, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+
+        btnDismissAppBulletin = ImageButton(context).apply {
+            scaleType = ImageView.ScaleType.CENTER_INSIDE
+            setOnClickListener {
+                val latest = AppAnnouncementsHelper.getVisibleAnnouncements(context).firstOrNull()
+                    ?: return@setOnClickListener
+                UiStyleHelper.performTickHaptic(it)
+                AppAnnouncementsHelper.hideAnnouncement(context, latest)
+                renderAppBulletinsCard()
+                Toast.makeText(
+                    context,
+                    DemoModeHelper.str(context, R.string.ui_4ecdda68),
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+        }
+        appBulletinLatestRow.addView(
+            btnDismissAppBulletin,
+            LayoutParams(dp(34), dp(34)).apply {
+                marginStart = dp(6)
+            }
+        )
+
+        imgAppBulletinChevron = ImageView(context).apply {
+            scaleType = ImageView.ScaleType.CENTER_INSIDE
+        }
+        appBulletinLatestRow.addView(
+            imgAppBulletinChevron,
+            LayoutParams(dp(18), dp(18)).apply {
+                marginStart = dp(2)
+            }
+        )
+        appBulletinsCard.addView(appBulletinLatestRow, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        content.addView(appBulletinsCard, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+"""
+    if anchor_card not in text:
+        print("  [VIRHE] bulletinsCard addView-ankkuria ei löytynyt: NativeStampView.kt")
+        return False
+    text = text.replace(anchor_card, new_card, 1)
+
+    # 3. Teemavärit applyThemeColors()-metodissa
+    anchor_card_bg = """        bulletinsCard.background = UiStyleHelper.cardCornerAccentBg(
+            context = context,
+            fillHex = card,
+            radiusDp = 16f,
+            accentHex = accent,
+            strong = false
+        )"""
+    new_card_bg = anchor_card_bg + """
+        appBulletinsCard.background = UiStyleHelper.cardCornerAccentBg(
+            context = context,
+            fillHex = card,
+            radiusDp = 16f,
+            accentHex = UiStyleHelper.positiveTextHex(context),
+            strong = false
+        )"""
+    if anchor_card_bg not in text:
+        print("  [VIRHE] bulletinsCard.background-ankkuria ei löytynyt: NativeStampView.kt")
+        return False
+    text = text.replace(anchor_card_bg, new_card_bg, 1)
+
+    anchor_theme_items = """        btnDismissLatestBulletin.background = UiStyleHelper.rippleTransparentBg(context, 99f)"""
+    new_theme_items = anchor_theme_items + """
+
+        val (posBgHex, posBdHex, posFgHex) = UiStyleHelper.positiveColors(context)
+        txtAppBulletinsCaption.setTextColor(mutedColor)
+        btnAllAppBulletins.setTextColor(accentColor)
+        txtAppBulletinTitle.setTextColor(strongColor)
+        txtAppBulletinMeta.setTextColor(mutedColor)
+        appBulletinUnreadDot.background = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(UiStyleHelper.parseColorCached(posFgHex))
+        }
+        imgAppBulletinIcon.setImageDrawable(
+            UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_bulletin_megaphone, posFgHex, 20)
+        )
+        imgAppBulletinIcon.background = UiStyleHelper.hairlineBg(context, posBgHex, 10f, posBdHex)
+        imgAppBulletinChevron.setImageDrawable(
+            UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_chevron_small, mutedHex)
+        )
+        btnDismissAppBulletin.setImageDrawable(
+            UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_nav_close, mutedHex, 15)
+        )
+        btnDismissAppBulletin.background = UiStyleHelper.rippleTransparentBg(context, 99f)"""
+    if anchor_theme_items not in text:
+        print("  [VIRHE] btnDismissLatestBulletin.background-ankkuria ei löytynyt: NativeStampView.kt")
+        return False
+    text = text.replace(anchor_theme_items, new_theme_items, 1)
+
+    # 4. Lokalisoidut labelit
+    anchor_loc = "        btnDismissLatestBulletin.contentDescription = DemoModeHelper.str(context, R.string.ui_d6f3ec95)\n"
+    new_loc = (
+        anchor_loc
+        + "        txtAppBulletinsCaption.text = DemoModeHelper.str(context, R.string.app_ann_card_caption)\n"
+        + "        btnDismissAppBulletin.contentDescription = DemoModeHelper.str(context, R.string.ui_d6f3ec95)\n"
     )
-    old_seed_end = """        prefs.edit()
-            .putInt(KEY_DEMO_EXTRAS_SEED_VERSION, CURRENT_DEMO_EXTRAS_SEED_VERSION)
-            .putString(KEY_DEMO_EXTRAS_SEED_DATE, today.toString())
-            .apply()"""
-    new_seed_end = """        seedDemoCommuteKmIfNeeded(context, getOrCreateDemoHistorySeed(context))
-
-        prefs.edit()
-            .putInt(KEY_DEMO_EXTRAS_SEED_VERSION, CURRENT_DEMO_EXTRAS_SEED_VERSION)
-            .putString(KEY_DEMO_EXTRAS_SEED_DATE, today.toString())
-            .apply()"""
-    if old_seed_end not in text:
-        print("  [VIRHE] seedDemoExtrasIfNeeded-ankkuria ei löytynyt: DemoModeHelper.kt")
+    if anchor_loc not in text:
+        print("  [VIRHE] updateLocalizedLabels-ankkuria ei löytynyt: NativeStampView.kt")
         return False
-    text = text.replace(old_seed_end, new_seed_end, 1)
+    text = text.replace(anchor_loc, new_loc, 1)
 
-    # 7. Clear seed & memory cache on demo exit
-    old_exit_clear = '            .remove("demo_shift_variant")'
-    new_exit_clear = '            .remove("demo_shift_variant")\n            .remove(KEY_DEMO_HISTORY_SEED)'
-    if old_exit_clear not in text:
-        print("  [VIRHE] clearDemoDataOnExit demo_shift_variant-ankkuria ei löytynyt: DemoModeHelper.kt")
+    # 5. Piilota kun baseUrl puuttuu
+    anchor_blank = "            bulletinsCard.visibility = View.GONE\n"
+    new_blank = anchor_blank + "            appBulletinsCard.visibility = View.GONE\n"
+    if anchor_blank not in text:
+        print("  [VIRHE] bulletinsCard.visibility = View.GONE -ankkuria ei löytynyt: NativeStampView.kt")
         return False
-    text = text.replace(old_exit_clear, new_exit_clear, 1)
+    text = text.replace(anchor_blank, new_blank, 1)
 
-    old_exit_start = "        NativeBulletinsSheet.clearDemoState()"
-    new_exit_start = "        clearDemoHistoryMemoryCache()\n        NativeBulletinsSheet.clearDemoState()"
-    if old_exit_start in text:
-        text = text.replace(old_exit_start, new_exit_start, 1)
+    # 6. Päivitä kortti aina renderBulletinsCard()-kutsussa (ennen aikaisinta returnia) + renderAppBulletinsCard()
+    anchor_render = """    private fun renderBulletinsCard() {
+        val items = NativeBulletinsSheet.filterVisibleBulletins(context, currentBulletins)"""
+    new_render = """    private fun renderAppBulletinsCard() {
+        val items = AppAnnouncementsHelper.getVisibleAnnouncements(context)
+        if (items.isEmpty()) {
+            appBulletinsCard.visibility = View.GONE
+            return
+        }
+        val latest = items.first()
+        txtAppBulletinsCaption.text = DemoModeHelper.str(context, R.string.app_ann_card_caption)
+        appBulletinUnreadDot.visibility = if (AppAnnouncementsHelper.isUnread(context, latest)) View.VISIBLE else View.GONE
+        if (items.size > 1) {
+            btnAllAppBulletins.text = DemoModeHelper.str(context, R.string.bulletins_show_all_count, items.size)
+            btnAllAppBulletins.visibility = View.VISIBLE
+        } else {
+            btnAllAppBulletins.visibility = View.GONE
+        }
+        txtAppBulletinTitle.text = latest.title
+        val tapHint = DemoModeHelper.str(context, R.string.ui_62d564a9)
+        txtAppBulletinMeta.text = if (latest.dateBadge.isNotBlank()) {
+            "${latest.dateBadge}  •  $tapHint"
+        } else {
+            tapHint
+        }
+        appBulletinsCard.visibility = View.VISIBLE
+    }
+
+    private fun renderBulletinsCard() {
+        renderAppBulletinsCard()
+        val items = NativeBulletinsSheet.filterVisibleBulletins(context, currentBulletins)"""
+    if anchor_render not in text:
+        print("  [VIRHE] renderBulletinsCard-ankkuria ei löytynyt: NativeStampView.kt")
+        return False
+    text = text.replace(anchor_render, new_render, 1)
 
     if text != orig:
         write_text_keep_nl(path, text, nl)
-        print("  [PÄIVITETTY] DemoModeHelper.kt")
+        print("  [PÄIVITETTY] NativeStampView.kt")
         return True
     return False
 
 
-def patch_search_sheet(path: Path) -> bool:
+def patch_clear_demo_state(path: Path, label: str) -> bool:
     text, nl = read_text_keep_nl(path)
     orig = text
-    if "for (mOff in -6L..5L)" in text:
-        text = text.replace("for (mOff in -6L..5L)", "for (mOff in -24L..5L)", 1)
+    if "AppAnnouncementsHelper.clearDemoState()" in text:
+        print(f"  [OK - jo sovellettu] {label}")
+        return False
+    anchor = "        NativeBulletinsSheet.clearDemoState()"
+    if anchor not in text:
+        print(f"  [VIRHE] NativeBulletinsSheet.clearDemoState()-ankkuria ei löytynyt: {label}")
+        return False
+    text = text.replace(anchor, anchor + "\n        AppAnnouncementsHelper.clearDemoState()", 1)
     if text != orig:
         write_text_keep_nl(path, text, nl)
-        print("  [PÄIVITETTY] NativeShiftsSearchSheet.kt")
+        print(f"  [PÄIVITETTY] {label}")
         return True
-    print("  [OK - jo sovellettu] NativeShiftsSearchSheet.kt")
-    return False
-
-
-def patch_cache_store(path: Path) -> bool:
-    text, nl = read_text_keep_nl(path)
-    orig = text
-    old_kind = """                val kind = when {
-                    shift.title.contains("sairaus", true) || shift.title.contains("hoitovapaa", true) -> "sick"
-                    shift.title.contains("loma", true) || shift.title.contains("säästövapaa", true) -> "vacation"
-                    else -> "other"
-                }"""
-    new_kind = """                val kind = when {
-                    shift.title.contains("sairaus", true) || shift.title.contains("hoitovapaa", true) || shift.title.contains("sick", true) -> "sick"
-                    shift.title.contains("loma", true) || shift.title.contains("säästövapaa", true) || shift.title.contains("annual leave", true) || shift.title.contains("vacation", true) -> "vacation"
-                    else -> "other"
-                }"""
-    if old_kind in text:
-        text = text.replace(old_kind, new_kind, 1)
-    if text != orig:
-        write_text_keep_nl(path, text, nl)
-        print("  [PÄIVITETTY] NumeronCacheStore.kt")
-        return True
-    print("  [OK - jo sovellettu] NumeronCacheStore.kt")
     return False
 
 
@@ -649,10 +926,13 @@ def main() -> int:
         if patch_strings_xml(p, entries, rel):
             changed += 1
 
+    if write_announcements_helper(pkg / "AppAnnouncementsHelper.kt"):
+        changed += 1
+
     for fname, fn in [
-        ("DemoModeHelper.kt", patch_demo_mode_helper),
-        ("NativeShiftsSearchSheet.kt", patch_search_sheet),
-        ("NumeronCacheStore.kt", patch_cache_store),
+        ("NativeStampView.kt", patch_native_stamp_view),
+        ("DemoModeHelper.kt", lambda p: patch_clear_demo_state(p, "DemoModeHelper.kt")),
+        ("SettingsSystemHelper.kt", lambda p: patch_clear_demo_state(p, "SettingsSystemHelper.kt")),
     ]:
         p = pkg / fname
         if not p.exists():
@@ -661,7 +941,7 @@ def main() -> int:
         if fn(p):
             changed += 1
 
-    print(f"\nValmis! Muokattuja tiedostoja: {changed}.")
+    print(f"\nValmis! Muokattuja/luotuja tiedostoja: {changed}.")
     print("Huom: app/build.gradle.kts-versiota ei korotettu, koska build.yml hoitaa versionkorotuksen.")
     return 0
 
