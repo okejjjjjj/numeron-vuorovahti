@@ -24,7 +24,6 @@ internal object ShiftSyncCoordinator {
     private const val EXTENDED_MONTHS_AHEAD = 4
     private const val MAX_PAST_FETCH_MONTHS = 60
     private const val PAST_FETCH_CONCURRENCY = 6
-    private const val PAST_CACHE_SKIP_OLDER_MONTHS = 2L
 
     data class SyncResult(
         val shifts: List<WorkShift>,
@@ -179,7 +178,7 @@ internal object ShiftSyncCoordinator {
     /**
      * Kertaluontoinen menneiden merkintöjen ja kommenttien haku paikalliseen välimuistiin.
      * Käyttää liukuvaa rinnakkaisuutta (6 samanaikaista pyyntöä + rinnakkainen Jsoup-parsinta)
-     * ja ohittaa yli 2 kk vanhat jo välimuistissa olevat kuukaudet.
+     * ja hakee kaikki pyydetyt kuukaudet sekä niiden kommentit tuoreena verkosta.
      * Ei koske Google-kalenteriin eikä jää kuormittamaan taustasynkronointia.
      */
     suspend fun fetchPastHistoryMonths(
@@ -209,133 +208,91 @@ internal object ShiftSyncCoordinator {
         }
 
         val totalMonths = targetMonths.size
-        val cacheSkipCutoffYm = nowYm.minusMonths(PAST_CACHE_SKIP_OLDER_MONTHS)
         val collectorLock = Any()
         val fetchedMonths = LinkedHashSet<YearMonth>(totalMonths)
         val circleDates = mutableSetOf<LocalDate>()
         val rawShifts = mutableListOf<WorkShift>()
-        val monthsToFetch = ArrayList<YearMonth>(totalMonths)
         val processedCounter = AtomicInteger(0)
-        var cachedSkipCount = 0
+        val hadNetworkFailure = AtomicBoolean(false)
 
         onProgress(0, totalMonths, false)
 
-        for (ym in targetMonths) {
-            if (ym.isBefore(cacheSkipCutoffYm)) {
-                val cached = NumeronCacheStore.loadMonthDisplayCache(appCtx, ym.year, ym.monthValue)
-                if (cached != null) {
-                    cached.days.values.forEach { day ->
-                        if (day.hasCommentCircle) circleDates.add(day.date)
-                    }
-                    cachedSkipCount++
-                    processedCounter.incrementAndGet()
-                    continue
-                }
+        if (SessionCookieStore.getCookieMap(appCtx, baseUrl).isEmpty()) {
+            if (!BackgroundAuthHelper.ensureAuthenticatedSession(appCtx)) {
+                return@withContext PastFetchResult(
+                    fetchedMonths = 0,
+                    totalMonths = totalMonths,
+                    commentDatesCount = 0,
+                    authOrNetworkFailed = true
+                )
             }
-            monthsToFetch.add(ym)
         }
 
-        if (cachedSkipCount > 0) {
-            onProgress(processedCounter.get(), totalMonths, false)
-        }
-
-        val hadNetworkFailure = AtomicBoolean(false)
-        if (monthsToFetch.isNotEmpty()) {
-            if (SessionCookieStore.getCookieMap(appCtx, baseUrl).isEmpty()) {
-                if (!BackgroundAuthHelper.ensureAuthenticatedSession(appCtx)) {
-                    return@withContext PastFetchResult(
-                        fetchedMonths = cachedSkipCount,
-                        totalMonths = totalMonths,
-                        commentDatesCount = 0,
-                        authOrNetworkFailed = true
-                    )
-                }
-            }
-
-            val semaphore = Semaphore(PAST_FETCH_CONCURRENCY)
-            coroutineScope {
-                monthsToFetch.map { ym ->
-                    async(Dispatchers.IO) {
-                        semaphore.withPermit {
-                            val html = BackgroundAuthHelper
-                                .fetchAuthenticatedPagesAllowPartial(appCtx, listOf(buildMonthUrl(baseUrl, ym)))
-                                ?.firstOrNull()
-                            if (!html.isNullOrBlank()) {
-                                val doc = Jsoup.parse(html)
-                                val parsed = NumeronParser.parseCalendarDoc(doc)
-                                if (parsed != null) {
-                                    val localCircles = mutableSetOf<LocalDate>()
-                                    processMonthDoc(
-                                        appCtx,
-                                        doc,
-                                        recordEmptyMonthBalance = true,
-                                        circleDates = localCircles
-                                    )
-                                    synchronized(collectorLock) {
-                                        fetchedMonths.add(ym)
-                                        rawShifts.addAll(parsed)
-                                        circleDates.addAll(localCircles)
-                                    }
+        val semaphore = Semaphore(PAST_FETCH_CONCURRENCY)
+        coroutineScope {
+            targetMonths.map { ym ->
+                async(Dispatchers.IO) {
+                    semaphore.withPermit {
+                        val html = BackgroundAuthHelper
+                            .fetchAuthenticatedPagesAllowPartial(appCtx, listOf(buildMonthUrl(baseUrl, ym)))
+                            ?.firstOrNull()
+                        if (!html.isNullOrBlank()) {
+                            val doc = Jsoup.parse(html)
+                            val parsed = NumeronParser.parseCalendarDoc(doc)
+                            if (parsed != null) {
+                                val localCircles = mutableSetOf<LocalDate>()
+                                processMonthDoc(
+                                    appCtx,
+                                    doc,
+                                    recordEmptyMonthBalance = true,
+                                    circleDates = localCircles
+                                )
+                                synchronized(collectorLock) {
+                                    fetchedMonths.add(ym)
+                                    rawShifts.addAll(parsed)
+                                    circleDates.addAll(localCircles)
                                 }
-                            } else {
-                                hadNetworkFailure.set(true)
                             }
-                            onProgress(processedCounter.incrementAndGet(), totalMonths, false)
+                        } else {
+                            hadNetworkFailure.set(true)
                         }
+                        onProgress(processedCounter.incrementAndGet(), totalMonths, false)
                     }
-                }.awaitAll()
-            }
+                }
+            }.awaitAll()
         }
 
-        val totalReadyMonths = fetchedMonths.size + cachedSkipCount
-        if (totalReadyMonths == 0) {
+        if (fetchedMonths.isEmpty()) {
             return@withContext PastFetchResult(0, totalMonths, 0, authOrNetworkFailed = true)
         }
 
-        val existingComments = NumeronCacheStore.loadNumeronComments(appCtx)
-        val relevantCircleDates = circleDates.filter { d ->
-            !d.isBefore(fromDate) && (!YearMonth.from(d).isBefore(cacheSkipCutoffYm) || d !in existingComments)
-        }.toSet()
-
-        val enriched = if (relevantCircleDates.isNotEmpty()) {
-            if (rawShifts.isNotEmpty()) {
-                NumeronParser.enrichShiftsWithListCommentsFromCircleDates(
-                    context = appCtx,
-                    baseUrl = baseUrl,
-                    circleDates = relevantCircleDates,
-                    shifts = rawShifts,
-                    maxConcurrency = PAST_FETCH_CONCURRENCY,
-                    onProgress = { cDone, cTotal -> onProgress(cDone, cTotal, true) }
-                )
-            } else {
-                NumeronParser.fetchAndCacheListCommentsFromCircleDates(
-                    context = appCtx,
-                    baseUrl = baseUrl,
-                    circleDates = relevantCircleDates,
-                    maxConcurrency = PAST_FETCH_CONCURRENCY,
-                    onProgress = { cDone, cTotal -> onProgress(cDone, cTotal, true) }
-                )
-                rawShifts
-            }
+        val relevantCircleDates = circleDates.filter { !it.isBefore(fromDate) }.toSet()
+        val enriched = if (relevantCircleDates.isNotEmpty() && rawShifts.isNotEmpty()) {
+            NumeronParser.enrichShiftsWithListCommentsFromCircleDates(
+                context = appCtx,
+                baseUrl = baseUrl,
+                circleDates = relevantCircleDates,
+                shifts = rawShifts,
+                maxConcurrency = PAST_FETCH_CONCURRENCY,
+                onProgress = { cDone, cTotal -> onProgress(cDone, cTotal, true) }
+            )
         } else {
             rawShifts
         }
 
-        if (fetchedMonths.isNotEmpty()) {
-            val merged = NumeronParser.mergeConsecutiveLeaves(enriched)
-            CalendarSyncHelper.mergeAndSaveCachedShifts(
-                context = appCtx,
-                fetchedMonths = fetchedMonths,
-                newShifts = merged,
-                updateWidgets = false
-            )
-        }
+        val merged = NumeronParser.mergeConsecutiveLeaves(enriched)
+        CalendarSyncHelper.mergeAndSaveCachedShifts(
+            context = appCtx,
+            fetchedMonths = fetchedMonths,
+            newShifts = merged,
+            updateWidgets = false
+        )
 
         PastFetchResult(
-            fetchedMonths = totalReadyMonths,
+            fetchedMonths = fetchedMonths.size,
             totalMonths = totalMonths,
             commentDatesCount = relevantCircleDates.size,
-            authOrNetworkFailed = hadNetworkFailure.get() && totalReadyMonths == 0
+            authOrNetworkFailed = hadNetworkFailure.get() && fetchedMonths.isEmpty()
         )
     }
 }
