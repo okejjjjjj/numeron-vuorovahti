@@ -189,6 +189,65 @@ internal object ShiftDomainUtils {
         zone: ZoneId = ZoneId.systemDefault()
     ): Int = shiftDurationMinutes(date, shift.startMinutes, shift.endMinutes, zone)
 
+    data class BundledDisplayShift(
+        val primary: CalendarDisplayShift,
+        val parts: List<CalendarDisplayShift>,
+        val isBundled: Boolean
+    )
+
+    fun bundleConsecutiveDisplayShifts(
+        shifts: List<CalendarDisplayShift>,
+        maxGapMinutes: Int = 15
+    ): List<BundledDisplayShift> {
+        if (shifts.isEmpty()) return emptyList()
+        if (shifts.size == 1) {
+            val s = shifts.first()
+            return listOf(BundledDisplayShift(primary = s, parts = listOf(s), isBundled = false))
+        }
+        val sorted = shifts.sortedWith(compareBy<CalendarDisplayShift> { it.startMinutes }.thenBy { it.endMinutes })
+        val result = ArrayList<BundledDisplayShift>(sorted.size)
+        var chain = mutableListOf(sorted.first())
+
+        fun flushChain() {
+            if (chain.size == 1) {
+                val single = chain.first()
+                result.add(BundledDisplayShift(primary = single, parts = listOf(single), isBundled = false))
+            } else {
+                val first = chain.first()
+                val last = chain.last()
+                val locs = chain.map { it.location.trim() }.filter { it.isNotEmpty() }.distinct()
+                val names = chain.map { it.shiftName.trim() }.filter { it.isNotEmpty() }.distinct()
+                val roles = chain.map { it.role.trim() }.filter { it.isNotEmpty() }.distinct()
+                val merged = CalendarDisplayShift(
+                    startText = first.startText,
+                    endText = last.endText,
+                    startMinutes = first.startMinutes,
+                    endMinutes = last.endMinutes,
+                    location = locs.joinToString(" • "),
+                    shiftName = names.joinToString(" / "),
+                    role = roles.joinToString(" / "),
+                    rawTitle = first.rawTitle
+                )
+                result.add(BundledDisplayShift(primary = merged, parts = chain.toList(), isBundled = true))
+            }
+        }
+
+        for (i in 1 until sorted.size) {
+            val prev = chain.last()
+            val next = sorted[i]
+            val prevCrossesMidnight = prev.endMinutes < prev.startMinutes
+            val gap = next.startMinutes - prev.endMinutes
+            if (!prevCrossesMidnight && gap in (-maxGapMinutes)..maxGapMinutes) {
+                chain.add(next)
+            } else {
+                flushChain()
+                chain = mutableListOf(next)
+            }
+        }
+        flushChain()
+        return result
+    }
+
     fun formatHoursDecimal(totalMinutes: Int, en: Boolean): String {
         val sep = if (en) "." else ","
         return String.format(Locale.US, "%.1f", totalMinutes / 60.0).replace(".", sep)

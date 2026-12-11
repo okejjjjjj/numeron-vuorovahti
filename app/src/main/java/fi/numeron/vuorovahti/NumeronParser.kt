@@ -3,6 +3,7 @@ package fi.numeron.vuorovahti
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
 import java.time.DayOfWeek
+import java.time.Duration
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
@@ -470,8 +471,73 @@ object NumeronParser {
         }
     }
 
+    fun mergeConsecutiveWorkShifts(
+        rawWorkShifts: List<WorkShift>,
+        maxGapMinutes: Long = 15L
+    ): List<WorkShift> {
+        if (rawWorkShifts.size <= 1) return rawWorkShifts
+        val sorted = rawWorkShifts.sortedWith(compareBy<WorkShift> { it.start }.thenBy { it.end })
+        val merged = ArrayList<WorkShift>(sorted.size)
+        var chain = mutableListOf(sorted.first())
+        var chainEnd = sorted.first().end
+
+        fun flushChain() {
+            if (chain.size == 1) {
+                merged.add(chain.first())
+                return
+            }
+            val first = chain.first()
+            val rawBaseTitle = first.title.trim()
+                .removeSuffix("(!)")
+                .trim()
+                .ifEmpty { "Työvuoro" }
+            val bundledTitle = "$rawBaseTitle (!)"
+            val uniqueLocations = chain.map { it.location.trim() }.filter { it.isNotEmpty() }.distinct()
+            val mergedLocation = uniqueLocations.joinToString(" • ")
+
+            val detailLines = ArrayList<String>(chain.size)
+            for (part in chain) {
+                val timeRange = "${part.start.format(FMT_TIME_H_MM)}–${part.end.format(FMT_TIME_H_MM)}"
+                val locText = part.location.trim()
+                val descFirst = part.description.lineSequence()
+                    .map { it.trim() }
+                    .filter { it.isNotEmpty() }
+                    .joinToString(" • ")
+                val lineParts = listOf(timeRange, locText, descFirst).filter { it.isNotEmpty() }
+                detailLines.add(lineParts.joinToString(" • "))
+            }
+            merged.add(
+                WorkShift(
+                    title = bundledTitle,
+                    start = first.start,
+                    end = chainEnd,
+                    isAllDayLeave = false,
+                    location = mergedLocation,
+                    description = detailLines.joinToString("\n")
+                )
+            )
+        }
+
+        for (i in 1 until sorted.size) {
+            val next = sorted[i]
+            val gapMins = Duration.between(chainEnd, next.start).toMinutes()
+            if (gapMins in (-maxGapMinutes)..maxGapMinutes) {
+                chain.add(next)
+                if (next.end.isAfter(chainEnd)) {
+                    chainEnd = next.end
+                }
+            } else {
+                flushChain()
+                chain = mutableListOf(next)
+                chainEnd = next.end
+            }
+        }
+        flushChain()
+        return merged
+    }
+
     fun mergeConsecutiveLeaves(rawShifts: List<WorkShift>): List<WorkShift> {
-        val workShifts = rawShifts.filter { !it.isAllDayLeave }.toMutableList()
+        val workShifts = mergeConsecutiveWorkShifts(rawShifts.filter { !it.isAllDayLeave }).toMutableList()
         val leaves = rawShifts.filter { it.isAllDayLeave }
             .sortedWith(compareBy<WorkShift> { it.title.trim().lowercase() }.thenBy { it.start })
 

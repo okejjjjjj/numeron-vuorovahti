@@ -513,22 +513,21 @@ internal fun NativeShiftsView.renderCalendarGridInternal() {
         val prevSunDate = weekDates[0].minusDays(1)
         val prevSunData = combinedMap[prevSunDate]
         val prevSunBalance = periodBalance?.dayDetails?.get(prevSunDate)
-        prevSunData?.shifts?.forEach { prevSh ->
+        ShiftDomainUtils.bundleConsecutiveDisplayShifts(prevSunData?.shifts.orEmpty()).forEach { bundledPrev ->
+            val prevSh = bundledPrev.primary
             if (ShiftDomainUtils.isOvernightShift(prevSh)) {
                 val bgRgb = pickShiftRgb(prevSh, morningRgb, eveningRgb, nightRgb)
                 val fgColor = UiStyleHelper.shiftBadgeTextColor(context, bgRgb)
-                val isOtherLoc = highlightOther && isOtherLocationShift(prevSh, homeUnit)
+                val isOtherLoc = highlightOther && bundledPrev.parts.any { isOtherLocationShift(it, homeUnit) }
                 val isAddedFromPlan = prevSunBalance?.changeKind == DayShiftChangeKind.ADDED
                 val isModifiedShift = prevSunBalance?.changeKind == DayShiftChangeKind.CHANGED ||
                     prevSunDate in movedOrModifiedDates
-                val prefix = when {
-                    isOtherLoc && isAddedFromPlan -> "↗ + "
-                    isOtherLoc && isModifiedShift -> "↗ ~ "
-                    isOtherLoc -> "↗ "
-                    isAddedFromPlan -> "+ "
-                    isModifiedShift -> "~ "
-                    else -> ""
-                }
+                val prefixParts = mutableListOf<String>()
+                if (isOtherLoc) prefixParts.add("↗")
+                if (bundledPrev.isBundled) prefixParts.add("(!)")
+                if (isAddedFromPlan) prefixParts.add("+")
+                else if (isModifiedShift) prefixParts.add("~")
+                val prefix = if (prefixParts.isEmpty()) "" else "${prefixParts.joinToString(" ")} "
                 val monInMonth = (weekDates[0].monthValue == ym.monthValue && weekDates[0].year == ym.year)
                 weekNightSpans.add(
                     WeekOvernightSpan(
@@ -550,22 +549,21 @@ internal fun NativeShiftsView.renderCalendarGridInternal() {
             val dd = weekDayData[off]
             val db = weekDayBalances[off]
             val curInMonth = (d.monthValue == ym.monthValue && d.year == ym.year)
-            dd?.shifts?.forEach { sh ->
+            ShiftDomainUtils.bundleConsecutiveDisplayShifts(dd?.shifts.orEmpty()).forEach { bundledSh ->
+                val sh = bundledSh.primary
                 if (ShiftDomainUtils.isOvernightShift(sh)) {
                     val bgRgb = pickShiftRgb(sh, morningRgb, eveningRgb, nightRgb)
                     val fgColor = UiStyleHelper.shiftBadgeTextColor(context, bgRgb)
-                    val isOtherLoc = highlightOther && isOtherLocationShift(sh, homeUnit)
+                    val isOtherLoc = highlightOther && bundledSh.parts.any { isOtherLocationShift(it, homeUnit) }
                     val isAddedFromPlan = db?.changeKind == DayShiftChangeKind.ADDED
                     val isModifiedShift = db?.changeKind == DayShiftChangeKind.CHANGED ||
                         d in movedOrModifiedDates
-                    val prefix = when {
-                        isOtherLoc && isAddedFromPlan -> "↗ + "
-                        isOtherLoc && isModifiedShift -> "↗ ~ "
-                        isOtherLoc -> "↗ "
-                        isAddedFromPlan -> "+ "
-                        isModifiedShift -> "~ "
-                        else -> ""
-                    }
+                    val prefixParts = mutableListOf<String>()
+                    if (isOtherLoc) prefixParts.add("↗")
+                    if (bundledSh.isBundled) prefixParts.add("(!)")
+                    if (isAddedFromPlan) prefixParts.add("+")
+                    else if (isModifiedShift) prefixParts.add("~")
+                    val prefix = if (prefixParts.isEmpty()) "" else "${prefixParts.joinToString(" ")} "
                     if (off < 6) {
                         val nextD = weekDates[off + 1]
                         val nextInMonth = (nextD.monthValue == ym.monthValue && nextD.year == ym.year)
@@ -637,10 +635,12 @@ internal fun NativeShiftsView.renderCalendarGridInternal() {
             val shortRestMins = if (showShortRest) computeShortRestMinutes(date, combinedMap) else null
 
             if (isCurrentMonth && dayData != null) {
-                for (shift in dayData.shifts) {
+                for (bundled in ShiftDomainUtils.bundleConsecutiveDisplayShifts(dayData.shifts)) {
                     shiftCount++
-                    totalMinutes += ShiftDomainUtils.shiftDurationMinutes(date, shift)
-                    when (classifyShift(shift)) {
+                    for (part in bundled.parts) {
+                        totalMinutes += ShiftDomainUtils.shiftDurationMinutes(date, part)
+                    }
+                    when (classifyShift(bundled.primary)) {
                         ShiftDomainUtils.ShiftCategory.NIGHT -> nightCount++
                         ShiftDomainUtils.ShiftCategory.EVENING -> eveningCount++
                         ShiftDomainUtils.ShiftCategory.MORNING -> morningCount++
@@ -798,22 +798,23 @@ internal fun NativeShiftsView.renderCalendarGridInternal() {
                 nightPlaceholders[offset] = nightPlaceholder
             }
 
-            dayData?.shifts?.filter { !ShiftDomainUtils.isOvernightShift(it) }?.forEach { shift ->
+            ShiftDomainUtils.bundleConsecutiveDisplayShifts(dayData?.shifts.orEmpty())
+                .filter { !ShiftDomainUtils.isOvernightShift(it.primary) }
+                .forEach { bundled ->
+                val shift = bundled.primary
                 val bgRgb = pickShiftRgb(shift, morningRgb, eveningRgb, nightRgb)
                 val fgColor = UiStyleHelper.shiftBadgeTextColor(context, bgRgb)
-                val isOtherLoc = highlightOther && isOtherLocationShift(shift, homeUnit)
+                val isOtherLoc = highlightOther && bundled.parts.any { isOtherLocationShift(it, homeUnit) }
                 val isAddedFromPlan = dayBalance?.changeKind == DayShiftChangeKind.ADDED
                 val isModifiedShift = dayBalance?.changeKind == DayShiftChangeKind.CHANGED ||
                     date in movedOrModifiedDates
                 val timeLines = "${shift.startText}\n${shift.endText}"
-                val label = when {
-                    isOtherLoc && isAddedFromPlan -> "↗ + $timeLines"
-                    isOtherLoc && isModifiedShift -> "↗ ~ $timeLines"
-                    isOtherLoc -> "↗ $timeLines"
-                    isAddedFromPlan -> "+ $timeLines"
-                    isModifiedShift -> "~ $timeLines"
-                    else -> timeLines
-                }
+                val prefixParts = mutableListOf<String>()
+                if (isOtherLoc) prefixParts.add("↗")
+                if (bundled.isBundled) prefixParts.add("(!)")
+                if (isAddedFromPlan) prefixParts.add("+")
+                else if (isModifiedShift) prefixParts.add("~")
+                val label = if (prefixParts.isEmpty()) timeLines else "${prefixParts.joinToString(" ")} $timeLines"
                 val baseBadgeBg = UiStyleHelper.shiftBadgeDrawable(context, bgRgb, 6f)
                 val badge = TextView(context).apply {
                     text = label

@@ -950,10 +950,12 @@ class NativeShiftsView(
         while (!d.isAfter(periodEnd)) {
             val day = combinedMap[d]
             if (day != null) {
-                for (shift in day.shifts) {
+                for (bundled in ShiftDomainUtils.bundleConsecutiveDisplayShifts(day.shifts)) {
                     count++
-                    mins += ShiftDomainUtils.shiftDurationMinutes(d, shift)
-                    when (classifyShift(shift)) {
+                    for (part in bundled.parts) {
+                        mins += ShiftDomainUtils.shiftDurationMinutes(d, part)
+                    }
+                    when (classifyShift(bundled.primary)) {
                         ShiftDomainUtils.ShiftCategory.NIGHT -> night++
                         ShiftDomainUtils.ShiftCategory.EVENING -> evening++
                         ShiftDomainUtils.ShiftCategory.MORNING -> morning++
