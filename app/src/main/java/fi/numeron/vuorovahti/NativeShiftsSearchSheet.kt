@@ -830,7 +830,7 @@ internal fun NativeShiftsView.showShiftSearchSheet() {
                 }
             } else {
                 val cachedShifts by lazy { CalendarSyncHelper.loadCachedShifts(context) }
-                for (mOff in -12L..5L) {
+                for (mOff in -24L..5L) {
                     val ym = nowYm.plusMonths(mOff)
                     val mem = getMemoryMonth(ym)?.first
                     val disk = mem ?: NumeronCacheStore.loadMonthDisplayCache(context, ym.year, ym.monthValue)?.also { loaded ->

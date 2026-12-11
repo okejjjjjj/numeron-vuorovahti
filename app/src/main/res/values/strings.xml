@@ -1058,4 +1058,8 @@
     <string name="bulletin_cal_conflict_untitled">Calendar event</string>
     <string name="bulletin_cal_conflict_add_req">Tap to add request for this date →</string>
     <string name="bulletin_cal_conflicts_more">+ %1$d more events in period</string>
+    <string name="yearly_fetch_year_btn">Fetch %1$d data from Numeron</string>
+    <string name="yearly_fetch_missing_btn">Fetch missing months (%1$d mo)</string>
+    <string name="yearly_fetch_progress">Fetching %1$d (%2$d/%3$d)…</string>
+    <string name="yearly_fetch_failed">Could not fetch data from Numeron.</string>
 </resources>

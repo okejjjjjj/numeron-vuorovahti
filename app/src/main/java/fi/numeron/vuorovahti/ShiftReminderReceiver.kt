@@ -1736,7 +1736,7 @@ class BackgroundSyncWorker(
         try {
             val nowMs = System.currentTimeMillis()
             val sevenDaysMs = 7L * 24L * 60L * 60L * 1000L
-            val twelveMonthsAgo = LocalDate.now().minusMonths(12)
+            val twentyFourMonthsAgo = LocalDate.now().minusMonths(24)
 
             // 1. Poista yli 7 päivää vanhat jaetut vuorolistakuvat
             val shareDir = File(context.cacheDir, "shared_schedules")
@@ -1748,7 +1748,7 @@ class BackgroundSyncWorker(
                 }
             }
 
-            // 2. Poista yli 12 kuukautta vanhat kuukausivälimuistit (vv_month_YYYY_M(M).json) ja vanhat .tmp-tiedostot
+            // 2. Poista yli 24 kuukautta vanhat kuukausivälimuistit (vv_month_YYYY_M(M).json) ja vanhat .tmp-tiedostot
             context.cacheDir.listFiles()?.forEach { f ->
                 if (!f.isFile) return@forEach
                 if (f.name.endsWith(".tmp") && (nowMs - f.lastModified()) > sevenDaysMs) {
@@ -1759,12 +1759,12 @@ class BackgroundSyncWorker(
                 val y = m.groupValues[1].toIntOrNull() ?: return@forEach
                 val mo = m.groupValues[2].toIntOrNull() ?: return@forEach
                 val ymDate = try { LocalDate.of(y, mo, 1) } catch (_: Exception) { null }
-                if (ymDate != null && ymDate.isBefore(twelveMonthsAgo)) {
+                if (ymDate != null && ymDate.isBefore(twentyFourMonthsAgo)) {
                     f.delete()
                 }
             }
 
-            // 3. Kaksitasoisen saldoseurannan huolto (60 pv jäädytys / 450 pv vanheneminen)
+            // 3. Kaksitasoisen saldoseurannan huolto (60 pv jäädytys / 730 pv vanheneminen)
             PeriodBalanceManager.runMaintenance(context)
         } catch (_: Exception) {
         }

@@ -18,10 +18,12 @@ import android.widget.Toast
 import java.io.File
 import java.io.FileOutputStream
 import java.time.LocalDate
+import java.time.YearMonth
 import android.app.Activity
 import android.content.res.ColorStateList
 import android.widget.ProgressBar
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.withContext
 import android.graphics.Canvas
 import android.graphics.Path
@@ -71,7 +73,8 @@ object YearlyReportHelper {
         val otherAbsenceDays: Int,
         val noteCount: Int,
         val units: List<UnitStats>,
-        val rows: List<ShiftLogRow>
+        val rows: List<ShiftLogRow>,
+        val missingMonths: List<Int> = emptyList()
     )
 
     private fun shiftKindLabel(context: Context, kind: ShiftDomainUtils.ShiftCategory): String {
@@ -94,15 +97,25 @@ object YearlyReportHelper {
 
         val allDays = LinkedHashMap<LocalDate, CalendarDisplayDay>()
         var coveredMonths = 0
+        val nowYm = YearMonth.now()
+        val maxFetchableMonth = when {
+            year < nowYm.year -> 12
+            year == nowYm.year -> nowYm.monthValue
+            else -> 0
+        }
+        val missingMonths = ArrayList<Int>()
 
         for (month in 1..12) {
+            val diskCache = if (isDemo) null else NumeronCacheStore.loadMonthDisplayCache(context, year, month)
             val md = if (isDemo) {
                 NumeronCacheStore.buildMonthDisplayFromCachedShifts(demoShifts, year, month)
             } else {
-                NumeronCacheStore.loadMonthDisplayCache(context, year, month)
-                    ?: fallbackShifts.takeIf { it.isNotEmpty() }?.let {
-                        NumeronCacheStore.buildMonthDisplayFromCachedShifts(it, year, month)
-                    }
+                diskCache ?: fallbackShifts.takeIf { it.isNotEmpty() }?.let {
+                    NumeronCacheStore.buildMonthDisplayFromCachedShifts(it, year, month)
+                }
+            }
+            if (!isDemo && month <= maxFetchableMonth && diskCache == null) {
+                missingMonths.add(month)
             }
             if (md != null && md.days.isNotEmpty()) {
                 coveredMonths++
@@ -198,7 +211,8 @@ object YearlyReportHelper {
             otherAbsenceDays = otherAbsDates.size,
             noteCount = yearNotes.size,
             units = units,
-            rows = rows
+            rows = rows,
+            missingMonths = missingMonths
         )
     }
 
@@ -660,6 +674,9 @@ object YearlyReportHelper {
                 if (y <= maxYear) years.add(y)
             }
         } else {
+            for (yOff in 1..4) {
+                years.add(maxYear - yOff)
+            }
             try {
                 context.applicationContext.cacheDir?.listFiles()?.forEach { f ->
                     if (!f.isFile || f.length() <= 32L) return@forEach
@@ -695,6 +712,7 @@ object YearlyReportHelper {
         var availableYears = listOf(selectedYear)
         var currentReport: YearlyReportData? = null
         var loadSeq = 0
+        var yearFetchJob: Job? = null
 
         val root = LinearLayout(context).apply {
             orientation = VERTICAL
@@ -772,6 +790,7 @@ object YearlyReportHelper {
             canChildScrollUp = { scroll.scrollY > 0 || scroll.canScrollVertically(-1) }
         )
 
+        dialog.setOnDismissListener { yearFetchJob?.cancel() }
         var refreshYear: (() -> Unit)? = null
 
         fun bindReport(report: YearlyReportData) {
@@ -830,6 +849,73 @@ object YearlyReportHelper {
             addStatRow(DemoModeHelper.str(context, R.string.yearly_stat_other_abs), "${report.otherAbsenceDays}")
             addStatRow(DemoModeHelper.str(context, R.string.yearly_stat_months_covered), "${report.coveredMonths} / 12")
             contentHost.addView(summaryBox, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10) })
+
+            val savedBaseUrl = UrlNormalizer.getSavedBaseUrl(context)
+            if (!DemoModeHelper.isDemoEnabled(context) && report.missingMonths.isNotEmpty() && savedBaseUrl.isNotBlank()) {
+                val (infoBgHex, infoBdHex, infoFgHex) = UiStyleHelper.infoColors(context)
+                val btnFetchYear = Button(context).apply {
+                    text = if (report.coveredMonths == 0) {
+                        DemoModeHelper.str(context, R.string.yearly_fetch_year_btn, report.year)
+                    } else {
+                        DemoModeHelper.str(context, R.string.yearly_fetch_missing_btn, report.missingMonths.size)
+                    }
+                    isAllCaps = false
+                    setTextColor(UiStyleHelper.parseColorCached(infoFgHex))
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                    setTypeface(typeface, Typeface.BOLD)
+                    background = UiStyleHelper.rippleHairlineBg(context, infoBgHex, 12f, strokeHex = infoBdHex)
+                    UiStyleHelper.applyTabularNums(this)
+                    setOnClickListener {
+                        UiStyleHelper.performTickHaptic(it)
+                        val targetYear = report.year
+                        val toFetch = report.missingMonths
+                        isEnabled = false
+                        alpha = 0.78f
+                        text = DemoModeHelper.str(context, R.string.yearly_fetch_progress, targetYear, 0, toFetch.size)
+                        yearFetchJob?.cancel()
+                        yearFetchJob = AppCoroutines.launchIo {
+                            val res = ShiftSyncCoordinator.fetchYearMonths(
+                                context = appCtx,
+                                baseUrl = savedBaseUrl,
+                                year = targetYear,
+                                months = toFetch,
+                                onProgress = { done, total ->
+                                    post {
+                                        if (dialog.isShowing && selectedYear == targetYear) {
+                                            text = DemoModeHelper.str(context, R.string.yearly_fetch_progress, targetYear, done, total)
+                                        }
+                                    }
+                                }
+                            )
+                            withContext(Dispatchers.Main) {
+                                val hostAct = context as? Activity
+                                if (hostAct != null && (hostAct.isFinishing || hostAct.isDestroyed)) return@withContext
+                                if (!dialog.isShowing || selectedYear != targetYear) return@withContext
+                                if (res.fetchedMonths > 0) {
+                                    refreshYear?.invoke()
+                                } else {
+                                    isEnabled = true
+                                    alpha = 1f
+                                    text = if (report.coveredMonths == 0) {
+                                        DemoModeHelper.str(context, R.string.yearly_fetch_year_btn, report.year)
+                                    } else {
+                                        DemoModeHelper.str(context, R.string.yearly_fetch_missing_btn, report.missingMonths.size)
+                                    }
+                                    Toast.makeText(
+                                        context,
+                                        DemoModeHelper.str(context, R.string.yearly_fetch_failed),
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                }
+                            }
+                        }
+                    }
+                }
+                contentHost.addView(
+                    btnFetchYear,
+                    LayoutParams(LayoutParams.MATCH_PARENT, dp(42)).apply { bottomMargin = dp(10) }
+                )
+            }
 
             if (report.totalShifts > 0) {
                 val prefs = context.numeronPrefs()
@@ -1113,6 +1199,7 @@ object YearlyReportHelper {
         }
 
         fun renderYear() {
+            yearFetchJob?.cancel()
             val targetYear = selectedYear
             val seq = ++loadSeq
             yearTitleTv.text = targetYear.toString()

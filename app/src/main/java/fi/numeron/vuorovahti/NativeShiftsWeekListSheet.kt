@@ -227,25 +227,29 @@ internal fun NativeShiftsView.showSurroundingDaysListSheet(initialDate: LocalDat
         val availableMonths = combinedMap.keys.mapTo(LinkedHashSet()) { YearMonth.from(it).toString() }
         val periodBalanceCache = HashMap<LocalDate, PeriodBalanceResult?>()
 
+        val today = LocalDate.now()
+        val todayBgHex = UiStyleHelper.todayCellHex(context)
+        val (todayPillBgHex, todayPillBdHex, todayPillFgHex) = UiStyleHelper.infoColors(context)
         val entryShiftsByDate = entries.associate { it.date to it.shifts }
         for (entry in entries) {
+            val isToday = entry.date == today
             val isSelectedDay = entry.date == focusDate
             val dayCard = LinearLayout(context).apply {
                 orientation = VERTICAL
-                background = if (isSelectedDay) {
-                    UiStyleHelper.cardCornerAccentBg(
+                background = when {
+                    isToday -> UiStyleHelper.roundedBg(context, todayBgHex, accentHex, 14f, 1)
+                    isSelectedDay -> UiStyleHelper.cardCornerAccentBg(
                         context = context,
-                        fillHex = cardHex,
+                        fillHex = todayBgHex,
                         radiusDp = 14f,
                         accentHex = accentHex,
                         strong = true
                     )
-                } else {
-                    UiStyleHelper.hairlineBg(context, altBg, 14f)
+                    else -> UiStyleHelper.hairlineBg(context, altBg, 14f)
                 }
                 setPadding(dp(13), dp(11), dp(13), dp(11))
             }
-            if (entry.date == focusDate) {
+            if (isSelectedDay || (focusDate == null && isToday)) {
                 targetView = dayCard
             }
 
@@ -259,12 +263,27 @@ internal fun NativeShiftsView.showSurroundingDaysListSheet(initialDate: LocalDat
             dayHeaderRow.addView(
                 TextView(context).apply {
                     text = "$dow ${entry.date.format(FMT_SHORT_DATE)}"
-                    setTextColor(if (isSelectedDay) accentColor else primaryColor)
+                    setTextColor(if (isToday || isSelectedDay) accentColor else primaryColor)
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
                     setTypeface(typeface, Typeface.BOLD)
                     UiStyleHelper.applyTabularNums(this)
                 }
             )
+            if (isToday) {
+                dayHeaderRow.addView(
+                    TextView(context).apply {
+                        text = DemoModeHelper.str(context, R.string.ui_0f2d125f)
+                        setTextColor(UiStyleHelper.parseColorCached(todayPillFgHex))
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+                        setTypeface(typeface, Typeface.BOLD)
+                        background = UiStyleHelper.hairlineBg(context, todayPillBgHex, 99f, todayPillBdHex)
+                        setPadding(dp(7), dp(2), dp(7), dp(2))
+                    },
+                    LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
+                        marginStart = dp(8)
+                    }
+                )
+            }
             if (holiday != null) {
                 dayHeaderRow.addView(
                     TextView(context).apply {

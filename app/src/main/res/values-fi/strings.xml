@@ -1058,4 +1058,8 @@
     <string name="bulletin_cal_conflict_untitled">Kalenterimerkintä</string>
     <string name="bulletin_cal_conflict_add_req">Napauta lisätäksesi toiveen tälle päivälle →</string>
     <string name="bulletin_cal_conflicts_more">+ %1$d muuta merkintää jaksolla</string>
+    <string name="yearly_fetch_year_btn">Hae vuoden %1$d tiedot Numeronista</string>
+    <string name="yearly_fetch_missing_btn">Hae puuttuvat kuukaudet (%1$d kk)</string>
+    <string name="yearly_fetch_progress">Haetaan %1$d (%2$d/%3$d)…</string>
+    <string name="yearly_fetch_failed">Tietojen haku Numeronista epäonnistui.</string>
 </resources>

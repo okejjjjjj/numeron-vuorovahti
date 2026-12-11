@@ -27,7 +27,7 @@ internal object ShiftSyncCoordinator {
     private const val EXTENDED_MONTHS_AHEAD = 4
     private const val MAX_PAST_FETCH_MONTHS = 60
     private const val PAST_FETCH_CONCURRENCY = 4
-    private const val BALANCE_SNAPSHOT_MAX_AGE_MONTHS = 15L
+    private const val BALANCE_SNAPSHOT_MAX_AGE_MONTHS = 24L
 
     data class SyncResult(
         val shifts: List<WorkShift>,
@@ -311,6 +311,122 @@ internal object ShiftSyncCoordinator {
      * serialisoi välimuisti- ja jaksosaldokirjoitukset lukolla kaatumisten estämiseksi.
      * Ei koske Google-kalenteriin eikä jää kuormittamaan taustasynkronointia.
      */
+    /**
+     * Hakee valitun vuoden puuttuvat kuukaudet (esim. edellisen vuoden vuosikoostetta varten)
+     * paikalliseen kuukausivälimuistiin ja työvuorovälimuistiin. Ei koske Google-kalenteriin.
+     */
+    suspend fun fetchYearMonths(
+        context: Context,
+        baseUrl: String,
+        year: Int,
+        months: List<Int>,
+        onProgress: (done: Int, total: Int) -> Unit
+    ): PastFetchResult = withContext(Dispatchers.IO) {
+        if (baseUrl.isBlank() || DemoModeHelper.isDemoEnabled(context)) {
+            return@withContext PastFetchResult(0, 0, 0, authOrNetworkFailed = true)
+        }
+
+        try {
+            val appCtx = context.applicationContext
+            val nowYm = YearMonth.now()
+            val balanceCutoffYm = nowYm.minusMonths(BALANCE_SNAPSHOT_MAX_AGE_MONTHS)
+            val targetMonths = months
+                .filter { it in 1..12 }
+                .distinct()
+                .sorted()
+                .map { YearMonth.of(year, it) }
+                .filter { !it.isAfter(nowYm) }
+
+            if (targetMonths.isEmpty()) {
+                return@withContext PastFetchResult(0, 0, 0, authOrNetworkFailed = false)
+            }
+
+            val totalMonths = targetMonths.size
+            val collectorLock = Any()
+            val fetchedMonths = LinkedHashSet<YearMonth>(totalMonths)
+            val rawShifts = mutableListOf<WorkShift>()
+            val processedCounter = AtomicInteger(0)
+            val hadNetworkFailure = AtomicBoolean(false)
+
+            onProgress(0, totalMonths)
+
+            if (SessionCookieStore.getCookieMap(appCtx, baseUrl).isEmpty()) {
+                if (!BackgroundAuthHelper.ensureAuthenticatedSession(appCtx)) {
+                    return@withContext PastFetchResult(
+                        fetchedMonths = 0,
+                        totalMonths = totalMonths,
+                        commentDatesCount = 0,
+                        authOrNetworkFailed = true
+                    )
+                }
+            }
+
+            val semaphore = Semaphore(PAST_FETCH_CONCURRENCY)
+            coroutineScope {
+                targetMonths.map { ym ->
+                    async(Dispatchers.IO) {
+                        semaphore.withPermit {
+                            try {
+                                val html = BackgroundAuthHelper
+                                    .fetchAuthenticatedPagesAllowPartial(appCtx, listOf(buildMonthUrl(baseUrl, ym)))
+                                    ?.firstOrNull()
+                                if (!html.isNullOrBlank()) {
+                                    val doc = Jsoup.parse(html)
+                                    val parsed = NumeronParser.parseCalendarDoc(doc)
+                                    if (parsed != null) {
+                                        val displayData = NumeronParser.parseMonthForDisplayDoc(doc)
+                                        val shouldRecordBalance = !ym.isBefore(balanceCutoffYm)
+                                        synchronized(collectorLock) {
+                                            if (displayData != null) {
+                                                NumeronCacheStore.saveMonthDisplayCache(appCtx, displayData)
+                                                if (shouldRecordBalance) {
+                                                    PeriodBalanceManager.recordMonthSnapshot(appCtx, displayData)
+                                                }
+                                            }
+                                            fetchedMonths.add(ym)
+                                            rawShifts.addAll(parsed)
+                                        }
+                                    }
+                                } else {
+                                    hadNetworkFailure.set(true)
+                                }
+                            } catch (ce: CancellationException) {
+                                throw ce
+                            } catch (_: Throwable) {
+                                hadNetworkFailure.set(true)
+                            } finally {
+                                onProgress(processedCounter.incrementAndGet(), totalMonths)
+                            }
+                        }
+                    }
+                }.awaitAll()
+            }
+
+            if (fetchedMonths.isEmpty()) {
+                return@withContext PastFetchResult(0, totalMonths, 0, authOrNetworkFailed = true)
+            }
+
+            val merged = NumeronParser.mergeConsecutiveLeaves(rawShifts)
+            CalendarSyncHelper.mergeAndSaveCachedShifts(
+                context = appCtx,
+                fetchedMonths = fetchedMonths,
+                newShifts = merged,
+                updateWidgets = false
+            )
+
+            PastFetchResult(
+                fetchedMonths = fetchedMonths.size,
+                totalMonths = totalMonths,
+                commentDatesCount = 0,
+                authOrNetworkFailed = hadNetworkFailure.get() && fetchedMonths.isEmpty()
+            )
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (_: Throwable) {
+            PastFetchResult(0, 0, 0, authOrNetworkFailed = true)
+        }
+    }
+
     suspend fun fetchPastHistoryMonths(
         context: Context,
         baseUrl: String,

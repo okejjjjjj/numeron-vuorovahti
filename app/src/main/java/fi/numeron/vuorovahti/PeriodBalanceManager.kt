@@ -94,7 +94,7 @@ object PeriodBalanceManager {
     const val PREF_ENABLED = "period_balance_tracking_enabled"
     private const val FILE_NAME = "vv_period_baselines.json"
     private const val DAILY_DETAIL_RETENTION_DAYS = 60L
-    private const val FROZEN_SUMMARY_RETENTION_DAYS = 450L
+    private const val FROZEN_SUMMARY_RETENTION_DAYS = 730L
 
     private val FMT_TIME_H_MM: DateTimeFormatter = ShiftDomainUtils.FMT_TIME_H_MM
     private val lock = Any()
@@ -266,7 +266,7 @@ object PeriodBalanceManager {
         val summaryCutoff = today.minusDays(FROZEN_SUMMARY_RETENTION_DAYS)
         var changed = false
 
-        // 1. Poista yli 15 kk (450 pv) sitten päättyneet jaksot kokonaan
+        // 1. Poista yli 24 kk (730 pv) sitten päättyneet jaksot kokonaan
         val expiredKeys = baselines.values.filter { it.periodEnd.isBefore(summaryCutoff) }.map { it.periodStart }
         for (k in expiredKeys) {
             baselines.remove(k)
