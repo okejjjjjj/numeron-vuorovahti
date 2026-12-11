@@ -857,7 +857,7 @@ object HolidayMedalHelper {
                 gravity = Gravity.CENTER_VERTICAL
                 setPadding(0, dp(4), 0, dp(4))
             }
-            val medalView = HolidayMedalView(context, medal, animateEnabled)
+            val medalView = HolidayMedalView(context, medal, animateEnabled, staggerIndex = idx)
             row.addView(
                 medalView,
                 LayoutParams(dp(46), dp(50)).apply { marginEnd = dp(10) }
@@ -1101,7 +1101,8 @@ object HolidayMedalHelper {
     private class HolidayMedalView(
         context: Context,
         private val medal: HolidayMedal,
-        private val animateEnabled: Boolean
+        private val animateEnabled: Boolean,
+        private val staggerIndex: Int = 0
     ) : View(context) {
 
         private val metalColor = UiStyleHelper.parseColorCached(UiStyleHelper.medalMetalHex(context, medal.tier.level))
@@ -1127,20 +1128,37 @@ object HolidayMedalHelper {
         }
         private val tmpPath = Path()
         private val tmpRect = RectF()
-        private var shinePhase: Float = -0.5f
+        private val shineColor = ColorUtils.blendARGB(metalHighlight, Color.WHITE, 0.55f)
+        private val shineTransparent = ColorUtils.setAlphaComponent(shineColor, 0)
+        private val maxShineAlpha = if (UiStyleHelper.isLight(context)) 62f else 52f
+        private var shineProgress: Float = -1f
+        private var wasShiningLastFrame: Boolean = false
         private var animator: ValueAnimator? = null
 
         override fun onAttachedToWindow() {
             super.onAttachedToWindow()
             if (animateEnabled && animator == null) {
-                animator = ValueAnimator.ofFloat(-0.6f, 2.3f).apply {
-                    duration = 3900L
+                val phaseOffset = 0.06f + (staggerIndex % 6) * 0.12f
+                val sweepFraction = 0.25f
+                animator = ValueAnimator.ofFloat(0f, 1f).apply {
+                    duration = 5600L
                     repeatCount = ValueAnimator.INFINITE
                     repeatMode = ValueAnimator.RESTART
                     interpolator = LinearInterpolator()
                     addUpdateListener {
-                        shinePhase = it.animatedValue as Float
-                        invalidate()
+                        val raw = it.animatedValue as Float
+                        val shifted = (raw - phaseOffset + 1f) % 1f
+                        if (shifted < sweepFraction) {
+                            shineProgress = shifted / sweepFraction
+                            wasShiningLastFrame = true
+                            invalidate()
+                        } else {
+                            shineProgress = -1f
+                            if (wasShiningLastFrame) {
+                                wasShiningLastFrame = false
+                                invalidate()
+                            }
+                        }
                     }
                     start()
                 }
@@ -1150,6 +1168,8 @@ object HolidayMedalHelper {
         override fun onDetachedFromWindow() {
             animator?.cancel()
             animator = null
+            shineProgress = -1f
+            wasShiningLastFrame = false
             super.onDetachedFromWindow()
         }
 
@@ -1281,24 +1301,56 @@ object HolidayMedalHelper {
                 canvas.drawText(badgeTxt, cx, cy + r * 0.66f, numPaint)
             }
 
-            // 5. Viisto kiiltopyyhkäisy mitalin yli
-            if (animateEnabled && shinePhase in -0.35f..1.35f) {
-                val save = canvas.save()
-                tmpPath.reset()
-                tmpPath.addCircle(cx, cy, r, Path.Direction.CW)
-                canvas.clipPath(tmpPath)
-                val sx = cx - r + (r * 2f) * shinePhase
-                shinePaint.shader = LinearGradient(
-                    sx - r * 0.48f,
-                    cy - r,
-                    sx + r * 0.48f,
-                    cy + r,
-                    intArrayOf(0x00FFFFFF, ColorUtils.setAlphaComponent(Color.WHITE, 125), 0x00FFFFFF),
-                    floatArrayOf(0f, 0.5f, 1f),
-                    Shader.TileMode.CLAMP
-                )
-                canvas.drawCircle(cx, cy, r, shinePaint)
-                canvas.restoreToCount(save)
+            // 5. Hienovarainen, pehmeä viisto metallikiilto (liukuu koko kiekon yli reunasta reunaan)
+            if (animateEnabled && shineProgress in 0f..1f) {
+                val u = shineProgress
+                val smooth = u * u * (3f - 2f * u)
+                val motion = 0.85f * u + 0.15f * smooth
+                val edgeFade = when {
+                    u < 0.10f -> {
+                        val t = u / 0.10f
+                        t * t * (3f - 2f * t)
+                    }
+                    u > 0.90f -> {
+                        val t = (1f - u) / 0.10f
+                        t * t * (3f - 2f * t)
+                    }
+                    else -> 1f
+                }
+                val peakAlpha = (maxShineAlpha * edgeFade).toInt().coerceIn(0, 255)
+                if (peakAlpha > 1) {
+                    val save = canvas.save()
+                    tmpPath.reset()
+                    tmpPath.addCircle(cx, cy, r, Path.Direction.CW)
+                    canvas.clipPath(tmpPath)
+                    val dirX = 0.80f
+                    val dirY = 0.60f
+                    val offset = (-1.65f + 3.30f * motion) * r
+                    val bandHalf = 0.44f * r
+                    val mx = cx + dirX * offset
+                    val my = cy + dirY * offset
+                    val midAlpha = (peakAlpha * 0.55f).toInt()
+                    val edgeAlpha = (peakAlpha * 0.12f).toInt()
+                    shinePaint.shader = LinearGradient(
+                        mx - dirX * bandHalf,
+                        my - dirY * bandHalf,
+                        mx + dirX * bandHalf,
+                        my + dirY * bandHalf,
+                        intArrayOf(
+                            shineTransparent,
+                            ColorUtils.setAlphaComponent(shineColor, edgeAlpha),
+                            ColorUtils.setAlphaComponent(shineColor, midAlpha),
+                            ColorUtils.setAlphaComponent(shineColor, peakAlpha),
+                            ColorUtils.setAlphaComponent(shineColor, midAlpha),
+                            ColorUtils.setAlphaComponent(shineColor, edgeAlpha),
+                            shineTransparent
+                        ),
+                        floatArrayOf(0f, 0.16f, 0.34f, 0.50f, 0.66f, 0.84f, 1f),
+                        Shader.TileMode.CLAMP
+                    )
+                    canvas.drawCircle(cx, cy, r, shinePaint)
+                    canvas.restoreToCount(save)
+                }
             }
         }
 
