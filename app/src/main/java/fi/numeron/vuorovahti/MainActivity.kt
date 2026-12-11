@@ -318,6 +318,8 @@ class MainActivity : AppCompatActivity() {
         return v
     }
 
+    internal fun ensureNativeRequestsViewForRequest(): NativeRequestsView = ensureNativeRequestsView()
+
     private fun ensureNativeRequestsView(): NativeRequestsView {
         nativeRequestsView?.let { return it }
         val v = NativeRequestsView(
