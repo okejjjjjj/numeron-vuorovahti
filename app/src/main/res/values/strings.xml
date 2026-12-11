@@ -949,7 +949,7 @@
     <string name="yearly_units_header">Work units</string>
     <string name="yearly_unit_row_val">%1$d d • %2$s h</string>
     <string name="yearly_empty_hint">No cached shifts found for this year yet. Browse months in the calendar to include them.</string>
-    <string name="yearly_cache_hint">Based on months cached locally in the app.</string>
+    <string name="yearly_cache_hint">Based on local app cache and permanent yearly archive.</string>
     <string name="yearly_export_csv">Export CSV</string>
     <string name="yearly_export_pdf">Export PDF</string>
     <string name="yearly_export_failed">Failed to create report file.</string>

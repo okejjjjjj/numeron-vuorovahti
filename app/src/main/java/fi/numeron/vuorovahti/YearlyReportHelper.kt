@@ -108,14 +108,17 @@ object YearlyReportHelper {
 
         for (month in 1..12) {
             val diskCache = if (isDemo) null else NumeronCacheStore.loadMonthDisplayCache(context, year, month)
+            val archivedMonth = if (isDemo || diskCache != null) null else YearlyArchiveStore.loadArchivedMonth(context, year, month)
             val md = if (isDemo) {
                 NumeronCacheStore.buildMonthDisplayFromCachedShifts(demoShifts, year, month)
             } else {
-                diskCache ?: fallbackShifts.takeIf { it.isNotEmpty() }?.let {
-                    NumeronCacheStore.buildMonthDisplayFromCachedShifts(it, year, month)
-                }
+                diskCache
+                    ?: archivedMonth
+                    ?: fallbackShifts.takeIf { it.isNotEmpty() }?.let {
+                        NumeronCacheStore.buildMonthDisplayFromCachedShifts(it, year, month)
+                    }
             }
-            if (!isDemo && month <= maxFetchableMonth && diskCache == null) {
+            if (!isDemo && month <= maxFetchableMonth && diskCache == null && archivedMonth == null) {
                 missingMonths.add(month)
             }
             if (md != null && md.days.isNotEmpty()) {
@@ -702,6 +705,9 @@ object YearlyReportHelper {
             }
             CalendarSyncHelper.loadCachedShifts(context)?.forEach { sh ->
                 val y = sh.start.year
+                if (y <= maxYear) years.add(y)
+            }
+            YearlyArchiveStore.getArchivedYears(context).forEach { y ->
                 if (y <= maxYear) years.add(y)
             }
         }

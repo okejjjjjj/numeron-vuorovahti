@@ -309,6 +309,7 @@ internal object NumeronCacheStore {
             }
             root.put("days", daysArr)
             writeFileAtomically(monthCacheFile(context, data.year, data.month), root.toString())
+            YearlyArchiveStore.archiveMonth(context, data, onlyCompletedPast = true)
         } catch (_: Exception) {
         }
     }

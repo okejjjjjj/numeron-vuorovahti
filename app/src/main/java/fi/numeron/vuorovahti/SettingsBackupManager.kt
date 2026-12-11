@@ -86,6 +86,7 @@ object SettingsBackupManager {
             put("dayNotes", DayNotesManager.exportNotesJson(context))
             put("dayCompensations", DayNotesManager.exportCompensationsJson(context))
             put("periodBaselines", PeriodBalanceManager.exportBaselinesJson(context))
+            put("yearlyArchive", YearlyArchiveStore.exportArchiveJson(context))
         }
     }
 
@@ -173,6 +174,7 @@ object SettingsBackupManager {
             val notesCount = DayNotesManager.importNotesJson(context, root.optJSONObject("dayNotes")) +
                 DayNotesManager.importCompensationsJson(context, root.optJSONObject("dayCompensations"))
             val periodsCount = PeriodBalanceManager.importBaselinesJson(context, root.optJSONArray("periodBaselines"))
+            YearlyArchiveStore.importArchiveJson(context, root.optJSONObject("yearlyArchive"))
 
             ImportResult(
                 success = true,

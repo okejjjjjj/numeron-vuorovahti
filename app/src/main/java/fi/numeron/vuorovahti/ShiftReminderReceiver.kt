@@ -1749,6 +1749,9 @@ class BackgroundSyncWorker(
                 }
             }
 
+            // 1b. Arkistoi päättyneet menneet kuukaudet pysyvään vuosiarkistoon
+            YearlyArchiveStore.archiveCompletedCachedMonths(context)
+
             // 2. Poista yli 24 kuukautta vanhat kuukausivälimuistit (vv_month_YYYY_M(M).json) ja vanhat .tmp-tiedostot
             context.cacheDir.listFiles()?.forEach { f ->
                 if (!f.isFile) return@forEach
@@ -1761,7 +1764,9 @@ class BackgroundSyncWorker(
                 val mo = m.groupValues[2].toIntOrNull() ?: return@forEach
                 val ymDate = try { LocalDate.of(y, mo, 1) } catch (_: Exception) { null }
                 if (ymDate != null && ymDate.isBefore(twentyFourMonthsAgo)) {
-                    f.delete()
+                    if (YearlyArchiveStore.ensureMonthArchivedBeforeDelete(context, y, mo)) {
+                        f.delete()
+                    }
                 }
             }
 

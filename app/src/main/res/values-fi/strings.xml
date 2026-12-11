@@ -949,7 +949,7 @@
     <string name="yearly_units_header">Toimipisteet</string>
     <string name="yearly_unit_row_val">%1$d pv • %2$s h</string>
     <string name="yearly_empty_hint">Tälle vuodelle ei löytynyt vielä välimuistissa olevia vuoroja. Selaa kuukausia kalenterissa lisätäksesi ne koosteeseen.</string>
-    <string name="yearly_cache_hint">Perustuu sovelluksen paikalliseen kuukausivälimuistiin.</string>
+    <string name="yearly_cache_hint">Perustuu sovelluksen paikalliseen välimuistiin ja pysyvään vuosiarkistoon.</string>
     <string name="yearly_export_csv">Vie CSV</string>
     <string name="yearly_export_pdf">Vie PDF</string>
     <string name="yearly_export_failed">Koostetiedoston luonti epäonnistui.</string>

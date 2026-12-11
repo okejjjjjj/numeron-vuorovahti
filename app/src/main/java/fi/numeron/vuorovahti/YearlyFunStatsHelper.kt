@@ -40,7 +40,7 @@ import kotlin.math.sin
  * sekä animoitu Suomen työmatkakartta (Auto / Pyörä / Kävely).
  * Näytetään vain sovelluksen vuosikoostenäkymässä (ei PDF/CSV-vienneissä).
  */
-internal object YearlyFunStatsHelper {
+object YearlyFunStatsHelper {
 
     const val PREF_COMMUTE_MODE = "yearly_commute_mode"
     private const val EARTH_CIRCUMFERENCE_KM = 40075.0

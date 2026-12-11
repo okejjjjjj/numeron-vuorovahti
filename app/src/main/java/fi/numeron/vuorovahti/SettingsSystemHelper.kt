@@ -205,6 +205,7 @@ internal object SettingsSystemHelper {
         NumeronRequestsApi.clearFormTemplateCache(appCtx)
         NativeBulletinsSheet.clearDemoState()
         PeriodBalanceManager.clearAllBaselines(appCtx)
+        YearlyArchiveStore.clearAll(appCtx)
         DayNotesManager.clearAllData(appCtx)
         ShiftAllowanceHelper.invalidateSalaryCache()
         CalendarSyncHelper.clearCachedShifts(appCtx)
