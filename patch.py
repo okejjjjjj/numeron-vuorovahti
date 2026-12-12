@@ -1011,37 +1011,6 @@ def patch_app_announcements_disable_test(path: Path) -> bool:
     return False
 
 
-def patch_build_yml(path: Path) -> bool:
-    text, nl = read_text_keep_nl(path)
-    orig = text
-    old_run = """      - name: Run patch.py if present
-        run: |
-          if [ -f "patch.py" ]; then
-            python3 patch.py
-          fi"""
-    new_run = """      - name: Run patch.py if present
-        if: inputs.build_type != 'release'
-        run: |
-          if [ -f "patch.py" ]; then
-            python3 patch.py
-          fi"""
-    if old_run in text:
-        text = text.replace(old_run, new_run, 1)
-
-    old_commit = """      - name: Commit and push changes
-        run: |"""
-    new_commit = """      - name: Commit and push changes
-        if: inputs.build_type != 'release'
-        run: |"""
-    if old_commit in text:
-        text = text.replace(old_commit, new_commit, 1)
-
-    if text != orig:
-        write_text_keep_nl(path, text, nl)
-        print("  [PÄIVITETTY] .github/workflows/build.yml")
-        return True
-    print("  [OK - jo sovellettu] .github/workflows/build.yml")
-    return False
 
 
 def patch_ui_style_helper_cleanup(path: Path) -> bool:
