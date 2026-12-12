@@ -15,7 +15,6 @@
 #
 # Osio 2 (Julkaisuhygienia & kuolleet tiedostot):
 # - AppAnnouncementsHelper.kt: kytkee `ENABLE_TEST_MENU = false`.
-# - .github/workflows/build.yml: estää `patch.py`:n ajon ja automaattisen git pushin `release`-buildissa.
 # - Poistaa käyttämättömät resurssit (`nav_btn_active.xml`, `nav_btn_active_light.xml` sekä
 #   merkkijonot `grid_plan_hours`, `grid_sick_credited_tag`, `ui_9a72d734`).
 # - Poistaa käyttämättömät metodit `UiStyleHelper.kt`:sta (`pastCellHex`, `pastWeekendCellHex`, `medalRibbonHex`).
@@ -1011,8 +1010,6 @@ def patch_app_announcements_disable_test(path: Path) -> bool:
     return False
 
 
-
-
 def patch_ui_style_helper_cleanup(path: Path) -> bool:
     text, nl = read_text_keep_nl(path)
     orig = text
@@ -1907,9 +1904,6 @@ def main() -> int:
         changed += 1
     if patch_app_build_gradle(root / "app/build.gradle.kts"):
         changed += 1
-    if (root / ".github/workflows/build.yml").exists():
-        if patch_build_yml(root / ".github/workflows/build.yml"):
-            changed += 1
 
     if write_file_idempotent(pkg / "SecureCredentialManager.kt", SECURE_CREDENTIAL_MANAGER_KT, "SecureCredentialManager.kt"):
         changed += 1
