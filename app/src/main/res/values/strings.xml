@@ -1285,4 +1285,12 @@
     <string name="common_ok">OK</string>
     <string name="dev_gallery_profiles_header">YEAR PROFILES (%1$d)</string>
     <string name="dev_gallery_medals_header">MEDALS &amp; HONOR RIBBONS</string>
+    <string name="period_other_req_header">COLLEAGUE REQUESTS IN PERIOD</string>
+    <string name="period_other_req_days_pill">%1$d d</string>
+    <string name="period_other_req_loading">Checking colleague requests…</string>
+    <string name="period_other_req_empty">No colleague requests logged for this period yet.</string>
+    <string name="period_other_req_count_one">1 request</string>
+    <string name="period_other_req_count_many">%1$d requests</string>
+    <string name="period_other_req_busy_tag">Busy</string>
+    <string name="period_other_req_tap_hint">Tap a day to view details or submit a request.</string>
 </resources>

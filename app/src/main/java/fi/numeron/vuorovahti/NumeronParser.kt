@@ -79,6 +79,16 @@ data class MonthDisplayData(
     val days: Map<LocalDate, CalendarDisplayDay>
 )
 
+data class PeriodOtherRequestDay(
+    val date: LocalDate,
+    val totalCount: Int
+)
+
+data class PeriodOtherRequestsSummary(
+    val departmentTitle: String,
+    val days: List<PeriodOtherRequestDay>
+)
+
 
 object NumeronParser {
 
@@ -895,6 +905,48 @@ object NumeronParser {
         return parseDayListRangeHtml(listHtml)
             .filter { !it.date.isBefore(weekMonday) && !it.date.isAfter(weekSunday) }
             .sortedBy { it.date }
+    }
+
+    suspend fun fetchPeriodOtherRequests(
+        context: Context,
+        baseUrl: String,
+        periodStart: LocalDate,
+        periodEnd: LocalDate
+    ): PeriodOtherRequestsSummary? {
+        if (baseUrl.isBlank()) return null
+        val mondays = ArrayList<LocalDate>(4)
+        var mon = periodStart.with(DayOfWeek.MONDAY)
+        while (!mon.isAfter(periodEnd)) {
+            mondays.add(mon)
+            mon = mon.plusWeeks(1)
+        }
+        val urls = mondays.map { buildListUrl(baseUrl, it) }
+        val pages = BackgroundAuthHelper.fetchAuthenticatedPagesAllowPartial(context, urls)
+            ?: return null
+
+        val countsByDate = LinkedHashMap<LocalDate, Int>()
+        var deptTitle = ""
+        for (html in pages) {
+            if (html.isNullOrBlank()) continue
+            val entries = parseDayListRangeHtml(html)
+            for (entry in entries) {
+                if (entry.date.isBefore(periodStart) || entry.date.isAfter(periodEnd)) continue
+                if (deptTitle.isEmpty() && entry.otherDepartmentTitle.isNotBlank()) {
+                    deptTitle = entry.otherDepartmentTitle
+                }
+                val sum = entry.otherRequests.sumOf { it.count }
+                if (sum > 0) {
+                    countsByDate[entry.date] = maxOf(countsByDate[entry.date] ?: 0, sum)
+                }
+            }
+        }
+        val sortedDays = countsByDate.entries
+            .sortedBy { it.key }
+            .map { PeriodOtherRequestDay(date = it.key, totalCount = it.value) }
+        return PeriodOtherRequestsSummary(
+            departmentTitle = deptTitle,
+            days = sortedDays
+        )
     }
 
     fun formatShiftBannerLines(rawName: String): Pair<String, String> {

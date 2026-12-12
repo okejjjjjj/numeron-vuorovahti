@@ -15,11 +15,17 @@ import android.widget.LinearLayout.VERTICAL
 import android.widget.TextView
 import android.widget.Toast
 import fi.numeron.vuorovahti.NativeShiftsView.Companion.FMT_DATE_SINGLE
+import fi.numeron.vuorovahti.NativeShiftsView.Companion.FMT_SHORT_DATE
 import fi.numeron.vuorovahti.NativeShiftsView.PeriodStats
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.temporal.ChronoUnit
 import android.content.Context
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.Job
+import android.widget.ProgressBar
+import android.text.TextUtils
+import android.content.res.ColorStateList
 
 internal fun NativeShiftsView.showMoreActionsSheet() {
     val altBg = UiStyleHelper.cardAltHex(context)
@@ -472,6 +478,7 @@ internal fun NativeShiftsView.showPeriodSummaryDialog(
 
     var navigatingToChild = false
     var returnedToParent = false
+    var otherReqFetchJob: Job? = null
     fun returnOnce() {
         if (!returnedToParent && onDismissReturn != null) {
             returnedToParent = true
@@ -479,6 +486,8 @@ internal fun NativeShiftsView.showPeriodSummaryDialog(
         }
     }
     dialog.setOnDismissListener {
+        otherReqFetchJob?.cancel()
+        otherReqFetchJob = null
         if (!navigatingToChild) {
             returnOnce()
         }
@@ -500,6 +509,243 @@ internal fun NativeShiftsView.showPeriodSummaryDialog(
     if (periodReqBox != null) {
         root.addView(
             periodReqBox,
+            LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = dp(12)
+            }
+        )
+    }
+
+    val canLoadOtherRequests = stats.shiftCount == 0 &&
+        !periodEnd.isBefore(LocalDate.now()) &&
+        (DemoModeHelper.isDemoEnabled(context) ||
+            (UrlNormalizer.getSavedBaseUrl(context).isNotBlank() && !BackgroundAuthHelper.isCredentialBlocked(context)))
+
+    if (canLoadOtherRequests) {
+        val otherReqHost = LinearLayout(context).apply {
+            orientation = VERTICAL
+            background = UiStyleHelper.hairlineBg(context, altBg, 14f)
+            setPadding(dp(14), dp(11), dp(14), dp(11))
+        }
+        val accentHex = UiStyleHelper.accentHex(context)
+        val accentColor = UiStyleHelper.parseColorCached(accentHex)
+        val mutedColor = UiStyleHelper.parseColorCached(UiStyleHelper.textMutedHex(context))
+        val trackBgHex = UiStyleHelper.hairlineHex(context)
+        val showHolidaysPref = context.numeronPrefs().getBoolean("show_finnish_holidays", true)
+
+        fun bindOtherRequestsCard(summary: PeriodOtherRequestsSummary?) {
+            otherReqHost.removeAllViews()
+            if (summary == null) {
+                otherReqHost.visibility = View.GONE
+                return
+            }
+            otherReqHost.visibility = View.VISIBLE
+
+            val headerRow = LinearLayout(context).apply {
+                orientation = HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(0, 0, 0, dp(if (summary.days.isEmpty()) 4 else 8))
+            }
+            headerRow.addView(
+                TextView(context).apply {
+                    text = DemoModeHelper.str(context, R.string.period_other_req_header)
+                    setTextColor(accentColor)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+                    setTypeface(typeface, Typeface.BOLD)
+                    isAllCaps = true
+                    letterSpacing = 0.06f
+                },
+                LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)
+            )
+            if (summary.days.isNotEmpty()) {
+                val (iBg, iBd, iFg) = UiStyleHelper.requestColors(context)
+                headerRow.addView(
+                    TextView(context).apply {
+                        text = DemoModeHelper.str(context, R.string.period_other_req_days_pill, summary.days.size)
+                        setTextColor(UiStyleHelper.parseColorCached(iFg))
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+                        setTypeface(typeface, Typeface.BOLD)
+                        background = UiStyleHelper.hairlineBg(context, iBg, 99f, iBd)
+                        setPadding(dp(7), dp(2), dp(7), dp(2))
+                        UiStyleHelper.applyTabularNums(this)
+                    }
+                )
+            }
+            otherReqHost.addView(headerRow, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+
+            if (summary.days.isEmpty()) {
+                otherReqHost.addView(
+                    TextView(context).apply {
+                        text = DemoModeHelper.str(context, R.string.period_other_req_empty)
+                        setTextColor(mutedColor)
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                    }
+                )
+                return
+            }
+
+            val weekdaysShort = ShiftDomainUtils.getWeekdaysShort(context)
+            val reqColors = UiStyleHelper.requestColors(context)
+            val warnColors = UiStyleHelper.warningColors(context)
+            val negColors = UiStyleHelper.negativeColors(context)
+            val maxCount = summary.days.maxOf { it.totalCount }.coerceAtLeast(1)
+            val avgCount = summary.days.map { it.totalCount }.average()
+
+            for (dayItem in summary.days) {
+                val isBusy = dayItem.totalCount >= 5 ||
+                    (summary.days.size >= 3 && dayItem.totalCount >= 4 && dayItem.totalCount >= avgCount * 1.55)
+                val isElevated = !isBusy && dayItem.totalCount >= 3
+                val (rowBg, rowBd, rowFg) = when {
+                    isBusy -> negColors
+                    isElevated -> warnColors
+                    else -> reqColors
+                }
+                val rowFgColor = UiStyleHelper.parseColorCached(rowFg)
+
+                val row = LinearLayout(context).apply {
+                    orientation = HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    background = UiStyleHelper.rippleHairlineBg(context, rowBg, 10f, strokeHex = rowBd)
+                    setPadding(dp(10), dp(7), dp(8), dp(7))
+                    setOnClickListener {
+                        UiStyleHelper.performTickHaptic(it)
+                        navigatingToChild = true
+                        dialog.dismiss()
+                        openTargetFromRequest(dayItem.date) {
+                            showPeriodSummaryDialog(periodStart, periodEnd, stats, periodBalance, combinedMap, onDismissReturn)
+                        }
+                    }
+                }
+
+                val dow = weekdaysShort[dayItem.date.dayOfWeek.value - 1]
+                val holName = if (showHolidaysPref) FinnishHolidays.getHolidayName(context, dayItem.date) else null
+                val dateLabel = if (!holName.isNullOrBlank()) {
+                    "$dow ${dayItem.date.format(FMT_SHORT_DATE)} • $holName"
+                } else {
+                    "$dow ${dayItem.date.format(FMT_SHORT_DATE)}"
+                }
+                row.addView(
+                    TextView(context).apply {
+                        text = dateLabel
+                        setTextColor(rowFgColor)
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                        setTypeface(typeface, Typeface.BOLD)
+                        maxLines = 1
+                        ellipsize = TextUtils.TruncateAt.END
+                        UiStyleHelper.applyTabularNums(this)
+                    },
+                    LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply {
+                        marginEnd = dp(8)
+                    }
+                )
+
+                // Suhteellinen ruuhkapalkki (kun maksimi >= 2)
+                if (maxCount >= 2) {
+                    val ratio = (dayItem.totalCount.toFloat() / maxCount.toFloat()).coerceIn(0.18f, 1f)
+                    val rest = (1f - ratio).coerceAtLeast(0f)
+                    val meter = LinearLayout(context).apply {
+                        orientation = HORIZONTAL
+                        background = UiStyleHelper.roundedBg(context, trackBgHex, UiStyleHelper.transparentHex(), 99f, 0)
+                    }
+                    meter.addView(
+                        View(context).apply {
+                            background = UiStyleHelper.roundedBg(context, rowFg, UiStyleHelper.transparentHex(), 99f, 0)
+                        },
+                        LayoutParams(0, LayoutParams.MATCH_PARENT, ratio)
+                    )
+                    if (rest > 0f) {
+                        meter.addView(View(context), LayoutParams(0, LayoutParams.MATCH_PARENT, rest))
+                    }
+                    row.addView(
+                        meter,
+                        LayoutParams(dp(34), dp(4)).apply {
+                            marginEnd = dp(8)
+                        }
+                    )
+                }
+
+                val countLabel = if (dayItem.totalCount == 1) {
+                    DemoModeHelper.str(context, R.string.period_other_req_count_one)
+                } else {
+                    DemoModeHelper.str(context, R.string.period_other_req_count_many, dayItem.totalCount)
+                }
+                val rightLabel = if (isBusy) {
+                    "$countLabel • ${DemoModeHelper.str(context, R.string.period_other_req_busy_tag)}"
+                } else {
+                    countLabel
+                }
+                row.addView(
+                    TextView(context).apply {
+                        text = rightLabel
+                        setTextColor(rowFgColor)
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                        setTypeface(typeface, Typeface.BOLD)
+                        maxLines = 1
+                        UiStyleHelper.applyTabularNums(this)
+                    }
+                )
+                row.addView(
+                    ImageView(context).apply {
+                        setImageDrawable(UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_chevron_small, rowFg))
+                        scaleType = ImageView.ScaleType.CENTER_INSIDE
+                    },
+                    LayoutParams(dp(16), dp(16)).apply {
+                        marginStart = dp(4)
+                    }
+                )
+
+                otherReqHost.addView(
+                    row,
+                    LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                        bottomMargin = dp(5)
+                    }
+                )
+            }
+
+            otherReqHost.addView(
+                TextView(context).apply {
+                    text = DemoModeHelper.str(context, R.string.period_other_req_tap_hint)
+                    setTextColor(mutedColor)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+                    setPadding(0, dp(2), 0, 0)
+                }
+            )
+        }
+
+        val cachedOther = NumeronApiClient.getCachedPeriodOtherRequests(context, periodStart, periodEnd)
+        if (cachedOther != null) {
+            bindOtherRequestsCard(cachedOther)
+        } else {
+            // Kompakti latausrivi kunnes 3 viikon tiedot on haettu taustalla
+            val loadRow = LinearLayout(context).apply {
+                orientation = HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            loadRow.addView(
+                ProgressBar(context).apply {
+                    isIndeterminate = true
+                    indeterminateTintList = ColorStateList.valueOf(accentColor)
+                },
+                LayoutParams(dp(16), dp(16)).apply { marginEnd = dp(8) }
+            )
+            loadRow.addView(
+                TextView(context).apply {
+                    text = DemoModeHelper.str(context, R.string.period_other_req_loading)
+                    setTextColor(mutedColor)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                }
+            )
+            otherReqHost.addView(loadRow, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+
+            otherReqFetchJob = scope.launch {
+                val fetched = NumeronApiClient.fetchPeriodOtherRequests(context, periodStart, periodEnd)
+                if (dialog.isShowing) {
+                    bindOtherRequestsCard(fetched)
+                }
+            }
+        }
+
+        root.addView(
+            otherReqHost,
             LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
                 bottomMargin = dp(12)
             }

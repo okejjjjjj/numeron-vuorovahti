@@ -1285,4 +1285,12 @@
     <string name="common_ok">OK</string>
     <string name="dev_gallery_profiles_header">VUODEN PROFIILIT (%1$d)</string>
     <string name="dev_gallery_medals_header">MITALIT &amp; KUNNIANAUHAT</string>
+    <string name="period_other_req_header">MUIDEN TOIVEET JAKSOLLA</string>
+    <string name="period_other_req_days_pill">%1$d pv</string>
+    <string name="period_other_req_loading">Haetaan muiden toiveita…</string>
+    <string name="period_other_req_empty">Ei vielä muiden jättämiä toiveita tälle jaksolle.</string>
+    <string name="period_other_req_count_one">1 toive</string>
+    <string name="period_other_req_count_many">%1$d toivetta</string>
+    <string name="period_other_req_busy_tag">Paljon</string>
+    <string name="period_other_req_tap_hint">Napauta päivää avataksesi päivän tiedot.</string>
 </resources>

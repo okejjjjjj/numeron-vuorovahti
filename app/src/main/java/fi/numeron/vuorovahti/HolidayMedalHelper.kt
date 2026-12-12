@@ -1527,16 +1527,34 @@ object HolidayMedalHelper {
         }
 
         private fun drawNordicCross(c: Canvas, cx: Float, cy: Float, size: Float) {
-            fillPaint.color = cardColor
-            val halfW = size * 0.92f
-            val halfH = size * 0.64f
-            val arm = size * 0.28f
-            val crossX = cx - size * 0.20f
+            // Suomen lipun viralliset mittasuhteet: leveys:korkeus = 18:11, risti 3/11, salkopuoli 5/18
+            val halfW = size * 0.94f
+            val halfH = halfW * (11f / 18f)
+            val arm = (halfH * 2f) * (3f / 11f)
+            val crossX = (cx - halfW) + (halfW * 2f) * (6.5f / 18f)
+            val cornerR = size * 0.12f
+
             tmpRect.set(cx - halfW, cy - halfH, cx + halfW, cy + halfH)
-            c.drawRoundRect(tmpRect, size * 0.12f, size * 0.12f, fillPaint)
-            fillPaint.color = ribbonColor
+            val save = c.save()
+            tmpPath.reset()
+            tmpPath.addRoundRect(tmpRect, cornerR, cornerR, Path.Direction.CW)
+            c.clipPath(tmpPath)
+
+            // Puhdas valkoinen lippupohja (toimii myös tummassa ja AMOLED-teemassa)
+            fillPaint.color = Color.WHITE
+            c.drawRect(tmpRect, fillPaint)
+
+            // Siniristi (hieman syvennetty teeman sininen valkoista vasten)
+            val flagBlue = ColorUtils.blendARGB(ribbonColor, Color.BLACK, 0.20f)
+            fillPaint.color = flagBlue
             c.drawRect(cx - halfW, cy - arm / 2f, cx + halfW, cy + arm / 2f, fillPaint)
             c.drawRect(crossX - arm / 2f, cy - halfH, crossX + arm / 2f, cy + halfH, fillPaint)
+            c.restoreToCount(save)
+
+            // Ohut reunaviiva erottaa valkoisen lipun terävästi myös hopea- ja kultamitalista
+            strokePaint.color = ColorUtils.setAlphaComponent(metalShadow, 175)
+            strokePaint.strokeWidth = (size * 0.08f).coerceAtLeast(1f)
+            c.drawRoundRect(tmpRect, cornerR, cornerR, strokePaint)
         }
 
         private fun drawDiamond(c: Canvas, cx: Float, cy: Float, size: Float) {

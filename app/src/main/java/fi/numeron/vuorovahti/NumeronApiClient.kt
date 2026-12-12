@@ -24,6 +24,7 @@ object NumeronApiClient {
     private const val STAMP_EDIT_PANEL_TTL_MS = 2L * 60_000L
     private const val STAMP_REASON_CODES_TTL_MS = 2L * 60_000L
     private const val STAMP_PREFETCH_COOLDOWN_MS = 10L * 60_000L
+    private const val PERIOD_OTHER_REQ_TTL_MS = 5L * 60_000L
 
     private val MAX_SESSION_REGEX = Regex("maxSessionTimeInMilliseconds\\s*=\\s*(\\d+)")
     private val WHITESPACE_REGEX = ShiftDomainUtils.MULTI_SPACE_REGEX
@@ -42,6 +43,8 @@ object NumeronApiClient {
     private var diskForgottenLoadedForUrl: String? = null
     private val cachedEditPanelsById = LinkedHashMap<Long, Pair<StampEditPanelState, Long>>()
     private val cachedReasonCodesByKey = LinkedHashMap<String, Pair<List<StampReasonCode>, Long>>()
+    private val periodOtherReqLock = Any()
+    private val periodOtherReqCache = LinkedHashMap<String, Pair<PeriodOtherRequestsSummary, Long>>()
 
     private fun forgottenTemplateCacheFile(context: Context): File =
         File(context.applicationContext.cacheDir, STAMP_PANEL_TEMPLATE_CACHE_FILE)
@@ -1387,6 +1390,84 @@ object NumeronApiClient {
             cur = cur.plusDays(1)
         }
         result
+    }
+
+    private fun periodOtherReqKey(context: Context, periodStart: LocalDate, periodEnd: LocalDate): String =
+        "$periodStart|$periodEnd|${SessionCookieStore.sessionEpoch}|${DemoModeHelper.isDemoEnabled(context)}"
+
+    private fun buildDemoPeriodOtherRequests(
+        context: Context,
+        periodStart: LocalDate,
+        periodEnd: LocalDate
+    ): PeriodOtherRequestsSummary {
+        val seed = (periodStart.toEpochDay() * 13L).toInt()
+        val offsetsAndCounts = listOf(
+            2L to 2,
+            4L to 6,
+            5L to 4,
+            9L to 1,
+            11L to 3,
+            12L to 7,
+            16L to 2,
+            18L to 5
+        )
+        val days = ArrayList<PeriodOtherRequestDay>()
+        for ((idx, pair) in offsetsAndCounts.withIndex()) {
+            val d = periodStart.plusDays((pair.first + ((seed + idx) and 1)).coerceAtMost(20L))
+            if (!d.isAfter(periodEnd) && days.none { it.date == d }) {
+                days.add(PeriodOtherRequestDay(date = d, totalCount = pair.second))
+            }
+        }
+        return PeriodOtherRequestsSummary(
+            departmentTitle = DemoModeHelper.resolveHomeUnitName(context),
+            days = days.sortedBy { it.date }
+        )
+    }
+
+    fun getCachedPeriodOtherRequests(
+        context: Context,
+        periodStart: LocalDate,
+        periodEnd: LocalDate
+    ): PeriodOtherRequestsSummary? {
+        if (DemoModeHelper.isDemoEnabled(context)) {
+            return buildDemoPeriodOtherRequests(context, periodStart, periodEnd)
+        }
+        val key = periodOtherReqKey(context, periodStart, periodEnd)
+        val nowMs = System.currentTimeMillis()
+        synchronized(periodOtherReqLock) {
+            val entry = periodOtherReqCache[key] ?: return null
+            if (nowMs - entry.second <= PERIOD_OTHER_REQ_TTL_MS) {
+                return entry.first
+            }
+            periodOtherReqCache.remove(key)
+            return null
+        }
+    }
+
+    suspend fun fetchPeriodOtherRequests(
+        context: Context,
+        periodStart: LocalDate,
+        periodEnd: LocalDate
+    ): PeriodOtherRequestsSummary? = withContext(Dispatchers.IO) {
+        if (DemoModeHelper.isDemoEnabled(context)) {
+            return@withContext buildDemoPeriodOtherRequests(context, periodStart, periodEnd)
+        }
+        getCachedPeriodOtherRequests(context, periodStart, periodEnd)?.let { return@withContext it }
+        val baseUrl = UrlNormalizer.getSavedBaseUrl(context)
+        if (baseUrl.isBlank() || BackgroundAuthHelper.isCredentialBlocked(context)) {
+            return@withContext null
+        }
+        val fetched = NumeronParser.fetchPeriodOtherRequests(context, baseUrl, periodStart, periodEnd)
+            ?: return@withContext null
+        val key = periodOtherReqKey(context, periodStart, periodEnd)
+        synchronized(periodOtherReqLock) {
+            periodOtherReqCache[key] = fetched to System.currentTimeMillis()
+            while (periodOtherReqCache.size > 12) {
+                val oldest = periodOtherReqCache.keys.firstOrNull() ?: break
+                periodOtherReqCache.remove(oldest)
+            }
+        }
+        fetched
     }
 
     suspend fun fetchMonthCalendarHtml(context: Context, year: Int, month: Int): String? =
