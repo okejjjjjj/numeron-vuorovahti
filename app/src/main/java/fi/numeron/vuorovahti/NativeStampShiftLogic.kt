@@ -506,7 +506,7 @@ internal fun NativeStampView.isClockInReadyWindow(state: StampingPageState): Boo
 }
 
 
-internal fun NativeStampView.detectEarlyClockOut(state: StampingPageState): Pair<Long, LocalDateTime>? {
+internal fun NativeStampView.findActiveShiftEndForClockOut(state: StampingPageState): LocalDateTime? {
     if (!state.nextDirection.equals("OUT", ignoreCase = true)) return null
     val latestIn = state.latestStamps.firstOrNull { it.isIn }
     val inDt = latestIn?.let { parseStampRowDateTime(it) }
@@ -527,7 +527,19 @@ internal fun NativeStampView.detectEarlyClockOut(state: StampingPageState): Pair
             bounds = matched.start to matched.end
         }
     }
-    val (_, shiftEnd) = bounds ?: return null
+    return bounds?.second
+}
+
+internal fun NativeStampView.isClockOutReadyWindow(state: StampingPageState): Boolean {
+    val shiftEnd = findActiveShiftEndForClockOut(state) ?: return true
+    val zone = ZoneId.systemDefault()
+    val nowZdt = Instant.now().atZone(zone)
+    val endZdt = shiftEnd.atZone(zone)
+    return nowZdt.isBefore(endZdt.minusHours(16)) || !nowZdt.isBefore(endZdt.minusMinutes(90))
+}
+
+internal fun NativeStampView.detectEarlyClockOut(state: StampingPageState): Pair<Long, LocalDateTime>? {
+    val shiftEnd = findActiveShiftEndForClockOut(state) ?: return null
     val zone = ZoneId.systemDefault()
     val remainingMins = Duration.between(Instant.now().atZone(zone), shiftEnd.atZone(zone)).toMinutes()
     return if (remainingMins in 30L..(16L * 60L)) {

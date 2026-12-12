@@ -91,6 +91,7 @@ class NativeStampView(
     private var lastRenderedBalanceKey: String? = null
     private var lastRenderedCompletedKey: String? = null
     private var lastRenderedClockInReady: Boolean? = null
+    private var lastRenderedClockOutReady: Boolean? = null
     private var cachedNextShiftModel: NextShiftDisplayModel? = null
     private var cachedVacationCountdown: VacationCountdownModel? = null
     internal var cachedWorkShifts: List<WorkShift>? = null
@@ -109,11 +110,7 @@ class NativeStampView(
         override fun run() {
             val state = currentState
             if (state != null) {
-                if (state.nextDirection.equals("OUT", ignoreCase = true)) {
-                    updateWorkingStatusPill()
-                } else {
-                    renderStateIfChanged(state)
-                }
+                renderStateIfChanged(state)
             }
             tickerHandler.postDelayed(this, 30_000L)
         }
@@ -994,11 +991,7 @@ class NativeStampView(
             tickerHandler.postDelayed(liveDurationRunnable, 30_000L)
             val state = currentState
             if (state != null) {
-                if (state.nextDirection.equals("OUT", ignoreCase = true)) {
-                    updateWorkingStatusPill()
-                } else {
-                    renderStateIfChanged(state)
-                }
+                renderStateIfChanged(state)
             }
             if (workingPillBox.visibility == View.VISIBLE && workingPulseDot.visibility == View.VISIBLE) {
                 startWorkingDotPulse()
@@ -1247,6 +1240,7 @@ class NativeStampView(
         }
         val nextShiftText = resolveNextShiftTextFromMemory()
         val clockInReady = isDemo || !state.nextDirection.equals("IN", ignoreCase = true) || isClockInReadyWindow(state)
+        val clockOutReady = isDemo || !state.nextDirection.equals("OUT", ignoreCase = true) || isClockOutReadyWindow(state)
         if (!forceRender &&
             isSameVisualState(lastRenderedState, state) &&
             lastRenderedNextShift == nextShiftText &&
@@ -1256,6 +1250,7 @@ class NativeStampView(
             lastRenderedBalanceKey == balKey &&
             lastRenderedCompletedKey == compKey &&
             lastRenderedClockInReady == clockInReady &&
+            lastRenderedClockOutReady == clockOutReady &&
             lastRenderedVisibleLimit == visibleStampsLimit
         ) {
             updateWorkingStatusPill(comp)
@@ -1271,6 +1266,7 @@ class NativeStampView(
         lastRenderedBalanceKey = balKey
         lastRenderedCompletedKey = compKey
         lastRenderedClockInReady = clockInReady
+        lastRenderedClockOutReady = clockOutReady
         lastRenderedVisibleLimit = visibleStampsLimit
         renderState(state, comp, nextShiftText)
     }
@@ -1293,6 +1289,7 @@ class NativeStampView(
             cachedPeriodBalance = null
             lastRenderedCompletedKey = null
             lastRenderedClockInReady = null
+            lastRenderedClockOutReady = null
             visibleStampsLimit = INITIAL_VISIBLE_STAMPS
             currentBulletins = emptyList()
             lastBulletinsFetchMs = 0L
@@ -1586,11 +1583,15 @@ class NativeStampView(
                 DemoModeHelper.str(context, if (isOutNext) R.string.stamp_btn_clock_out else R.string.stamp_btn_clock_in)
             }
         }
+        val isDemoMode = DemoModeHelper.isDemoEnabled(context)
+        val isEarlyOut = isOutNext &&
+            !isDemoMode &&
+            !isClockOutReadyWindow(state)
         val isUnscheduledIn = !isOutNext && completed == null &&
-            !DemoModeHelper.isDemoEnabled(context) &&
+            !isDemoMode &&
             state.nextDirection.equals("IN", ignoreCase = true) &&
             !isClockInReadyWindow(state)
-        val isNeutralPunchBtn = !isOutNext && (completed != null || isUnscheduledIn)
+        val isNeutralPunchBtn = if (isOutNext) isEarlyOut else (completed != null || isUnscheduledIn)
         val punchIconRes = if (isOutNext) R.drawable.ic_notif_stamp_out else R.drawable.ic_notif_stamp_in
         val punchIconHex = if (isNeutralPunchBtn) UiStyleHelper.textSecondaryHex(context) else UiStyleHelper.onAccentTextHex()
         val punchIcon = UiStyleHelper.tintedIconDrawable(context, punchIconRes, punchIconHex, 19)
@@ -1603,7 +1604,33 @@ class NativeStampView(
             btnPunch.text = punchLabel
         }
         val stampCardHex = UiStyleHelper.cardHex(context)
-        if (isOutNext) {
+        if (isOutNext && isEarlyOut) {
+            val neutralColor = UiStyleHelper.parseColorCached(UiStyleHelper.headerCellHex(context))
+            val borderHex = UiStyleHelper.borderHex(context)
+            val neutRipple = UiStyleHelper.neutralRippleHex(context)
+            applyPunchButtonStyle(
+                mode = "EARLY_OUT",
+                startColor = neutralColor,
+                endColor = neutralColor,
+                textColor = UiStyleHelper.parseColorCached(UiStyleHelper.textSecondaryHex(context)),
+                rippleHex = neutRipple,
+                strokeHex = borderHex,
+                finalDrawable = UiStyleHelper.rippleHairlineBg(
+                    context,
+                    UiStyleHelper.headerCellHex(context),
+                    12f,
+                    neutRipple,
+                    borderHex
+                )
+            )
+            stampCard.background = UiStyleHelper.cardCornerAccentBg(
+                context = context,
+                fillHex = stampCardHex,
+                radiusDp = 16f,
+                accentHex = UiStyleHelper.accentHex(context),
+                strong = false
+            )
+        } else if (isOutNext) {
             val (outStart, outEnd) = UiStyleHelper.negativeButtonGradient(context)
             applyPunchButtonStyle(
                 mode = "OUT",
