@@ -137,6 +137,14 @@ internal fun NativeShiftsView.showMoreActionsSheet() {
         YearlyReportHelper.showDialog(context, displayedMonth.year)
     }
 
+    addActionRow(
+        label = DemoModeHelper.str(context, R.string.hof_menu_action),
+        iconRes = R.drawable.ic_list,
+        iconTintHex = UiStyleHelper.warningIconHex(context)
+    ) {
+        YearlyShowcaseHelper.showHallOfFameDialog(context)
+    }
+
     root.addView(
         createDialogCloseButton { dialog.dismiss() },
         LayoutParams(LayoutParams.MATCH_PARENT, dp(40)).apply { topMargin = dp(2) }
@@ -263,6 +271,20 @@ internal fun NativeShiftsView.showPeriodSummaryDialog(
             bottomMargin = dp(10)
         }
     )
+
+    val periodWorkload = if (stats.shiftCount > 0) {
+        YearlyInsightsHelper.computePeriodWorkload(context, periodStart, periodEnd, combinedMap)
+    } else {
+        null
+    }
+    if (periodWorkload != null) {
+        root.addView(
+            YearlyInsightsHelper.buildPeriodWorkloadCard(context, periodWorkload),
+            LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = dp(10)
+            }
+        )
+    }
 
     val dialog = UiStyleHelper.createBottomSheetDialog(context, root)
 

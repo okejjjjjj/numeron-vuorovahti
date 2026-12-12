@@ -45,7 +45,9 @@ object YearlyReportExtrasHelper {
         val totalAllowanceEuros: Double?,
         val compensationCount: Int,
         val compensationTotalEuros: Double,
-        val combinedEuros: Double?
+        val combinedEuros: Double?,
+        val baseHourlyRate: Double? = null,
+        val effectiveHourlyRate: Double? = null
     )
 
     data class YearComparisonData(
@@ -101,6 +103,8 @@ object YearlyReportExtrasHelper {
         var saEurSum = 0.0
         var suEurSum = 0.0
         var hasAnyEuro = false
+        var weightedBaseRateSum = 0.0
+        var weightedBaseMinutes = 0
 
         for (month in 1..12) {
             val ym = YearMonth.of(year, month)
@@ -124,6 +128,10 @@ object YearlyReportExtrasHelper {
                 niEurSum += est.nightEuros
                 saEurSum += est.saturdayEuros
                 suEurSum += est.sundayEuros
+                if (summary.totalMinutes > 0 && est.hourlyRate > 0.0) {
+                    weightedBaseRateSum += est.hourlyRate * summary.totalMinutes
+                    weightedBaseMinutes += summary.totalMinutes
+                }
             }
         }
 
@@ -154,7 +162,13 @@ object YearlyReportExtrasHelper {
             totalAllowanceEuros = totalAllowEur,
             compensationCount = comps.size,
             compensationTotalEuros = compTotal,
-            combinedEuros = combinedEur
+            combinedEuros = combinedEur,
+            baseHourlyRate = if (weightedBaseMinutes > 0) weightedBaseRateSum / weightedBaseMinutes.toDouble() else null,
+            effectiveHourlyRate = if (weightedBaseMinutes > 0 && totalMinutes > 0 && combinedEur != null) {
+                (weightedBaseRateSum / weightedBaseMinutes.toDouble()) + (combinedEur / (totalMinutes / 60.0))
+            } else {
+                null
+            }
         )
 
         val commuteMap = YearlyReportHelper.getUnitCommuteKmMap(context)
@@ -669,6 +683,43 @@ object YearlyReportExtrasHelper {
         }
         totalRow.addView(rightTot)
         box.addView(totalRow, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+
+        val baseKta = allow.baseHourlyRate
+        val effKta = allow.effectiveHourlyRate
+        if (baseKta != null && effKta != null && baseKta > 0.0 && effKta > baseKta) {
+            val boostPct = Math.round(((effKta - baseKta) / baseKta) * 100.0).toInt()
+            val (pBg, pBd, pFg) = UiStyleHelper.positiveColors(context)
+            val ktaRow = LinearLayout(context).apply {
+                orientation = HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                background = UiStyleHelper.hairlineBg(context, pBg, 9f, pBd)
+                setPadding(dp(10), dp(6), dp(10), dp(6))
+            }
+            ktaRow.addView(
+                TextView(context).apply {
+                    text = DemoModeHelper.str(context, R.string.allowance_effective_kta_label)
+                    setTextColor(UiStyleHelper.parseColorCached(pFg))
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                    setTypeface(typeface, Typeface.BOLD)
+                },
+                LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)
+            )
+            val baseStr = ShiftAllowanceHelper.formatEuros(baseKta, en)
+            val effStr = ShiftAllowanceHelper.formatEuros(effKta, en)
+            ktaRow.addView(
+                TextView(context).apply {
+                    text = DemoModeHelper.str(context, R.string.allowance_effective_kta_yearly_val, baseStr, effStr, boostPct)
+                    setTextColor(UiStyleHelper.parseColorCached(pFg))
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                    setTypeface(typeface, Typeface.BOLD)
+                    UiStyleHelper.applyTabularNums(this)
+                }
+            )
+            box.addView(
+                ktaRow,
+                LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) }
+            )
+        }
 
         parent.addView(box, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) })
     }

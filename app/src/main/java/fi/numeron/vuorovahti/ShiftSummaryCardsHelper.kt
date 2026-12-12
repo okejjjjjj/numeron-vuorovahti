@@ -308,6 +308,22 @@ object ShiftSummaryCardsHelper {
                     ShiftAllowanceHelper.formatEuros(euroEst.totalGrossEstimateEuros + extraCompTotal, en),
                     boldValue = false
                 )
+                if (summary.totalMinutes > 0 && euroEst.hourlyRate > 0.0) {
+                    val workedHours = summary.totalMinutes / 60.0
+                    val effectiveHourly = euroEst.hourlyRate + ((euroEst.totalAllowanceEuros + extraCompTotal) / workedHours)
+                    val boostPct = Math.round(((effectiveHourly - euroEst.hourlyRate) / euroEst.hourlyRate) * 100.0).toInt()
+                    val effStr = ShiftAllowanceHelper.formatEuros(effectiveHourly, en)
+                    val ktaVal = if (boostPct > 0) {
+                        DemoModeHelper.str(context, R.string.allowance_effective_kta_boost, effStr, boostPct)
+                    } else {
+                        "$effStr/h"
+                    }
+                    addEuroLine(
+                        DemoModeHelper.str(context, R.string.allowance_effective_kta_label),
+                        ktaVal,
+                        boldValue = true
+                    )
+                }
                 val applied = euroEst.appliedEntry
                 val mode = applied?.mode ?: ShiftAllowanceHelper.getSalaryMode(context)
                 val rateStr = ShiftAllowanceHelper.formatEuros(euroEst.hourlyRate, en)
@@ -838,6 +854,17 @@ object ShiftSummaryCardsHelper {
                 setPadding(0, 0, 0, UiStyleHelper.dp(context, 8))
             }
         )
+
+        val hitStats = YearlyInsightsHelper.computeRequestHitStats(context, rangeStart, rangeEnd, strictStartInRange = false)
+        val hitHeader = hitStats?.let { YearlyInsightsHelper.buildRequestHitRateHeader(context, it) }
+        if (hitHeader != null) {
+            box.addView(
+                hitHeader,
+                LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                    bottomMargin = UiStyleHelper.dp(context, 8)
+                }
+            )
+        }
 
         for (entry in entries) {
             val (itemBg, itemBd, itemFg) = when (entry.statusCode) {

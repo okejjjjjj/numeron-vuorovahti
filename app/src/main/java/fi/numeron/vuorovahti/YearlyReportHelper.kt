@@ -79,7 +79,8 @@ object YearlyReportHelper {
         val missingMonths: List<Int> = emptyList(),
         val funStats: YearlyFunStatsHelper.YearlyFunStats? = null,
         val extras: YearlyReportExtrasHelper.YearlyExtrasData? = null,
-        val holidayMedals: List<HolidayMedalHelper.HolidayMedal> = emptyList()
+        val holidayMedals: List<HolidayMedalHelper.HolidayMedal> = emptyList(),
+        val insights: YearlyInsightsHelper.YearlyInsightsData? = null
     )
 
     private fun shiftKindLabel(context: Context, kind: ShiftDomainUtils.ShiftCategory): String {
@@ -252,6 +253,17 @@ object YearlyReportHelper {
             emptyList()
         }
 
+        val insights = if (includeComparison) {
+            YearlyInsightsHelper.computeYearlyInsights(
+                context = context,
+                year = year,
+                allDays = allDays,
+                coveredMonths = coveredMonths
+            )
+        } else {
+            null
+        }
+
         return YearlyReportData(
             year = year,
             coveredMonths = coveredMonths,
@@ -269,7 +281,8 @@ object YearlyReportHelper {
             missingMonths = missingMonths,
             funStats = funStats,
             extras = extras,
-            holidayMedals = holidayMedals
+            holidayMedals = holidayMedals,
+            insights = insights
         )
     }
 
@@ -722,7 +735,7 @@ object YearlyReportHelper {
 
     private val MONTH_CACHE_YEAR_REGEX = Regex("^vv_month_(\\d{4})_")
 
-    private fun resolveAvailableYears(context: Context, maxYear: Int): List<Int> {
+    fun resolveAvailableYears(context: Context, maxYear: Int): List<Int> {
         val years = HashSet<Int>()
         years.add(maxYear)
         if (DemoModeHelper.isDemoEnabled(context)) {
@@ -779,7 +792,11 @@ object YearlyReportHelper {
             setPadding(dp(20), dp(4), dp(20), dp(8))
         }
 
-        root.addView(
+        val topTitleRow = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        topTitleRow.addView(
             TextView(context).apply {
                 text = DemoModeHelper.str(context, R.string.yearly_report_title)
                 setTextColor(accentColor)
@@ -787,8 +804,25 @@ object YearlyReportHelper {
                 setTypeface(typeface, Typeface.BOLD)
                 isAllCaps = true
                 letterSpacing = 0.06f
+            },
+            LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)
+        )
+        val (hofBg, hofBd, hofFg) = UiStyleHelper.warningColors(context)
+        topTitleRow.addView(
+            TextView(context).apply {
+                text = DemoModeHelper.str(context, R.string.hof_chip_label)
+                setTextColor(UiStyleHelper.parseColorCached(hofFg))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+                setTypeface(typeface, Typeface.BOLD)
+                background = UiStyleHelper.rippleHairlineBg(context, hofBg, 99f, strokeHex = hofBd)
+                setPadding(dp(10), dp(4), dp(10), dp(4))
+                setOnClickListener {
+                    UiStyleHelper.performTickHaptic(it)
+                    YearlyShowcaseHelper.showHallOfFameDialog(context)
+                }
             }
         )
+        root.addView(topTitleRow, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
 
         val yearRow = LinearLayout(context).apply {
             orientation = HORIZONTAL
@@ -825,6 +859,17 @@ object YearlyReportHelper {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
             setTypeface(typeface, Typeface.BOLD)
             background = UiStyleHelper.positiveButtonBg(context, 12f)
+            isEnabled = false
+            alpha = 0.55f
+        }
+        val btnShareCard = Button(context).apply {
+            text = DemoModeHelper.str(context, R.string.yearly_share_card_btn)
+            isAllCaps = false
+            setTextColor(primaryColor)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            setTypeface(typeface, Typeface.BOLD)
+            maxLines = 1
+            background = UiStyleHelper.rippleHairlineBg(context, btnBg, 12f)
             isEnabled = false
             alpha = 0.55f
         }
@@ -877,6 +922,8 @@ object YearlyReportHelper {
             btnCsv.alpha = 1f
             btnPdf.isEnabled = true
             btnPdf.alpha = 1f
+            btnShareCard.isEnabled = report.totalShifts > 0
+            btnShareCard.alpha = if (report.totalShifts > 0) 1f else 0.55f
             contentHost.removeAllViews()
 
             val hoursStr = PeriodBalanceManager.formatHoursDecimal(report.totalMinutes, en)
@@ -1072,6 +1119,9 @@ object YearlyReportHelper {
                 )
             }
             YearlyReportExtrasHelper.appendComparisonAndBarChart(context, contentHost, report)
+            report.insights?.let { ins ->
+                YearlyInsightsHelper.appendYearlyInsightsSection(context, contentHost, report, ins)
+            }
 
 
             if (report.units.isNotEmpty()) {
@@ -1422,6 +1472,8 @@ object YearlyReportHelper {
                 btnCsv.alpha = 0.55f
                 btnPdf.isEnabled = false
                 btnPdf.alpha = 0.55f
+                btnShareCard.isEnabled = false
+                btnShareCard.alpha = 0.55f
                 contentHost.removeAllViews()
                 contentHost.addView(
                     ProgressBar(context).apply {
@@ -1438,6 +1490,8 @@ object YearlyReportHelper {
                 btnCsv.alpha = 0.55f
                 btnPdf.isEnabled = false
                 btnPdf.alpha = 0.55f
+                btnShareCard.isEnabled = false
+                btnShareCard.alpha = 0.55f
                 if (animationsEnabled && slideDirection != 0) {
                     contentHost.animate().cancel()
                     contentHost.animate()
@@ -1518,8 +1572,14 @@ object YearlyReportHelper {
             UiStyleHelper.performTickHaptic(it)
             exportPdf(context, rep)
         }
-        btnRow.addView(btnCsv, LayoutParams(0, dp(42), 1f).apply { marginEnd = dp(8) })
-        btnRow.addView(btnPdf, LayoutParams(0, dp(42), 1f))
+        btnShareCard.setOnClickListener {
+            val rep = currentReport ?: return@setOnClickListener
+            UiStyleHelper.performTickHaptic(it)
+            YearlyShowcaseHelper.shareYearCardAsPng(context, rep)
+        }
+        btnRow.addView(btnShareCard, LayoutParams(0, dp(42), 1.08f).apply { marginEnd = dp(6) })
+        btnRow.addView(btnCsv, LayoutParams(0, dp(42), 0.96f).apply { marginEnd = dp(6) })
+        btnRow.addView(btnPdf, LayoutParams(0, dp(42), 0.96f))
         root.addView(btnRow)
 
         refreshYear = {

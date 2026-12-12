@@ -104,6 +104,7 @@ data class CalendarChangeItem(
 object CalendarChangeTracker {
 
     private const val KEY_CHANGES = "last_calendar_changes"
+    private const val KEY_YEARLY_CHANGE_LOG = "yearly_change_log_v1"
 
     private val FMT_DATE: DateTimeFormatter = ShiftDomainUtils.FMT_DATE_PADDED
     private val FMT_TIME: DateTimeFormatter = ShiftDomainUtils.FMT_TIME
@@ -202,6 +203,79 @@ object CalendarChangeTracker {
             .filter { it.timestampMs >= maxAgeCutoffMs && it.endMs >= endedCutoffMs }
             .takeLast(50)
         saveChanges(context, pruned)
+        if (!DemoModeHelper.isDemoEnabled(context)) {
+            recordYearlyChangeStatsLocked(context, newChanges)
+        }
+    }
+
+    private fun recordYearlyChangeStatsLocked(context: Context, items: List<CalendarChangeItem>) {
+        if (items.isEmpty()) return
+        try {
+            val prefs = context.applicationContext.numeronPrefs()
+            val root = try {
+                JSONObject(prefs.getString(KEY_YEARLY_CHANGE_LOG, "{}").orEmpty().ifBlank { "{}" })
+            } catch (_: Exception) {
+                JSONObject()
+            }
+            val zone = ZoneId.systemDefault()
+            var changed = false
+            for (item in items) {
+                if (item.isAllDay) continue
+                val date = Instant.ofEpochMilli(item.startMs).atZone(zone).toLocalDate()
+                val yearKey = date.year.toString()
+                val yObj = root.optJSONObject(yearKey) ?: JSONObject()
+                val keysArr = yObj.optJSONArray("k") ?: JSONArray()
+                val existingKeys = HashSet<String>(keysArr.length() + 4)
+                for (i in 0 until keysArr.length()) {
+                    existingKeys.add(keysArr.optString(i))
+                }
+                val fp = "${item.type.name}|$date|${item.startMs}|${item.endMs}|${item.title.take(24)}"
+                if (existingKeys.add(fp)) {
+                    keysArr.put(fp)
+                    while (keysArr.length() > 350) {
+                        keysArr.remove(0)
+                    }
+                    when (item.type) {
+                        ChangeType.ADDED -> yObj.put("a", yObj.optInt("a", 0) + 1)
+                        ChangeType.MODIFIED -> yObj.put("m", yObj.optInt("m", 0) + 1)
+                        ChangeType.REMOVED -> yObj.put("r", yObj.optInt("r", 0) + 1)
+                    }
+                    yObj.put("k", keysArr)
+                    root.put(yearKey, yObj)
+                    changed = true
+                }
+            }
+            if (changed) {
+                prefs.edit().putString(KEY_YEARLY_CHANGE_LOG, root.toString()).apply()
+            }
+        } catch (_: Exception) {
+        }
+    }
+
+    fun getYearlyChangeCounts(context: Context, year: Int): Triple<Int, Int, Int> = synchronized(trackerLock) {
+        var added = 0
+        var modified = 0
+        var removed = 0
+        try {
+            val raw = context.applicationContext.numeronPrefs().getString(KEY_YEARLY_CHANGE_LOG, "").orEmpty()
+            if (raw.isNotBlank()) {
+                val yObj = JSONObject(raw).optJSONObject(year.toString())
+                if (yObj != null) {
+                    added = yObj.optInt("a", 0)
+                    modified = yObj.optInt("m", 0)
+                    removed = yObj.optInt("r", 0)
+                }
+            }
+        } catch (_: Exception) {
+        }
+        val zone = ZoneId.systemDefault()
+        val live = getLastChanges(context).filter {
+            !it.isAllDay && Instant.ofEpochMilli(it.startMs).atZone(zone).year == year
+        }
+        val liveAdded = live.count { it.type == ChangeType.ADDED }
+        val liveMod = live.count { it.type == ChangeType.MODIFIED }
+        val liveRem = live.count { it.type == ChangeType.REMOVED }
+        Triple(maxOf(added, liveAdded), maxOf(modified, liveMod), maxOf(removed, liveRem))
     }
 
     fun clearChanges(context: Context) = synchronized(trackerLock) {
