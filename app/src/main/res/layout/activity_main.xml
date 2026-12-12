@@ -91,6 +91,20 @@
         android:layout_height="1px"
         android:background="#18FFFFFF" />
 
+    <FrameLayout
+        android:id="@+id/bottomNavContainer"
+        android:layout_width="match_parent"
+        android:layout_height="64dp"
+        android:background="#090E16">
+
+        <View
+            android:id="@+id/bottomNavIndicator"
+            android:layout_width="56dp"
+            android:layout_height="30dp"
+            android:layout_gravity="top|start"
+            android:layout_marginTop="8dp"
+            android:visibility="invisible" />
+
     <LinearLayout
         android:id="@+id/bottomNavBar"
         android:layout_width="match_parent"
@@ -100,7 +114,7 @@
         android:paddingEnd="6dp"
         android:paddingTop="4dp"
         android:paddingBottom="4dp"
-        android:background="#090E16"
+        android:background="@android:color/transparent"
         android:gravity="center_vertical">
 
         <Button
@@ -108,7 +122,7 @@
             android:layout_width="0dp"
             android:layout_height="match_parent"
             android:layout_weight="1"
-            android:background="@drawable/nav_btn_active"
+            android:background="@drawable/nav_btn_inactive"
             android:drawableTop="@drawable/ic_nav_stamp"
             android:drawableTint="#5CA4D6"
             android:drawablePadding="5dp"
@@ -185,4 +199,13 @@
             android:maxLines="1"
             android:contentDescription="@string/nav_settings" />
     </LinearLayout>
+
+        <View
+            android:id="@+id/navStampUnreadDot"
+            android:layout_width="7dp"
+            android:layout_height="7dp"
+            android:layout_gravity="top|start"
+            android:layout_marginTop="10dp"
+            android:visibility="gone" />
+    </FrameLayout>
 </LinearLayout>

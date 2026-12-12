@@ -1515,7 +1515,7 @@ object YearlyReportHelper {
         yearRow.addView(yearTitleTv, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
         yearRow.addView(btnNext, LayoutParams(dp(44), dp(36)))
         root.addView(yearRow)
-        root.addView(scroll, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        root.addView(UiStyleHelper.wrapScrollWithTopEdgeFade(context, scroll), LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
 
         btnCsv.setOnClickListener {
             val rep = currentReport ?: return@setOnClickListener

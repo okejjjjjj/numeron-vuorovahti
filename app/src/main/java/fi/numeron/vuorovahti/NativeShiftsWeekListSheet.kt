@@ -180,7 +180,7 @@ internal fun NativeShiftsView.showSurroundingDaysListSheet(initialDate: LocalDat
         itemsHost,
         FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
     )
-    root.addView(listScroll, LayoutParams(LayoutParams.MATCH_PARENT, listMaxH))
+    root.addView(UiStyleHelper.wrapScrollWithTopEdgeFade(context, listScroll), LayoutParams(LayoutParams.MATCH_PARENT, listMaxH))
 
     val dialog = UiStyleHelper.createBottomSheetDialog(
         context = context,

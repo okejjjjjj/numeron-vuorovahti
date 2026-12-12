@@ -7,6 +7,7 @@ import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.widget.Button
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import java.time.LocalDate
@@ -914,12 +915,12 @@ object ShiftSummaryCardsHelper {
             }
             if (onRequestClick != null) {
                 row.addView(
-                    TextView(context).apply {
-                        text = ">"
-                        setTextColor(itemFgColor)
-                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-                        setTypeface(typeface, Typeface.BOLD)
-                        setPadding(UiStyleHelper.dp(context, 8), 0, 0, 0)
+                    ImageView(context).apply {
+                        setImageDrawable(UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_chevron_small, itemFg))
+                        scaleType = ImageView.ScaleType.CENTER_INSIDE
+                    },
+                    LinearLayout.LayoutParams(UiStyleHelper.dp(context, 16), UiStyleHelper.dp(context, 16)).apply {
+                        marginStart = UiStyleHelper.dp(context, 6)
                     }
                 )
             }

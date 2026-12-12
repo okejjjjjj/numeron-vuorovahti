@@ -6,6 +6,7 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.LayerDrawable
 import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
@@ -44,7 +45,10 @@ private data class WeekOvernightSpan(
     val bgRgb: Int,
     val fgColor: Int,
     val isOtherLoc: Boolean,
-    val hasCurrentMonthDay: Boolean
+    val isAdded: Boolean,
+    val isModified: Boolean,
+    val isBundled: Boolean,
+    val alphaFactor: Float
 )
 
 private fun buildSplitOvernightDrawable(
@@ -68,11 +72,21 @@ private fun buildSplitOvernightDrawable(
         else -> 48
     }
     val strokeAlpha = if (isLight) 95 else 105
-    return GradientDrawable().apply {
+    val base = GradientDrawable().apply {
         shape = GradientDrawable.RECTANGLE
         cornerRadii = radii
         setColor(ColorUtils.setAlphaComponent(rgb, fillAlpha))
         setStroke(1, ColorUtils.setAlphaComponent(rgb, strokeAlpha))
+    }
+    if (rL <= 0f) return base
+    val accent = GradientDrawable().apply {
+        shape = GradientDrawable.RECTANGLE
+        cornerRadii = floatArrayOf(rL, rL, 0f, 0f, 0f, 0f, rL, rL)
+        setColor(rgb)
+    }
+    return LayerDrawable(arrayOf(base, accent)).apply {
+        setLayerWidth(1, UiStyleHelper.dp(context, 3))
+        setLayerGravity(1, Gravity.START or Gravity.FILL_VERTICAL)
     }
 }
 
@@ -105,8 +119,6 @@ internal fun NativeShiftsView.renderCalendarGridInternal() {
     val otherMonthCellHex = UiStyleHelper.otherMonthCellHex(context)
     val holidayCellHex = UiStyleHelper.holidayCellHex(context)
     val todayCellHex = UiStyleHelper.todayCellHex(context)
-    val pastWeekendCellHex = UiStyleHelper.pastWeekendCellHex(context)
-    val pastCellHex = UiStyleHelper.pastCellHex(context)
     val weekendCellHex = UiStyleHelper.weekendCellHex(context)
     val cardHex = UiStyleHelper.cardHex(context)
     val cardAltHex = UiStyleHelper.cardAltHex(context)
@@ -289,26 +301,52 @@ internal fun NativeShiftsView.renderCalendarGridInternal() {
 
             if (pStats.shiftCount > 0) {
                 val pHours = ScheduleShareHelper.formatHours(pStats.totalMinutes, en)
-                val unitShort = DemoModeHelper.str(context, R.string.ui_9a72d734)
-                val pBreakdown = formatShiftBreakdown(pStats.morningCount, pStats.eveningCount, pStats.nightCount)
-                val pBreakdownSuffix = if (pBreakdown.isNotEmpty()) " • $pBreakdown" else ""
-
-                val hTv = TextView(context).apply {
-                    text = if (periodBalance != null) {
-                        "${pStats.shiftCount} $unitShort$pBreakdownSuffix"
-                    } else {
-                        "${pStats.shiftCount} $unitShort • $pHours h$pBreakdownSuffix"
-                    }
-                    gravity = Gravity.END
+                val rightBox = LinearLayout(context).apply {
+                    orientation = HORIZONTAL
+                    gravity = Gravity.END or Gravity.CENTER_VERTICAL
+                }
+                val hoursTv = TextView(context).apply {
+                    text = "$pHours h"
                     setTextColor(if (isPeriodStartRow) textSoftColor else textMutedColor)
                     UiStyleHelper.applyCappedTextSize(this, 10f)
                     setTypeface(typeface, Typeface.BOLD)
                     maxLines = 1
-                    ellipsize = TextUtils.TruncateAt.END
                     UiStyleHelper.applyTabularNums(this)
                 }
+                rightBox.addView(hoursTv, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
+
+                if (periodBalance != null) {
+                    val signedStr = PeriodBalanceManager.formatSignedHours(context, periodBalance.diffMinutes)
+                    val (pillBg, pillBd, pillFgColor) = when {
+                        periodBalance.diffMinutes > 0 -> {
+                            val (b, bd, _) = UiStyleHelper.positiveColors(context)
+                            Triple(b, bd, positiveTextColor)
+                        }
+                        periodBalance.diffMinutes < 0 -> {
+                            val (b, bd, _) = UiStyleHelper.negativeColors(context)
+                            Triple(b, bd, negativeTextColor)
+                        }
+                        else -> Triple(cardAltHex, UiStyleHelper.hairlineHex(context), textMutedColor)
+                    }
+                    val balPill = TextView(context).apply {
+                        text = signedStr
+                        setTextColor(pillFgColor)
+                        UiStyleHelper.applyCappedTextSize(this, 9.5f)
+                        setTypeface(typeface, Typeface.BOLD)
+                        maxLines = 1
+                        background = UiStyleHelper.hairlineBg(context, pillBg, 99f, pillBd)
+                        setPadding(dp(6), dp(1), dp(6), dp(1))
+                        UiStyleHelper.applyTabularNums(this)
+                    }
+                    rightBox.addView(
+                        balPill,
+                        LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
+                            marginStart = dp(5)
+                        }
+                    )
+                }
                 topLine.addView(
-                    hTv,
+                    rightBox,
                     LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply {
                         marginStart = dp(6)
                     }
@@ -343,48 +381,6 @@ internal fun NativeShiftsView.renderCalendarGridInternal() {
                 }
             }
             periodContent.addView(topLine, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-
-            if (periodBalance != null) {
-                val balRow = LinearLayout(context).apply {
-                    orientation = HORIZONTAL
-                    gravity = Gravity.CENTER_VERTICAL
-                    setPadding(0, dp(2), 0, 0)
-                }
-                val planH = PeriodBalanceManager.formatHoursDecimal(periodBalance.plannedMinutes, en)
-                val sickTag = if (periodBalance.creditedSickDays > 0) {
-                    DemoModeHelper.str(context, R.string.grid_sick_credited_tag, periodBalance.creditedSickDays)
-                } else {
-                    ""
-                }
-                val origTv = TextView(context).apply {
-                    text = DemoModeHelper.str(context, R.string.grid_plan_hours, planH) + sickTag
-                    setTextColor(textMutedColor)
-                    UiStyleHelper.applyCappedTextSize(this, 9.5f)
-                    maxLines = 1
-                    ellipsize = TextUtils.TruncateAt.END
-                    UiStyleHelper.applyTabularNums(this)
-                }
-                balRow.addView(origTv, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply {
-                    marginEnd = dp(6)
-                })
-
-                val signedStr = PeriodBalanceManager.formatSignedHours(context, periodBalance.diffMinutes)
-                val balColor = when {
-                    periodBalance.diffMinutes > 0 -> positiveTextColor
-                    periodBalance.diffMinutes < 0 -> negativeTextColor
-                    else -> textMutedColor
-                }
-                val balTv = TextView(context).apply {
-                    text = DemoModeHelper.str(context, R.string.grid_balance_short, signedStr)
-                    setTextColor(balColor)
-                    UiStyleHelper.applyCappedTextSize(this, 10f)
-                    setTypeface(typeface, Typeface.BOLD)
-                    maxLines = 1
-                    UiStyleHelper.applyTabularNums(this)
-                }
-                balRow.addView(balTv, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
-                periodContent.addView(balRow, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-            }
 
             periodBar.addView(periodContent, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
             val periodArrow = ImageView(context).apply {
@@ -522,24 +518,26 @@ internal fun NativeShiftsView.renderCalendarGridInternal() {
                 val isAddedFromPlan = prevSunBalance?.changeKind == DayShiftChangeKind.ADDED
                 val isModifiedShift = prevSunBalance?.changeKind == DayShiftChangeKind.CHANGED ||
                     prevSunDate in movedOrModifiedDates
-                val prefixParts = mutableListOf<String>()
-                if (isOtherLoc) prefixParts.add("↗")
-                if (bundledPrev.isBundled) prefixParts.add("(!)")
-                if (isAddedFromPlan) prefixParts.add("+")
-                else if (isModifiedShift) prefixParts.add("~")
-                val prefix = if (prefixParts.isEmpty()) "" else "${prefixParts.joinToString(" ")} "
                 val monInMonth = (weekDates[0].monthValue == ym.monthValue && weekDates[0].year == ym.year)
+                val monAlpha = when {
+                    !monInMonth -> 0.42f
+                    weekDates[0].isBefore(today) -> 0.64f
+                    else -> 1f
+                }
                 weekNightSpans.add(
                     WeekOvernightSpan(
                         startOffset = 0,
                         endOffset = 0,
                         startsAtMidpoint = false,
                         endsAtMidpoint = true,
-                        label = "$prefix→\n${prevSh.endText}",
+                        label = "→\n${prevSh.endText}",
                         bgRgb = bgRgb,
                         fgColor = fgColor,
                         isOtherLoc = isOtherLoc,
-                        hasCurrentMonthDay = monInMonth
+                        isAdded = isAddedFromPlan,
+                        isModified = isModifiedShift,
+                        isBundled = bundledPrev.isBundled,
+                        alphaFactor = monAlpha
                     )
                 )
             }
@@ -558,40 +556,50 @@ internal fun NativeShiftsView.renderCalendarGridInternal() {
                     val isAddedFromPlan = db?.changeKind == DayShiftChangeKind.ADDED
                     val isModifiedShift = db?.changeKind == DayShiftChangeKind.CHANGED ||
                         d in movedOrModifiedDates
-                    val prefixParts = mutableListOf<String>()
-                    if (isOtherLoc) prefixParts.add("↗")
-                    if (bundledSh.isBundled) prefixParts.add("(!)")
-                    if (isAddedFromPlan) prefixParts.add("+")
-                    else if (isModifiedShift) prefixParts.add("~")
-                    val prefix = if (prefixParts.isEmpty()) "" else "${prefixParts.joinToString(" ")} "
                     if (off < 6) {
                         val nextD = weekDates[off + 1]
                         val nextInMonth = (nextD.monthValue == ym.monthValue && nextD.year == ym.year)
+                        val spanAlpha = when {
+                            !(curInMonth || nextInMonth) -> 0.42f
+                            nextD.isBefore(today) -> 0.64f
+                            else -> 1f
+                        }
                         weekNightSpans.add(
                             WeekOvernightSpan(
                                 startOffset = off,
                                 endOffset = off + 1,
                                 startsAtMidpoint = true,
                                 endsAtMidpoint = true,
-                                label = "$prefix${sh.startText}\n${sh.endText}",
+                                label = "${sh.startText}\n${sh.endText}",
                                 bgRgb = bgRgb,
                                 fgColor = fgColor,
                                 isOtherLoc = isOtherLoc,
-                                hasCurrentMonthDay = curInMonth || nextInMonth
+                                isAdded = isAddedFromPlan,
+                                isModified = isModifiedShift,
+                                isBundled = bundledSh.isBundled,
+                                alphaFactor = spanAlpha
                             )
                         )
                     } else {
+                        val spanAlpha = when {
+                            !curInMonth -> 0.42f
+                            d.isBefore(today) -> 0.64f
+                            else -> 1f
+                        }
                         weekNightSpans.add(
                             WeekOvernightSpan(
                                 startOffset = 6,
                                 endOffset = 6,
                                 startsAtMidpoint = true,
                                 endsAtMidpoint = false,
-                                label = "$prefix${sh.startText}\n→",
+                                label = "${sh.startText}\n→",
                                 bgRgb = bgRgb,
                                 fgColor = fgColor,
                                 isOtherLoc = isOtherLoc,
-                                hasCurrentMonthDay = curInMonth
+                                isAdded = isAddedFromPlan,
+                                isModified = isModifiedShift,
+                                isBundled = bundledSh.isBundled,
+                                alphaFactor = spanAlpha
                             )
                         )
                     }
@@ -625,9 +633,13 @@ internal fun NativeShiftsView.renderCalendarGridInternal() {
         for (offset in 0..6) {
             val date = weekDates[offset]
             val isCurrentMonth = (date.monthValue == ym.monthValue && date.year == ym.year)
-            val contentAlpha = if (isCurrentMonth) 1f else 0.45f
             val isToday = (date == today)
             val isPast = date.isBefore(today)
+            val contentAlpha = when {
+                !isCurrentMonth -> 0.42f
+                isPast -> 0.64f
+                else -> 1f
+            }
             val isWeekend = (offset == 5 || offset == 6)
             val holidayName = if (showHolidays) FinnishHolidays.getHolidayName(context, date) else null
             val dayData = weekDayData[offset]
@@ -650,9 +662,8 @@ internal fun NativeShiftsView.renderCalendarGridInternal() {
 
             val cellBgColor = when {
                 !isCurrentMonth -> otherMonthCellHex
-                holidayName != null -> holidayCellHex
                 isToday -> todayCellHex
-                isPast -> if (isWeekend) pastWeekendCellHex else pastCellHex
+                holidayName != null -> holidayCellHex
                 isWeekend -> weekendCellHex
                 else -> cardHex
             }
@@ -704,6 +715,7 @@ internal fun NativeShiftsView.renderCalendarGridInternal() {
                     UiStyleHelper.applyCappedTextSize(this, 11.5f)
                     setTypeface(typeface, Typeface.BOLD)
                     setPadding(dp(2), 0, 0, 0)
+                    if (isCurrentMonth && isPast) alpha = 0.68f
                 }
             }
             if (isToday) {
@@ -743,53 +755,7 @@ internal fun NativeShiftsView.renderCalendarGridInternal() {
                 )
             }
 
-            if (dayData?.hasCommentCircle == true) {
-                val dot = View(context).apply {
-                    background = GradientDrawable().apply {
-                        shape = GradientDrawable.OVAL
-                        setColor(commentDotColor)
-                    }
-                    alpha = contentAlpha
-                }
-                topRow.addView(
-                    dot,
-                    LayoutParams(dp(6), dp(6)).apply {
-                        marginEnd = dp(2)
-                    }
-                )
-            }
 
-            if (DayNotesManager.hasNote(context, date)) {
-                val noteDot = View(context).apply {
-                    background = GradientDrawable().apply {
-                        shape = GradientDrawable.OVAL
-                        setColor(commentDotColor)
-                    }
-                    alpha = contentAlpha
-                }
-                topRow.addView(
-                    noteDot,
-                    LayoutParams(dp(6), dp(6)).apply {
-                        marginEnd = dp(2)
-                    }
-                )
-            }
-
-            if (DayNotesManager.hasCompensation(context, date)) {
-                val compDot = View(context).apply {
-                    background = GradientDrawable().apply {
-                        shape = GradientDrawable.OVAL
-                        setColor(compDotColor)
-                    }
-                    alpha = contentAlpha
-                }
-                topRow.addView(
-                    compDot,
-                    LayoutParams(dp(6), dp(6)).apply {
-                        marginEnd = dp(2)
-                    }
-                )
-            }
             cell.addView(topRow, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
 
             // 1. TYÖVUOROT AINA YLHÄÄLLÄ (tasaisessa linjassa joka päiväsolussa)
@@ -824,13 +790,7 @@ internal fun NativeShiftsView.renderCalendarGridInternal() {
                 val isAddedFromPlan = dayBalance?.changeKind == DayShiftChangeKind.ADDED
                 val isModifiedShift = dayBalance?.changeKind == DayShiftChangeKind.CHANGED ||
                     date in movedOrModifiedDates
-                val timeLines = "${shift.startText}\n${shift.endText}"
-                val prefixParts = mutableListOf<String>()
-                if (isOtherLoc) prefixParts.add("↗")
-                if (bundled.isBundled) prefixParts.add("(!)")
-                if (isAddedFromPlan) prefixParts.add("+")
-                else if (isModifiedShift) prefixParts.add("~")
-                val label = if (prefixParts.isEmpty()) timeLines else "${prefixParts.joinToString(" ")} $timeLines"
+                val label = "${shift.startText}\n${shift.endText}"
                 val baseBadgeBg = UiStyleHelper.shiftBadgeDrawable(context, bgRgb, 6f)
                 val badge = TextView(context).apply {
                     text = label
@@ -842,7 +802,15 @@ internal fun NativeShiftsView.renderCalendarGridInternal() {
                     includeFontPadding = false
                     setLineSpacing(dp(1).toFloat(), 1f)
                     UiStyleHelper.applyTabularNums(this)
-                    background = if (isOtherLoc) wrapOtherLocationDrawable(context, baseBadgeBg, 6f) else baseBadgeBg
+                    background = UiStyleHelper.decorateShiftBadgeDrawable(
+                        context = context,
+                        baseDrawable = baseBadgeBg,
+                        radiusDp = 6f,
+                        isOtherLoc = isOtherLoc,
+                        isAdded = isAddedFromPlan,
+                        isModified = isModifiedShift,
+                        isBundled = bundled.isBundled
+                    )
                     setPadding(dp(2), dp(3), dp(2), dp(3))
                     alpha = contentAlpha
                 }
@@ -1040,17 +1008,19 @@ internal fun NativeShiftsView.renderCalendarGridInternal() {
                 )
             }
 
-            // 4. TOIVEET: pelkkä statusvärillinen ✦-merkki ilman tekstiä tai laatikkoa ruudukossa
+            // 4. ALARIVIN MERKIT: toiveet (✦), yhdistetty kommentti/muistiinpanopiste sekä kertakorvauspiste
             val mergedReqBadges = ShiftRequestsHelper.mergeRequestsForDate(
                 date = date,
                 displayRequests = dayData?.requests.orEmpty(),
                 cachedRequests = cachedUserRequests
             )
-            if (mergedReqBadges.isNotEmpty()) {
+            val hasNoteOrComment = dayData?.hasCommentCircle == true || DayNotesManager.hasNote(context, date)
+            val hasComp = DayNotesManager.hasCompensation(context, date)
+            if (mergedReqBadges.isNotEmpty() || hasNoteOrComment || hasComp) {
                 val markerRow = LinearLayout(context).apply {
                     orientation = HORIZONTAL
                     gravity = Gravity.START or Gravity.CENTER_VERTICAL
-                    setPadding(dp(2), 0, dp(2), dp(2))
+                    setPadding(dp(2), dp(1), dp(2), dp(1))
                 }
                 val posColors = UiStyleHelper.positiveColors(context)
                 val warnColors = UiStyleHelper.warningColors(context)
@@ -1067,7 +1037,7 @@ internal fun NativeShiftsView.renderCalendarGridInternal() {
                     val starTv = TextView(context).apply {
                         text = "✦"
                         setTextColor(UiStyleHelper.parseColorCached(markerFgHex))
-                        UiStyleHelper.applyCappedTextSize(this, 10.5f)
+                        UiStyleHelper.applyCappedTextSize(this, 10f)
                         setTypeface(typeface, Typeface.BOLD)
                         maxLines = 1
                         includeFontPadding = false
@@ -1077,6 +1047,36 @@ internal fun NativeShiftsView.renderCalendarGridInternal() {
                     markerRow.addView(
                         starTv,
                         LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT)
+                    )
+                }
+                if (hasNoteOrComment) {
+                    val dot = View(context).apply {
+                        background = GradientDrawable().apply {
+                            shape = GradientDrawable.OVAL
+                            setColor(commentDotColor)
+                        }
+                        alpha = contentAlpha
+                    }
+                    markerRow.addView(
+                        dot,
+                        LayoutParams(dp(5), dp(5)).apply {
+                            marginEnd = dp(3)
+                        }
+                    )
+                }
+                if (hasComp) {
+                    val compDot = View(context).apply {
+                        background = GradientDrawable().apply {
+                            shape = GradientDrawable.OVAL
+                            setColor(compDotColor)
+                        }
+                        alpha = contentAlpha
+                    }
+                    markerRow.addView(
+                        compDot,
+                        LayoutParams(dp(5), dp(5)).apply {
+                            marginEnd = dp(2)
+                        }
                     )
                 }
                 cell.addView(
@@ -1176,9 +1176,17 @@ internal fun NativeShiftsView.renderCalendarGridInternal() {
                     setLineSpacing(dp(1).toFloat(), 1f)
                     includeFontPadding = false
                     UiStyleHelper.applyTabularNums(this)
-                    background = if (nSpan.isOtherLoc) wrapOtherLocationDrawable(context, baseBg, 6f) else baseBg
+                    background = UiStyleHelper.decorateShiftBadgeDrawable(
+                        context = context,
+                        baseDrawable = baseBg,
+                        radiusDp = 6f,
+                        isOtherLoc = nSpan.isOtherLoc,
+                        isAdded = nSpan.isAdded,
+                        isModified = nSpan.isModified,
+                        isBundled = nSpan.isBundled
+                    )
                     setPadding(if (isHalfSegment) 0 else dp(2), dp(3), if (isHalfSegment) 0 else dp(2), dp(3))
-                    alpha = if (nSpan.hasCurrentMonthDay) 1f else 0.45f
+                    alpha = nSpan.alphaFactor
                     visibility = View.INVISIBLE
                     setOnTouchListener { _, ev ->
                         when (ev.actionMasked) {
@@ -1305,7 +1313,7 @@ internal fun NativeShiftsView.renderCalendarGridInternal() {
         txtSummaryHint.visibility = View.VISIBLE
         sumArrow.visibility = View.VISIBLE
         monthSummaryCard.isClickable = true
-        monthSummaryCard.background = UiStyleHelper.rippleCardCornerAccentBg(context, cardHex, 16f, accentHex = accentHex, strong = false)
+        monthSummaryCard.background = UiStyleHelper.rippleHairlineBg(context, cardHex, 16f)
         monthSummaryCard.visibility = View.VISIBLE
     } else {
         lastMonthAllowance = null
@@ -1329,7 +1337,7 @@ internal fun NativeShiftsView.renderCalendarGridInternal() {
             txtSummaryHint.visibility = View.VISIBLE
             sumArrow.visibility = View.VISIBLE
             monthSummaryCard.isClickable = true
-            monthSummaryCard.background = UiStyleHelper.rippleCardCornerAccentBg(context, cardHex, 16f, accentHex = accentHex, strong = false)
+            monthSummaryCard.background = UiStyleHelper.rippleHairlineBg(context, cardHex, 16f)
             monthSummaryCard.visibility = View.VISIBLE
         } else {
             lastMonthRequestCount = 0
@@ -1339,7 +1347,7 @@ internal fun NativeShiftsView.renderCalendarGridInternal() {
             txtSummaryHint.visibility = View.GONE
             sumArrow.visibility = View.GONE
             monthSummaryCard.isClickable = false
-            monthSummaryCard.background = UiStyleHelper.cardCornerAccentBg(context, cardHex, 16f, accentHex = accentHex, strong = false)
+            monthSummaryCard.background = UiStyleHelper.hairlineBg(context, cardHex, 16f)
             monthSummaryCard.visibility = View.VISIBLE
         }
     }

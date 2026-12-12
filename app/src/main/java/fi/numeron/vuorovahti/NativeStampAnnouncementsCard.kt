@@ -167,13 +167,7 @@ internal class NativeStampAnnouncementsCard(private val context: Context) {
         val strongColor = UiStyleHelper.parseColorCached(UiStyleHelper.textStrongHex(context))
         val (posBgHex, posBdHex, posFgHex) = UiStyleHelper.positiveColors(context)
 
-        rootView.background = UiStyleHelper.cardCornerAccentBg(
-            context = context,
-            fillHex = card,
-            radiusDp = 16f,
-            accentHex = UiStyleHelper.positiveTextHex(context),
-            strong = false
-        )
+        rootView.background = UiStyleHelper.hairlineBg(context, card, 16f)
         txtCaption.setTextColor(mutedColor)
         btnShowAll.setTextColor(accentColor)
         txtTitle.setTextColor(strongColor)

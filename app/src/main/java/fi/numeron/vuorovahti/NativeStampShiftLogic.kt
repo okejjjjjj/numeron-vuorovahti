@@ -4,6 +4,7 @@ import android.graphics.Typeface
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.LinearLayout.HORIZONTAL
 import android.widget.LinearLayout.LayoutParams
@@ -377,36 +378,79 @@ internal fun NativeStampView.renderStampsTable(rows: List<StampHistoryRow>) {
     val posFgColor = UiStyleHelper.parseColorCached(posColors.third)
     val negFgColor = UiStyleHelper.parseColorCached(negColors.third)
 
+    val normalizedDays = rows.map { r ->
+        val raw = r.dayText.trim()
+        val parsed = ShiftDomainUtils.parseFlexibleServerDate(raw)
+        if (parsed != null && raw.contains('.')) parsed.format(ShiftDomainUtils.FMT_DATE_SINGLE) else raw
+    }
+    val cardBgColor = UiStyleHelper.parseColorCached(UiStyleHelper.cardHex(context))
+
     for (i in rows.indices) {
         val row = rows[i]
-        if (i > 0) {
+        val curDayKey = normalizedDays[i]
+        val sameAsPrev = i > 0 && normalizedDays[i - 1] == curDayKey && curDayKey.isNotEmpty()
+        val sameAsNext = i < rows.lastIndex && normalizedDays[i + 1] == curDayKey && curDayKey.isNotEmpty()
+
+        if (i > 0 && !sameAsPrev) {
             val divider = View(context).apply {
                 setBackgroundColor(dividerColor)
             }
-            stampsListContainer.addView(divider, LayoutParams(LayoutParams.MATCH_PARENT, dp(1)))
+            stampsListContainer.addView(
+                divider,
+                LayoutParams(LayoutParams.MATCH_PARENT, 1).apply {
+                    marginStart = dp(26)
+                }
+            )
         }
 
         val rowView = LinearLayout(context).apply {
             orientation = HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(4), dp(12), dp(2), dp(12))
+            setPadding(dp(2), dp(9), dp(2), dp(9))
             if (row.rowId.isNotEmpty()) {
                 background = UiStyleHelper.rippleTransparentBg(context, 10f)
                 setOnClickListener { showStampFormSheet(stampId = row.rowId.toLongOrNull()) }
             }
         }
 
-        val rawDayText = row.dayText.trim()
-        val parsedDayDate = ShiftDomainUtils.parseFlexibleServerDate(rawDayText)
-        val normalizedDayText = if (parsedDayDate != null && rawDayText.contains('.')) {
-            parsedDayDate.format(ShiftDomainUtils.FMT_DATE_SINGLE)
-        } else {
-            rawDayText
+        // Kevyt pystyaikajana: kytkee saman päivän IN/OUT-parit pystyviivalla
+        val timelineRail = FrameLayout(context)
+        val lineW = dp(2)
+        if (sameAsPrev) {
+            timelineRail.addView(
+                View(context).apply { setBackgroundColor(dividerColor) },
+                FrameLayout.LayoutParams(lineW, dp(16), Gravity.TOP or Gravity.CENTER_HORIZONTAL)
+            )
         }
+        if (sameAsNext) {
+            timelineRail.addView(
+                View(context).apply { setBackgroundColor(dividerColor) },
+                FrameLayout.LayoutParams(lineW, dp(16), Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL)
+            )
+        }
+        val dotCol = if (row.isIn) posFgColor else negFgColor
+        timelineRail.addView(
+            View(context).apply {
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(dotCol)
+                    setStroke(dp(1), cardBgColor)
+                }
+            },
+            FrameLayout.LayoutParams(dp(9), dp(9), Gravity.CENTER)
+        )
+        rowView.addView(
+            timelineRail,
+            LayoutParams(dp(20), dp(32)).apply {
+                marginEnd = dp(6)
+            }
+        )
+
         val dayTv = TextView(context).apply {
-            text = normalizedDayText
+            text = curDayKey
             setTextColor(secondaryColor)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            alpha = if (sameAsPrev) 0.52f else 1f
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
             UiStyleHelper.applyTabularNums(this)
         }
         rowView.addView(dayTv, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))

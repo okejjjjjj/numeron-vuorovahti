@@ -289,7 +289,7 @@ object YearlyShowcaseHelper {
             overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
             addView(contentHost)
         }
-        root.addView(scroll, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        root.addView(UiStyleHelper.wrapScrollWithTopEdgeFade(context, scroll), LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
 
         val dialog = UiStyleHelper.createBottomSheetDialog(
             context = context,

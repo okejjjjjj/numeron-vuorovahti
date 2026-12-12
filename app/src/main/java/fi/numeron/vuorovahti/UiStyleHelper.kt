@@ -137,7 +137,7 @@ object UiStyleHelper {
 
     fun isTintedShifts(context: Context): Boolean {
         return context.numeronPrefs()
-            .getBoolean(PREF_TINTED_SHIFTS, false)
+            .getBoolean(PREF_TINTED_SHIFTS, true)
     }
 
     private fun pickSurface(context: Context, light: String, amoled: String, dark: String): String =
@@ -154,10 +154,10 @@ object UiStyleHelper {
     fun cardAltHex(context: Context): String = pickSurface(context, "#F1F5F9", "#06080C", "#0F1722")
     fun headerCellHex(context: Context): String = pickSurface(context, "#E2E8F0", "#141B26", "#1C2838")
     fun weekendHeaderHex(context: Context): String = pickSurface(context, "#E0ECFF", "#0D141F", "#162232")
-    fun borderHex(context: Context): String = pickSurface(context, "#B8C7D9", "#2B3B52", "#334763")
-    fun hairlineHex(context: Context): String = pickSurface(context, "#280F172A", "#26FFFFFF", "#28FFFFFF")
-    fun gridDividerHex(context: Context): String = pickSurface(context, "#1A0F172A", "#1CFFFFFF", "#1EFFFFFF")
-    fun weekendCellHex(context: Context): String = pickSurface(context, "#EDF4FF", "#070B11", "#111A27")
+    fun borderHex(context: Context): String = pickSurface(context, "#CDD8E5", "#223044", "#293A50")
+    fun hairlineHex(context: Context): String = pickSurface(context, "#1C0F172A", "#1BFFFFFF", "#1EFFFFFF")
+    fun gridDividerHex(context: Context): String = pickSurface(context, "#140F172A", "#15FFFFFF", "#17FFFFFF")
+    fun weekendCellHex(context: Context): String = pickSurface(context, "#F3F7FD", "#060A10", "#101926")
     fun pastCellHex(context: Context): String = pickSurface(context, "#F1F5F9", "#030508", "#0C131D")
     fun pastWeekendCellHex(context: Context): String = pickSurface(context, "#E8F0FC", "#05080D", "#0E1621")
     fun otherMonthCellHex(context: Context): String = pickSurface(context, "#E9EEF5", "#020305", "#090F17")
@@ -1469,6 +1469,129 @@ object UiStyleHelper {
         } catch (_: Exception) {
             true
         }
+    }
+
+    fun navIndicatorBg(context: Context): Drawable {
+        val accent = parseColorCached(accentHex(context))
+        val fillAlpha = if (isLight(context)) 32 else 40
+        return GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = dpF(context, 99f)
+            setColor(ColorUtils.setAlphaComponent(accent, fillAlpha))
+        }
+    }
+
+    fun decorateShiftBadgeDrawable(
+        context: Context,
+        baseDrawable: Drawable,
+        radiusDp: Float = 6f,
+        isOtherLoc: Boolean = false,
+        isAdded: Boolean = false,
+        isModified: Boolean = false,
+        isBundled: Boolean = false
+    ): Drawable {
+        if (!isOtherLoc && !isAdded && !isModified && !isBundled) return baseDrawable
+        val layers = ArrayList<Drawable>(3)
+        layers.add(baseDrawable)
+        if (isOtherLoc) {
+            val r = dpF(context, radiusDp)
+            val stroke = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = r
+                setColor(Color.TRANSPARENT)
+                setStroke(
+                    dp(context, 2).coerceAtLeast(2),
+                    parseColorCached(otherLocationStrokeHex(context))
+                )
+            }
+            layers.add(stroke)
+        }
+        val dotColorHex = when {
+            isAdded -> positiveAccentHex(context)
+            isModified -> warningAccentHex(context)
+            isBundled -> accentHex(context)
+            else -> null
+        }
+        var dotLayerIdx = -1
+        if (dotColorHex != null) {
+            val dot = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(parseColorCached(dotColorHex))
+                setStroke(1, parseColorCached(cardHex(context)))
+            }
+            dotLayerIdx = layers.size
+            layers.add(dot)
+        }
+        val ld = LayerDrawable(layers.toTypedArray())
+        if (dotLayerIdx >= 0) {
+            val dotSize = dp(context, 5)
+            val inset = dp(context, 2)
+            ld.setLayerWidth(dotLayerIdx, dotSize)
+            ld.setLayerHeight(dotLayerIdx, dotSize)
+            ld.setLayerGravity(dotLayerIdx, Gravity.TOP or Gravity.END)
+            ld.setLayerInsetTop(dotLayerIdx, inset)
+            ld.setLayerInsetEnd(dotLayerIdx, inset)
+        }
+        return ld
+    }
+
+    fun wrapScrollWithTopEdgeFade(
+        context: Context,
+        scrollView: ScrollView,
+        surfaceHex: String = cardHex(context)
+    ): FrameLayout {
+        val surfaceCol = parseColorCached(surfaceHex)
+        val wrapper = FrameLayout(context)
+        wrapper.addView(
+            scrollView,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        )
+        val fadeView = View(context).apply {
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(
+                    ColorUtils.setAlphaComponent(surfaceCol, 225),
+                    ColorUtils.setAlphaComponent(surfaceCol, 0)
+                )
+            )
+            alpha = 0f
+            isClickable = false
+            isFocusable = false
+        }
+        val dividerView = View(context).apply {
+            setBackgroundColor(parseColorCached(hairlineHex(context)))
+            alpha = 0f
+            isClickable = false
+            isFocusable = false
+        }
+        wrapper.addView(
+            fadeView,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                dp(context, 14),
+                Gravity.TOP
+            )
+        )
+        wrapper.addView(
+            dividerView,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                1,
+                Gravity.TOP
+            )
+        )
+        val fadeDistPx = dpF(context, 18f).coerceAtLeast(1f)
+        scrollView.setOnScrollChangeListener { _, _, scrollY, _, _ ->
+            val a = (scrollY.toFloat() / fadeDistPx).coerceIn(0f, 1f)
+            if (fadeView.alpha != a) {
+                fadeView.alpha = a
+                dividerView.alpha = a
+            }
+        }
+        return wrapper
     }
 
 }

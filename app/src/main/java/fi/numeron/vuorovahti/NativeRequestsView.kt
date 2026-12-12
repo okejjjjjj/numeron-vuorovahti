@@ -23,7 +23,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.Instant
 import java.time.LocalDate
+import java.time.YearMonth
 import java.time.ZoneId
+import java.util.Locale
+import kotlin.math.roundToInt
 import java.time.format.DateTimeFormatter
 import android.view.MotionEvent
 import android.view.ViewOutlineProvider
@@ -809,27 +812,103 @@ class NativeRequestsView(
         val warnFgColor = UiStyleHelper.parseColorCached(warnColors.third)
         val negFgColor = UiStyleHelper.parseColorCached(negColors.third)
         val infoFgColor = UiStyleHelper.parseColorCached(infoColors.third)
+        val mutedHex = UiStyleHelper.textMutedHex(context)
         val systemZone = ZoneId.systemDefault()
+        val fullMonths = DemoModeHelper.strArray(context, R.array.months_full)
 
+        val monthGroups = LinkedHashMap<YearMonth?, MutableList<PersonRequestItem>>()
         for (item in items) {
-            val (badgeBg, badgeBorder, badgeFgColor) = when (item.statusCode) {
+            val ymKey = item.dateFrom?.let { YearMonth.from(it) }
+            monthGroups.getOrPut(ymKey) { ArrayList() }.add(item)
+        }
+        val showGroupHeaders = monthGroups.size > 1 || (monthGroups.size == 1 && monthGroups.keys.first() != null)
+        var groupIdx = 0
+
+        for ((ymKey, groupItems) in monthGroups) {
+            if (showGroupHeaders && ymKey != null) {
+                val monthName = fullMonths.getOrElse(ymKey.monthValue - 1) { "${ymKey.monthValue}" }
+                val headerRow = LinearLayout(context).apply {
+                    orientation = HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(dp(4), if (groupIdx == 0) dp(2) else dp(8), dp(4), dp(6))
+                }
+                headerRow.addView(
+                    TextView(context).apply {
+                        text = "$monthName ${ymKey.year}".uppercase(Locale.getDefault())
+                        setTextColor(accentColor)
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+                        setTypeface(typeface, Typeface.BOLD)
+                        letterSpacing = 0.06f
+                        UiStyleHelper.applyTabularNums(this)
+                    },
+                    LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)
+                )
+                var gApp = 0
+                var gPart = 0
+                var gRej = 0
+                for (gi in groupItems) {
+                    when (ShiftRequestsHelper.resolveStatusCode(gi.statusCode, gi.statusDescription)) {
+                        50 -> gApp++
+                        40 -> gPart++
+                        80 -> gRej++
+                    }
+                }
+                val gDec = gApp + gPart + gRej
+                if (gDec > 0) {
+                    val gPct = (((gApp + gPart * 0.5) / gDec.toDouble()) * 100.0).roundToInt().coerceIn(0, 100)
+                    val (pBg, pBd, pFg) = when {
+                        gPct >= 75 -> posColors
+                        gPct >= 45 -> warnColors
+                        else -> negColors
+                    }
+                    val pillTxt = if (gPart > 0) {
+                        DemoModeHelper.str(context, R.string.req_hit_rate_pill_partial, gPct, gApp, gDec)
+                    } else {
+                        DemoModeHelper.str(context, R.string.req_hit_rate_pill, gPct, gApp, gDec)
+                    }
+                    headerRow.addView(
+                        TextView(context).apply {
+                            text = pillTxt
+                            setTextColor(UiStyleHelper.parseColorCached(pFg))
+                            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+                            setTypeface(typeface, Typeface.BOLD)
+                            background = UiStyleHelper.hairlineBg(context, pBg, 99f, pBd)
+                            setPadding(dp(8), dp(2), dp(8), dp(2))
+                            UiStyleHelper.applyTabularNums(this)
+                        }
+                    )
+                }
+                listContainer.addView(headerRow, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+            }
+            groupIdx++
+
+            for (item in groupItems) {
+            val resolvedCode = ShiftRequestsHelper.resolveStatusCode(item.statusCode, item.statusDescription)
+            val isPending = resolvedCode == 10
+            val (badgeBg, badgeBorder, badgeFgColor) = when (resolvedCode) {
                 50 -> Triple(posColors.first, posColors.second, posFgColor)
                 40 -> Triple(warnColors.first, warnColors.second, warnFgColor)
                 80 -> Triple(negColors.first, negColors.second, negFgColor)
                 else -> Triple(infoColors.first, infoColors.second, infoFgColor)
             }
-            val barAccentHex = UiStyleHelper.requestStatusAccentHex(context, item.statusCode)
+            val barAccentHex = UiStyleHelper.requestStatusAccentHex(context, resolvedCode)
 
             val cardOuter = LinearLayout(context).apply {
                 orientation = HORIZONTAL
-                background = UiStyleHelper.rippleCardCornerAccentBg(
-                    context = context,
-                    fillHex = cardHex,
-                    radiusDp = 16f,
-                    accentHex = barAccentHex,
-                    strong = true
-                )
-                setPadding(dp(15), dp(14), dp(15), dp(14))
+                gravity = Gravity.CENTER_VERTICAL
+                background = if (isPending) {
+                    UiStyleHelper.rippleCardCornerAccentBg(
+                        context = context,
+                        fillHex = cardHex,
+                        radiusDp = 16f,
+                        accentHex = barAccentHex,
+                        strong = true
+                    )
+                } else {
+                    UiStyleHelper.rippleHairlineBg(context, cardHex, 16f)
+                }
+                alpha = if (isPending) 1f else 0.88f
+                setPadding(dp(14), dp(13), dp(12), dp(13))
                 setOnClickListener {
                     if (isDemo || baseUrl.isNotBlank()) {
                         openRequestFormSheet(requestId = item.id)
@@ -983,12 +1062,25 @@ class NativeRequestsView(
             }
 
             cardOuter.addView(cardBody, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+            if (isDemo || baseUrl.isNotBlank()) {
+                val chevron = ImageView(context).apply {
+                    setImageDrawable(UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_chevron_small, mutedHex))
+                    scaleType = ImageView.ScaleType.CENTER_INSIDE
+                }
+                cardOuter.addView(
+                    chevron,
+                    LayoutParams(dp(16), dp(16)).apply {
+                        marginStart = dp(8)
+                    }
+                )
+            }
             listContainer.addView(
                 cardOuter,
                 LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
-                    bottomMargin = dp(10)
+                    bottomMargin = dp(9)
                 }
             )
+            }
         }
     }
 

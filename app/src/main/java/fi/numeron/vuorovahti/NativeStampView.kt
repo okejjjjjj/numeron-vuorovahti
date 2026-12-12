@@ -259,12 +259,13 @@ class NativeStampView(
         val shiftHeroRow = LinearLayout(context).apply {
             orientation = HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, dp(10), 0, dp(2))
+            setPadding(0, dp(12), 0, dp(4))
         }
 
         txtShiftTimes = TextView(context).apply {
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 24f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 27f)
             setTypeface(typeface, Typeface.BOLD)
+            letterSpacing = -0.02f
             setLineSpacing(0f, 0.96f)
             includeFontPadding = false
             UiStyleHelper.applyTabularNums(this)
@@ -276,7 +277,7 @@ class NativeStampView(
         }
         shiftHeroRow.addView(
             shiftHeroDivider,
-            LayoutParams(dp(2), dp(38)).apply {
+            LayoutParams(dp(2), dp(42)).apply {
                 marginStart = dp(14)
                 marginEnd = dp(14)
             }
@@ -326,7 +327,7 @@ class NativeStampView(
         shiftProgressContainer = LinearLayout(context).apply {
             orientation = VERTICAL
             visibility = View.GONE
-            setPadding(0, dp(12), 0, 0)
+            setPadding(0, dp(14), 0, 0)
         }
         txtShiftRemaining = TextView(context).apply {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
@@ -344,7 +345,7 @@ class NativeStampView(
         shiftProgressRest = View(context)
         shiftProgressTrack.addView(shiftProgressFill, LayoutParams(0, LayoutParams.MATCH_PARENT, 0f))
         shiftProgressTrack.addView(shiftProgressRest, LayoutParams(0, LayoutParams.MATCH_PARENT, 1f))
-        shiftProgressContainer.addView(shiftProgressTrack, LayoutParams(LayoutParams.MATCH_PARENT, dp(5)))
+        shiftProgressContainer.addView(shiftProgressTrack, LayoutParams(LayoutParams.MATCH_PARENT, dp(6)))
         todayCard.addView(shiftProgressContainer, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
 
         txtNextShift = TextView(context).apply {
@@ -763,20 +764,8 @@ class NativeStampView(
             accentHex = accent,
             strong = false
         )
-        historyCard.background = UiStyleHelper.cardCornerAccentBg(
-            context = context,
-            fillHex = card,
-            radiusDp = 16f,
-            accentHex = accent,
-            strong = false
-        )
-        bulletinsCard.background = UiStyleHelper.cardCornerAccentBg(
-            context = context,
-            fillHex = card,
-            radiusDp = 16f,
-            accentHex = accent,
-            strong = false
-        )
+        historyCard.background = UiStyleHelper.hairlineBg(context, card, 16f)
+        bulletinsCard.background = UiStyleHelper.hairlineBg(context, card, 16f)
         appAnnouncementsCard.applyTheme()
 
         txtTodayCaption.setTextColor(mutedColor)
@@ -1933,6 +1922,7 @@ class NativeStampView(
 
     private fun renderAppBulletinsCard() {
         appAnnouncementsCard.render()
+        MainActivity.refreshStampUnreadBadge(context)
     }
 
     private fun renderBulletinsCard() {

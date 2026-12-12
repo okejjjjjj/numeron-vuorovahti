@@ -3,6 +3,7 @@ package fi.numeron.vuorovahti
 import android.Manifest
 import android.app.NotificationManager
 import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
@@ -34,6 +35,7 @@ import kotlinx.coroutines.withContext
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.GradientDrawable
 import kotlinx.coroutines.Job
 import android.view.animation.DecelerateInterpolator
 import android.util.TypedValue
@@ -48,6 +50,18 @@ class MainActivity : AppCompatActivity() {
         private const val REQ_PERMS_MANUAL_SYNC = 103
         private const val REQ_PERMS_DEMO_WELCOME = 104
         private val FMT_TIME: DateTimeFormatter = ShiftDomainUtils.FMT_TIME
+
+        internal fun refreshStampUnreadBadge(context: Context) {
+            var cur: Context? = context
+            while (cur is ContextWrapper) {
+                if (cur is MainActivity) {
+                    cur.updateStampUnreadBadge()
+                    return
+                }
+                cur = cur.baseContext
+            }
+            (cur as? MainActivity)?.updateStampUnreadBadge()
+        }
     }
 
     private var rootContentFrame: ViewGroup? = null
@@ -55,6 +69,10 @@ class MainActivity : AppCompatActivity() {
     private var contentContainerView: View? = null
     private var bottomNavDividerView: View? = null
     private var bottomNavBarView: View? = null
+    private var bottomNavContainerView: View? = null
+    private var bottomNavIndicatorView: View? = null
+    private var navStampUnreadDotView: View? = null
+    private var isNavIndicatorPlaced: Boolean = false
 
     private lateinit var nativeStampContainer: FrameLayout
     private lateinit var nativeShiftsContainer: FrameLayout
@@ -161,6 +179,13 @@ class MainActivity : AppCompatActivity() {
         contentContainerView = findViewById(R.id.contentContainer)
         bottomNavDividerView = findViewById(R.id.bottomNavDivider)
         bottomNavBarView = findViewById(R.id.bottomNavBar)
+        bottomNavContainerView = findViewById(R.id.bottomNavContainer)
+        bottomNavIndicatorView = findViewById(R.id.bottomNavIndicator)
+        navStampUnreadDotView = findViewById(R.id.navStampUnreadDot)
+        bottomNavBarView?.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            positionNavIndicator(lastActiveNavBtn ?: btnNavStamp, animate = false)
+            positionStampUnreadDot()
+        }
 
         nativeStampContainer = findViewById(R.id.nativeStampContainer)
         nativeShiftsContainer = findViewById(R.id.nativeShiftsContainer)
@@ -392,14 +417,21 @@ class MainActivity : AppCompatActivity() {
         nativeShiftsContainer.setBackgroundColor(bg)
         nativeRequestsContainer.setBackgroundColor(bg)
         bottomNavDividerView?.setBackgroundColor(divider)
-        bottomNavBarView?.setBackgroundColor(bar)
+        bottomNavContainerView?.setBackgroundColor(bar)
+        bottomNavIndicatorView?.background = UiStyleHelper.navIndicatorBg(this)
+        navStampUnreadDotView?.background = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(UiStyleHelper.parseColorCached(UiStyleHelper.positiveAccentHex(this@MainActivity)))
+            setStroke(UiStyleHelper.dp(this@MainActivity, 1), bar)
+        }
+        updateStampUnreadBadge()
         bannerDemoMode.setBackgroundColor(UiStyleHelper.parseColorCached(UiStyleHelper.demoBannerHex(this)))
         bannerPastFetch.setBackgroundColor(UiStyleHelper.parseColorCached(UiStyleHelper.pastFetchBannerHex(this)))
 
         btnNavSettings.setTextColor(mutedColor)
         TextViewCompat.setCompoundDrawableTintList(btnNavSettings, ColorStateList.valueOf(mutedColor))
 
-        lastActiveNavBtn?.let { setActiveTab(it) }
+        lastActiveNavBtn?.let { setActiveTab(it, animateIndicator = false) }
 
         lastAppliedThemeKey = UiStyleHelper.themeCacheKey(this)
         nativeStampView?.applyThemeColors()
@@ -645,10 +677,55 @@ class MainActivity : AppCompatActivity() {
         )
     }
 
-    private fun setActiveTab(activeBtn: Button) {
+    private fun positionNavIndicator(targetBtn: Button, animate: Boolean) {
+        val ind = bottomNavIndicatorView ?: return
+        val bar = bottomNavBarView ?: return
+        val btnW = targetBtn.width
+        val indW = ind.width.takeIf { it > 0 } ?: UiStyleHelper.dp(this, 56)
+        if (btnW <= 0) return
+        val targetX = bar.left + targetBtn.left + (btnW - indW) / 2f
+        ind.animate().cancel()
+        if (!isNavIndicatorPlaced || !animate || !UiStyleHelper.areAnimationsEnabled(this)) {
+            ind.translationX = targetX
+            ind.visibility = View.VISIBLE
+            isNavIndicatorPlaced = true
+        } else {
+            ind.visibility = View.VISIBLE
+            ind.animate()
+                .translationX(targetX)
+                .setDuration(180L)
+                .setInterpolator(DecelerateInterpolator())
+                .start()
+        }
+    }
+
+    private fun positionStampUnreadDot() {
+        val dot = navStampUnreadDotView ?: return
+        val bar = bottomNavBarView ?: return
+        val btnW = btnNavStamp.width
+        if (btnW <= 0) return
+        val centerX = bar.left + btnNavStamp.left + btnW / 2f
+        dot.translationX = centerX + UiStyleHelper.dp(this, 10).toFloat()
+    }
+
+    internal fun updateStampUnreadBadge() {
+        val dot = navStampUnreadDotView ?: return
+        val hasUnread = try {
+            AppAnnouncementsHelper.getVisibleAnnouncements(this).any {
+                AppAnnouncementsHelper.isUnread(this, it)
+            }
+        } catch (_: Exception) {
+            false
+        }
+        dot.visibility = if (hasUnread) View.VISIBLE else View.GONE
+        if (hasUnread) {
+            positionStampUnreadDot()
+        }
+    }
+
+    private fun setActiveTab(activeBtn: Button, animateIndicator: Boolean = true) {
+        val changed = lastActiveNavBtn != activeBtn
         lastActiveNavBtn = activeBtn
-        val isLight = UiStyleHelper.isLight(this)
-        val activeBg = if (isLight) R.drawable.nav_btn_active_light else R.drawable.nav_btn_active
         val activeText = UiStyleHelper.parseColorCached(UiStyleHelper.textStrongHex(this))
         val activeIcon = UiStyleHelper.parseColorCached(UiStyleHelper.accentHex(this))
         val inactiveColor = UiStyleHelper.parseColorCached(UiStyleHelper.textMutedHex(this))
@@ -656,18 +733,18 @@ class MainActivity : AppCompatActivity() {
         val inactiveIconTint = ColorStateList.valueOf(inactiveColor)
         val tabs = listOf(btnNavStamp, btnNavRequests, btnNavShifts)
         for (btn in tabs) {
+            btn.setBackgroundResource(R.drawable.nav_btn_inactive)
             if (btn == activeBtn) {
-                btn.setBackgroundResource(activeBg)
                 btn.setTextColor(activeText)
                 btn.setTypeface(btn.typeface, Typeface.BOLD)
                 TextViewCompat.setCompoundDrawableTintList(btn, activeIconTint)
             } else {
-                btn.setBackgroundResource(R.drawable.nav_btn_inactive)
                 btn.setTextColor(inactiveColor)
                 btn.setTypeface(btn.typeface, Typeface.NORMAL)
                 TextViewCompat.setCompoundDrawableTintList(btn, inactiveIconTint)
             }
         }
+        positionNavIndicator(activeBtn, animate = animateIndicator && changed)
     }
 
     private fun showSyncCompletionFeedback(
@@ -1119,6 +1196,7 @@ class MainActivity : AppCompatActivity() {
         if (lastAppliedThemeKey.isNotEmpty() && (curThemeKey != lastAppliedThemeKey || curLangEn != appliedLangEn)) {
             applyAppThemeColors()
         }
+        updateStampUnreadBadge()
     }
 
     override fun onSaveInstanceState(outState: Bundle) {

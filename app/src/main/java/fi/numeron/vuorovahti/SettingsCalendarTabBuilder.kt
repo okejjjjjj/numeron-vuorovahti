@@ -315,7 +315,7 @@ internal object SettingsCalendarTabBuilder {
         val setEveningDot = ui.addColorDotPicker(colorsCard, DemoModeHelper.str(context, R.string.ui_1ccb808d), localizedColors, selectedEveningRgb) { selectedEveningRgb = it }
         val setNightDot = ui.addColorDotPicker(colorsCard, DemoModeHelper.str(context, R.string.ui_452c6e5d), localizedColors, selectedNightRgb) { selectedNightRgb = it }
 
-        val initialTintedShifts = prefs.getBoolean(UiStyleHelper.PREF_TINTED_SHIFTS, false)
+        val initialTintedShifts = UiStyleHelper.isTintedShifts(context)
         shiftStylePicker = ui.createShiftStylePicker(
             parent = colorsCard,
             initialTinted = initialTintedShifts,
