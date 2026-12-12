@@ -655,7 +655,7 @@ internal fun NativeStampView.findUpcomingVacationCountdown(
     }
     if (onVacationToday) return null
 
-    // Etsitään seuraava vähintään 3 pv mittainen tuleva lomajakso seuraavan 120 pv sisällä
+    // Etsitään seuraava vähintään 3 pv mittainen tuleva lomajakso seuraavan 21 pv sisällä
     val upcomingVac = shifts
         .filter { ws ->
             if (!isVacationLeave(ws)) return@filter false
@@ -663,7 +663,7 @@ internal fun NativeStampView.findUpcomingVacationCountdown(
             val eExcl = ws.end.toLocalDate()
             val lenDays = ChronoUnit.DAYS.between(sDate, eExcl)
             val daysUntil = ChronoUnit.DAYS.between(today, sDate)
-            lenDays >= 3L && daysUntil in 1L..120L
+            lenDays >= 3L && daysUntil in 1L..21L
         }
         .minByOrNull { it.start }
         ?: return null
