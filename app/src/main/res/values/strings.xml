@@ -1286,4 +1286,10 @@
     <string name="yearly_share_kpi_days">%1$d d</string>
     <string name="yearly_share_split_title">SHIFT SPLIT</string>
     <string name="yearly_share_holidays_summary">%1$d holiday shifts during the year</string>
+    <string name="weekday_holiday_one">Weekday holiday (1)</string>
+    <string name="weekday_holiday_many">Weekday holidays (%1$d)</string>
+    <string name="yearly_pdf_avg_hours_unit">h / d</string>
+    <string name="yearly_share_route_short">Helsinki ↔ %1$s</string>
+    <string name="status_demo_label">Demo</string>
+    <string name="common_ok">OK</string>
 </resources>

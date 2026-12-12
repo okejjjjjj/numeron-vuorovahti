@@ -5,12 +5,12 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
+import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
-import android.provider.Settings
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
@@ -96,17 +96,7 @@ object HolidayMedalHelper {
         yearCache.clear()
     }
 
-    private fun areAnimationsEnabled(context: Context): Boolean {
-        return try {
-            Settings.Global.getFloat(
-                context.contentResolver,
-                Settings.Global.ANIMATOR_DURATION_SCALE,
-                1f
-            ) > 0f
-        } catch (_: Exception) {
-            true
-        }
-    }
+
 
     private fun midsummerDates(year: Int): Pair<LocalDate, LocalDate> {
         val day = LocalDate.of(year, 6, 20).with(TemporalAdjusters.nextOrSame(DayOfWeek.SATURDAY))
@@ -123,7 +113,7 @@ object HolidayMedalHelper {
         )
     }
 
-    private fun ribbonStyleKey(kind: HolidayKind): String = when (kind) {
+    internal fun ribbonStyleKey(kind: HolidayKind): String = when (kind) {
         HolidayKind.INDEPENDENCE -> "independence"
         HolidayKind.CHRISTMAS -> "christmas"
         HolidayKind.MIDSUMMER -> "midsummer"
@@ -163,17 +153,14 @@ object HolidayMedalHelper {
         isDemo: Boolean,
         demoShifts: Lazy<List<WorkShift>>,
         fallbackShifts: Lazy<List<WorkShift>>
-    ): MonthDisplayData? {
-        return if (isDemo) {
-            NumeronCacheStore.buildMonthDisplayFromCachedShifts(demoShifts.value, year, month)
-        } else {
-            NumeronCacheStore.loadMonthDisplayCache(context, year, month)
-                ?: YearlyArchiveStore.loadArchivedMonth(context, year, month)
-                ?: fallbackShifts.value.takeIf { it.isNotEmpty() }?.let {
-                    NumeronCacheStore.buildMonthDisplayFromCachedShifts(it, year, month)
-                }
-        }
-    }
+    ): MonthDisplayData? = YearDataLoader.loadMonth(
+        context = context,
+        year = year,
+        month = month,
+        isDemo = isDemo,
+        demoShifts = demoShifts,
+        fallbackShifts = fallbackShifts
+    )
 
     /**
      * Tarkistaa, oliko käyttäjä töissä ko. pyhäikkunassa vuonna [year].
@@ -486,6 +473,21 @@ object HolidayMedalHelper {
                     streakYears = nextYearNyStreak,
                     startYear = (year + 1) - nextYearNyStreak + 1
                 )
+            } else if (nextYearNyStreak == 1) {
+                val nextY = year + 1
+                val nextYearGrandSlam =
+                    checkWorkedHoliday(context, nextY, HolidayKind.CHRISTMAS, isDemo, demoShifts, fallbackShifts, monthMemo) == true &&
+                        checkWorkedHoliday(context, nextY, HolidayKind.MIDSUMMER, isDemo, demoShifts, fallbackShifts, monthMemo) == true &&
+                        checkWorkedHoliday(context, nextY, HolidayKind.EASTER, isDemo, demoShifts, fallbackShifts, monthMemo) == true
+                if (nextYearGrandSlam) {
+                    dateMedals[dec31] = HolidayMedal(
+                        kind = HolidayKind.GRAND_SLAM,
+                        tier = MedalTier.GOLD,
+                        year = nextY,
+                        streakYears = 4,
+                        startYear = nextY
+                    )
+                }
             }
         }
         val effEaster = easterMedal ?: grandSlamMedal
@@ -934,7 +936,7 @@ object HolidayMedalHelper {
     fun createWeekMedalRow(context: Context, medal: HolidayMedal): LinearLayout {
         fun dp(v: Int): Int = context.dp(v)
         val (bgHex, bdHex, fgHex) = UiStyleHelper.medalColors(context, medal.tier.level)
-        val animEnabled = areAnimationsEnabled(context)
+        val animEnabled = UiStyleHelper.areAnimationsEnabled(context)
 
         val box = LinearLayout(context).apply {
             orientation = HORIZONTAL
@@ -1130,10 +1132,51 @@ object HolidayMedalHelper {
         private val tmpRect = RectF()
         private val shineColor = ColorUtils.blendARGB(metalHighlight, Color.WHITE, 0.55f)
         private val shineTransparent = ColorUtils.setAlphaComponent(shineColor, 0)
-        private val maxShineAlpha = if (UiStyleHelper.isLight(context)) 62f else 52f
+        private val maxShineAlpha = if (UiStyleHelper.isLight(context)) 62 else 52
+        private val shineMatrix = Matrix()
+        private var cachedShaderW: Float = 0f
+        private var cachedShaderH: Float = 0f
+        private var shineBaseShader: LinearGradient? = null
         private var shineProgress: Float = -1f
         private var wasShiningLastFrame: Boolean = false
         private var animator: ValueAnimator? = null
+
+        private fun ensureShadersForSize(w: Float, h: Float, cx: Float, cy: Float, r: Float) {
+            if (cachedShaderW == w && cachedShaderH == h && metalDiscPaint.shader != null) return
+            cachedShaderW = w
+            cachedShaderH = h
+            metalDiscPaint.shader = LinearGradient(
+                cx - r,
+                cy - r,
+                cx + r,
+                cy + r,
+                intArrayOf(metalHighlight, metalColor, metalShadow),
+                floatArrayOf(0f, 0.48f, 1f),
+                Shader.TileMode.CLAMP
+            )
+            val dirX = 0.80f
+            val dirY = 0.60f
+            val bandHalf = 0.44f * r
+            val midAlpha = (maxShineAlpha * 0.55f).toInt()
+            val edgeAlpha = (maxShineAlpha * 0.12f).toInt()
+            shineBaseShader = LinearGradient(
+                -dirX * bandHalf,
+                -dirY * bandHalf,
+                dirX * bandHalf,
+                dirY * bandHalf,
+                intArrayOf(
+                    shineTransparent,
+                    ColorUtils.setAlphaComponent(shineColor, edgeAlpha),
+                    ColorUtils.setAlphaComponent(shineColor, midAlpha),
+                    ColorUtils.setAlphaComponent(shineColor, maxShineAlpha),
+                    ColorUtils.setAlphaComponent(shineColor, midAlpha),
+                    ColorUtils.setAlphaComponent(shineColor, edgeAlpha),
+                    shineTransparent
+                ),
+                floatArrayOf(0f, 0.16f, 0.34f, 0.50f, 0.66f, 0.84f, 1f),
+                Shader.TileMode.CLAMP
+            )
+        }
 
         override fun onAttachedToWindow() {
             super.onAttachedToWindow()
@@ -1237,16 +1280,8 @@ object HolidayMedalHelper {
             strokePaint.strokeWidth = (s * 0.045f).coerceAtLeast(1.1f)
             canvas.drawCircle(cx, claspY + r * 0.07f, r * 0.14f, strokePaint)
 
-            // 2. Metallisävytetty mitalikiekko (3D-gradientti + kohoreunus)
-            metalDiscPaint.shader = LinearGradient(
-                cx - r,
-                cy - r,
-                cx + r,
-                cy + r,
-                intArrayOf(metalHighlight, metalColor, metalShadow),
-                floatArrayOf(0f, 0.48f, 1f),
-                Shader.TileMode.CLAMP
-            )
+            // 2. Metallisävytetty mitalikiekko (esivälimuistitettu 3D-gradientti + kohoreunus)
+            ensureShadersForSize(w, h, cx, cy, r)
             canvas.drawCircle(cx, cy, r, metalDiscPaint)
 
             // Ulkovarjoraita ja sisäkehä
@@ -1301,8 +1336,9 @@ object HolidayMedalHelper {
                 canvas.drawText(badgeTxt, cx, cy + r * 0.66f, numPaint)
             }
 
-            // 5. Hienovarainen, pehmeä viisto metallikiilto (liukuu koko kiekon yli reunasta reunaan)
-            if (animateEnabled && shineProgress in 0f..1f) {
+            // 5. Hienovarainen, pehmeä viisto metallikiilto (nolla-allokaatio Matrix-siirrolla)
+            val baseShader = shineBaseShader
+            if (animateEnabled && baseShader != null && shineProgress in 0f..1f) {
                 val u = shineProgress
                 val smooth = u * u * (3f - 2f * u)
                 val motion = 0.85f * u + 0.15f * smooth
@@ -1317,37 +1353,19 @@ object HolidayMedalHelper {
                     }
                     else -> 1f
                 }
-                val peakAlpha = (maxShineAlpha * edgeFade).toInt().coerceIn(0, 255)
-                if (peakAlpha > 1) {
+                val paintAlpha = (255f * edgeFade).toInt().coerceIn(0, 255)
+                if (paintAlpha > 4) {
                     val save = canvas.save()
                     tmpPath.reset()
                     tmpPath.addCircle(cx, cy, r, Path.Direction.CW)
                     canvas.clipPath(tmpPath)
-                    val dirX = 0.80f
-                    val dirY = 0.60f
                     val offset = (-1.65f + 3.30f * motion) * r
-                    val bandHalf = 0.44f * r
-                    val mx = cx + dirX * offset
-                    val my = cy + dirY * offset
-                    val midAlpha = (peakAlpha * 0.55f).toInt()
-                    val edgeAlpha = (peakAlpha * 0.12f).toInt()
-                    shinePaint.shader = LinearGradient(
-                        mx - dirX * bandHalf,
-                        my - dirY * bandHalf,
-                        mx + dirX * bandHalf,
-                        my + dirY * bandHalf,
-                        intArrayOf(
-                            shineTransparent,
-                            ColorUtils.setAlphaComponent(shineColor, edgeAlpha),
-                            ColorUtils.setAlphaComponent(shineColor, midAlpha),
-                            ColorUtils.setAlphaComponent(shineColor, peakAlpha),
-                            ColorUtils.setAlphaComponent(shineColor, midAlpha),
-                            ColorUtils.setAlphaComponent(shineColor, edgeAlpha),
-                            shineTransparent
-                        ),
-                        floatArrayOf(0f, 0.16f, 0.34f, 0.50f, 0.66f, 0.84f, 1f),
-                        Shader.TileMode.CLAMP
-                    )
+                    val mx = cx + 0.80f * offset
+                    val my = cy + 0.60f * offset
+                    shineMatrix.setTranslate(mx, my)
+                    baseShader.setLocalMatrix(shineMatrix)
+                    shinePaint.shader = baseShader
+                    shinePaint.alpha = paintAlpha
                     canvas.drawCircle(cx, cy, r, shinePaint)
                     canvas.restoreToCount(save)
                 }

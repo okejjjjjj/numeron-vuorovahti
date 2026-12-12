@@ -668,7 +668,7 @@ internal class SettingsUiKit(private val context: Context) {
         var customBtn: Button? = null
 
         fun refreshUi() {
-            valueTv.text = "$currentMinutes min"
+            valueTv.text = DemoModeHelper.str(context, R.string.dur_m, currentMinutes)
             for ((p, btn) in presetButtons) {
                 val active = (currentMinutes == p)
                 btn.background = if (active) {
@@ -682,7 +682,7 @@ internal class SettingsUiKit(private val context: Context) {
             customBtn?.let { cb ->
                 val isCustomActive = currentMinutes !in presets
                 cb.text = if (isCustomActive) {
-                    "$currentMinutes min ✎"
+                    "${DemoModeHelper.str(context, R.string.dur_m, currentMinutes)} ✎"
                 } else {
                     DemoModeHelper.str(context, R.string.settings_custom_minutes_chip)
                 }
@@ -709,7 +709,7 @@ internal class SettingsUiKit(private val context: Context) {
 
         for (p in presets) {
             val btn = Button(context).apply {
-                text = "$p min"
+                text = DemoModeHelper.str(context, R.string.dur_m, p)
                 isAllCaps = false
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
                 setPadding(dp(10), dp(4), dp(10), dp(4))

@@ -13,7 +13,6 @@ import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
-import android.provider.Settings
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
@@ -33,7 +32,7 @@ import java.io.File
 import java.io.FileOutputStream
 import java.time.LocalDate
 import java.util.Locale
-import kotlin.math.abs
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.cos
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -46,10 +45,8 @@ import kotlin.math.sin
 object YearlyShowcaseHelper {
 
     private const val SHARE_CACHE_MAX_AGE_MS = 24L * 60L * 60L * 1000L
-    private const val EARTH_CIRCUMFERENCE_KM = 40075.0
 
-    @Volatile
-    private var isSharingYearCard: Boolean = false
+    private val isSharingYearCard = AtomicBoolean(false)
 
     private data class HallOfFameData(
         val trackedYearsCount: Int,
@@ -81,59 +78,6 @@ object YearlyShowcaseHelper {
         val careerMedals: List<HolidayMedalHelper.HolidayMedal>
     )
 
-    private data class ShareCity(val name: String, val nx: Float, val ny: Float, val roundTripKm: Int)
-
-    private val HELSINKI = ShareCity("Helsinki", 0.439f, 0.966f, 0)
-    private val SHARE_CITIES = listOf(
-        ShareCity("Porvoo", 0.500f, 0.944f, 100),
-        ShareCity("Hämeenlinna", 0.398f, 0.885f, 200),
-        ShareCity("Lahti", 0.500f, 0.887f, 210),
-        ShareCity("Turku", 0.213f, 0.939f, 330),
-        ShareCity("Tampere", 0.342f, 0.836f, 360),
-        ShareCity("Mikkeli", 0.636f, 0.818f, 460),
-        ShareCity("Jyväskylä", 0.507f, 0.764f, 540),
-        ShareCity("Kuopio", 0.670f, 0.701f, 770),
-        ShareCity("Vaasa", 0.158f, 0.681f, 840),
-        ShareCity("Joensuu", 0.846f, 0.729f, 880),
-        ShareCity("Kajaani", 0.675f, 0.571f, 1120),
-        ShareCity("Oulu", 0.484f, 0.495f, 1215),
-        ShareCity("Rovaniemi", 0.505f, 0.350f, 1660),
-        ShareCity("Sodankylä", 0.578f, 0.260f, 1920),
-        ShareCity("Ivalo", 0.658f, 0.139f, 2240),
-        ShareCity("Utsjoki", 0.615f, 0.018f, 2560)
-    )
-
-    private val FINLAND_BORDER = floatArrayOf(
-        0.439f, 0.966f, 0.311f, 0.984f, 0.271f, 1.000f, 0.213f, 0.939f,
-        0.139f, 0.905f, 0.144f, 0.838f, 0.137f, 0.762f, 0.152f, 0.681f,
-        0.286f, 0.609f, 0.355f, 0.572f, 0.478f, 0.495f, 0.406f, 0.424f,
-        0.372f, 0.413f, 0.331f, 0.362f, 0.341f, 0.267f, 0.317f, 0.204f,
-        0.216f, 0.160f, 0.068f, 0.100f, 0.127f, 0.077f, 0.224f, 0.135f,
-        0.410f, 0.145f, 0.507f, 0.101f, 0.615f, 0.018f, 0.693f, 0.000f,
-        0.773f, 0.014f, 0.775f, 0.101f, 0.737f, 0.157f, 0.816f, 0.213f,
-        0.786f, 0.301f, 0.833f, 0.369f, 0.837f, 0.466f, 0.883f, 0.554f,
-        0.871f, 0.642f, 1.000f, 0.700f, 0.921f, 0.768f, 0.828f, 0.832f,
-        0.748f, 0.890f, 0.680f, 0.931f, 0.608f, 0.938f, 0.500f, 0.944f
-    )
-
-    private fun areAnimationsEnabled(context: Context): Boolean {
-        return try {
-            Settings.Global.getFloat(
-                context.contentResolver,
-                Settings.Global.ANIMATOR_DURATION_SCALE,
-                1f
-            ) > 0f
-        } catch (_: Exception) {
-            true
-        }
-    }
-
-    private fun formatDecimal(value: Double, en: Boolean, decimals: Int = 1): String {
-        val sep = if (en) "." else ","
-        val safe = if (value.isFinite() && value >= 0.0) value else 0.0
-        val fmt = if (decimals <= 0) "%,.0f" else "%,.${decimals}f"
-        return String.format(Locale.US, fmt, safe).replace(",", " ").replace(".", sep)
-    }
 
     // =========================================================================
     // 1. ALL TIME HALL OF FAME
@@ -142,7 +86,7 @@ object YearlyShowcaseHelper {
     private fun computeHallOfFame(context: Context): HallOfFameData? {
         val appCtx = context.applicationContext
         val currentYear = LocalDate.now().year
-        val years = YearlyReportHelper.resolveAvailableYears(appCtx, currentYear)
+        val years = YearDataLoader.resolveYearsWithData(appCtx, currentYear)
 
         var trackedYears = 0
         var firstYear = Int.MAX_VALUE
@@ -445,7 +389,7 @@ object YearlyShowcaseHelper {
                     totalsCard.addView(r)
                 }
                 val totalHoursStr = ShiftDomainUtils.formatHoursDecimal(hof.totalMinutes, en)
-                val totalDays24h = formatDecimal(hof.totalMinutes / 1440.0, en, 1)
+                val totalDays24h = ShiftDomainUtils.formatDecimal(hof.totalMinutes / 1440.0, en, 1)
                 addTotalRow(DemoModeHelper.str(context, R.string.hof_total_days), "${hof.totalWorkedDays}")
                 addTotalRow(
                     DemoModeHelper.str(context, R.string.hof_total_shifts_hours),
@@ -469,8 +413,8 @@ object YearlyShowcaseHelper {
                     addTotalRow(DemoModeHelper.str(context, R.string.hof_total_holidays), "${hof.totalHolidaysWorked}")
                 }
                 if (hof.totalCommuteKm >= 1.0) {
-                    val kmStr = formatDecimal(hof.totalCommuteKm, en, 0)
-                    val earthPct = formatDecimal((hof.totalCommuteKm / EARTH_CIRCUMFERENCE_KM) * 100.0, en, 1)
+                    val kmStr = ShiftDomainUtils.formatDecimal(hof.totalCommuteKm, en, 0)
+                    val earthPct = ShiftDomainUtils.formatDecimal((hof.totalCommuteKm / YearlyFunStatsHelper.EARTH_CIRCUMFERENCE_KM) * 100.0, en, 1)
                     addTotalRow(
                         DemoModeHelper.str(context, R.string.hof_total_commute),
                         "$kmStr km ($earthPct % 🌍)"
@@ -616,7 +560,7 @@ object YearlyShowcaseHelper {
                         context = context,
                         parent = contentHost,
                         medals = hof.careerMedals,
-                        animateEnabled = areAnimationsEnabled(context)
+                        animateEnabled = UiStyleHelper.areAnimationsEnabled(context)
                     )
                 }
             }
@@ -628,11 +572,10 @@ object YearlyShowcaseHelper {
     // =========================================================================
 
     fun shareYearCardAsPng(context: Context, report: YearlyReportHelper.YearlyReportData) {
-        if (isSharingYearCard) {
+        if (!isSharingYearCard.compareAndSet(false, true)) {
             Toast.makeText(context, DemoModeHelper.str(context, R.string.ui_1892d971), Toast.LENGTH_SHORT).show()
             return
         }
-        isSharingYearCard = true
         val appCtx = context.applicationContext
 
         AppCoroutines.launchIo {
@@ -676,7 +619,7 @@ object YearlyShowcaseHelper {
                         chooserTitle = subject
                     )
                 } finally {
-                    isSharingYearCard = false
+                    isSharingYearCard.set(false)
                 }
             }
         }
@@ -853,13 +796,13 @@ object YearlyShowcaseHelper {
         canvas.drawText("${report.totalShifts}", donutCx, donutCy + 12f, centerNumPaint)
         canvas.drawText(DemoModeHelper.str(context, R.string.yearly_share_split_title).uppercase(Locale.getDefault()), pad + 28f, y + 38f, kickerPaint)
 
+        val boldLabelPaint = Paint(subPaint).apply { color = primaryCol; textSize = 23f }
         var legY = y + 96f
         for ((sCol, cnt, lblRes) in slices) {
             val pct = ((cnt / totSh) * 100f).roundToInt()
             fillPaint.color = sCol
             canvas.drawCircle(pad + 244f, legY - 7f, 9f, fillPaint)
-            val lPaint = Paint(smallPaint).apply { color = primaryCol; textSize = 23f; typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD) }
-            canvas.drawText("${DemoModeHelper.str(context, lblRes)} $pct %", pad + 266f, legY, lPaint)
+            canvas.drawText("${DemoModeHelper.str(context, lblRes)} $pct %", pad + 266f, legY, boldLabelPaint)
             legY += 48f
         }
 
@@ -972,17 +915,7 @@ object YearlyShowcaseHelper {
                 val rr = idx / maxCols
                 val rx = pad + 28f + rc * (tileW + 14f)
                 val ry = y + 64f + rr * (tileH + 14f)
-                val styleKey = when (m.kind) {
-                    HolidayMedalHelper.HolidayKind.INDEPENDENCE -> "independence"
-                    HolidayMedalHelper.HolidayKind.CHRISTMAS -> "christmas"
-                    HolidayMedalHelper.HolidayKind.MIDSUMMER -> "midsummer"
-                    HolidayMedalHelper.HolidayKind.MAY_DAY -> "mayday"
-                    HolidayMedalHelper.HolidayKind.GRAND_SLAM, HolidayMedalHelper.HolidayKind.DOUBLE, HolidayMedalHelper.HolidayKind.LEAP_DAY -> "royal"
-                    HolidayMedalHelper.HolidayKind.NIGHT_VETERAN -> "night"
-                    HolidayMedalHelper.HolidayKind.IRON_HEALTH -> "health"
-                    HolidayMedalHelper.HolidayKind.MARATHON_STREAK, HolidayMedalHelper.HolidayKind.QUICK_TURNAROUND -> "fire"
-                    else -> "default"
-                }
+                val styleKey = HolidayMedalHelper.ribbonStyleKey(m.kind)
                 val (mainH, stripeH) = UiStyleHelper.medalRibbonColors(context, styleKey, m.tier.level)
                 val metalC = UiStyleHelper.parseColorCached(UiStyleHelper.medalMetalHex(context, m.tier.level))
                 rRect.set(rx, ry, rx + tileW, ry + tileH)
@@ -1033,9 +966,10 @@ object YearlyShowcaseHelper {
             val mapX = mapBoxLeft + 18f
             val mapY = y + (botCardH - mapH) / 2f
             val finPath = Path()
-            for (i in FINLAND_BORDER.indices step 2) {
-                val px = mapX + FINLAND_BORDER[i] * mapW
-                val py = mapY + FINLAND_BORDER[i + 1] * mapH
+            val finBorder = YearlyFunStatsHelper.FINLAND_BORDER
+            for (i in finBorder.indices step 2) {
+                val px = mapX + finBorder[i] * mapW
+                val py = mapY + finBorder[i + 1] * mapH
                 if (i == 0) finPath.moveTo(px, py) else finPath.lineTo(px, py)
             }
             finPath.close()
@@ -1044,9 +978,9 @@ object YearlyShowcaseHelper {
             strokePaint.color = borderCol
             canvas.drawPath(finPath, strokePaint)
 
-            val targetCity = SHARE_CITIES.minByOrNull { abs(it.roundTripKm - commuteKm) } ?: SHARE_CITIES.last()
-            val hx = mapX + HELSINKI.nx * mapW
-            val hy = mapY + HELSINKI.ny * mapH
+            val targetCity = YearlyFunStatsHelper.pickCommuteCity(commuteKm).first
+            val hx = mapX + YearlyFunStatsHelper.HELSINKI.nx * mapW
+            val hy = mapY + YearlyFunStatsHelper.HELSINKI.ny * mapH
             val tx = mapX + targetCity.nx * mapW
             val ty = mapY + targetCity.ny * mapH
             val routePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -1061,10 +995,11 @@ object YearlyShowcaseHelper {
             canvas.drawCircle(tx, ty, 7f, fillPaint)
 
             val txtX = mapX + mapW + 22f
-            val kmStr = formatDecimal(commuteKm, en, 0)
+            val kmStr = ShiftDomainUtils.formatDecimal(commuteKm, en, 0)
             canvas.drawText(DemoModeHelper.str(context, R.string.yearly_cmp_commute).uppercase(Locale.getDefault()), txtX, y + 92f, kickerPaint)
             canvas.drawText("$kmStr km", txtX, y + 142f, Paint(kpiValPaint).apply { textSize = 36f })
-            canvas.drawText("Hki ↔ ${targetCity.name}", txtX, y + 178f, Paint(smallPaint).apply { color = secondaryCol; textSize = 22f })
+            val routeTxt = DemoModeHelper.str(context, R.string.yearly_share_route_short, targetCity.name)
+            canvas.drawText(routeTxt, txtX, y + 178f, Paint(smallPaint).apply { color = secondaryCol; textSize = 22f })
         }
 
         val footerPaint = Paint(smallPaint).apply { textAlign = Paint.Align.CENTER; textSize = 21f }

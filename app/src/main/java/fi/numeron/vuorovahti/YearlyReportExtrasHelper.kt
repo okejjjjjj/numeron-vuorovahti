@@ -7,7 +7,6 @@ import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
-import android.provider.Settings
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.MotionEvent
@@ -164,8 +163,8 @@ object YearlyReportExtrasHelper {
             compensationTotalEuros = compTotal,
             combinedEuros = combinedEur,
             baseHourlyRate = if (weightedBaseMinutes > 0) weightedBaseRateSum / weightedBaseMinutes.toDouble() else null,
-            effectiveHourlyRate = if (weightedBaseMinutes > 0 && totalMinutes > 0 && combinedEur != null) {
-                (weightedBaseRateSum / weightedBaseMinutes.toDouble()) + (combinedEur / (totalMinutes / 60.0))
+            effectiveHourlyRate = if (weightedBaseMinutes > 0 && combinedEur != null) {
+                (weightedBaseRateSum / weightedBaseMinutes.toDouble()) + (combinedEur / (weightedBaseMinutes / 60.0))
             } else {
                 null
             }
@@ -209,17 +208,7 @@ object YearlyReportExtrasHelper {
         )
     }
 
-    private fun areAnimationsEnabled(context: Context): Boolean {
-        return try {
-            Settings.Global.getFloat(
-                context.contentResolver,
-                Settings.Global.ANIMATOR_DURATION_SCALE,
-                1f
-            ) > 0f
-        } catch (_: Exception) {
-            true
-        }
-    }
+
 
     private fun formatSignedInt(diff: Int): String = when {
         diff > 0 -> "+$diff"
@@ -444,7 +433,7 @@ object YearlyReportExtrasHelper {
                     shortMonths.getOrElse(idx) { "${idx + 1}" }.take(1).uppercase(Locale.getDefault())
                 },
                 en = en,
-                animateEnabled = areAnimationsEnabled(context),
+                animateEnabled = UiStyleHelper.areAnimationsEnabled(context),
                 onMonthSelected = { mIdx ->
                     if (mIdx == null) {
                         chartDetailTv.text = avgStr
@@ -765,6 +754,7 @@ object YearlyReportExtrasHelper {
         private val maxMinutes: Int = monthlyMinutes.maxOrNull()?.coerceAtLeast(1) ?: 1
         private val peakIndex: Int = monthlyMinutes.indices.maxByOrNull { monthlyMinutes[it] } ?: -1
         private var selectedIndex: Int? = null
+        private val boldTypeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
         private val tmpRect = RectF()
         private var growProgress: Float = if (animateEnabled) 0f else 1f
         private var growAnimator: ValueAnimator? = null
@@ -868,7 +858,7 @@ object YearlyReportExtrasHelper {
                     else -> mutedColor
                 }
                 labelPaint.typeface = if (isSelected || isHighlight) {
-                    Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                    boldTypeface
                 } else {
                     Typeface.DEFAULT
                 }

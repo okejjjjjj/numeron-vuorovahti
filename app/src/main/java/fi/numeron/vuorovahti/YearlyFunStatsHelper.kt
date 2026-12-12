@@ -10,7 +10,6 @@ import android.graphics.PathMeasure
 import android.graphics.RectF
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
-import android.provider.Settings
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
@@ -28,7 +27,6 @@ import java.time.Duration
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.ZonedDateTime
-import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -43,7 +41,7 @@ import kotlin.math.sin
 object YearlyFunStatsHelper {
 
     const val PREF_COMMUTE_MODE = "yearly_commute_mode"
-    private const val EARTH_CIRCUMFERENCE_KM = 40075.0
+    internal const val EARTH_CIRCUMFERENCE_KM = 40075.0
 
     enum class ProfileKind {
         NIGHT_OWL,
@@ -100,16 +98,16 @@ object YearlyFunStatsHelper {
         val latestEndWasOvernight: Boolean
     )
 
-    private data class CommuteCity(
+    internal data class CommuteCity(
         val name: String,
         val nx: Float,
         val ny: Float,
         val roundTripKm: Int
     )
 
-    private val HELSINKI = CommuteCity("Helsinki", 0.439f, 0.966f, 0)
+    internal val HELSINKI = CommuteCity("Helsinki", 0.439f, 0.966f, 0)
 
-    private val FINLAND_CITIES = listOf(
+    internal val FINLAND_CITIES = listOf(
         CommuteCity("Porvoo", 0.500f, 0.944f, 100),
         CommuteCity("Hämeenlinna", 0.398f, 0.885f, 200),
         CommuteCity("Lahti", 0.500f, 0.887f, 210),
@@ -129,7 +127,7 @@ object YearlyFunStatsHelper {
     )
 
     // Normalisoitu Suomen mantereen vektoripolygoni (leveys/korkeus ≈ 0.487, cos(65°) korjattu)
-    private val FINLAND_BORDER = floatArrayOf(
+    internal val FINLAND_BORDER = floatArrayOf(
         0.439f, 0.966f, 0.311f, 0.984f, 0.271f, 1.000f, 0.213f, 0.939f,
         0.139f, 0.905f, 0.144f, 0.838f, 0.137f, 0.762f, 0.152f, 0.681f,
         0.286f, 0.609f, 0.355f, 0.572f, 0.478f, 0.495f, 0.406f, 0.424f,
@@ -146,17 +144,7 @@ object YearlyFunStatsHelper {
         0.015f, 0.973f, 0.000f, 0.953f, 0.046f, 0.948f, 0.051f, 0.978f
     )
 
-    private fun areAnimationsEnabled(context: Context): Boolean {
-        return try {
-            Settings.Global.getFloat(
-                context.contentResolver,
-                Settings.Global.ANIMATOR_DURATION_SCALE,
-                1f
-            ) > 0f
-        } catch (_: Exception) {
-            true
-        }
-    }
+
 
     private fun getSavedCommuteMode(context: Context): CommuteMode {
         val raw = context.numeronPrefs().getString(PREF_COMMUTE_MODE, CommuteMode.CAR.key)
@@ -442,17 +430,11 @@ object YearlyFunStatsHelper {
         )
     }
 
-    private fun formatDecimal(value: Double, en: Boolean, decimals: Int = 1): String {
-        val sep = if (en) "." else ","
-        val safe = if (value.isFinite() && value >= 0.0) value else 0.0
-        val fmt = if (decimals <= 0) "%,.0f" else "%,.${decimals}f"
-        return String.format(Locale.US, fmt, safe).replace(",", " ").replace(".", sep)
-    }
+    private fun formatDecimal(value: Double, en: Boolean, decimals: Int = 1): String =
+        ShiftDomainUtils.formatDecimal(value, en, decimals)
 
-    private fun formatClockMinutes(mins: Int): String {
-        val norm = if (mins == 24 * 60) 0 else mins.coerceIn(0, 24 * 60 - 1)
-        return String.format(Locale.US, "%d:%02d", norm / 60, norm % 60)
-    }
+    private fun formatClockMinutes(mins: Int): String =
+        ShiftDomainUtils.formatClockMinutes(mins)
 
     private fun formatRestDuration(context: Context, mins: Int): String {
         val h = mins / 60
@@ -474,7 +456,7 @@ object YearlyFunStatsHelper {
         }
     }
 
-    private fun pickCommuteCity(totalKm: Double): Pair<CommuteCity, Double?> {
+    internal fun pickCommuteCity(totalKm: Double): Pair<CommuteCity, Double?> {
         if (totalKm < 80.0) {
             val first = FINLAND_CITIES.first()
             return first to (totalKm / first.roundTripKm.toDouble())
@@ -504,7 +486,7 @@ object YearlyFunStatsHelper {
         val primaryColor = UiStyleHelper.parseColorCached(UiStyleHelper.textPrimaryHex(context))
         val secondaryColor = UiStyleHelper.parseColorCached(UiStyleHelper.textSecondaryHex(context))
         val mutedColor = UiStyleHelper.parseColorCached(UiStyleHelper.textMutedHex(context))
-        val animEnabled = areAnimationsEnabled(context)
+        val animEnabled = UiStyleHelper.areAnimationsEnabled(context)
 
         val sectionHeader = TextView(context).apply {
             text = DemoModeHelper.str(context, R.string.yearly_fun_section_header)

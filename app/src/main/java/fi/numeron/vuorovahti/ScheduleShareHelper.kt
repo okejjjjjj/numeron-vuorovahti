@@ -24,12 +24,12 @@ import java.time.temporal.ChronoUnit
 import android.app.Activity
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.util.concurrent.atomic.AtomicBoolean
 
 object ScheduleShareHelper {
 
     private const val SHARE_CACHE_MAX_AGE_MS = 24L * 60L * 60L * 1000L
-    @Volatile
-    private var isRenderingPng: Boolean = false
+    private val isRenderingPng = AtomicBoolean(false)
 
     private val FMT_SHORT_DATE: DateTimeFormatter = ShiftDomainUtils.FMT_SHORT_DATE
     private val FMT_FULL_DATE: DateTimeFormatter = ShiftDomainUtils.FMT_DATE_SINGLE
@@ -263,7 +263,7 @@ object ScheduleShareHelper {
         endDate: LocalDate,
         allDayMap: Map<LocalDate, CalendarDisplayDay>
     ) {
-        if (isRenderingPng) {
+        if (!isRenderingPng.compareAndSet(false, true)) {
             Toast.makeText(
                 context,
                 DemoModeHelper.str(context, R.string.ui_1892d971),
@@ -271,7 +271,6 @@ object ScheduleShareHelper {
             ).show()
             return
         }
-        isRenderingPng = true
         val appCtx = context.applicationContext
         val dayMapSnapshot = allDayMap.toMap()
 
@@ -327,7 +326,7 @@ object ScheduleShareHelper {
                         Toast.LENGTH_SHORT
                     ).show()
                 } finally {
-                    isRenderingPng = false
+                    isRenderingPng.set(false)
                 }
             }
         }

@@ -253,6 +253,18 @@ internal object ShiftDomainUtils {
         return String.format(Locale.US, "%.1f", totalMinutes / 60.0).replace(".", sep)
     }
 
+    fun formatDecimal(value: Double, en: Boolean, decimals: Int = 1): String {
+        val sep = if (en) "." else ","
+        val safe = if (value.isFinite() && value >= 0.0) value else 0.0
+        val fmt = if (decimals <= 0) "%,.0f" else "%,.${decimals}f"
+        return String.format(Locale.US, fmt, safe).replace(",", " ").replace(".", sep)
+    }
+
+    fun formatClockMinutes(mins: Int): String {
+        val norm = if (mins == 24 * 60) 0 else mins.coerceIn(0, 24 * 60 - 1)
+        return String.format(Locale.US, "%d:%02d", norm / 60, norm % 60)
+    }
+
     fun normalizeUnitToken(raw: String): String {
         val noLeadingNums = raw.replace(LEADING_NUMS_REGEX, " ")
         return noLeadingNums.lowercase()

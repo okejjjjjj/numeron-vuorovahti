@@ -227,6 +227,7 @@ class MainActivity : AppCompatActivity() {
             PeriodBalanceManager.preload(this@MainActivity)
             ShiftRequestsHelper.preload(this@MainActivity)
             CalendarChangeTracker.preload(this@MainActivity)
+            AppAnnouncementsHelper.preload(this@MainActivity)
             NumeronCacheStore.loadCachedBulletins(this@MainActivity)
             NumeronCacheStore.getCurrentBulletinDeadlines(this@MainActivity)
             NumeronApiClient.preloadForgottenStampTemplateFromDisk(this@MainActivity)

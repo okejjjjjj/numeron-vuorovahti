@@ -4,7 +4,6 @@ import android.content.Context
 import org.json.JSONObject
 import java.io.File
 import java.time.LocalDate
-import android.os.Looper
 
 data class DayCompensation(
     val amountEuros: Double,
@@ -47,9 +46,7 @@ object DayNotesManager {
         loadedForDemo = demo
         notes.clear()
         try {
-            val file = storageFile(context, demo)
-            if (!file.exists()) return
-            val root = JSONObject(file.readText(Charsets.UTF_8))
+            val root = JsonFileStore.readJsonObject(storageFile(context, demo)) ?: return
             val keys = root.keys()
             while (keys.hasNext()) {
                 val key = keys.next()
@@ -68,9 +65,7 @@ object DayNotesManager {
         compLoadedForDemo = demo
         compensations.clear()
         try {
-            val file = compStorageFile(context, demo)
-            if (!file.exists()) return
-            val root = JSONObject(file.readText(Charsets.UTF_8))
+            val root = JsonFileStore.readJsonObject(compStorageFile(context, demo)) ?: return
             val keys = root.keys()
             while (keys.hasNext()) {
                 val key = keys.next()
@@ -122,46 +117,28 @@ object DayNotesManager {
     }
 
     private fun persistLocked(context: Context, demo: Boolean) {
-        try {
-            ShiftDomainUtils.writeFileAtomically(storageFile(context, demo), buildNotesJsonLocked().toString())
-        } catch (_: Exception) {
-        }
+        JsonFileStore.writeAtomically(storageFile(context, demo), buildNotesJsonLocked().toString())
     }
 
     private fun persistCompLocked(context: Context, demo: Boolean) {
-        try {
-            ShiftDomainUtils.writeFileAtomically(compStorageFile(context, demo), buildCompensationsJsonLocked().toString())
-        } catch (_: Exception) {
-        }
+        JsonFileStore.writeAtomically(compStorageFile(context, demo), buildCompensationsJsonLocked().toString())
     }
 
     private fun schedulePersistLocked(context: Context, demo: Boolean) {
         val appCtx = context.applicationContext
-        if (Looper.myLooper() == Looper.getMainLooper()) {
-            AppCoroutines.launchIo {
-                synchronized(lock) {
-                    if (loadedForDemo == demo) {
-                        persistLocked(appCtx, demo)
-                    }
-                }
+        JsonFileStore.persistAsyncOrSync(lock) {
+            if (loadedForDemo == demo) {
+                persistLocked(appCtx, demo)
             }
-        } else {
-            persistLocked(appCtx, demo)
         }
     }
 
     private fun schedulePersistCompLocked(context: Context, demo: Boolean) {
         val appCtx = context.applicationContext
-        if (Looper.myLooper() == Looper.getMainLooper()) {
-            AppCoroutines.launchIo {
-                synchronized(lock) {
-                    if (compLoadedForDemo == demo) {
-                        persistCompLocked(appCtx, demo)
-                    }
-                }
+        JsonFileStore.persistAsyncOrSync(lock) {
+            if (compLoadedForDemo == demo) {
+                persistCompLocked(appCtx, demo)
             }
-        } else {
-            persistCompLocked(appCtx, demo)
         }
     }
 

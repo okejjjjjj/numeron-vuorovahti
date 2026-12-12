@@ -35,18 +35,14 @@ internal object YearlyArchiveStore {
     private fun monthKey(year: Int, month: Int): String =
         String.format(Locale.US, "%04d-%02d", year, month)
 
-    private fun formatClockMinutes(mins: Int): String {
-        val norm = if (mins == 24 * 60) 0 else mins.coerceIn(0, 24 * 60 - 1)
-        return String.format(Locale.US, "%d:%02d", norm / 60, norm % 60)
-    }
+
 
     private fun ensureLoadedLocked(appCtx: Context) {
         if (loaded) return
         monthsMap.clear()
         try {
-            val file = archiveFile(appCtx)
-            if (file.exists()) {
-                val root = JSONObject(file.readText(Charsets.UTF_8))
+            val root = JsonFileStore.readJsonObject(archiveFile(appCtx))
+            if (root != null) {
                 val mObj = root.optJSONObject("months")
                 if (mObj != null) {
                     val keys = mObj.keys()
@@ -79,14 +75,12 @@ internal object YearlyArchiveStore {
     }
 
     private fun persistLocked(appCtx: Context): Boolean {
-        return try {
-            val raw = buildRootJsonLocked().toString()
-            ShiftDomainUtils.writeFileAtomically(archiveFile(appCtx), raw)
+        val ok = JsonFileStore.writeAtomically(archiveFile(appCtx), buildRootJsonLocked().toString())
+        if (ok) {
             HolidayMedalHelper.invalidateCache()
-            true
-        } catch (_: Exception) {
-            false
+            AppAnnouncementsHelper.invalidatePastMonthsCache()
         }
+        return ok
     }
 
     private fun encodeMonth(data: MonthDisplayData): JSONObject {
@@ -181,8 +175,8 @@ internal object YearlyArchiveStore {
                         val loc = if (uIdx in units.indices) units[uIdx] else ""
                         shifts.add(
                             CalendarDisplayShift(
-                                startText = formatClockMinutes(startMin),
-                                endText = formatClockMinutes(endMin),
+                                startText = ShiftDomainUtils.formatClockMinutes(startMin),
+                                endText = ShiftDomainUtils.formatClockMinutes(endMin),
                                 startMinutes = startMin,
                                 endMinutes = endMin,
                                 location = loc,

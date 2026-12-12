@@ -3,6 +3,7 @@ package fi.numeron.vuorovahti
 import android.annotation.SuppressLint
 import android.app.Dialog
 import android.content.Context
+import android.provider.Settings
 import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.graphics.Canvas
@@ -1458,6 +1459,18 @@ object UiStyleHelper {
         root.addView(row)
         dialog.show()
     }
+    fun areAnimationsEnabled(context: Context): Boolean {
+        return try {
+            Settings.Global.getFloat(
+                context.contentResolver,
+                Settings.Global.ANIMATOR_DURATION_SCALE,
+                1f
+            ) > 0f
+        } catch (_: Exception) {
+            true
+        }
+    }
+
 }
 
 internal fun Context.dp(value: Int): Int = UiStyleHelper.dp(this, value)

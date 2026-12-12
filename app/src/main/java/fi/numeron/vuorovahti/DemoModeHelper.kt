@@ -173,11 +173,15 @@ object DemoModeHelper {
     private val demoHistoryLock = Any()
     private var cachedDemoHistoryKey: String? = null
     private var cachedDemoHistoryShifts: List<WorkShift>? = null
+    private var cachedFullDemoKey: String? = null
+    private var cachedFullDemoShifts: List<WorkShift>? = null
 
     private fun clearDemoHistoryMemoryCache() {
         synchronized(demoHistoryLock) {
             cachedDemoHistoryKey = null
             cachedDemoHistoryShifts = null
+            cachedFullDemoKey = null
+            cachedFullDemoShifts = null
         }
     }
 
@@ -556,8 +560,28 @@ object DemoModeHelper {
     }
 
     fun generateDemoWorkShifts(context: Context): List<WorkShift> {
+        val prefs = context.numeronPrefs()
+        val cacheKey = buildString {
+            append(prefs.getInt("demo_shift_variant", 0))
+            append('|').append(LocalDate.now())
+            append('|').append(isEnglish(context))
+            append('|').append(prefs.getLong(KEY_DEMO_HISTORY_SEED, 0L))
+            append('|').append(prefs.getString(KEY_DEMO_SHIFT_OVERRIDES, "").orEmpty())
+            append('|').append(getDemoTodayShiftStart(context))
+        }
+        synchronized(demoHistoryLock) {
+            val cached = cachedFullDemoShifts
+            if (cached != null && cachedFullDemoKey == cacheKey) {
+                return cached
+            }
+        }
         val base = generateBaseDemoWorkShifts(context)
-        return applyDemoStampOverridesToShifts(context, base)
+        val built = applyDemoStampOverridesToShifts(context, base)
+        synchronized(demoHistoryLock) {
+            cachedFullDemoKey = cacheKey
+            cachedFullDemoShifts = built
+        }
+        return built
     }
 
     private fun generateBaseDemoWorkShifts(context: Context): List<WorkShift> {

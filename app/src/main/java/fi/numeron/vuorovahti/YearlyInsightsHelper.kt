@@ -7,7 +7,6 @@ import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
-import android.provider.Settings
 import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
@@ -103,17 +102,7 @@ object YearlyInsightsHelper {
         val volatility: ScheduleVolatilityStats?
     )
 
-    private fun areAnimationsEnabled(context: Context): Boolean {
-        return try {
-            Settings.Global.getFloat(
-                context.contentResolver,
-                Settings.Global.ANIMATOR_DURATION_SCALE,
-                1f
-            ) > 0f
-        } catch (_: Exception) {
-            true
-        }
-    }
+
 
     // =========================================================================
     // 1. JAKSON KUORMITUSMITTARI
@@ -683,7 +672,7 @@ object YearlyInsightsHelper {
         val primaryColor = UiStyleHelper.parseColorCached(UiStyleHelper.textPrimaryHex(context))
         val secondaryColor = UiStyleHelper.parseColorCached(UiStyleHelper.textSecondaryHex(context))
         val mutedColor = UiStyleHelper.parseColorCached(UiStyleHelper.textMutedHex(context))
-        val animEnabled = areAnimationsEnabled(context)
+        val animEnabled = UiStyleHelper.areAnimationsEnabled(context)
 
         val prefs = context.numeronPrefs()
         val morningColor = prefs.getInt("color_morning_rgb", SettingsDialogHelper.DEFAULT_MORNING_RGB)
@@ -1082,8 +1071,7 @@ object YearlyInsightsHelper {
                     }
                 )
             }
-            val sep = if (en) "." else ","
-            val perMoStr = String.format(Locale.US, "%.1f", perMonth).replace(".", sep)
+            val perMoStr = ShiftDomainUtils.formatDecimal(perMonth, en, 1)
             volCard.addView(
                 TextView(context).apply {
                     text = DemoModeHelper.str(context, R.string.yearly_volatility_avg_mo, perMoStr)

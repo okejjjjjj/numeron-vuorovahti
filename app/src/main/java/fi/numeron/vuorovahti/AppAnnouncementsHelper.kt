@@ -2,6 +2,7 @@ package fi.numeron.vuorovahti
 
 import android.content.Context
 import android.content.ContextWrapper
+import android.os.Looper
 import android.graphics.Color
 import android.graphics.Typeface
 import android.text.TextUtils
@@ -28,7 +29,7 @@ import java.time.YearMonth
 internal object AppAnnouncementsHelper {
 
     // Vaihda falseksi (tai aja `python3 patch.py --remove-test-menu`) poistaaksesi piilotetun testitoiminnon.
-    const val ENABLE_TEST_MENU = true
+    const val ENABLE_TEST_MENU = false
 
     private const val PREF_HIDDEN_IDS = "hidden_app_announcement_ids"
     private const val PREF_SEEN_IDS = "seen_app_announcement_ids"
@@ -78,12 +79,28 @@ internal object AppAnnouncementsHelper {
         return (todayEpoch - savedDay).coerceAtLeast(0L)
     }
 
-    private fun countPastCachedMonths(context: Context, today: LocalDate): Int {
-        val appCtx = context.applicationContext
-        // Jos pysyvässä vuosiarkistossa on jo merkittävästi dataa, vanhaa historiaa on jo tallessa
+    @Volatile
+    private var cachedPastMonthsCount: Int? = null
+    @Volatile
+    private var cachedPastMonthsEpochDay: Long = Long.MIN_VALUE
+
+    fun invalidatePastMonthsCache() {
+        cachedPastMonthsCount = null
+        cachedPastMonthsEpochDay = Long.MIN_VALUE
+    }
+
+    fun preload(context: Context) {
+        if (DemoModeHelper.isDemoEnabled(context)) return
+        computePastCachedMonthsDisk(context.applicationContext, LocalDate.now())
+    }
+
+    private fun computePastCachedMonthsDisk(appCtx: Context, today: LocalDate): Int {
+        val todayEpoch = today.toEpochDay()
         try {
             val archiveFile = File(appCtx.filesDir, "vv_yearly_archive.json")
             if (archiveFile.exists() && archiveFile.length() > 1500L) {
+                cachedPastMonthsCount = PAST_FETCH_TIP_MAX_EXISTING_MONTHS
+                cachedPastMonthsEpochDay = todayEpoch
                 return PAST_FETCH_TIP_MAX_EXISTING_MONTHS
             }
         } catch (_: Exception) {
@@ -101,7 +118,25 @@ internal object AppAnnouncementsHelper {
             }
         } catch (_: Exception) {
         }
+        cachedPastMonthsCount = count
+        cachedPastMonthsEpochDay = todayEpoch
         return count
+    }
+
+    private fun countPastCachedMonths(context: Context, today: LocalDate): Int {
+        val todayEpoch = today.toEpochDay()
+        val cached = cachedPastMonthsCount
+        if (cached != null && cachedPastMonthsEpochDay == todayEpoch) {
+            return cached
+        }
+        val appCtx = context.applicationContext
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            AppCoroutines.launchIo {
+                computePastCachedMonthsDisk(appCtx, today)
+            }
+            return cached ?: PAST_FETCH_TIP_MAX_EXISTING_MONTHS
+        }
+        return computePastCachedMonthsDisk(appCtx, today)
     }
 
     // [ANNOUNCEMENT_TEST_CODE_START]
@@ -470,6 +505,7 @@ internal object AppAnnouncementsHelper {
             demoHiddenIds.clear()
             demoSeenIds.clear()
         }
+        invalidatePastMonthsCache()
     }
 
     fun showAnnouncementDetailSheet(

@@ -10,7 +10,6 @@ import java.time.LocalTime
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 import kotlin.math.abs
-import android.os.Looper
 import java.time.temporal.ChronoUnit
 
 data class PlannedDayBaseline(
@@ -246,9 +245,7 @@ object PeriodBalanceManager {
         if (loaded) return
         loaded = true
         try {
-            val file = storageFile(context)
-            if (!file.exists()) return
-            val root = JSONObject(file.readText(Charsets.UTF_8))
+            val root = JsonFileStore.readJsonObject(storageFile(context)) ?: return
             val arr = root.optJSONArray("periods") ?: return
             baselines.clear()
             for (i in 0 until arr.length()) {
@@ -294,12 +291,9 @@ object PeriodBalanceManager {
     }
 
     private fun persistLocked(context: Context) {
-        try {
-            applyRetentionPoliciesLocked()
-            val root = JSONObject().put("periods", serializeBaselinesLocked())
-            ShiftDomainUtils.writeFileAtomically(storageFile(context), root.toString())
-        } catch (_: Exception) {
-        }
+        applyRetentionPoliciesLocked()
+        val root = JSONObject().put("periods", serializeBaselinesLocked())
+        JsonFileStore.writeAtomically(storageFile(context), root.toString())
     }
 
     fun getBaseline(context: Context, periodStart: LocalDate): PeriodBaseline? {
@@ -514,13 +508,7 @@ object PeriodBalanceManager {
 
     private fun schedulePersistLocked(context: Context) {
         val appCtx = context.applicationContext
-        if (Looper.myLooper() == Looper.getMainLooper()) {
-            AppCoroutines.launchIo {
-                synchronized(lock) {
-                    persistLocked(appCtx)
-                }
-            }
-        } else {
+        JsonFileStore.persistAsyncOrSync(lock) {
             persistLocked(appCtx)
         }
     }

@@ -312,6 +312,7 @@ internal object NumeronCacheStore {
             writeFileAtomically(monthCacheFile(context, data.year, data.month), root.toString())
             YearlyArchiveStore.archiveMonth(context, data, onlyCompletedPast = true)
             HolidayMedalHelper.invalidateCache()
+            AppAnnouncementsHelper.invalidatePastMonthsCache()
         } catch (_: Exception) {
         }
     }

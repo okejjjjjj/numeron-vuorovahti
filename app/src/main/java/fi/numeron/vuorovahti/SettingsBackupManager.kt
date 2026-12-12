@@ -9,6 +9,7 @@ import java.time.LocalDate
 import android.app.Activity
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Asetusten, omien muistiinpanojen ja PeriodBalanceManager-saldopohjien
@@ -27,26 +28,21 @@ object SettingsBackupManager {
         "color_evening_rgb",
         "color_night_rgb",
         "home_unit_name",
-        "highlight_other_location",
+        "highlight_other_location_shifts",
         "show_shift_periods",
         "show_finnish_holidays",
         "show_short_rest_warning",
         "shift_period_anchor_iso",
         "period_balance_tracking_enabled",
         "shift_reminders_enabled",
-        "shift_reminder_minutes",
+        "reminder_minutes",
         "forgotten_stamp_guard_enabled",
         "forgotten_stamp_guard_minutes",
-        "live_pill_enabled",
-        "track_requests_enabled",
+        "live_stamp_pill_enabled",
+        "track_requests",
         "notify_shift_changes_enabled",
-        "calendar_sync_enabled",
+        "sync_calendar_enabled",
         "calendar_user_tag",
-        "sync_all_day_leaves",
-        "cal_color_morning",
-        "cal_color_evening",
-        "cal_color_night",
-        "cal_color_leave",
         "allowance_salary_mode",
         "allowance_salary_value",
         "allowance_monthly_divisor",
@@ -55,6 +51,14 @@ object SettingsBackupManager {
         "unit_merge_map_json",
         "yearly_commute_mode",
         "yearly_change_log_v1"
+    )
+
+    private val LEGACY_KEY_MAP: Map<String, String> = mapOf(
+        "highlight_other_location" to "highlight_other_location_shifts",
+        "shift_reminder_minutes" to "reminder_minutes",
+        "live_pill_enabled" to "live_stamp_pill_enabled",
+        "track_requests_enabled" to "track_requests",
+        "calendar_sync_enabled" to "sync_calendar_enabled"
     )
 
     data class ImportResult(
@@ -92,12 +96,10 @@ object SettingsBackupManager {
         }
     }
 
-    @Volatile
-    private var isExporting: Boolean = false
+    private val isExporting = AtomicBoolean(false)
 
     fun exportAndShareBackup(context: Context) {
-        if (isExporting) return
-        isExporting = true
+        if (!isExporting.compareAndSet(false, true)) return
         val appCtx = context.applicationContext
         AppCoroutines.launchIo {
             val outFile = try {
@@ -136,7 +138,7 @@ object SettingsBackupManager {
                         Toast.LENGTH_LONG
                     ).show()
                 } finally {
-                    isExporting = false
+                    isExporting.set(false)
                 }
             }
         }
@@ -158,9 +160,10 @@ object SettingsBackupManager {
                 val editor = context.numeronPrefs().edit()
                 val keys = prefsObj.keys()
                 while (keys.hasNext()) {
-                    val k = keys.next()
+                    val rawKey = keys.next()
+                    val k = LEGACY_KEY_MAP[rawKey] ?: rawKey
                     if (k !in SAFE_PREF_KEYS) continue
-                    val entry = prefsObj.optJSONObject(k) ?: continue
+                    val entry = prefsObj.optJSONObject(rawKey) ?: continue
                     when (entry.optString("t", "")) {
                         "b" -> { editor.putBoolean(k, entry.optBoolean("v")); prefsCount++ }
                         "i" -> { editor.putInt(k, entry.optInt("v")); prefsCount++ }
@@ -177,6 +180,9 @@ object SettingsBackupManager {
                 DayNotesManager.importCompensationsJson(context, root.optJSONObject("dayCompensations"))
             val periodsCount = PeriodBalanceManager.importBaselinesJson(context, root.optJSONArray("periodBaselines"))
             YearlyArchiveStore.importArchiveJson(context, root.optJSONObject("yearlyArchive"))
+            HolidayMedalHelper.invalidateCache()
+            CalendarChangeTracker.invalidateCache()
+            AppAnnouncementsHelper.invalidatePastMonthsCache()
 
             ImportResult(
                 success = true,

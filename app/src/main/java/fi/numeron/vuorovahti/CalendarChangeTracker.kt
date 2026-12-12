@@ -278,11 +278,21 @@ object CalendarChangeTracker {
         Triple(maxOf(added, liveAdded), maxOf(modified, liveMod), maxOf(removed, liveRem))
     }
 
-    fun clearChanges(context: Context) = synchronized(trackerLock) {
-        context.numeronPrefs()
+    fun invalidateCache() = synchronized(trackerLock) {
+        cachedChangesRaw = null
+        cachedChangesList = null
+    }
+
+    fun clearChanges(context: Context, clearYearlyLog: Boolean = false) = synchronized(trackerLock) {
+        val editor = context.applicationContext.numeronPrefs()
             .edit()
             .remove(KEY_CHANGES)
-            .apply()
+        if (clearYearlyLog) {
+            editor.remove(KEY_YEARLY_CHANGE_LOG)
+        }
+        editor.apply()
+        cachedChangesRaw = null
+        cachedChangesList = null
     }
 
     fun formatSummary(context: Context, changes: List<CalendarChangeItem>): String {

@@ -210,7 +210,9 @@ internal object SettingsSystemHelper {
         DayNotesManager.clearAllData(appCtx)
         ShiftAllowanceHelper.invalidateSalaryCache()
         CalendarSyncHelper.clearCachedShifts(appCtx)
-        CalendarChangeTracker.clearChanges(appCtx)
+        CalendarChangeTracker.clearChanges(appCtx, clearYearlyLog = true)
+        HolidayMedalHelper.invalidateCache()
+        AppAnnouncementsHelper.invalidatePastMonthsCache()
         ShiftReminderReceiver.cancelActiveStampNotifications(appCtx)
         appCtx.cacheDir?.listFiles()?.forEach { f ->
             if (f.isFile && (f.name.endsWith(".json") || f.name.endsWith(".tmp"))) {

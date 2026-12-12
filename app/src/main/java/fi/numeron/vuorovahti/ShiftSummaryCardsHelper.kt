@@ -51,16 +51,15 @@ object ShiftSummaryCardsHelper {
         holidays: List<Pair<LocalDate, String>>
     ): String {
         if (holidays.isEmpty()) return ""
-        val en = DemoModeHelper.isEnglish(context)
         val weekdays = ShiftDomainUtils.getWeekdaysShort(context)
         val itemsText = holidays.joinToString(", ") { (date, name) ->
             val dow = weekdays[date.dayOfWeek.value - 1]
             "$dow ${date.format(FMT_SHORT_DATE)} $name"
         }
-        val prefix = if (en) {
-            if (holidays.size == 1) "Weekday holiday (1)" else "Weekday holidays (${holidays.size})"
+        val prefix = if (holidays.size == 1) {
+            DemoModeHelper.str(context, R.string.weekday_holiday_one)
         } else {
-            if (holidays.size == 1) "Arkipyhävapaa (1)" else "Arkipyhävapaat (${holidays.size})"
+            DemoModeHelper.str(context, R.string.weekday_holiday_many, holidays.size)
         }
         return "$prefix: $itemsText"
     }
