@@ -248,21 +248,8 @@ object UiStyleHelper {
         else -> if (isLight(context)) "#B56E3E" else "#D49263"
     }
 
-    fun medalRibbonColors(context: Context, styleKey: String, tier: Int): Pair<String, String> = when (styleKey) {
-        "independence" -> if (isLight(context)) "#1E5AA8" to "#F2F6FA" else "#3C7FD4" to "#E8F0F8"
-        "christmas" -> if (isLight(context)) "#9C3434" to "#DFB654" else "#B84A4A" to "#E8C56B"
-        "midsummer" -> if (isLight(context)) "#256E9E" to "#E0B956" else "#3F8CC0" to "#E8C56B"
-        "mayday" -> if (isLight(context)) "#7646A6" to "#DFB654" else "#9262C4" to "#E8C56B"
-        "royal" -> if (isLight(context)) "#872B42" to "#E2BC5A" else "#A8425B" to "#ECCB72"
-        "night" -> if (isLight(context)) "#3F4685" to "#C9D4E8" else "#5A63AD" to "#D3DDF0"
-        "health" -> if (isLight(context)) "#246B52" to "#DFB654" else "#3E8F72" to "#E8C56B"
-        "fire" -> if (isLight(context)) "#A84E28" to "#E6C165" else "#C76940" to "#ECCC7A"
-        else -> when (tier) {
-            3 -> if (isLight(context)) "#9E4B4B" to "#E3BC54" else "#C26A6A" to "#E8C56B"
-            2 -> if (isLight(context)) "#2B74A6" to "#C8D5E6" else "#4C94C7" to "#DCE6F2"
-            else -> if (isLight(context)) "#2D6F56" to "#D49A6E" else "#4B9177" to "#E0AA80"
-        }
-    }
+    fun finnishFlagBlueHex(context: Context): String =
+        if (isLight(context)) "#003580" else "#1E5AA8"
 
     // === Painikegradientit & semanttiset napit ===
     fun primaryButtonGradient(context: Context): Pair<String, String> =

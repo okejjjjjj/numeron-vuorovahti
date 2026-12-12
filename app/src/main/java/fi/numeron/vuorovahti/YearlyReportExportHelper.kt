@@ -66,7 +66,12 @@ internal object YearlyReportExportHelper {
                         sb.appendLine("${csvEscape(u.unitName)};${u.workedDays};${YearlyReportHelper.formatKm(oneWay, en)};${YearlyReportHelper.formatKm(totalKm, en)}")
                     }
                     val grandKm = commuteRows.sumOf { it.third }
-                    sb.appendLine("${DemoModeHelper.str(appCtx, R.string.yearly_commute_total_label)};;;${YearlyReportHelper.formatKm(grandKm, en)}")
+                    val workedMonthsCsv = report.extras?.monthlyMinutes?.count { it > 0 }?.takeIf { it > 0 }
+                        ?: report.coveredMonths.coerceAtLeast(1)
+                    val commuteDaysCsv = commuteRows.sumOf { it.first.workedDays }
+                    val taxDetailCsv = DemoModeHelper.str(appCtx, R.string.yearly_tax_months_days, workedMonthsCsv, commuteDaysCsv)
+                    sb.appendLine("${DemoModeHelper.str(appCtx, R.string.yearly_commute_total_label)};$commuteDaysCsv;;${YearlyReportHelper.formatKm(grandKm, en)}")
+                    sb.appendLine("${csvEscape(DemoModeHelper.str(appCtx, R.string.yearly_tax_header))};${csvEscape(taxDetailCsv)};;${YearlyReportHelper.formatKm(grandKm, en)}")
                 }
                 val allowCsv = report.extras?.allowances
                 if (allowCsv != null && (allowCsv.totalAllowanceMinutes > 0 || allowCsv.compensationCount > 0)) {
@@ -525,7 +530,7 @@ internal object YearlyReportExportHelper {
                     // 5. Kuljetut työmatkat
                     if (commutePdfRows.isNotEmpty()) {
                         val rowH = 24f
-                        val totalBarH = 32f
+                        val totalBarH = 44f
                         val neededTotal = 26f + commutePdfRows.size * rowH + totalBarH + 10f
                         ensureSpace(minOf(neededTotal, 110f))
 
@@ -576,7 +581,7 @@ internal object YearlyReportExportHelper {
                         canvas.drawLine(margin, cyRow, rightEdge, cyRow, linePaint)
                         canvas.restoreToCount(saveTot)
 
-                        val totBaseline = cyRow + totalBarH / 2f + 4f
+                        val totBaseline = cyRow + 17f
                         canvas.drawText(
                             DemoModeHelper.str(appCtx, R.string.yearly_commute_total_label),
                             margin + 14f,
@@ -584,6 +589,17 @@ internal object YearlyReportExportHelper {
                             boldPaint
                         )
                         canvas.drawText(YearlyReportHelper.formatKm(grandKmPdf, en), rightEdge - 14f, totBaseline, totalValuePaint)
+                        val workedMonthsPdf = report.extras?.monthlyMinutes?.count { it > 0 }?.takeIf { it > 0 }
+                            ?: report.coveredMonths.coerceAtLeast(1)
+                        val commuteDaysPdf = commutePdfRows.sumOf { it.first.workedDays }
+                        val taxLinePdf = "${DemoModeHelper.str(appCtx, R.string.yearly_tax_header)}: " +
+                            DemoModeHelper.str(appCtx, R.string.yearly_tax_months_days, workedMonthsPdf, commuteDaysPdf)
+                        canvas.drawText(
+                            ellipsize(taxLinePdf, mutedPaint, contentW - 28f),
+                            margin + 14f,
+                            cyRow + 34f,
+                            mutedPaint
+                        )
 
                         strokePaint.color = pdfColors.cardBorder
                         canvas.drawPath(cardPath, strokePaint)

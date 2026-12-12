@@ -14,11 +14,13 @@ import javax.crypto.spec.GCMParameterSpec
 /**
  * Tallentaa kirjautumistiedot ja istuntoevästeet laitteistopohjaisella Android Keystore
  * AES-256-GCM -salauksella ilman vanhentuvaa androidx.security:security-crypto -kirjastoa.
+ * Välimuistittaa salausavaimen ja palautuu automaattisesti, jos järjestelmä mitätöi avaimen.
  */
 object SecureCredentialManager {
 
     private const val LEGACY_TINK_PREFS_FILE = "secure_numeron_prefs"
     private const val LEGACY_TINK_KEY_ALIAS = "_androidx_security_master_key_"
+    private const val PREF_LEGACY_CLEANED = "legacy_tink_cleaned_v2"
     private const val KEYSTORE_PREFS_FILE = "secure_numeron_keystore_v2"
     private const val KEY_ALIAS = "numeron_vuorovahti_aes_gcm_v2"
     private const val ANDROID_KEYSTORE = "AndroidKeyStore"
@@ -30,6 +32,9 @@ object SecureCredentialManager {
     private const val KEY_USERNAME = "secure_username"
     private const val KEY_PASSWORD = "secure_password"
 
+    private val keyLock = Any()
+    @Volatile
+    private var cachedSecretKey: SecretKey? = null
     @Volatile
     private var cachedEncryptedPrefs: SharedPreferences? = null
     @Volatile
@@ -41,15 +46,39 @@ object SecureCredentialManager {
 
     internal fun getSharedEncryptedPrefs(context: Context): SharedPreferences? = getEncryptedPrefs(context)
 
-    private fun getOrCreateSecretKey(forceRecreate: Boolean = false): SecretKey? {
+    private fun isKeyUsable(key: SecretKey): Boolean {
         return try {
-            val ks = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
-            if (forceRecreate && ks.containsAlias(KEY_ALIAS)) {
-                ks.deleteEntry(KEY_ALIAS)
-            }
-            if (ks.containsAlias(KEY_ALIAS)) {
-                (ks.getEntry(KEY_ALIAS, null) as? KeyStore.SecretKeyEntry)?.secretKey
+            val cipher = Cipher.getInstance(TRANSFORMATION)
+            cipher.init(Cipher.ENCRYPT_MODE, key)
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun getOrCreateSecretKey(forceRecreate: Boolean = false): SecretKey? {
+        if (!forceRecreate) {
+            cachedSecretKey?.let { return it }
+        }
+        return synchronized(keyLock) {
+            if (!forceRecreate) {
+                cachedSecretKey?.let { return@synchronized it }
             } else {
+                cachedSecretKey = null
+            }
+            try {
+                val ks = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
+                if (forceRecreate && ks.containsAlias(KEY_ALIAS)) {
+                    ks.deleteEntry(KEY_ALIAS)
+                }
+                if (ks.containsAlias(KEY_ALIAS)) {
+                    val existing = (ks.getEntry(KEY_ALIAS, null) as? KeyStore.SecretKeyEntry)?.secretKey
+                    if (existing != null && isKeyUsable(existing)) {
+                        cachedSecretKey = existing
+                        return@synchronized existing
+                    }
+                    ks.deleteEntry(KEY_ALIAS)
+                }
                 val kg = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ANDROID_KEYSTORE)
                 val spec = KeyGenParameterSpec.Builder(
                     KEY_ALIAS,
@@ -60,26 +89,43 @@ object SecureCredentialManager {
                     .setKeySize(256)
                     .build()
                 kg.init(spec)
-                kg.generateKey()
+                val created = kg.generateKey()
+                if (created != null && isKeyUsable(created)) {
+                    cachedSecretKey = created
+                    created
+                } else {
+                    null
+                }
+            } catch (_: Exception) {
+                cachedSecretKey = null
+                null
             }
-        } catch (_: Exception) {
-            null
         }
     }
 
-    private fun encryptValue(plainText: String): String? {
-        return try {
+    private fun encryptWithKey(key: SecretKey, plainText: String): String {
+        val cipher = Cipher.getInstance(TRANSFORMATION)
+        cipher.init(Cipher.ENCRYPT_MODE, key)
+        val iv = cipher.iv
+        val encrypted = cipher.doFinal(plainText.toByteArray(Charsets.UTF_8))
+        val combined = ByteArray(iv.size + encrypted.size)
+        System.arraycopy(iv, 0, combined, 0, iv.size)
+        System.arraycopy(encrypted, 0, combined, iv.size, encrypted.size)
+        return VALUE_PREFIX + Base64.encodeToString(combined, Base64.NO_WRAP)
+    }
+
+    private fun encryptValue(plainText: String, rawPrefsForRecovery: SharedPreferences? = null): String? {
+        try {
             val key = getOrCreateSecretKey() ?: return null
-            val cipher = Cipher.getInstance(TRANSFORMATION)
-            cipher.init(Cipher.ENCRYPT_MODE, key)
-            val iv = cipher.iv
-            val encrypted = cipher.doFinal(plainText.toByteArray(Charsets.UTF_8))
-            val combined = ByteArray(iv.size + encrypted.size)
-            System.arraycopy(iv, 0, combined, 0, iv.size)
-            System.arraycopy(encrypted, 0, combined, iv.size, encrypted.size)
-            VALUE_PREFIX + Base64.encodeToString(combined, Base64.NO_WRAP)
+            return encryptWithKey(key, plainText)
         } catch (_: Exception) {
-            null
+            return try {
+                rawPrefsForRecovery?.edit()?.clear()?.apply()
+                val freshKey = getOrCreateSecretKey(forceRecreate = true) ?: return null
+                encryptWithKey(freshKey, plainText)
+            } catch (_: Exception) {
+                null
+            }
         }
     }
 
@@ -99,7 +145,9 @@ object SecureCredentialManager {
         }
     }
 
-    private fun cleanupLegacyTinkStore(appCtx: Context) {
+    private fun cleanupLegacyTinkStoreOnce(appCtx: Context) {
+        val mainPrefs = appCtx.numeronPrefs()
+        if (mainPrefs.getBoolean(PREF_LEGACY_CLEANED, false)) return
         try {
             appCtx.deleteSharedPreferences(LEGACY_TINK_PREFS_FILE)
         } catch (_: Exception) {
@@ -111,6 +159,7 @@ object SecureCredentialManager {
             }
         } catch (_: Exception) {
         }
+        mainPrefs.edit().putBoolean(PREF_LEGACY_CLEANED, true).apply()
     }
 
     private fun getEncryptedPrefs(context: Context): SharedPreferences? {
@@ -118,7 +167,7 @@ object SecureCredentialManager {
         return synchronized(this) {
             cachedEncryptedPrefs?.let { return@synchronized it }
             val appCtx = context.applicationContext
-            cleanupLegacyTinkStore(appCtx)
+            cleanupLegacyTinkStoreOnce(appCtx)
             val rawPrefs = appCtx.getSharedPreferences(KEYSTORE_PREFS_FILE, Context.MODE_PRIVATE)
             val key = getOrCreateSecretKey()
             if (key == null) {
@@ -206,7 +255,7 @@ object SecureCredentialManager {
         override fun getFloat(key: String?, defValue: Float): Float = getString(key, null)?.toFloatOrNull() ?: defValue
         override fun getBoolean(key: String?, defValue: Boolean): Boolean = getString(key, null)?.toBooleanStrictOrNull() ?: defValue
         override fun contains(key: String?): Boolean = key != null && delegate.contains(key)
-        override fun edit(): SharedPreferences.Editor = KeystoreEditor(delegate.edit())
+        override fun edit(): SharedPreferences.Editor = KeystoreEditor(delegate, delegate.edit())
         override fun registerOnSharedPreferenceChangeListener(listener: SharedPreferences.OnSharedPreferenceChangeListener?) {
             if (listener != null) delegate.registerOnSharedPreferenceChangeListener(listener)
         }
@@ -215,6 +264,7 @@ object SecureCredentialManager {
         }
 
         private class KeystoreEditor(
+            private val rawPrefs: SharedPreferences,
             private val delegate: SharedPreferences.Editor
         ) : SharedPreferences.Editor {
             override fun putString(key: String?, value: String?): SharedPreferences.Editor {
@@ -222,7 +272,7 @@ object SecureCredentialManager {
                 if (value == null) {
                     delegate.remove(key)
                 } else {
-                    val enc = encryptValue(value)
+                    val enc = encryptValue(value, rawPrefs)
                     if (enc != null) delegate.putString(key, enc)
                 }
                 return this

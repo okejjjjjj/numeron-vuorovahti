@@ -1150,8 +1150,8 @@
     <string name="app_ann_feedback_rate_btn">Leave feedback on Google Play</string>
     <string name="app_ann_feedback_support_btn">Open About &amp; support</string>
     <string name="app_ann_test_kicker">DEV GALLERY</string>
-    <string name="app_ann_test_title">Medals, ribbons &amp; year profiles</string>
-    <string name="yearly_medals_kicker">MEDALS &amp; HONOR RIBBONS</string>
+    <string name="app_ann_test_title">Medals &amp; year profiles</string>
+    <string name="yearly_medals_kicker">MEDALS</string>
     <string name="medal_tier_bronze">Bronze</string>
     <string name="medal_tier_silver">Silver</string>
     <string name="medal_tier_gold">Gold</string>
@@ -1281,7 +1281,7 @@
     <string name="status_demo_label">Demo</string>
     <string name="common_ok">OK</string>
     <string name="dev_gallery_profiles_header">YEAR PROFILES (%1$d)</string>
-    <string name="dev_gallery_medals_header">MEDALS &amp; HONOR RIBBONS</string>
+    <string name="dev_gallery_medals_header">MEDALS</string>
     <string name="period_other_req_header">COLLEAGUE REQUESTS IN PERIOD</string>
     <string name="period_other_req_days_pill">%1$d d</string>
     <string name="period_other_req_loading">Checking colleague requests…</string>
@@ -1305,4 +1305,16 @@
     <string name="yearly_tax_months_days">%1$d active mo • %2$d commute days</string>
     <string name="yearly_tax_copied_toast">Commute summary copied to clipboard</string>
     <string name="yearly_tax_copy_text">Commute %1$d: %2$d active months, %3$d commute days, total %4$s (round trip)</string>
+    <string name="backup_preview_title">RESTORE BACKUP</string>
+    <string name="backup_preview_confirm_btn">Restore now</string>
+    <string name="backup_preview_body">Exported: %1$s
+
+Contents:
+• %2$d settings
+• %3$d notes &amp; compensations
+• %4$d balance periods
+• %5$d archived months
+
+Existing local settings will be overwritten.</string>
+    <string name="backup_preview_unknown_date">Unknown</string>
 </resources>

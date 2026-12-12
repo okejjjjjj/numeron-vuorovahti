@@ -332,6 +332,7 @@ object YearlyReportHelper {
             editor.putString(mergePrefKey(context), obj.toString())
         }
         editor.apply()
+        HolidayMedalHelper.invalidateCache()
     }
 
     fun setUnitMergeTarget(context: Context, sourceUnit: String, targetUnit: String) {
@@ -405,6 +406,7 @@ object YearlyReportHelper {
             editor.putString(commutePrefKey(context), obj.toString())
         }
         editor.apply()
+        HolidayMedalHelper.invalidateCache()
     }
 
     internal fun formatKm(km: Double, en: Boolean): String {

@@ -204,7 +204,7 @@ internal object AppAnnouncementsHelper {
         )
         YearlyFunStatsHelper.appendAllProfilesPreview(context, contentHost, animEnabled)
 
-        // 2. Kaikki mitalit & kunnianauhat + tasosuodatin (Kaikki / Kulta / Hopea / Pronssi)
+        // 2. Kaikki mitalit + tasosuodatin (Kaikki / Kulta / Hopea / Pronssi)
         contentHost.addView(
             TextView(context).apply {
                 text = DemoModeHelper.str(context, R.string.dev_gallery_medals_header)

@@ -505,7 +505,8 @@ internal fun NativeShiftsView.showShiftSearchSheet() {
                     if (inScheduledPeriod && (satYm in loadedYearMonths || sunYm in loadedYearMonths)) {
                         val satDay = loadedDaysMap[sat]
                         val sunDay = loadedDaysMap[sun]
-                        val satBusy = (satDay?.shifts?.isNotEmpty() == true) || (satDay?.absences?.isNotEmpty() == true)
+                        val friOvernight = loadedDaysMap[sat.minusDays(1)]?.shifts?.any { ShiftDomainUtils.isOvernightShift(it) } == true
+                        val satBusy = friOvernight || (satDay?.shifts?.isNotEmpty() == true) || (satDay?.absences?.isNotEmpty() == true)
                         val sunBusy = (sunDay?.shifts?.isNotEmpty() == true) || (sunDay?.absences?.isNotEmpty() == true)
                         if (!satBusy && !sunBusy) {
                             candidateSats.add(sat)
@@ -545,7 +546,8 @@ internal fun NativeShiftsView.showShiftSearchSheet() {
                 val pr = resolvePeriodRange(cur, anchorMonday)
                 val inSched = pr.index in scheduledPeriodIndices && YearMonth.from(cur) in loadedYearMonths
                 val day = loadedDaysMap[cur]
-                val isFree = inSched && day?.shifts.isNullOrEmpty() && day?.absences.isNullOrEmpty()
+                val prevOvernight = loadedDaysMap[cur.minusDays(1)]?.shifts?.any { ShiftDomainUtils.isOvernightShift(it) } == true
+                val isFree = inSched && !prevOvernight && day?.shifts.isNullOrEmpty() && day?.absences.isNullOrEmpty()
                 if (isFree) {
                     if (runStart == null) runStart = cur
                     runLen++

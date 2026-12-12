@@ -44,4 +44,53 @@ class NumeronParserTest {
         assertEquals(12, entry.otherRequests.first().requestTypeId)
         assertTrue(entry.otherDepartmentTitle.contains("Osasto B"))
     }
+
+    @Test
+    fun parseMonthForDisplay_parsesShiftsAbsencesRequestsAndComments() {
+        val monthHtml = """
+            <div id="monthText">Joulukuu 2026</div>
+            <table class="month-table">
+              <tr>
+                <td class="month-day day-different-month"><span class="dayNum">30</span></td>
+                <td class="month-day">
+                  <span class="dayNum">12</span>
+                  <span class="circle"></span>
+                  <div class="month-item work">
+                    <span class="itemTimes">7:00 - 15:00</span>
+                    <span class="itemName">102 Osasto B / Aamu / Hoitaja</span>
+                  </div>
+                  <div class="month-item request">
+                    <span class="itemName">Ei iltavuoroa</span>
+                  </div>
+                </td>
+                <td class="month-day">
+                  <span class="dayNum">13</span>
+                  <div class="month-item absence" style="width: 200%">
+                    <span class="itemName">Vuosiloma, ennalta tiedetty</span>
+                  </div>
+                </td>
+              </tr>
+            </table>
+        """.trimIndent()
+
+        val display = NumeronParser.parseMonthForDisplay(monthHtml)
+        assertTrue(display != null)
+        assertEquals(2026, display!!.year)
+        assertEquals(12, display.month)
+
+        val dec12 = display.days[LocalDate.of(2026, 12, 12)]!!
+        assertTrue(dec12.hasCommentCircle)
+        assertEquals(1, dec12.shifts.size)
+        assertEquals("7:00", dec12.shifts.first().startText)
+        assertEquals("15:00", dec12.shifts.first().endText)
+        assertEquals(1, dec12.requests.size)
+        assertEquals("Ei iltavuoroa", dec12.requests.first().title)
+
+        val dec13 = display.days[LocalDate.of(2026, 12, 13)]!!
+        val dec14 = display.days[LocalDate.of(2026, 12, 14)]!!
+        assertEquals("Vuosiloma", dec13.absences.first().title)
+        assertEquals("vacation", dec13.absences.first().kind)
+        assertEquals(2, dec13.absences.first().spanDays)
+        assertEquals("Vuosiloma", dec14.absences.first().title)
+    }
 }

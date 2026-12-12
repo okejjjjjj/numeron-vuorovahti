@@ -572,7 +572,36 @@ object PeriodBalanceManager {
 
         val today = LocalDate.now()
         val now = LocalDateTime.now()
+        val result = evaluatePeriodBalancePure(
+            periodStart = periodStart,
+            periodEnd = periodEnd,
+            baseline = baseline,
+            combinedDayMap = combinedDayMap,
+            today = today,
+            now = now
+        )
+        if (periodEnd.isBefore(today)) {
+            updateCachedOutcomeIfChanged(
+                context = context,
+                periodStart = periodStart,
+                plannedMinutes = result.plannedMinutes,
+                effectiveMinutes = result.effectiveMinutes,
+                diffMinutes = result.diffMinutes,
+                creditedSickDays = result.creditedSickDays,
+                creditedSickMinutes = result.creditedSickMinutes
+            )
+        }
+        return result
+    }
 
+    internal fun evaluatePeriodBalancePure(
+        periodStart: LocalDate,
+        periodEnd: LocalDate,
+        baseline: PeriodBaseline,
+        combinedDayMap: Map<LocalDate, CalendarDisplayDay>,
+        today: LocalDate = LocalDate.now(),
+        now: LocalDateTime = LocalDateTime.now()
+    ): PeriodBalanceResult {
         var totalPlanned = 0
         var totalEffective = 0
         var creditedSickDays = 0
@@ -652,18 +681,6 @@ object PeriodBalanceManager {
         pairPossibleMovedShifts(dayDetails)
 
         val totalDiff = totalEffective - totalPlanned
-        if (periodEnd.isBefore(today)) {
-            updateCachedOutcomeIfChanged(
-                context = context,
-                periodStart = periodStart,
-                plannedMinutes = totalPlanned,
-                effectiveMinutes = totalEffective,
-                diffMinutes = totalDiff,
-                creditedSickDays = creditedSickDays,
-                creditedSickMinutes = creditedSickMinutes
-            )
-        }
-
         return PeriodBalanceResult(
             periodStart = periodStart,
             periodEnd = periodEnd,

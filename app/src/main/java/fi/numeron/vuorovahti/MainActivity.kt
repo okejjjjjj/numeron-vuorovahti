@@ -33,6 +33,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.LocalTime
+import java.time.ZoneId
+import java.time.Instant
 import java.time.format.DateTimeFormatter
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
@@ -109,31 +111,69 @@ class MainActivity : AppCompatActivity() {
         if (uri == null) return@registerForActivityResult
         val appCtx = applicationContext
         scope.launch {
-            val res = withContext(Dispatchers.IO) {
-                SettingsBackupManager.importFromUri(appCtx, uri)
+            val preview = withContext(Dispatchers.IO) {
+                SettingsBackupManager.inspectBackupFromUri(appCtx, uri)
             }
             if (isFinishing || isDestroyed) return@launch
-            if (res.success) {
+            if (!preview.valid) {
                 Toast.makeText(
                     this@MainActivity,
-                    DemoModeHelper.str(this@MainActivity, R.string.backup_import_ok, res.prefsCount, res.notesCount, res.periodsCount),
+                    preview.errorMessage ?: DemoModeHelper.str(this@MainActivity, R.string.backup_import_invalid),
                     Toast.LENGTH_LONG
                 ).show()
-                AppCoroutines.launchIo {
-                    ShiftReminderScheduler.scheduleShiftReminders(appCtx)
-                    ShiftWidgetProvider.updateAllWidgets(appCtx)
-                    QuickStampTileService.requestTileUpdate(appCtx)
-                }
-                if (!applyAppThemeColors()) {
-                    navigateToTab(currentTab)
-                }
-            } else {
-                Toast.makeText(
-                    this@MainActivity,
-                    res.errorMessage ?: DemoModeHelper.str(this@MainActivity, R.string.backup_import_invalid),
-                    Toast.LENGTH_LONG
-                ).show()
+                return@launch
             }
+            val dateText = if (preview.exportedAtMs > 0L) {
+                val zdt = Instant.ofEpochMilli(preview.exportedAtMs).atZone(ZoneId.systemDefault())
+                "${zdt.toLocalDate().format(ShiftDomainUtils.FMT_DATE_SINGLE)} ${zdt.toLocalTime().format(FMT_TIME)}"
+            } else {
+                DemoModeHelper.str(this@MainActivity, R.string.backup_preview_unknown_date)
+            }
+            val bodyMsg = DemoModeHelper.str(
+                this@MainActivity,
+                R.string.backup_preview_body,
+                dateText,
+                preview.prefsCount,
+                preview.notesCount,
+                preview.periodsCount,
+                preview.archivedMonthsCount
+            )
+            UiStyleHelper.showConfirmBottomSheet(
+                context = this@MainActivity,
+                header = DemoModeHelper.str(this@MainActivity, R.string.backup_preview_title),
+                message = bodyMsg,
+                positiveLabel = DemoModeHelper.str(this@MainActivity, R.string.backup_preview_confirm_btn),
+                style = UiStyleHelper.ConfirmStyle.ACCENT,
+                onPositive = {
+                    scope.launch {
+                        val res = withContext(Dispatchers.IO) {
+                            SettingsBackupManager.importFromUri(appCtx, uri)
+                        }
+                        if (isFinishing || isDestroyed) return@launch
+                        if (res.success) {
+                            Toast.makeText(
+                                this@MainActivity,
+                                DemoModeHelper.str(this@MainActivity, R.string.backup_import_ok, res.prefsCount, res.notesCount, res.periodsCount),
+                                Toast.LENGTH_LONG
+                            ).show()
+                            AppCoroutines.launchIo {
+                                ShiftReminderScheduler.scheduleShiftReminders(appCtx)
+                                ShiftWidgetProvider.updateAllWidgets(appCtx)
+                                QuickStampTileService.requestTileUpdate(appCtx)
+                            }
+                            if (!applyAppThemeColors()) {
+                                navigateToTab(currentTab)
+                            }
+                        } else {
+                            Toast.makeText(
+                                this@MainActivity,
+                                res.errorMessage ?: DemoModeHelper.str(this@MainActivity, R.string.backup_import_invalid),
+                                Toast.LENGTH_LONG
+                            ).show()
+                        }
+                    }
+                }
+            )
         }
     }
 

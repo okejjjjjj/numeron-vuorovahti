@@ -704,6 +704,7 @@ internal fun NativeRequestsView.openRequestFormSheetInternal(
                 setBusy(false)
                 when (res) {
                     is RequestSubmitResult.Success -> {
+                        NumeronApiClient.invalidatePeriodRequestCaches()
                         UiStyleHelper.performStampSuccessHaptic(context)
                         dialog.dismiss()
                         refreshAfterWebEdit()
@@ -770,6 +771,7 @@ internal fun NativeRequestsView.openRequestFormSheetInternal(
                         setBusy(false)
                         when (delRes) {
                             is RequestSubmitResult.Success -> {
+                                NumeronApiClient.invalidatePeriodRequestCaches()
                                 UiStyleHelper.performStampSuccessHaptic(context)
                                 dialog.dismiss()
                                 refreshAfterWebEdit()

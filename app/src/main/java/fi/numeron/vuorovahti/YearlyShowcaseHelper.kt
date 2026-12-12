@@ -554,7 +554,7 @@ object YearlyShowcaseHelper {
                     contentHost.addView(recCard, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10) })
                 }
 
-                // 3. Koko uran mitalivitriini ja kunnianauharivistö
+                // 3. Koko uran mitalivitriini
                 if (hof.careerMedals.isNotEmpty()) {
                     HolidayMedalHelper.appendYearMedalsCard(
                         context = context,
@@ -888,7 +888,7 @@ object YearlyShowcaseHelper {
             y += mapCardH + 24f
         }
 
-        // 5. Alakortti: Kunnianauharivistö + Suomen työmatkakartta (ei toimipistenimiä)
+        // 5. Alakortti: Vuoden mitalit + Suomen työmatkakartta (ei toimipistenimiä)
         val commuteKm = report.extras?.commuteTotalKm ?: 0.0
         val medals = report.holidayMedals
         val botCardH = (h - y - 82f).coerceAtLeast(240f)
@@ -906,37 +906,32 @@ object YearlyShowcaseHelper {
         )
         if (medals.isNotEmpty()) {
             val maxCols = 4
-            val tileW = ((leftHalfW - 40f - (maxCols - 1) * 14f) / maxCols).coerceAtMost(112f)
-            val tileH = 38f
-            val rRect = RectF()
+            val medalR = 23f
+            val colStep = ((leftHalfW - 40f) / maxCols).coerceAtMost(84f)
+            val rowStep = 56f
+            val badgeNumPaint = Paint(subPaint).apply {
+                textAlign = Paint.Align.CENTER
+                color = cardCol
+                textSize = 18f
+            }
+            val medalRingPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.STROKE
+                strokeWidth = 2.5f
+            }
             val showMedals = medals.take(8)
             showMedals.forEachIndexed { idx, m ->
                 val rc = idx % maxCols
                 val rr = idx / maxCols
-                val rx = pad + 28f + rc * (tileW + 14f)
-                val ry = y + 64f + rr * (tileH + 14f)
-                val styleKey = HolidayMedalHelper.ribbonStyleKey(m.kind)
-                val (mainH, stripeH) = UiStyleHelper.medalRibbonColors(context, styleKey, m.tier.level)
+                val mcx = pad + 28f + medalR + rc * colStep
+                val mcy = y + 66f + medalR + rr * rowStep
                 val metalC = UiStyleHelper.parseColorCached(UiStyleHelper.medalMetalHex(context, m.tier.level))
-                rRect.set(rx, ry, rx + tileW, ry + tileH)
-                val save = canvas.save()
-                val clip = Path().apply { addRoundRect(rRect, 7f, 7f, Path.Direction.CW) }
-                canvas.clipPath(clip)
-                fillPaint.color = UiStyleHelper.parseColorCached(mainH)
-                canvas.drawRect(rRect, fillPaint)
-                fillPaint.color = UiStyleHelper.parseColorCached(stripeH)
-                canvas.drawRect(rx + tileW * 0.12f, ry, rx + tileW * 0.23f, ry + tileH, fillPaint)
-                canvas.drawRect(rx + tileW * 0.77f, ry, rx + tileW * 0.88f, ry + tileH, fillPaint)
-                canvas.drawRect(rx + tileW * 0.39f, ry, rx + tileW * 0.61f, ry + tileH, fillPaint)
-                val pips = m.tier.level
-                val pipGap = 12f
-                val pipStartX = rRect.centerX() - ((pips - 1) * pipGap) / 2f
-                for (p in 0 until pips) {
-                    fillPaint.color = metalC
-                    canvas.drawCircle(pipStartX + p * pipGap, rRect.centerY(), 4.8f, fillPaint)
-                }
-                canvas.restoreToCount(save)
-                canvas.drawRoundRect(rRect, 7f, 7f, strokePaint)
+                fillPaint.color = metalC
+                canvas.drawCircle(mcx, mcy, medalR, fillPaint)
+                medalRingPaint.color = ColorUtils.setAlphaComponent(cardCol, 180)
+                canvas.drawCircle(mcx, mcy, medalR * 0.78f, medalRingPaint)
+                val bTxt = HolidayMedalHelper.compactMedalBadgeText(m)
+                badgeNumPaint.textSize = if (bTxt.length >= 4) 13.5f else 17f
+                canvas.drawText(bTxt, mcx, mcy + 6f, badgeNumPaint)
             }
             val namesY = y + 186f
             val medalListPaint = Paint(smallPaint).apply { color = secondaryCol; textSize = 22f }

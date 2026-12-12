@@ -81,6 +81,13 @@ object NumeronApiClient {
         }
     }
 
+    fun invalidatePeriodRequestCaches() {
+        synchronized(periodOtherReqLock) {
+            periodOtherReqCache.clear()
+            dayListWeekCache.clear()
+        }
+    }
+
     private fun recordFreshStampingToken(baseUrl: String, state: StampingPageState) {
         if (baseUrl.isBlank() || state.verificationToken.isBlank()) return
         synchronized(stampPanelCacheLock) {

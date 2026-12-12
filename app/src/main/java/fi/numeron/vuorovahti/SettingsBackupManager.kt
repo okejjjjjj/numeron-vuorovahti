@@ -69,6 +69,16 @@ object SettingsBackupManager {
         val errorMessage: String? = null
     )
 
+    data class BackupPreview(
+        val valid: Boolean,
+        val exportedAtMs: Long = 0L,
+        val prefsCount: Int = 0,
+        val notesCount: Int = 0,
+        val periodsCount: Int = 0,
+        val archivedMonthsCount: Int = 0,
+        val errorMessage: String? = null
+    )
+
     fun buildBackupJson(context: Context): JSONObject {
         val prefs = context.numeronPrefs()
         val allPrefs = prefs.all
@@ -141,6 +151,44 @@ object SettingsBackupManager {
                     isExporting.set(false)
                 }
             }
+        }
+    }
+
+    fun inspectBackupFromUri(context: Context, uri: Uri): BackupPreview {
+        return try {
+            val raw = context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+                ?: return BackupPreview(false, errorMessage = DemoModeHelper.str(context, R.string.backup_import_read_error))
+            val root = JSONObject(raw)
+            val ver = root.optInt("formatVersion", 0)
+            if (ver <= 0 || (!root.has("prefs") && !root.has("dayNotes") && !root.has("periodBaselines"))) {
+                return BackupPreview(false, errorMessage = DemoModeHelper.str(context, R.string.backup_import_invalid))
+            }
+            var prefsCount = 0
+            val prefsObj = root.optJSONObject("prefs")
+            if (prefsObj != null) {
+                val keys = prefsObj.keys()
+                while (keys.hasNext()) {
+                    val rawKey = keys.next()
+                    val k = LEGACY_KEY_MAP[rawKey] ?: rawKey
+                    if (k in SAFE_PREF_KEYS && prefsObj.optJSONObject(rawKey) != null) {
+                        prefsCount++
+                    }
+                }
+            }
+            val notesCount = (root.optJSONObject("dayNotes")?.length() ?: 0) +
+                (root.optJSONObject("dayCompensations")?.length() ?: 0)
+            val periodsCount = root.optJSONArray("periodBaselines")?.length() ?: 0
+            val archivedMonthsCount = root.optJSONObject("yearlyArchive")?.optJSONObject("months")?.length() ?: 0
+            BackupPreview(
+                valid = true,
+                exportedAtMs = root.optLong("exportedAtMs", 0L),
+                prefsCount = prefsCount,
+                notesCount = notesCount,
+                periodsCount = periodsCount,
+                archivedMonthsCount = archivedMonthsCount
+            )
+        } catch (_: Exception) {
+            BackupPreview(false, errorMessage = DemoModeHelper.str(context, R.string.backup_import_invalid))
         }
     }
 

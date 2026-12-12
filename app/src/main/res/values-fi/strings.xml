@@ -1150,8 +1150,8 @@
     <string name="app_ann_feedback_rate_btn">Anna palautetta Play-kaupassa</string>
     <string name="app_ann_feedback_support_btn">Avaa Tietoja &amp; tuki</string>
     <string name="app_ann_test_kicker">KEHITYSGALLERIA</string>
-    <string name="app_ann_test_title">Mitalit, nauhat ja profiilit</string>
-    <string name="yearly_medals_kicker">MITALIT &amp; KUNNIANAUHAT</string>
+    <string name="app_ann_test_title">Mitalit ja profiilit</string>
+    <string name="yearly_medals_kicker">MITALIT</string>
     <string name="medal_tier_bronze">Pronssi</string>
     <string name="medal_tier_silver">Hopea</string>
     <string name="medal_tier_gold">Kulta</string>
@@ -1281,7 +1281,7 @@
     <string name="status_demo_label">Demo</string>
     <string name="common_ok">OK</string>
     <string name="dev_gallery_profiles_header">VUODEN PROFIILIT (%1$d)</string>
-    <string name="dev_gallery_medals_header">MITALIT &amp; KUNNIANAUHAT</string>
+    <string name="dev_gallery_medals_header">MITALIT</string>
     <string name="period_other_req_header">MUIDEN TOIVEET JAKSOLLA</string>
     <string name="period_other_req_days_pill">%1$d pv</string>
     <string name="period_other_req_loading">Haetaan muiden toiveita…</string>
@@ -1305,4 +1305,16 @@
     <string name="yearly_tax_months_days">%1$d työssäolokk • %2$d matkapäivää</string>
     <string name="yearly_tax_copied_toast">Matkakuluyhteenveto kopioitu leikepöydälle</string>
     <string name="yearly_tax_copy_text">Työmatkat %1$d: %2$d työssäolokk, %3$d matkapäivää, yhteensä %4$s (edestakaisin)</string>
+    <string name="backup_preview_title">PALAUTA VARMUUSKOPIO</string>
+    <string name="backup_preview_confirm_btn">Palauta nyt</string>
+    <string name="backup_preview_body">Viety: %1$s
+
+Sisältö:
+• %2$d asetusta
+• %3$d muistiinpanoa / korvausta
+• %4$d saldoseurantajaksoa
+• %5$d arkistoitua kuukautta
+
+Nykyiset paikalliset asetukset korvataan.</string>
+    <string name="backup_preview_unknown_date">Tuntematon</string>
 </resources>

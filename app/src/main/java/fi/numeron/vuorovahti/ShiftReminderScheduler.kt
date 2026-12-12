@@ -183,25 +183,51 @@ internal object ShiftReminderScheduler {
             val continuesFromPrev = prev != null && (current.startMs - prev.endMs) in (-maxGapMs)..maxGapMs
             val continuesToNext = next != null && (next.startMs - current.endMs) in (-maxGapMs)..maxGapMs
 
+            // Selvitetään ketjutetun vuoron todellinen alku- ja loppuaika tarkkaa leimaustarkistusta varten
+            var chainStartMs = current.startMs
+            var backIdx = i
+            while (backIdx > 0) {
+                val p = sortedShifts[backIdx - 1]
+                val c = sortedShifts[backIdx]
+                if ((c.startMs - p.endMs) in (-maxGapMs)..maxGapMs) {
+                    chainStartMs = p.startMs
+                    backIdx--
+                } else {
+                    break
+                }
+            }
+            var chainEndMs = current.endMs
+            var fwdIdx = i
+            while (fwdIdx < sortedShifts.lastIndex) {
+                val c = sortedShifts[fwdIdx]
+                val n = sortedShifts[fwdIdx + 1]
+                if ((n.startMs - c.endMs) in (-maxGapMs)..maxGapMs) {
+                    if (n.endMs > chainEndMs) chainEndMs = n.endMs
+                    fwdIdx++
+                } else {
+                    break
+                }
+            }
+
             val alreadyClockedIn = ShiftReminderReceiver.isShiftAlreadyClockedIn(
                 context,
-                current.startMs,
-                current.endMs,
+                chainStartMs,
+                chainEndMs,
                 preloadedCache = cachedStampingState,
                 cachePreloaded = true
             )
             val alreadyClockedOut = ShiftReminderReceiver.isShiftAlreadyClockedOut(
                 context,
-                current.startMs,
-                current.endMs,
+                chainStartMs,
+                chainEndMs,
                 preloadedCache = cachedStampingState,
                 cachePreloaded = true
             )
 
             if (!continuesFromPrev) {
-                val startStr = Instant.ofEpochMilli(current.startMs).atZone(zone).toLocalTime().format(FMT_TIME)
+                val startStr = Instant.ofEpochMilli(chainStartMs).atZone(zone).toLocalTime().format(FMT_TIME)
                 if (remindersEnabled && !alreadyClockedIn && !alreadyClockedOut) {
-                    val startTrigger = current.startMs - (minutesBefore * 60_000L)
+                    val startTrigger = chainStartMs - (minutesBefore * 60_000L)
                     if (startTrigger > now) {
                         val code = setExactAlarmSafe(
                             context,
@@ -210,30 +236,30 @@ internal object ShiftReminderScheduler {
                             current.displayTitle,
                             startStr,
                             isEnding = false,
-                            shiftStartMs = current.startMs,
-                            shiftEndMs = current.endMs
+                            shiftStartMs = chainStartMs,
+                            shiftEndMs = chainEndMs
                         )
                         newReqCodes.add(code.toString())
                         if (startTrigger < earliestNextTriggerMs) {
                             earliestNextTriggerMs = startTrigger
                             earliestNextLabel = DemoModeHelper.str(context, R.string.next_reminder_in_label, current.displayTitle, startStr)
                         }
-                    } else if (now <= current.startMs + 10L * 60_000L && current.endMs - now > 30L * 60_000L) {
-                        if (!ShiftReminderReceiver.isShiftReminderAlreadyNotified(context, isEnding = false, shiftStartMs = current.startMs, shiftEndMs = current.endMs)) {
-                            ShiftReminderReceiver.markShiftReminderNotified(context, isEnding = false, shiftStartMs = current.startMs, shiftEndMs = current.endMs)
+                    } else if (now <= chainStartMs + 10L * 60_000L && chainEndMs - now > 30L * 60_000L) {
+                        if (!ShiftReminderReceiver.isShiftReminderAlreadyNotified(context, isEnding = false, shiftStartMs = chainStartMs, shiftEndMs = chainEndMs)) {
+                            ShiftReminderReceiver.markShiftReminderNotified(context, isEnding = false, shiftStartMs = chainStartMs, shiftEndMs = chainEndMs)
                             ShiftReminderReceiver.showVerifiedReminderNotificationAsync(
                                 context = context,
                                 shiftTitle = current.displayTitle,
                                 timeStr = startStr,
                                 isEnding = false,
-                                shiftStartMs = current.startMs,
-                                shiftEndMs = current.endMs
+                                shiftStartMs = chainStartMs,
+                                shiftEndMs = chainEndMs
                             )
                         }
                     }
                 }
                 if (guardEnabled && !alreadyClockedIn && !alreadyClockedOut) {
-                    val guardStartTrigger = current.startMs + (guardDelayMins * 60_000L)
+                    val guardStartTrigger = chainStartMs + (guardDelayMins * 60_000L)
                     if (guardStartTrigger > now) {
                         val gCode = setForgottenGuardAlarmSafe(
                             context,
@@ -242,8 +268,8 @@ internal object ShiftReminderScheduler {
                             current.displayTitle,
                             startStr,
                             isEnding = false,
-                            shiftStartMs = current.startMs,
-                            shiftEndMs = current.endMs
+                            shiftStartMs = chainStartMs,
+                            shiftEndMs = chainEndMs
                         )
                         newGuardCodes.add(gCode.toString())
                     }
@@ -251,9 +277,9 @@ internal object ShiftReminderScheduler {
             }
 
             if (!continuesToNext) {
-                val endStr = Instant.ofEpochMilli(current.endMs).atZone(zone).toLocalTime().format(FMT_TIME)
+                val endStr = Instant.ofEpochMilli(chainEndMs).atZone(zone).toLocalTime().format(FMT_TIME)
                 if (remindersEnabled && !alreadyClockedOut) {
-                    val endTrigger = current.endMs - (minutesBefore * 60_000L)
+                    val endTrigger = chainEndMs - (minutesBefore * 60_000L)
                     if (endTrigger > now) {
                         val code = setExactAlarmSafe(
                             context,
@@ -262,30 +288,30 @@ internal object ShiftReminderScheduler {
                             current.displayTitle,
                             endStr,
                             isEnding = true,
-                            shiftStartMs = current.startMs,
-                            shiftEndMs = current.endMs
+                            shiftStartMs = chainStartMs,
+                            shiftEndMs = chainEndMs
                         )
                         newReqCodes.add(code.toString())
                         if (endTrigger < earliestNextTriggerMs) {
                             earliestNextTriggerMs = endTrigger
                             earliestNextLabel = DemoModeHelper.str(context, R.string.next_reminder_out_label, current.displayTitle, endStr)
                         }
-                    } else if (now <= current.endMs + 10L * 60_000L && now >= current.startMs) {
-                        if (!ShiftReminderReceiver.isShiftReminderAlreadyNotified(context, isEnding = true, shiftStartMs = current.startMs, shiftEndMs = current.endMs)) {
-                            ShiftReminderReceiver.markShiftReminderNotified(context, isEnding = true, shiftStartMs = current.startMs, shiftEndMs = current.endMs)
+                    } else if (now <= chainEndMs + 10L * 60_000L && now >= chainStartMs) {
+                        if (!ShiftReminderReceiver.isShiftReminderAlreadyNotified(context, isEnding = true, shiftStartMs = chainStartMs, shiftEndMs = chainEndMs)) {
+                            ShiftReminderReceiver.markShiftReminderNotified(context, isEnding = true, shiftStartMs = chainStartMs, shiftEndMs = chainEndMs)
                             ShiftReminderReceiver.showVerifiedReminderNotificationAsync(
                                 context = context,
                                 shiftTitle = current.displayTitle,
                                 timeStr = endStr,
                                 isEnding = true,
-                                shiftStartMs = current.startMs,
-                                shiftEndMs = current.endMs
+                                shiftStartMs = chainStartMs,
+                                shiftEndMs = chainEndMs
                             )
                         }
                     }
                 }
                 if (guardEnabled && !alreadyClockedOut) {
-                    val guardEndTrigger = current.endMs + (guardDelayMins * 60_000L)
+                    val guardEndTrigger = chainEndMs + (guardDelayMins * 60_000L)
                     if (guardEndTrigger > now) {
                         val gCode = setForgottenGuardAlarmSafe(
                             context,
@@ -294,8 +320,8 @@ internal object ShiftReminderScheduler {
                             current.displayTitle,
                             endStr,
                             isEnding = true,
-                            shiftStartMs = current.startMs,
-                            shiftEndMs = current.endMs
+                            shiftStartMs = chainStartMs,
+                            shiftEndMs = chainEndMs
                         )
                         newGuardCodes.add(gCode.toString())
                     }
