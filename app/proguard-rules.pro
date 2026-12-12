@@ -1,3 +1,2 @@
-# Ohitetaan Tink / security-crypto -kirjaston käännösaikaiset annotaatiot
--dontwarn javax.annotation.**
--dontwarn com.google.errorprone.annotations.**
+# R8 / ProGuard -säännöt Numeron Vuorovahdille
+# Natiivi AndroidKeyStore + AES-GCM -salaus ei vaadi ulkoisia Tink-ohituksia.

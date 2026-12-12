@@ -45,6 +45,7 @@ object NumeronApiClient {
     private val cachedReasonCodesByKey = LinkedHashMap<String, Pair<List<StampReasonCode>, Long>>()
     private val periodOtherReqLock = Any()
     private val periodOtherReqCache = LinkedHashMap<String, Pair<PeriodOtherRequestsSummary, Long>>()
+    private val dayListWeekCache = LinkedHashMap<String, Pair<List<DayListEntry>, Long>>()
 
     private fun forgottenTemplateCacheFile(context: Context): File =
         File(context.applicationContext.cacheDir, STAMP_PANEL_TEMPLATE_CACHE_FILE)
@@ -62,6 +63,10 @@ object NumeronApiClient {
             diskForgottenLoadedForUrl = null
             cachedEditPanelsById.clear()
             cachedReasonCodesByKey.clear()
+        }
+        synchronized(periodOtherReqLock) {
+            periodOtherReqCache.clear()
+            dayListWeekCache.clear()
         }
         try {
             forgottenTemplateCacheFile(context).delete()
@@ -1363,13 +1368,22 @@ object NumeronApiClient {
             }
         }
         if (!DemoModeHelper.isDemoEnabled(context)) {
-            val baseUrl = UrlNormalizer.getSavedBaseUrl(context)
-            if (baseUrl.isNotBlank() && !BackgroundAuthHelper.isCredentialBlocked(context)) {
-                val liveEntries = NumeronParser.fetchDayListRange(context, baseUrl, anchorDate)
-                if (liveEntries.isNotEmpty()) {
-                    byDate.clear()
-                    for (entry in liveEntries) {
-                        byDate[entry.date] = entry
+            val cachedWeek = getCachedDayListWeek(weekMonday)
+            if (cachedWeek != null) {
+                byDate.clear()
+                for (entry in cachedWeek) {
+                    byDate[entry.date] = entry
+                }
+            } else {
+                val baseUrl = UrlNormalizer.getSavedBaseUrl(context)
+                if (baseUrl.isNotBlank() && !BackgroundAuthHelper.isCredentialBlocked(context)) {
+                    val liveEntries = NumeronParser.fetchDayListRange(context, baseUrl, anchorDate)
+                    if (liveEntries.isNotEmpty()) {
+                        putCachedDayListWeek(weekMonday, liveEntries)
+                        byDate.clear()
+                        for (entry in liveEntries) {
+                            byDate[entry.date] = entry
+                        }
                     }
                 }
             }
@@ -1390,6 +1404,34 @@ object NumeronApiClient {
             cur = cur.plusDays(1)
         }
         result
+    }
+
+    private fun dayListWeekKey(weekMonday: LocalDate): String =
+        "$weekMonday|${SessionCookieStore.sessionEpoch}"
+
+    private fun getCachedDayListWeek(weekMonday: LocalDate): List<DayListEntry>? {
+        val key = dayListWeekKey(weekMonday)
+        val nowMs = System.currentTimeMillis()
+        synchronized(periodOtherReqLock) {
+            val entry = dayListWeekCache[key] ?: return null
+            if (nowMs - entry.second <= PERIOD_OTHER_REQ_TTL_MS) {
+                return entry.first
+            }
+            dayListWeekCache.remove(key)
+            return null
+        }
+    }
+
+    private fun putCachedDayListWeek(weekMonday: LocalDate, entries: List<DayListEntry>) {
+        if (entries.isEmpty()) return
+        val key = dayListWeekKey(weekMonday)
+        synchronized(periodOtherReqLock) {
+            dayListWeekCache[key] = entries to System.currentTimeMillis()
+            while (dayListWeekCache.size > 18) {
+                val oldest = dayListWeekCache.keys.firstOrNull() ?: break
+                dayListWeekCache.remove(oldest)
+            }
+        }
     }
 
     private fun periodOtherReqKey(context: Context, periodStart: LocalDate, periodEnd: LocalDate): String =
@@ -1457,14 +1499,25 @@ object NumeronApiClient {
         if (baseUrl.isBlank() || BackgroundAuthHelper.isCredentialBlocked(context)) {
             return@withContext null
         }
-        val fetched = NumeronParser.fetchPeriodOtherRequests(context, baseUrl, periodStart, periodEnd)
+        val result = NumeronParser.fetchPeriodDayListWithOtherRequests(context, baseUrl, periodStart, periodEnd)
             ?: return@withContext null
+        val fetched = result.summary
+        val nowMs = System.currentTimeMillis()
         val key = periodOtherReqKey(context, periodStart, periodEnd)
         synchronized(periodOtherReqLock) {
-            periodOtherReqCache[key] = fetched to System.currentTimeMillis()
+            periodOtherReqCache[key] = fetched to nowMs
             while (periodOtherReqCache.size > 12) {
                 val oldest = periodOtherReqCache.keys.firstOrNull() ?: break
                 periodOtherReqCache.remove(oldest)
+            }
+            for ((wkMon, entries) in result.entriesByWeekMonday) {
+                if (entries.isNotEmpty()) {
+                    dayListWeekCache[dayListWeekKey(wkMon)] = entries to nowMs
+                }
+            }
+            while (dayListWeekCache.size > 18) {
+                val oldest = dayListWeekCache.keys.firstOrNull() ?: break
+                dayListWeekCache.remove(oldest)
             }
         }
         fetched

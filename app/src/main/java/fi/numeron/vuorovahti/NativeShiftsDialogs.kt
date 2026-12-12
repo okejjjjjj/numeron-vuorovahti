@@ -752,37 +752,39 @@ internal fun NativeShiftsView.showPeriodSummaryDialog(
         )
     }
 
-    val shareRow = LinearLayout(context).apply {
-        orientation = HORIZONTAL
-    }
-    val btnShareImg = Button(context).apply {
-        text = DemoModeHelper.str(context, R.string.ui_11049dad)
-        isAllCaps = false
-        setTextColor(Color.WHITE)
-        setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
-        setTypeface(typeface, Typeface.BOLD)
-        background = UiStyleHelper.primaryButtonBg(context, 12f)
-        UiStyleHelper.attachPressScale(this)
-        setOnClickListener {
-            dialog.dismiss()
-            ScheduleShareHelper.sharePeriodDirectly(context, periodStart, periodEnd, combinedMap, asImage = true)
+    if (stats.shiftCount > 0) {
+        val shareRow = LinearLayout(context).apply {
+            orientation = HORIZONTAL
         }
-    }
-    val btnShareTxt = Button(context).apply {
-        text = DemoModeHelper.str(context, R.string.ui_5405c6fd)
-        isAllCaps = false
-        setTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.textSoftHex(context)))
-        setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
-        setTypeface(typeface, Typeface.BOLD)
-        background = UiStyleHelper.rippleHairlineBg(context, btnBg, 12f)
-        setOnClickListener {
-            dialog.dismiss()
-            ScheduleShareHelper.sharePeriodDirectly(context, periodStart, periodEnd, combinedMap, asImage = false)
+        val btnShareImg = Button(context).apply {
+            text = DemoModeHelper.str(context, R.string.ui_11049dad)
+            isAllCaps = false
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+            setTypeface(typeface, Typeface.BOLD)
+            background = UiStyleHelper.primaryButtonBg(context, 12f)
+            UiStyleHelper.attachPressScale(this)
+            setOnClickListener {
+                dialog.dismiss()
+                ScheduleShareHelper.sharePeriodDirectly(context, periodStart, periodEnd, combinedMap, asImage = true)
+            }
         }
+        val btnShareTxt = Button(context).apply {
+            text = DemoModeHelper.str(context, R.string.ui_5405c6fd)
+            isAllCaps = false
+            setTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.textSoftHex(context)))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+            setTypeface(typeface, Typeface.BOLD)
+            background = UiStyleHelper.rippleHairlineBg(context, btnBg, 12f)
+            setOnClickListener {
+                dialog.dismiss()
+                ScheduleShareHelper.sharePeriodDirectly(context, periodStart, periodEnd, combinedMap, asImage = false)
+            }
+        }
+        shareRow.addView(btnShareImg, LayoutParams(0, dp(44), 1f).apply { marginEnd = dp(8) })
+        shareRow.addView(btnShareTxt, LayoutParams(0, dp(44), 1f))
+        root.addView(shareRow)
     }
-    shareRow.addView(btnShareImg, LayoutParams(0, dp(44), 1f).apply { marginEnd = dp(8) })
-    shareRow.addView(btnShareTxt, LayoutParams(0, dp(44), 1f))
-    root.addView(shareRow)
 
     root.addView(
         createDialogCloseButton {

@@ -195,7 +195,13 @@ class ShiftWidgetProvider : AppWidgetProvider() {
             } else {
                 DemoModeHelper.str(context, R.string.stamp_short_in_caps)
             }
-            val btnBg = if (isClockedIn) R.drawable.bg_notif_btn_out else R.drawable.bg_notif_btn_in
+            val isEarlyClockOut = isClockedIn && !isDemo && ongoingShift != null &&
+                Duration.between(now, ongoingShift.end).toMinutes() in 91L..(16L * 60L)
+            val btnBg = when {
+                isEarlyClockOut -> R.drawable.bg_notif_btn_neutral
+                isClockedIn -> R.drawable.bg_notif_btn_out
+                else -> R.drawable.bg_notif_btn_in
+            }
             val cardBg = when {
                 isLight -> R.drawable.bg_widget_card_light
                 isAmoled -> R.drawable.bg_widget_card_amoled

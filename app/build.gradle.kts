@@ -28,8 +28,8 @@ android {
         applicationId = "com.numeron_vuorovahti"
         minSdk = 26
         targetSdk = 36
-        versionCode = 480
-        versionName = "3.2.538"
+        versionCode = 481
+        versionName = "3.2.539"
         resourceConfigurations += listOf("fi", "en")
     }
 
@@ -57,7 +57,6 @@ android {
 }
 
 dependencies {
-    implementation("androidx.security:security-crypto:1.1.0-alpha06")
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("androidx.appcompat:appcompat:1.7.0")
     implementation("androidx.swiperefreshlayout:swiperefreshlayout:1.1.0")
@@ -66,4 +65,5 @@ dependencies {
     implementation("androidx.work:work-runtime-ktx:2.9.1")
     implementation("com.android.billingclient:billing:8.0.0")
     implementation("com.google.android.play:app-update:2.1.0")
+    testImplementation("junit:junit:4.13.2")
 }

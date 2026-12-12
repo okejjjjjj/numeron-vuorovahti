@@ -196,12 +196,14 @@ internal class NativeStampAnnouncementsCard(private val context: Context) {
 
     fun hide() {
         rootView.visibility = View.GONE
+        MainActivity.refreshStampUnreadBadge(context)
     }
 
     fun render() {
         val items = AppAnnouncementsHelper.getVisibleAnnouncements(context)
         if (items.isEmpty()) {
             rootView.visibility = View.GONE
+            MainActivity.refreshStampUnreadBadge(context)
             return
         }
         val latest = items.first()
@@ -221,5 +223,6 @@ internal class NativeStampAnnouncementsCard(private val context: Context) {
             tapHint
         }
         rootView.visibility = View.VISIBLE
+        MainActivity.refreshStampUnreadBadge(context)
     }
 }

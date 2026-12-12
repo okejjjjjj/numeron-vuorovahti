@@ -94,7 +94,6 @@
     <string name="ui_7dce5428">Etsi vuoroja ja vapaita</string>
     <string name="ui_100fa311">Aseta organisaatio asetuksista</string>
     <string name="ui_317a4389">Lataus epäonnistui</string>
-    <string name="ui_9a72d734">v</string>
     <string name="ui_12b7fd53">SL hyv.</string>
     <string name="ui_949e0355">Poistaa tallennetut vertailutunnit ja saldoseurannan vain tästä jaksosta. Kalenterin vuorot ja tunnit säilyvät ennallaan.</string>
     <string name="ui_5a92e504">Korvaa tämän jakson tallennetut vertailutunnit nyt näkyvillä tunneilla ja nollaa saldon erotuksen (±0).</string>
@@ -552,8 +551,6 @@
     <string name="period_balance_title">Jakson saldo: %1$s</string>
     <string name="period_balance_sick_note"> (sis. %1$d hyvitetty SL: %2$s h)</string>
     <string name="period_balance_detail">Julkaistu jakso: %1$s h  •  Hyväksiluettu: %2$s h%3$s</string>
-    <string name="grid_sick_credited_tag"> • %1$d SL hyvitetty</string>
-    <string name="grid_plan_hours">Alkup. %1$s h</string>
     <string name="grid_balance_short">Saldo %1$s</string>
     <string name="search_wk_free_weekend">Vko %1$d • La &amp; Su vapaana</string>
     <string name="short_rest_banner">Lyhyt lepoaika: %1$s edellisestä vuorosta</string>
@@ -1293,4 +1290,19 @@
     <string name="period_other_req_count_many">%1$d toivetta</string>
     <string name="period_other_req_busy_tag">Paljon</string>
     <string name="period_other_req_tap_hint">Napauta päivää avataksesi päivän tiedot.</string>
+    <string name="grid_sick_badge_short">+SL</string>
+    <string name="search_filter_off_streak">3+ pv vapaa</string>
+    <string name="search_filter_night_streaks">Yöputket</string>
+    <string name="search_filter_free_holidays">Vapaat pyhät</string>
+    <string name="search_off_streak_sub">%1$d peräkkäistä vapaapäivää</string>
+    <string name="search_night_streak_sub">%1$d peräkkäistä yövuoroa</string>
+    <string name="search_free_holiday_sub">Vapaa • %1$s</string>
+    <string name="search_empty_off_streak">Ei vähintään 3 päivän vapaaputkia tällä aikavälillä.</string>
+    <string name="search_empty_night_streaks">Ei yövuoroputkia tällä aikavälillä.</string>
+    <string name="search_empty_free_holidays">Ei vapaita arkipyhiä tällä aikavälillä.</string>
+    <string name="yearly_tax_header">OMAVERO-YHTEENVETO</string>
+    <string name="yearly_tax_copy_btn">Kopioi</string>
+    <string name="yearly_tax_months_days">%1$d työssäolokk • %2$d matkapäivää</string>
+    <string name="yearly_tax_copied_toast">Matkakuluyhteenveto kopioitu leikepöydälle</string>
+    <string name="yearly_tax_copy_text">Työmatkat %1$d: %2$d työssäolokk, %3$d matkapäivää, yhteensä %4$s (edestakaisin)</string>
 </resources>

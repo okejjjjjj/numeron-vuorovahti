@@ -1,53 +1,31 @@
 package fi.numeron.vuorovahti
 
-import android.Manifest
 import android.app.AlarmManager
-import android.app.Notification
-import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
-import android.graphics.Bitmap
-import android.graphics.Canvas
-import android.graphics.Color
-import android.graphics.Paint
 import android.os.Build
-import android.os.Bundle
-import android.widget.RemoteViews
 import android.widget.Toast
-import androidx.annotation.RequiresApi
-import androidx.core.app.NotificationCompat
-import androidx.core.app.NotificationManagerCompat
-import androidx.core.content.ContextCompat
 import androidx.work.Constraints
-import androidx.work.CoroutineWorker
 import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
-import androidx.work.WorkerParameters
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
-import java.io.File
 import java.time.DayOfWeek
 import java.time.Duration
 import java.time.Instant
-import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.concurrent.TimeUnit
 import kotlin.random.Random
-import android.os.Looper
 import kotlin.math.abs
-import java.time.YearMonth
-import java.time.ZoneOffset
-import java.util.UUID
 
 class ShiftReminderReceiver : BroadcastReceiver() {
 
@@ -121,7 +99,7 @@ class ShiftReminderReceiver : BroadcastReceiver() {
                 val targetTimeMs = intent.getLongExtra("TARGET_TIME_MS", 0L)
                 val windowStartMs = intent.getLongExtra("WINDOW_START_MS", 0L)
                 if (contentTitle.isNotEmpty()) {
-                    postLiveUpdateStampNotification(
+                    ShiftNotificationHelper.postLiveUpdateStampNotification(
                         context = appCtx,
                         notifId = nid,
                         smallIconRes = smallIconRes,
@@ -235,7 +213,7 @@ class ShiftReminderReceiver : BroadcastReceiver() {
                         }
                         val missedOut = isEnding && state.nextDirection.equals("OUT", ignoreCase = true)
                         if (missedIn || missedOut) {
-                            showForgottenStampGuardNotificationInternal(
+                            ShiftNotificationHelper.showForgottenStampGuardNotificationInternal(
                                 context = appCtx,
                                 shiftTitle = title,
                                 timeStr = timeStr,
@@ -325,7 +303,7 @@ class ShiftReminderReceiver : BroadcastReceiver() {
                         warmSessionOnFailure = true
                     )
                     if (shouldNotify) {
-                        showReminderNotificationInternal(
+                        ShiftNotificationHelper.showReminderNotificationInternal(
                             context = appCtx,
                             shiftTitle = title,
                             timeStr = timeStr,
@@ -356,12 +334,10 @@ class ShiftReminderReceiver : BroadcastReceiver() {
         targetTimeMs: Long = 0L,
         overrideLivePill: Boolean? = null
     ) {
-        showReminderNotificationInternal(context, shiftTitle, timeStr, isEnding, isTest, rescheduleNext, targetTimeMs, overrideLivePill)
+        ShiftNotificationHelper.showReminderNotificationInternal(context, shiftTitle, timeStr, isEnding, isTest, rescheduleNext, targetTimeMs, overrideLivePill)
     }
 
     companion object {
-        private const val CHANNEL_ID = "numeron_vuorovahti_reminders"
-        private const val CHANNEL_ID_LIVE_PILL = "numeron_vuorovahti_live_pill"
         private const val MAX_NOTIFIED_REQUEST_IDS = 300
         private val FMT_DATE_DMY: DateTimeFormatter = ShiftDomainUtils.FMT_DATE_PADDED
 
@@ -373,7 +349,6 @@ class ShiftReminderReceiver : BroadcastReceiver() {
         const val ACTION_DISMISS_STAMP_NOTIF = "fi.numeron.vuorovahti.ACTION_DISMISS_STAMP_NOTIF"
         const val ACTION_LIVE_PILL_UPDATE = "fi.numeron.vuorovahti.ACTION_LIVE_PILL_UPDATE"
         const val ACTION_DEMO_REQUEST_DECISION = "fi.numeron.vuorovahti.ACTION_DEMO_REQUEST_DECISION"
-        private const val LIVE_PILL_COUNTDOWN_WINDOW_MS = 5L * 60_000L
         const val NOTIF_ID_REMINDER_IN = 1001
         const val NOTIF_ID_REMINDER_OUT = 2002
         const val NOTIF_ID_REMINDER_TEST = 2999
@@ -461,7 +436,7 @@ class ShiftReminderReceiver : BroadcastReceiver() {
                     warmSessionOnFailure = false
                 )
                 if (shouldNotify) {
-                    showReminderNotificationInternal(
+                    ShiftNotificationHelper.showReminderNotificationInternal(
                         context = appCtx,
                         shiftTitle = shiftTitle,
                         timeStr = timeStr,
@@ -504,7 +479,7 @@ class ShiftReminderReceiver : BroadcastReceiver() {
             } catch (_: Exception) {
             }
             if (reschedule) {
-                rescheduleRemindersAsyncSafe(appCtx)
+                ShiftNotificationHelper.rescheduleRemindersAsyncSafe(appCtx)
             }
         }
 
@@ -620,601 +595,14 @@ class ShiftReminderReceiver : BroadcastReceiver() {
             }
         }
 
-        private fun ensureNotificationChannel(context: Context, nm: NotificationManager) {
-            nm.createNotificationChannel(
-                NotificationChannel(
-                    CHANNEL_ID,
-                    DemoModeHelper.str(context, R.string.notif_channel_main),
-                    NotificationManager.IMPORTANCE_HIGH
-                )
-            )
-        }
+        internal fun cancelLivePillUpdateAlarm(context: Context, notifId: Int) =
+            ShiftNotificationHelper.cancelLivePillUpdateAlarm(context, notifId)
 
-        private fun ensureLivePillNotificationChannel(context: Context, nm: NotificationManager) {
-            nm.createNotificationChannel(
-                NotificationChannel(
-                    CHANNEL_ID_LIVE_PILL,
-                    DemoModeHelper.str(context, R.string.notif_channel_live_pill),
-                    NotificationManager.IMPORTANCE_DEFAULT
-                )
-            )
-        }
+        fun canPostNotifications(context: Context): Boolean =
+            ShiftNotificationHelper.canPostNotifications(context)
 
-        private fun createStampPendingIntent(
-            context: Context,
-            notifId: Int,
-            isEnding: Boolean,
-            isTest: Boolean
-        ): PendingIntent {
-            val stampIntent = Intent(context, QuickStampActivity::class.java).apply {
-                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-                putExtra("AUTO_STAMP", true)
-                putExtra("IS_ENDING", isEnding)
-                putExtra("IS_TEST", isTest)
-                putExtra("NOTIF_ID", notifId)
-            }
-            return PendingIntent.getActivity(
-                context,
-                notifId,
-                stampIntent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-            )
-        }
-
-        private fun createOpenAppPendingIntent(context: Context, notifId: Int): PendingIntent {
-            val openAppIntent = Intent(context, MainActivity::class.java).apply {
-                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-            }
-            return PendingIntent.getActivity(
-                context,
-                notifId + 10,
-                openAppIntent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-            )
-        }
-
-        private fun createColoredStampBadgeBitmap(context: Context, accentColor: Int, isEnding: Boolean): Bitmap {
-            val size = 96
-            val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
-            val canvas = Canvas(bmp)
-            val cx = size / 2f
-            val cy = size / 2f
-
-            val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                style = Paint.Style.FILL
-                color = accentColor
-            }
-            canvas.drawCircle(cx, cy, size * 0.46f, bgPaint)
-
-            val iconRes = if (isEnding) R.drawable.ic_notif_stamp_out else R.drawable.ic_notif_stamp_in
-            val drawable = ContextCompat.getDrawable(context, iconRes)?.mutate()
-            if (drawable != null) {
-                val pad = (size * 0.22f).toInt()
-                drawable.setTint(Color.WHITE)
-                drawable.setBounds(pad, pad, size - pad, size - pad)
-                drawable.draw(canvas)
-            }
-            return bmp
-        }
-
-        internal fun cancelLivePillUpdateAlarm(context: Context, notifId: Int) {
-            try {
-                val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-                val intent = Intent(context, InternalReceiver::class.java).apply {
-                    action = ACTION_LIVE_PILL_UPDATE
-                }
-                val pi = PendingIntent.getBroadcast(
-                    context,
-                    notifId + 600,
-                    intent,
-                    PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE
-                )
-                if (pi != null) {
-                    alarmManager.cancel(pi)
-                    pi.cancel()
-                }
-            } catch (_: Exception) {
-            }
-        }
-
-        private fun scheduleLivePillUpdateAlarm(
-            context: Context,
-            triggerAtMs: Long,
-            notifId: Int,
-            smallIconRes: Int,
-            contentTitle: String,
-            subtitleText: String,
-            fullButtonLabel: String,
-            fallbackChipText: String,
-            isEnding: Boolean,
-            isTest: Boolean,
-            targetTimeMs: Long,
-            windowStartMs: Long
-        ) {
-            try {
-                val appCtx = context.applicationContext
-                val alarmManager = appCtx.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-                val intent = Intent(appCtx, InternalReceiver::class.java).apply {
-                    action = ACTION_LIVE_PILL_UPDATE
-                    putExtra("NOTIF_ID", notifId)
-                    putExtra("SMALL_ICON_RES", smallIconRes)
-                    putExtra("CONTENT_TITLE", contentTitle)
-                    putExtra("SUBTITLE_TEXT", subtitleText)
-                    putExtra("FULL_BUTTON_LABEL", fullButtonLabel)
-                    putExtra("FALLBACK_CHIP_TEXT", fallbackChipText)
-                    putExtra("IS_ENDING", isEnding)
-                    putExtra("IS_TEST", isTest)
-                    putExtra("TARGET_TIME_MS", targetTimeMs)
-                    putExtra("WINDOW_START_MS", windowStartMs)
-                }
-                val pi = PendingIntent.getBroadcast(
-                    appCtx,
-                    notifId + 600,
-                    intent,
-                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-                )
-                if (ShiftReminderScheduler.canScheduleExactAlarms(appCtx)) {
-                    alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMs, pi)
-                } else {
-                    alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMs, pi)
-                }
-            } catch (_: Exception) {
-            }
-        }
-
-        @RequiresApi(36)
-        private fun postLiveUpdateStampNotification(
-            context: Context,
-            notifId: Int,
-            smallIconRes: Int,
-            contentTitle: String,
-            subtitleText: String,
-            fullButtonLabel: String,
-            fallbackChipText: String,
-            isEnding: Boolean,
-            isTest: Boolean,
-            targetTimeMs: Long,
-            windowStartMs: Long = 0L
-        ) {
-            val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            ensureLivePillNotificationChannel(context, nm)
-
-            val stampPi = createStampPendingIntent(context, notifId, isEnding, isTest)
-            val openAppPi = createOpenAppPendingIntent(context, notifId)
-            val dismissIntent = Intent(context, InternalReceiver::class.java).apply {
-                action = ACTION_DISMISS_STAMP_NOTIF
-                putExtra("NOTIF_ID", notifId)
-                putExtra("IS_ENDING", isEnding)
-                if (isEnding && targetTimeMs > 0L) {
-                    putExtra("SHIFT_END_MS", targetTimeMs)
-                } else if (!isEnding && targetTimeMs > 0L) {
-                    putExtra("SHIFT_START_MS", targetTimeMs)
-                }
-            }
-            val dismissPi = PendingIntent.getBroadcast(
-                context,
-                notifId + 20,
-                dismissIntent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-            )
-
-            val nowMs = System.currentTimeMillis()
-            val hasTargetTime = targetTimeMs > 0L
-            val remainingMs = targetTimeMs - nowMs
-            val hasFutureCountdown = hasTargetTime && remainingMs > 30_000L
-            val showLiveCountdownInPill = hasFutureCountdown && remainingMs <= LIVE_PILL_COUNTDOWN_WINDOW_MS
-            val defaultWindowStartMs = if (isTest || !hasTargetTime) {
-                nowMs
-            } else {
-                val reminderMins = context.numeronPrefs()
-                    .getInt("reminder_minutes", 15)
-                    .coerceIn(1, 240)
-                targetTimeMs - reminderMins * 60_000L
-            }
-            val effectiveWindowStartMs = when {
-                windowStartMs in 1L until targetTimeMs -> windowStartMs
-                defaultWindowStartMs in 1L until targetTimeMs -> defaultWindowStartMs
-                else -> nowMs
-            }
-
-            val timeoutMs = when {
-                isTest && hasFutureCountdown -> (remainingMs + 60_000L).coerceIn(2L * 60_000L, 15L * 60_000L)
-                isTest -> 2L * 60_000L
-                hasFutureCountdown -> ((targetTimeMs + 30L * 60_000L) - nowMs).coerceIn(30L * 60_000L, 270L * 60_000L)
-                else -> 45L * 60_000L
-            }
-            val accentColor = UiStyleHelper.parseColorCached(UiStyleHelper.notificationStampAccentHex(isEnding))
-            val dismissLabel = DemoModeHelper.str(context, R.string.ui_b288f13a)
-            val actionLabel = fullButtonLabel
-                .lowercase()
-                .replaceFirstChar { if (it.isLowerCase()) it.titlecase() else it.toString() }
-
-            val badgeBitmap = createColoredStampBadgeBitmap(context, accentColor, isEnding)
-            val builder = Notification.Builder(context, CHANNEL_ID_LIVE_PILL)
-                .setSmallIcon(smallIconRes)
-                .setLargeIcon(badgeBitmap)
-                .setContentTitle(contentTitle)
-                .setContentText(subtitleText)
-                .setCategory(Notification.CATEGORY_REMINDER)
-                .setColor(accentColor)
-                .setOngoing(true)
-                .setOnlyAlertOnce(true)
-                .setAutoCancel(true)
-                .setContentIntent(openAppPi)
-                .setTimeoutAfter(timeoutMs)
-                .addExtras(Bundle().apply {
-                    putBoolean("android.requestPromotedOngoing", true)
-                })
-                .addAction(Notification.Action.Builder(null, actionLabel, stampPi).build())
-                .addAction(Notification.Action.Builder(null, dismissLabel, dismissPi).build())
-
-            if (showLiveCountdownInPill) {
-                // Asetetaan lyhyt minuuttilaskuri setShortCriticalText-kenttään, jotta
-                // myös OxygenOS/OnePlus Live Alerts -pilleri näyttää laskurin eikä katkeavaa otsikkoa.
-                val minsLeft = ((remainingMs + 59_999L) / 60_000L).coerceAtLeast(1L)
-                builder
-                    .setShortCriticalText("$minsLeft min")
-                    .setWhen(targetTimeMs)
-                    .setShowWhen(true)
-                    .setUsesChronometer(true)
-                    .setChronometerCountDown(true)
-            } else {
-                builder
-                    .setShortCriticalText(fallbackChipText)
-                    .setShowWhen(false)
-            }
-
-            if (hasTargetTime) {
-                val totalWindowMs = (targetTimeMs - effectiveWindowStartMs).coerceAtLeast(60_000L)
-                val elapsedMs = (nowMs - effectiveWindowStartMs).coerceIn(0L, totalWindowMs)
-                val progressPct = if (!hasFutureCountdown) {
-                    100
-                } else {
-                    ((elapsedMs * 100L) / totalWindowMs).toInt().coerceIn(5, 99)
-                }
-                val progressStyle = Notification.ProgressStyle()
-                    .setStyledByProgress(true)
-                    .setProgress(progressPct)
-                    .setProgressSegments(
-                        listOf(
-                            Notification.ProgressStyle.Segment(100).setColor(accentColor)
-                        )
-                    )
-                builder.setStyle(progressStyle)
-            }
-
-            nm.notify(notifId, builder.build())
-
-            if (hasFutureCountdown) {
-                val nextUpdateMs = if (remainingMs > LIVE_PILL_COUNTDOWN_WINDOW_MS) {
-                    minOf(nowMs + 2L * 60_000L, targetTimeMs - LIVE_PILL_COUNTDOWN_WINDOW_MS)
-                } else {
-                    minOf(nowMs + 60_000L, targetTimeMs)
-                }
-                scheduleLivePillUpdateAlarm(
-                    context = context,
-                    triggerAtMs = maxOf(nowMs + 10_000L, nextUpdateMs),
-                    notifId = notifId,
-                    smallIconRes = smallIconRes,
-                    contentTitle = contentTitle,
-                    subtitleText = subtitleText,
-                    fullButtonLabel = fullButtonLabel,
-                    fallbackChipText = fallbackChipText,
-                    isEnding = isEnding,
-                    isTest = isTest,
-                    targetTimeMs = targetTimeMs,
-                    windowStartMs = effectiveWindowStartMs
-                )
-            } else {
-                cancelLivePillUpdateAlarm(context, notifId)
-            }
-        }
-
-        private fun postCustomStampNotification(
-            context: Context,
-            notifId: Int,
-            smallIconRes: Int,
-            contentTitle: String,
-            subtitleText: String,
-            shortButtonLabel: String,
-            fullButtonLabel: String,
-            isEnding: Boolean,
-            isTest: Boolean
-        ) {
-            val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            ensureNotificationChannel(context, nm)
-
-            val btnBgRes = if (isEnding) R.drawable.bg_notif_btn_out else R.drawable.bg_notif_btn_in
-            val stampPi = createStampPendingIntent(context, notifId, isEnding, isTest)
-            val openAppPi = createOpenAppPendingIntent(context, notifId)
-
-            val collapsedView = RemoteViews(context.packageName, R.layout.notification_stamp_collapsed).apply {
-                setTextViewText(R.id.notifTitleCollapsed, contentTitle)
-                setTextViewText(R.id.notifSubtitleCollapsed, subtitleText)
-                setTextViewText(R.id.btnNotifStampCollapsed, shortButtonLabel)
-                setInt(R.id.btnNotifStampCollapsed, "setBackgroundResource", btnBgRes)
-                setOnClickPendingIntent(R.id.btnNotifStampCollapsed, stampPi)
-            }
-
-            val expandedView = RemoteViews(context.packageName, R.layout.notification_stamp_expanded).apply {
-                setTextViewText(R.id.notifTitle, contentTitle)
-                setTextViewText(R.id.notifSubtitle, subtitleText)
-                setTextViewText(R.id.btnNotifStamp, fullButtonLabel)
-                setInt(R.id.btnNotifStamp, "setBackgroundResource", btnBgRes)
-                setOnClickPendingIntent(R.id.btnNotifStamp, stampPi)
-            }
-
-            val notification = NotificationCompat.Builder(context, CHANNEL_ID)
-                .setSmallIcon(smallIconRes)
-                .setContentTitle(contentTitle)
-                .setContentText(subtitleText)
-                .setStyle(NotificationCompat.DecoratedCustomViewStyle())
-                .setCustomContentView(collapsedView)
-                .setCustomBigContentView(expandedView)
-                .setPriority(NotificationCompat.PRIORITY_HIGH)
-                .setAutoCancel(true)
-                .setContentIntent(openAppPi)
-                .build()
-
-            nm.notify(notifId, notification)
-        }
-
-        private fun postStampNotification(
-            context: Context,
-            notifId: Int,
-            smallIconRes: Int,
-            contentTitle: String,
-            subtitleText: String,
-            shortButtonLabel: String,
-            fullButtonLabel: String,
-            fallbackChipText: String,
-            isEnding: Boolean,
-            isTest: Boolean,
-            targetTimeMs: Long,
-            overrideLivePill: Boolean? = null
-        ) {
-            val useLivePill = overrideLivePill ?: isLivePillEnabled(context)
-            if (Build.VERSION.SDK_INT >= 36 &&
-                useLivePill &&
-                canPostPromotedNotifications(context)
-            ) {
-                postLiveUpdateStampNotification(
-                    context = context,
-                    notifId = notifId,
-                    smallIconRes = smallIconRes,
-                    contentTitle = contentTitle,
-                    subtitleText = subtitleText,
-                    fullButtonLabel = fullButtonLabel,
-                    fallbackChipText = fallbackChipText,
-                    isEnding = isEnding,
-                    isTest = isTest,
-                    targetTimeMs = targetTimeMs
-                )
-            } else {
-                postCustomStampNotification(
-                    context = context,
-                    notifId = notifId,
-                    smallIconRes = smallIconRes,
-                    contentTitle = contentTitle,
-                    subtitleText = subtitleText,
-                    shortButtonLabel = shortButtonLabel,
-                    fullButtonLabel = fullButtonLabel,
-                    isEnding = isEnding,
-                    isTest = isTest
-                )
-            }
-        }
-
-        private fun rescheduleRemindersAsyncSafe(context: Context) {
-            val appCtx = context.applicationContext
-            if (Looper.myLooper() == Looper.getMainLooper()) {
-                AppCoroutines.launchIo {
-                    try {
-                        ShiftReminderScheduler.scheduleShiftReminders(appCtx)
-                    } catch (_: Exception) {
-                    }
-                }
-            } else {
-                try {
-                    ShiftReminderScheduler.scheduleShiftReminders(appCtx)
-                } catch (_: Exception) {
-                }
-            }
-        }
-
-        private fun showReminderNotificationInternal(
-            context: Context,
-            shiftTitle: String,
-            timeStr: String,
-            isEnding: Boolean,
-            isTest: Boolean = false,
-            rescheduleNext: Boolean = true,
-            targetTimeMs: Long = 0L,
-            overrideLivePill: Boolean? = null
-        ) {
-            if (!canPostNotifications(context)) {
-                if (!isTest && rescheduleNext) {
-                    rescheduleRemindersAsyncSafe(context)
-                }
-                return
-            }
-
-            val notifId = when {
-                isTest -> NOTIF_ID_REMINDER_TEST
-                isEnding -> NOTIF_ID_REMINDER_OUT
-                else -> NOTIF_ID_REMINDER_IN
-            }
-            val fullButtonLabel = if (isTest) {
-                DemoModeHelper.str(context, R.string.ui_c9e0d372)
-            } else {
-                DemoModeHelper.str(context, if (isEnding) R.string.stamp_btn_out_caps else R.string.stamp_btn_in_caps)
-            }
-            val shortButtonLabel = if (isTest) {
-                DemoModeHelper.str(context, R.string.ui_0f646037)
-            } else {
-                DemoModeHelper.str(context, if (isEnding) R.string.stamp_short_out_caps else R.string.stamp_short_in_caps)
-            }
-            val contentTitle = DemoModeHelper.str(
-                context,
-                if (isEnding) R.string.notif_shift_ends_at else R.string.notif_shift_starts_at,
-                timeStr
-            )
-
-            val dirTag = DemoModeHelper.str(context, if (isEnding) R.string.stamp_dir_out else R.string.stamp_dir_in)
-            val testSuffix = if (isTest) (DemoModeHelper.str(context, R.string.ui_572210b5)) else ""
-            context.numeronPrefs()
-                .edit()
-                .putLong("last_reminder_sent_ms", System.currentTimeMillis())
-                .putString("last_reminder_sent_label", "$dirTag – $shiftTitle$testSuffix")
-                .apply()
-
-            val fallbackChipText = dirTag
-
-            postStampNotification(
-                context = context,
-                notifId = notifId,
-                smallIconRes = if (isEnding) R.drawable.ic_notif_stamp_out else R.drawable.ic_notif_stamp_in,
-                contentTitle = contentTitle,
-                subtitleText = shiftTitle,
-                shortButtonLabel = shortButtonLabel,
-                fullButtonLabel = fullButtonLabel,
-                fallbackChipText = fallbackChipText,
-                isEnding = isEnding,
-                isTest = isTest,
-                targetTimeMs = targetTimeMs,
-                overrideLivePill = overrideLivePill
-            )
-
-            if (!isTest && rescheduleNext) {
-                rescheduleRemindersAsyncSafe(context)
-            }
-        }
-
-        private fun showForgottenStampGuardNotificationInternal(
-            context: Context,
-            shiftTitle: String,
-            timeStr: String,
-            isEnding: Boolean
-        ) {
-            if (!canPostNotifications(context)) return
-
-            val notifId = if (isEnding) NOTIF_ID_FORGOTTEN_GUARD_OUT else NOTIF_ID_FORGOTTEN_GUARD_IN
-            val contentTitle = DemoModeHelper.str(
-                context,
-                if (isEnding) R.string.notif_guard_title_out else R.string.notif_guard_title_in,
-                timeStr
-            )
-            val subtitleText = DemoModeHelper.str(
-                context,
-                if (isEnding) R.string.notif_guard_sub_out else R.string.notif_guard_sub_in,
-                shiftTitle
-            )
-            val fullButtonLabel = DemoModeHelper.str(
-                context,
-                if (isEnding) R.string.stamp_btn_out_now_caps else R.string.stamp_btn_in_now_caps
-            )
-            val shortButtonLabel = DemoModeHelper.str(
-                context,
-                if (isEnding) R.string.stamp_short_out_caps else R.string.stamp_short_in_caps
-            )
-            val fallbackChipText = DemoModeHelper.str(context, R.string.ui_3494e577)
-
-            postStampNotification(
-                context = context,
-                notifId = notifId,
-                smallIconRes = android.R.drawable.ic_dialog_alert,
-                contentTitle = contentTitle,
-                subtitleText = subtitleText,
-                shortButtonLabel = shortButtonLabel,
-                fullButtonLabel = fullButtonLabel,
-                fallbackChipText = fallbackChipText,
-                isEnding = isEnding,
-                isTest = false,
-                targetTimeMs = 0L
-            )
-        }
-
-        fun canPostNotifications(context: Context): Boolean {
-            val hasPerm = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
-                ContextCompat.checkSelfPermission(
-                    context,
-                    Manifest.permission.POST_NOTIFICATIONS
-                ) == PackageManager.PERMISSION_GRANTED
-            return hasPerm && NotificationManagerCompat.from(context).areNotificationsEnabled()
-        }
-
-        fun showCalendarChangesNotification(context: Context, changes: List<CalendarChangeItem>) {
-            if (changes.isEmpty() || !canPostNotifications(context)) return
-            val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            ensureNotificationChannel(context, nm)
-
-            val summary = CalendarChangeTracker.formatSummary(context, changes)
-            val shownItems = changes.take(6).map { CalendarChangeTracker.formatNotificationLine(context, it) }.toMutableList()
-            if (changes.size > 6) {
-                shownItems.add(
-                    DemoModeHelper.str(context, R.string.notif_cal_more_changes, changes.size - 6)
-                )
-            }
-            val detailsLines = shownItems.joinToString("\n")
-            val hasCalendarRevertible = changes.any { it.calendarId != 0L }
-            val collapsedText = shownItems.firstOrNull()
-                ?: DemoModeHelper.str(
-                    context,
-                    if (hasCalendarRevertible) R.string.ui_957dc1cb else R.string.notif_shifts_updated_sub_fallback
-                )
-
-            // Avaa sovelluksessa muutosten tarkasteluikkunan
-            val manageIntent = Intent(context, MainActivity::class.java).apply {
-                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-                putExtra("OPEN_CALENDAR_CHANGES", true)
-            }
-            val managePi = PendingIntent.getActivity(
-                context,
-                NOTIF_ID_CALENDAR_CHANGES,
-                manageIntent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-            )
-
-            val titleText = DemoModeHelper.str(
-                context,
-                if (hasCalendarRevertible) R.string.notif_cal_updated_title else R.string.notif_shifts_updated_title,
-                summary
-            )
-
-            val builder = NotificationCompat.Builder(context, CHANNEL_ID)
-                .setSmallIcon(android.R.drawable.ic_menu_my_calendar)
-                .setContentTitle(titleText)
-                .setContentText(collapsedText)
-                .setStyle(NotificationCompat.BigTextStyle().bigText(detailsLines))
-                .setPriority(NotificationCompat.PRIORITY_HIGH)
-                .setAutoCancel(true)
-                .setContentIntent(managePi)
-
-            if (hasCalendarRevertible) {
-                val revertAllIntent = Intent(context, InternalReceiver::class.java).apply {
-                    action = ACTION_REVERT_ALL_CALENDAR_CHANGES
-                }
-                val revertAllPi = PendingIntent.getBroadcast(
-                    context,
-                    NOTIF_ID_CALENDAR_CHANGES + 1,
-                    revertAllIntent,
-                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-                )
-                builder
-                    .addAction(android.R.drawable.ic_menu_edit, DemoModeHelper.str(context, R.string.ui_18bbaf38), managePi)
-                    .addAction(android.R.drawable.ic_menu_revert, DemoModeHelper.str(context, R.string.ui_7c373b8f), revertAllPi)
-            } else {
-                builder.addAction(
-                    android.R.drawable.ic_menu_view,
-                    DemoModeHelper.str(context, R.string.notif_shifts_view_changes),
-                    managePi
-                )
-            }
-
-            val notification = builder.build()
-
-            nm.notify(NOTIF_ID_CALENDAR_CHANGES, notification)
-        }
+        fun showCalendarChangesNotification(context: Context, changes: List<CalendarChangeItem>) =
+            ShiftNotificationHelper.showCalendarChangesNotification(context, changes)
 
         fun computeNextOfficeHourSyncMs(nowMs: Long = System.currentTimeMillis()): Long {
             val zone = ZoneId.systemDefault()
@@ -1362,29 +750,8 @@ class ShiftReminderReceiver : BroadcastReceiver() {
             }
         }
 
-        fun showRequestDecisionNotification(context: Context, title: String, body: String, id: Int) {
-            if (!canPostNotifications(context)) return
-            val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            ensureNotificationChannel(context, nm)
-
-            val openIntent = Intent(context, MainActivity::class.java).apply {
-                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-                putExtra("OPEN_REQUESTS", true)
-            }
-            val notifId = 100_000 + (id and 0x7FFF)
-            val pi = PendingIntent.getActivity(
-                context, notifId, openIntent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-            )
-            val notif = NotificationCompat.Builder(context, CHANNEL_ID)
-                .setSmallIcon(android.R.drawable.ic_dialog_info)
-                .setContentTitle(title)
-                .setContentText(body)
-                .setPriority(NotificationCompat.PRIORITY_HIGH)
-                .setAutoCancel(true)
-                .setContentIntent(pi)
-                .build()
-            nm.notify(notifId, notif)
-        }
+        fun showRequestDecisionNotification(context: Context, title: String, body: String, id: Int) =
+            ShiftNotificationHelper.showRequestDecisionNotification(context, title, body, id)
 
         suspend fun syncRequestsAndNotify(context: Context, baseUrl: String): Int {
             if (baseUrl.isBlank()) return 0
@@ -1459,320 +826,6 @@ class ShiftReminderReceiver : BroadcastReceiver() {
             } catch (_: Exception) {
             }
             return sentCount
-        }
-    }
-}
-
-class BackgroundSyncWorker(
-    private val appContext: Context,
-    params: WorkerParameters
-) : CoroutineWorker(appContext, params) {
-
-    companion object {
-        private val MONTH_CACHE_FILE_REGEX = Regex("^vv_month_(\\d{4})_(\\d{1,2})\\.json$")
-    }
-
-    override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
-        if (DemoModeHelper.isDemoEnabled(appContext)) {
-            return@withContext Result.success()
-        }
-
-        val prefs = appContext.numeronPrefs()
-        val rawUser = SecureCredentialManager.getUsername(appContext) ?: ""
-        val rawPass = SecureCredentialManager.getPassword(appContext) ?: ""
-        val baseUrl = UrlNormalizer.getSavedBaseUrl(appContext)
-        val syncCalendar = prefs.getBoolean("sync_calendar_enabled", false)
-        val shiftReminders = prefs.getBoolean("shift_reminders_enabled", true)
-        val forgottenGuard = prefs.getBoolean("forgotten_stamp_guard_enabled", true)
-        val trackRequests = prefs.getBoolean("track_requests", true)
-        val notifyShiftChanges = prefs.getBoolean("notify_shift_changes_enabled", true)
-
-        if (!syncCalendar && !shiftReminders && !forgottenGuard && !trackRequests && !notifyShiftChanges) {
-            ShiftReminderReceiver.ensureBackgroundSyncScheduled(appContext)
-            return@withContext Result.success()
-        }
-
-        if (rawUser.isEmpty() || rawPass.isEmpty() || baseUrl.isEmpty()) {
-            return@withContext Result.failure()
-        }
-
-        val isScheduledSync = tags.contains(ShiftReminderReceiver.TAG_SCHEDULED_SYNC)
-
-        if (BackgroundAuthHelper.isCredentialBlocked(appContext)) {
-            ShiftReminderReceiver.ensureBackgroundSyncScheduled(
-                appContext,
-                forceReplace = true,
-                fromScheduledWorker = isScheduledSync
-            )
-            return@withContext Result.success()
-        }
-
-        val needShifts = syncCalendar || shiftReminders || forgottenGuard || notifyShiftChanges
-        val calId = if (syncCalendar) CalendarSyncHelper.getTargetCalendarId(appContext) else null
-
-        // Tarkistetaan toiveet ensin: jos uusi lomatoive hyväksyttiin, laajennettu 4 kk haku
-        // käynnistyy heti samassa synkronointiajossa.
-        if (trackRequests) {
-            ShiftReminderReceiver.syncRequestsAndNotify(appContext, baseUrl)
-        }
-        val nowBulMs = System.currentTimeMillis()
-        val lastBulMs = prefs.getLong("last_bg_bulletins_sync_ms", 0L)
-        if (lastBulMs <= 0L || (nowBulMs - lastBulMs) >= 12L * 60L * 60L * 1000L) {
-            try {
-                val fetchedBuls = NumeronBulletinsApi.fetchBulletins(appContext)
-                if (fetchedBuls != null) {
-                    prefs.edit().putLong("last_bg_bulletins_sync_ms", nowBulMs).apply()
-                }
-            } catch (_: Exception) {
-            }
-        }
-
-        val syncResult: ShiftSyncCoordinator.SyncResult? = if (needShifts) {
-            val includeExtended = ShiftSyncCoordinator.isExtendedLeaveSyncDue(appContext)
-            ShiftSyncCoordinator.fetchAndParseMonths(
-                context = appContext,
-                baseUrl = baseUrl,
-                includeExtendedLeaves = includeExtended
-            )
-        } else {
-            if (BackgroundAuthHelper.ensureAuthenticatedSession(appContext)) {
-                ShiftSyncCoordinator.SyncResult(emptyList(), emptySet())
-            } else {
-                null
-            }
-        }
-
-        if (syncResult != null) {
-            val detectedChanges = if (needShifts) {
-                val previousShifts = if (!syncCalendar && notifyShiftChanges) {
-                    CalendarSyncHelper.loadCachedShifts(appContext)
-                } else {
-                    null
-                }
-                val mergedShifts = CalendarSyncHelper.mergeAndSaveCachedShifts(
-                    appContext,
-                    syncResult.fetchedMonths,
-                    syncResult.shifts,
-                    updateWidgets = false
-                )
-                val calChanges = if (syncCalendar && calId != null) {
-                    CalendarSyncHelper.syncShiftsToCalendar(
-                        appContext,
-                        calId,
-                        mergedShifts,
-                        syncedMonths = syncResult.fetchedMonths
-                    )
-                } else {
-                    prefs.edit().putLong("last_calendar_sync_ms", System.currentTimeMillis()).apply()
-                    if (previousShifts != null && notifyShiftChanges) {
-                        val localDiff = detectLocalShiftChanges(
-                            previousShifts = previousShifts,
-                            newShifts = mergedShifts,
-                            fetchedMonths = syncResult.fetchedMonths
-                        )
-                        if (localDiff.isNotEmpty()) {
-                            CalendarChangeTracker.mergeChanges(appContext, localDiff)
-                        }
-                        localDiff
-                    } else {
-                        emptyList()
-                    }
-                }
-                ShiftReminderScheduler.scheduleShiftReminders(appContext, calId)
-                calChanges
-            } else {
-                ShiftReminderScheduler.scheduleShiftReminders(appContext, calId)
-                emptyList()
-            }
-
-            if (detectedChanges.isNotEmpty() && notifyShiftChanges) {
-                ShiftReminderReceiver.showCalendarChangesNotification(appContext, detectedChanges)
-            }
-            prefs.edit()
-                .putLong("last_valid_session_ms", System.currentTimeMillis())
-                .apply()
-            cleanupAppCaches(appContext)
-            ShiftWidgetProvider.updateAllWidgets(appContext)
-            QuickStampTileService.requestTileUpdate(appContext)
-            ShiftReminderReceiver.ensureBackgroundSyncScheduled(
-                appContext,
-                forceReplace = true,
-                fromScheduledWorker = isScheduledSync
-            )
-            Result.success()
-        } else {
-            if (runAttemptCount >= 3 || BackgroundAuthHelper.isCredentialBlocked(appContext)) {
-                ShiftReminderReceiver.ensureBackgroundSyncScheduled(
-                    appContext,
-                    forceReplace = true,
-                    fromScheduledWorker = isScheduledSync
-                )
-                // Ajastetussa työssä palautetaan success, jottei WorkManager peruuta APPEND_OR_REPLACE-ketjun seuraavaa synkkaa
-                if (isScheduledSync) Result.success() else Result.failure()
-            } else {
-                Result.retry()
-            }
-        }
-    }
-
-    private fun detectLocalShiftChanges(
-        previousShifts: List<WorkShift>,
-        newShifts: List<WorkShift>,
-        fetchedMonths: Set<YearMonth>
-    ): List<CalendarChangeItem> {
-        if (fetchedMonths.isEmpty()) return emptyList()
-        val zone = ZoneId.systemDefault()
-        val today = LocalDate.now()
-
-        fun shiftKey(ws: WorkShift): String =
-            "${ws.start.toLocalDate()}|${if (ws.isAllDayLeave) "L" else "W"}"
-
-        fun toEpochMs(ws: WorkShift): Pair<Long, Long> {
-            return if (ws.isAllDayLeave) {
-                val s = ws.start.toLocalDate().atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
-                val e = ws.end.toLocalDate().atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
-                s to e
-            } else {
-                val s = ws.start.atZone(zone).toInstant().toEpochMilli()
-                val e = ws.end.atZone(zone).toInstant().toEpochMilli()
-                s to e
-            }
-        }
-
-        fun inScope(ws: WorkShift): Boolean {
-            val d = ws.start.toLocalDate()
-            return !d.isBefore(today) && YearMonth.from(d) in fetchedMonths
-        }
-
-        val prevMap = previousShifts.filter(::inScope).groupBy(::shiftKey)
-        val newMap = newShifts.filter(::inScope).groupBy(::shiftKey)
-        val allKeys = (prevMap.keys + newMap.keys).sorted()
-        val changes = mutableListOf<CalendarChangeItem>()
-
-        for (key in allKeys) {
-            val prevList = prevMap[key].orEmpty().sortedBy { it.start }
-            val newList = newMap[key].orEmpty().sortedBy { it.start }
-            val maxLen = maxOf(prevList.size, newList.size)
-            for (i in 0 until maxLen) {
-                val p = prevList.getOrNull(i)
-                val n = newList.getOrNull(i)
-                when {
-                    p == null && n != null -> {
-                        val (sMs, eMs) = toEpochMs(n)
-                        changes.add(
-                            CalendarChangeItem(
-                                id = "local_${UUID.randomUUID()}",
-                                type = ChangeType.ADDED,
-                                calendarId = 0L,
-                                eventId = null,
-                                title = n.title,
-                                startMs = sMs,
-                                endMs = eMs,
-                                isAllDay = n.isAllDayLeave,
-                                location = n.location,
-                                description = n.description
-                            )
-                        )
-                    }
-                    p != null && n == null -> {
-                        val (sMs, eMs) = toEpochMs(p)
-                        changes.add(
-                            CalendarChangeItem(
-                                id = "local_${UUID.randomUUID()}",
-                                type = ChangeType.REMOVED,
-                                calendarId = 0L,
-                                eventId = null,
-                                title = p.title,
-                                startMs = sMs,
-                                endMs = eMs,
-                                isAllDay = p.isAllDayLeave,
-                                location = p.location,
-                                description = p.description,
-                                prevTitle = p.title,
-                                prevStartMs = sMs,
-                                prevEndMs = eMs,
-                                prevIsAllDay = p.isAllDayLeave,
-                                prevLocation = p.location,
-                                prevDescription = p.description
-                            )
-                        )
-                    }
-                    p != null && n != null -> {
-                        val changed = p.start != n.start ||
-                            p.end != n.end ||
-                            p.title.trim() != n.title.trim() ||
-                            p.location.trim() != n.location.trim()
-                        if (changed) {
-                            val (psMs, peMs) = toEpochMs(p)
-                            val (nsMs, neMs) = toEpochMs(n)
-                            changes.add(
-                                CalendarChangeItem(
-                                    id = "local_${UUID.randomUUID()}",
-                                    type = ChangeType.MODIFIED,
-                                    calendarId = 0L,
-                                    eventId = null,
-                                    title = n.title,
-                                    startMs = nsMs,
-                                    endMs = neMs,
-                                    isAllDay = n.isAllDayLeave,
-                                    location = n.location,
-                                    description = n.description,
-                                    prevTitle = p.title,
-                                    prevStartMs = psMs,
-                                    prevEndMs = peMs,
-                                    prevIsAllDay = p.isAllDayLeave,
-                                    prevLocation = p.location,
-                                    prevDescription = p.description
-                                )
-                            )
-                        }
-                    }
-                }
-            }
-        }
-        return changes
-    }
-
-    private fun cleanupAppCaches(context: Context) {
-        try {
-            val nowMs = System.currentTimeMillis()
-            val sevenDaysMs = 7L * 24L * 60L * 60L * 1000L
-            val twentyFourMonthsAgo = LocalDate.now().minusMonths(24)
-
-            // 1. Poista yli 7 päivää vanhat jaetut vuorolistakuvat
-            val shareDir = File(context.cacheDir, "shared_schedules")
-            if (shareDir.exists() && shareDir.isDirectory) {
-                shareDir.listFiles()?.forEach { f ->
-                    if (f.isFile && (nowMs - f.lastModified()) > sevenDaysMs) {
-                        f.delete()
-                    }
-                }
-            }
-
-            // 1b. Arkistoi päättyneet menneet kuukaudet pysyvään vuosiarkistoon
-            YearlyArchiveStore.archiveCompletedCachedMonths(context)
-
-            // 2. Poista yli 24 kuukautta vanhat kuukausivälimuistit (vv_month_YYYY_M(M).json) ja vanhat .tmp-tiedostot
-            context.cacheDir.listFiles()?.forEach { f ->
-                if (!f.isFile) return@forEach
-                if (f.name.endsWith(".tmp") && (nowMs - f.lastModified()) > sevenDaysMs) {
-                    f.delete()
-                    return@forEach
-                }
-                val m = MONTH_CACHE_FILE_REGEX.matchEntire(f.name) ?: return@forEach
-                val y = m.groupValues[1].toIntOrNull() ?: return@forEach
-                val mo = m.groupValues[2].toIntOrNull() ?: return@forEach
-                val ymDate = try { LocalDate.of(y, mo, 1) } catch (_: Exception) { null }
-                if (ymDate != null && ymDate.isBefore(twentyFourMonthsAgo)) {
-                    if (YearlyArchiveStore.ensureMonthArchivedBeforeDelete(context, y, mo)) {
-                        f.delete()
-                    }
-                }
-            }
-
-            // 3. Kaksitasoisen saldoseurannan huolto (60 pv jäädytys / 730 pv vanheneminen)
-            PeriodBalanceManager.runMaintenance(context)
-        } catch (_: Exception) {
         }
     }
 }

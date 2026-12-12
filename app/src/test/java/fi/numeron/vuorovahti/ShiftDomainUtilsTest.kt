@@ -1,0 +1,69 @@
+package fi.numeron.vuorovahti
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.time.LocalDate
+import java.time.ZoneId
+
+class ShiftDomainUtilsTest {
+
+    private val helsinkiZone = ZoneId.of("Europe/Helsinki")
+
+    @Test
+    fun shiftDurationMinutes_handlesSameDayAndOvernight() {
+        assertEquals(480, ShiftDomainUtils.shiftDurationMinutes(7 * 60, 15 * 60))
+        assertEquals(600, ShiftDomainUtils.shiftDurationMinutes(21 * 60, 7 * 60))
+    }
+
+    @Test
+    fun shiftDurationMinutes_handlesHelsinkiDstTransitions() {
+        val springEve = LocalDate.of(2026, 3, 28)
+        assertEquals(540, ShiftDomainUtils.shiftDurationMinutes(springEve, 21 * 60, 7 * 60, helsinkiZone))
+
+        val autumnEve = LocalDate.of(2026, 10, 24)
+        assertEquals(660, ShiftDomainUtils.shiftDurationMinutes(autumnEve, 21 * 60, 7 * 60, helsinkiZone))
+    }
+
+    @Test
+    fun classifyShift_distinguishesMorningEveningAndNight() {
+        assertEquals(ShiftDomainUtils.ShiftCategory.MORNING, ShiftDomainUtils.classifyShift(7 * 60, 15 * 60))
+        assertEquals(ShiftDomainUtils.ShiftCategory.EVENING, ShiftDomainUtils.classifyShift(13 * 60, 21 * 60))
+        assertEquals(ShiftDomainUtils.ShiftCategory.NIGHT, ShiftDomainUtils.classifyShift(21 * 60, 7 * 60))
+    }
+
+    @Test
+    fun bundleConsecutiveDisplayShifts_mergesTouchingParts() {
+        val part1 = CalendarDisplayShift("7:00", "11:00", 7 * 60, 11 * 60, "Osasto A", "Aamu", "Hoitaja", "Osasto A")
+        val part2 = CalendarDisplayShift("11:00", "15:00", 11 * 60, 15 * 60, "Osasto B", "Aamu", "Hoitaja", "Osasto B")
+        val bundled = ShiftDomainUtils.bundleConsecutiveDisplayShifts(listOf(part2, part1))
+        assertEquals(1, bundled.size)
+        assertTrue(bundled.first().isBundled)
+        assertEquals("7:00", bundled.first().primary.startText)
+        assertEquals("15:00", bundled.first().primary.endText)
+        assertEquals(2, bundled.first().parts.size)
+    }
+
+    @Test
+    fun isOtherLocation_detectsDifferentUnitAndIgnoresSameUnit() {
+        assertFalse(ShiftDomainUtils.isOtherLocation("Osasto B", "1234 Osasto B"))
+        assertTrue(ShiftDomainUtils.isOtherLocation("Osasto B", "Osasto C"))
+    }
+
+    @Test
+    fun formatHelpers_formatDecimalsAndClockMinutes() {
+        assertEquals("1 234,5", ShiftDomainUtils.formatDecimal(1234.5, en = false, decimals = 1))
+        assertEquals("1 234.5", ShiftDomainUtils.formatDecimal(1234.5, en = true, decimals = 1))
+        assertEquals("7:05", ShiftDomainUtils.formatClockMinutes(7 * 60 + 5))
+        assertEquals("0:00", ShiftDomainUtils.formatClockMinutes(24 * 60))
+    }
+
+    @Test
+    fun resolvePeriodRange_spansExactly21Days() {
+        val anchor = LocalDate.of(2026, 1, 5)
+        val range = ShiftDomainUtils.resolvePeriodRange(LocalDate.of(2026, 1, 18), anchor)
+        assertEquals(LocalDate.of(2026, 1, 5), range.start)
+        assertEquals(LocalDate.of(2026, 1, 25), range.end)
+    }
+}

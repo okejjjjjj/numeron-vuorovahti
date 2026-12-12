@@ -94,7 +94,6 @@
     <string name="ui_7dce5428">Search shifts and free weekends</string>
     <string name="ui_100fa311">Set organization in Settings</string>
     <string name="ui_317a4389">Could not load</string>
-    <string name="ui_9a72d734">sh</string>
     <string name="ui_12b7fd53">SL cred.</string>
     <string name="ui_949e0355">Removes saved comparison hours and balance tracking for this period only. Shifts and hours in the calendar remain unchanged.</string>
     <string name="ui_5a92e504">Overwrites saved comparison hours for this period with the currently loaded hours and resets the balance difference to ±0.</string>
@@ -552,8 +551,6 @@
     <string name="period_balance_title">Period balance: %1$s</string>
     <string name="period_balance_sick_note"> (incl. %1$d sick leave credited: %2$s h)</string>
     <string name="period_balance_detail">Published period: %1$s h  •  Credited total: %2$s h%3$s</string>
-    <string name="grid_sick_credited_tag"> • %1$d SL credited</string>
-    <string name="grid_plan_hours">Plan %1$s h</string>
     <string name="grid_balance_short">Bal %1$s</string>
     <string name="search_wk_free_weekend">Wk %1$d • Sat &amp; Sun off</string>
     <string name="short_rest_banner">Short rest: %1$s since previous shift</string>
@@ -1293,4 +1290,19 @@
     <string name="period_other_req_count_many">%1$d requests</string>
     <string name="period_other_req_busy_tag">Busy</string>
     <string name="period_other_req_tap_hint">Tap a day to view details or submit a request.</string>
+    <string name="grid_sick_badge_short">+SL</string>
+    <string name="search_filter_off_streak">3+ days off</string>
+    <string name="search_filter_night_streaks">Night streaks</string>
+    <string name="search_filter_free_holidays">Free holidays</string>
+    <string name="search_off_streak_sub">%1$d consecutive days off</string>
+    <string name="search_night_streak_sub">%1$d consecutive night shifts</string>
+    <string name="search_free_holiday_sub">Day off • %1$s</string>
+    <string name="search_empty_off_streak">No 3+ day breaks found in this range.</string>
+    <string name="search_empty_night_streaks">No night shift streaks found in this range.</string>
+    <string name="search_empty_free_holidays">No free public holidays found in this range.</string>
+    <string name="yearly_tax_header">TAX DEDUCTION SUMMARY</string>
+    <string name="yearly_tax_copy_btn">Copy</string>
+    <string name="yearly_tax_months_days">%1$d active mo • %2$d commute days</string>
+    <string name="yearly_tax_copied_toast">Commute summary copied to clipboard</string>
+    <string name="yearly_tax_copy_text">Commute %1$d: %2$d active months, %3$d commute days, total %4$s (round trip)</string>
 </resources>

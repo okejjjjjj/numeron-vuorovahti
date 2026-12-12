@@ -158,8 +158,6 @@ object UiStyleHelper {
     fun hairlineHex(context: Context): String = pickSurface(context, "#1C0F172A", "#1BFFFFFF", "#1EFFFFFF")
     fun gridDividerHex(context: Context): String = pickSurface(context, "#140F172A", "#15FFFFFF", "#17FFFFFF")
     fun weekendCellHex(context: Context): String = pickSurface(context, "#F3F7FD", "#060A10", "#101926")
-    fun pastCellHex(context: Context): String = pickSurface(context, "#F1F5F9", "#030508", "#0C131D")
-    fun pastWeekendCellHex(context: Context): String = pickSurface(context, "#E8F0FC", "#05080D", "#0E1621")
     fun otherMonthCellHex(context: Context): String = pickSurface(context, "#E9EEF5", "#020305", "#090F17")
     fun periodBarStartHex(context: Context): String = pickSurface(context, "#E2EEF7", "#0E1622", "#152233")
     fun periodBarMidHex(context: Context): String = pickSurface(context, "#E8EEF5", "#080D14", "#101A28")
@@ -248,12 +246,6 @@ object UiStyleHelper {
         3 -> if (isLight(context)) "#C49222" else "#E3BC54"
         2 -> if (isLight(context)) "#7D8FA3" else "#BAC8D9"
         else -> if (isLight(context)) "#B56E3E" else "#D49263"
-    }
-
-    fun medalRibbonHex(context: Context, tier: Int): String = when (tier) {
-        3 -> if (isLight(context)) "#9E4B4B" else "#C97878"
-        2 -> if (isLight(context)) "#2B74A6" else "#5CA4D6"
-        else -> if (isLight(context)) "#2D6F56" else "#63A689"
     }
 
     fun medalRibbonColors(context: Context, styleKey: String, tier: Int): Pair<String, String> = when (styleKey) {

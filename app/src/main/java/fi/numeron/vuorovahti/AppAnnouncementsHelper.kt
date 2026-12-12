@@ -31,7 +31,7 @@ import java.time.YearMonth
 internal object AppAnnouncementsHelper {
 
     // Vaihda falseksi (tai aja `python3 patch.py --remove-test-menu`) poistaaksesi piilotetun testitoiminnon.
-    const val ENABLE_TEST_MENU = true
+    const val ENABLE_TEST_MENU = false
 
     private const val PREF_HIDDEN_IDS = "hidden_app_announcement_ids"
     private const val PREF_SEEN_IDS = "seen_app_announcement_ids"

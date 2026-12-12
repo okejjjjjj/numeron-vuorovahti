@@ -1,15 +1,15 @@
 # Tietosuojaseloste – Numeron Vuorovahti
 
-*Päivitetty: 6.12.2026*  
+*Päivitetty: 12.12.2026*  
 *English version below — [Privacy Policy](#privacy-policy--numeron-vuorovahti)*
 
 Numeron Vuorovahti on itsenäinen kolmannen osapuolen asiakassovellus. Sovellus ei kerää, tallenna omille palvelimille tai luovuta käyttäjien henkilökohtaisia tietoja kehittäjälle tai kolmansille osapuolille.
 
 ## Käsiteltävät tiedot ja paikallinen tallennus
 
-* **Kirjautumistiedot ja istuntoevästeet:** Käyttäjätunnus, salasana ja kirjautumisistunto tallennetaan ainoastaan käyttäjän omalle laitteelle salatussa muodossa (`Android Keystore` / `EncryptedSharedPreferences`, AES-256). Sovelluksen pilvivarmuuskopiointi ja laitesiirto on estetty (`allowBackup="false"`), eikä tietoihin ole pääsyä sovelluksen ulkopuolelta.
-* **Paikallinen välimuisti ja asetukset:** Työvuorot, leimaushistoria, toiveet, tiedotteet, 3 viikon jaksojen saldovertailut sekä sovelluksen asetukset tallennetaan vain laitteen yksityiseen sovellusmuistiin käyttökokemuksen ja muistutusten toiminnan varmistamiseksi.
-* **Jaettavat työvuorolistat:** Jos käyttäjä jakaa työvuorolistansa kuvana (PNG), väliaikainen kuvatiedosto luodaan sovelluksen omaan välimuistiin (`FileProvider`) ja jaetaan vain käyttäjän valitsemalle kohteelle. Vanhat väliaikaiset jakokuvat poistetaan automaattisesti.
+* **Kirjautumistiedot ja istuntoevästeet:** Käyttäjätunnus, salasana ja kirjautumisistunto tallennetaan ainoastaan käyttäjän omalle laitteelle laitteistopohjaisella `Android Keystore` -salauksella (AES-256-GCM). Sovelluksen pilvivarmuuskopiointi ja laitesiirto on estetty (`allowBackup="false"`), eikä tietoihin ole pääsyä sovelluksen ulkopuolelta.
+* **Paikallinen välimuisti, vuosiarkisto ja asetukset:** Työvuorot, leimaushistoria, toiveet, tiedotteet, 3 viikon jaksojen saldovertailut, omat muistiinpanot ja kertakorvaukset, pysyvä vuosiarkisto (`vv_yearly_archive.json`), vuosikohtainen listamuutosloki, työmatkakilometrit ja palkka-asetukset tallennetaan vain laitteen yksityiseen sovellusmuistiin.
+* **Paikallinen varmuuskopiointi ja viennit:** Käyttäjä voi halutessaan viedä asetuksensa, muistiinpanonsa, saldopohjansa ja vuosiarkistonsa paikallisena JSON-varmuuskopiona (ilman salasanoja, käyttäjätunnuksia tai istuntoevästeitä) tai jakaa työvuoro- ja vuosikoosteita CSV-, PDF- tai PNG-muodossa. Väliaikaiset jakotiedostot luodaan sovelluksen omaan välimuistiin (`FileProvider`), jaetaan vain käyttäjän valitsemalle kohteelle ja vanhat jakotiedostot siivotaan automaattisesti.
 
 ## Käyttöoikeudet
 
@@ -25,7 +25,7 @@ Sovellus ei sisällä mainoksia eikä käytä analytiikka-, telemetria- tai seur
 
 ## Tietojen poistaminen
 
-Käyttäjä voi poistaa kaikki laitteelle tallennetut tiedot, välimuistit, saldohistorian ja kirjautumistiedot milloin tahansa:
+Käyttäjä voi poistaa kaikki laitteelle tallennetut tiedot, välimuistit, vuosiarkiston, saldohistorian ja kirjautumistiedot milloin tahansa:
 
 1. Sovelluksen sisältä: **Asetukset → Yleiset → Poista kaikki tietoni sovelluksesta** (samalla voi halutessaan poistaa sovelluksen Google Kalenteriin lisäämät tulevat merkinnät).
 2. Laitteen asetuksista tyhjentämällä sovelluksen tiedot tai poistamalla sovelluksen laitteesta.
@@ -35,21 +35,21 @@ Käyttäjä voi poistaa kaikki laitteelle tallennetut tiedot, välimuistit, sald
 * **Sovellus:** Numeron Vuorovahti (`com.numeron_vuorovahti`)
 * **Kehittäjä:** Musju
 * **Sähköposti:** jukka.mustonen[at]gmail.com
-* **Päivitetty:** 6.12.2026
+* **Päivitetty:** 12.12.2026
 
 ---
 
 # Privacy Policy – Numeron Vuorovahti
 
-*Last updated: December 6, 2026*
+*Last updated: December 12, 2026*
 
 Numeron Vuorovahti is an independent third-party client application. The app does not collect, store on developer servers, or share users' personal data with the developer or third parties.
 
 ## Data Processed & Local Storage
 
-* **Login credentials and session cookies:** Your username, password, and session data are stored exclusively on your own device in encrypted form (`Android Keystore` / `EncryptedSharedPreferences`, AES-256). Cloud backups and device-to-device data transfers are disabled (`allowBackup="false"`), and this data cannot be accessed from outside the app.
-* **Local cache and settings:** Work shifts, stamp history, shift requests, bulletins, 3-week period balance baselines, and app preferences are stored solely in the app's private on-device storage to provide fast loading and local reminders.
-* **Shared schedules:** When you choose to share a schedule as an image (PNG), a temporary file is generated in the app's private cache (`FileProvider`) and shared only with the target you select. Old temporary share images are cleaned up automatically.
+* **Login credentials and session cookies:** Your username, password, and session data are stored exclusively on your own device encrypted with hardware-backed `Android Keystore` (AES-256-GCM). Cloud backups and device-to-device data transfers are disabled (`allowBackup="false"`), and this data cannot be accessed from outside the app.
+* **Local cache, yearly archive, and settings:** Work shifts, stamp history, shift requests, bulletins, 3-week period balance baselines, personal day notes and compensations, the persistent yearly shift archive (`vv_yearly_archive.json`), yearly schedule change log, commute distances, and salary settings are stored solely in the app's private on-device storage.
+* **Local backups and exports:** You may optionally export your settings, notes, balance baselines, and yearly archive as a local JSON backup (never including passwords, usernames, or session cookies), or export shift schedules and yearly reports as CSV, PDF, or PNG files. Temporary share files are created in the app's private cache (`FileProvider`), shared only with the target you choose, and cleaned up automatically.
 
 ## Permissions
 
@@ -65,7 +65,7 @@ The app contains no advertisements and does not use analytics, telemetry, or tra
 
 ## Data Deletion
 
-You can delete all locally stored data, caches, balance history, and login credentials at any time:
+You can delete all locally stored data, caches, yearly archive, balance history, and login credentials at any time:
 
 1. Inside the app: **Settings → General → Delete all my data from the app** (with an option to also remove upcoming events synced to Google Calendar).
 2. Via Android device settings by clearing app storage or uninstalling the application.
@@ -75,4 +75,4 @@ You can delete all locally stored data, caches, balance history, and login crede
 * **Application:** Numeron Vuorovahti (`com.numeron_vuorovahti`)
 * **Developer:** Musju
 * **Email:** jukka.mustonen[at]gmail.com
-* **Last updated:** December 6, 2026
+* **Last updated:** December 12, 2026

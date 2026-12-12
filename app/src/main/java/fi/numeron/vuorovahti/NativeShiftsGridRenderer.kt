@@ -344,6 +344,24 @@ internal fun NativeShiftsView.renderCalendarGridInternal() {
                             marginStart = dp(5)
                         }
                     )
+                    if (periodBalance.creditedSickDays > 0) {
+                        val (sBg, sBd, sFg) = UiStyleHelper.negativeColors(context)
+                        val slPill = TextView(context).apply {
+                            text = DemoModeHelper.str(context, R.string.grid_sick_badge_short)
+                            setTextColor(UiStyleHelper.parseColorCached(sFg))
+                            UiStyleHelper.applyCappedTextSize(this, 9f)
+                            setTypeface(typeface, Typeface.BOLD)
+                            maxLines = 1
+                            background = UiStyleHelper.hairlineBg(context, sBg, 99f, sBd)
+                            setPadding(dp(5), dp(1), dp(5), dp(1))
+                        }
+                        rightBox.addView(
+                            slPill,
+                            LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
+                                marginStart = dp(4)
+                            }
+                        )
+                    }
                 }
                 topLine.addView(
                     rightBox,

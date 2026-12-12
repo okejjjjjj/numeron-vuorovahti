@@ -89,6 +89,11 @@ data class PeriodOtherRequestsSummary(
     val days: List<PeriodOtherRequestDay>
 )
 
+data class PeriodDayListResult(
+    val summary: PeriodOtherRequestsSummary,
+    val entriesByWeekMonday: Map<LocalDate, List<DayListEntry>>
+)
+
 
 object NumeronParser {
 
@@ -907,12 +912,12 @@ object NumeronParser {
             .sortedBy { it.date }
     }
 
-    suspend fun fetchPeriodOtherRequests(
+    suspend fun fetchPeriodDayListWithOtherRequests(
         context: Context,
         baseUrl: String,
         periodStart: LocalDate,
         periodEnd: LocalDate
-    ): PeriodOtherRequestsSummary? {
+    ): PeriodDayListResult? {
         if (baseUrl.isBlank()) return null
         val mondays = ArrayList<LocalDate>(4)
         var mon = periodStart.with(DayOfWeek.MONDAY)
@@ -925,11 +930,20 @@ object NumeronParser {
             ?: return null
 
         val countsByDate = LinkedHashMap<LocalDate, Int>()
+        val entriesByWeekMonday = LinkedHashMap<LocalDate, List<DayListEntry>>()
         var deptTitle = ""
-        for (html in pages) {
-            if (html.isNullOrBlank()) continue
-            val entries = parseDayListRangeHtml(html)
-            for (entry in entries) {
+        pages.forEachIndexed { idx, html ->
+            if (html.isNullOrBlank()) return@forEachIndexed
+            val wkMon = mondays.getOrNull(idx) ?: return@forEachIndexed
+            val wkSun = wkMon.plusDays(6)
+            val parsed = parseDayListRangeHtml(html)
+            val weekEntries = parsed
+                .filter { !it.date.isBefore(wkMon) && !it.date.isAfter(wkSun) }
+                .sortedBy { it.date }
+            if (weekEntries.isNotEmpty()) {
+                entriesByWeekMonday[wkMon] = weekEntries
+            }
+            for (entry in parsed) {
                 if (entry.date.isBefore(periodStart) || entry.date.isAfter(periodEnd)) continue
                 if (deptTitle.isEmpty() && entry.otherDepartmentTitle.isNotBlank()) {
                     deptTitle = entry.otherDepartmentTitle
@@ -943,11 +957,22 @@ object NumeronParser {
         val sortedDays = countsByDate.entries
             .sortedBy { it.key }
             .map { PeriodOtherRequestDay(date = it.key, totalCount = it.value) }
-        return PeriodOtherRequestsSummary(
-            departmentTitle = deptTitle,
-            days = sortedDays
+        return PeriodDayListResult(
+            summary = PeriodOtherRequestsSummary(
+                departmentTitle = deptTitle,
+                days = sortedDays
+            ),
+            entriesByWeekMonday = entriesByWeekMonday
         )
     }
+
+    suspend fun fetchPeriodOtherRequests(
+        context: Context,
+        baseUrl: String,
+        periodStart: LocalDate,
+        periodEnd: LocalDate
+    ): PeriodOtherRequestsSummary? =
+        fetchPeriodDayListWithOtherRequests(context, baseUrl, periodStart, periodEnd)?.summary
 
     fun formatShiftBannerLines(rawName: String): Pair<String, String> {
         val parsed = parseShiftText(rawName)

@@ -1,6 +1,8 @@
 package fi.numeron.vuorovahti
 
 import android.content.Context
+import android.content.ClipboardManager
+import android.content.ClipData
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Typeface
@@ -1259,6 +1261,74 @@ object YearlyReportHelper {
                         }
                     )
                     commuteBox.addView(totalRow)
+
+                    // OmaVero-matkakuluyhteenveto (työssäolokuukaudet, matkapäivät ja kokonaiskilometrit + kopiointi)
+                    val workedMonths = report.extras?.monthlyMinutes?.count { it > 0 }?.takeIf { it > 0 }
+                        ?: report.coveredMonths.coerceAtLeast(1)
+                    val commuteDays = commuteEntries.sumOf { it.first.workedDays }
+                    val grandKmStr = formatKm(grandTotalKm, en)
+                    val (taxBg, taxBd, taxFg) = UiStyleHelper.infoColors(context)
+                    val taxFgCol = UiStyleHelper.parseColorCached(taxFg)
+                    val taxBox = LinearLayout(context).apply {
+                        orientation = HORIZONTAL
+                        gravity = Gravity.CENTER_VERTICAL
+                        background = UiStyleHelper.hairlineBg(context, taxBg, 9f, taxBd)
+                        setPadding(dp(10), dp(7), dp(8), dp(7))
+                    }
+                    val taxCol = LinearLayout(context).apply { orientation = VERTICAL }
+                    taxCol.addView(
+                        TextView(context).apply {
+                            text = DemoModeHelper.str(context, R.string.yearly_tax_header)
+                            setTextColor(taxFgCol)
+                            setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f)
+                            setTypeface(typeface, Typeface.BOLD)
+                            isAllCaps = true
+                            letterSpacing = 0.05f
+                        }
+                    )
+                    taxCol.addView(
+                        TextView(context).apply {
+                            text = DemoModeHelper.str(context, R.string.yearly_tax_months_days, workedMonths, commuteDays) + " • $grandKmStr"
+                            setTextColor(primaryColor)
+                            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                            setTypeface(typeface, Typeface.BOLD)
+                            setPadding(0, dp(2), 0, 0)
+                            UiStyleHelper.applyTabularNums(this)
+                        }
+                    )
+                    taxBox.addView(taxCol, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(8) })
+                    taxBox.addView(
+                        TextView(context).apply {
+                            text = DemoModeHelper.str(context, R.string.yearly_tax_copy_btn)
+                            setTextColor(taxFgCol)
+                            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+                            setTypeface(typeface, Typeface.BOLD)
+                            background = UiStyleHelper.rippleHairlineBg(context, UiStyleHelper.cardHex(context), 99f, strokeHex = taxBd)
+                            setPadding(dp(9), dp(4), dp(9), dp(4))
+                            setOnClickListener {
+                                UiStyleHelper.performTickHaptic(it)
+                                val copyTxt = DemoModeHelper.str(
+                                    context,
+                                    R.string.yearly_tax_copy_text,
+                                    report.year,
+                                    workedMonths,
+                                    commuteDays,
+                                    grandKmStr
+                                )
+                                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                cm?.setPrimaryClip(ClipData.newPlainText("OmaVero", copyTxt))
+                                Toast.makeText(
+                                    context,
+                                    DemoModeHelper.str(context, R.string.yearly_tax_copied_toast),
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }
+                        }
+                    )
+                    commuteBox.addView(
+                        taxBox,
+                        LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) }
+                    )
                     contentHost.addView(commuteBox, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) })
                 }
             } else {

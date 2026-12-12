@@ -49,6 +49,7 @@ class QuickStampTileService : TileService() {
             putExtra("AUTO_STAMP", true)
             putExtra("IS_ENDING", isEnding)
             putExtra("IS_TEST", false)
+            putExtra("CONFIRM_OFF_HOURS", true)
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             val pi = PendingIntent.getActivity(

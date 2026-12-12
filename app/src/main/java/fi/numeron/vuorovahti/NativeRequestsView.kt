@@ -854,7 +854,7 @@ class NativeRequestsView(
                     }
                 }
                 val gDec = gApp + gPart + gRej
-                if (gDec > 0) {
+                if (gDec > 0 && statusFilterCode == null) {
                     val gPct = (((gApp + gPart * 0.5) / gDec.toDouble()) * 100.0).roundToInt().coerceIn(0, 100)
                     val (pBg, pBd, pFg) = when {
                         gPct >= 75 -> posColors

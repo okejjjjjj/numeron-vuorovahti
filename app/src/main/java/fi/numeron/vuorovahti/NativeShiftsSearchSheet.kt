@@ -220,6 +220,9 @@ internal fun NativeShiftsView.showShiftSearchSheet() {
     var selectedFilter = "FREE_WEEKENDS"
     val filterDefs = listOf(
         "FREE_WEEKENDS" to DemoModeHelper.str(context, R.string.ui_fba74a9e),
+        "OFF_STREAK_3" to DemoModeHelper.str(context, R.string.search_filter_off_streak),
+        "NIGHT_STREAK" to DemoModeHelper.str(context, R.string.search_filter_night_streaks),
+        "FREE_HOLIDAYS" to DemoModeHelper.str(context, R.string.search_filter_free_holidays),
         "MORNING" to DemoModeHelper.str(context, R.string.ui_7aa8f1bd),
         "EVENING" to DemoModeHelper.str(context, R.string.ui_cd7d34c7),
         "NIGHT" to DemoModeHelper.str(context, R.string.ui_98f9b672),
@@ -519,6 +522,123 @@ internal fun NativeShiftsView.showShiftSearchSheet() {
                 val sub = DemoModeHelper.str(context, R.string.search_wk_free_weekend, wk)
                 rows.add(SearchRow(s, title, sub, UiStyleHelper.positiveAccentHex(context)))
             }
+        } else if (selectedFilter == "OFF_STREAK_3") {
+            val anchorMonday = ShiftDomainUtils.resolvePeriodAnchorMonday(context)
+            val scheduledPeriodIndices = HashSet<Long>()
+            var minStart: LocalDate? = null
+            var maxEnd: LocalDate? = null
+            for ((d, day) in loadedDaysMap) {
+                if (day.shifts.isNotEmpty() || day.absences.isNotEmpty()) {
+                    val pr = resolvePeriodRange(d, anchorMonday)
+                    scheduledPeriodIndices.add(pr.index)
+                    if (minStart == null || pr.start.isBefore(minStart)) minStart = pr.start
+                    if (maxEnd == null || pr.end.isAfter(maxEnd)) maxEnd = pr.end
+                }
+            }
+            val startBound = minStart ?: today
+            val endBound = maxEnd ?: maxKnownDate
+            val streaks = mutableListOf<Triple<LocalDate, LocalDate, Int>>()
+            var runStart: LocalDate? = null
+            var runLen = 0
+            var cur = startBound
+            while (!cur.isAfter(endBound)) {
+                val pr = resolvePeriodRange(cur, anchorMonday)
+                val inSched = pr.index in scheduledPeriodIndices && YearMonth.from(cur) in loadedYearMonths
+                val day = loadedDaysMap[cur]
+                val isFree = inSched && day?.shifts.isNullOrEmpty() && day?.absences.isNullOrEmpty()
+                if (isFree) {
+                    if (runStart == null) runStart = cur
+                    runLen++
+                } else {
+                    val rs = runStart
+                    if (rs != null && runLen >= 3) {
+                        streaks.add(Triple(rs, cur.minusDays(1), runLen))
+                    }
+                    runStart = null
+                    runLen = 0
+                }
+                cur = cur.plusDays(1)
+            }
+            val rsTail = runStart
+            if (rsTail != null && runLen >= 3) {
+                streaks.add(Triple(rsTail, endBound, runLen))
+            }
+            val scoped = streaks.filter { (s, e, _) -> matchesRangeScope(s, e) }
+            val ordered = if (selectedScope == "UPCOMING") scoped else scoped.asReversed()
+            for ((s, e, len) in ordered.take(maxListRows)) {
+                val dowS = weekdaysShort[s.dayOfWeek.value - 1]
+                val dowE = weekdaysShort[e.dayOfWeek.value - 1]
+                val title = "$dowS ${s.format(FMT_SHORT_DATE)} – $dowE ${e.format(FMT_DATE_SINGLE)}"
+                val sub = DemoModeHelper.str(context, R.string.search_off_streak_sub, len)
+                rows.add(SearchRow(s, title, sub, UiStyleHelper.positiveAccentHex(context)))
+            }
+        } else if (selectedFilter == "NIGHT_STREAK") {
+            val nightDates = loadedDaysMap.entries
+                .filter { (_, day) -> day.shifts.any { classifyShift(it) == ShiftDomainUtils.ShiftCategory.NIGHT } }
+                .map { it.key }
+                .sorted()
+            val chains = mutableListOf<Triple<LocalDate, LocalDate, Int>>()
+            var i = 0
+            while (i < nightDates.size) {
+                val s = nightDates[i]
+                var e = s
+                var cnt = 1
+                var j = i + 1
+                while (j < nightDates.size && nightDates[j] == e.plusDays(1)) {
+                    e = nightDates[j]
+                    cnt++
+                    j++
+                }
+                if (cnt >= 2 && matchesRangeScope(s, e)) {
+                    chains.add(Triple(s, e, cnt))
+                }
+                i = j
+            }
+            val ordered = if (selectedScope == "UPCOMING") chains else chains.asReversed()
+            val nightHex = String.format(Locale.US, "#%06X", 0xFFFFFF and nightRgb)
+            for ((s, e, cnt) in ordered.take(maxListRows)) {
+                val dowS = weekdaysShort[s.dayOfWeek.value - 1]
+                val dowE = weekdaysShort[e.dayOfWeek.value - 1]
+                val title = "$dowS ${s.format(FMT_SHORT_DATE)} – $dowE ${e.format(FMT_DATE_SINGLE)}"
+                val sub = DemoModeHelper.str(context, R.string.search_night_streak_sub, cnt)
+                rows.add(SearchRow(s, title, sub, nightHex))
+            }
+        } else if (selectedFilter == "FREE_HOLIDAYS") {
+            val anchorMonday = ShiftDomainUtils.resolvePeriodAnchorMonday(context)
+            val scheduledPeriodIndices = HashSet<Long>()
+            val yearsToCheck = HashSet<Int>()
+            for ((d, day) in loadedDaysMap) {
+                if (day.shifts.isNotEmpty() || day.absences.isNotEmpty()) {
+                    scheduledPeriodIndices.add(resolvePeriodRange(d, anchorMonday).index)
+                    yearsToCheck.add(d.year)
+                }
+            }
+            val freeHols = mutableListOf<Pair<LocalDate, String>>()
+            for (y in yearsToCheck.sorted()) {
+                for ((hd, hName) in FinnishHolidays.getHolidaysForYear(context, y)) {
+                    if (!matchesDateScope(hd)) continue
+                    val inSched = resolvePeriodRange(hd, anchorMonday).index in scheduledPeriodIndices &&
+                        YearMonth.from(hd) in loadedYearMonths
+                    if (!inSched) continue
+                    val day = loadedDaysMap[hd]
+                    val prevOvernight = loadedDaysMap[hd.minusDays(1)]?.shifts?.any { ShiftDomainUtils.isOvernightShift(it) } == true
+                    if (day?.shifts.isNullOrEmpty() && !prevOvernight) {
+                        freeHols.add(hd to hName)
+                    }
+                }
+            }
+            val sortedHols = if (selectedScope == "UPCOMING") {
+                freeHols.sortedBy { it.first }
+            } else {
+                freeHols.sortedByDescending { it.first }
+            }
+            val holHex = UiStyleHelper.holidayTextHex(context)
+            for ((hd, hName) in sortedHols.take(maxListRows)) {
+                val dow = weekdaysShort[hd.dayOfWeek.value - 1]
+                val title = "$dow ${hd.format(FMT_DATE_SINGLE)}"
+                val sub = DemoModeHelper.str(context, R.string.search_free_holiday_sub, hName)
+                rows.add(SearchRow(hd, title, sub, holHex))
+            }
         } else if (selectedFilter == "LEAVES") {
             val leaveDays = loadedDaysMap.entries
                 .filter { it.value.absences.isNotEmpty() }
@@ -684,6 +804,9 @@ internal fun NativeShiftsView.showShiftSearchSheet() {
             } else {
                 when (selectedFilter) {
                     "FREE_WEEKENDS" -> R.string.search_empty_free_weekends
+                    "OFF_STREAK_3" -> R.string.search_empty_off_streak
+                    "NIGHT_STREAK" -> R.string.search_empty_night_streaks
+                    "FREE_HOLIDAYS" -> R.string.search_empty_free_holidays
                     "MORNING" -> R.string.search_empty_morning
                     "EVENING" -> R.string.search_empty_evening
                     "NIGHT" -> R.string.search_empty_night

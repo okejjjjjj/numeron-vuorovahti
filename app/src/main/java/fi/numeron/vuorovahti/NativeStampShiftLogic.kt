@@ -406,28 +406,37 @@ internal fun NativeStampView.renderStampsTable(rows: List<StampHistoryRow>) {
         val rowView = LinearLayout(context).apply {
             orientation = HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(2), dp(9), dp(2), dp(9))
+            setPadding(dp(2), 0, dp(2), 0)
+            minimumHeight = dp(48)
             if (row.rowId.isNotEmpty()) {
                 background = UiStyleHelper.rippleTransparentBg(context, 10f)
                 setOnClickListener { showStampFormSheet(stampId = row.rowId.toLongOrNull()) }
             }
         }
 
-        // Kevyt pystyaikajana: kytkee saman päivän IN/OUT-parit pystyviivalla
+        // Saumaton pystyaikajana: ulottuu täyteen rivikorkeuteen ilman rakoa saman päivän parissa
         val timelineRail = FrameLayout(context)
         val lineW = dp(2)
-        if (sameAsPrev) {
-            timelineRail.addView(
-                View(context).apply { setBackgroundColor(dividerColor) },
-                FrameLayout.LayoutParams(lineW, dp(16), Gravity.TOP or Gravity.CENTER_HORIZONTAL)
-            )
+        val railTrack = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
         }
-        if (sameAsNext) {
-            timelineRail.addView(
-                View(context).apply { setBackgroundColor(dividerColor) },
-                FrameLayout.LayoutParams(lineW, dp(16), Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL)
-            )
-        }
+        railTrack.addView(
+            View(context).apply {
+                if (sameAsPrev) setBackgroundColor(dividerColor)
+            },
+            LayoutParams(lineW, 0, 1f)
+        )
+        railTrack.addView(
+            View(context).apply {
+                if (sameAsNext) setBackgroundColor(dividerColor)
+            },
+            LayoutParams(lineW, 0, 1f)
+        )
+        timelineRail.addView(
+            railTrack,
+            FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
+        )
         val dotCol = if (row.isIn) posFgColor else negFgColor
         timelineRail.addView(
             View(context).apply {
@@ -441,7 +450,7 @@ internal fun NativeStampView.renderStampsTable(rows: List<StampHistoryRow>) {
         )
         rowView.addView(
             timelineRail,
-            LayoutParams(dp(20), dp(32)).apply {
+            LayoutParams(dp(20), LayoutParams.MATCH_PARENT).apply {
                 marginEnd = dp(6)
             }
         )
@@ -451,6 +460,7 @@ internal fun NativeStampView.renderStampsTable(rows: List<StampHistoryRow>) {
             setTextColor(secondaryColor)
             alpha = if (sameAsPrev) 0.52f else 1f
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+            setPadding(0, dp(10), 0, dp(10))
             UiStyleHelper.applyTabularNums(this)
         }
         rowView.addView(dayTv, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
