@@ -595,10 +595,10 @@ internal object YearlyReportExportHelper {
                         val taxLinePdf = "${DemoModeHelper.str(appCtx, R.string.yearly_tax_header)}: " +
                             DemoModeHelper.str(appCtx, R.string.yearly_tax_months_days, workedMonthsPdf, commuteDaysPdf)
                         canvas.drawText(
-                            ellipsize(taxLinePdf, mutedPaint, contentW - 28f),
+                            ellipsize(taxLinePdf, kpiSubPaint, contentW - 28f),
                             margin + 14f,
                             cyRow + 34f,
-                            mutedPaint
+                            kpiSubPaint
                         )
 
                         strokePaint.color = pdfColors.cardBorder

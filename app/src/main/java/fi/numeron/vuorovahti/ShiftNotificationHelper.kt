@@ -21,6 +21,9 @@ import androidx.annotation.RequiresApi
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 
 /**
  * Ilmoituskanavat, muistutus- ja turvavahti-ilmoitukset, Android 16+ Live Updates -kortit
@@ -31,6 +34,9 @@ internal object ShiftNotificationHelper {
     private const val CHANNEL_ID = "numeron_vuorovahti_reminders"
     private const val CHANNEL_ID_LIVE_PILL = "numeron_vuorovahti_live_pill"
     private const val LIVE_PILL_COUNTDOWN_WINDOW_MS = 5L * 60_000L
+    private const val LIVE_PILL_TICK_REQ_OFFSET = 600
+    private const val LIVE_PILL_END_REQ_OFFSET = 650
+    private val livePillTickers = ConcurrentHashMap<Int, Job>()
 
     internal fun ensureNotificationChannel(context: Context, nm: NotificationManager) {
         nm.createNotificationChannel(
@@ -109,7 +115,7 @@ internal object ShiftNotificationHelper {
         return bmp
     }
 
-    internal fun cancelLivePillUpdateAlarm(context: Context, notifId: Int) {
+    private fun cancelSingleLivePillAlarm(context: Context, reqCode: Int) {
         try {
             val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
             val intent = Intent(context, ShiftReminderReceiver.InternalReceiver::class.java).apply {
@@ -117,7 +123,7 @@ internal object ShiftNotificationHelper {
             }
             val pi = PendingIntent.getBroadcast(
                 context,
-                notifId + 600,
+                reqCode,
                 intent,
                 PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE
             )
@@ -127,6 +133,12 @@ internal object ShiftNotificationHelper {
             }
         } catch (_: Exception) {
         }
+    }
+
+    internal fun cancelLivePillUpdateAlarm(context: Context, notifId: Int) {
+        livePillTickers.remove(notifId)?.cancel()
+        cancelSingleLivePillAlarm(context, notifId + LIVE_PILL_TICK_REQ_OFFSET)
+        cancelSingleLivePillAlarm(context, notifId + LIVE_PILL_END_REQ_OFFSET)
     }
 
     private fun scheduleLivePillUpdateAlarm(
@@ -141,7 +153,8 @@ internal object ShiftNotificationHelper {
         isEnding: Boolean,
         isTest: Boolean,
         targetTimeMs: Long,
-        windowStartMs: Long
+        windowStartMs: Long,
+        reqCodeOffset: Int = LIVE_PILL_TICK_REQ_OFFSET
     ) {
         try {
             val appCtx = context.applicationContext
@@ -161,7 +174,7 @@ internal object ShiftNotificationHelper {
             }
             val pi = PendingIntent.getBroadcast(
                 appCtx,
-                notifId + 600,
+                notifId + reqCodeOffset,
                 intent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
@@ -213,8 +226,8 @@ internal object ShiftNotificationHelper {
         val nowMs = System.currentTimeMillis()
         val hasTargetTime = targetTimeMs > 0L
         val remainingMs = targetTimeMs - nowMs
-        val hasFutureCountdown = hasTargetTime && remainingMs > 30_000L
-        val showLiveCountdownInPill = hasFutureCountdown && remainingMs <= LIVE_PILL_COUNTDOWN_WINDOW_MS
+        val hasFutureCountdown = hasTargetTime && remainingMs > 15_000L
+        val showLiveCountdownInPill = hasFutureCountdown && remainingMs <= LIVE_PILL_COUNTDOWN_WINDOW_MS + 5_000L
         val defaultWindowStartMs = if (isTest || !hasTargetTime) {
             nowMs
         } else {
@@ -263,7 +276,7 @@ internal object ShiftNotificationHelper {
         if (showLiveCountdownInPill) {
             // Asetetaan lyhyt minuuttilaskuri setShortCriticalText-kenttään, jotta
             // myös OxygenOS/OnePlus Live Alerts -pilleri näyttää laskurin eikä katkeavaa otsikkoa.
-            val minsLeft = ((remainingMs + 59_999L) / 60_000L).coerceAtLeast(1L)
+            val minsLeft = ((remainingMs + 59_999L) / 60_000L).coerceIn(1L, 5L)
             builder
                 .setShortCriticalText("$minsLeft min")
                 .setWhen(targetTimeMs)
@@ -298,14 +311,20 @@ internal object ShiftNotificationHelper {
         nm.notify(notifId, builder.build())
 
         if (hasFutureCountdown) {
-            val nextUpdateMs = if (remainingMs > LIVE_PILL_COUNTDOWN_WINDOW_MS) {
-                minOf(nowMs + 2L * 60_000L, targetTimeMs - LIVE_PILL_COUNTDOWN_WINDOW_MS)
+            val appCtx = context.applicationContext
+            val nextUpdateMs = if (!showLiveCountdownInPill) {
+                // Ennen 5 min lähtölaskentaa pillerin teksti ei muutu: herätään vasta tasan 5 min kohdalla,
+                // jottei Android/OxygenOS kurista AlarmManagerin kiintiötä ennenaikaisesti.
+                maxOf(nowMs + 10_000L, targetTimeMs - LIVE_PILL_COUNTDOWN_WINDOW_MS)
             } else {
-                minOf(nowMs + 60_000L, targetTimeMs)
+                val curMinsLeft = ((remainingMs + 59_999L) / 60_000L).coerceIn(1L, 5L)
+                val boundaryMs = targetTimeMs - (curMinsLeft - 1L) * 60_000L + 250L
+                maxOf(nowMs + 5_000L, minOf(boundaryMs, targetTimeMs + 500L))
             }
+
             scheduleLivePillUpdateAlarm(
-                context = context,
-                triggerAtMs = maxOf(nowMs + 10_000L, nextUpdateMs),
+                context = appCtx,
+                triggerAtMs = nextUpdateMs,
                 notifId = notifId,
                 smallIconRes = smallIconRes,
                 contentTitle = contentTitle,
@@ -315,8 +334,76 @@ internal object ShiftNotificationHelper {
                 isEnding = isEnding,
                 isTest = isTest,
                 targetTimeMs = targetTimeMs,
-                windowStartMs = effectiveWindowStartMs
+                windowStartMs = effectiveWindowStartMs,
+                reqCodeOffset = LIVE_PILL_TICK_REQ_OFFSET
             )
+
+            // Erillinen päättymishetken hälytys varmistaa, että pilleri vaihtuu varmasti
+            // "Ulos" / "Sisään" -tilaan vuoron alkaessa/päättyessä vaikka minuuttitikku kuristuisi.
+            val endTriggerMs = maxOf(nowMs + 5_000L, targetTimeMs + 500L)
+            if (endTriggerMs > nextUpdateMs + 2_000L) {
+                scheduleLivePillUpdateAlarm(
+                    context = appCtx,
+                    triggerAtMs = endTriggerMs,
+                    notifId = notifId,
+                    smallIconRes = smallIconRes,
+                    contentTitle = contentTitle,
+                    subtitleText = subtitleText,
+                    fullButtonLabel = fullButtonLabel,
+                    fallbackChipText = fallbackChipText,
+                    isEnding = isEnding,
+                    isTest = isTest,
+                    targetTimeMs = targetTimeMs,
+                    windowStartMs = effectiveWindowStartMs,
+                    reqCodeOffset = LIVE_PILL_END_REQ_OFFSET
+                )
+            } else {
+                cancelSingleLivePillAlarm(appCtx, notifId + LIVE_PILL_END_REQ_OFFSET)
+            }
+
+            if (showLiveCountdownInPill) {
+                // Kevyt prosessinsisäinen korutiinitickeri 5 min ikkunaan: ei kuluta AlarmManager-kiintiötä
+                // ja päivittää pillerin heti, kun näyttö on päällä tai herää unesta.
+                val tickerJob = AppCoroutines.launchIo {
+                    while (true) {
+                        val waitMs = nextUpdateMs - System.currentTimeMillis()
+                        if (waitMs <= 0L) break
+                        delay(minOf(waitMs, 5_000L))
+                    }
+                    if (!ShiftReminderReceiver.isLivePillEnabled(appCtx) ||
+                        !ShiftReminderReceiver.canPostPromotedNotifications(appCtx)
+                    ) {
+                        cancelLivePillUpdateAlarm(appCtx, notifId)
+                        return@launchIo
+                    }
+                    val nmCheck = appCtx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+                    val stillActive = try {
+                        nmCheck.activeNotifications.any { it.id == notifId }
+                    } catch (_: Exception) {
+                        false
+                    }
+                    if (!stillActive) {
+                        cancelLivePillUpdateAlarm(appCtx, notifId)
+                        return@launchIo
+                    }
+                    postLiveUpdateStampNotification(
+                        context = appCtx,
+                        notifId = notifId,
+                        smallIconRes = smallIconRes,
+                        contentTitle = contentTitle,
+                        subtitleText = subtitleText,
+                        fullButtonLabel = fullButtonLabel,
+                        fallbackChipText = fallbackChipText,
+                        isEnding = isEnding,
+                        isTest = isTest,
+                        targetTimeMs = targetTimeMs,
+                        windowStartMs = effectiveWindowStartMs
+                    )
+                }
+                livePillTickers.put(notifId, tickerJob)?.cancel()
+            } else {
+                livePillTickers.remove(notifId)?.cancel()
+            }
         } else {
             cancelLivePillUpdateAlarm(context, notifId)
         }
