@@ -1152,17 +1152,8 @@
     <string name="app_ann_feedback_body">Olet käyttänyt Vuorovahtia nyt pari viikkoa – toivottavasti arki vuorojen ja leimausten kanssa on sujunut sen ansiosta vähän vaivattomammin!\n\nJos sovellus on ollut hyödyksi, lyhyt arvostelu Google Playssa auttaa muita vuorotyöläisiä löytämään sen. Kehitystä voi halutessaan tukea myös pienellä kahvirahalla Tietoja &amp; tuki -välilehdellä.\n\nTämän viestin voi huoletta piilottaa – kiitos kun käytät sovellusta!</string>
     <string name="app_ann_feedback_rate_btn">Anna palautetta Play-kaupassa</string>
     <string name="app_ann_feedback_support_btn">Avaa Tietoja &amp; tuki</string>
-    <string name="app_ann_test_kicker">PIILOTETTU TESTITYÖKALU</string>
-    <string name="app_ann_test_title">Vuorovahdin tiedotteiden testaus</string>
-    <string name="app_ann_test_status">Kaikki pakotettu aktiiviseksi: %1$s\nNäkyvissä nyt: %2$d / %3$d\nTodellisen käytön laskuri: %4$s</string>
-    <string name="app_ann_test_state_on">PÄÄLLÄ</string>
-    <string name="app_ann_test_state_off">POIS</string>
-    <string name="app_ann_test_enable_btn">Aktivoi kaikki tiedotteet testiin</string>
-    <string name="app_ann_test_disable_btn">Poista testitila käytöstä</string>
-    <string name="app_ann_test_reset_btn">Nollaa piilotetut ja luetut tiedotteet</string>
-    <string name="app_ann_test_toast_on">Kaikki tiedotteet aktivoitu testiin</string>
-    <string name="app_ann_test_toast_off">Tiedotteiden testitila pois päältä</string>
-    <string name="app_ann_test_toast_reset">Piilotetut ja luetut tiedotteet nollattu</string>
+    <string name="app_ann_test_kicker">KEHITYSGALLERIA</string>
+    <string name="app_ann_test_title">Mitalit, nauhat ja profiilit</string>
     <string name="yearly_medals_kicker">MITALIT &amp; KUNNIANAUHAT</string>
     <string name="medal_tier_bronze">Pronssi</string>
     <string name="medal_tier_silver">Hopea</string>
@@ -1292,4 +1283,6 @@
     <string name="yearly_share_route_short">Hki ↔ %1$s</string>
     <string name="status_demo_label">Demo</string>
     <string name="common_ok">OK</string>
+    <string name="dev_gallery_profiles_header">VUODEN PROFIILIT (%1$d)</string>
+    <string name="dev_gallery_medals_header">MITALIT &amp; KUNNIANAUHAT</string>
 </resources>

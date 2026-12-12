@@ -8,6 +8,7 @@ import android.graphics.Typeface
 import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.View
 import android.widget.Button
 import android.widget.ImageButton
 import android.widget.ImageView
@@ -15,6 +16,7 @@ import android.widget.LinearLayout
 import android.widget.LinearLayout.HORIZONTAL
 import android.widget.LinearLayout.LayoutParams
 import android.widget.LinearLayout.VERTICAL
+import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import java.io.File
@@ -29,12 +31,11 @@ import java.time.YearMonth
 internal object AppAnnouncementsHelper {
 
     // Vaihda falseksi (tai aja `python3 patch.py --remove-test-menu`) poistaaksesi piilotetun testitoiminnon.
-    const val ENABLE_TEST_MENU = false
+    const val ENABLE_TEST_MENU = true
 
     private const val PREF_HIDDEN_IDS = "hidden_app_announcement_ids"
     private const val PREF_SEEN_IDS = "seen_app_announcement_ids"
     private const val PREF_FIRST_REAL_USE_EPOCH_DAY = "app_ann_first_real_use_epoch_day"
-    private const val PREF_DEBUG_FORCE_ALL = "app_ann_debug_force_all"
 
     private const val PAST_FETCH_TIP_MIN_DAYS = 3L
     private const val PAST_FETCH_TIP_MAX_EXISTING_MONTHS = 4
@@ -140,49 +141,20 @@ internal object AppAnnouncementsHelper {
     }
 
     // [ANNOUNCEMENT_TEST_CODE_START]
-    fun isDebugForceAllEnabled(context: Context): Boolean {
-        if (!ENABLE_TEST_MENU) return false
-        return context.applicationContext
-            .numeronPrefs()
-            .getBoolean(PREF_DEBUG_FORCE_ALL, false)
-    }
-
-    fun setDebugForceAllEnabled(context: Context, enabled: Boolean) {
-        context.applicationContext
-            .numeronPrefs()
-            .edit()
-            .putBoolean(PREF_DEBUG_FORCE_ALL, enabled)
-            .apply()
-    }
-
-    fun resetAllAnnouncementStates(context: Context) {
-        synchronized(stateLock) {
-            demoHiddenIds.clear()
-            demoSeenIds.clear()
-            context.applicationContext
-                .numeronPrefs()
-                .edit()
-                .remove(PREF_HIDDEN_IDS)
-                .remove(PREF_SEEN_IDS)
-                .apply()
-        }
-    }
-
     fun showDebugTestSheet(
         context: Context,
-        onStateChanged: (() -> Unit)? = null
+        @Suppress("UNUSED_PARAMETER") onStateChanged: (() -> Unit)? = null
     ) {
         if (!ENABLE_TEST_MENU) return
         val dp = { v: Int -> UiStyleHelper.dp(context, v) }
         val accentHex = UiStyleHelper.accentHex(context)
         val accentColor = UiStyleHelper.parseColorCached(accentHex)
+        val goldHex = UiStyleHelper.medalMetalHex(context, 3)
+        val goldColor = UiStyleHelper.parseColorCached(goldHex)
         val strongColor = UiStyleHelper.parseColorCached(UiStyleHelper.textStrongHex(context))
-        val secondaryColor = UiStyleHelper.parseColorCached(UiStyleHelper.textSecondaryHex(context))
         val mutedColor = UiStyleHelper.parseColorCached(UiStyleHelper.textMutedHex(context))
         val cardAltHex = UiStyleHelper.cardAltHex(context)
-        val btnBgHex = UiStyleHelper.headerCellHex(context)
-        val (posBg, posBd, posFg) = UiStyleHelper.positiveColors(context)
-        val (negBg, negBd, negFg) = UiStyleHelper.negativeColors(context)
+        val animEnabled = UiStyleHelper.areAnimationsEnabled(context)
 
         val root = LinearLayout(context).apply {
             orientation = VERTICAL
@@ -192,9 +164,10 @@ internal object AppAnnouncementsHelper {
         root.addView(
             TextView(context).apply {
                 text = DemoModeHelper.str(context, R.string.app_ann_test_kicker)
-                setTextColor(accentColor)
+                setTextColor(goldColor)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
                 setTypeface(typeface, Typeface.BOLD)
+                isAllCaps = true
                 letterSpacing = 0.08f
             },
             LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
@@ -203,39 +176,126 @@ internal object AppAnnouncementsHelper {
             TextView(context).apply {
                 text = DemoModeHelper.str(context, R.string.app_ann_test_title)
                 setTextColor(strongColor)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
                 setTypeface(typeface, Typeface.BOLD)
-                setPadding(0, dp(4), 0, dp(6))
+                setPadding(0, dp(2), 0, dp(10))
             },
             LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
         )
 
-        val statusTv = TextView(context).apply {
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-            setPadding(dp(12), dp(10), dp(12), dp(10))
-            background = UiStyleHelper.hairlineBg(context, cardAltHex, 12f)
-            UiStyleHelper.applyTabularNums(this)
-        }
-        root.addView(
-            statusTv,
-            LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
-                bottomMargin = dp(12)
-            }
+        val contentHost = LinearLayout(context).apply { orientation = VERTICAL }
+
+        // 1. Kaikki 6 vuoden profiilikorttia maskotteineen (täsmälleen kuten vuosiraportissa)
+        contentHost.addView(
+            TextView(context).apply {
+                text = DemoModeHelper.str(
+                    context,
+                    R.string.dev_gallery_profiles_header,
+                    YearlyFunStatsHelper.ProfileKind.values().size
+                )
+                setTextColor(accentColor)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+                setTypeface(typeface, Typeface.BOLD)
+                isAllCaps = true
+                letterSpacing = 0.05f
+                setPadding(0, dp(2), 0, dp(6))
+            },
+            LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
+        )
+        YearlyFunStatsHelper.appendAllProfilesPreview(context, contentHost, animEnabled)
+
+        // 2. Kaikki mitalit & kunnianauhat + tasosuodatin (Kaikki / Kulta / Hopea / Pronssi)
+        contentHost.addView(
+            TextView(context).apply {
+                text = DemoModeHelper.str(context, R.string.dev_gallery_medals_header)
+                setTextColor(accentColor)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+                setTypeface(typeface, Typeface.BOLD)
+                isAllCaps = true
+                letterSpacing = 0.05f
+                setPadding(0, dp(6), 0, dp(6))
+            },
+            LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
         )
 
-        val btnToggleAll = Button(context).apply {
-            isAllCaps = false
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-            setTypeface(typeface, Typeface.BOLD)
+        val tierBar = UiStyleHelper.SlidingSegmentBar(context, paddingDp = 3).apply {
+            applyTheme(cardAltHex)
         }
-        val btnResetStates = Button(context).apply {
-            text = DemoModeHelper.str(context, R.string.app_ann_test_reset_btn)
-            isAllCaps = false
-            setTextColor(secondaryColor)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
-            setTypeface(typeface, Typeface.BOLD)
-            background = UiStyleHelper.rippleHairlineBg(context, btnBgHex, 12f)
+        val medalsHost = LinearLayout(context).apply { orientation = VERTICAL }
+
+        val tierOptions: List<Pair<Int, HolidayMedalHelper.MedalTier?>> = listOf(
+            R.string.req_filter_all to null,
+            R.string.medal_tier_gold to HolidayMedalHelper.MedalTier.GOLD,
+            R.string.medal_tier_silver to HolidayMedalHelper.MedalTier.SILVER,
+            R.string.medal_tier_bronze to HolidayMedalHelper.MedalTier.BRONZE
+        )
+        var selectedTierIdx = 0
+
+        fun renderMedalsForTier(tier: HolidayMedalHelper.MedalTier?) {
+            medalsHost.removeAllViews()
+            val previewMedals = HolidayMedalHelper.buildAllPreviewMedals(tierFilter = tier)
+            HolidayMedalHelper.appendYearMedalsCard(
+                context = context,
+                parent = medalsHost,
+                medals = previewMedals,
+                animateEnabled = animEnabled
+            )
         }
+
+        tierOptions.forEachIndexed { idx, (labelRes, tier) ->
+            val segBtn = Button(context).apply {
+                text = DemoModeHelper.str(context, labelRes)
+                isAllCaps = false
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                setPadding(dp(4), 0, dp(4), 0)
+                minWidth = 0
+                minimumWidth = 0
+                minHeight = 0
+                minimumHeight = dp(32)
+                setOnClickListener {
+                    if (selectedTierIdx != idx) {
+                        UiStyleHelper.performTickHaptic(it)
+                        selectedTierIdx = idx
+                        tierBar.selectIndex(idx, animate = true)
+                        renderMedalsForTier(tier)
+                    }
+                }
+            }
+            tierBar.addSegmentButton(segBtn, heightDp = 32)
+        }
+        tierBar.selectIndex(0, animate = false)
+        renderMedalsForTier(null)
+
+        contentHost.addView(
+            tierBar,
+            LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = dp(8)
+            }
+        )
+        contentHost.addView(medalsHost, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+
+        val maxScrollH = (context.resources.displayMetrics.heightPixels * 0.68f)
+            .toInt()
+            .coerceAtLeast(dp(340))
+        val scroll = object : ScrollView(context) {
+            override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+                super.onMeasure(widthMeasureSpec, MeasureSpec.makeMeasureSpec(maxScrollH, MeasureSpec.AT_MOST))
+            }
+        }.apply {
+            overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
+            addView(contentHost)
+        }
+        root.addView(scroll, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+
+        val dialog = UiStyleHelper.createBottomSheetDialog(
+            context = context,
+            contentView = root,
+            wrapInScrollView = false,
+            dragHeaderExtraPx = dp(64),
+            canChildScrollUp = { scroll.scrollY > 0 || scroll.canScrollVertically(-1) },
+            accentHex = goldHex
+        )
+
         val btnClose = Button(context).apply {
             text = DemoModeHelper.str(context, R.string.ui_a4b30410)
             isAllCaps = false
@@ -243,82 +303,13 @@ internal object AppAnnouncementsHelper {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
             setTypeface(typeface, Typeface.BOLD)
             background = UiStyleHelper.rippleTransparentBg(context, 12f)
-        }
-
-        fun refreshSheetUi() {
-            val forced = isDebugForceAllEnabled(context)
-            val activeCount = getActiveAnnouncements(context).size
-            val visibleCount = getVisibleAnnouncements(context).size
-            val realDays = resolveRealUsageDays(context, LocalDate.now())
-            statusTv.setTextColor(secondaryColor)
-            statusTv.text = DemoModeHelper.str(
-                context,
-                R.string.app_ann_test_status,
-                DemoModeHelper.str(context, if (forced) R.string.app_ann_test_state_on else R.string.app_ann_test_state_off),
-                visibleCount,
-                activeCount,
-                if (realDays >= 0L) "$realDays d" else "Demo"
-            )
-            if (forced) {
-                btnToggleAll.text = DemoModeHelper.str(context, R.string.app_ann_test_disable_btn)
-                btnToggleAll.setTextColor(UiStyleHelper.parseColorCached(negFg))
-                btnToggleAll.background = UiStyleHelper.rippleHairlineBg(context, negBg, 12f, strokeHex = negBd)
-            } else {
-                btnToggleAll.text = DemoModeHelper.str(context, R.string.app_ann_test_enable_btn)
-                btnToggleAll.setTextColor(UiStyleHelper.parseColorCached(posFg))
-                btnToggleAll.background = UiStyleHelper.rippleHairlineBg(context, posBg, 12f, strokeHex = posBd)
+            setOnClickListener {
+                UiStyleHelper.performTickHaptic(it)
+                dialog.dismiss()
             }
         }
+        root.addView(btnClose, LayoutParams(LayoutParams.MATCH_PARENT, dp(40)).apply { topMargin = dp(6) })
 
-        val dialog = UiStyleHelper.createBottomSheetDialog(context, root, accentHex = accentHex)
-
-        btnToggleAll.setOnClickListener {
-            UiStyleHelper.performTickHaptic(it)
-            val next = !isDebugForceAllEnabled(context)
-            setDebugForceAllEnabled(context, next)
-            if (next) {
-                resetAllAnnouncementStates(context)
-            }
-            onStateChanged?.invoke()
-            refreshSheetUi()
-            Toast.makeText(
-                context,
-                DemoModeHelper.str(
-                    context,
-                    if (next) R.string.app_ann_test_toast_on else R.string.app_ann_test_toast_off
-                ),
-                Toast.LENGTH_SHORT
-            ).show()
-        }
-
-        btnResetStates.setOnClickListener {
-            UiStyleHelper.performTickHaptic(it)
-            resetAllAnnouncementStates(context)
-            onStateChanged?.invoke()
-            refreshSheetUi()
-            Toast.makeText(
-                context,
-                DemoModeHelper.str(context, R.string.app_ann_test_toast_reset),
-                Toast.LENGTH_SHORT
-            ).show()
-        }
-
-        btnClose.setOnClickListener {
-            UiStyleHelper.performTickHaptic(it)
-            dialog.dismiss()
-        }
-
-        root.addView(
-            btnToggleAll,
-            LayoutParams(LayoutParams.MATCH_PARENT, dp(44)).apply { bottomMargin = dp(8) }
-        )
-        root.addView(
-            btnResetStates,
-            LayoutParams(LayoutParams.MATCH_PARENT, dp(42)).apply { bottomMargin = dp(6) }
-        )
-        root.addView(btnClose, LayoutParams(LayoutParams.MATCH_PARENT, dp(40)))
-
-        refreshSheetUi()
         dialog.show()
     }
     // [ANNOUNCEMENT_TEST_CODE_END]
@@ -333,14 +324,13 @@ internal object AppAnnouncementsHelper {
         val list = ArrayList<AppAnnouncement>(6)
         val isDemo = DemoModeHelper.isDemoEnabled(context)
         val realDays = resolveRealUsageDays(context, today)
-        val forceAll = ENABLE_TEST_MENU && isDebugForceAllEnabled(context)
         val badgeApp = DemoModeHelper.str(context, R.string.app_ann_yearly_badge)
         val badgeTip = DemoModeHelper.str(context, R.string.app_ann_tip_badge)
 
         // 1. Vuosikoostetiedote: aktiivinen 15.12. – 15.1.
         val isYearlyWindow = (today.monthValue == 12 && today.dayOfMonth >= 15) ||
             (today.monthValue == 1 && today.dayOfMonth <= 15)
-        if (forceAll || isYearlyWindow) {
+        if (isYearlyWindow) {
             val reportYear = if (today.monthValue == 1) today.year - 1 else today.year
             list.add(
                 AppAnnouncement(
@@ -356,11 +346,9 @@ internal object AppAnnouncementsHelper {
 
         // 2. Menneiden kuukausien hakuvinkki oikealle käyttäjälle (kun sovellus on tullut tutuksi >= 3 pv
         //    eikä vanhaa historiaa ole vielä haettu).
-        val showPastFetchTip = forceAll || (
-            !isDemo &&
-                realDays >= PAST_FETCH_TIP_MIN_DAYS &&
-                countPastCachedMonths(context, today) < PAST_FETCH_TIP_MAX_EXISTING_MONTHS
-            )
+        val showPastFetchTip = !isDemo &&
+            realDays >= PAST_FETCH_TIP_MIN_DAYS &&
+            countPastCachedMonths(context, today) < PAST_FETCH_TIP_MAX_EXISTING_MONTHS
         if (showPastFetchTip) {
             list.add(
                 AppAnnouncement(
@@ -375,7 +363,7 @@ internal object AppAnnouncementsHelper {
         }
 
         // 3. Vapaamuotoinen kevyt palaute- ja tukivinkki oikealle käyttäjälle 14 pv käytön jälkeen.
-        val showFeedbackTip = forceAll || (!isDemo && realDays >= FEEDBACK_TIP_MIN_DAYS)
+        val showFeedbackTip = !isDemo && realDays >= FEEDBACK_TIP_MIN_DAYS
         if (showFeedbackTip) {
             list.add(
                 AppAnnouncement(

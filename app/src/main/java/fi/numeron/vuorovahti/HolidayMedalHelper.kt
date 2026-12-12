@@ -770,6 +770,104 @@ object HolidayMedalHelper {
     /**
      * Lisää komean Mitalit & kunnianauhat -kortin vuosikoosteen VUODEN NIPPELIT -osioon (profiilikortin alle).
      */
+    /**
+     * Muodostaa kaikki mitalityypit ja -tasot kehitysgalleriaa varten täsmälleen
+     * samoilla tietorakenteilla ja esitystavoilla kuin vuosikoosteessa.
+     */
+    internal fun buildAllPreviewMedals(
+        tierFilter: MedalTier? = null,
+        year: Int = LocalDate.now().year
+    ): List<HolidayMedal> {
+        val tiers = if (tierFilter != null) {
+            listOf(tierFilter)
+        } else {
+            listOf(MedalTier.GOLD, MedalTier.SILVER, MedalTier.BRONZE)
+        }
+        val leapYear = generateSequence(year) { it - 1 }.first { LocalDate.of(it, 1, 1).isLeapYear }
+        val result = ArrayList<HolidayMedal>(42)
+
+        for (tier in tiers) {
+            val holidayStreak = when (tier) {
+                MedalTier.GOLD -> 4
+                MedalTier.SILVER -> 3
+                MedalTier.BRONZE -> 2
+            }
+            for (kind in HolidayKind.values()) {
+                when (kind) {
+                    HolidayKind.LEAP_DAY -> if (tier == MedalTier.GOLD) {
+                        result.add(HolidayMedal(kind, MedalTier.GOLD, leapYear, streakYears = 1, startYear = leapYear))
+                    }
+                    HolidayKind.GRAND_SLAM -> if (tier == MedalTier.GOLD) {
+                        result.add(HolidayMedal(kind, MedalTier.GOLD, year, streakYears = 4, startYear = year))
+                    }
+                    HolidayKind.IRON_HEALTH -> if (tier == MedalTier.GOLD) {
+                        result.add(HolidayMedal(kind, MedalTier.GOLD, year, streakYears = 0, startYear = year, metricValue = 12))
+                    }
+                    HolidayKind.CHRISTMAS,
+                    HolidayKind.MIDSUMMER,
+                    HolidayKind.NEW_YEAR,
+                    HolidayKind.EASTER,
+                    HolidayKind.MAY_DAY,
+                    HolidayKind.INDEPENDENCE -> {
+                        result.add(
+                            HolidayMedal(
+                                kind = kind,
+                                tier = tier,
+                                year = year,
+                                streakYears = holidayStreak,
+                                startYear = year - holidayStreak + 1
+                            )
+                        )
+                    }
+                    HolidayKind.DOUBLE -> {
+                        val dblStreak = when (tier) {
+                            MedalTier.GOLD -> 3
+                            MedalTier.SILVER -> 2
+                            MedalTier.BRONZE -> 1
+                        }
+                        result.add(
+                            HolidayMedal(
+                                kind = kind,
+                                tier = tier,
+                                year = year,
+                                streakYears = dblStreak,
+                                startYear = year - dblStreak + 1
+                            )
+                        )
+                    }
+                    HolidayKind.NIGHT_VETERAN -> {
+                        val v = when (tier) { MedalTier.GOLD -> 60; MedalTier.SILVER -> 40; MedalTier.BRONZE -> 20 }
+                        result.add(HolidayMedal(kind, tier, year, streakYears = 0, startYear = year, metricValue = v))
+                    }
+                    HolidayKind.MARATHON_STREAK -> {
+                        val v = when (tier) { MedalTier.GOLD -> 8; MedalTier.SILVER -> 7; MedalTier.BRONZE -> 6 }
+                        result.add(HolidayMedal(kind, tier, year, streakYears = 0, startYear = year, metricValue = v))
+                    }
+                    HolidayKind.QUICK_TURNAROUND -> {
+                        val v = when (tier) { MedalTier.GOLD -> 15; MedalTier.SILVER -> 10; MedalTier.BRONZE -> 5 }
+                        result.add(HolidayMedal(kind, tier, year, streakYears = 0, startYear = year, metricValue = v))
+                    }
+                    HolidayKind.UNIT_NOMAD -> {
+                        val v = when (tier) { MedalTier.GOLD -> 7; MedalTier.SILVER -> 5; MedalTier.BRONZE -> 3 }
+                        result.add(HolidayMedal(kind, tier, year, streakYears = 0, startYear = year, metricValue = v))
+                    }
+                    HolidayKind.RESCUE_ANGEL -> {
+                        val v = when (tier) { MedalTier.GOLD -> 10; MedalTier.SILVER -> 6; MedalTier.BRONZE -> 3 }
+                        result.add(HolidayMedal(kind, tier, year, streakYears = 0, startYear = year, metricValue = v))
+                    }
+                    HolidayKind.ROAD_RUNNER -> {
+                        val v = when (tier) { MedalTier.GOLD -> 10000; MedalTier.SILVER -> 5000; MedalTier.BRONZE -> 2500 }
+                        result.add(HolidayMedal(kind, tier, year, streakYears = 0, startYear = year, metricValue = v))
+                    }
+                }
+            }
+        }
+        return result.sortedWith(
+            compareByDescending<HolidayMedal> { it.tier.level }
+                .thenBy { it.kind.ordinal }
+        )
+    }
+
     fun appendYearMedalsCard(
         context: Context,
         parent: LinearLayout,

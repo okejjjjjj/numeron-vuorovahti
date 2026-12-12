@@ -1152,17 +1152,8 @@
     <string name="app_ann_feedback_body">You\'ve been using Vuorovahti for a couple of weeks now — hopefully it has made daily shifts and clocking in a bit smoother!\n\nIf the app has been helpful, a quick review on Google Play helps other shift workers discover it. You can also optionally support development with a small coffee tip on the About &amp; support tab.\n\nFeel free to hide this notice anytime — thanks for using the app!</string>
     <string name="app_ann_feedback_rate_btn">Leave feedback on Google Play</string>
     <string name="app_ann_feedback_support_btn">Open About &amp; support</string>
-    <string name="app_ann_test_kicker">HIDDEN TEST TOOL</string>
-    <string name="app_ann_test_title">Vuorovahti notices testing</string>
-    <string name="app_ann_test_status">Force all active: %1$s\nVisible now: %2$d / %3$d\nReal usage counter: %4$s</string>
-    <string name="app_ann_test_state_on">ON</string>
-    <string name="app_ann_test_state_off">OFF</string>
-    <string name="app_ann_test_enable_btn">Activate all notices for testing</string>
-    <string name="app_ann_test_disable_btn">Turn off notice test mode</string>
-    <string name="app_ann_test_reset_btn">Reset hidden &amp; read notices</string>
-    <string name="app_ann_test_toast_on">All notices activated for testing</string>
-    <string name="app_ann_test_toast_off">Notice test mode disabled</string>
-    <string name="app_ann_test_toast_reset">Hidden and read notices reset</string>
+    <string name="app_ann_test_kicker">DEV GALLERY</string>
+    <string name="app_ann_test_title">Medals, ribbons &amp; year profiles</string>
     <string name="yearly_medals_kicker">MEDALS &amp; HONOR RIBBONS</string>
     <string name="medal_tier_bronze">Bronze</string>
     <string name="medal_tier_silver">Silver</string>
@@ -1292,4 +1283,6 @@
     <string name="yearly_share_route_short">Helsinki ↔ %1$s</string>
     <string name="status_demo_label">Demo</string>
     <string name="common_ok">OK</string>
+    <string name="dev_gallery_profiles_header">YEAR PROFILES (%1$d)</string>
+    <string name="dev_gallery_medals_header">MEDALS &amp; HONOR RIBBONS</string>
 </resources>

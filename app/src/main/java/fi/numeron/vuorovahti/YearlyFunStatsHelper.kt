@@ -469,67 +469,49 @@ object YearlyFunStatsHelper {
         return closest to null
     }
 
-    fun appendFunStatsSection(
+    internal fun createProfileCardView(
         context: Context,
-        parent: LinearLayout,
-        stats: YearlyFunStats,
-        totalCommuteKm: Double,
-        holidayMedals: List<HolidayMedalHelper.HolidayMedal> = emptyList()
-    ) {
+        kind: ProfileKind,
+        metric1: Int,
+        metric2: Int = 0,
+        animEnabled: Boolean
+    ): LinearLayout {
         fun dp(v: Int): Int = context.dp(v)
-
-        val en = DemoModeHelper.isEnglish(context)
         val altBg = UiStyleHelper.cardAltHex(context)
-        val cardBg = UiStyleHelper.cardHex(context)
         val accentHex = UiStyleHelper.accentHex(context)
-        val accentColor = UiStyleHelper.parseColorCached(accentHex)
         val primaryColor = UiStyleHelper.parseColorCached(UiStyleHelper.textPrimaryHex(context))
         val secondaryColor = UiStyleHelper.parseColorCached(UiStyleHelper.textSecondaryHex(context))
-        val mutedColor = UiStyleHelper.parseColorCached(UiStyleHelper.textMutedHex(context))
-        val animEnabled = UiStyleHelper.areAnimationsEnabled(context)
 
-        val sectionHeader = TextView(context).apply {
-            text = DemoModeHelper.str(context, R.string.yearly_fun_section_header)
-            setTextColor(accentColor)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
-            setTypeface(typeface, Typeface.BOLD)
-            isAllCaps = true
-            letterSpacing = 0.05f
-            setPadding(0, dp(6), 0, dp(6))
-        }
-        parent.addView(sectionHeader)
-
-        // 1. Vuoden profiilikortti + kevyesti animoitu vektorimaskotti
-        val (profileAccentHex, profileTitleRes, profileSubText) = when (stats.profileKind) {
+        val (profileAccentHex, profileTitleRes, profileSubText) = when (kind) {
             ProfileKind.NIGHT_OWL -> Triple(
                 UiStyleHelper.requestColors(context).third,
                 R.string.yearly_profile_night_owl,
-                DemoModeHelper.str(context, R.string.yearly_profile_night_owl_sub, stats.profileMetric1, stats.profileMetric2)
+                DemoModeHelper.str(context, R.string.yearly_profile_night_owl_sub, metric1, metric2)
             )
             ProfileKind.HOLIDAY_HERO -> Triple(
                 UiStyleHelper.warningIconHex(context),
                 R.string.yearly_profile_holiday_hero,
-                DemoModeHelper.str(context, R.string.yearly_profile_holiday_hero_sub, stats.profileMetric1)
+                DemoModeHelper.str(context, R.string.yearly_profile_holiday_hero_sub, metric1)
             )
             ProfileKind.UNIT_EXPLORER -> Triple(
                 UiStyleHelper.positiveTextHex(context),
                 R.string.yearly_profile_unit_explorer,
-                DemoModeHelper.str(context, R.string.yearly_profile_unit_explorer_sub, stats.profileMetric1)
+                DemoModeHelper.str(context, R.string.yearly_profile_unit_explorer_sub, metric1)
             )
             ProfileKind.EVENING_FOX -> Triple(
                 UiStyleHelper.accentAltHex(context),
                 R.string.yearly_profile_evening_fox,
-                DemoModeHelper.str(context, R.string.yearly_profile_evening_fox_sub, stats.profileMetric1)
+                DemoModeHelper.str(context, R.string.yearly_profile_evening_fox_sub, metric1)
             )
             ProfileKind.EARLY_BIRD -> Triple(
                 UiStyleHelper.positiveTextHex(context),
                 R.string.yearly_profile_early_bird,
-                DemoModeHelper.str(context, R.string.yearly_profile_early_bird_sub, stats.profileMetric1)
+                DemoModeHelper.str(context, R.string.yearly_profile_early_bird_sub, metric1)
             )
             ProfileKind.STEADY_ANCHOR -> Triple(
                 accentHex,
                 R.string.yearly_profile_steady,
-                DemoModeHelper.str(context, R.string.yearly_profile_steady_sub, stats.profileMetric1)
+                DemoModeHelper.str(context, R.string.yearly_profile_steady_sub, metric1)
             )
         }
 
@@ -545,7 +527,7 @@ object YearlyFunStatsHelper {
             )
             setPadding(dp(12), dp(10), dp(12), dp(10))
         }
-        val mascotView = ProfileMascotView(context, stats.profileKind, profileAccentHex, animEnabled)
+        val mascotView = ProfileMascotView(context, kind, profileAccentHex, animEnabled)
         profileCard.addView(
             mascotView,
             LayoutParams(dp(50), dp(50)).apply { marginEnd = dp(12) }
@@ -580,6 +562,72 @@ object YearlyFunStatsHelper {
             }
         )
         profileCard.addView(profileTextCol, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+        return profileCard
+    }
+
+    internal fun appendAllProfilesPreview(
+        context: Context,
+        parent: LinearLayout,
+        animEnabled: Boolean
+    ) {
+        val samples = listOf(
+            Triple(ProfileKind.NIGHT_OWL, 54, 28),
+            Triple(ProfileKind.HOLIDAY_HERO, 11, 0),
+            Triple(ProfileKind.UNIT_EXPLORER, 5, 0),
+            Triple(ProfileKind.EVENING_FOX, 46, 0),
+            Triple(ProfileKind.EARLY_BIRD, 52, 0),
+            Triple(ProfileKind.STEADY_ANCHOR, 210, 0)
+        )
+        samples.forEachIndexed { idx, (kind, m1, m2) ->
+            val card = createProfileCardView(context, kind, m1, m2, animEnabled)
+            parent.addView(
+                card,
+                LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                    bottomMargin = context.dp(8)
+                }
+            )
+            animateReveal(card, delayMs = (idx * 25L), enabled = animEnabled)
+        }
+    }
+
+    fun appendFunStatsSection(
+        context: Context,
+        parent: LinearLayout,
+        stats: YearlyFunStats,
+        totalCommuteKm: Double,
+        holidayMedals: List<HolidayMedalHelper.HolidayMedal> = emptyList()
+    ) {
+        fun dp(v: Int): Int = context.dp(v)
+
+        val en = DemoModeHelper.isEnglish(context)
+        val altBg = UiStyleHelper.cardAltHex(context)
+        val cardBg = UiStyleHelper.cardHex(context)
+        val accentHex = UiStyleHelper.accentHex(context)
+        val accentColor = UiStyleHelper.parseColorCached(accentHex)
+        val primaryColor = UiStyleHelper.parseColorCached(UiStyleHelper.textPrimaryHex(context))
+        val secondaryColor = UiStyleHelper.parseColorCached(UiStyleHelper.textSecondaryHex(context))
+        val mutedColor = UiStyleHelper.parseColorCached(UiStyleHelper.textMutedHex(context))
+        val animEnabled = UiStyleHelper.areAnimationsEnabled(context)
+
+        val sectionHeader = TextView(context).apply {
+            text = DemoModeHelper.str(context, R.string.yearly_fun_section_header)
+            setTextColor(accentColor)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            setTypeface(typeface, Typeface.BOLD)
+            isAllCaps = true
+            letterSpacing = 0.05f
+            setPadding(0, dp(6), 0, dp(6))
+        }
+        parent.addView(sectionHeader)
+
+        // 1. Vuoden profiilikortti + kevyesti animoitu vektorimaskotti
+        val profileCard = createProfileCardView(
+            context = context,
+            kind = stats.profileKind,
+            metric1 = stats.profileMetric1,
+            metric2 = stats.profileMetric2,
+            animEnabled = animEnabled
+        )
         parent.addView(profileCard, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) })
         animateReveal(profileCard, delayMs = 20L, enabled = animEnabled)
 
