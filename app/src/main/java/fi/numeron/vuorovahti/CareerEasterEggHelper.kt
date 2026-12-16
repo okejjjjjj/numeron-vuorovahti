@@ -1,0 +1,1313 @@
+package fi.numeron.vuorovahti
+
+import android.animation.ValueAnimator
+import android.app.Activity
+import android.content.Context
+import android.graphics.Canvas
+import android.graphics.DashPathEffect
+import android.graphics.Paint
+import android.graphics.RectF
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.View
+import android.view.animation.DecelerateInterpolator
+import android.widget.Button
+import android.widget.LinearLayout
+import android.widget.LinearLayout.HORIZONTAL
+import android.widget.LinearLayout.LayoutParams
+import android.widget.LinearLayout.VERTICAL
+import android.widget.ProgressBar
+import android.widget.ScrollView
+import android.widget.TextView
+import androidx.core.graphics.ColorUtils
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.time.DayOfWeek
+import java.time.Duration
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.ZoneId
+import java.time.temporal.ChronoUnit
+import kotlin.math.cos
+import kotlin.math.max
+import kotlin.math.roundToInt
+import kotlin.math.roundToLong
+import kotlin.math.sin
+
+internal enum class RareDayKind {
+    FRIDAY_13TH,
+    LEAP_DAY,
+    DST_CHANGE,
+    SUMMER_SOLSTICE,
+    WINTER_SOLSTICE
+}
+
+internal data class RareDayBadge(
+    val kind: RareDayKind,
+    val glyph: String,
+    val shortLabel: String,
+    val fullLabel: String
+)
+
+internal enum class CareerStatTone {
+    INFO,
+    POSITIVE,
+    WARNING,
+    REQUEST
+}
+
+internal data class AbsurdCareerStat(
+    val icon: String,
+    val title: String,
+    val value: String,
+    val detail: String,
+    val tone: CareerStatTone = CareerStatTone.INFO
+)
+
+internal data class CareerTotalsSnapshot(
+    val totalMins: Long,
+    val nightMins: Long,
+    val morningShifts: Long,
+    val eveningShifts: Long,
+    val nightShifts: Long,
+    val shiftCount: Long,
+    val weekendShifts: Long,
+    val totalCommuteKm: Double,
+    val firstYear: Int?,
+    val lastYear: Int?,
+    val coveredMonths: Int
+)
+
+internal data class StreakFinishBanner(
+    val kind: String,
+    val message: String
+)
+
+internal object CareerEasterEggHelper {
+
+    fun detectRareDay(
+        date: LocalDate,
+        en: Boolean,
+        zone: ZoneId = ZoneId.systemDefault()
+    ): RareDayBadge? {
+        if (date.monthValue == 2 && date.dayOfMonth == 29) {
+            return RareDayBadge(
+                kind = RareDayKind.LEAP_DAY,
+                glyph = "29",
+                shortLabel = if (en) "Leap day" else "Karkauspv",
+                fullLabel = if (en) "Leap day (Feb 29)" else "Karkauspäivä (29.2.)"
+            )
+        }
+        if (date.dayOfWeek == DayOfWeek.FRIDAY && date.dayOfMonth == 13) {
+            return RareDayBadge(
+                kind = RareDayKind.FRIDAY_13TH,
+                glyph = "♣",
+                shortLabel = if (en) "Fri 13th" else "Pe 13.",
+                fullLabel = if (en) "Friday the 13th" else "Perjantai 13."
+            )
+        }
+        val startOffset = zone.rules.getOffset(date.atStartOfDay(zone).toInstant())
+        val endOffset = zone.rules.getOffset(date.plusDays(1).atStartOfDay(zone).toInstant())
+        if (startOffset != endOffset) {
+            val diffHours = (endOffset.totalSeconds - startOffset.totalSeconds) / 3600
+            val sign = if (diffHours > 0) "+${diffHours}h" else "${diffHours}h"
+            return RareDayBadge(
+                kind = RareDayKind.DST_CHANGE,
+                glyph = "⌚",
+                shortLabel = if (en) "DST $sign" else "Kello $sign",
+                fullLabel = if (en) "Clock change ($sign)" else "Kellonsiirto ($sign)"
+            )
+        }
+        if (date.monthValue == 6 && (date.dayOfMonth == 20 || date.dayOfMonth == 21)) {
+            return RareDayBadge(
+                kind = RareDayKind.SUMMER_SOLSTICE,
+                glyph = "☀",
+                shortLabel = if (en) "Longest day" else "Vuoden pisin pv",
+                fullLabel = if (en) "Summer solstice (longest day)" else "Vuoden pisin päivä (kesäpäivänseisaus)"
+            )
+        }
+        if (date.monthValue == 12 && (date.dayOfMonth == 21 || date.dayOfMonth == 22)) {
+            return RareDayBadge(
+                kind = RareDayKind.WINTER_SOLSTICE,
+                glyph = "☾",
+                shortLabel = if (en) "Shortest day" else "Vuoden lyhin pv",
+                fullLabel = if (en) "Winter solstice (shortest day)" else "Vuoden lyhin päivä (talvipäivänseisaus)"
+            )
+        }
+        return null
+    }
+
+    fun detectCompletedStreakFinish(
+        shifts: List<WorkShift>,
+        completedOutDt: LocalDateTime,
+        en: Boolean
+    ): StreakFinishBanner? {
+        val workShifts: List<WorkShift> = shifts
+            .filter { ws -> !ws.isAllDayLeave }
+            .sortedBy { ws -> ws.start }
+        if (workShifts.isEmpty()) return null
+
+        val completedIdx: Int = workShifts.indexOfFirst { ws ->
+            Duration.between(ws.end, completedOutDt).abs().toMinutes() <= 90L
+        }
+        if (completedIdx < 0) return null
+
+        val nextShift: WorkShift? = workShifts.getOrNull(completedIdx + 1)
+        val hasLongRestAfter: Boolean = nextShift == null ||
+            Duration.between(completedOutDt, nextShift.start).toMinutes() >= 24L * 60L
+        if (!hasLongRestAfter) return null
+
+        val completedShift: WorkShift = workShifts[completedIdx]
+        val completedIsNight: Boolean =
+            ShiftDomainUtils.classifyShift(completedShift) == ShiftDomainUtils.ShiftCategory.NIGHT
+
+        if (completedIsNight) {
+            var nightRun = 1
+            var anchorDate = completedShift.start.toLocalDate()
+            var idx = completedIdx - 1
+            while (idx >= 0) {
+                val prev: WorkShift = workShifts[idx]
+                val isNight: Boolean = ShiftDomainUtils.classifyShift(prev) == ShiftDomainUtils.ShiftCategory.NIGHT
+                if (!isNight) break
+                val dayDiff: Long = ChronoUnit.DAYS.between(prev.start.toLocalDate(), anchorDate)
+                if (dayDiff == 0L) {
+                    idx--
+                } else if (dayDiff == 1L) {
+                    nightRun++
+                    anchorDate = prev.start.toLocalDate()
+                    idx--
+                } else {
+                    break
+                }
+            }
+            if (nightRun >= 2) {
+                return StreakFinishBanner(
+                    kind = "NIGHT_STREAK",
+                    message = if (en) {
+                        "$nightRun-night run wrapped — sleep well"
+                    } else {
+                        "$nightRun yövuoron putki taputeltu — hyviä unia"
+                    }
+                )
+            }
+        } else {
+            var nonNightRun = 1
+            var anchorDate = completedShift.start.toLocalDate()
+            var idx = completedIdx - 1
+            while (idx >= 0) {
+                val prev: WorkShift = workShifts[idx]
+                val isNight: Boolean = ShiftDomainUtils.classifyShift(prev) == ShiftDomainUtils.ShiftCategory.NIGHT
+                if (isNight) break
+                val dayDiff: Long = ChronoUnit.DAYS.between(prev.start.toLocalDate(), anchorDate)
+                if (dayDiff == 0L) {
+                    idx--
+                } else if (dayDiff == 1L) {
+                    nonNightRun++
+                    anchorDate = prev.start.toLocalDate()
+                    idx--
+                } else {
+                    break
+                }
+            }
+            if (nonNightRun >= 6) {
+                return StreakFinishBanner(
+                    kind = "SIX_SHIFT_STREAK",
+                    message = if (en) {
+                        "$nonNightRun shifts in a row done — time to recharge"
+                    } else {
+                        "$nonNightRun työvuoroa putkeen — nyt kunnon lepo"
+                    }
+                )
+            }
+        }
+        return null
+    }
+
+    private fun readCareerTotals(context: Context): CareerTotalsSnapshot {
+        val isDemo = DemoModeHelper.isDemoEnabled(context)
+        val demoShifts = lazy { DemoModeHelper.generateDemoWorkShifts(context) }
+        val fallbackShifts = lazy { CalendarSyncHelper.loadCachedShifts(context).orEmpty() }
+        val commuteMap = YearlyReportHelper.getUnitCommuteKmMap(context)
+        val today = LocalDate.now()
+        val years = YearDataLoader.resolveYearsWithData(context, maxYear = today.year)
+        val memo = HashMap<Long, MonthDisplayData?>()
+
+        var totalMins = 0L
+        var nightMins = 0L
+        var morningShifts = 0L
+        var eveningShifts = 0L
+        var nightShifts = 0L
+        var shiftCount = 0L
+        var weekendShifts = 0L
+        var totalCommuteKm = 0.0
+        var firstYear: Int? = null
+        var lastYear: Int? = null
+        var coveredMonths = 0
+
+        for (year in years) {
+            val maxMonth = if (year == today.year) today.monthValue else 12
+            for (month in 1..maxMonth) {
+                val monthData = YearDataLoader.loadMonth(
+                    context = context,
+                    year = year,
+                    month = month,
+                    isDemo = isDemo,
+                    demoShifts = demoShifts,
+                    fallbackShifts = fallbackShifts,
+                    memo = memo
+                ) ?: continue
+                var monthHasWork = false
+                for ((date, day) in monthData.days) {
+                    if (date.year != year || date.monthValue != month || date.isAfter(today)) continue
+                    if (day.shifts.isEmpty()) continue
+                    monthHasWork = true
+                    val bundledList = ShiftDomainUtils.bundleConsecutiveDisplayShifts(day.shifts)
+                    if (bundledList.isEmpty()) continue
+                    val primaryLoc = bundledList.first().primary.location.trim()
+                    val oneWayKm = commuteMap[primaryLoc] ?: 0.0
+                    if (oneWayKm > 0.0) {
+                        totalCommuteKm += oneWayKm * 2.0
+                    }
+                    val isWknd = date.dayOfWeek == DayOfWeek.SATURDAY || date.dayOfWeek == DayOfWeek.SUNDAY
+                    for (bundled in bundledList) {
+                        shiftCount++
+                        if (isWknd) weekendShifts++
+                        val cat = ShiftDomainUtils.classifyShift(bundled.primary)
+                        when (cat) {
+                            ShiftDomainUtils.ShiftCategory.MORNING -> morningShifts++
+                            ShiftDomainUtils.ShiftCategory.EVENING -> eveningShifts++
+                            ShiftDomainUtils.ShiftCategory.NIGHT -> nightShifts++
+                        }
+                        for (part in bundled.parts) {
+                            val mins = ShiftDomainUtils.shiftDurationMinutes(date, part).toLong().coerceAtLeast(0L)
+                            totalMins += mins
+                            if (cat == ShiftDomainUtils.ShiftCategory.NIGHT) {
+                                nightMins += mins
+                            }
+                        }
+                    }
+                }
+                if (monthHasWork) {
+                    coveredMonths++
+                    if (firstYear == null) firstYear = year
+                    lastYear = year
+                }
+            }
+        }
+        return CareerTotalsSnapshot(
+            totalMins = totalMins,
+            nightMins = nightMins,
+            morningShifts = morningShifts,
+            eveningShifts = eveningShifts,
+            nightShifts = nightShifts,
+            shiftCount = shiftCount,
+            weekendShifts = weekendShifts,
+            totalCommuteKm = totalCommuteKm,
+            firstYear = firstYear,
+            lastYear = lastYear,
+            coveredMonths = coveredMonths
+        )
+    }
+
+    private fun fmtInt(n: Long, en: Boolean): String =
+        ShiftDomainUtils.formatDecimal(n.toDouble(), en, decimals = 0)
+
+    private fun resolveCareerArchetype(snap: CareerTotalsSnapshot, en: Boolean): Pair<String, String> {
+        val total = snap.shiftCount.coerceAtLeast(1L).toDouble()
+        val nightPct = snap.nightShifts / total
+        val evePct = snap.eveningShifts / total
+        val mornPct = snap.morningShifts / total
+        val wkndPct = snap.weekendShifts / total
+        return when {
+            snap.shiftCount == 0L -> if (en) {
+                "🌱" to "Rookie Stamper"
+            } else {
+                "🌱" to "Tuore leimaaja"
+            }
+            nightPct >= 0.25 -> if (en) {
+                "🦉" to "Night Watch Captain"
+            } else {
+                "🦉" to "Yövuorojen vartija"
+            }
+            snap.nightShifts == 0L && snap.shiftCount >= 50L -> if (en) {
+                "☀️" to "Defender of Daylight"
+            } else {
+                "☀️" to "Päivänvalon puolustaja"
+            }
+            wkndPct >= 0.30 -> if (en) {
+                "🛡️" to "Weekend Backbone"
+            } else {
+                "🛡️" to "Viikonloppujen selkäranka"
+            }
+            evePct >= 0.56 -> if (en) {
+                "🌆" to "Evening Shift Legend"
+            } else {
+                "🌆" to "Iltavuorojen legenda"
+            }
+            mornPct >= 0.56 -> if (en) {
+                "🌅" to "Early Bird Commander"
+            } else {
+                "🌅" to "Aamuvuorojen päällikkö"
+            }
+            else -> if (en) {
+                "⚡" to "All-Round Shift Ace"
+            } else {
+                "⚡" to "Vuorotyön jokapaikanhöylä"
+            }
+        }
+    }
+
+    fun buildAbsurdCareerStats(
+        context: Context,
+        snapshot: CareerTotalsSnapshot = readCareerTotals(context)
+    ): List<AbsurdCareerStat> {
+        val en = DemoModeHelper.isEnglish(context)
+        val totalHours: Double = snapshot.totalMins / 60.0
+        val fullDaysWorked: Double = snapshot.totalMins / (24.0 * 60.0)
+        val nightDays: Double = snapshot.nightMins / (24.0 * 60.0)
+        val marathons: Long = (totalHours / 4.2).roundToLong()
+        val coffeeCups: Long = max(snapshot.shiftCount, (totalHours / 7.5).roundToLong()) * 2L
+        val coffeeLiters: Long = (coffeeCups * 0.2).roundToLong()
+        val bathtubs: Double = coffeeLiters / 150.0
+        val slothYears: Double = totalHours / 365.25
+        val lotrRuns: Long = (totalHours / 11.367).roundToLong()
+        val issOrbits: Long = (snapshot.totalMins / 90.0).roundToLong()
+        val saunaSessions: Long = (snapshot.totalMins / 45.0).roundToLong()
+
+        return if (en) {
+            listOf(
+                AbsurdCareerStat("⏱️", "Non-stop 24/7 streak", "${ShiftDomainUtils.formatDecimal(fullDaysWorked, true, 1)} days", "If you clocked in and never slept, ate, or blinked.", CareerStatTone.INFO),
+                AbsurdCareerStat("☕", "Coffee reservoir", "${fmtInt(coffeeCups, true)} cups", "~${fmtInt(coffeeLiters, true)} L (${ShiftDomainUtils.formatDecimal(bathtubs, true, 1)} bathtubs).", CareerStatTone.WARNING),
+                AbsurdCareerStat("🦥", "Sloth-speed career", "${ShiftDomainUtils.formatDecimal(slothYears, true, 1)} yrs", "At 1 focused hour per day for a three-toed sloth.", CareerStatTone.POSITIVE),
+                AbsurdCareerStat("🦉", "Night-owl full days", "${ShiftDomainUtils.formatDecimal(nightDays, true, 1)} days", "Full 24h days stacked from night shifts.", CareerStatTone.REQUEST),
+                AbsurdCareerStat("🏃", "Marathon-pace output", "${fmtInt(marathons, true)} runs", "4.2h per 42.2 km marathon. Your knees are grateful.", CareerStatTone.INFO),
+                AbsurdCareerStat("🎬", "Extended LOTR trilogies", "${fmtInt(lotrRuns, true)}×", "Full 11h 22m trilogy back-to-back during shifts.", CareerStatTone.REQUEST),
+                AbsurdCareerStat("🛰️", "ISS orbits completed", "${fmtInt(issOrbits, true)} orbits", "90-min orbits circled while you worked.", CareerStatTone.INFO),
+                AbsurdCareerStat("🧖", "Earned sauna sessions", "${fmtInt(saunaSessions, true)}×", "One 45-minute sauna break per 45 min worked.", CareerStatTone.WARNING)
+            )
+        } else {
+            listOf(
+                AbsurdCareerStat("⏱️", "Taukoamaton putki", "${ShiftDomainUtils.formatDecimal(fullDaysWorked, false, 1)} vrk", "Jos olisit leimannut sisään etkä nukkunut tai räpyttänyt silmiä.", CareerStatTone.INFO),
+                AbsurdCareerStat("☕", "Kahvikuppisaldo", "${fmtInt(coffeeCups, false)} kuppia", "~${fmtInt(coffeeLiters, false)} l (${ShiftDomainUtils.formatDecimal(bathtubs, false, 1)} kylpyammetta).", CareerStatTone.WARNING),
+                AbsurdCareerStat("🦥", "Laiskiaiskerroin", "${ShiftDomainUtils.formatDecimal(slothYears, false, 1)} v", "Kolmivarvaslaiskiaisen 1 h/pv -tahdilla.", CareerStatTone.POSITIVE),
+                AbsurdCareerStat("🦉", "Yökyöpelin vuorokaudet", "${ShiftDomainUtils.formatDecimal(nightDays, false, 1)} vrk", "Yövuorot kasattuna kokonaisiksi vuorokausiksi.", CareerStatTone.REQUEST),
+                AbsurdCareerStat("🏃", "Maraton-suorite", "${fmtInt(marathons, false)} kpl", "4,2 h / 42,2 km tahdilla. Polvet kiittävät.", CareerStatTone.INFO),
+                AbsurdCareerStat("🎬", "Sormusten herra", "${fmtInt(lotrRuns, false)}×", "Laajennettu trilogia (11 h 22 min) alusta loppuun.", CareerStatTone.REQUEST),
+                AbsurdCareerStat("🛰️", "ISS-kierrokset", "${fmtInt(issOrbits, false)} krs", "Avaruusaseman 90 min kierrokset Maan ympäri.", CareerStatTone.INFO),
+                AbsurdCareerStat("🧖", "Ansaitut saunat", "${fmtInt(saunaSessions, false)} kpl", "45 min löylyt jokaista työ-45-minuuttista kohden.", CareerStatTone.WARNING)
+            )
+        }
+    }
+
+    fun showAbsurdCareerStatsSheet(context: Context) {
+        val appCtx = context.applicationContext
+        val en = DemoModeHelper.isEnglish(context)
+        val accentHex = UiStyleHelper.accentHex(context)
+        val accentColor = UiStyleHelper.parseColorCached(accentHex)
+        val primaryColor = UiStyleHelper.parseColorCached(UiStyleHelper.textPrimaryHex(context))
+        val secondaryColor = UiStyleHelper.parseColorCached(UiStyleHelper.textSecondaryHex(context))
+        val mutedColor = UiStyleHelper.parseColorCached(UiStyleHelper.textMutedHex(context))
+        val altBg = UiStyleHelper.cardAltHex(context)
+        val heroStart = UiStyleHelper.heroStartHex(context)
+        val heroEnd = UiStyleHelper.heroEndHex(context)
+        val isLight = UiStyleHelper.isLight(context)
+        val animateOn = UiStyleHelper.areAnimationsEnabled(context)
+
+        fun dp(v: Int): Int = UiStyleHelper.dp(context, v)
+
+        val root = LinearLayout(context).apply {
+            orientation = VERTICAL
+            setPadding(dp(16), dp(4), dp(16), dp(8))
+        }
+
+        val headerRow = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(2), 0, dp(2), dp(8))
+        }
+        headerRow.addView(
+            TextView(context).apply {
+                text = if (en) "ABSURD CAREER STATS" else "ABSURDIT URATILASTOT"
+                setTextColor(accentColor)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                setTypeface(typeface, Typeface.BOLD)
+                letterSpacing = 0.06f
+            },
+            LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)
+        )
+        val spanBadgeTv = TextView(context).apply {
+            text = ""
+            setTextColor(mutedColor)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            setTypeface(typeface, Typeface.BOLD)
+            UiStyleHelper.applyTabularNums(this)
+            visibility = View.GONE
+        }
+        headerRow.addView(spanBadgeTv)
+        root.addView(headerRow)
+
+        val contentHost = LinearLayout(context).apply {
+            orientation = VERTICAL
+        }
+        contentHost.addView(
+            ProgressBar(context).apply {
+                isIndeterminate = true
+                setPadding(0, dp(36), 0, dp(36))
+            },
+            LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
+                gravity = Gravity.CENTER_HORIZONTAL
+            }
+        )
+
+        val maxScrollH = (context.resources.displayMetrics.heightPixels * 0.78f).toInt()
+        val scroll = object : ScrollView(context) {
+            override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+                super.onMeasure(widthMeasureSpec, MeasureSpec.makeMeasureSpec(maxScrollH, MeasureSpec.AT_MOST))
+            }
+        }.apply {
+            overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
+            addView(contentHost)
+        }
+        root.addView(
+            UiStyleHelper.wrapScrollWithTopEdgeFade(context, scroll),
+            LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
+        )
+
+        val dialog = UiStyleHelper.createBottomSheetDialog(
+            context = context,
+            contentView = root,
+            wrapInScrollView = false,
+            dragHeaderExtraPx = dp(64),
+            canChildScrollUp = { scroll.scrollY > 0 || scroll.canScrollVertically(-1) },
+            accentHex = accentHex
+        )
+
+        root.addView(
+            Button(context).apply {
+                text = DemoModeHelper.str(context, R.string.ui_a4b30410)
+                isAllCaps = false
+                setTextColor(mutedColor)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+                setTypeface(typeface, Typeface.BOLD)
+                background = UiStyleHelper.rippleTransparentBg(context, 12f)
+                setOnClickListener {
+                    UiStyleHelper.performTickHaptic(it)
+                    dialog.dismiss()
+                }
+            },
+            LayoutParams(LayoutParams.MATCH_PARENT, dp(40)).apply {
+                topMargin = dp(4)
+            }
+        )
+
+        dialog.show()
+
+        AppCoroutines.launchIo {
+            val snap = readCareerTotals(appCtx)
+            withContext(Dispatchers.Main) {
+                val hostAct = context as? Activity
+                if (hostAct != null && (hostAct.isFinishing || hostAct.isDestroyed)) return@withContext
+                if (!dialog.isShowing) return@withContext
+
+                contentHost.removeAllViews()
+
+                val totalHours: Double = snap.totalMins / 60.0
+                val fullDaysWorked: Double = snap.totalMins / (24.0 * 60.0)
+                val nightDays: Double = snap.nightMins / (24.0 * 60.0)
+                val level: Int = (totalHours / 250.0).toInt().coerceAtLeast(1)
+                val (archIcon, archTitle) = resolveCareerArchetype(snap, en)
+
+                val coffeeCups: Long = max(snap.shiftCount, (totalHours / 7.5).roundToLong()) * 2L
+                val coffeeLiters: Long = (coffeeCups * 0.2).roundToLong()
+                val bathtubs: Double = coffeeLiters / 150.0
+                val slothYears: Double = totalHours / 365.25
+                val marathons: Long = (totalHours / 4.2).roundToLong()
+                val lotrRuns: Long = (totalHours / 11.367).roundToLong()
+                val issOrbits: Long = (snap.totalMins / 90.0).roundToLong()
+                val saunaSessions: Long = (snap.totalMins / 45.0).roundToLong()
+                val heartbeatsMillions: Double = (snap.totalMins * 72.0) / 1_000_000.0
+                val songsPlayed: Long = (snap.totalMins / 3.5).roundToLong()
+
+                val spanText = when {
+                    snap.firstYear == null -> ""
+                    snap.firstYear == snap.lastYear -> "${snap.firstYear} • ${snap.coveredMonths} ${if (en) "mo" else "kk"}"
+                    else -> "${snap.firstYear}–${snap.lastYear} • ${snap.coveredMonths} ${if (en) "mo" else "kk"}"
+                }
+                if (spanText.isNotEmpty()) {
+                    spanBadgeTv.text = spanText
+                    spanBadgeTv.visibility = View.VISIBLE
+                }
+
+                val infoTriple = UiStyleHelper.infoColors(context)
+                val posTriple = UiStyleHelper.positiveColors(context)
+                val warnTriple = UiStyleHelper.warningColors(context)
+                val reqTriple = UiStyleHelper.requestColors(context)
+                val negTriple = UiStyleHelper.negativeColors(context)
+
+                val animatedBlocks = ArrayList<View>()
+                fun registerBlock(v: View) {
+                    animatedBlocks.add(v)
+                    contentHost.addView(
+                        v,
+                        LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                            bottomMargin = dp(9)
+                        }
+                    )
+                }
+
+                // 1. HERO POSTER CARD — Arvonimi + jättiluku (Taukoamaton putki) + 3-sarakkeinen yhteenveto
+                val heroCard = LinearLayout(context).apply {
+                    orientation = VERTICAL
+                    background = UiStyleHelper.heroCornerAccentBg(
+                        context = context,
+                        startHex = heroStart,
+                        endHex = heroEnd,
+                        radiusDp = 16f,
+                        accentHex = accentHex,
+                        strong = true
+                    )
+                    setPadding(dp(15), dp(14), dp(15), dp(13))
+                }
+                val heroTop = LinearLayout(context).apply {
+                    orientation = HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                }
+                heroTop.addView(
+                    TextView(context).apply {
+                        text = "$archIcon $archTitle"
+                        setTextColor(UiStyleHelper.parseColorCached(infoTriple.third))
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                        setTypeface(typeface, Typeface.BOLD)
+                        background = UiStyleHelper.hairlineBg(context, infoTriple.first, 99f, infoTriple.second)
+                        setPadding(dp(10), dp(3), dp(10), dp(3))
+                    }
+                )
+                heroTop.addView(View(context), LayoutParams(0, 1, 1f))
+                heroTop.addView(
+                    TextView(context).apply {
+                        text = "LVL $level"
+                        setTextColor(UiStyleHelper.parseColorCached(warnTriple.third))
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+                        setTypeface(typeface, Typeface.BOLD)
+                        background = UiStyleHelper.hairlineBg(context, warnTriple.first, 99f, warnTriple.second)
+                        setPadding(dp(9), dp(3), dp(9), dp(3))
+                        UiStyleHelper.applyTabularNums(this)
+                    }
+                )
+                heroCard.addView(heroTop)
+
+                heroCard.addView(
+                    TextView(context).apply {
+                        text = if (en) "NON-STOP 24/7 EQUIVALENT" else "TAUKOAMATON PUTKI"
+                        setTextColor(mutedColor)
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
+                        setTypeface(typeface, Typeface.BOLD)
+                        letterSpacing = 0.06f
+                        setPadding(0, dp(12), 0, dp(2))
+                    }
+                )
+                heroCard.addView(
+                    TextView(context).apply {
+                        text = "${ShiftDomainUtils.formatDecimal(fullDaysWorked, en, 1)} ${if (en) "days" else "vrk"}"
+                        setTextColor(primaryColor)
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 32f)
+                        setTypeface(typeface, Typeface.BOLD)
+                        includeFontPadding = false
+                        UiStyleHelper.applyTabularNums(this)
+                    }
+                )
+                heroCard.addView(
+                    TextView(context).apply {
+                        text = if (en) {
+                            "If you clocked in and never slept, ate, or blinked once."
+                        } else {
+                            "Jos olisit leimannut sisään etkä nukkunut, syönyt tai räpyttänyt silmiä kertaakaan."
+                        }
+                        setTextColor(secondaryColor)
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                        setLineSpacing(0f, 1.18f)
+                        setPadding(0, dp(4), 0, dp(11))
+                    }
+                )
+
+                val heroStrip = LinearLayout(context).apply {
+                    orientation = HORIZONTAL
+                    background = UiStyleHelper.hairlineBg(context, altBg, 11f)
+                    setPadding(dp(6), dp(8), dp(6), dp(8))
+                }
+                fun addHeroMetric(valStr: String, lblStr: String, showDivider: Boolean) {
+                    val col = LinearLayout(context).apply {
+                        orientation = VERTICAL
+                        gravity = Gravity.CENTER_HORIZONTAL
+                    }
+                    col.addView(
+                        TextView(context).apply {
+                            text = valStr
+                            setTextColor(primaryColor)
+                            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+                            setTypeface(typeface, Typeface.BOLD)
+                            UiStyleHelper.applyTabularNums(this)
+                        }
+                    )
+                    col.addView(
+                        TextView(context).apply {
+                            text = lblStr
+                            setTextColor(mutedColor)
+                            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
+                        }
+                    )
+                    heroStrip.addView(col, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+                    if (showDivider) {
+                        heroStrip.addView(
+                            View(context).apply {
+                                setBackgroundColor(UiStyleHelper.parseColorCached(UiStyleHelper.hairlineHex(context)))
+                            },
+                            LayoutParams(1, dp(22)).apply { gravity = Gravity.CENTER_VERTICAL }
+                        )
+                    }
+                }
+                addHeroMetric(fmtInt(snap.shiftCount, en), if (en) "shifts" else "vuoroa", true)
+                addHeroMetric("${ShiftDomainUtils.formatHoursDecimal(snap.totalMins.toInt(), en)} h", if (en) "hours" else "tuntia", true)
+                addHeroMetric(fmtInt(snap.weekendShifts, en), if (en) "weekends" else "vklp-vuoroa", false)
+                heroCard.addView(heroStrip)
+                registerBlock(heroCard)
+
+                // Apuri 2-sarakkeisen Bento-kortin luomiseen
+                fun buildBentoTile(
+                    icon: String,
+                    title: String,
+                    bigValue: String,
+                    unitLabel: String,
+                    detail: String,
+                    toneTriple: Triple<String, String, String>,
+                    accentTileHex: String,
+                    extraView: View? = null
+                ): LinearLayout {
+                    val toneFg = UiStyleHelper.parseColorCached(toneTriple.third)
+                    val tile = LinearLayout(context).apply {
+                        orientation = VERTICAL
+                        background = UiStyleHelper.cardCornerAccentBg(
+                            context = context,
+                            fillHex = altBg,
+                            radiusDp = 14f,
+                            accentHex = accentTileHex,
+                            strong = false
+                        )
+                        setPadding(dp(12), dp(11), dp(12), dp(11))
+                    }
+                    val topR = LinearLayout(context).apply {
+                        orientation = HORIZONTAL
+                        gravity = Gravity.CENTER_VERTICAL
+                    }
+                    val iconChip = TextView(context).apply {
+                        text = icon
+                        gravity = Gravity.CENTER
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+                        includeFontPadding = false
+                        background = GradientDrawable().apply {
+                            shape = GradientDrawable.OVAL
+                            setColor(ColorUtils.setAlphaComponent(toneFg, if (isLight) 26 else 40))
+                            setStroke(1, ColorUtils.setAlphaComponent(toneFg, if (isLight) 65 else 82))
+                        }
+                    }
+                    topR.addView(iconChip, LayoutParams(dp(30), dp(30)).apply { marginEnd = dp(8) })
+                    topR.addView(
+                        TextView(context).apply {
+                            text = title
+                            setTextColor(secondaryColor)
+                            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                            setTypeface(typeface, Typeface.BOLD)
+                            maxLines = 2
+                        },
+                        LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)
+                    )
+                    tile.addView(topR)
+
+                    val valRow = LinearLayout(context).apply {
+                        orientation = HORIZONTAL
+                        gravity = Gravity.BOTTOM
+                        setPadding(0, dp(8), 0, dp(2))
+                    }
+                    valRow.addView(
+                        TextView(context).apply {
+                            text = bigValue
+                            setTextColor(toneFg)
+                            setTextSize(TypedValue.COMPLEX_UNIT_SP, 21f)
+                            setTypeface(typeface, Typeface.BOLD)
+                            includeFontPadding = false
+                            UiStyleHelper.applyTabularNums(this)
+                        }
+                    )
+                    if (unitLabel.isNotEmpty()) {
+                        valRow.addView(
+                            TextView(context).apply {
+                                text = " $unitLabel"
+                                setTextColor(mutedColor)
+                                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                                setTypeface(typeface, Typeface.BOLD)
+                                setPadding(0, 0, 0, dp(2))
+                            }
+                        )
+                    }
+                    tile.addView(valRow)
+
+                    if (extraView != null) {
+                        tile.addView(
+                            extraView,
+                            LayoutParams(LayoutParams.MATCH_PARENT, dp(6)).apply {
+                                topMargin = dp(4)
+                                bottomMargin = dp(4)
+                            }
+                        )
+                    }
+
+                    tile.addView(
+                        TextView(context).apply {
+                            text = detail
+                            setTextColor(mutedColor)
+                            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+                            setLineSpacing(0f, 1.14f)
+                            setPadding(0, dp(2), 0, 0)
+                        }
+                    )
+                    return tile
+                }
+
+                fun addBentoRow(left: View, right: View) {
+                    val row = LinearLayout(context).apply {
+                        orientation = HORIZONTAL
+                    }
+                    row.addView(left, LayoutParams(0, LayoutParams.MATCH_PARENT, 1f).apply { marginEnd = dp(4) })
+                    row.addView(right, LayoutParams(0, LayoutParams.MATCH_PARENT, 1f).apply { marginStart = dp(4) })
+                    registerBlock(row)
+                }
+
+                // 2. BENTO RIVI 1: Kahvikupit (täyttöpalkilla kohti seuraavaa kylpyammetta) + Laiskiaiskerroin
+                val tubFrac = (bathtubs - bathtubs.toInt().toDouble()).toFloat().coerceIn(0.08f, 1f)
+                val coffeeGauge = MiniGaugeBarView(
+                    context = context,
+                    fraction = tubFrac,
+                    fillColor = UiStyleHelper.parseColorCached(UiStyleHelper.warningAccentHex(context)),
+                    animateEnabled = animateOn
+                )
+                addBentoRow(
+                    buildBentoTile(
+                        icon = "☕",
+                        title = if (en) "Coffee reservoir" else "Kahvikuppisaldo",
+                        bigValue = fmtInt(coffeeCups, en),
+                        unitLabel = if (en) "cups" else "kpl",
+                        detail = if (en) {
+                            "~${fmtInt(coffeeLiters, true)} L — fills ${ShiftDomainUtils.formatDecimal(bathtubs, true, 1)} bathtubs."
+                        } else {
+                            "~${fmtInt(coffeeLiters, false)} l — täyttäisi ${ShiftDomainUtils.formatDecimal(bathtubs, false, 1)} kylpyammetta."
+                        },
+                        toneTriple = warnTriple,
+                        accentTileHex = UiStyleHelper.warningAccentHex(context),
+                        extraView = coffeeGauge
+                    ),
+                    buildBentoTile(
+                        icon = "🦥",
+                        title = if (en) "Sloth-speed career" else "Laiskiaiskerroin",
+                        bigValue = ShiftDomainUtils.formatDecimal(slothYears, en, 1),
+                        unitLabel = if (en) "yrs" else "v",
+                        detail = if (en) {
+                            "If a three-toed sloth worked 1 focused hour per day."
+                        } else {
+                            "Kolmivarvaslaiskiaisen 1 h/pv -tahdilla uurastettuna."
+                        },
+                        toneTriple = posTriple,
+                        accentTileHex = UiStyleHelper.positiveAccentHex(context)
+                    )
+                )
+
+                // 3. LEVEÄ VISUAALINEN AVARUUS- & MATKAKORTTI (Canvas-kiertorata / Kuumatka)
+                val hasCommute = snap.totalCommuteKm >= 1.0
+                val moonPct = ((snap.totalCommuteKm / 384400.0) * 100.0).coerceAtLeast(0.0)
+                val spaceCard = LinearLayout(context).apply {
+                    orientation = VERTICAL
+                    background = UiStyleHelper.cardCornerAccentBg(
+                        context = context,
+                        fillHex = altBg,
+                        radiusDp = 15f,
+                        accentHex = accentHex,
+                        strong = false
+                    )
+                    setPadding(dp(14), dp(12), dp(14), dp(12))
+                }
+                val spaceTop = LinearLayout(context).apply {
+                    orientation = HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                }
+                spaceTop.addView(
+                    TextView(context).apply {
+                        text = if (hasCommute) {
+                            if (en) "🚀 COMMUTE TO THE MOON" else "🚀 TYÖMATKA KOHTI KUUTA"
+                        } else {
+                            if (en) "🛰️ ISS SPACE ORBITS" else "🛰️ ISS-AVARUUSASEMAN KIERROKSET"
+                        }
+                        setTextColor(accentColor)
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+                        setTypeface(typeface, Typeface.BOLD)
+                        letterSpacing = 0.05f
+                    },
+                    LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)
+                )
+                spaceTop.addView(
+                    TextView(context).apply {
+                        text = if (hasCommute) {
+                            "${ShiftDomainUtils.formatDecimal(moonPct, en, 1)} %"
+                        } else {
+                            "${fmtInt(issOrbits, en)} ${if (en) "orbits" else "krs"}"
+                        }
+                        setTextColor(UiStyleHelper.parseColorCached(infoTriple.third))
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                        setTypeface(typeface, Typeface.BOLD)
+                        background = UiStyleHelper.hairlineBg(context, infoTriple.first, 99f, infoTriple.second)
+                        setPadding(dp(9), dp(2), dp(9), dp(2))
+                        UiStyleHelper.applyTabularNums(this)
+                    }
+                )
+                spaceCard.addView(spaceTop)
+
+                val spaceCanvas = SpaceTrajectoryView(
+                    context = context,
+                    progressFraction = if (hasCommute) (moonPct / 100.0).toFloat().coerceIn(0.04f, 1f) else 0.72f,
+                    isMoonMode = hasCommute,
+                    animateEnabled = animateOn
+                )
+                spaceCard.addView(
+                    spaceCanvas,
+                    LayoutParams(LayoutParams.MATCH_PARENT, dp(52)).apply {
+                        topMargin = dp(6)
+                        bottomMargin = dp(4)
+                    }
+                )
+                spaceCard.addView(
+                    TextView(context).apply {
+                        text = if (hasCommute) {
+                            val kmStr = ShiftDomainUtils.formatDecimal(snap.totalCommuteKm, en, 0)
+                            if (en) {
+                                "$kmStr km out of 384,400 km to the Moon • ISS circled Earth ${fmtInt(issOrbits, true)}× during your shifts."
+                            } else {
+                                "$kmStr km ajettu 384 400 km:n kuumatkasta • ISS kiersi Maan ${fmtInt(issOrbits, false)} kertaa vuorojesi aikana."
+                            }
+                        } else {
+                            if (en) {
+                                "The International Space Station completed ${fmtInt(issOrbits, true)} full 90-minute orbits while you were on shift."
+                            } else {
+                                "Kansainvälinen avaruusasema ehti kiertää maapallon (90 min) ${fmtInt(issOrbits, false)} kertaa vuorojesi aikana."
+                            }
+                        }
+                        setTextColor(mutedColor)
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                        setLineSpacing(0f, 1.16f)
+                    }
+                )
+                registerBlock(spaceCard)
+
+                // 4. BENTO RIVI 2: Sormusten herra + Ansaitut saunavuorot
+                addBentoRow(
+                    buildBentoTile(
+                        icon = "🎬",
+                        title = if (en) "LOTR extended" else "Sormusten herra",
+                        bigValue = "${fmtInt(lotrRuns, en)}×",
+                        unitLabel = "",
+                        detail = if (en) {
+                            "Entire 11h 22m extended trilogy back-to-back."
+                        } else {
+                            "Koko 11 h 22 min laajennettu trilogia alusta loppuun."
+                        },
+                        toneTriple = reqTriple,
+                        accentTileHex = UiStyleHelper.allowanceNightDotHex(context)
+                    ),
+                    buildBentoTile(
+                        icon = "🧖",
+                        title = if (en) "Earned saunas" else "Ansaitut saunat",
+                        bigValue = fmtInt(saunaSessions, en),
+                        unitLabel = if (en) "×" else "kpl",
+                        detail = if (en) {
+                            "One proper 45-min sauna session per 45 min worked."
+                        } else {
+                            "Yhdet 45 min löylyt jokaista työ-45-minuuttista kohden."
+                        },
+                        toneTriple = warnTriple,
+                        accentTileHex = UiStyleHelper.warningAccentHex(context)
+                    )
+                )
+
+                // 5. LEVEÄ PÄIVÄNVALO VS. YÖKYÖPELI -KORTTI (visuaalisella jakopalkilla)
+                val nightShare = if (snap.totalMins > 0L) (snap.nightMins.toDouble() / snap.totalMins.toDouble()).toFloat().coerceIn(0f, 1f) else 0f
+                val dayPctInt = ((1f - nightShare) * 100f).roundToInt()
+                val nightPctInt = (nightShare * 100f).roundToInt()
+                val owlCard = LinearLayout(context).apply {
+                    orientation = VERTICAL
+                    background = UiStyleHelper.cardCornerAccentBg(
+                        context = context,
+                        fillHex = altBg,
+                        radiusDp = 14f,
+                        accentHex = UiStyleHelper.allowanceNightDotHex(context),
+                        strong = false
+                    )
+                    setPadding(dp(14), dp(11), dp(14), dp(11))
+                }
+                val owlTop = LinearLayout(context).apply {
+                    orientation = HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                }
+                owlTop.addView(
+                    TextView(context).apply {
+                        text = if (snap.nightMins > 0L) {
+                            if (en) "🦉 NIGHT-OWL QUOTA" else "🦉 YÖKYÖPELIN VUOROKAUDET"
+                        } else {
+                            if (en) "☀️ DAYLIGHT DEFENDER" else "☀️ PÄIVÄNVALON PUOLUSTAJA"
+                        }
+                        setTextColor(UiStyleHelper.parseColorCached(reqTriple.third))
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+                        setTypeface(typeface, Typeface.BOLD)
+                        letterSpacing = 0.05f
+                    },
+                    LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)
+                )
+                owlTop.addView(
+                    TextView(context).apply {
+                        text = if (snap.nightMins > 0L) {
+                            "${ShiftDomainUtils.formatDecimal(nightDays, en, 1)} ${if (en) "days" else "vrk"}"
+                        } else {
+                            if (en) "100 % daylight" else "100 % päivänvaloa"
+                        }
+                        setTextColor(primaryColor)
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                        setTypeface(typeface, Typeface.BOLD)
+                        UiStyleHelper.applyTabularNums(this)
+                    }
+                )
+                owlCard.addView(owlTop)
+
+                owlCard.addView(
+                    MiniGaugeBarView(
+                        context = context,
+                        fraction = (1f - nightShare).coerceIn(0.04f, 1f),
+                        fillColor = UiStyleHelper.parseColorCached(UiStyleHelper.warningAccentHex(context)),
+                        trackColor = UiStyleHelper.parseColorCached(UiStyleHelper.allowanceNightDotHex(context)),
+                        animateEnabled = animateOn
+                    ),
+                    LayoutParams(LayoutParams.MATCH_PARENT, dp(8)).apply {
+                        topMargin = dp(8)
+                        bottomMargin = dp(6)
+                    }
+                )
+                owlCard.addView(
+                    TextView(context).apply {
+                        text = if (snap.nightMins > 0L) {
+                            if (en) {
+                                "$dayPctInt % day/evening • $nightPctInt % night — stacked into ${ShiftDomainUtils.formatDecimal(nightDays, true, 1)} full 24h nights."
+                            } else {
+                                "$dayPctInt % päivä/ilta • $nightPctInt % yö — yövuoroissa valvottu yhteensä ${ShiftDomainUtils.formatDecimal(nightDays, false, 1)} täyttä vuorokautta."
+                            }
+                        } else {
+                            if (en) {
+                                "Zero night shifts in archive — the owls are faithfully covering the graveyard shift for you."
+                            } else {
+                                "Yhtään yövuoroa ei ole kertynyt — pöllöt hoitavat yövuorot puolestasi."
+                            }
+                        }
+                        setTextColor(mutedColor)
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                        setLineSpacing(0f, 1.15f)
+                    }
+                )
+                registerBlock(owlCard)
+
+                // 6. BENTO RIVI 3: Maratonit + Sydämenlyönnit töissä
+                addBentoRow(
+                    buildBentoTile(
+                        icon = "🏃",
+                        title = if (en) "Marathon pace" else "Maraton-suorite",
+                        bigValue = fmtInt(marathons, en),
+                        unitLabel = if (en) "runs" else "kpl",
+                        detail = if (en) {
+                            "At 4.2h per 42.2 km. Your knees are grateful."
+                        } else {
+                            "4,2 h / 42,2 km tahdilla. Polvet kiittävät ettei ollut."
+                        },
+                        toneTriple = infoTriple,
+                        accentTileHex = accentHex
+                    ),
+                    buildBentoTile(
+                        icon = "❤️",
+                        title = if (en) "Heartbeats" else "Sydämenlyönnit",
+                        bigValue = ShiftDomainUtils.formatDecimal(heartbeatsMillions, en, 1),
+                        unitLabel = if (en) "M" else "milj.",
+                        detail = if (en) {
+                            "Estimated at ~72 bpm across all your shifts."
+                        } else {
+                            "Arviolta ~72 lyöntiä/min työvuorojesi aikana."
+                        },
+                        toneTriple = negTriple,
+                        accentTileHex = UiStyleHelper.negativeAccentHex(context)
+                    )
+                )
+
+                // 7. BENTO RIVI 4: Taustabiisit + Viikonloppusoturi
+                addBentoRow(
+                    buildBentoTile(
+                        icon = "🎵",
+                        title = if (en) "Soundtrack" else "Työvuorosoittolista",
+                        bigValue = fmtInt(songsPlayed, en),
+                        unitLabel = if (en) "songs" else "biisiä",
+                        detail = if (en) {
+                            "Average 3.5-min tracks back-to-back while working."
+                        } else {
+                            "Keskimäärin 3,5 min kappaleita vuorojesi ajalta."
+                        },
+                        toneTriple = reqTriple,
+                        accentTileHex = UiStyleHelper.allowanceNightDotHex(context)
+                    ),
+                    buildBentoTile(
+                        icon = "🗓️",
+                        title = if (en) "Weekend warrior" else "Viikonloppusoturi",
+                        bigValue = fmtInt(snap.weekendShifts, en),
+                        unitLabel = if (en) "shifts" else "vuoroa",
+                        detail = if (en) {
+                            "Saturdays & Sundays keeping the wheels turning."
+                        } else {
+                            "Lauantait ja sunnuntait, jolloin rattaat pyörivät."
+                        },
+                        toneTriple = posTriple,
+                        accentTileHex = UiStyleHelper.positiveAccentHex(context)
+                    )
+                )
+
+                // 8. Epätieteellinen sertifikaatti -alatunniste
+                contentHost.addView(
+                    TextView(context).apply {
+                        text = if (en) {
+                            "Calculated purely for fun from your local archive — not valid for taxes or union negotiations."
+                        } else {
+                            "Laskettu arkistostasi pilke silmäkulmassa — ei kelpaa verottajalle eikä TES-neuvotteluihin."
+                        }
+                        setTextColor(mutedColor)
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+                        gravity = Gravity.CENTER
+                        setPadding(dp(12), dp(2), dp(12), dp(6))
+                        alpha = 0.85f
+                    }
+                )
+
+                // Hienovarainen porrastettu sisääntuloanimaatio
+                if (animateOn) {
+                    val shiftY = UiStyleHelper.dpF(context, 12f)
+                    animatedBlocks.forEachIndexed { idx, block ->
+                        block.alpha = 0f
+                        block.translationY = shiftY
+                        block.animate()
+                            .alpha(1f)
+                            .translationY(0f)
+                            .setStartDelay((idx * 45L).coerceAtMost(280L))
+                            .setDuration(260L)
+                            .setInterpolator(DecelerateInterpolator())
+                            .start()
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * Kompakti pyöristetty mittaripalkki Bento-korttien sisään.
+     */
+    private class MiniGaugeBarView(
+        context: Context,
+        private val fraction: Float,
+        private val fillColor: Int,
+        private val trackColor: Int = ColorUtils.setAlphaComponent(
+            UiStyleHelper.parseColorCached(UiStyleHelper.textMutedHex(context)),
+            if (UiStyleHelper.isLight(context)) 45 else 55
+        ),
+        private val animateEnabled: Boolean
+    ) : View(context) {
+
+        private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+        private val rect = RectF()
+        private var animProgress = if (animateEnabled) 0f else 1f
+        private var animator: ValueAnimator? = null
+
+        override fun onAttachedToWindow() {
+            super.onAttachedToWindow()
+            if (animateEnabled && animator == null) {
+                animator = ValueAnimator.ofFloat(0f, 1f).apply {
+                    startDelay = 120L
+                    duration = 560L
+                    interpolator = DecelerateInterpolator()
+                    addUpdateListener {
+                        animProgress = it.animatedValue as Float
+                        invalidate()
+                    }
+                    start()
+                }
+            }
+        }
+
+        override fun onDetachedFromWindow() {
+            animator?.cancel()
+            animator = null
+            super.onDetachedFromWindow()
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+            val w = width.toFloat()
+            val h = height.toFloat()
+            if (w <= 0f || h <= 0f) return
+            val r = h / 2f
+            paint.color = trackColor
+            rect.set(0f, 0f, w, h)
+            canvas.drawRoundRect(rect, r, r, paint)
+
+            val fillW = (w * fraction.coerceIn(0f, 1f) * animProgress).coerceAtLeast(h)
+            paint.color = fillColor
+            rect.set(0f, 0f, fillW.coerceAtMost(w), h)
+            canvas.drawRoundRect(rect, r, r, paint)
+        }
+    }
+
+    /**
+     * Tyylitelty vektorigrafiikka avaruuskorttiin:
+     * - Kuumatka-tilassa: Maa -> kaareva katkoviivarata -> rakettipiste -> Kuu.
+     * - ISS-tilassa: tyylitelty maapallo + kiertorata + kiertävä satelliitti.
+     */
+    private class SpaceTrajectoryView(
+        context: Context,
+        private val progressFraction: Float,
+        private val isMoonMode: Boolean,
+        private val animateEnabled: Boolean
+    ) : View(context) {
+
+        private val accentColor = UiStyleHelper.parseColorCached(UiStyleHelper.accentHex(context))
+        private val posColor = UiStyleHelper.parseColorCached(UiStyleHelper.positiveAccentHex(context))
+        private val warnColor = UiStyleHelper.parseColorCached(UiStyleHelper.warningAccentHex(context))
+        private val trackColor = ColorUtils.setAlphaComponent(
+            UiStyleHelper.parseColorCached(UiStyleHelper.textMutedHex(context)),
+            if (UiStyleHelper.isLight(context)) 75 else 95
+        )
+        private val labelColor = UiStyleHelper.parseColorCached(UiStyleHelper.textMutedHex(context))
+
+        private val dashPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = UiStyleHelper.dpF(context, 1.8f)
+            color = trackColor
+            pathEffect = DashPathEffect(floatArrayOf(UiStyleHelper.dpF(context, 4f), UiStyleHelper.dpF(context, 4f)), 0f)
+        }
+        private val activePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = UiStyleHelper.dpF(context, 2.4f)
+            strokeCap = Paint.Cap.ROUND
+            color = accentColor
+        }
+        private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+        private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            textSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 9.5f, context.resources.displayMetrics)
+            textAlign = Paint.Align.CENTER
+            color = labelColor
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        }
+        private val arcRect = RectF()
+        private var animProgress = if (animateEnabled) 0f else 1f
+        private var animator: ValueAnimator? = null
+
+        override fun onAttachedToWindow() {
+            super.onAttachedToWindow()
+            if (animateEnabled && animator == null) {
+                animator = ValueAnimator.ofFloat(0f, 1f).apply {
+                    startDelay = 140L
+                    duration = 700L
+                    interpolator = DecelerateInterpolator()
+                    addUpdateListener {
+                        animProgress = it.animatedValue as Float
+                        invalidate()
+                    }
+                    start()
+                }
+            }
+        }
+
+        override fun onDetachedFromWindow() {
+            animator?.cancel()
+            animator = null
+            super.onDetachedFromWindow()
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+            val w = width.toFloat()
+            val h = height.toFloat()
+            if (w <= 0f || h <= 0f) return
+
+            val padX = UiStyleHelper.dpF(context, 22f)
+            val baseY = h - UiStyleHelper.dpF(context, 14f)
+            val earthR = UiStyleHelper.dpF(context, 9f)
+            val moonR = UiStyleHelper.dpF(context, 6.5f)
+
+            if (isMoonMode) {
+                val x0 = padX
+                val x1 = w - padX
+                val span = (x1 - x0).coerceAtLeast(24f)
+                val arcH = UiStyleHelper.dpF(context, 26f)
+                arcRect.set(x0, baseY - arcH, x1, baseY + arcH)
+
+                canvas.drawArc(arcRect, 180f, 180f, false, dashPaint)
+                val sweep = 180f * progressFraction.coerceIn(0.03f, 1f) * animProgress
+                canvas.drawArc(arcRect, 180f, sweep, false, activePaint)
+
+                // Maa vasemmalla
+                fillPaint.color = accentColor
+                canvas.drawCircle(x0, baseY, earthR, fillPaint)
+                fillPaint.color = posColor
+                canvas.drawCircle(x0 - earthR * 0.25f, baseY - earthR * 0.2f, earthR * 0.42f, fillPaint)
+
+                // Kuu oikealla
+                fillPaint.color = trackColor
+                canvas.drawCircle(x1, baseY, moonR, fillPaint)
+
+                // Rakettipiste kaarella
+                val rad = Math.toRadians((180.0 + sweep))
+                val rx = (x0 + x1) / 2f + (span / 2f) * cos(rad).toFloat()
+                val ry = baseY + arcH * sin(rad).toFloat()
+                fillPaint.color = ColorUtils.setAlphaComponent(warnColor, 70)
+                canvas.drawCircle(rx, ry, UiStyleHelper.dpF(context, 6.5f), fillPaint)
+                fillPaint.color = warnColor
+                canvas.drawCircle(rx, ry, UiStyleHelper.dpF(context, 3.6f), fillPaint)
+
+                canvas.drawText("0 km", x0, h - UiStyleHelper.dpF(context, 1f), textPaint)
+                canvas.drawText("384 400 km", x1 - UiStyleHelper.dpF(context, 10f), h - UiStyleHelper.dpF(context, 1f), textPaint)
+            } else {
+                val cx = w / 2f
+                val cy = h / 2f
+                val rxOrbit = (w * 0.36f).coerceAtLeast(UiStyleHelper.dpF(context, 44f))
+                val ryOrbit = (h * 0.36f).coerceAtLeast(UiStyleHelper.dpF(context, 12f))
+                arcRect.set(cx - rxOrbit, cy - ryOrbit, cx + rxOrbit, cy + ryOrbit)
+                canvas.drawOval(arcRect, dashPaint)
+
+                val sweep = 280f * animProgress
+                canvas.drawArc(arcRect, -160f, sweep, false, activePaint)
+
+                // Maa keskellä
+                fillPaint.color = accentColor
+                canvas.drawCircle(cx, cy, UiStyleHelper.dpF(context, 11f), fillPaint)
+                fillPaint.color = posColor
+                canvas.drawCircle(cx - UiStyleHelper.dpF(context, 3f), cy - UiStyleHelper.dpF(context, 2f), UiStyleHelper.dpF(context, 4.5f), fillPaint)
+
+                // Satelliittipiste kiertoradalla
+                val rad = Math.toRadians((-160.0 + sweep))
+                val sx = cx + rxOrbit * cos(rad).toFloat()
+                val sy = cy + ryOrbit * sin(rad).toFloat()
+                fillPaint.color = ColorUtils.setAlphaComponent(warnColor, 75)
+                canvas.drawCircle(sx, sy, UiStyleHelper.dpF(context, 6f), fillPaint)
+                fillPaint.color = warnColor
+                canvas.drawCircle(sx, sy, UiStyleHelper.dpF(context, 3.5f), fillPaint)
+            }
+        }
+    }
+}

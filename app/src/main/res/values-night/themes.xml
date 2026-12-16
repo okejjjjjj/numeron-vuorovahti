@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.Vuorovahti.Splash" parent="Theme.AppCompat.NoActionBar">
+        <item name="android:windowBackground">#0B111A</item>
+        <item name="android:statusBarColor">#0B111A</item>
+        <item name="android:navigationBarColor">#090E16</item>
+        <item name="android:windowLightStatusBar">false</item>
+    </style>
+</resources>

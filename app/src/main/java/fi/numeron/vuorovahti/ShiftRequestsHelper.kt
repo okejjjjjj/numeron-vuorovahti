@@ -1,0 +1,157 @@
+package fi.numeron.vuorovahti
+
+import android.content.Context
+import java.time.LocalDate
+
+/**
+ * Keskitetty apuluokka käyttäjän toiveiden (active + old) lataamiseen välimuistista,
+ * yhdistämiseen kalenteripäivien merkintöihin sekä viikkotason suodatukseen.
+ */
+object ShiftRequestsHelper {
+
+    private val distinctCacheLock = Any()
+    @Volatile
+    private var cachedDistinctVersion: Long = Long.MIN_VALUE
+    @Volatile
+    private var cachedDistinctTimestamp: Long = Long.MIN_VALUE
+    @Volatile
+    private var cachedDistinctList: List<PersonRequestItem>? = null
+
+    private val FI_TO_EN_REQUEST_TYPES: Map<String, String> = mapOf(
+        "aamu tai vapaa" to "Morning or day off",
+        "aamuvuoro" to "Morning shift",
+        "ei aamuvuoroa" to "No morning shift",
+        "ei iltavuoroa" to "No evening shift",
+        "ei pitkää päivää" to "No long day",
+        "ei vapaapäivää" to "No day off",
+        "ei yövuoroa" to "No night shift",
+        "ilta tai vapaa" to "Evening or day off",
+        "iltavuoro" to "Evening shift",
+        "koulutus" to "Training",
+        "lyhennys (päivätyö)" to "Shortened day (day work)",
+        "pitkä päivä" to "Long day",
+        "u-vuoro" to "U-shift",
+        "vapaapäivä" to "Day off",
+        "viikonloppuvapaa (la&su)" to "Weekend off (Sat & Sun)",
+        "yö tai vapaa" to "Night or day off",
+        "yövuoro" to "Night shift"
+    )
+
+    fun translateRequestTypeLabel(context: Context, rawLabel: String): String {
+        val trimmed = rawLabel.trim()
+        if (trimmed.isEmpty() || !DemoModeHelper.isEnglish(context)) return trimmed
+        return FI_TO_EN_REQUEST_TYPES[trimmed.lowercase()] ?: trimmed
+    }
+
+    fun preload(context: Context) {
+        if (DemoModeHelper.isDemoEnabled(context)) return
+        loadDistinctUserRequests(context)
+    }
+
+    fun loadDistinctUserRequests(context: Context): List<PersonRequestItem> {
+        if (DemoModeHelper.isDemoEnabled(context)) return DemoModeHelper.generateDemoRequests(context)
+        return try {
+            val ver = NumeronCacheStore.requestsCacheVersion
+            val ts = getRequestsCacheTimestamp(context)
+            val mem = cachedDistinctList
+            if (mem != null && ver == cachedDistinctVersion && ts == cachedDistinctTimestamp) {
+                return mem
+            }
+            val built = (NumeronCacheStore.loadCachedRequests(context, "active").orEmpty() +
+                NumeronCacheStore.loadCachedRequests(context, "old").orEmpty())
+                .distinctBy { it.id.toString().trim() }
+            synchronized(distinctCacheLock) {
+                cachedDistinctList = built
+                cachedDistinctVersion = ver
+                cachedDistinctTimestamp = ts
+            }
+            built
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    fun getRequestsCacheTimestamp(context: Context): Long {
+        if (DemoModeHelper.isDemoEnabled(context)) return DemoModeHelper.getDemoRequestsRevision(context)
+        return try {
+            NumeronCacheStore.getRequestsCacheSavedAtMs(context, "active") +
+                NumeronCacheStore.getRequestsCacheSavedAtMs(context, "old")
+        } catch (_: Exception) {
+            0L
+        }
+    }
+
+    fun resolveStatusCode(rawStatus: Int, statusDesc: String = ""): Int {
+        if (rawStatus == 10 || rawStatus == 40 || rawStatus == 50 || rawStatus == 80) return rawStatus
+        val clean = statusDesc.trim().let { if (it.equals("null", ignoreCase = true)) "" else it }
+        if (clean.isEmpty()) return rawStatus
+        val lower = clean.lowercase()
+        return when {
+            lower.contains("odottaa") || lower.contains("pending") || lower.contains("waiting") || lower.contains("väntar") -> 10
+            lower.contains("osittain") || lower.contains("partial") || lower.contains("delvis") -> 40
+            lower.contains("hylätty") || lower.contains("reject") || lower.contains("denied") || lower.contains("avslag") -> 80
+            lower.contains("hyväksytty") || lower.contains("approved") || lower.contains("godkänd") -> 50
+            else -> rawStatus
+        }
+    }
+
+    fun resolveStatusLabelByCode(context: Context, statusCode: Int, fallbackRaw: String = ""): String {
+        val clean = fallbackRaw.trim().let { if (it.equals("null", ignoreCase = true)) "" else it }
+        return when (resolveStatusCode(statusCode, clean)) {
+            50 -> DemoModeHelper.str(context, R.string.req_status_approved)
+            40 -> DemoModeHelper.str(context, R.string.req_status_partial)
+            80 -> DemoModeHelper.str(context, R.string.req_status_rejected)
+            10 -> DemoModeHelper.str(context, R.string.req_status_pending)
+            else -> clean
+        }
+    }
+
+    fun resolveStatusLabel(context: Context, item: PersonRequestItem?): String {
+        if (item == null) return ""
+        return resolveStatusLabelByCode(context, item.statusCode, item.statusDescription)
+    }
+
+    fun formatTimeRange(item: PersonRequestItem?): String {
+        if (item == null) return ""
+        val fromStr = item.timeFromText.toString().trim()
+        val toStr = item.timeToText.toString().trim()
+        return if (fromStr.isNotEmpty() && toStr.isNotEmpty() && fromStr != "null" && toStr != "null") {
+            " ($fromStr–$toStr)"
+        } else {
+            ""
+        }
+    }
+
+    fun mergeRequestsForDate(
+        date: LocalDate,
+        displayRequests: List<CalendarDisplayRequest>,
+        cachedRequests: List<PersonRequestItem>
+    ): List<Pair<String, PersonRequestItem?>> {
+        val dateCached = cachedRequests.filter { item ->
+            val fromD = item.dateFrom ?: return@filter false
+            val toD = item.dateTo ?: fromD
+            !date.isBefore(fromD) && !date.isAfter(toD)
+        }
+        val merged = mutableListOf<Pair<String, PersonRequestItem?>>()
+        displayRequests.forEach { req ->
+            val matched = dateCached.firstOrNull { item ->
+                req.title.contains(item.type, ignoreCase = true) ||
+                    item.type.contains(req.title, ignoreCase = true)
+            }
+            merged.add(req.title to matched)
+        }
+        for (item in dateCached) {
+            val itemIdStr = item.id.toString().trim()
+            val alreadyListed = merged.any { (existingTitle, existingItem) ->
+                val exIdStr = existingItem?.id?.toString()?.trim().orEmpty()
+                (itemIdStr.isNotEmpty() && itemIdStr != "null" && exIdStr == itemIdStr) ||
+                    existingTitle.contains(item.type, ignoreCase = true) ||
+                    item.type.contains(existingTitle, ignoreCase = true)
+            }
+            if (!alreadyListed) {
+                merged.add(item.type to item)
+            }
+        }
+        return merged
+    }
+}

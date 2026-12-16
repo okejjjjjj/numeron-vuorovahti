@@ -1,0 +1,211 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/activityRoot"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:background="#0B111A">
+
+    <TextView
+        android:id="@+id/bannerDemoMode"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="#8E6225"
+        android:text="@string/demo_banner_text"
+        android:textColor="#FFFFFF"
+        android:textSize="12sp"
+        android:textStyle="bold"
+        android:gravity="center"
+        android:paddingVertical="4dp"
+        android:visibility="gone" />
+
+    <LinearLayout
+        android:id="@+id/bannerPastFetch"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="#26658E"
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:paddingHorizontal="12dp"
+        android:paddingVertical="4dp"
+        android:visibility="gone">
+
+        <TextView
+            android:id="@+id/bannerPastFetchText"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:textColor="#FFFFFF"
+            android:textSize="12sp"
+            android:textStyle="bold"
+            android:singleLine="true"
+            android:ellipsize="end" />
+
+        <TextView
+            android:id="@+id/bannerPastFetchCancel"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="@string/past_fetch_cancel_btn"
+            android:textColor="#FFFFFF"
+            android:textSize="12sp"
+            android:textStyle="bold"
+            android:paddingHorizontal="10dp"
+            android:paddingVertical="2dp"
+            android:background="?attr/selectableItemBackground"
+            android:clickable="true"
+            android:focusable="true" />
+    </LinearLayout>
+
+    <FrameLayout
+        android:id="@+id/contentContainer"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:background="#0B111A">
+
+        <FrameLayout
+            android:id="@+id/nativeStampContainer"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="#0B111A"
+            android:visibility="gone" />
+
+        <FrameLayout
+            android:id="@+id/nativeShiftsContainer"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="#0B111A"
+            android:visibility="gone" />
+
+        <FrameLayout
+            android:id="@+id/nativeRequestsContainer"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="#0B111A"
+            android:visibility="gone" />
+    </FrameLayout>
+
+    <View
+        android:id="@+id/bottomNavDivider"
+        android:layout_width="match_parent"
+        android:layout_height="1px"
+        android:background="#18FFFFFF" />
+
+    <FrameLayout
+        android:id="@+id/bottomNavContainer"
+        android:layout_width="match_parent"
+        android:layout_height="64dp"
+        android:background="#090E16">
+
+        <View
+            android:id="@+id/bottomNavIndicator"
+            android:layout_width="56dp"
+            android:layout_height="30dp"
+            android:layout_gravity="top|start"
+            android:layout_marginTop="8dp"
+            android:visibility="invisible" />
+
+    <LinearLayout
+        android:id="@+id/bottomNavBar"
+        android:layout_width="match_parent"
+        android:layout_height="64dp"
+        android:orientation="horizontal"
+        android:paddingStart="6dp"
+        android:paddingEnd="6dp"
+        android:paddingTop="4dp"
+        android:paddingBottom="4dp"
+        android:background="@android:color/transparent"
+        android:gravity="center_vertical">
+
+        <Button
+            android:id="@+id/btnNavStamp"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:background="@drawable/nav_btn_inactive"
+            android:drawableTop="@drawable/ic_nav_stamp"
+            android:drawableTint="#5CA4D6"
+            android:drawablePadding="5dp"
+            android:paddingTop="9dp"
+            android:paddingBottom="4dp"
+            android:paddingStart="4dp"
+            android:paddingEnd="4dp"
+            android:gravity="center"
+            android:text="@string/nav_stamp"
+            android:textAllCaps="false"
+            android:textColor="#FFFFFF"
+            android:textStyle="bold"
+            android:textSize="11.5sp"
+            android:maxLines="1" />
+
+        <Button
+            android:id="@+id/btnNavRequests"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:background="@drawable/nav_btn_inactive"
+            android:drawableTop="@drawable/ic_nav_requests"
+            android:drawableTint="#94A3B8"
+            android:drawablePadding="5dp"
+            android:paddingTop="9dp"
+            android:paddingBottom="4dp"
+            android:paddingStart="4dp"
+            android:paddingEnd="4dp"
+            android:gravity="center"
+            android:text="@string/nav_requests"
+            android:textAllCaps="false"
+            android:textColor="#94A3B8"
+            android:textSize="11.5sp"
+            android:maxLines="1" />
+
+        <Button
+            android:id="@+id/btnNavShifts"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:background="@drawable/nav_btn_inactive"
+            android:drawableTop="@drawable/ic_nav_shifts"
+            android:drawableTint="#94A3B8"
+            android:drawablePadding="5dp"
+            android:paddingTop="9dp"
+            android:paddingBottom="4dp"
+            android:paddingStart="4dp"
+            android:paddingEnd="4dp"
+            android:gravity="center"
+            android:text="@string/nav_shifts"
+            android:textAllCaps="false"
+            android:textColor="#94A3B8"
+            android:textSize="11.5sp"
+            android:maxLines="1" />
+
+        <Button
+            android:id="@+id/btnNavSettings"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:background="@drawable/nav_btn_inactive"
+            android:drawableTop="@drawable/ic_nav_settings"
+            android:drawableTint="#94A3B8"
+            android:drawablePadding="5dp"
+            android:paddingTop="9dp"
+            android:paddingBottom="4dp"
+            android:paddingStart="4dp"
+            android:paddingEnd="4dp"
+            android:gravity="center"
+            android:text="@string/nav_settings"
+            android:textAllCaps="false"
+            android:textColor="#94A3B8"
+            android:textSize="11.5sp"
+            android:maxLines="1"
+            android:contentDescription="@string/nav_settings" />
+    </LinearLayout>
+
+        <View
+            android:id="@+id/navStampUnreadDot"
+            android:layout_width="7dp"
+            android:layout_height="7dp"
+            android:layout_gravity="top|start"
+            android:layout_marginTop="10dp"
+            android:visibility="gone" />
+    </FrameLayout>
+</LinearLayout>
