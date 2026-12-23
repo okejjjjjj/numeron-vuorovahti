@@ -54,6 +54,45 @@ object CalendarSyncHelper {
         val isAllDay: Boolean
     )
 
+    data class SyncChangePartition(
+        val reviewableChanges: List<CalendarChangeItem>,
+        val autoAcceptedNewSchedule: List<CalendarChangeItem>
+    ) {
+        val allChanges: List<CalendarChangeItem>
+            get() = reviewableChanges + autoAcceptedNewSchedule
+    }
+
+    internal fun partitionNewPeriodAutoAcceptedChanges(
+        changes: List<CalendarChangeItem>,
+        existingWorkDates: Set<LocalDate>,
+        anchorMonday: LocalDate,
+        today: LocalDate = LocalDate.now(),
+        zone: ZoneId = ZoneId.systemDefault()
+    ): SyncChangePartition {
+        if (changes.isEmpty()) return SyncChangePartition(emptyList(), emptyList())
+        val existingPeriodStarts = existingWorkDates.mapTo(HashSet()) { d ->
+            ShiftDomainUtils.resolvePeriodRange(d, anchorMonday).start
+        }
+        val reviewable = ArrayList<CalendarChangeItem>(changes.size)
+        val autoAccepted = ArrayList<CalendarChangeItem>()
+        for (item in changes) {
+            val isNewFuturePeriodWorkShift = item.type == ChangeType.ADDED && !item.isAllDay && run {
+                val itemDate = Instant.ofEpochMilli(item.startMs).atZone(zone).toLocalDate()
+                val period = ShiftDomainUtils.resolvePeriodRange(itemDate, anchorMonday)
+                period.start.isAfter(today) && period.start !in existingPeriodStarts
+            }
+            if (isNewFuturePeriodWorkShift) {
+                autoAccepted.add(item)
+            } else {
+                reviewable.add(item)
+            }
+        }
+        return SyncChangePartition(
+            reviewableChanges = reviewable,
+            autoAcceptedNewSchedule = autoAccepted
+        )
+    }
+
     private data class PreparedShift(
         val shift: WorkShift,
         val newStartMs: Long,
@@ -112,13 +151,13 @@ object CalendarSyncHelper {
             lower.contains("leave")
     }
 
-    private fun normalizeLeaveTitle(rawTitle: String): String {
+    private fun normalizeLeaveTitle(rawTitle: String, en: Boolean): String {
         val trimmed = rawTitle.trim()
         return if (
             trimmed.equals("vuosiloma, ennalta tiedetty", ignoreCase = true) ||
                 trimmed.startsWith("vuosiloma, ennalta tiedetty", ignoreCase = true)
         ) {
-            "Loma"
+            if (en) "Leave" else "Loma"
         } else {
             trimmed
         }
@@ -249,11 +288,19 @@ object CalendarSyncHelper {
         calendarId: Long,
         shifts: List<WorkShift>,
         syncedMonths: Set<YearMonth>? = null
-    ): List<CalendarChangeItem> = synchronized(syncLock) {
+    ): List<CalendarChangeItem> =
+        syncShiftsToCalendarDetailed(context, calendarId, shifts, syncedMonths).reviewableChanges
+
+    fun syncShiftsToCalendarDetailed(
+        context: Context,
+        calendarId: Long,
+        shifts: List<WorkShift>,
+        syncedMonths: Set<YearMonth>? = null
+    ): SyncChangePartition = synchronized(syncLock) {
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.WRITE_CALENDAR) != PackageManager.PERMISSION_GRANTED ||
             ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CALENDAR) != PackageManager.PERMISSION_GRANTED
         ) {
-            return@synchronized emptyList()
+            return@synchronized SyncChangePartition(emptyList(), emptyList())
         }
 
         val resolver = context.contentResolver
@@ -334,7 +381,7 @@ object CalendarSyncHelper {
             } else {
                 shift.end.atZone(systemZone).toInstant().toEpochMilli()
             }
-            val effectiveBaseTitle = if (shift.isAllDayLeave) normalizeLeaveTitle(shift.title) else shift.title
+            val effectiveBaseTitle = if (shift.isAllDayLeave) normalizeLeaveTitle(shift.title, DemoModeHelper.isEnglish(context)) else shift.title
             PreparedShift(
                 shift = shift,
                 newStartMs = newStartMs,
@@ -624,11 +671,22 @@ object CalendarSyncHelper {
             .putLong("last_calendar_sync_ms", System.currentTimeMillis())
             .apply()
 
-        if (detectedChanges.isNotEmpty()) {
-            CalendarChangeTracker.mergeChanges(context, detectedChanges)
+        val existingWorkDates = ownedEvents
+            .filter { !it.isAllDay }
+            .mapTo(HashSet()) { Instant.ofEpochMilli(it.startMs).atZone(systemZone).toLocalDate() }
+        val anchorMonday = ShiftDomainUtils.resolvePeriodAnchorMonday(context)
+        val partition = partitionNewPeriodAutoAcceptedChanges(
+            changes = detectedChanges,
+            existingWorkDates = existingWorkDates,
+            anchorMonday = anchorMonday,
+            today = today,
+            zone = systemZone
+        )
+        if (partition.reviewableChanges.isNotEmpty()) {
+            CalendarChangeTracker.mergeChanges(context, partition.reviewableChanges)
         }
 
-        detectedChanges
+        partition
     }
 
     private fun isSameCalendarDay(ms1: Long, ms2: Long, isAllDay: Boolean, systemZone: ZoneId): Boolean {
@@ -801,7 +859,7 @@ object CalendarSyncHelper {
                 }
                 list.add(
                     WorkShift(
-                        title = obj.optString("title", "Työvuoro"),
+                        title = obj.optString("title", if (DemoModeHelper.isEnglish(appCtx)) "Shift" else "Työvuoro"),
                         start = startDt,
                         end = endDt,
                         isAllDayLeave = isAllDay,

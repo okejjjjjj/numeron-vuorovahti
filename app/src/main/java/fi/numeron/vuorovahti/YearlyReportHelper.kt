@@ -19,6 +19,7 @@ import android.widget.Toast
 import java.time.LocalDate
 import java.time.YearMonth
 import android.app.Activity
+import android.app.Dialog
 import android.content.res.ColorStateList
 import android.widget.ProgressBar
 import kotlinx.coroutines.Dispatchers
@@ -237,7 +238,6 @@ object YearlyReportHelper {
                 unitsCount = units.size,
                 longestWorkStreakDays = funStats?.longestWorkStreakDays ?: 0,
                 longestSingleOffStreakDays = if ((funStats?.longestSingleOffStreakSingleOffs ?: 0) > 0) (funStats?.longestSingleOffStreakWorkDays ?: 0) else 0,
-                shortRestCount = funStats?.shortRestCount ?: 0,
                 compensationCount = extras.allowances.compensationCount,
                 commuteTotalKm = extras.commuteTotalKm
             )
@@ -461,7 +461,7 @@ object YearlyReportHelper {
 
     internal fun formatKm(km: Double, en: Boolean): String {
         val safe = if (km.isFinite() && km >= 0.0) km else 0.0
-        val sep = if (en) "." else ","
+        val sep = ShiftDomainUtils.decimalSeparator(en)
         val isWhole = kotlin.math.abs(safe - kotlin.math.round(safe)) < 0.05
         val raw = if (isWhole) {
             String.format(Locale.US, "%,.0f", safe)
@@ -527,7 +527,7 @@ object YearlyReportHelper {
             background = UiStyleHelper.hairlineBg(context, altBg, 10f)
             setPadding(dp(12), dp(10), dp(12), dp(10))
             if (currentOneWayKm != null && currentOneWayKm > 0.0) {
-                val sep = if (en) "." else ","
+                val sep = ShiftDomainUtils.decimalSeparator(en)
                 val str = if (kotlin.math.abs(currentOneWayKm - kotlin.math.round(currentOneWayKm)) < 0.05) {
                     String.format(Locale.US, "%.0f", currentOneWayKm)
                 } else {
@@ -565,7 +565,7 @@ object YearlyReportHelper {
         val btnSave = Button(context).apply {
             text = DemoModeHelper.str(context, R.string.day_note_save)
             isAllCaps = false
-            setTextColor(Color.WHITE)
+            setTextColor(UiStyleHelper.onAccentColor())
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
             setTypeface(typeface, Typeface.BOLD)
             background = UiStyleHelper.primaryButtonBg(context, 10f)
@@ -673,7 +673,7 @@ object YearlyReportHelper {
         dlg.show()
     }
 
-    private class DonutChartView(
+    internal class DonutChartView(
         context: Context,
         private val slices: List<Pair<Int, Float>>,
         private val centerMain: String,
@@ -732,7 +732,7 @@ object YearlyReportHelper {
         }
     }
 
-    private class StackedBarView(
+    internal class StackedBarView(
         context: Context,
         private val segments: List<Pair<Int, Float>>
     ) : View(context) {
@@ -784,7 +784,12 @@ object YearlyReportHelper {
         return years.sorted()
     }
 
-    fun showDialog(context: Context, initialYear: Int = LocalDate.now().year) {
+    fun showDialog(
+        context: Context,
+        initialYear: Int = LocalDate.now().year,
+        initialScrollY: Int = 0,
+        initialOpenHofScrollY: Int? = null
+    ) {
         fun dp(v: Int): Int = context.dp(v)
 
         val appCtx = context.applicationContext
@@ -803,6 +808,43 @@ object YearlyReportHelper {
         var currentReport: YearlyReportData? = null
         var loadSeq = 0
         var yearFetchJob: Job? = null
+        var availableYearsJob: Job? = null
+        var dialogRef: Dialog? = null
+        var scrollRef: ScrollView? = null
+        var pendingInitialScrollY = initialScrollY.coerceAtLeast(0)
+        val mainAct = MainActivity.findIn(context)
+        val navigateHighlightFromReport: ((CalendarFocusHighlight) -> Unit)? = mainAct?.let { act ->
+            { highlight ->
+                val savedYear = selectedYear
+                val savedScrollY = scrollRef?.scrollY ?: 0
+                dialogRef?.dismiss()
+                act.openCalendarHighlight(highlight) {
+                    showDialog(context, initialYear = savedYear, initialScrollY = savedScrollY)
+                }
+            }
+        }
+        fun openHofFromReport(hofScrollY: Int = 0) {
+            val hofHighlightHandler: ((CalendarFocusHighlight, Int) -> Unit)? = mainAct?.let { act ->
+                { highlight, savedHofScroll ->
+                    val savedYear = selectedYear
+                    val savedReportScroll = scrollRef?.scrollY ?: 0
+                    dialogRef?.dismiss()
+                    act.openCalendarHighlight(highlight) {
+                        showDialog(
+                            context = context,
+                            initialYear = savedYear,
+                            initialScrollY = savedReportScroll,
+                            initialOpenHofScrollY = savedHofScroll
+                        )
+                    }
+                }
+            }
+            YearlyShowcaseHelper.showHallOfFameDialog(
+                context = context,
+                initialScrollY = hofScrollY,
+                onOpenCalendarHighlight = hofHighlightHandler
+            )
+        }
 
         val root = LinearLayout(context).apply {
             orientation = VERTICAL
@@ -835,7 +877,7 @@ object YearlyReportHelper {
                 setPadding(dp(10), dp(4), dp(10), dp(4))
                 setOnClickListener {
                     UiStyleHelper.performTickHaptic(it)
-                    YearlyShowcaseHelper.showHallOfFameDialog(context)
+                    openHofFromReport()
                 }
             }
         )
@@ -862,7 +904,7 @@ object YearlyReportHelper {
         val btnCsv = Button(context).apply {
             text = DemoModeHelper.str(context, R.string.yearly_export_csv)
             isAllCaps = false
-            setTextColor(Color.WHITE)
+            setTextColor(UiStyleHelper.onAccentColor())
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
             setTypeface(typeface, Typeface.BOLD)
             background = UiStyleHelper.primaryButtonBg(context, 12f)
@@ -872,7 +914,7 @@ object YearlyReportHelper {
         val btnPdf = Button(context).apply {
             text = DemoModeHelper.str(context, R.string.yearly_export_pdf)
             isAllCaps = false
-            setTextColor(Color.WHITE)
+            setTextColor(UiStyleHelper.onAccentColor())
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
             setTypeface(typeface, Typeface.BOLD)
             background = UiStyleHelper.positiveButtonBg(context, 12f)
@@ -891,9 +933,9 @@ object YearlyReportHelper {
             alpha = 0.55f
         }
 
-        val maxScrollH = (context.resources.displayMetrics.heightPixels * 0.72f)
+        val maxScrollH = (context.resources.displayMetrics.heightPixels * 0.68f)
             .toInt()
-            .coerceAtLeast(dp(320))
+            .coerceAtLeast(dp(300))
         val scroll = object : ScrollView(context) {
             override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
                 val cappedHSpec = MeasureSpec.makeMeasureSpec(maxScrollH, MeasureSpec.AT_MOST)
@@ -905,6 +947,7 @@ object YearlyReportHelper {
             clipToPadding = true
             addView(contentHost)
         }
+        scrollRef = scroll
 
         val dialog = UiStyleHelper.createBottomSheetDialog(
             context = context,
@@ -913,6 +956,7 @@ object YearlyReportHelper {
             dragHeaderExtraPx = dp(64),
             canChildScrollUp = { scroll.scrollY > 0 || scroll.canScrollVertically(-1) }
         )
+        dialogRef = dialog
 
         val reportCache = HashMap<Int, YearlyReportData>()
         var lockedScrollMinH = 0
@@ -920,6 +964,7 @@ object YearlyReportHelper {
 
         dialog.setOnDismissListener {
             yearFetchJob?.cancel()
+            availableYearsJob?.cancel()
             contentHost.animate().cancel()
             yearTitleTv.animate().cancel()
         }
@@ -935,7 +980,7 @@ object YearlyReportHelper {
             btnShareCard.alpha = if (report.totalShifts > 0) 1f else 0.55f
             contentHost.removeAllViews()
 
-            val hoursStr = PeriodBalanceManager.formatHoursDecimal(report.totalMinutes, en)
+            val hoursStr = ShiftDomainUtils.formatHoursDecimal(report.totalMinutes, en)
             val (heroInfoBg, heroInfoBd, heroInfoFg) = UiStyleHelper.infoColors(context)
             val heroSummaryCard = LinearLayout(context).apply {
                 orientation = VERTICAL
@@ -956,7 +1001,7 @@ object YearlyReportHelper {
             }
             heroTopRow.addView(
                 TextView(context).apply {
-                    text = if (en) "YEARLY WORK TIME" else "VUODEN TYÖAIKA"
+                    text = DemoModeHelper.str(context, R.string.yearly_hero_work_time_kicker)
                     setTextColor(mutedColor)
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
                     setTypeface(typeface, Typeface.BOLD)
@@ -966,7 +1011,7 @@ object YearlyReportHelper {
             )
             heroTopRow.addView(
                 TextView(context).apply {
-                    text = if (en) "${report.coveredMonths} / 12 mo" else "${report.coveredMonths} / 12 kk"
+                    text = DemoModeHelper.str(context, R.string.yearly_hero_months_pill, report.coveredMonths)
                     setTextColor(UiStyleHelper.parseColorCached(heroInfoFg))
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
                     setTypeface(typeface, Typeface.BOLD)
@@ -1059,13 +1104,13 @@ object YearlyReportHelper {
             )
             addHeroMetric(
                 report.sickDays.toString(),
-                if (en) "Sick days" else "Sairauspv",
+                DemoModeHelper.str(context, R.string.yearly_hero_sick_days),
                 sickValColor,
                 true
             )
             addHeroMetric(
                 report.otherAbsenceDays.toString(),
-                if (en) "Other off" else "Muut poissa",
+                DemoModeHelper.str(context, R.string.yearly_hero_other_off),
                 secondaryColor,
                 false
             )
@@ -1144,9 +1189,7 @@ object YearlyReportHelper {
 
             if (report.totalShifts > 0) {
                 val prefs = context.numeronPrefs()
-                val morningColor = prefs.getInt("color_morning_rgb", SettingsDialogHelper.DEFAULT_MORNING_RGB)
-                val eveningColor = prefs.getInt("color_evening_rgb", SettingsDialogHelper.DEFAULT_EVENING_RGB)
-                val nightColor = prefs.getInt("color_night_rgb", SettingsDialogHelper.DEFAULT_NIGHT_RGB)
+                val (morningColor, eveningColor, nightColor) = UiStyleHelper.shiftCategoryColors(prefs)
                 val totalF = report.totalShifts.toFloat()
 
                 val chartCard = LinearLayout(context).apply {
@@ -1188,10 +1231,7 @@ object YearlyReportHelper {
                     }
                     row.addView(
                         View(context).apply {
-                            background = GradientDrawable().apply {
-                                shape = GradientDrawable.OVAL
-                                setColor(dotColor)
-                            }
+                            background = UiStyleHelper.ovalBg(dotColor)
                         },
                         LayoutParams(dp(9), dp(9)).apply { marginEnd = dp(8) }
                     )
@@ -1265,7 +1305,7 @@ object YearlyReportHelper {
                 )
                 for ((idx, u) in report.units.withIndex()) {
                     val uColor = unitChartPalette[idx % unitChartPalette.size]
-                    val uHours = PeriodBalanceManager.formatHoursDecimal(u.totalMinutes, en)
+                    val uHours = ShiftDomainUtils.formatHoursDecimal(u.totalMinutes, en)
                     val uPct = Math.round((u.totalMinutes.toFloat() / totalUnitMins.toFloat()) * 100f)
                     val oneWayKm = commuteMap[u.unitName]
                     val mergedCount = getMergedSourcesForTarget(context, u.unitName).size
@@ -1284,10 +1324,7 @@ object YearlyReportHelper {
                     }
                     row.addView(
                         View(context).apply {
-                            background = GradientDrawable().apply {
-                                shape = GradientDrawable.OVAL
-                                setColor(uColor)
-                            }
+                            background = UiStyleHelper.ovalBg(uColor)
                         },
                         LayoutParams(dp(8), dp(8)).apply { marginEnd = dp(8) }
                     )
@@ -1547,7 +1584,8 @@ object YearlyReportHelper {
                         parent = contentHost,
                         stats = stats,
                         totalCommuteKm = funCommuteKm,
-                        holidayMedals = report.holidayMedals
+                        holidayMedals = report.holidayMedals,
+                        onOpenCalendarHighlight = navigateHighlightFromReport
                     )
                 }
             }
@@ -1600,9 +1638,23 @@ object YearlyReportHelper {
                 }
             }
 
+            fun restorePendingScrollIfAny() {
+                val restoreY = pendingInitialScrollY
+                if (restoreY > 0) {
+                    pendingInitialScrollY = 0
+                    scroll.post {
+                        if (dialog.isShowing) scroll.scrollTo(0, restoreY)
+                    }
+                }
+            }
+
             if (!animationsEnabled) {
-                if (slideDirection != 0) scroll.scrollTo(0, 0)
+                if (slideDirection != 0) {
+                    pendingInitialScrollY = 0
+                    scroll.scrollTo(0, 0)
+                }
                 bindReport(computed)
+                restorePendingScrollIfAny()
                 contentHost.translationX = 0f
                 contentHost.alpha = 1f
                 lockScrollHeightAfterBind()
@@ -1612,6 +1664,7 @@ object YearlyReportHelper {
             if (!hadVisibleReport) {
                 scroll.scrollTo(0, 0)
                 bindReport(computed)
+                restorePendingScrollIfAny()
                 contentHost.translationX = 0f
                 contentHost.alpha = 0f
                 contentHost.animate()
@@ -1798,6 +1851,11 @@ object YearlyReportHelper {
         btnRow.addView(btnPdf, LayoutParams(0, dp(42), 0.96f))
         root.addView(btnRow)
 
+        root.addView(
+            UiStyleHelper.createSheetCloseButton(context, dialog),
+            LayoutParams(LayoutParams.MATCH_PARENT, dp(40)).apply { topMargin = dp(4) }
+        )
+
         refreshYear = {
             reportCache.clear()
             renderYear(slideDirection = 0, forceRecompute = true)
@@ -1805,7 +1863,10 @@ object YearlyReportHelper {
         updateYearNavButtons()
         dialog.show()
         renderYear()
-        AppCoroutines.launchIo {
+        if (initialOpenHofScrollY != null) {
+            openHofFromReport(initialOpenHofScrollY)
+        }
+        availableYearsJob = AppCoroutines.launchIo {
             val years = resolveAvailableYears(appCtx, currentYear)
             withContext(Dispatchers.Main) {
                 val hostAct = context as? Activity

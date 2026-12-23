@@ -317,10 +317,7 @@ internal fun NativeStampView.updateWorkingStatusPill(completedOverride: Complete
     val fgColor = UiStyleHelper.parseColorCached(posFg)
     txtWorkingPill.setTextColor(fgColor)
     workingPillBox.background = UiStyleHelper.hairlineBg(context, posBg, 99f, posBd)
-    workingPulseDot.background = GradientDrawable().apply {
-        shape = GradientDrawable.OVAL
-        setColor(fgColor)
-    }
+    workingPulseDot.background = UiStyleHelper.ovalBg(fgColor)
     workingPulseDot.visibility = View.VISIBLE
 
     if (inDt != null && !inDt.isAfter(now.plusMinutes(2))) {
@@ -1309,4 +1306,81 @@ internal fun NativeStampView.findUpcomingVacationCountdown(
         daysUntil = daysUntil,
         shiftsRemaining = shiftsRemaining
     )
+}
+
+internal data class NextOffStreakModel(
+    val startDate: LocalDate,
+    val lengthDays: Int,
+    val daysUntil: Int,
+    val isFreeWeekend: Boolean
+)
+
+internal fun NativeStampView.formatNextOffStreakText(model: NextOffStreakModel?): String? {
+    if (model == null) return null
+    val dow = ShiftDomainUtils.getWeekdaysShort(context)[model.startDate.dayOfWeek.value - 1].lowercase()
+    val dateLabel = "$dow ${model.startDate.format(ShiftDomainUtils.FMT_SHORT_DATE)}"
+    return if (model.isFreeWeekend && model.lengthDays == 2) {
+        DemoModeHelper.str(context, R.string.stamp_next_free_weekend, dateLabel, model.daysUntil)
+    } else {
+        DemoModeHelper.str(context, R.string.stamp_next_free_streak, model.lengthDays, dateLabel, model.daysUntil)
+    }
+}
+
+internal fun NativeStampView.findNextOffStreak(
+    preloadedShifts: List<WorkShift>? = null,
+    allowDiskFallback: Boolean = true
+): NextOffStreakModel? {
+    val shifts = preloadedShifts ?: if (allowDiskFallback) {
+        if (DemoModeHelper.isDemoEnabled(context)) {
+            DemoModeHelper.generateDemoWorkShifts(context)
+        } else {
+            CalendarSyncHelper.loadCachedShifts(context)
+        }
+    } else {
+        null
+    }
+    if (shifts.isNullOrEmpty()) return null
+
+    val workShifts = shifts.filter { !it.isAllDayLeave }
+    if (workShifts.isEmpty()) return null
+
+    val today = LocalDate.now()
+    val lastWorkDate = workShifts.maxOf { it.start.toLocalDate() }
+    val busyDates = HashSet<LocalDate>()
+    for (ws in workShifts) {
+        val sd = ws.start.toLocalDate()
+        busyDates.add(sd)
+        val ed = ws.end.toLocalDate()
+        if (ed.isAfter(sd) && (ws.end.hour > 0 || ws.end.minute > 0)) {
+            busyDates.add(ed)
+        }
+    }
+    // Jos ollaan jo vähintään kahden päivän vapaalla, ei näytetä turhaa laskuria
+    if (today !in busyDates && today.plusDays(1) !in busyDates) return null
+
+    var i = 2L
+    while (i <= 21L) {
+        val start = today.plusDays(i)
+        if (start.isAfter(lastWorkDate)) break
+        if (start in busyDates) {
+            i++
+            continue
+        }
+        var end = start
+        while (end.plusDays(1) !in busyDates && !end.plusDays(1).isAfter(lastWorkDate)) {
+            end = end.plusDays(1)
+        }
+        val len = java.time.temporal.ChronoUnit.DAYS.between(start, end).toInt() + 1
+        val isFreeWknd = (start.dayOfWeek == java.time.DayOfWeek.SATURDAY && len == 2)
+        if (len >= 3 || isFreeWknd) {
+            return NextOffStreakModel(
+                startDate = start,
+                lengthDays = len,
+                daysUntil = i.toInt(),
+                isFreeWeekend = isFreeWknd
+            )
+        }
+        i += len.toLong()
+    }
+    return null
 }

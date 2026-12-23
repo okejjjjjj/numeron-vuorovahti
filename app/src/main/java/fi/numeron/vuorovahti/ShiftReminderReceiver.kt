@@ -33,7 +33,8 @@ class ShiftReminderReceiver : BroadcastReceiver() {
         val action = intent.action
         val exactAlarmChanged = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
             action == AlarmManager.ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED
-        if (action == Intent.ACTION_BOOT_COMPLETED || action == Intent.ACTION_MY_PACKAGE_REPLACED || exactAlarmChanged) {
+        val timeChanged = action == Intent.ACTION_TIME_CHANGED || action == Intent.ACTION_TIMEZONE_CHANGED
+        if (action == Intent.ACTION_BOOT_COMPLETED || action == Intent.ACTION_MY_PACKAGE_REPLACED || exactAlarmChanged || timeChanged) {
             val appCtx = context.applicationContext
             val pendingResult = goAsync()
             AppCoroutines.launchIo {
@@ -601,8 +602,17 @@ class ShiftReminderReceiver : BroadcastReceiver() {
         fun canPostNotifications(context: Context): Boolean =
             ShiftNotificationHelper.canPostNotifications(context)
 
-        fun showCalendarChangesNotification(context: Context, changes: List<CalendarChangeItem>) =
-            ShiftNotificationHelper.showCalendarChangesNotification(context, changes)
+        fun showCalendarChangesNotification(
+            context: Context,
+            changes: List<CalendarChangeItem>,
+            autoAcceptedCount: Int = 0
+        ) = ShiftNotificationHelper.showCalendarChangesNotification(context, changes, autoAcceptedCount)
+
+        fun showNewScheduleNotification(
+            context: Context,
+            newShifts: List<CalendarChangeItem>,
+            syncedToCalendar: Boolean
+        ) = ShiftNotificationHelper.showNewScheduleNotification(context, newShifts, syncedToCalendar)
 
         fun computeNextOfficeHourSyncMs(nowMs: Long = System.currentTimeMillis()): Long {
             val zone = ZoneId.systemDefault()
@@ -686,6 +696,49 @@ class ShiftReminderReceiver : BroadcastReceiver() {
                     .putLong("next_calendar_sync_ms", nextTargetMs)
                     .apply()
             }
+        }
+
+        fun deferImminentBackgroundSync(
+            context: Context,
+            minLeadMs: Long = TimeUnit.HOURS.toMillis(2)
+        ) {
+            val prefs = context.numeronPrefs()
+            val syncCalendar = prefs.getBoolean("sync_calendar_enabled", false)
+            val shiftReminders = prefs.getBoolean("shift_reminders_enabled", true)
+            val forgottenGuard = prefs.getBoolean("forgotten_stamp_guard_enabled", true)
+            val trackRequests = prefs.getBoolean("track_requests", true)
+            val notifyShiftChanges = prefs.getBoolean("notify_shift_changes_enabled", true)
+            if (!syncCalendar && !shiftReminders && !forgottenGuard && !trackRequests && !notifyShiftChanges) {
+                return
+            }
+
+            val nowMs = System.currentTimeMillis()
+            val currentNextMs = prefs.getLong("next_calendar_sync_ms", 0L)
+            if (currentNextMs <= nowMs || (currentNextMs - nowMs) > minLeadMs) {
+                return
+            }
+
+            val deferredTargetMs = computeNextOfficeHourSyncMs(nowMs + minLeadMs)
+            if (deferredTargetMs <= currentNextMs) return
+
+            val delayMs = (deferredTargetMs - nowMs).coerceAtLeast(60_000L)
+            val constraints = Constraints.Builder()
+                .setRequiredNetworkType(NetworkType.CONNECTED)
+                .build()
+            val syncRequest = OneTimeWorkRequestBuilder<BackgroundSyncWorker>()
+                .setInitialDelay(delayMs, TimeUnit.MILLISECONDS)
+                .setConstraints(constraints)
+                .addTag(TAG_SCHEDULED_SYNC)
+                .build()
+
+            WorkManager.getInstance(context).enqueueUniqueWork(
+                "NumeronVuorovahtiSync",
+                ExistingWorkPolicy.REPLACE,
+                syncRequest
+            )
+            prefs.edit()
+                .putLong("next_calendar_sync_ms", deferredTargetMs)
+                .apply()
         }
 
         fun triggerImmediateSync(context: Context) {

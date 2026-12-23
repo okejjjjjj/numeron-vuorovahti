@@ -4,7 +4,7 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:orientation="vertical"
-    android:background="#0B111A">
+    android:background="?android:attr/windowBackground">
 
     <TextView
         android:id="@+id/bannerDemoMode"
@@ -61,27 +61,27 @@
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1"
-        android:background="#0B111A">
+        android:background="?android:attr/windowBackground">
 
         <FrameLayout
             android:id="@+id/nativeStampContainer"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
-            android:background="#0B111A"
+            android:background="?android:attr/windowBackground"
             android:visibility="gone" />
 
         <FrameLayout
             android:id="@+id/nativeShiftsContainer"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
-            android:background="#0B111A"
+            android:background="?android:attr/windowBackground"
             android:visibility="gone" />
 
         <FrameLayout
             android:id="@+id/nativeRequestsContainer"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
-            android:background="#0B111A"
+            android:background="?android:attr/windowBackground"
             android:visibility="gone" />
     </FrameLayout>
 
@@ -95,7 +95,7 @@
         android:id="@+id/bottomNavContainer"
         android:layout_width="match_parent"
         android:layout_height="64dp"
-        android:background="#090E16">
+        android:background="?android:attr/windowBackground">
 
         <View
             android:id="@+id/bottomNavIndicator"
@@ -178,26 +178,6 @@
             android:textSize="11.5sp"
             android:maxLines="1" />
 
-        <Button
-            android:id="@+id/btnNavSettings"
-            android:layout_width="0dp"
-            android:layout_height="match_parent"
-            android:layout_weight="1"
-            android:background="@drawable/nav_btn_inactive"
-            android:drawableTop="@drawable/ic_nav_settings"
-            android:drawableTint="#94A3B8"
-            android:drawablePadding="5dp"
-            android:paddingTop="9dp"
-            android:paddingBottom="4dp"
-            android:paddingStart="4dp"
-            android:paddingEnd="4dp"
-            android:gravity="center"
-            android:text="@string/nav_settings"
-            android:textAllCaps="false"
-            android:textColor="#94A3B8"
-            android:textSize="11.5sp"
-            android:maxLines="1"
-            android:contentDescription="@string/nav_settings" />
     </LinearLayout>
 
         <View

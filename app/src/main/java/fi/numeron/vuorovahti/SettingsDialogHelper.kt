@@ -496,7 +496,7 @@ object SettingsDialogHelper {
         val btnSave = Button(context).apply {
             text = DemoModeHelper.str(context, R.string.ui_0cf2248b)
             background = UiStyleHelper.primaryButtonBg(context, 12f)
-            setTextColor(Color.WHITE)
+            setTextColor(UiStyleHelper.onAccentColor())
             isAllCaps = false
             textSize = 14f
             setTypeface(typeface, Typeface.BOLD)
@@ -854,7 +854,6 @@ object SettingsDialogHelper {
                     .putBoolean("forgotten_stamp_guard_enabled", newGuardEnabled)
                     .putInt("forgotten_stamp_guard_minutes", guardMins)
                     .putString("calendar_user_tag", userTag)
-                    .remove("past_sync_until_date")
                     .putInt("reminder_minutes", reminderMins)
                     .putInt("color_morning_rgb", selectedMorningRgb)
                     .putInt("color_evening_rgb", selectedEveningRgb)

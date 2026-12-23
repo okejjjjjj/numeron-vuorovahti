@@ -50,15 +50,8 @@ object SettingsBackupManager {
         "unit_commute_km_json",
         "unit_merge_map_json",
         "yearly_commute_mode",
-        "yearly_change_log_v1"
-    )
-
-    private val LEGACY_KEY_MAP: Map<String, String> = mapOf(
-        "highlight_other_location" to "highlight_other_location_shifts",
-        "shift_reminder_minutes" to "reminder_minutes",
-        "live_pill_enabled" to "live_stamp_pill_enabled",
-        "track_requests_enabled" to "track_requests",
-        "calendar_sync_enabled" to "sync_calendar_enabled"
+        "yearly_change_log_v1",
+        "past_history_fetched_from_iso"
     )
 
     data class ImportResult(
@@ -169,7 +162,7 @@ object SettingsBackupManager {
                 val keys = prefsObj.keys()
                 while (keys.hasNext()) {
                     val rawKey = keys.next()
-                    val k = LEGACY_KEY_MAP[rawKey] ?: rawKey
+                    val k = rawKey
                     if (k in SAFE_PREF_KEYS && prefsObj.optJSONObject(rawKey) != null) {
                         prefsCount++
                     }
@@ -209,7 +202,7 @@ object SettingsBackupManager {
                 val keys = prefsObj.keys()
                 while (keys.hasNext()) {
                     val rawKey = keys.next()
-                    val k = LEGACY_KEY_MAP[rawKey] ?: rawKey
+                    val k = rawKey
                     if (k !in SAFE_PREF_KEYS) continue
                     val entry = prefsObj.optJSONObject(rawKey) ?: continue
                     when (entry.optString("t", "")) {
@@ -221,6 +214,8 @@ object SettingsBackupManager {
                     }
                 }
                 editor.apply()
+                UiStyleHelper.invalidateThemeCache()
+                DemoModeHelper.invalidateLanguageCache()
                 ShiftAllowanceHelper.invalidateSalaryCache()
             }
 
@@ -228,7 +223,7 @@ object SettingsBackupManager {
                 DayNotesManager.importCompensationsJson(context, root.optJSONObject("dayCompensations"))
             val periodsCount = PeriodBalanceManager.importBaselinesJson(context, root.optJSONArray("periodBaselines"))
             YearlyArchiveStore.importArchiveJson(context, root.optJSONObject("yearlyArchive"))
-            HolidayMedalHelper.invalidateCache()
+            HolidayMedalHelper.invalidateCache(clearFallback = true)
             CalendarChangeTracker.invalidateCache()
             AppAnnouncementsHelper.invalidatePastMonthsCache()
 

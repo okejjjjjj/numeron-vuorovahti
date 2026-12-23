@@ -40,11 +40,29 @@ import android.app.Activity
 import java.time.ZonedDateTime
 import java.util.concurrent.atomic.AtomicBoolean
 
+data class CalendarFocusHighlight(
+    val startDate: LocalDate,
+    val endDate: LocalDate,
+    val label: String,
+    val accentHex: String,
+    val highlightCells: Boolean = true
+) {
+    fun overlapsMonth(ym: YearMonth): Boolean {
+        val mStart = ym.atDay(1)
+        val mEnd = ym.atEndOfMonth()
+        return !endDate.isBefore(mStart) && !startDate.isAfter(mEnd)
+    }
+
+    fun contains(date: LocalDate): Boolean =
+        highlightCells && !date.isBefore(startDate) && !date.isAfter(endDate)
+}
+
 class NativeShiftsView(
     context: Context,
     internal val scope: CoroutineScope,
     internal val onOpenRequestSheet: (preselectedDate: LocalDate, preselectedTypeId: Int?, title: String) -> Unit,
-    internal val onEditRequest: ((requestId: Int) -> Unit)? = null
+    internal val onEditRequest: ((requestId: Int) -> Unit)? = null,
+    internal val onOpenAppMenu: (() -> Unit)? = null
 ) : LinearLayout(context) {
 
     internal data class PeriodRange(
@@ -124,6 +142,14 @@ class NativeShiftsView(
     private val btnSearch: ImageButton
     private val btnMore: ImageButton
     internal var lastStatusText: String = ""
+    internal var activeFocusHighlight: CalendarFocusHighlight? = null
+    private var onFocusBackToSource: (() -> Unit)? = null
+    private var onFocusClearedByUser: (() -> Unit)? = null
+    private val focusBannerBar: LinearLayout
+    private val focusBannerDot: View
+    private val focusBannerText: TextView
+    private val focusBannerBackBtn: Button
+    private val focusBannerCloseBtn: ImageButton
     internal val gridContainer: LinearLayout
     internal val monthSummaryCard: LinearLayout
     internal val txtSummaryMain: TextView
@@ -204,7 +230,7 @@ class NativeShiftsView(
             contentDescription = DemoModeHelper.str(context, R.string.cd_more_actions)
             setOnClickListener {
                 UiStyleHelper.performTickHaptic(it)
-                showMoreActionsSheet()
+                onOpenAppMenu?.invoke()
             }
         }
         headerRow.addView(
@@ -215,6 +241,66 @@ class NativeShiftsView(
         )
 
         addView(headerRow, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+
+        focusBannerBar = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(10), dp(6), dp(6), dp(6))
+            visibility = View.GONE
+        }
+        focusBannerDot = View(context)
+        focusBannerBar.addView(
+            focusBannerDot,
+            LayoutParams(dp(8), dp(8)).apply { marginEnd = dp(8) }
+        )
+        focusBannerText = TextView(context).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.2f)
+            setTypeface(typeface, Typeface.BOLD)
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            UiStyleHelper.applyTabularNums(this)
+        }
+        focusBannerBar.addView(focusBannerText, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+        focusBannerBackBtn = Button(context).apply {
+            text = DemoModeHelper.str(context, R.string.focus_banner_back_btn)
+            isAllCaps = false
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            setTypeface(typeface, Typeface.BOLD)
+            minWidth = 0
+            minimumWidth = 0
+            minHeight = 0
+            minimumHeight = 0
+            setPadding(dp(10), 0, dp(10), 0)
+            setOnClickListener {
+                UiStyleHelper.performTickHaptic(it)
+                onFocusBackToSource?.invoke()
+            }
+        }
+        focusBannerBar.addView(
+            focusBannerBackBtn,
+            LayoutParams(LayoutParams.WRAP_CONTENT, dp(28)).apply { marginStart = dp(6) }
+        )
+        focusBannerCloseBtn = ImageButton(context).apply {
+            scaleType = ImageView.ScaleType.CENTER
+            setPadding(0, 0, 0, 0)
+            contentDescription = DemoModeHelper.str(context, R.string.focus_banner_clear_cd)
+            setOnClickListener {
+                UiStyleHelper.performTickHaptic(it)
+                clearFocusHighlight(notifyCleared = true)
+            }
+        }
+        focusBannerBar.addView(
+            focusBannerCloseBtn,
+            LayoutParams(dp(28), dp(28)).apply { marginStart = dp(4) }
+        )
+        addView(
+            focusBannerBar,
+            LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                marginStart = dp(10)
+                marginEnd = dp(10)
+                bottomMargin = dp(6)
+            }
+        )
 
         swipeRefresh = SwipeRefreshLayout(context).apply {
             setOnRefreshListener { loadMonth(forceNetwork = true, fromSwipe = true) }
@@ -329,7 +415,7 @@ class NativeShiftsView(
         btnList.background = UiStyleHelper.rippleHairlineBg(context, chipBg, 99f, strokeHex = null)
         btnSearch.setImageDrawable(UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_search, secondary))
         btnSearch.background = UiStyleHelper.rippleHairlineBg(context, chipBg, 99f, strokeHex = null)
-        btnMore.setImageDrawable(UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_more, secondary))
+        btnMore.setImageDrawable(UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_menu, secondary))
         btnMore.background = UiStyleHelper.rippleHairlineBg(context, chipBg, 99f, strokeHex = null)
 
         txtSummaryMain.setTextColor(primaryColor)
@@ -337,6 +423,7 @@ class NativeShiftsView(
         txtSummaryHint.setTextColor(mutedColor)
         sumArrow.setImageDrawable(UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_chevron_small, muted))
         monthSummaryCard.background = UiStyleHelper.rippleCardCornerAccentBg(context, card, 16f, accentHex = accent, strong = false)
+        updateFocusBannerUi()
 
         if (reRenderGrid) {
             renderCalendarGridIfChanged()
@@ -373,6 +460,7 @@ class NativeShiftsView(
                     UiStyleHelper.performTickHaptic(this)
                     val dir = if (dx < 0f) 1 else -1
                     displayedMonth = if (dir > 0) displayedMonth.plusMonths(1) else displayedMonth.minusMonths(1)
+                    syncFocusHighlightForDisplayedMonth()
                     animateMonthSlide(dir)
                     loadMonth(forceNetwork = false, fromSwipe = false)
                     return true
@@ -430,7 +518,7 @@ class NativeShiftsView(
         val btnOk = Button(context).apply {
             text = DemoModeHelper.str(context, R.string.cal_actual_times_info_ok)
             isAllCaps = false
-            setTextColor(Color.WHITE)
+            setTextColor(UiStyleHelper.onAccentColor())
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
             setTypeface(typeface, Typeface.BOLD)
             background = UiStyleHelper.primaryButtonBg(context, 12f)
@@ -450,6 +538,83 @@ class NativeShiftsView(
 
     fun isOnCurrentMonth(): Boolean = displayedMonth == YearMonth.now()
 
+    private fun updateFocusBannerUi() {
+        val hl = activeFocusHighlight
+        if (hl == null) {
+            focusBannerBar.visibility = View.GONE
+            return
+        }
+        val cardHex = UiStyleHelper.cardHex(context)
+        val primaryColor = UiStyleHelper.parseColorCached(UiStyleHelper.textPrimaryHex(context))
+        val mutedHex = UiStyleHelper.textMutedHex(context)
+        val (infoBg, infoBd, infoFg) = UiStyleHelper.infoColors(context)
+
+        focusBannerBar.background = UiStyleHelper.cardCornerAccentBg(
+            context = context,
+            fillHex = cardHex,
+            radiusDp = 12f,
+            accentHex = hl.accentHex,
+            strong = false
+        )
+        focusBannerDot.background = UiStyleHelper.roundedBg(context, hl.accentHex, UiStyleHelper.transparentHex(), 99f, 0)
+        focusBannerText.text = hl.label
+        focusBannerText.setTextColor(primaryColor)
+
+        val hasBack = onFocusBackToSource != null
+        focusBannerBackBtn.visibility = if (hasBack) View.VISIBLE else View.GONE
+        if (hasBack) {
+            focusBannerBackBtn.text = DemoModeHelper.str(context, R.string.focus_banner_back_btn)
+            focusBannerBackBtn.setTextColor(UiStyleHelper.parseColorCached(infoFg))
+            focusBannerBackBtn.background = UiStyleHelper.rippleHairlineBg(context, infoBg, 99f, strokeHex = infoBd)
+        }
+        focusBannerCloseBtn.contentDescription = DemoModeHelper.str(context, R.string.focus_banner_clear_cd)
+        focusBannerCloseBtn.setImageDrawable(UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_nav_close, mutedHex, 15))
+        focusBannerCloseBtn.background = UiStyleHelper.rippleTransparentBg(context, 99f)
+        focusBannerBar.visibility = View.VISIBLE
+    }
+
+    internal fun syncFocusHighlightForDisplayedMonth() {
+        val hl = activeFocusHighlight ?: return
+        if (!hl.overlapsMonth(displayedMonth)) {
+            clearFocusHighlight(notifyCleared = true)
+        }
+    }
+
+    fun clearFocusHighlight(notifyCleared: Boolean = false) {
+        val hadAny = activeFocusHighlight != null || onFocusBackToSource != null
+        val clearCb = onFocusClearedByUser
+        activeFocusHighlight = null
+        onFocusBackToSource = null
+        onFocusClearedByUser = null
+        updateFocusBannerUi()
+        if (hadAny) {
+            renderCalendarGridIfChanged()
+        }
+        if (notifyCleared) {
+            clearCb?.invoke()
+        }
+    }
+
+    fun jumpToHighlight(
+        highlight: CalendarFocusHighlight,
+        onBackToSource: (() -> Unit)? = null,
+        onCleared: (() -> Unit)? = null
+    ) {
+        activeFocusHighlight = highlight
+        onFocusBackToSource = onBackToSource
+        onFocusClearedByUser = onCleared
+        updateFocusBannerUi()
+        val targetYm = YearMonth.from(highlight.startDate)
+        val prevMonth = displayedMonth
+        if (prevMonth != targetYm) {
+            displayedMonth = targetYm
+            animateMonthSlide(if (targetYm.isAfter(prevMonth)) 1 else -1)
+        }
+        applyThemeColors(reRenderGrid = false)
+        loadMonth(forceNetwork = false, fromSwipe = false)
+        renderCalendarGridIfChanged()
+    }
+
     fun jumpToCurrentMonth() {
         val nowYm = YearMonth.now()
         val prevMonth = displayedMonth
@@ -457,6 +622,7 @@ class NativeShiftsView(
             displayedMonth = nowYm
             animateMonthSlide(if (nowYm.isAfter(prevMonth)) 1 else -1)
         }
+        syncFocusHighlightForDisplayedMonth()
         applyThemeColors(reRenderGrid = false)
         loadMonth(forceNetwork = false, fromSwipe = false)
     }
@@ -468,6 +634,7 @@ class NativeShiftsView(
             displayedMonth = targetYm
             animateMonthSlide(if (targetYm.isAfter(prevMonth)) 1 else -1)
         }
+        syncFocusHighlightForDisplayedMonth()
         applyThemeColors(reRenderGrid = false)
         loadMonth(forceNetwork = false, fromSwipe = false)
     }
@@ -479,6 +646,7 @@ class NativeShiftsView(
         btnList.contentDescription = DemoModeHelper.str(context, R.string.cd_week_list)
         btnSearch.contentDescription = DemoModeHelper.str(context, R.string.ui_7dce5428)
         btnMore.contentDescription = DemoModeHelper.str(context, R.string.cd_more_actions)
+        updateFocusBannerUi()
     }
 
     private var cachedCombinedCurRef: MonthDisplayData? = null
@@ -534,7 +702,9 @@ class NativeShiftsView(
         val cachedShifts by lazy { CalendarSyncHelper.loadCachedShifts(context) }
         for (adjYm in listOf(prevYm, nextYm)) {
             val mem = getMemoryMonth(adjYm)?.first
-            val disk = mem ?: NumeronCacheStore.loadMonthDisplayCache(context, adjYm.year, adjYm.monthValue)
+            val disk = mem
+                ?: NumeronCacheStore.loadMonthDisplayCache(context, adjYm.year, adjYm.monthValue)
+                ?: YearlyArchiveStore.loadArchivedMonth(context, adjYm.year, adjYm.monthValue)
             if (disk != null) {
                 loadedKeys.add(adjYm.toString())
                 map.putAll(disk.days)
@@ -591,9 +761,7 @@ class NativeShiftsView(
         val isDemo = DemoModeHelper.isDemoEnabled(context)
         val themeKey = UiStyleHelper.themeCacheKey(context)
         val tinted = UiStyleHelper.isTintedShifts(context)
-        val morningRgb = prefs.getInt("color_morning_rgb", SettingsDialogHelper.DEFAULT_MORNING_RGB)
-        val eveningRgb = prefs.getInt("color_evening_rgb", SettingsDialogHelper.DEFAULT_EVENING_RGB)
-        val nightRgb = prefs.getInt("color_night_rgb", SettingsDialogHelper.DEFAULT_NIGHT_RGB)
+        val (morningRgb, eveningRgb, nightRgb) = UiStyleHelper.shiftCategoryColors(prefs)
         val showPeriods = prefs.getBoolean("show_shift_periods", true)
         val showHolidays = prefs.getBoolean("show_finnish_holidays", true)
         val showShortRest = prefs.getBoolean("show_short_rest_warning", true)
@@ -602,13 +770,13 @@ class NativeShiftsView(
         val balanceEnabled = PeriodBalanceManager.isEnabled(context)
         val balVer = PeriodBalanceManager.version
         val anchor = prefs.getString("shift_period_anchor_iso", "2026-12-28").orEmpty()
-        val openChangesKey = CalendarChangeTracker.getLastChanges(context)
-            .joinToString(";") { "${it.id}:${it.type.name}" }
+        val openChangesVer = CalendarChangeTracker.version
         val reqCacheTs = ShiftRequestsHelper.getRequestsCacheTimestamp(context)
         val dlVer = NumeronCacheStore.requestDeadlinesVersion
         val notesVer = DayNotesManager.version
         val medalVer = HolidayMedalHelper.version
-        return "$displayedMonth|$en|$isDemo|$themeKey|$tinted|$morningRgb|$highlightOther|$homeUnit|$eveningRgb|$nightRgb|$showPeriods|$showHolidays|$showShortRest|$balanceEnabled|$balVer|$currentMonthLoaded|${adjacentLoadedMonths.size}|$anchor|$openChangesKey|$reqCacheTs|$dlVer|$notesVer|$medalVer|${LocalDate.now()}"
+        val focusKey = activeFocusHighlight?.let { "${it.startDate}_${it.endDate}_${it.highlightCells}_${it.accentHex}" }.orEmpty()
+        return "$displayedMonth|$en|$isDemo|$themeKey|$tinted|$morningRgb|$highlightOther|$homeUnit|$eveningRgb|$nightRgb|$showPeriods|$showHolidays|$showShortRest|$balanceEnabled|$balVer|$currentMonthLoaded|${adjacentLoadedMonths.size}|$anchor|$openChangesVer|$reqCacheTs|$dlVer|$notesVer|$medalVer|${LocalDate.now()}|$focusKey"
     }
 
     internal fun renderCalendarGridIfChanged(forceRender: Boolean = false) {
@@ -769,6 +937,9 @@ class NativeShiftsView(
                         result[targetYm] = updated
                     }
                 }
+                if (result.isNotEmpty()) {
+                    HolidayMedalHelper.preloadYears(appCtx, result.keys.map { it.year })
+                }
                 result
             }
             if (updatedMonths.isEmpty()) return@launch
@@ -922,6 +1093,7 @@ class NativeShiftsView(
         }
 
         loadJob = scope.launch {
+            val isArchivedPastMonth = ym.isBefore(YearMonth.now().minusMonths(24))
             var cachedMonth: MonthDisplayData? = memEntry?.first
             var cachedAtMs: Long = memEntry?.second ?: 0L
             var hasAnyCache = (cachedMonth != null)
@@ -933,7 +1105,12 @@ class NativeShiftsView(
                 if (cachedMonth == null) {
                     val mCache = NumeronCacheStore.loadMonthDisplayCache(context, ym.year, ym.monthValue)
                     val mSaved = NumeronCacheStore.getMonthCacheSavedAtMs(context, ym.year, ym.monthValue)
-                    val fallback = if (mCache == null) {
+                    val archivedMonth = if (mCache == null) {
+                        YearlyArchiveStore.loadArchivedMonth(context, ym.year, ym.monthValue)
+                    } else {
+                        null
+                    }
+                    val fallback = archivedMonth ?: if (mCache == null) {
                         CalendarSyncHelper.loadCachedShifts(context)?.let {
                             NumeronCacheStore.buildMonthDisplayFromCachedShifts(it, ym.year, ym.monthValue)
                         }
@@ -941,12 +1118,13 @@ class NativeShiftsView(
                         null
                     }
                     val resolvedMonth = mCache ?: fallback
-                    val curLoadedFlag = mCache != null
+                    val curLoadedFlag = (mCache != null) || (archivedMonth != null)
+                    val fromArchive = (mCache == null && archivedMonth != null)
                     val bals = precomputeMonthPeriodBalancesSync(ym, resolvedMonth, adjPair.first, curLoadedFlag, adjPair.second)
-                    arrayOf<Any?>(resolvedMonth, mSaved, adjPair, curLoadedFlag, bals)
+                    arrayOf<Any?>(resolvedMonth, mSaved, adjPair, curLoadedFlag, bals, fromArchive)
                 } else {
                     val bals = precomputeMonthPeriodBalancesSync(ym, cachedMonth, adjPair.first, true, adjPair.second)
-                    arrayOf<Any?>(cachedMonth, cachedAtMs, adjPair, true, bals)
+                    arrayOf<Any?>(cachedMonth, cachedAtMs, adjPair, true, bals, false)
                 }
             }
             if (ym != displayedMonth) return@launch
@@ -960,6 +1138,7 @@ class NativeShiftsView(
             val preBals = diskLoad[4] as Pair<String, Map<LocalDate, PeriodBalanceResult?>>
             precomputedBalancesKey = preBals.first
             precomputedPeriodBalances = preBals.second
+            val loadedFromArchive = (diskLoad[5] as? Boolean) == true
             if (cachedMonth == null) {
                 cachedMonth = diskLoad[0] as? MonthDisplayData
                 cachedAtMs = (diskLoad[1] as? Long) ?: 0L
@@ -967,6 +1146,15 @@ class NativeShiftsView(
                 currentData = cachedMonth ?: MonthDisplayData(ym.year, ym.monthValue, emptyMap())
             }
             renderCalendarGridIfChanged()
+
+            // Yli 24 kk vanhat arkistokuukaudet näytetään suoraan arkistosta ilman turhaa verkkopyyntöä
+            if (!forceNetwork && isArchivedPastMonth && loadedFromArchive) {
+                cachedMonth?.let { storeMemoryMonth(ym, it, System.currentTimeMillis()) }
+                swipeRefresh.isRefreshing = false
+                topLoadingBar.visibility = View.INVISIBLE
+                lastStatusText = DemoModeHelper.str(context, R.string.shifts_status_archived)
+                return@launch
+            }
 
             if (!fromSwipe) {
                 topLoadingBar.visibility = View.VISIBLE
@@ -991,8 +1179,13 @@ class NativeShiftsView(
                 if (parsed != null) {
                     val fetchedAt = System.currentTimeMillis()
                     val netBals = withContext(Dispatchers.IO) {
-                        NumeronCacheStore.saveMonthDisplayCache(context, parsed)
-                        PeriodBalanceManager.recordMonthSnapshot(context, parsed)
+                        if (isArchivedPastMonth) {
+                            YearlyArchiveStore.archiveMonth(context, parsed, onlyCompletedPast = true)
+                        } else {
+                            NumeronCacheStore.saveMonthDisplayCache(context, parsed)
+                            PeriodBalanceManager.recordMonthSnapshot(context, parsed)
+                        }
+                        HolidayMedalHelper.preloadYears(context, listOf(ym.year, ym.minusMonths(1).year, ym.plusMonths(1).year))
                         precomputeMonthPeriodBalancesSync(ym, parsed, adjacentDayMap, true, adjacentLoadedMonths)
                     }
                     storeMemoryMonth(ym, parsed, fetchedAt)
@@ -1002,6 +1195,9 @@ class NativeShiftsView(
                     precomputedPeriodBalances = netBals.second
                     lastStatusText = UiStyleHelper.formatUpdatedLabel(context, fetchedAt, isCache = false)
                     renderCalendarGridIfChanged()
+                    if (isArchivedPastMonth) {
+                        return@launch
+                    }
                     scheduleNextMonthPrefetch(ym)
                     schedulePartialAbsenceTimeEnrichment(ym, parsed)
 
@@ -1049,42 +1245,92 @@ class NativeShiftsView(
                                             if (day.hasCommentCircle) add(day.date)
                                         }
                                     }
-                                    val enriched = NumeronParser.enrichShiftsWithListCommentsFromCircleDates(
-                                        context = appCtx,
-                                        baseUrl = baseUrlForSync,
-                                        circleDates = circleDates,
-                                        shifts = parsedWorkShifts
-                                    )
+                                    val combinedWorkShifts = ArrayList<WorkShift>(parsedWorkShifts)
                                     val monthYearMonth = YearMonth.of(ym.year, ym.monthValue)
-                                    val fetchedMonthSet = setOf(monthYearMonth)
+                                    val fetchedMonthSet = LinkedHashSet<YearMonth>().apply { add(monthYearMonth) }
+                                    val anchorMonday = ShiftDomainUtils.resolvePeriodAnchorMonday(appCtx)
+                                    val boundaryExtras = ShiftSyncCoordinator.resolveBoundaryExtraMonths(
+                                        shifts = combinedWorkShifts,
+                                        fetchedMonths = fetchedMonthSet,
+                                        anchorMonday = anchorMonday
+                                    )
+                                    var fetchedExtraMonth = false
+                                    for (extraYm in boundaryExtras) {
+                                        val extraHtml = NumeronApiClient.fetchMonthCalendarHtml(appCtx, extraYm.year, extraYm.monthValue)
+                                            ?: continue
+                                        val extraDoc = Jsoup.parse(extraHtml)
+                                        val extraDisplay = NumeronParser.parseMonthForDisplayDoc(extraDoc)
+                                        val extraWork = NumeronParser.parseCalendarDoc(extraDoc) ?: continue
+                                        if (extraDisplay != null) {
+                                            NumeronCacheStore.saveMonthDisplayCache(appCtx, extraDisplay)
+                                            PeriodBalanceManager.recordMonthSnapshot(appCtx, extraDisplay)
+                                            extraDisplay.days.values.forEach { day ->
+                                                if (day.hasCommentCircle) circleDates.add(day.date)
+                                            }
+                                        } else {
+                                            circleDates.addAll(NumeronParser.extractCircleDatesFromDoc(extraDoc))
+                                        }
+                                        combinedWorkShifts.addAll(extraWork)
+                                        fetchedMonthSet.add(extraYm)
+                                        fetchedExtraMonth = true
+                                    }
+                                    val enriched = NumeronParser.mergeConsecutiveLeaves(
+                                        NumeronParser.enrichShiftsWithListCommentsFromCircleDates(
+                                            context = appCtx,
+                                            baseUrl = baseUrlForSync,
+                                            circleDates = circleDates,
+                                            shifts = combinedWorkShifts
+                                        )
+                                    )
                                     val allShifts = CalendarSyncHelper.mergeAndSaveCachedShifts(appCtx, fetchedMonthSet, enriched)
                                     val calId = CalendarSyncHelper.getTargetCalendarId(appCtx)
-                                    val detected = if (calId != null) {
-                                        CalendarSyncHelper.syncShiftsToCalendar(appCtx, calId, allShifts, syncedMonths = fetchedMonthSet)
+                                    val partition = if (calId != null) {
+                                        CalendarSyncHelper.syncShiftsToCalendarDetailed(appCtx, calId, allShifts, syncedMonths = fetchedMonthSet)
                                     } else {
-                                        emptyList()
+                                        CalendarSyncHelper.SyncChangePartition(emptyList(), emptyList())
                                     }
+                                    val refreshedAdj = if (fetchedExtraMonth) loadAdjacentMonthsCacheSync(ym) else null
                                     ShiftReminderScheduler.scheduleShiftReminders(appCtx, calId)
-                                    if (detected.isNotEmpty()) {
+                                    val reviewable = partition.reviewableChanges
+                                    val autoAccepted = partition.autoAcceptedNewSchedule
+                                    if (reviewable.isNotEmpty() || autoAccepted.isNotEmpty() || refreshedAdj != null) {
                                         withContext(Dispatchers.Main) {
                                             val hostAct = context as? Activity
                                             if (!isAttachedToWindow || (hostAct != null && (hostAct.isFinishing || hostAct.isDestroyed))) {
                                                 return@withContext
                                             }
-                                            renderCalendarGridIfChanged(forceRender = true)
-                                            val fp = detected.joinToString("|") {
-                                                "${it.type.name}:${it.title}:${it.startMs}:${it.endMs}"
+                                            if (refreshedAdj != null && displayedMonth == ym) {
+                                                adjacentDayMap = refreshedAdj.first
+                                                adjacentLoadedMonths = refreshedAdj.second
                                             }
-                                            if (fp != lastShownChangesFingerprint) {
-                                                lastShownChangesFingerprint = fp
-                                                val sum = CalendarChangeTracker.formatSummary(context, detected)
-                                                Toast.makeText(
-                                                    context,
-                                                    DemoModeHelper.str(context, R.string.sync_cal_updated_summary, sum),
-                                                    Toast.LENGTH_SHORT
-                                                ).show()
-                                                CalendarChangeTracker.showManageChangesDialog(context) {
-                                                    renderCalendarGridIfChanged(forceRender = true)
+                                            renderCalendarGridIfChanged(forceRender = true)
+                                            if (reviewable.isNotEmpty()) {
+                                                val fp = reviewable.joinToString("|") {
+                                                    "${it.type.name}:${it.title}:${it.startMs}:${it.endMs}"
+                                                }
+                                                if (fp != lastShownChangesFingerprint) {
+                                                    lastShownChangesFingerprint = fp
+                                                    val sum = CalendarChangeTracker.formatSummary(context, reviewable)
+                                                    Toast.makeText(
+                                                        context,
+                                                        DemoModeHelper.str(context, R.string.sync_cal_updated_summary, sum),
+                                                        Toast.LENGTH_SHORT
+                                                    ).show()
+                                                    CalendarChangeTracker.showManageChangesDialog(context) {
+                                                        renderCalendarGridIfChanged(forceRender = true)
+                                                    }
+                                                }
+                                            } else if (autoAccepted.isNotEmpty()) {
+                                                val fp = "AUTO:" + autoAccepted.joinToString("|") {
+                                                    "${it.title}:${it.startMs}:${it.endMs}"
+                                                }
+                                                if (fp != lastShownChangesFingerprint) {
+                                                    lastShownChangesFingerprint = fp
+                                                    Toast.makeText(
+                                                        context,
+                                                        DemoModeHelper.str(context, R.string.sync_new_schedule_toast, autoAccepted.size),
+                                                        Toast.LENGTH_SHORT
+                                                    ).show()
                                                 }
                                             }
                                         }

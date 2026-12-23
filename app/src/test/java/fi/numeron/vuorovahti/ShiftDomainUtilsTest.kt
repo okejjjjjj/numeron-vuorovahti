@@ -88,5 +88,11 @@ class ShiftDomainUtilsTest {
         assertTrue(ShiftDomainUtils.isSickStyledAbsence("other", "13:00–14:38 Osapoissaolo, yllättävä"))
         assertFalse(ShiftDomainUtils.isSickStyledAbsence("vacation", "Vuosiloma"))
         assertFalse(ShiftDomainUtils.isSickStyledAbsence("other", "Koulutus"))
+
+        assertEquals("Part.", ShiftDomainUtils.compactAbsenceCellLabel("12:15–14:02 Osapoissaolo, yllättävä", hasTimeRange = true, en = true))
+        assertEquals("Sick", ShiftDomainUtils.compactAbsenceCellLabel("0:00–0:00 Sairaus, yllättävä", en = true))
+        assertEquals("Absence", ShiftDomainUtils.compactAbsenceCellLabel("0:00–0:00 Muu poissaolo, yllättävä", en = true))
+        assertEquals("Leave", ShiftDomainUtils.compactAbsenceCellLabel("Loma, ennalta tiedetty", en = true))
+        assertEquals("Annual leave", ShiftDomainUtils.compactAbsenceCellLabel("Vuosiloma", isSpan = true, en = true))
     }
 }

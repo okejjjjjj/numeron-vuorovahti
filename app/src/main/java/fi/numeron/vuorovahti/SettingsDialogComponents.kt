@@ -790,7 +790,7 @@ internal class SettingsUiKit(private val context: Context) {
                     val btnOk = Button(context).apply {
                         text = DemoModeHelper.str(context, R.string.settings_custom_apply)
                         isAllCaps = false
-                        setTextColor(Color.WHITE)
+                        setTextColor(UiStyleHelper.onAccentColor())
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
                         setTypeface(typeface, Typeface.BOLD)
                         background = UiStyleHelper.primaryButtonBg(context, 12f)
@@ -903,7 +903,7 @@ internal class SettingsUiKit(private val context: Context) {
         val bSaveNow = Button(context).apply {
             text = DemoModeHelper.str(context, R.string.ui_0cf2248b)
             isAllCaps = false
-            setTextColor(Color.WHITE)
+            setTextColor(UiStyleHelper.onAccentColor())
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
             setTypeface(typeface, Typeface.BOLD)
             background = UiStyleHelper.positiveButtonBg(context, 12f)

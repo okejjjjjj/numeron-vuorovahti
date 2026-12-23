@@ -172,10 +172,7 @@ internal class NativeStampAnnouncementsCard(private val context: Context) {
         btnShowAll.setTextColor(accentColor)
         txtTitle.setTextColor(strongColor)
         txtMeta.setTextColor(mutedColor)
-        unreadDot.background = GradientDrawable().apply {
-            shape = GradientDrawable.OVAL
-            setColor(UiStyleHelper.parseColorCached(posFgHex))
-        }
+        unreadDot.background = UiStyleHelper.ovalBg(posFgHex)
         imgIcon.setImageDrawable(
             UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_bulletin_megaphone, posFgHex, 20)
         )

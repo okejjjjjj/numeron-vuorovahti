@@ -14,7 +14,6 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
 import java.time.LocalDate
-import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -45,13 +44,13 @@ internal object YearlyReportExportHelper {
                 sb.append('\uFEFF')
                 sb.appendLine("${DemoModeHelper.str(appCtx, R.string.yearly_report_title)};${report.year}")
                 sb.appendLine("${DemoModeHelper.str(appCtx, R.string.yearly_stat_worked_days)};${report.workedDays}")
-                sb.appendLine("${DemoModeHelper.str(appCtx, R.string.yearly_stat_shifts_hours)};${report.totalShifts};${PeriodBalanceManager.formatHoursDecimal(report.totalMinutes, en)} h")
+                sb.appendLine("${DemoModeHelper.str(appCtx, R.string.yearly_stat_shifts_hours)};${report.totalShifts};${ShiftDomainUtils.formatHoursDecimal(report.totalMinutes, en)} h")
                 sb.appendLine("${DemoModeHelper.str(appCtx, R.string.yearly_stat_sick_days)};${report.sickDays}")
                 sb.appendLine("${DemoModeHelper.str(appCtx, R.string.yearly_stat_other_abs)};${report.otherAbsenceDays}")
                 sb.appendLine()
                 sb.appendLine(DemoModeHelper.str(appCtx, R.string.yearly_csv_units_header))
                 for (u in report.units) {
-                    val hStr = PeriodBalanceManager.formatHoursDecimal(u.totalMinutes, en)
+                    val hStr = ShiftDomainUtils.formatHoursDecimal(u.totalMinutes, en)
                     sb.appendLine("${csvEscape(u.unitName)};${u.workedDays};${u.shiftCount};$hStr")
                 }
                 val commuteMap = YearlyReportHelper.getUnitCommuteKmMap(appCtx)
@@ -82,7 +81,7 @@ internal object YearlyReportExportHelper {
                     sb.appendLine(DemoModeHelper.str(appCtx, R.string.yearly_csv_allowances_header))
                     fun appendCsvAllowRow(labelRes: Int, mins: Int, eur: Double?) {
                         if (mins <= 0) return
-                        val hStr = PeriodBalanceManager.formatHoursDecimal(mins, en)
+                        val hStr = ShiftDomainUtils.formatHoursDecimal(mins, en)
                         val eStr = if (eur != null && eur > 0.0) ShiftAllowanceHelper.formatEuros(eur, en) else ""
                         sb.appendLine("${csvEscape(DemoModeHelper.str(appCtx, labelRes))};$hStr h;$eStr")
                     }
@@ -94,7 +93,7 @@ internal object YearlyReportExportHelper {
                         val cLbl = DemoModeHelper.str(appCtx, R.string.allowance_extra_comp_row, allowCsv.compensationCount)
                         sb.appendLine("${csvEscape(cLbl)};;${ShiftAllowanceHelper.formatEuros(allowCsv.compensationTotalEuros, en)}")
                     }
-                    val totH = if (allowCsv.totalAllowanceMinutes > 0) "${PeriodBalanceManager.formatHoursDecimal(allowCsv.totalAllowanceMinutes, en)} h" else ""
+                    val totH = if (allowCsv.totalAllowanceMinutes > 0) "${ShiftDomainUtils.formatHoursDecimal(allowCsv.totalAllowanceMinutes, en)} h" else ""
                     val totE = if (allowCsv.combinedEuros != null && allowCsv.combinedEuros > 0.0) ShiftAllowanceHelper.formatEuros(allowCsv.combinedEuros, en) else ""
                     sb.appendLine("${csvEscape(DemoModeHelper.str(appCtx, R.string.yearly_allowances_total_label))};$totH;$totE")
                 }
@@ -153,9 +152,7 @@ internal object YearlyReportExportHelper {
 
                     val pdfColors = UiStyleHelper.pdfPrintColors()
                     val prefs = appCtx.numeronPrefs()
-                    val morningRgb = prefs.getInt("color_morning_rgb", SettingsDialogHelper.DEFAULT_MORNING_RGB)
-                    val eveningRgb = prefs.getInt("color_evening_rgb", SettingsDialogHelper.DEFAULT_EVENING_RGB)
-                    val nightRgb = prefs.getInt("color_night_rgb", SettingsDialogHelper.DEFAULT_NIGHT_RGB)
+                    val (morningRgb, eveningRgb, nightRgb) = UiStyleHelper.shiftCategoryColors(prefs)
 
                     fun makePaint(
                         sizePt: Float,
@@ -277,7 +274,7 @@ internal object YearlyReportExportHelper {
                     val hdrTextX = margin + 18f
                     val hdrMaxW = (badgeLeft - hdrTextX - 14f).coerceAtLeast(120f)
                     canvas.drawText(
-                        ellipsize(DemoModeHelper.str(appCtx, R.string.app_name).uppercase(Locale.getDefault()), brandPaint, hdrMaxW),
+                        ellipsize(DemoModeHelper.str(appCtx, R.string.app_name).uppercase(DemoModeHelper.appLocale(appCtx)), brandPaint, hdrMaxW),
                         hdrTextX,
                         y + 22f,
                         brandPaint
@@ -305,12 +302,12 @@ internal object YearlyReportExportHelper {
                         Triple(u, oneWay, u.workedDays * 2.0 * oneWay)
                     }
                     val grandKmPdf = commutePdfRows.sumOf { it.third }
-                    val totalHoursStr = PeriodBalanceManager.formatHoursDecimal(report.totalMinutes, en)
+                    val totalHoursStr = ShiftDomainUtils.formatHoursDecimal(report.totalMinutes, en)
                     val shiftWord = DemoModeHelper.str(appCtx, if (report.totalShifts == 1) R.string.shift_word_one else R.string.shift_word_many)
                     val avgPerDayStr = if (report.workedDays > 0) {
                         val avgMin = (report.totalMinutes.toDouble() / report.workedDays).toInt()
                         val unitStr = DemoModeHelper.str(appCtx, R.string.yearly_pdf_avg_hours_unit)
-                        "${PeriodBalanceManager.formatHoursDecimal(avgMin, en)} $unitStr"
+                        "${ShiftDomainUtils.formatHoursDecimal(avgMin, en)} $unitStr"
                     } else {
                         "—"
                     }
@@ -340,7 +337,7 @@ internal object YearlyReportExportHelper {
                             Triple(
                                 DemoModeHelper.str(appCtx, R.string.yearly_pdf_commute_short),
                                 YearlyReportHelper.formatKm(grandKmPdf, en),
-                                "${commutePdfRows.size} ${DemoModeHelper.str(appCtx, R.string.yearly_units_header).lowercase(Locale.getDefault())}"
+                                "${commutePdfRows.size} ${DemoModeHelper.str(appCtx, R.string.yearly_units_header).lowercase(DemoModeHelper.appLocale(appCtx))}"
                             )
                         } else {
                             Triple(
@@ -356,7 +353,7 @@ internal object YearlyReportExportHelper {
                         drawCardBox(left, y, left + kpiW, y + kpiH, if (isCommuteHighlight) pdfColors.accentSoft else pdfColors.cardBg, 10f)
                         val padX = 10f
                         val innerW = kpiW - padX * 2f
-                        canvas.drawText(ellipsize(lbl.uppercase(Locale.getDefault()), kpiLabelPaint, innerW), left + padX, y + 18f, kpiLabelPaint)
+                        canvas.drawText(ellipsize(lbl.uppercase(DemoModeHelper.appLocale(appCtx)), kpiLabelPaint, innerW), left + padX, y + 18f, kpiLabelPaint)
                         val valPaint = if (isCommuteHighlight) kpiAccentValuePaint else kpiValuePaint
                         canvas.drawText(ellipsize(mainVal, valPaint, innerW), left + padX, y + 40f, valPaint)
                         canvas.drawText(ellipsize(subVal, kpiSubPaint, innerW), left + padX, y + 56f, kpiSubPaint)
@@ -367,7 +364,7 @@ internal object YearlyReportExportHelper {
                     if (report.totalShifts > 0) {
                         ensureSpace(136f)
                         canvas.drawText(
-                            DemoModeHelper.str(appCtx, R.string.yearly_stat_distribution).uppercase(Locale.getDefault()),
+                            DemoModeHelper.str(appCtx, R.string.yearly_stat_distribution).uppercase(DemoModeHelper.appLocale(appCtx)),
                             margin,
                             y,
                             secPaint
@@ -448,7 +445,7 @@ internal object YearlyReportExportHelper {
                     if (report.units.isNotEmpty()) {
                         ensureSpace(64f)
                         canvas.drawText(
-                            DemoModeHelper.str(appCtx, R.string.yearly_units_header).uppercase(Locale.getDefault()),
+                            DemoModeHelper.str(appCtx, R.string.yearly_units_header).uppercase(DemoModeHelper.appLocale(appCtx)),
                             margin,
                             y,
                             secPaint
@@ -507,7 +504,7 @@ internal object YearlyReportExportHelper {
                             for (idx in uStart until uEnd) {
                                 val u = report.units[idx]
                                 val dotCol = unitPalette[idx % unitPalette.size]
-                                val uHours = PeriodBalanceManager.formatHoursDecimal(u.totalMinutes, en)
+                                val uHours = ShiftDomainUtils.formatHoursDecimal(u.totalMinutes, en)
                                 val uPct = ((u.totalMinutes.toFloat() / totalUnitMins.toFloat()) * 100f).toInt()
                                 val valStr = "${DemoModeHelper.str(appCtx, R.string.yearly_unit_row_val, u.workedDays, uHours)} ($uPct %)"
                                 val valW = rightBoldPaint.measureText(valStr)
@@ -538,7 +535,7 @@ internal object YearlyReportExportHelper {
                         ensureSpace(minOf(neededTotal, 122f))
 
                         canvas.drawText(
-                            DemoModeHelper.str(appCtx, R.string.yearly_commute_section_header).uppercase(Locale.getDefault()),
+                            DemoModeHelper.str(appCtx, R.string.yearly_commute_section_header).uppercase(DemoModeHelper.appLocale(appCtx)),
                             margin,
                             y,
                             secPaint
@@ -649,7 +646,7 @@ internal object YearlyReportExportHelper {
                             val cardH = 8f + allowRowsPdf.size * rowH + totalBarH
                             ensureSpace(minOf(26f + cardH, 110f))
                             canvas.drawText(
-                                DemoModeHelper.str(appCtx, R.string.yearly_allowances_header).uppercase(Locale.getDefault()),
+                                DemoModeHelper.str(appCtx, R.string.yearly_allowances_header).uppercase(DemoModeHelper.appLocale(appCtx)),
                                 margin,
                                 y,
                                 secPaint

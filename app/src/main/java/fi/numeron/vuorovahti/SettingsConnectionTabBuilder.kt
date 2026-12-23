@@ -332,14 +332,18 @@ internal object SettingsConnectionTabBuilder {
         } else {
             todayForPast.withDayOfYear(1)
         }
-        val pastDateFmt = java.time.format.DateTimeFormatter.ofPattern("d.M.yyyy")
+        val pastDateFmt = ShiftDomainUtils.FMT_DATE_SINGLE
+
+        var earliestFetchedDate: java.time.LocalDate? = null
+        var lastPastFetchState = ShiftSyncCoordinator.PastFetchUiState()
 
         val pastFetchStatusTv = TextView(context).apply {
             text = ""
             textSize = 12.5f
             setTextColor(ui.mutedTextColor)
-            setPadding(0, dp(6), 0, 0)
+            setPadding(0, 0, 0, dp(8))
             visibility = View.GONE
+            UiStyleHelper.applyTabularNums(this)
         }
 
         val pastFetchBtnRow = LinearLayout(context).apply {
@@ -352,6 +356,7 @@ internal object SettingsConnectionTabBuilder {
                 UiStyleHelper.performTickHaptic(it)
                 DatePickerDialog(
                     context,
+                    UiStyleHelper.pickerDialogTheme(context),
                     { _, y, m, d ->
                         selectedPastFromDate = java.time.LocalDate.of(y, m + 1, d)
                         text = DemoModeHelper.str(context, R.string.past_fetch_from_btn, selectedPastFromDate.format(pastDateFmt))
@@ -360,6 +365,10 @@ internal object SettingsConnectionTabBuilder {
                     selectedPastFromDate.monthValue - 1,
                     selectedPastFromDate.dayOfMonth
                 ).apply {
+                    datePicker.minDate = ShiftSyncCoordinator.MIN_PAST_FETCH_DATE
+                        .atStartOfDay(java.time.ZoneId.systemDefault())
+                        .toInstant()
+                        .toEpochMilli()
                     datePicker.maxDate = System.currentTimeMillis()
                 }.show()
             }
@@ -376,13 +385,27 @@ internal object SettingsConnectionTabBuilder {
             btnRunPastFetch.setTextColor(UiStyleHelper.parseColorCached(textHex))
         }
 
+        fun formatFetchedUntilLine(): String? =
+            earliestFetchedDate?.let { d ->
+                DemoModeHelper.str(context, R.string.past_fetch_fetched_until, d.format(pastDateFmt))
+            }
+
         fun applyPastFetchUiState(state: ShiftSyncCoordinator.PastFetchUiState) {
             if (isDialogDismissedProvider()) return
+            lastPastFetchState = state
+            val fetchedLine = formatFetchedUntilLine()
             when (state.status) {
                 ShiftSyncCoordinator.PastFetchStatus.IDLE -> {
                     btnPickPastFrom.isEnabled = true
                     btnRunPastFetch.text = DemoModeHelper.str(context, R.string.past_fetch_run_btn)
                     styleRunPastFetchColors(themeInfoBg, themeInfoBd, themeInfoFg)
+                    if (fetchedLine != null) {
+                        pastFetchStatusTv.visibility = View.VISIBLE
+                        pastFetchStatusTv.setTextColor(ui.mutedTextColor)
+                        pastFetchStatusTv.text = fetchedLine
+                    } else {
+                        pastFetchStatusTv.visibility = View.GONE
+                    }
                 }
                 ShiftSyncCoordinator.PastFetchStatus.RUNNING -> {
                     btnPickPastFrom.isEnabled = false
@@ -406,22 +429,33 @@ internal object SettingsConnectionTabBuilder {
                     styleRunPastFetchColors(themeInfoBg, themeInfoBd, themeInfoFg)
                     pastFetchStatusTv.visibility = View.VISIBLE
                     pastFetchStatusTv.setTextColor(ui.posTextColor)
-                    pastFetchStatusTv.text = if (state.commentDatesCount > 0) {
-                        DemoModeHelper.str(
+                    val doneText = when {
+                        state.stoppedEarlyEmpty && state.commentDatesCount > 0 -> DemoModeHelper.str(
+                            context,
+                            R.string.past_fetch_done_no_older_comments,
+                            state.done,
+                            state.commentDatesCount
+                        )
+                        state.stoppedEarlyEmpty -> DemoModeHelper.str(
+                            context,
+                            R.string.past_fetch_done_no_older,
+                            state.done
+                        )
+                        state.commentDatesCount > 0 -> DemoModeHelper.str(
                             context,
                             R.string.past_fetch_done_with_comments,
                             state.done,
                             state.total,
                             state.commentDatesCount
                         )
-                    } else {
-                        DemoModeHelper.str(
+                        else -> DemoModeHelper.str(
                             context,
                             R.string.past_fetch_done,
                             state.done,
                             state.total
                         )
                     }
+                    pastFetchStatusTv.text = if (fetchedLine != null) "$doneText\n$fetchedLine" else doneText
                 }
                 ShiftSyncCoordinator.PastFetchStatus.CANCELLED -> {
                     btnPickPastFrom.isEnabled = true
@@ -429,7 +463,8 @@ internal object SettingsConnectionTabBuilder {
                     styleRunPastFetchColors(themeInfoBg, themeInfoBd, themeInfoFg)
                     pastFetchStatusTv.visibility = View.VISIBLE
                     pastFetchStatusTv.setTextColor(ui.mutedTextColor)
-                    pastFetchStatusTv.text = DemoModeHelper.str(context, R.string.past_fetch_cancelled)
+                    val cancelText = DemoModeHelper.str(context, R.string.past_fetch_cancelled)
+                    pastFetchStatusTv.text = if (fetchedLine != null) "$cancelText\n$fetchedLine" else cancelText
                 }
                 ShiftSyncCoordinator.PastFetchStatus.FAILED -> {
                     btnPickPastFrom.isEnabled = true
@@ -442,10 +477,30 @@ internal object SettingsConnectionTabBuilder {
             }
         }
 
+        fun refreshEarliestFetchedAsync() {
+            val appCtxPast = context.applicationContext
+            AppCoroutines.launchIo {
+                val earliest = ShiftSyncCoordinator.getEarliestFetchedDate(appCtxPast)
+                withContext(Dispatchers.Main) {
+                    if (isDialogDismissedProvider()) return@withContext
+                    earliestFetchedDate = earliest
+                    applyPastFetchUiState(lastPastFetchState)
+                }
+            }
+        }
+
         val pastFetchUiListener: (ShiftSyncCoordinator.PastFetchUiState) -> Unit = { st ->
-            pastFetchStatusTv.post { applyPastFetchUiState(st) }
+            pastFetchStatusTv.post {
+                applyPastFetchUiState(st)
+                if (st.status == ShiftSyncCoordinator.PastFetchStatus.DONE ||
+                    st.status == ShiftSyncCoordinator.PastFetchStatus.CANCELLED
+                ) {
+                    refreshEarliestFetchedAsync()
+                }
+            }
         }
         ShiftSyncCoordinator.addPastFetchListener(pastFetchUiListener)
+        refreshEarliestFetchedAsync()
 
         btnRunPastFetch.setOnClickListener {
             UiStyleHelper.performTickHaptic(it)
@@ -487,8 +542,8 @@ internal object SettingsConnectionTabBuilder {
             btnRunPastFetch,
             LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
         )
-        pastFetchCard.addView(pastFetchBtnRow)
         pastFetchCard.addView(pastFetchStatusTv)
+        pastFetchCard.addView(pastFetchBtnRow)
 
         fun updatePastFetchVisibility() {
             val u = editUser.text.toString().trim()
@@ -685,8 +740,8 @@ internal object SettingsConnectionTabBuilder {
 
         secConn.removeAllViews()
         secConn.addView(authCard)
-        secConn.addView(pastFetchCard)
         secConn.addView(themeCard)
+        secConn.addView(pastFetchCard)
         secConn.addView(bulletinsSettingsCard)
         secConn.addView(statusCard)
         secConn.addView(

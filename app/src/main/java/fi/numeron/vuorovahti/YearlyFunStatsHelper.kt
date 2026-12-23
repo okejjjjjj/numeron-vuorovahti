@@ -99,7 +99,16 @@ object YearlyFunStatsHelper {
         val longestSingleOffStreakWorkDays: Int = 0,
         val longestSingleOffStreakSingleOffs: Int = 0,
         val longestSingleOffStreakStart: LocalDate? = null,
-        val longestSingleOffStreakEnd: LocalDate? = null
+        val longestSingleOffStreakEnd: LocalDate? = null,
+        val shortestRestDate: LocalDate? = null,
+        val shortestRestPrevDate: LocalDate? = null
+    )
+
+    private data class FactRow(
+        val dotHex: String,
+        val label: String,
+        val value: String,
+        val highlight: CalendarFocusHighlight? = null
     )
 
     internal data class SingleOffWorkStreak(
@@ -113,6 +122,232 @@ object YearlyFunStatsHelper {
      * Laskee vuoden pisimmän työputken, jossa työpäivien välissä saa olla enintään
      * yksittäisiä vapaapäiviä (vasta >= 2 peräkkäistä vapaapäivää katkaisee putken).
      */
+    internal fun isEligibleForShortestWorkday(day: CalendarDisplayDay): Boolean =
+        day.shifts.isNotEmpty() && day.absences.isEmpty()
+
+    internal data class OffAndWeekendStats(
+        val bestWorkDays: Int,
+        val bestWorkStart: LocalDate?,
+        val bestWorkEnd: LocalDate?,
+        val bestOffDays: Int,
+        val bestOffStart: LocalDate?,
+        val bestOffEnd: LocalDate?,
+        val freeWeekends: Int,
+        val coveredWeekends: Int
+    )
+
+    /**
+     * Palauttaa true, jos päivä kuuluu lomaan tai muuhun poissaoloon (suoraan merkitty poissaolo,
+     * kahden poissaolon väliin jäävä viikonloppu, tai täyttä ma–pe -poissaoloviikkoa seuraava
+     * viikonloppu). Näitä ei lasketa tavallisiksi vapaapäiviksi eikä vapaiksi viikonlopuiksi.
+     */
+    internal fun isAbsenceBlockedFreeDay(
+        date: LocalDate,
+        absenceDates: Set<LocalDate>
+    ): Boolean {
+        if (date in absenceDates) return true
+        val dow = date.dayOfWeek
+        if (dow == DayOfWeek.SATURDAY) {
+            val fri = date.minusDays(1)
+            if (fri in absenceDates) {
+                val nextAbs = date.plusDays(1) in absenceDates || date.plusDays(2) in absenceDates
+                val fullAbsenceWeek = (0L..3L).all { fri.minusDays(it) in absenceDates }
+                if (nextAbs || fullAbsenceWeek) return true
+            }
+        } else if (dow == DayOfWeek.SUNDAY) {
+            val fri = date.minusDays(2)
+            val sat = date.minusDays(1)
+            val prevAbs = sat in absenceDates || fri in absenceDates
+            if (prevAbs && date.plusDays(1) in absenceDates) return true
+            if (fri in absenceDates && (0L..3L).all { fri.minusDays(it) in absenceDates }) return true
+        }
+        return false
+    }
+
+    /**
+     * Yhdistää työvuorolliset jaksot/kuukaudet ja niiden väliin jäävät pelkän poissaolon
+     * (esim. koko listan tai kuukauden mittaisen loman) jaksot. Viimeisten työvuorojen
+     * jälkeisiä julkaisemattomia lomajaksoja tai ensimmäisiä vuoroja edeltäviä jaksoja
+     * ei oteta mukaan.
+     */
+    internal fun resolveScheduledIndices(
+        workedIndices: Set<Long>,
+        absenceIndices: Set<Long>
+    ): Set<Long> {
+        if (workedIndices.isEmpty()) return emptySet()
+        val result = HashSet<Long>(workedIndices)
+        val minWorked = workedIndices.minOrNull() ?: return result
+        val maxWorked = workedIndices.maxOrNull() ?: return result
+        for (idx in absenceIndices) {
+            if (idx > minWorked && idx < maxWorked) {
+                result.add(idx)
+            }
+        }
+        return result
+    }
+
+    internal fun computeStreaksAndWeekends(
+        year: Int,
+        allDays: Map<LocalDate, CalendarDisplayDay>,
+        streakLimitDate: LocalDate
+    ): OffAndWeekendStats {
+        val workedMonths = HashSet<Long>()
+        val absenceMonths = HashSet<Long>()
+        val workedDates = HashSet<LocalDate>()
+        val absenceDates = HashSet<LocalDate>()
+        val overnightDates = HashSet<LocalDate>()
+        val firstActivityByMonth = HashMap<Int, LocalDate>()
+
+        for ((date, day) in allDays) {
+            if (date.year != year) continue
+            val hasShifts = day.shifts.isNotEmpty()
+            val hasAbs = day.absences.isNotEmpty()
+            if (hasShifts || hasAbs) {
+                val prevFirst = firstActivityByMonth[date.monthValue]
+                if (prevFirst == null || date.isBefore(prevFirst)) {
+                    firstActivityByMonth[date.monthValue] = date
+                }
+            }
+            if (hasAbs) {
+                absenceDates.add(date)
+                absenceMonths.add(date.monthValue.toLong())
+            }
+            if (hasShifts) {
+                workedDates.add(date)
+                workedMonths.add(date.monthValue.toLong())
+                if (day.shifts.any { ShiftDomainUtils.isOvernightShift(it) }) {
+                    overnightDates.add(date)
+                }
+            }
+        }
+
+        val scheduledMonths = resolveScheduledIndices(workedMonths, absenceMonths)
+            .mapTo(HashSet()) { it.toInt() }
+
+        var curWork = 0
+        var curWorkStart: LocalDate? = null
+        var bestWork = 0
+        var bestWorkStart: LocalDate? = null
+        var bestWorkEnd: LocalDate? = null
+
+        var curOff = 0
+        var curOffStart: LocalDate? = null
+        var bestOff = 0
+        var bestOffStart: LocalDate? = null
+        var bestOffEnd: LocalDate? = null
+
+        var prevCoveredDate: LocalDate? = null
+        var seenActivityInSegment = false
+
+        for (m in 1..12) {
+            if (m !in scheduledMonths) {
+                curWork = 0
+                curWorkStart = null
+                curOff = 0
+                curOffStart = null
+                prevCoveredDate = null
+                seenActivityInSegment = false
+                continue
+            }
+            val ym = YearMonth.of(year, m)
+            val startsCleanJan = (m == 1) && (firstActivityByMonth[1]?.dayOfMonth ?: 32) <= 7
+            if (startsCleanJan) {
+                seenActivityInSegment = true
+            }
+            for (dNum in 1..ym.lengthOfMonth()) {
+                val d = LocalDate.of(year, m, dNum)
+                if (d.isAfter(streakLimitDate)) break
+                if (prevCoveredDate != null && prevCoveredDate.plusDays(1) != d) {
+                    curWork = 0
+                    curWorkStart = null
+                    curOff = 0
+                    curOffStart = null
+                    seenActivityInSegment = startsCleanJan
+                }
+                prevCoveredDate = d
+
+                if (d in workedDates) {
+                    seenActivityInSegment = true
+                    if (curWork == 0) curWorkStart = d
+                    curWork++
+                    if (curWork > bestWork) {
+                        bestWork = curWork
+                        bestWorkStart = curWorkStart
+                        bestWorkEnd = d
+                    }
+                    curOff = 0
+                    curOffStart = null
+                } else {
+                    curWork = 0
+                    curWorkStart = null
+                    if (d in absenceDates) {
+                        seenActivityInSegment = true
+                    }
+                    val isTrueOffDay = seenActivityInSegment &&
+                        !isAbsenceBlockedFreeDay(d, absenceDates) &&
+                        (d.minusDays(1) !in overnightDates)
+                    if (isTrueOffDay) {
+                        if (curOff == 0) curOffStart = d
+                        curOff++
+                        if (curOff > bestOff) {
+                            bestOff = curOff
+                            bestOffStart = curOffStart
+                            bestOffEnd = d
+                        }
+                    } else {
+                        curOff = 0
+                        curOffStart = null
+                    }
+                }
+            }
+        }
+
+        // Vapaat viikonloput (molemmat la ja su vapaita ilman työtä, perjantain yövuoroa tai poissaolojaksoa)
+        var coveredWeekends = 0
+        var freeWeekends = 0
+        var sat = LocalDate.of(year, 1, 1)
+        while (sat.dayOfWeek != DayOfWeek.SATURDAY) {
+            sat = sat.plusDays(1)
+        }
+        while (sat.year == year && !sat.isAfter(streakLimitDate)) {
+            val sun = sat.plusDays(1)
+            val sunInYear = sun.year == year
+            val inScheduled = sat.monthValue in scheduledMonths && (!sunInYear || sun.monthValue in scheduledMonths)
+            val beforeSegmentStart = when {
+                sat.monthValue == 1 -> (firstActivityByMonth[1]?.dayOfMonth ?: 32) > 7 &&
+                    firstActivityByMonth[1]?.let { sat.isBefore(it) } == true
+                (sat.monthValue - 1) !in scheduledMonths -> firstActivityByMonth[sat.monthValue]?.let { sat.isBefore(it) } == true
+                else -> false
+            }
+            if (inScheduled && !beforeSegmentStart) {
+                val satWorked = sat in workedDates || sat.minusDays(1) in overnightDates
+                val sunWorked = sunInYear && (sun in workedDates || sat in overnightDates)
+                val satAbsence = isAbsenceBlockedFreeDay(sat, absenceDates)
+                val sunAbsence = sunInYear && isAbsenceBlockedFreeDay(sun, absenceDates)
+                if (!satWorked && !sunWorked && (satAbsence || sunAbsence)) {
+                    // Loman tai poissaolon aikainen viikonloppu jätetään pois sekä vapaista että jakajasta
+                } else {
+                    coveredWeekends++
+                    if (!satWorked && !sunWorked) {
+                        freeWeekends++
+                    }
+                }
+            }
+            sat = sat.plusWeeks(1)
+        }
+
+        return OffAndWeekendStats(
+            bestWorkDays = bestWork,
+            bestWorkStart = bestWorkStart,
+            bestWorkEnd = bestWorkEnd,
+            bestOffDays = bestOff,
+            bestOffStart = bestOffStart,
+            bestOffEnd = bestOffEnd,
+            freeWeekends = freeWeekends,
+            coveredWeekends = coveredWeekends
+        )
+    }
+
     internal fun computeSingleOffWorkStreak(
         year: Int,
         workedDates: Set<LocalDate>,
@@ -164,7 +399,7 @@ object YearlyFunStatsHelper {
                         }
                         curWork++
                     }
-                    if (curWork > bestWork || (curWork == bestWork && curGaps > bestGaps)) {
+                    if (curGaps > 0 && (curWork > bestWork || (curWork == bestWork && curGaps > bestGaps))) {
                         bestWork = curWork
                         bestGaps = curGaps
                         bestStart = curStart
@@ -331,7 +566,7 @@ object YearlyFunStatsHelper {
                 longestDayMinutes = dayMins
                 longestDayDate = date
             }
-            if (dayMins in 1 until shortestDayMinutes) {
+            if (isEligibleForShortestWorkday(day) && dayMins in 1 until shortestDayMinutes) {
                 shortestDayMinutes = dayMins
                 shortestDayDate = date
             }
@@ -343,92 +578,29 @@ object YearlyFunStatsHelper {
             }
         }
 
-        // Putket: pisin työputki & pisin vapaaputki (vain katettujen kuukausien sisällä,
-        // jotta puuttuva kuukausi ei synnytä keinotekoista vapaaputkea).
-        var curWork = 0
-        var curWorkStart: LocalDate? = null
-        var bestWork = 0
-        var bestWorkStart: LocalDate? = null
-        var bestWorkEnd: LocalDate? = null
-
-        var curOff = 0
-        var curOffStart: LocalDate? = null
-        var bestOff = 0
-        var bestOffStart: LocalDate? = null
-        var bestOffEnd: LocalDate? = null
-
         val today = LocalDate.now()
         val endOfYear = LocalDate.of(year, 12, 31)
         val streakLimitDate = if (year == today.year && today.isBefore(endOfYear)) today else endOfYear
 
-        var prevCoveredDate: LocalDate? = null
-        for (m in 1..12) {
-            if (m !in coveredMonths) {
-                curWork = 0
-                curWorkStart = null
-                curOff = 0
-                curOffStart = null
-                prevCoveredDate = null
-                continue
-            }
-            val ym = YearMonth.of(year, m)
-            for (dNum in 1..ym.lengthOfMonth()) {
-                val d = LocalDate.of(year, m, dNum)
-                if (d.isAfter(streakLimitDate)) break
-                if (prevCoveredDate != null && prevCoveredDate.plusDays(1) != d) {
-                    curWork = 0
-                    curWorkStart = null
-                    curOff = 0
-                    curOffStart = null
-                }
-                prevCoveredDate = d
-
-                if (d in workedDates) {
-                    if (curWork == 0) curWorkStart = d
-                    curWork++
-                    if (curWork > bestWork) {
-                        bestWork = curWork
-                        bestWorkStart = curWorkStart
-                        bestWorkEnd = d
-                    }
-                    curOff = 0
-                    curOffStart = null
-                } else {
-                    if (curOff == 0) curOffStart = d
-                    curOff++
-                    if (curOff > bestOff) {
-                        bestOff = curOff
-                        bestOffStart = curOffStart
-                        bestOffEnd = d
-                    }
-                    curWork = 0
-                    curWorkStart = null
-                }
-            }
-        }
-
-        // Vapaat viikonloput (molemmat la ja su katetuissa kuukausissa)
-        var coveredWeekends = 0
-        var freeWeekends = 0
-        var sat = LocalDate.of(year, 1, 1)
-        while (sat.dayOfWeek != DayOfWeek.SATURDAY) {
-            sat = sat.plusDays(1)
-        }
-        while (sat.year == year) {
-            val sun = sat.plusDays(1)
-            val sunInYear = sun.year == year
-            if (sat.monthValue in coveredMonths && (!sunInYear || sun.monthValue in coveredMonths)) {
-                coveredWeekends++
-                if (sat !in workedDates && (!sunInYear || sun !in workedDates)) {
-                    freeWeekends++
-                }
-            }
-            sat = sat.plusWeeks(1)
-        }
+        val streakAndWeekendStats = computeStreaksAndWeekends(
+            year = year,
+            allDays = allDays,
+            streakLimitDate = streakLimitDate
+        )
+        val bestWork = streakAndWeekendStats.bestWorkDays
+        val bestWorkStart = streakAndWeekendStats.bestWorkStart
+        val bestWorkEnd = streakAndWeekendStats.bestWorkEnd
+        val bestOff = streakAndWeekendStats.bestOffDays
+        val bestOffStart = streakAndWeekendStats.bestOffStart
+        val bestOffEnd = streakAndWeekendStats.bestOffEnd
+        val coveredWeekends = streakAndWeekendStats.coveredWeekends
+        val freeWeekends = streakAndWeekendStats.freeWeekends
 
         // Lyhyet lepovälit (< 11 h) & tiukin lepoväli
         var shortRestCount = 0
         var shortestRestMinutes: Int? = null
+        var shortestRestDate: LocalDate? = null
+        var shortestRestPrevDate: LocalDate? = null
         if (shiftBounds.size >= 2) {
             shiftBounds.sortBy { it.first }
             var prevEnd = shiftBounds[0].second
@@ -442,6 +614,8 @@ object YearlyFunStatsHelper {
                     if (gapMins <= 48 * 60) {
                         if (shortestRestMinutes == null || gapMins < shortestRestMinutes) {
                             shortestRestMinutes = gapMins
+                            shortestRestDate = sZdt.toLocalDate()
+                            shortestRestPrevDate = prevEnd.toLocalDate()
                         }
                     }
                 }
@@ -529,17 +703,13 @@ object YearlyFunStatsHelper {
             longestSingleOffStreakWorkDays = singleOffStreak.workDays,
             longestSingleOffStreakSingleOffs = singleOffStreak.singleOffDays,
             longestSingleOffStreakStart = singleOffStreak.startDate,
-            longestSingleOffStreakEnd = singleOffStreak.endDate
+            longestSingleOffStreakEnd = singleOffStreak.endDate,
+            shortestRestDate = shortestRestDate,
+            shortestRestPrevDate = shortestRestPrevDate
         )
     }
 
-    private fun formatDecimal(value: Double, en: Boolean, decimals: Int = 1): String =
-        ShiftDomainUtils.formatDecimal(value, en, decimals)
-
-    private fun formatClockMinutes(mins: Int): String =
-        ShiftDomainUtils.formatClockMinutes(mins)
-
-    private fun formatRestDuration(context: Context, mins: Int): String {
+    internal fun formatRestDuration(context: Context, mins: Int): String {
         val h = mins / 60
         val m = mins % 60
         return when {
@@ -572,12 +742,37 @@ object YearlyFunStatsHelper {
         return closest to null
     }
 
+    internal fun resolveProfileKind(
+        totalShifts: Int,
+        morningCount: Int,
+        eveningCount: Int,
+        nightCount: Int,
+        holidaysWorkedCount: Int,
+        unitsCount: Int,
+        yearsCount: Int = 1
+    ): Triple<ProfileKind, Int, Int> {
+        val safeShifts = totalShifts.coerceAtLeast(1)
+        val nightPct = (nightCount * 100) / safeShifts
+        val eveningPct = (eveningCount * 100) / safeShifts
+        val morningPct = (morningCount * 100) / safeShifts
+        val holidayThreshold = maxOf(5, yearsCount.coerceAtLeast(1) * 4)
+        return when {
+            nightCount >= 8 && nightPct >= 20 -> Triple(ProfileKind.NIGHT_OWL, nightCount, nightPct)
+            holidaysWorkedCount >= holidayThreshold -> Triple(ProfileKind.HOLIDAY_HERO, holidaysWorkedCount, 0)
+            unitsCount >= 4 -> Triple(ProfileKind.UNIT_EXPLORER, unitsCount, 0)
+            eveningPct >= 55 -> Triple(ProfileKind.EVENING_FOX, eveningPct, eveningCount)
+            morningPct >= 58 -> Triple(ProfileKind.EARLY_BIRD, morningPct, morningCount)
+            else -> Triple(ProfileKind.STEADY_ANCHOR, totalShifts, 0)
+        }
+    }
+
     internal fun createProfileCardView(
         context: Context,
         kind: ProfileKind,
         metric1: Int,
         metric2: Int = 0,
-        animEnabled: Boolean
+        animEnabled: Boolean,
+        kickerRes: Int = R.string.yearly_profile_kicker
     ): LinearLayout {
         fun dp(v: Int): Int = context.dp(v)
         val altBg = UiStyleHelper.cardAltHex(context)
@@ -639,7 +834,7 @@ object YearlyFunStatsHelper {
         val profileTextCol = LinearLayout(context).apply { orientation = VERTICAL }
         profileTextCol.addView(
             TextView(context).apply {
-                text = DemoModeHelper.str(context, R.string.yearly_profile_kicker)
+                text = DemoModeHelper.str(context, kickerRes)
                 setTextColor(UiStyleHelper.parseColorCached(profileAccentHex))
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
                 setTypeface(typeface, Typeface.BOLD)
@@ -673,7 +868,8 @@ object YearlyFunStatsHelper {
         parent: LinearLayout,
         stats: YearlyFunStats,
         totalCommuteKm: Double,
-        holidayMedals: List<HolidayMedalHelper.HolidayMedal> = emptyList()
+        holidayMedals: List<HolidayMedalHelper.HolidayMedal> = emptyList(),
+        onOpenCalendarHighlight: ((CalendarFocusHighlight) -> Unit)? = null
     ) {
         fun dp(v: Int): Int = context.dp(v)
 
@@ -721,106 +917,181 @@ object YearlyFunStatsHelper {
         val reqDotHex = UiStyleHelper.requestColors(context).third
         val infoDotHex = accentHex
 
-        val factRows = ArrayList<Triple<String, String, String>>()
+        val factRows = ArrayList<FactRow>()
 
         // Työaika täysinä 24 h vuorokausina
         val days24h = stats.totalMinutes / 1440.0
         if (days24h >= 0.5) {
             factRows.add(
-                Triple(
+                FactRow(
                     infoDotHex,
                     DemoModeHelper.str(context, R.string.yearly_fun_work_24h),
-                    DemoModeHelper.str(context, R.string.yearly_fun_work_24h_val, formatDecimal(days24h, en, 1))
+                    DemoModeHelper.str(context, R.string.yearly_fun_work_24h_val, ShiftDomainUtils.formatDecimal(days24h, en, 1))
                 )
             )
         }
 
         // Pisin työputki
         if (stats.longestWorkStreakDays >= 2) {
+            val lbl = DemoModeHelper.str(context, R.string.yearly_fun_longest_work_streak)
             val range = formatShortDateRange(stats.longestWorkStreakStart, stats.longestWorkStreakEnd)
+            val sDate = stats.longestWorkStreakStart
             factRows.add(
-                Triple(
+                FactRow(
                     warnDotHex,
-                    DemoModeHelper.str(context, R.string.yearly_fun_longest_work_streak),
-                    DemoModeHelper.str(context, R.string.yearly_fun_days_with_range, stats.longestWorkStreakDays, range)
+                    lbl,
+                    DemoModeHelper.str(context, R.string.yearly_fun_days_with_range, stats.longestWorkStreakDays, range),
+                    highlight = sDate?.let { sd ->
+                        CalendarFocusHighlight(
+                            startDate = sd,
+                            endDate = stats.longestWorkStreakEnd ?: sd,
+                            label = "$lbl • $range",
+                            accentHex = warnDotHex,
+                            highlightCells = true
+                        )
+                    }
                 )
             )
         }
 
         // Pisin työputki ykkösvapailla (vasta >= 2 peräkkäistä vapaata katkaisee)
         if (stats.longestSingleOffStreakWorkDays >= 4 && stats.longestSingleOffStreakSingleOffs > 0) {
+            val lbl = DemoModeHelper.str(context, R.string.yearly_fun_longest_single_off_streak)
             val range = formatShortDateRange(stats.longestSingleOffStreakStart, stats.longestSingleOffStreakEnd)
+            val sDate = stats.longestSingleOffStreakStart
             factRows.add(
-                Triple(
+                FactRow(
                     warnDotHex,
-                    DemoModeHelper.str(context, R.string.yearly_fun_longest_single_off_streak),
+                    lbl,
                     DemoModeHelper.str(
                         context,
                         R.string.yearly_fun_single_off_val,
                         stats.longestSingleOffStreakWorkDays,
                         stats.longestSingleOffStreakSingleOffs,
                         range
-                    )
+                    ),
+                    highlight = sDate?.let { sd ->
+                        CalendarFocusHighlight(
+                            startDate = sd,
+                            endDate = stats.longestSingleOffStreakEnd ?: sd,
+                            label = "$lbl • $range",
+                            accentHex = warnDotHex,
+                            highlightCells = true
+                        )
+                    }
                 )
             )
         }
 
         // Pisin vapaaputki
         if (stats.longestOffStreakDays >= 2) {
+            val lbl = DemoModeHelper.str(context, R.string.yearly_fun_longest_off_streak)
             val range = formatShortDateRange(stats.longestOffStreakStart, stats.longestOffStreakEnd)
+            val sDate = stats.longestOffStreakStart
             factRows.add(
-                Triple(
+                FactRow(
                     posDotHex,
-                    DemoModeHelper.str(context, R.string.yearly_fun_longest_off_streak),
-                    DemoModeHelper.str(context, R.string.yearly_fun_days_with_range, stats.longestOffStreakDays, range)
+                    lbl,
+                    DemoModeHelper.str(context, R.string.yearly_fun_days_with_range, stats.longestOffStreakDays, range),
+                    highlight = sDate?.let { sd ->
+                        CalendarFocusHighlight(
+                            startDate = sd,
+                            endDate = stats.longestOffStreakEnd ?: sd,
+                            label = "$lbl • $range",
+                            accentHex = posDotHex,
+                            highlightCells = true
+                        )
+                    }
                 )
             )
         }
 
         // Pisin ja lyhin työpäivä
         if (stats.longestDayMinutes > 0 && stats.longestDayDate != null) {
+            val lbl = DemoModeHelper.str(context, R.string.yearly_fun_longest_day)
             val hStr = ShiftDomainUtils.formatHoursDecimal(stats.longestDayMinutes, en)
             val dStr = stats.longestDayDate.format(ShiftDomainUtils.FMT_SHORT_DATE)
             factRows.add(
-                Triple(
+                FactRow(
                     warnDotHex,
-                    DemoModeHelper.str(context, R.string.yearly_fun_longest_day),
-                    "$hStr h ($dStr)"
+                    lbl,
+                    "$hStr h ($dStr)",
+                    highlight = CalendarFocusHighlight(
+                        startDate = stats.longestDayDate,
+                        endDate = stats.longestDayDate,
+                        label = "$lbl • $hStr h ($dStr)",
+                        accentHex = warnDotHex,
+                        highlightCells = true
+                    )
                 )
             )
         }
         if (stats.shortestDayMinutes in 1 until stats.longestDayMinutes && stats.shortestDayDate != null) {
+            val lbl = DemoModeHelper.str(context, R.string.yearly_fun_shortest_day)
             val hStr = ShiftDomainUtils.formatHoursDecimal(stats.shortestDayMinutes, en)
             val dStr = stats.shortestDayDate.format(ShiftDomainUtils.FMT_SHORT_DATE)
             factRows.add(
-                Triple(
+                FactRow(
                     posDotHex,
-                    DemoModeHelper.str(context, R.string.yearly_fun_shortest_day),
-                    "$hStr h ($dStr)"
+                    lbl,
+                    "$hStr h ($dStr)",
+                    highlight = CalendarFocusHighlight(
+                        startDate = stats.shortestDayDate,
+                        endDate = stats.shortestDayDate,
+                        label = "$lbl • $hStr h ($dStr)",
+                        accentHex = posDotHex,
+                        highlightCells = true
+                    )
                 )
             )
         }
 
         // Lyhyet lepovälit / tiukin palautuminen
         if (stats.shortRestCount > 0 && stats.shortestRestMinutes != null) {
+            val lbl = DemoModeHelper.str(context, R.string.yearly_fun_short_rests)
+            val restStr = formatRestDuration(context, stats.shortestRestMinutes)
+            val restDate = stats.shortestRestDate
+            val restStart = stats.shortestRestPrevDate?.takeIf { restDate != null && !it.isAfter(restDate) } ?: restDate
             factRows.add(
-                Triple(
+                FactRow(
                     negDotHex,
-                    DemoModeHelper.str(context, R.string.yearly_fun_short_rests),
+                    lbl,
                     DemoModeHelper.str(
                         context,
                         R.string.yearly_fun_short_rests_val,
                         stats.shortRestCount,
-                        formatRestDuration(context, stats.shortestRestMinutes)
-                    )
+                        restStr
+                    ),
+                    highlight = if (restStart != null && restDate != null) {
+                        CalendarFocusHighlight(
+                            startDate = restStart,
+                            endDate = restDate,
+                            label = "$lbl • $restStr",
+                            accentHex = negDotHex,
+                            highlightCells = true
+                        )
+                    } else null
                 )
             )
         } else if (stats.shortestRestMinutes != null) {
+            val lbl = DemoModeHelper.str(context, R.string.yearly_fun_tightest_rest)
+            val restStr = formatRestDuration(context, stats.shortestRestMinutes)
+            val restDate = stats.shortestRestDate
+            val restStart = stats.shortestRestPrevDate?.takeIf { restDate != null && !it.isAfter(restDate) } ?: restDate
             factRows.add(
-                Triple(
+                FactRow(
                     posDotHex,
-                    DemoModeHelper.str(context, R.string.yearly_fun_tightest_rest),
-                    formatRestDuration(context, stats.shortestRestMinutes)
+                    lbl,
+                    restStr,
+                    highlight = if (restStart != null && restDate != null) {
+                        CalendarFocusHighlight(
+                            startDate = restStart,
+                            endDate = restDate,
+                            label = "$lbl • $restStr",
+                            accentHex = posDotHex,
+                            highlightCells = true
+                        )
+                    } else null
                 )
             )
         }
@@ -828,24 +1099,42 @@ object YearlyFunStatsHelper {
         // Ahkerin & kevyin kuukausi
         val monthNames = DemoModeHelper.strArray(context, R.array.months_full)
         if (stats.busiestMonth != null && stats.busiestMonth in 1..12) {
+            val lbl = DemoModeHelper.str(context, R.string.yearly_fun_busiest_month)
             val mName = monthNames.getOrElse(stats.busiestMonth - 1) { stats.busiestMonth.toString() }
             val hStr = ShiftDomainUtils.formatHoursDecimal(stats.busiestMonthMinutes, en)
+            val targetYm = YearMonth.of(stats.year, stats.busiestMonth)
             factRows.add(
-                Triple(
+                FactRow(
                     infoDotHex,
-                    DemoModeHelper.str(context, R.string.yearly_fun_busiest_month),
-                    "$mName • $hStr h"
+                    lbl,
+                    "$mName • $hStr h",
+                    highlight = CalendarFocusHighlight(
+                        startDate = targetYm.atDay(1),
+                        endDate = targetYm.atEndOfMonth(),
+                        label = "$lbl • $mName ($hStr h)",
+                        accentHex = infoDotHex,
+                        highlightCells = false
+                    )
                 )
             )
         }
         if (stats.lightestMonth != null && stats.lightestMonth != stats.busiestMonth && stats.lightestMonth in 1..12) {
+            val lbl = DemoModeHelper.str(context, R.string.yearly_fun_lightest_month)
             val mName = monthNames.getOrElse(stats.lightestMonth - 1) { stats.lightestMonth.toString() }
             val hStr = ShiftDomainUtils.formatHoursDecimal(stats.lightestMonthMinutes, en)
+            val targetYm = YearMonth.of(stats.year, stats.lightestMonth)
             factRows.add(
-                Triple(
+                FactRow(
                     posDotHex,
-                    DemoModeHelper.str(context, R.string.yearly_fun_lightest_month),
-                    "$mName • $hStr h"
+                    lbl,
+                    "$mName • $hStr h",
+                    highlight = CalendarFocusHighlight(
+                        startDate = targetYm.atDay(1),
+                        endDate = targetYm.atEndOfMonth(),
+                        label = "$lbl • $mName ($hStr h)",
+                        accentHex = posDotHex,
+                        highlightCells = false
+                    )
                 )
             )
         }
@@ -856,7 +1145,7 @@ object YearlyFunStatsHelper {
             val wName = fullWeekdays.getOrElse(stats.busiestWeekdayIso - 1) { "" }
             val shWord = DemoModeHelper.str(context, if (stats.busiestWeekdayCount == 1) R.string.shift_word_one else R.string.shift_word_many)
             factRows.add(
-                Triple(
+                FactRow(
                     reqDotHex,
                     DemoModeHelper.str(context, R.string.yearly_fun_busiest_weekday),
                     "$wName • ${stats.busiestWeekdayCount} $shWord"
@@ -867,7 +1156,7 @@ object YearlyFunStatsHelper {
         // Vapaat viikonloput
         if (stats.coveredWeekendsCount > 0) {
             factRows.add(
-                Triple(
+                FactRow(
                     posDotHex,
                     DemoModeHelper.str(context, R.string.yearly_fun_free_weekends),
                     "${stats.freeWeekendsCount} / ${stats.coveredWeekendsCount}"
@@ -884,7 +1173,7 @@ object YearlyFunStatsHelper {
                 DemoModeHelper.str(context, R.string.yearly_fun_holidays_count, stats.holidaysWorkedCount)
             }
             factRows.add(
-                Triple(
+                FactRow(
                     warnDotHex,
                     DemoModeHelper.str(context, R.string.yearly_fun_holidays_worked),
                     detail
@@ -894,15 +1183,15 @@ object YearlyFunStatsHelper {
 
         // Aikaisin startti & myöhäisin lopetus
         if (stats.earliestStartMinutes != null && stats.latestEndMinutes != null) {
-            val earlyStr = formatClockMinutes(stats.earliestStartMinutes)
-            val lateStr = formatClockMinutes(stats.latestEndMinutes)
+            val earlyStr = ShiftDomainUtils.formatClockMinutes(stats.earliestStartMinutes)
+            val lateStr = ShiftDomainUtils.formatClockMinutes(stats.latestEndMinutes)
             val timeSummary = if (stats.latestEndWasOvernight) {
                 DemoModeHelper.str(context, R.string.yearly_fun_clock_extremes_overnight, earlyStr, lateStr)
             } else {
                 "$earlyStr  /  $lateStr"
             }
             factRows.add(
-                Triple(
+                FactRow(
                     infoDotHex,
                     DemoModeHelper.str(context, R.string.yearly_fun_clock_extremes),
                     timeSummary
@@ -911,27 +1200,34 @@ object YearlyFunStatsHelper {
         }
 
         if (factRows.isNotEmpty()) {
+            val anyLinkable = onOpenCalendarHighlight != null && factRows.any { it.highlight != null }
             val factsCard = LinearLayout(context).apply {
                 orientation = VERTICAL
                 background = UiStyleHelper.hairlineBg(context, altBg, 12f)
-                setPadding(dp(12), dp(8), dp(12), dp(8))
+                setPadding(dp(8), dp(8), dp(8), dp(8))
             }
-            factRows.forEachIndexed { idx, (dotHex, label, value) ->
+            factRows.forEachIndexed { idx, item ->
+                val hl = item.highlight
+                val clickable = onOpenCalendarHighlight != null && hl != null
                 val row = LinearLayout(context).apply {
                     orientation = HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
-                    setPadding(0, dp(4), 0, dp(4))
+                    setPadding(dp(4), dp(5), dp(4), dp(5))
+                    if (onOpenCalendarHighlight != null && hl != null) {
+                        background = UiStyleHelper.rippleTransparentBg(context, 8f)
+                        setOnClickListener {
+                            UiStyleHelper.performTickHaptic(it)
+                            onOpenCalendarHighlight.invoke(hl)
+                        }
+                    }
                 }
                 val dot = View(context).apply {
-                    background = GradientDrawable().apply {
-                        shape = GradientDrawable.OVAL
-                        setColor(UiStyleHelper.parseColorCached(dotHex))
-                    }
+                    background = UiStyleHelper.ovalBg(item.dotHex)
                 }
                 row.addView(dot, LayoutParams(dp(7), dp(7)).apply { marginEnd = dp(8) })
                 row.addView(
                     TextView(context).apply {
-                        text = label
+                        text = item.label
                         setTextColor(secondaryColor)
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.2f)
                     },
@@ -939,7 +1235,7 @@ object YearlyFunStatsHelper {
                 )
                 row.addView(
                     TextView(context).apply {
-                        text = value
+                        text = item.value
                         setTextColor(primaryColor)
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.2f)
                         setTypeface(typeface, Typeface.BOLD)
@@ -947,13 +1243,36 @@ object YearlyFunStatsHelper {
                         UiStyleHelper.applyTabularNums(this)
                     }
                 )
+                if (anyLinkable) {
+                    if (clickable) {
+                        row.addView(
+                            TextView(context).apply {
+                                text = "›"
+                                setTextColor(mutedColor)
+                                alpha = 0.72f
+                                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+                                gravity = Gravity.END or Gravity.CENTER_VERTICAL
+                                includeFontPadding = false
+                            },
+                            LayoutParams(dp(12), LayoutParams.WRAP_CONTENT).apply { marginStart = dp(4) }
+                        )
+                    } else {
+                        row.addView(
+                            View(context),
+                            LayoutParams(dp(12), 1).apply { marginStart = dp(4) }
+                        )
+                    }
+                }
                 factsCard.addView(row)
                 if (idx < factRows.lastIndex) {
                     factsCard.addView(
                         View(context).apply {
                             setBackgroundColor(UiStyleHelper.parseColorCached(UiStyleHelper.hairlineHex(context)))
                         },
-                        LayoutParams(LayoutParams.MATCH_PARENT, 1)
+                        LayoutParams(LayoutParams.MATCH_PARENT, 1).apply {
+                            marginStart = dp(4)
+                            marginEnd = dp(4)
+                        }
                     )
                 }
                 animateReveal(row, delayMs = 45L + idx * 28L, enabled = animEnabled)
@@ -962,190 +1281,299 @@ object YearlyFunStatsHelper {
         }
 
         // 3. Suomen työmatkakartta + kulkutavan valitsin (Auto / Pyörä / Kävely)
-        if (totalCommuteKm >= 1.0) {
-            val (targetCity, multiplier) = pickCommuteCity(totalCommuteKm)
-            val earthPct = (totalCommuteKm / EARTH_CIRCUMFERENCE_KM) * 100.0
-            val earthPctStr = formatDecimal(earthPct, en, if (earthPct >= 10.0) 1 else 2)
+        appendCommuteMapCard(context, parent, totalCommuteKm, animEnabled, delayMs = 90L)
+    }
 
-            val mapCard = LinearLayout(context).apply {
-                orientation = VERTICAL
-                background = UiStyleHelper.hairlineBg(context, altBg, 12f)
-                setPadding(dp(12), dp(10), dp(12), dp(10))
-            }
-
-            val topRow = LinearLayout(context).apply {
-                orientation = HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-            }
-
-            val mapView = FinlandCommuteMapView(
-                context = context,
-                targetCity = targetCity,
-                animateEnabled = animEnabled
-            )
-            topRow.addView(
-                mapView,
-                LayoutParams(dp(110), dp(184)).apply { marginEnd = dp(12) }
-            )
-
-            val mapInfoCol = LinearLayout(context).apply { orientation = VERTICAL }
-            mapInfoCol.addView(
-                TextView(context).apply {
-                    text = DemoModeHelper.str(context, R.string.yearly_fun_map_kicker)
-                    setTextColor(accentColor)
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
-                    setTypeface(typeface, Typeface.BOLD)
-                    isAllCaps = true
-                    letterSpacing = 0.05f
-                }
-            )
-            mapInfoCol.addView(
-                TextView(context).apply {
-                    text = "${HELSINKI.name} ↔ ${targetCity.name}"
-                    setTextColor(primaryColor)
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
-                    setTypeface(typeface, Typeface.BOLD)
-                    setPadding(0, dp(2), 0, dp(3))
-                }
-            )
-
-            val routeDescText = if (multiplier != null) {
-                DemoModeHelper.str(
+    internal fun formatCommuteTimeComparison(
+        context: Context,
+        mode: CommuteMode,
+        totalCommuteKm: Double,
+        hours: Double
+    ): String {
+        val en = DemoModeHelper.isEnglish(context)
+        return when (mode) {
+            CommuteMode.CAR -> when {
+                hours >= 37.5 -> DemoModeHelper.str(
                     context,
-                    R.string.yearly_fun_map_route_mult,
-                    formatDecimal(multiplier, en, 1),
-                    targetCity.name
+                    R.string.hof_commute_fun_car_weeks,
+                    ShiftDomainUtils.formatDecimal(hours / 37.5, en, 1)
                 )
-            } else {
-                DemoModeHelper.str(
+                hours >= 4.0 -> DemoModeHelper.str(
                     context,
-                    R.string.yearly_fun_map_route_match,
-                    targetCity.name,
-                    targetCity.roundTripKm
+                    R.string.hof_commute_fun_car_movies,
+                    (hours / 2.0).toInt().coerceAtLeast(1)
+                )
+                else -> DemoModeHelper.str(
+                    context,
+                    R.string.hof_commute_fun_car_sauna,
+                    ShiftDomainUtils.formatDecimal(hours.coerceAtLeast(0.5), en, 1)
                 )
             }
-            mapInfoCol.addView(
-                TextView(context).apply {
-                    text = routeDescText
-                    setTextColor(secondaryColor)
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-                    UiStyleHelper.applyTabularNums(this)
-                }
-            )
+            CommuteMode.BIKE -> when {
+                hours >= 45.0 -> DemoModeHelper.str(
+                    context,
+                    R.string.hof_commute_fun_bike_tour,
+                    (hours / 4.5).toInt().coerceAtLeast(1)
+                )
+                hours >= 8.0 -> DemoModeHelper.str(
+                    context,
+                    R.string.hof_commute_fun_bike_days,
+                    ShiftDomainUtils.formatDecimal(hours / 8.0, en, 1)
+                )
+                else -> DemoModeHelper.str(
+                    context,
+                    R.string.hof_commute_fun_bike_short,
+                    hours.toInt().coerceAtLeast(1)
+                )
+            }
+            CommuteMode.WALK -> when {
+                hours >= 168.0 -> DemoModeHelper.str(
+                    context,
+                    R.string.hof_commute_fun_walk_weeks,
+                    ShiftDomainUtils.formatDecimal(hours / 168.0, en, 1)
+                )
+                hours >= 24.0 -> DemoModeHelper.str(
+                    context,
+                    R.string.hof_commute_fun_walk_days,
+                    ShiftDomainUtils.formatDecimal(hours / 24.0, en, 1),
+                    (totalCommuteKm / 42.195).toInt().coerceAtLeast(1)
+                )
+                else -> DemoModeHelper.str(
+                    context,
+                    R.string.hof_commute_fun_walk_short,
+                    (hours / 0.75).toInt().coerceAtLeast(1)
+                )
+            }
+        }
+    }
 
-            mapInfoCol.addView(
-                TextView(context).apply {
-                    text = DemoModeHelper.str(context, R.string.yearly_fun_earth_pct, earthPctStr)
-                    setTextColor(mutedColor)
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-                    setPadding(0, dp(6), 0, dp(8))
-                    UiStyleHelper.applyTabularNums(this)
-                }
-            )
+    internal fun appendCommuteMapCard(
+        context: Context,
+        parent: LinearLayout,
+        totalCommuteKm: Double,
+        animEnabled: Boolean,
+        delayMs: Long = 90L,
+        showFunTimeComparison: Boolean = false
+    ) {
+        if (totalCommuteKm < 1.0) return
+        fun dp(v: Int): Int = context.dp(v)
 
-            val travelTimeTitleTv = TextView(context).apply {
-                text = DemoModeHelper.str(context, R.string.yearly_fun_travel_time_label)
-                setTextColor(mutedColor)
+        val en = DemoModeHelper.isEnglish(context)
+        val altBg = UiStyleHelper.cardAltHex(context)
+        val cardBg = UiStyleHelper.cardHex(context)
+        val accentHex = UiStyleHelper.accentHex(context)
+        val accentColor = UiStyleHelper.parseColorCached(accentHex)
+        val primaryColor = UiStyleHelper.parseColorCached(UiStyleHelper.textPrimaryHex(context))
+        val secondaryColor = UiStyleHelper.parseColorCached(UiStyleHelper.textSecondaryHex(context))
+        val mutedColor = UiStyleHelper.parseColorCached(UiStyleHelper.textMutedHex(context))
+
+        val (targetCity, multiplier) = pickCommuteCity(totalCommuteKm)
+        val earthPct = (totalCommuteKm / EARTH_CIRCUMFERENCE_KM) * 100.0
+        val earthPctStr = ShiftDomainUtils.formatDecimal(earthPct, en, if (earthPct >= 10.0) 1 else 2)
+
+        val mapCard = LinearLayout(context).apply {
+            orientation = VERTICAL
+            background = UiStyleHelper.hairlineBg(context, altBg, 12f)
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+        }
+
+        val topRow = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+
+        val mapView = FinlandCommuteMapView(
+            context = context,
+            targetCity = targetCity,
+            animateEnabled = animEnabled
+        )
+        topRow.addView(
+            mapView,
+            LayoutParams(dp(110), dp(184)).apply { marginEnd = dp(12) }
+        )
+
+        val mapInfoCol = LinearLayout(context).apply { orientation = VERTICAL }
+        mapInfoCol.addView(
+            TextView(context).apply {
+                text = DemoModeHelper.str(context, R.string.yearly_fun_map_kicker)
+                setTextColor(accentColor)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
                 setTypeface(typeface, Typeface.BOLD)
                 isAllCaps = true
-                letterSpacing = 0.04f
+                letterSpacing = 0.05f
             }
-            mapInfoCol.addView(travelTimeTitleTv)
-
-            val travelTimeValTv = TextView(context).apply {
+        )
+        mapInfoCol.addView(
+            TextView(context).apply {
+                text = "${HELSINKI.name} ↔ ${targetCity.name}"
                 setTextColor(primaryColor)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
                 setTypeface(typeface, Typeface.BOLD)
-                setPadding(0, dp(2), 0, dp(1))
-                UiStyleHelper.applyTabularNums(this)
+                setPadding(0, dp(2), 0, dp(3))
             }
-            mapInfoCol.addView(travelTimeValTv)
+        )
 
-            val travelTimeSubTv = TextView(context).apply {
-                setTextColor(mutedColor)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
-                UiStyleHelper.applyTabularNums(this)
-            }
-            mapInfoCol.addView(travelTimeSubTv)
-
-            topRow.addView(mapInfoCol, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
-            mapCard.addView(topRow, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-
-            // 3-asentoinen kulkutapavalitsin: Auto / Pyörä / Kävely
-            val modeBar = UiStyleHelper.SlidingSegmentBar(context, paddingDp = 3).apply {
-                applyTheme(cardBg)
-            }
-            val modes = listOf(
-                CommuteMode.CAR to R.string.yearly_commute_mode_car,
-                CommuteMode.BIKE to R.string.yearly_commute_mode_bike,
-                CommuteMode.WALK to R.string.yearly_commute_mode_walk
+        val routeDescText = if (multiplier != null) {
+            DemoModeHelper.str(
+                context,
+                R.string.yearly_fun_map_route_mult,
+                ShiftDomainUtils.formatDecimal(multiplier, en, 1),
+                targetCity.name
             )
-            var currentMode = getSavedCommuteMode(context)
-
-            fun updateTravelTimeText(mode: CommuteMode, animateChange: Boolean) {
-                val hours = totalCommuteKm / mode.speedKmh
-                val days = hours / 24.0
-                val hoursStr = formatDecimal(hours, en, if (hours >= 100.0) 0 else 1)
-                val daysStr = formatDecimal(days, en, 1)
-                val speedInt = mode.speedKmh.toInt()
-                val mainStr = if (days >= 0.5) {
-                    DemoModeHelper.str(context, R.string.yearly_fun_travel_time_val_days, hoursStr, daysStr)
-                } else {
-                    DemoModeHelper.str(context, R.string.yearly_fun_travel_time_val_hours, hoursStr)
-                }
-                val subStr = DemoModeHelper.str(context, R.string.yearly_fun_travel_speed_note, speedInt)
-                travelTimeValTv.text = mainStr
-                travelTimeSubTv.text = subStr
-                if (animateChange && animEnabled) {
-                    travelTimeValTv.animate().cancel()
-                    travelTimeValTv.alpha = 0.35f
-                    travelTimeValTv.translationY = dp(4).toFloat()
-                    travelTimeValTv.animate()
-                        .alpha(1f)
-                        .translationY(0f)
-                        .setDuration(180L)
-                        .setInterpolator(DecelerateInterpolator())
-                        .start()
-                }
+        } else {
+            DemoModeHelper.str(
+                context,
+                R.string.yearly_fun_map_route_match,
+                targetCity.name,
+                targetCity.roundTripKm
+            )
+        }
+        mapInfoCol.addView(
+            TextView(context).apply {
+                text = routeDescText
+                setTextColor(secondaryColor)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                UiStyleHelper.applyTabularNums(this)
             }
+        )
 
-            modes.forEachIndexed { idx, (mode, labelRes) ->
-                val segBtn = Button(context).apply {
-                    text = DemoModeHelper.str(context, labelRes)
-                    isAllCaps = false
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-                    setPadding(dp(4), 0, dp(4), 0)
-                    minWidth = 0
-                    minimumWidth = 0
-                    minHeight = 0
-                    minimumHeight = dp(30)
-                    setOnClickListener {
-                        if (currentMode != mode) {
-                            UiStyleHelper.performTickHaptic(it)
-                            currentMode = mode
-                            saveCommuteMode(context, mode)
-                            modeBar.selectIndex(idx, animate = true)
-                            updateTravelTimeText(mode, animateChange = true)
-                            mapView.replayRouteAnimation()
-                        }
+        mapInfoCol.addView(
+            TextView(context).apply {
+                text = DemoModeHelper.str(context, R.string.yearly_fun_earth_pct, earthPctStr)
+                setTextColor(mutedColor)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                setPadding(0, dp(6), 0, dp(8))
+                UiStyleHelper.applyTabularNums(this)
+            }
+        )
+
+        val travelTimeTitleTv = TextView(context).apply {
+            text = DemoModeHelper.str(context, R.string.yearly_fun_travel_time_label)
+            setTextColor(mutedColor)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+            setTypeface(typeface, Typeface.BOLD)
+            isAllCaps = true
+            letterSpacing = 0.04f
+        }
+        mapInfoCol.addView(travelTimeTitleTv)
+
+        val travelTimeValTv = TextView(context).apply {
+            setTextColor(primaryColor)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            setTypeface(typeface, Typeface.BOLD)
+            setPadding(0, dp(2), 0, dp(1))
+            UiStyleHelper.applyTabularNums(this)
+        }
+        mapInfoCol.addView(travelTimeValTv)
+
+        val travelTimeSubTv = TextView(context).apply {
+            setTextColor(mutedColor)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            UiStyleHelper.applyTabularNums(this)
+        }
+        mapInfoCol.addView(travelTimeSubTv)
+
+        topRow.addView(mapInfoCol, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+        mapCard.addView(topRow, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+
+        val funTimeNoteTv = TextView(context).apply {
+            setTextColor(secondaryColor)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            background = UiStyleHelper.hairlineBg(context, cardBg, 10f)
+            setPadding(dp(10), dp(7), dp(10), dp(7))
+            visibility = if (showFunTimeComparison) View.VISIBLE else View.GONE
+            UiStyleHelper.applyTabularNums(this)
+        }
+        if (showFunTimeComparison) {
+            mapCard.addView(
+                funTimeNoteTv,
+                LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                    topMargin = dp(8)
+                }
+            )
+        }
+
+        // 3-asentoinen kulkutapavalitsin: Auto / Pyörä / Kävely
+        val modeBar = UiStyleHelper.SlidingSegmentBar(context, paddingDp = 3).apply {
+            applyTheme(cardBg)
+        }
+        val modes = listOf(
+            CommuteMode.CAR to R.string.yearly_commute_mode_car,
+            CommuteMode.BIKE to R.string.yearly_commute_mode_bike,
+            CommuteMode.WALK to R.string.yearly_commute_mode_walk
+        )
+        var currentMode = getSavedCommuteMode(context)
+
+        fun updateTravelTimeText(mode: CommuteMode, animateChange: Boolean) {
+            val hours = totalCommuteKm / mode.speedKmh
+            val days = hours / 24.0
+            val hoursStr = ShiftDomainUtils.formatDecimal(hours, en, if (hours >= 100.0) 0 else 1)
+            val daysStr = ShiftDomainUtils.formatDecimal(days, en, 1)
+            val speedInt = mode.speedKmh.toInt()
+            val mainStr = if (days >= 0.5) {
+                DemoModeHelper.str(context, R.string.yearly_fun_travel_time_val_days, hoursStr, daysStr)
+            } else {
+                DemoModeHelper.str(context, R.string.yearly_fun_travel_time_val_hours, hoursStr)
+            }
+            val subStr = DemoModeHelper.str(context, R.string.yearly_fun_travel_speed_note, speedInt)
+            travelTimeValTv.text = mainStr
+            travelTimeSubTv.text = subStr
+            if (showFunTimeComparison) {
+                funTimeNoteTv.text = formatCommuteTimeComparison(context, mode, totalCommuteKm, hours)
+            }
+            if (animateChange && animEnabled) {
+                if (showFunTimeComparison) {
+                    funTimeNoteTv.animate().cancel()
+                    funTimeNoteTv.alpha = 0.35f
+                    funTimeNoteTv.animate().alpha(1f).setDuration(180L).start()
+                }
+                travelTimeValTv.animate().cancel()
+                travelTimeValTv.alpha = 0.35f
+                travelTimeValTv.translationY = dp(4).toFloat()
+                travelTimeValTv.animate()
+                    .alpha(1f)
+                    .translationY(0f)
+                    .setDuration(180L)
+                    .setInterpolator(DecelerateInterpolator())
+                    .start()
+            }
+        }
+
+        modes.forEachIndexed { idx, (mode, labelRes) ->
+            val segBtn = Button(context).apply {
+                text = DemoModeHelper.str(context, labelRes)
+                isAllCaps = false
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                setPadding(dp(4), 0, dp(4), 0)
+                minWidth = 0
+                minimumWidth = 0
+                minHeight = 0
+                minimumHeight = dp(30)
+                setOnClickListener {
+                    if (currentMode != mode) {
+                        UiStyleHelper.performTickHaptic(it)
+                        currentMode = mode
+                        saveCommuteMode(context, mode)
+                        modeBar.selectIndex(idx, animate = true)
+                        updateTravelTimeText(mode, animateChange = true)
+                        mapView.replayRouteAnimation()
                     }
                 }
-                modeBar.addSegmentButton(segBtn, heightDp = 30)
             }
-            val initialIdx = modes.indexOfFirst { it.first == currentMode }.coerceAtLeast(0)
-            modeBar.selectIndex(initialIdx, animate = false)
-            updateTravelTimeText(currentMode, animateChange = false)
-
-            mapCard.addView(
-                modeBar,
-                LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
-                    topMargin = dp(10)
-                }
-            )
-            parent.addView(mapCard, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) })
-            animateReveal(mapCard, delayMs = 90L, enabled = animEnabled)
+            modeBar.addSegmentButton(segBtn, heightDp = 30)
         }
+        val initialIdx = modes.indexOfFirst { it.first == currentMode }.coerceAtLeast(0)
+        modeBar.selectIndex(initialIdx, animate = false)
+        updateTravelTimeText(currentMode, animateChange = false)
+
+        mapCard.addView(
+            modeBar,
+            LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                topMargin = dp(10)
+            }
+        )
+        parent.addView(mapCard, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) })
+        animateReveal(mapCard, delayMs = delayMs, enabled = animEnabled)
     }
 
     private fun animateReveal(view: View, delayMs: Long, enabled: Boolean) {

@@ -227,7 +227,7 @@ object YearlyReportExtrasHelper {
     }
 
     private fun formatSignedHours(diffMinutes: Int, en: Boolean): String {
-        val sep = if (en) "." else ","
+        val sep = ShiftDomainUtils.decimalSeparator(en)
         if (diffMinutes == 0) return "±0${sep}0 h"
         val sign = if (diffMinutes > 0) "+" else "−"
         val absStr = ShiftDomainUtils.formatHoursDecimal(abs(diffMinutes), en)
@@ -235,7 +235,7 @@ object YearlyReportExtrasHelper {
     }
 
     private fun formatSignedKm(diffKm: Double, en: Boolean): String {
-        val sep = if (en) "." else ","
+        val sep = ShiftDomainUtils.decimalSeparator(en)
         val rounded = abs(diffKm)
         if (rounded < 0.05) return "±0 km"
         val sign = if (diffKm > 0) "+" else "−"
@@ -481,7 +481,7 @@ object YearlyReportExtrasHelper {
                 context = context,
                 monthlyMinutes = extras.monthlyMinutes,
                 monthInitials = Array(12) { idx ->
-                    shortMonths.getOrElse(idx) { "${idx + 1}" }.take(1).uppercase(Locale.getDefault())
+                    shortMonths.getOrElse(idx) { "${idx + 1}" }.take(1).uppercase(DemoModeHelper.appLocale(context))
                 },
                 en = en,
                 animateEnabled = UiStyleHelper.areAnimationsEnabled(context),
@@ -508,82 +508,100 @@ object YearlyReportExtrasHelper {
 
         // 3. Viikonpäivien pylväskaavio työpäivistä (Ma–Su)
         if (report.totalShifts > 0 && extras.weekdayWorkedDays.any { it > 0 }) {
-            val shortWeekdays = ShiftDomainUtils.getWeekdaysShort(context)
-            val fullWeekdays = if (en) {
-                arrayOf("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
-            } else {
-                arrayOf("Maanantai", "Tiistai", "Keskiviikko", "Torstai", "Perjantai", "Lauantai", "Sunnuntai")
-            }
-            val peakDowIdx = extras.weekdayWorkedDays.indices.maxByOrNull { extras.weekdayWorkedDays[it] } ?: 0
-            val peakDays = extras.weekdayWorkedDays[peakDowIdx]
-            val peakShort = shortWeekdays.getOrElse(peakDowIdx) { "" }
-            val defaultWeekdayDetail = if (en) {
-                "Most: $peakShort ($peakDays d)"
-            } else {
-                "Eniten: $peakShort ($peakDays pv)"
-            }
+            appendWeekdayBarChartSection(context, parent, extras.weekdayWorkedDays, extras.weekdayMinutes)
+        }
+    }
 
-            val dowHeaderRow = LinearLayout(context).apply {
-                orientation = HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                setPadding(0, dp(2), 0, dp(6))
-            }
-            dowHeaderRow.addView(
-                TextView(context).apply {
-                    text = if (en) "WORKDAYS BY WEEKDAY" else "TYÖPÄIVÄT VIIKONPÄIVITTÄIN"
-                    setTextColor(accentColor)
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
-                    setTypeface(typeface, Typeface.BOLD)
-                    isAllCaps = true
-                    letterSpacing = 0.05f
-                },
-                LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)
-            )
-            val dowDetailTv = TextView(context).apply {
-                text = defaultWeekdayDetail
-                setTextColor(secondaryColor)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+    internal fun appendWeekdayBarChartSection(
+        context: Context,
+        parent: LinearLayout,
+        weekdayWorkedDays: IntArray,
+        weekdayMinutes: IntArray
+    ) {
+        if (weekdayWorkedDays.none { it > 0 }) return
+        fun dp(v: Int): Int = context.dp(v)
+
+        val en = DemoModeHelper.isEnglish(context)
+        val altBg = UiStyleHelper.cardAltHex(context)
+        val accentHex = UiStyleHelper.accentHex(context)
+        val accentColor = UiStyleHelper.parseColorCached(accentHex)
+        val secondaryColor = UiStyleHelper.parseColorCached(UiStyleHelper.textSecondaryHex(context))
+
+        val shortWeekdays = ShiftDomainUtils.getWeekdaysShort(context)
+        val fullWeekdays = if (en) {
+            arrayOf("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
+        } else {
+            arrayOf("Maanantai", "Tiistai", "Keskiviikko", "Torstai", "Perjantai", "Lauantai", "Sunnuntai")
+        }
+        val peakDowIdx = weekdayWorkedDays.indices.maxByOrNull { weekdayWorkedDays[it] } ?: 0
+        val peakDays = weekdayWorkedDays[peakDowIdx]
+        val peakShort = shortWeekdays.getOrElse(peakDowIdx) { "" }
+        val defaultWeekdayDetail = if (en) {
+            "Most: $peakShort ($peakDays d)"
+        } else {
+            "Eniten: $peakShort ($peakDays pv)"
+        }
+
+        val dowHeaderRow = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(2), 0, dp(6))
+        }
+        dowHeaderRow.addView(
+            TextView(context).apply {
+                text = DemoModeHelper.str(context, R.string.yearly_weekday_header)
+                setTextColor(accentColor)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
                 setTypeface(typeface, Typeface.BOLD)
-                UiStyleHelper.applyTabularNums(this)
-            }
-            dowHeaderRow.addView(dowDetailTv)
-            parent.addView(dowHeaderRow, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+                isAllCaps = true
+                letterSpacing = 0.05f
+            },
+            LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)
+        )
+        val dowDetailTv = TextView(context).apply {
+            text = defaultWeekdayDetail
+            setTextColor(secondaryColor)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            setTypeface(typeface, Typeface.BOLD)
+            UiStyleHelper.applyTabularNums(this)
+        }
+        dowHeaderRow.addView(dowDetailTv)
+        parent.addView(dowHeaderRow, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
 
-            val dowCard = LinearLayout(context).apply {
-                orientation = VERTICAL
-                background = UiStyleHelper.cardCornerAccentBg(
-                    context = context,
-                    fillHex = altBg,
-                    radiusDp = 14f,
-                    accentHex = accentHex,
-                    strong = false
-                )
-                setPadding(dp(10), dp(10), dp(10), dp(8))
-            }
-            val dowChart = WeekdayWorkedBarChartView(
+        val dowCard = LinearLayout(context).apply {
+            orientation = VERTICAL
+            background = UiStyleHelper.cardCornerAccentBg(
                 context = context,
-                weekdayDays = extras.weekdayWorkedDays,
-                weekdayLabels = Array(7) { idx -> shortWeekdays.getOrElse(idx) { "${idx + 1}" } },
-                animateEnabled = UiStyleHelper.areAnimationsEnabled(context),
-                onWeekdaySelected = { dIdx ->
-                    if (dIdx == null) {
-                        dowDetailTv.text = defaultWeekdayDetail
+                fillHex = altBg,
+                radiusDp = 14f,
+                accentHex = accentHex,
+                strong = false
+            )
+            setPadding(dp(10), dp(10), dp(10), dp(8))
+        }
+        val dowChart = WeekdayWorkedBarChartView(
+            context = context,
+            weekdayDays = weekdayWorkedDays,
+            weekdayLabels = Array(7) { idx -> shortWeekdays.getOrElse(idx) { "${idx + 1}" } },
+            animateEnabled = UiStyleHelper.areAnimationsEnabled(context),
+            onWeekdaySelected = { dIdx ->
+                if (dIdx == null) {
+                    dowDetailTv.text = defaultWeekdayDetail
+                } else {
+                    val dName = fullWeekdays.getOrElse(dIdx) { "${dIdx + 1}" }
+                    val daysCnt = weekdayWorkedDays[dIdx]
+                    val mins = weekdayMinutes[dIdx]
+                    dowDetailTv.text = if (daysCnt <= 0) {
+                        DemoModeHelper.str(context, R.string.yearly_weekday_no_shifts, dName)
                     } else {
-                        val dName = fullWeekdays.getOrElse(dIdx) { "${dIdx + 1}" }
-                        val daysCnt = extras.weekdayWorkedDays[dIdx]
-                        val mins = extras.weekdayMinutes[dIdx]
-                        dowDetailTv.text = if (daysCnt <= 0) {
-                            if (en) "$dName: no shifts" else "$dName: ei vuoroja"
-                        } else {
-                            val hStr = ShiftDomainUtils.formatHoursDecimal(mins, en)
-                            if (en) "$dName: $daysCnt d • $hStr h" else "$dName: $daysCnt pv • $hStr h"
-                        }
+                        val hStr = ShiftDomainUtils.formatHoursDecimal(mins, en)
+                        DemoModeHelper.str(context, R.string.yearly_weekday_detail, dName, daysCnt, hStr)
                     }
                 }
-            )
-            dowCard.addView(dowChart, LayoutParams(LayoutParams.MATCH_PARENT, dp(116)))
-            parent.addView(dowCard, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10) })
-        }
+            }
+        )
+        dowCard.addView(dowChart, LayoutParams(LayoutParams.MATCH_PARENT, dp(116)))
+        parent.addView(dowCard, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10) })
     }
 
     fun appendAllowancesSection(
@@ -592,6 +610,14 @@ object YearlyReportExtrasHelper {
         report: YearlyReportHelper.YearlyReportData
     ) {
         val allow = report.extras?.allowances ?: return
+        appendAllowancesBreakdownSection(context, parent, allow)
+    }
+
+    internal fun appendAllowancesBreakdownSection(
+        context: Context,
+        parent: LinearLayout,
+        allow: YearlyAllowanceBreakdown
+    ) {
         if (allow.totalAllowanceMinutes <= 0 && allow.compensationCount <= 0) return
 
         fun dp(v: Int): Int = context.dp(v)
@@ -632,10 +658,7 @@ object YearlyReportExtrasHelper {
             }
             r.addView(
                 View(context).apply {
-                    background = GradientDrawable().apply {
-                        shape = GradientDrawable.OVAL
-                        setColor(UiStyleHelper.parseColorCached(dotHex))
-                    }
+                    background = UiStyleHelper.ovalBg(dotHex)
                 },
                 LayoutParams(dp(7), dp(7)).apply { marginEnd = dp(8) }
             )
@@ -710,10 +733,7 @@ object YearlyReportExtrasHelper {
             }
             compRow.addView(
                 View(context).apply {
-                    background = GradientDrawable().apply {
-                        shape = GradientDrawable.OVAL
-                        setColor(posFgColor)
-                    }
+                    background = UiStyleHelper.ovalBg(posFgColor)
                 },
                 LayoutParams(dp(7), dp(7)).apply { marginEnd = dp(8) }
             )
@@ -846,7 +866,7 @@ object YearlyReportExtrasHelper {
     /**
      * Kevyt, interaktiivinen 12 kuukauden pylväskaavio työtunneille (Tammi–Joulu).
      */
-    private class MonthlyHoursBarChartView(
+    internal class MonthlyHoursBarChartView(
         context: Context,
         private val monthlyMinutes: IntArray,
         private val monthInitials: Array<String>,
@@ -918,8 +938,9 @@ object YearlyReportExtrasHelper {
                 MotionEvent.ACTION_UP -> {
                     val w = width.toFloat()
                     if (w > 0f) {
-                        val slotW = w / 12f
-                        val idx = (event.x / slotW).toInt().coerceIn(0, 11)
+                        val count = monthlyMinutes.size.coerceAtLeast(1)
+                        val slotW = w / count.toFloat()
+                        val idx = (event.x / slotW).toInt().coerceIn(0, count - 1)
                         selectedIndex = if (selectedIndex == idx) null else idx
                         UiStyleHelper.performTickHaptic(this)
                         onMonthSelected(selectedIndex)
@@ -951,13 +972,15 @@ object YearlyReportExtrasHelper {
             canvas.drawLine(0f, baselineY, w, baselineY, gridPaint)
             canvas.drawLine(0f, midY, w, midY, gridPaint)
 
-            val slotW = w / 12f
-            val barW = (slotW * 0.56f).coerceIn(UiStyleHelper.dpF(context, 6f), UiStyleHelper.dpF(context, 18f))
+            val count = monthlyMinutes.size.coerceAtLeast(1)
+            val slotW = w / count.toFloat()
+            val maxBarDp = if (count <= 6) 28f else 18f
+            val barW = (slotW * 0.56f).coerceIn(UiStyleHelper.dpF(context, 6f), UiStyleHelper.dpF(context, maxBarDp))
             val radius = (barW * 0.35f).coerceAtMost(UiStyleHelper.dpF(context, 5f))
             val minStubH = UiStyleHelper.dpF(context, 3f)
             val highlightIdx = selectedIndex ?: peakIndex
 
-            for (i in 0 until 12) {
+            for (i in 0 until count) {
                 val cx = slotW * i + slotW / 2f
                 val mins = monthlyMinutes[i]
                 val isHighlight = (i == highlightIdx) && mins > 0
@@ -992,7 +1015,7 @@ object YearlyReportExtrasHelper {
                 } else {
                     Typeface.DEFAULT
                 }
-                canvas.drawText(monthInitials[i], cx, h - UiStyleHelper.dpF(context, 3f), labelPaint)
+                canvas.drawText(monthInitials.getOrElse(i) { "" }, cx, h - UiStyleHelper.dpF(context, 3f), labelPaint)
             }
         }
     }

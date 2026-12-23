@@ -246,6 +246,7 @@ internal fun NativeShiftsView.showShiftSearchSheet() {
         val targetYm = YearMonth.from(targetDate)
         if (displayedMonth != targetYm) {
             displayedMonth = targetYm
+            syncFocusHighlightForDisplayedMonth()
             loadMonth(forceNetwork = false, fromSwipe = false)
         }
         postDelayed({
@@ -267,7 +268,7 @@ internal fun NativeShiftsView.showShiftSearchSheet() {
             } else {
                 UiStyleHelper.rippleHairlineBg(context, chipBg, 99f, strokeHex = null)
             }
-            b.setTextColor(if (active) Color.WHITE else secondaryColor)
+            b.setTextColor(if (active) UiStyleHelper.onAccentColor() else secondaryColor)
         }
 
         val prevScrollH = resultsScroll.height
@@ -323,9 +324,7 @@ internal fun NativeShiftsView.showShiftSearchSheet() {
         val en = DemoModeHelper.isEnglish(context)
         val rows = mutableListOf<SearchRow>()
         val prefs = context.numeronPrefs()
-        val morningRgb = prefs.getInt("color_morning_rgb", SettingsDialogHelper.DEFAULT_MORNING_RGB)
-        val eveningRgb = prefs.getInt("color_evening_rgb", SettingsDialogHelper.DEFAULT_EVENING_RGB)
-        val nightRgb = prefs.getInt("color_night_rgb", SettingsDialogHelper.DEFAULT_NIGHT_RGB)
+        val (morningRgb, eveningRgb, nightRgb) = UiStyleHelper.shiftCategoryColors(prefs)
         val highlightOther = DemoModeHelper.isHighlightOtherLocationEnabled(context)
         val homeUnit = DemoModeHelper.resolveHomeUnitName(context)
         val weekdaysShort = ShiftDomainUtils.getWeekdaysShort(context)
@@ -349,7 +348,7 @@ internal fun NativeShiftsView.showShiftSearchSheet() {
         fun cleanSearchAbsenceTitle(raw: String): String {
             val trimmed = ShiftDomainUtils.stripZeroAbsenceTimePrefix(raw)
             return if (trimmed.startsWith("vuosiloma, ennalta tiedetty", ignoreCase = true)) {
-                "Vuosiloma"
+                DemoModeHelper.str(context, R.string.ui_db9d273d)
             } else {
                 trimmed
             }
@@ -474,13 +473,20 @@ internal fun NativeShiftsView.showShiftSearchSheet() {
             }
         } else if (selectedFilter == "FREE_WEEKENDS") {
             val anchorMonday = ShiftDomainUtils.resolvePeriodAnchorMonday(context)
-            val scheduledPeriodIndices = HashSet<Long>()
+            val workedPeriodIndices = HashSet<Long>()
+            val absencePeriodIndices = HashSet<Long>()
             var minScheduledPeriodStart: LocalDate? = null
             var maxScheduledPeriodEnd: LocalDate? = null
             for ((d, day) in loadedDaysMap) {
-                if (day.shifts.isNotEmpty() || day.absences.isNotEmpty()) {
-                    val pr = resolvePeriodRange(d, anchorMonday)
-                    scheduledPeriodIndices.add(pr.index)
+                val hasShifts = day.shifts.isNotEmpty()
+                val hasAbs = day.absences.isNotEmpty()
+                if (!hasShifts && !hasAbs) continue
+                val pr = resolvePeriodRange(d, anchorMonday)
+                if (hasAbs) {
+                    absencePeriodIndices.add(pr.index)
+                }
+                if (hasShifts) {
+                    workedPeriodIndices.add(pr.index)
                     if (minScheduledPeriodStart == null || pr.start.isBefore(minScheduledPeriodStart)) {
                         minScheduledPeriodStart = pr.start
                     }
@@ -489,9 +495,13 @@ internal fun NativeShiftsView.showShiftSearchSheet() {
                     }
                 }
             }
+            val scheduledPeriodIndices = YearlyFunStatsHelper.resolveScheduledIndices(workedPeriodIndices, absencePeriodIndices)
             val effectiveHorizon = maxScheduledPeriodEnd ?: maxKnownDate
             val effectiveStart = minScheduledPeriodStart ?: today
             val wf = WeekFields.ISO
+            val absenceDates = loadedDaysMap.entries
+                .filter { it.value.absences.isNotEmpty() }
+                .mapTo(HashSet()) { it.key }
             val candidateSats = mutableListOf<LocalDate>()
             var sat = effectiveStart.with(TemporalAdjusters.nextOrSame(DayOfWeek.SATURDAY))
             while (!sat.isAfter(effectiveHorizon)) {
@@ -506,8 +516,8 @@ internal fun NativeShiftsView.showShiftSearchSheet() {
                         val satDay = loadedDaysMap[sat]
                         val sunDay = loadedDaysMap[sun]
                         val friOvernight = loadedDaysMap[sat.minusDays(1)]?.shifts?.any { ShiftDomainUtils.isOvernightShift(it) } == true
-                        val satBusy = friOvernight || (satDay?.shifts?.isNotEmpty() == true) || (satDay?.absences?.isNotEmpty() == true)
-                        val sunBusy = (sunDay?.shifts?.isNotEmpty() == true) || (sunDay?.absences?.isNotEmpty() == true)
+                        val satBusy = friOvernight || (satDay?.shifts?.isNotEmpty() == true) || YearlyFunStatsHelper.isAbsenceBlockedFreeDay(sat, absenceDates)
+                        val sunBusy = (sunDay?.shifts?.isNotEmpty() == true) || YearlyFunStatsHelper.isAbsenceBlockedFreeDay(sun, absenceDates)
                         if (!satBusy && !sunBusy) {
                             candidateSats.add(sat)
                         }
@@ -525,19 +535,30 @@ internal fun NativeShiftsView.showShiftSearchSheet() {
             }
         } else if (selectedFilter == "OFF_STREAK_3") {
             val anchorMonday = ShiftDomainUtils.resolvePeriodAnchorMonday(context)
-            val scheduledPeriodIndices = HashSet<Long>()
+            val workedPeriodIndices = HashSet<Long>()
+            val absencePeriodIndices = HashSet<Long>()
             var minStart: LocalDate? = null
             var maxEnd: LocalDate? = null
             for ((d, day) in loadedDaysMap) {
-                if (day.shifts.isNotEmpty() || day.absences.isNotEmpty()) {
-                    val pr = resolvePeriodRange(d, anchorMonday)
-                    scheduledPeriodIndices.add(pr.index)
+                val hasShifts = day.shifts.isNotEmpty()
+                val hasAbs = day.absences.isNotEmpty()
+                if (!hasShifts && !hasAbs) continue
+                val pr = resolvePeriodRange(d, anchorMonday)
+                if (hasAbs) {
+                    absencePeriodIndices.add(pr.index)
+                }
+                if (hasShifts) {
+                    workedPeriodIndices.add(pr.index)
                     if (minStart == null || pr.start.isBefore(minStart)) minStart = pr.start
                     if (maxEnd == null || pr.end.isAfter(maxEnd)) maxEnd = pr.end
                 }
             }
+            val scheduledPeriodIndices = YearlyFunStatsHelper.resolveScheduledIndices(workedPeriodIndices, absencePeriodIndices)
             val startBound = minStart ?: today
             val endBound = maxEnd ?: maxKnownDate
+            val absenceDates = loadedDaysMap.entries
+                .filter { it.value.absences.isNotEmpty() }
+                .mapTo(HashSet()) { it.key }
             val streaks = mutableListOf<Triple<LocalDate, LocalDate, Int>>()
             var runStart: LocalDate? = null
             var runLen = 0
@@ -547,7 +568,7 @@ internal fun NativeShiftsView.showShiftSearchSheet() {
                 val inSched = pr.index in scheduledPeriodIndices && YearMonth.from(cur) in loadedYearMonths
                 val day = loadedDaysMap[cur]
                 val prevOvernight = loadedDaysMap[cur.minusDays(1)]?.shifts?.any { ShiftDomainUtils.isOvernightShift(it) } == true
-                val isFree = inSched && !prevOvernight && day?.shifts.isNullOrEmpty() && day?.absences.isNullOrEmpty()
+                val isFree = inSched && !prevOvernight && day?.shifts.isNullOrEmpty() && !YearlyFunStatsHelper.isAbsenceBlockedFreeDay(cur, absenceDates)
                 if (isFree) {
                     if (runStart == null) runStart = cur
                     runLen++
@@ -607,14 +628,25 @@ internal fun NativeShiftsView.showShiftSearchSheet() {
             }
         } else if (selectedFilter == "FREE_HOLIDAYS") {
             val anchorMonday = ShiftDomainUtils.resolvePeriodAnchorMonday(context)
-            val scheduledPeriodIndices = HashSet<Long>()
+            val workedPeriodIndices = HashSet<Long>()
+            val absencePeriodIndices = HashSet<Long>()
+            val absenceDates = HashSet<LocalDate>()
             val yearsToCheck = HashSet<Int>()
             for ((d, day) in loadedDaysMap) {
-                if (day.shifts.isNotEmpty() || day.absences.isNotEmpty()) {
-                    scheduledPeriodIndices.add(resolvePeriodRange(d, anchorMonday).index)
+                val hasShifts = day.shifts.isNotEmpty()
+                val hasAbs = day.absences.isNotEmpty()
+                if (!hasShifts && !hasAbs) continue
+                val prIdx = resolvePeriodRange(d, anchorMonday).index
+                if (hasAbs) {
+                    absencePeriodIndices.add(prIdx)
+                    absenceDates.add(d)
+                }
+                if (hasShifts) {
+                    workedPeriodIndices.add(prIdx)
                     yearsToCheck.add(d.year)
                 }
             }
+            val scheduledPeriodIndices = YearlyFunStatsHelper.resolveScheduledIndices(workedPeriodIndices, absencePeriodIndices)
             val freeHols = mutableListOf<Pair<LocalDate, String>>()
             for (y in yearsToCheck.sorted()) {
                 for ((hd, hName) in FinnishHolidays.getHolidaysForYear(context, y)) {
@@ -624,7 +656,7 @@ internal fun NativeShiftsView.showShiftSearchSheet() {
                     if (!inSched) continue
                     val day = loadedDaysMap[hd]
                     val prevOvernight = loadedDaysMap[hd.minusDays(1)]?.shifts?.any { ShiftDomainUtils.isOvernightShift(it) } == true
-                    if (day?.shifts.isNullOrEmpty() && !prevOvernight) {
+                    if (day?.shifts.isNullOrEmpty() && !prevOvernight && !YearlyFunStatsHelper.isAbsenceBlockedFreeDay(hd, absenceDates)) {
                         freeHols.add(hd to hName)
                     }
                 }
@@ -841,10 +873,7 @@ internal fun NativeShiftsView.showShiftSearchSheet() {
                 setOnClickListener { jumpToDate(r.date) }
             }
             val dot = View(context).apply {
-                background = GradientDrawable().apply {
-                    shape = GradientDrawable.OVAL
-                    setColor(UiStyleHelper.parseColorCached(r.badgeHex))
-                }
+                background = UiStyleHelper.ovalBg(r.badgeHex)
             }
             itemView.addView(dot, LayoutParams(dp(8), dp(8)).apply { marginEnd = dp(10) })
 
@@ -956,13 +985,17 @@ internal fun NativeShiftsView.showShiftSearchSheet() {
                 }
             } else {
                 val cachedShifts by lazy { CalendarSyncHelper.loadCachedShifts(context) }
+                val windowMonths = LinkedHashSet<YearMonth>(32)
                 for (mOff in -24L..5L) {
                     val ym = nowYm.plusMonths(mOff)
+                    windowMonths.add(ym)
                     val mem = getMemoryMonth(ym)?.first
-                    val disk = mem ?: NumeronCacheStore.loadMonthDisplayCache(context, ym.year, ym.monthValue)?.also { loaded ->
-                        val savedAt = NumeronCacheStore.getMonthCacheSavedAtMs(context, ym.year, ym.monthValue)
-                        storeMemoryMonth(ym, loaded, savedAt)
-                    }
+                    val disk = mem
+                        ?: NumeronCacheStore.loadMonthDisplayCache(context, ym.year, ym.monthValue)?.also { loaded ->
+                            val savedAt = NumeronCacheStore.getMonthCacheSavedAtMs(context, ym.year, ym.monthValue)
+                            storeMemoryMonth(ym, loaded, savedAt)
+                        }
+                        ?: YearlyArchiveStore.loadArchivedMonth(context, ym.year, ym.monthValue)
                     val data = disk ?: cachedShifts?.let {
                         NumeronCacheStore.buildMonthDisplayFromCachedShifts(it, ym.year, ym.monthValue)
                     }
@@ -972,6 +1005,12 @@ internal fun NativeShiftsView.showShiftSearchSheet() {
                             monthsWithData.add(ym)
                         }
                     }
+                }
+                for (archYm in YearlyArchiveStore.getArchivedYearMonths(context)) {
+                    if (archYm in windowMonths) continue
+                    val archData = YearlyArchiveStore.loadArchivedMonth(context, archYm.year, archYm.monthValue) ?: continue
+                    map.putAll(archData.days)
+                    monthsWithData.add(archYm)
                 }
             }
             val lastShiftDate = map.entries

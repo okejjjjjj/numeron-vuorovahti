@@ -3,7 +3,6 @@ package fi.numeron.vuorovahti
 import android.Manifest
 import android.app.NotificationManager
 import android.content.Context
-import android.content.ContextWrapper
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
@@ -32,6 +31,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
 import java.time.Instant
@@ -53,16 +53,11 @@ class MainActivity : AppCompatActivity() {
         private const val REQ_PERMS_DEMO_WELCOME = 104
         private val FMT_TIME: DateTimeFormatter = ShiftDomainUtils.FMT_TIME
 
+        internal fun findIn(context: Context): MainActivity? =
+            UiStyleHelper.findHostActivity(context) as? MainActivity
+
         internal fun refreshStampUnreadBadge(context: Context) {
-            var cur: Context? = context
-            while (cur is ContextWrapper) {
-                if (cur is MainActivity) {
-                    cur.updateStampUnreadBadge()
-                    return
-                }
-                cur = cur.baseContext
-            }
-            (cur as? MainActivity)?.updateStampUnreadBadge()
+            findIn(context)?.updateStampUnreadBadge()
         }
     }
 
@@ -91,7 +86,6 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnNavStamp: Button
     private lateinit var btnNavRequests: Button
     private lateinit var btnNavShifts: Button
-    private lateinit var btnNavSettings: Button
 
     private val scope = CoroutineScope(Dispatchers.Main + SupervisorJob())
     private var manualSyncJob: Job? = null
@@ -99,6 +93,7 @@ class MainActivity : AppCompatActivity() {
     private var pendingTestNotifMinutes: Int? = null
     private var pendingTestNotifLivePill: Boolean? = null
     private var pendingPermissionCheckAfterRecreate: Boolean = false
+    private var pendingReportReturn: (() -> Unit)? = null
     private var currentTab: Tab = Tab.STAMP
     private var lastActiveNavBtn: Button? = null
     private var lastAppliedThemeKey: String = ""
@@ -157,7 +152,9 @@ class MainActivity : AppCompatActivity() {
                                 Toast.LENGTH_LONG
                             ).show()
                             AppCoroutines.launchIo {
+                                ShiftNotificationHelper.refreshChannelNames(appCtx)
                                 ShiftReminderScheduler.scheduleShiftReminders(appCtx)
+                                ShiftReminderReceiver.ensureBackgroundSyncScheduled(appCtx, forceReplace = true)
                                 ShiftWidgetProvider.updateAllWidgets(appCtx)
                                 QuickStampTileService.requestTileUpdate(appCtx)
                             }
@@ -193,10 +190,14 @@ class MainActivity : AppCompatActivity() {
         appliedLightTheme = UiStyleHelper.isLight(this)
         appliedLangEn = DemoModeHelper.isEnglish(this)
         setTheme(
-            if (appliedLightTheme) R.style.Theme_Vuorovahti_Light
-            else R.style.Theme_Vuorovahti_Dark
+            when {
+                appliedLightTheme -> R.style.Theme_Vuorovahti_Light
+                UiStyleHelper.isAmoled(this) -> R.style.Theme_Vuorovahti_Amoled
+                else -> R.style.Theme_Vuorovahti_Dark
+            }
         )
         super.onCreate(savedInstanceState)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) window.decorView.isForceDarkAllowed = false
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             splashScreen.setOnExitAnimationListener { splashScreenView ->
                 splashScreenView.animate()
@@ -251,7 +252,6 @@ class MainActivity : AppCompatActivity() {
         btnNavStamp = findViewById(R.id.btnNavStamp)
         btnNavRequests = findViewById(R.id.btnNavRequests)
         btnNavShifts = findViewById(R.id.btnNavShifts)
-        btnNavSettings = findViewById(R.id.btnNavSettings)
 
         applyAppThemeColors()
 
@@ -320,10 +320,23 @@ class MainActivity : AppCompatActivity() {
         if (openChanges) {
             incoming?.removeExtra("OPEN_CALENDAR_CHANGES")
         }
+        val openShiftsDateRaw = incoming?.getStringExtra("OPEN_SHIFTS_DATE")
+        if (openShiftsDateRaw != null) {
+            incoming.removeExtra("OPEN_SHIFTS_DATE")
+        }
+        val openShiftsDate = try {
+            openShiftsDateRaw?.let { LocalDate.parse(it) }
+        } catch (_: Exception) {
+            null
+        }
 
         when {
             pendingAction == Action.STAMP_IN || pendingAction == Action.STAMP_OUT -> navigateToTab(Tab.STAMP)
             openRequests -> navigateToTab(Tab.REQUESTS)
+            openShiftsDate != null -> {
+                navigateToTab(Tab.SHIFTS, triggerOnShow = false)
+                ensureNativeShiftsView().jumpToDate(openShiftsDate)
+            }
             isInitialLaunch -> navigateToTab(currentTab)
         }
 
@@ -332,15 +345,46 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    internal fun openCalendarDate(targetDate: LocalDate) {
+        pendingReportReturn = null
+        nativeShiftsView?.clearFocusHighlight(notifyCleared = false)
+        navigateToTab(Tab.SHIFTS, triggerOnShow = false)
+        ensureNativeShiftsView().jumpToDate(targetDate)
+    }
+
+    internal fun openCalendarHighlight(
+        highlight: CalendarFocusHighlight,
+        onReturnToReport: (() -> Unit)? = null
+    ) {
+        val originTab = currentTab
+        val returnAction: (() -> Unit)? = onReturnToReport?.let { reopen ->
+            {
+                pendingReportReturn = null
+                nativeShiftsView?.clearFocusHighlight(notifyCleared = false)
+                if (currentTab != originTab) {
+                    navigateToTab(originTab, triggerOnShow = false)
+                }
+                reopen()
+            }
+        }
+        pendingReportReturn = returnAction
+        navigateToTab(Tab.SHIFTS, triggerOnShow = false)
+        ensureNativeShiftsView().jumpToHighlight(
+            highlight = highlight,
+            onBackToSource = returnAction,
+            onCleared = { pendingReportReturn = null }
+        )
+    }
+
     private fun ensureNativeStampView(): NativeStampView {
         nativeStampView?.let { return it }
         val v = NativeStampView(
             context = this,
             scope = scope,
-            onOpenSettings = { btnNavSettings.performClick() },
+            onOpenSettings = { openSettingsToTab(0) },
+            onOpenAppMenu = { openAppMenu() },
             onOpenCalendarDate = { targetDate ->
-                navigateToTab(Tab.SHIFTS, triggerOnShow = false)
-                ensureNativeShiftsView().jumpToDate(targetDate)
+                openCalendarDate(targetDate)
             }
         )
         nativeStampContainer.removeAllViews()
@@ -369,7 +413,8 @@ class MainActivity : AppCompatActivity() {
             },
             onEditRequest = { reqId ->
                 ensureNativeRequestsView().openRequestFormSheet(requestId = reqId)
-            }
+            },
+            onOpenAppMenu = { openAppMenu() }
         )
         nativeShiftsContainer.removeAllViews()
         nativeShiftsContainer.addView(
@@ -392,7 +437,8 @@ class MainActivity : AppCompatActivity() {
             scope = scope,
             onRequestSaved = {
                 nativeShiftsView?.refreshFromCacheAndNetwork()
-            }
+            },
+            onOpenAppMenu = { openAppMenu() }
         )
         nativeRequestsContainer.removeAllViews()
         nativeRequestsContainer.addView(
@@ -449,6 +495,7 @@ class MainActivity : AppCompatActivity() {
             isAppearanceLightStatusBars = isLight
             isAppearanceLightNavigationBars = isLight
         }
+        window.setBackgroundDrawable(ColorDrawable(bg))
         rootContentFrame?.setBackgroundColor(bg)
         activityRootView?.setBackgroundColor(bg)
         contentContainerView?.setBackgroundColor(bg)
@@ -466,9 +513,6 @@ class MainActivity : AppCompatActivity() {
         updateStampUnreadBadge()
         bannerDemoMode.setBackgroundColor(UiStyleHelper.parseColorCached(UiStyleHelper.demoBannerHex(this)))
         bannerPastFetch.setBackgroundColor(UiStyleHelper.parseColorCached(UiStyleHelper.pastFetchBannerHex(this)))
-
-        btnNavSettings.setTextColor(mutedColor)
-        TextViewCompat.setCompoundDrawableTintList(btnNavSettings, ColorStateList.valueOf(mutedColor))
 
         lastActiveNavBtn?.let { setActiveTab(it, animateIndicator = false) }
 
@@ -498,7 +542,6 @@ class MainActivity : AppCompatActivity() {
         btnNavStamp.text = DemoModeHelper.str(this, R.string.nav_stamp)
         btnNavRequests.text = DemoModeHelper.str(this, R.string.nav_requests)
         btnNavShifts.text = DemoModeHelper.str(this, R.string.nav_shifts)
-        btnNavSettings.text = DemoModeHelper.str(this, R.string.nav_settings)
     }
 
     private fun updatePastFetchBanner(state: ShiftSyncCoordinator.PastFetchUiState) {
@@ -520,6 +563,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun navigateToTab(tab: Tab, triggerOnShow: Boolean = true) {
+        if (tab != Tab.SHIFTS) {
+            pendingReportReturn = null
+            nativeShiftsView?.clearFocusHighlight(notifyCleared = false)
+        }
         currentTab = tab
         updateDemoBanner()
 
@@ -614,13 +661,39 @@ class MainActivity : AppCompatActivity() {
             true
         }
 
-        btnNavSettings.setOnClickListener {
-            UiStyleHelper.performTickHaptic(it)
-            openSettingsToTab(0)
-        }
 
     }
 
+
+    private fun openAppMenu() {
+        val shiftsView = nativeShiftsView
+        val isShifts = currentTab == Tab.SHIFTS && shiftsView != null
+        val reportYear = if (isShifts && shiftsView != null) {
+            shiftsView.displayedMonth.year
+        } else {
+            LocalDate.now().year
+        }
+        AppMenuSheetHelper.show(
+            context = this,
+            isShiftsTab = isShifts,
+            shiftsStatusText = shiftsView?.lastStatusText.orEmpty(),
+            isOnCurrentMonth = shiftsView?.isOnCurrentMonth() ?: true,
+            reportYear = reportYear,
+            onOpenSettings = { openSettingsToTab(0) },
+            onJumpToCurrentMonth = shiftsView?.let { sv -> { sv.jumpToCurrentMonth() } },
+            onRefreshMonth = shiftsView?.let { sv -> { sv.loadMonth(forceNetwork = true, fromSwipe = false) } },
+            onShareShifts = shiftsView?.let { sv -> { sv.openShareMenu() } },
+            onOpenYearlyReport = { yr -> YearlyReportHelper.showDialog(this, yr) },
+            onOpenHallOfFame = { YearlyShowcaseHelper.showHallOfFameDialog(this) },
+            onOpenAbsurdStats = { CareerEasterEggHelper.showAbsurdCareerStatsSheet(this) },
+            onManualSync = { startCalendarSync() },
+            onManageChanges = {
+                CalendarChangeTracker.showManageChangesDialog(this) {
+                    nativeShiftsView?.renderCalendarGridIfChanged(forceRender = true)
+                }
+            }
+        )
+    }
 
     internal fun openSettingsToTab(initialTabIndex: Int = 0) {
         SettingsDialogHelper.showSettingsDialog(
@@ -636,6 +709,7 @@ class MainActivity : AppCompatActivity() {
             onSaved = {
                 val appCtx = applicationContext
                 AppCoroutines.launchIo {
+                    ShiftNotificationHelper.refreshChannelNames(appCtx)
                     ShiftReminderScheduler.scheduleShiftReminders(appCtx)
                     ShiftReminderReceiver.ensureBackgroundSyncScheduled(appCtx)
                     ShiftWidgetProvider.updateAllWidgets(appCtx)
@@ -660,6 +734,11 @@ class MainActivity : AppCompatActivity() {
                 override fun handleOnBackPressed() {
                     when (currentTab) {
                         Tab.SHIFTS -> {
+                            val returnToReport = pendingReportReturn
+                            if (returnToReport != null) {
+                                returnToReport()
+                                return
+                            }
                             val shiftsView = nativeShiftsView
                             if (shiftsView != null && !shiftsView.isOnCurrentMonth()) {
                                 shiftsView.jumpToCurrentMonth()
@@ -791,7 +870,8 @@ class MainActivity : AppCompatActivity() {
         calId: Long?,
         changes: List<CalendarChangeItem>,
         shiftCount: Int,
-        isDemo: Boolean
+        isDemo: Boolean,
+        autoAcceptedNewCount: Int = 0
     ) {
         if (isFinishing || isDestroyed) return
         when {
@@ -812,6 +892,10 @@ class MainActivity : AppCompatActivity() {
                 }
                 Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
                 CalendarChangeTracker.showManageChangesDialog(this)
+            }
+            autoAcceptedNewCount > 0 -> {
+                val msg = DemoModeHelper.str(this@MainActivity, R.string.sync_new_schedule_toast, autoAcceptedNewCount)
+                Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
             }
             else -> {
                 val msg = when {
@@ -1192,8 +1276,8 @@ class MainActivity : AppCompatActivity() {
                 updateWidgets = false
             )
 
-            val changes = if (syncCalendar && calId != null) {
-                CalendarSyncHelper.syncShiftsToCalendar(
+            val partition = if (syncCalendar && calId != null) {
+                CalendarSyncHelper.syncShiftsToCalendarDetailed(
                     this@MainActivity,
                     calId,
                     allShifts,
@@ -1201,12 +1285,13 @@ class MainActivity : AppCompatActivity() {
                 )
             } else {
                 prefs.edit().putLong("last_calendar_sync_ms", System.currentTimeMillis()).apply()
-                emptyList()
+                CalendarSyncHelper.SyncChangePartition(emptyList(), emptyList())
             }
             ShiftReminderScheduler.scheduleShiftReminders(this@MainActivity, calId)
             if (prefs.getBoolean("track_requests", true) && baseUrl.isNotBlank()) {
                 ShiftReminderReceiver.syncRequestsAndNotify(this@MainActivity, baseUrl)
             }
+            ShiftReminderReceiver.deferImminentBackgroundSync(this@MainActivity)
             ShiftWidgetProvider.updateAllWidgets(this@MainActivity)
             QuickStampTileService.requestTileUpdate(this@MainActivity)
 
@@ -1220,9 +1305,10 @@ class MainActivity : AppCompatActivity() {
                 showSyncCompletionFeedback(
                     syncCalendar = syncCalendar,
                     calId = calId,
-                    changes = changes,
+                    changes = partition.reviewableChanges,
                     shiftCount = allShifts.size,
-                    isDemo = false
+                    isDemo = false,
+                    autoAcceptedNewCount = partition.autoAcceptedNewSchedule.size
                 )
             }
         }

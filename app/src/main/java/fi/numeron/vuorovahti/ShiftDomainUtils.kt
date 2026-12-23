@@ -249,13 +249,15 @@ internal object ShiftDomainUtils {
         return result
     }
 
+    fun decimalSeparator(en: Boolean): String = if (en) "." else ","
+
     fun formatHoursDecimal(totalMinutes: Int, en: Boolean): String {
-        val sep = if (en) "." else ","
+        val sep = decimalSeparator(en)
         return String.format(Locale.US, "%.1f", totalMinutes / 60.0).replace(".", sep)
     }
 
     fun formatDecimal(value: Double, en: Boolean, decimals: Int = 1): String {
-        val sep = if (en) "." else ","
+        val sep = decimalSeparator(en)
         val safe = if (value.isFinite() && value >= 0.0) value else 0.0
         val fmt = if (decimals <= 0) "%,.0f" else "%,.${decimals}f"
         return String.format(Locale.US, fmt, safe).replace(",", " ").replace(".", sep)
@@ -791,7 +793,8 @@ internal object ShiftDomainUtils {
     fun compactAbsenceCellLabel(
         rawTitle: String,
         hasTimeRange: Boolean = false,
-        isSpan: Boolean = false
+        isSpan: Boolean = false,
+        en: Boolean = false
     ): String {
         val base = stripAnyAbsenceTimePrefix(rawTitle)
             .replace(ABSENCE_VERBOSE_SUFFIX_REGEX, "")
@@ -799,15 +802,34 @@ internal object ShiftDomainUtils {
             .trimEnd(',', ';', '-', '–')
             .trim()
         if (base.isEmpty()) return rawTitle.trim()
-        if (isSpan) return base
         val lower = base.lowercase()
+        if (isSpan) {
+            if (!en) return base
+            return when {
+                lower.startsWith("vuosiloma") -> "Annual leave"
+                lower.startsWith("talviloma") -> "Winter leave"
+                lower.startsWith("kesäloma") -> "Summer leave"
+                lower.startsWith("säästövapaa") -> "Saved leave"
+                lower.startsWith("saldovapaa") -> "Flex leave"
+                lower.startsWith("isyysvapaa") -> "Paternity leave"
+                lower.startsWith("vanhempainvapaa") -> "Parental leave"
+                lower.startsWith("hoitovapaa") -> "Care leave"
+                lower.startsWith("sairaus") -> "Sick leave"
+                lower.startsWith("osapoissa") -> "Partial absence"
+                lower.startsWith("muu poissa") -> "Other absence"
+                lower.startsWith("koulutus") -> "Training"
+                lower.startsWith("loma") -> "Leave"
+                else -> base
+            }
+        }
         return when {
-            lower.startsWith("osapoissa") -> "Osap."
-            lower.startsWith("partial") -> "Part."
-            lower.startsWith("sairaus") -> "Sairaus"
-            lower.startsWith("muu poissa") -> "Poissaolo"
-            lower.startsWith("vuosiloma") -> "Vuosiloma"
-            lower.startsWith("loma") -> "Loma"
+            lower.startsWith("osapoissa") || lower.startsWith("partial") -> if (en) "Part." else "Osap."
+            lower.startsWith("sairaus") || lower.startsWith("sick") -> if (en) "Sick" else "Sairaus"
+            lower.startsWith("muu poissa") || lower.startsWith("other absence") -> if (en) "Absence" else "Poissaolo"
+            lower.startsWith("vuosiloma") || lower.startsWith("annual leave") -> if (en) "Leave" else "Vuosiloma"
+            lower.startsWith("talviloma") || lower.startsWith("kesäloma") -> if (en) "Leave" else base.substringBefore(",").trim()
+            lower.startsWith("koulutus") -> if (en) "Training" else "Koulutus"
+            lower.startsWith("loma") || lower.startsWith("vacation") || lower.startsWith("leave") -> if (en) "Leave" else "Loma"
             base.contains(",") -> base.substringBefore(",").trim().ifEmpty { base }
             else -> if (hasTimeRange && base.length > 10) base.take(9) + "…" else base
         }

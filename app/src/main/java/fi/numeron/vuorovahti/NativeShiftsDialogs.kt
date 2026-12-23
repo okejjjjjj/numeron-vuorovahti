@@ -27,145 +27,6 @@ import android.widget.ProgressBar
 import android.text.TextUtils
 import android.content.res.ColorStateList
 
-internal fun NativeShiftsView.showMoreActionsSheet() {
-    val altBg = UiStyleHelper.cardAltHex(context)
-    val accentHex = UiStyleHelper.accentHex(context)
-    val primaryColor = UiStyleHelper.parseColorCached(UiStyleHelper.textPrimaryHex(context))
-    val mutedColor = UiStyleHelper.parseColorCached(UiStyleHelper.textMutedHex(context))
-
-    val root = LinearLayout(context).apply {
-        orientation = VERTICAL
-        setPadding(dp(20), dp(4), dp(20), dp(6))
-    }
-
-    root.addView(
-        TextView(context).apply {
-            text = DemoModeHelper.str(context, R.string.ui_791b57fd)
-            setTextColor(UiStyleHelper.parseColorCached(accentHex))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-            setTypeface(typeface, Typeface.BOLD)
-            letterSpacing = 0.06f
-        }
-    )
-
-    if (lastStatusText.isNotBlank()) {
-        root.addView(
-            TextView(context).apply {
-                text = lastStatusText
-                setTextColor(mutedColor)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
-                setPadding(0, dp(3), 0, dp(12))
-                UiStyleHelper.applyTabularNums(this)
-            }
-        )
-    } else {
-        root.addView(View(context), LayoutParams(1, dp(10)))
-    }
-
-    val dialog = UiStyleHelper.createBottomSheetDialog(context, root)
-
-    fun addActionRow(label: String, iconRes: Int?, iconTintHex: String, onClick: () -> Unit) {
-        val row = LinearLayout(context).apply {
-            orientation = HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            background = UiStyleHelper.rippleHairlineBg(context, altBg, 12f, strokeHex = null)
-            setPadding(dp(14), dp(12), dp(12), dp(12))
-            setOnClickListener {
-                UiStyleHelper.performTickHaptic(it)
-                dialog.dismiss()
-                onClick()
-            }
-        }
-        if (iconRes != null) {
-            row.addView(
-                ImageView(context).apply {
-                    setImageDrawable(UiStyleHelper.tintedIconDrawable(context, iconRes, iconTintHex, 18))
-                    scaleType = ImageView.ScaleType.CENTER_INSIDE
-                },
-                LayoutParams(dp(20), dp(20)).apply { marginEnd = dp(12) }
-            )
-        }
-        row.addView(
-            TextView(context).apply {
-                text = label
-                setTextColor(primaryColor)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
-                setTypeface(typeface, Typeface.BOLD)
-            },
-            LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)
-        )
-        row.addView(
-            ImageView(context).apply {
-                setImageDrawable(UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_chevron_small, UiStyleHelper.textMutedHex(context)))
-                scaleType = ImageView.ScaleType.CENTER_INSIDE
-            },
-            LayoutParams(dp(16), dp(16))
-        )
-        root.addView(
-            row,
-            LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
-                bottomMargin = dp(8)
-            }
-        )
-    }
-
-    if (!isOnCurrentMonth()) {
-        addActionRow(
-            label = DemoModeHelper.str(context, R.string.ui_c19b91c2),
-            iconRes = R.drawable.ic_nav_shifts,
-            iconTintHex = accentHex
-        ) {
-            jumpToCurrentMonth()
-        }
-    }
-
-    addActionRow(
-        label = DemoModeHelper.str(context, R.string.ui_d3ad06ae),
-        iconRes = R.drawable.ic_refresh,
-        iconTintHex = accentHex
-    ) {
-        loadMonth(forceNetwork = true, fromSwipe = false)
-    }
-
-    addActionRow(
-        label = DemoModeHelper.str(context, R.string.ui_1940a576),
-        iconRes = R.drawable.ic_share,
-        iconTintHex = UiStyleHelper.textSecondaryHex(context)
-    ) {
-        openShareMenu()
-    }
-
-    addActionRow(
-        label = DemoModeHelper.str(context, R.string.yearly_menu_action),
-        iconRes = R.drawable.ic_list,
-        iconTintHex = accentHex
-    ) {
-        YearlyReportHelper.showDialog(context, displayedMonth.year)
-    }
-
-    addActionRow(
-        label = DemoModeHelper.str(context, R.string.hof_menu_action),
-        iconRes = R.drawable.ic_list,
-        iconTintHex = UiStyleHelper.warningIconHex(context)
-    ) {
-        YearlyShowcaseHelper.showHallOfFameDialog(context)
-    }
-
-    addActionRow(
-        label = if (DemoModeHelper.isEnglish(context)) "Absurd career stats" else "Absurdit uratilastot",
-        iconRes = R.drawable.ic_list,
-        iconTintHex = UiStyleHelper.positiveAccentHex(context)
-    ) {
-        CareerEasterEggHelper.showAbsurdCareerStatsSheet(context)
-    }
-
-    root.addView(
-        createDialogCloseButton { dialog.dismiss() },
-        LayoutParams(LayoutParams.MATCH_PARENT, dp(40)).apply { topMargin = dp(2) }
-    )
-    dialog.show()
-}
-
 internal fun NativeShiftsView.showPeriodSummaryDialog(
     periodStart: LocalDate,
     periodEnd: LocalDate,
@@ -302,7 +163,8 @@ internal fun NativeShiftsView.showPeriodSummaryDialog(
 
     val dialog = UiStyleHelper.createBottomSheetDialog(context, root)
 
-    if (PeriodBalanceManager.isEnabled(context) && !DemoModeHelper.isDemoEnabled(context)) {
+    val isPastWithoutBaseline = periodBalance == null && periodEnd.isBefore(LocalDate.now())
+    if (PeriodBalanceManager.isEnabled(context) && !DemoModeHelper.isDemoEnabled(context) && !isPastWithoutBaseline) {
         val balBox = LinearLayout(context).apply {
             orientation = VERTICAL
             background = UiStyleHelper.hairlineBg(context, altBg, 14f)
@@ -310,8 +172,8 @@ internal fun NativeShiftsView.showPeriodSummaryDialog(
         }
 
         if (periodBalance != null) {
-            val planH = PeriodBalanceManager.formatHoursDecimal(periodBalance.plannedMinutes, en)
-            val effH = PeriodBalanceManager.formatHoursDecimal(periodBalance.effectiveMinutes, en)
+            val planH = ShiftDomainUtils.formatHoursDecimal(periodBalance.plannedMinutes, en)
+            val effH = ShiftDomainUtils.formatHoursDecimal(periodBalance.effectiveMinutes, en)
             val diffExact = PeriodBalanceManager.formatSignedExact(context, periodBalance.diffMinutes)
             val diffColor = when {
                 periodBalance.diffMinutes > 0 -> UiStyleHelper.positiveTextHex(context)
@@ -330,7 +192,7 @@ internal fun NativeShiftsView.showPeriodSummaryDialog(
                 }
             )
             val sickNote = if (periodBalance.creditedSickDays > 0) {
-                val sickH = PeriodBalanceManager.formatHoursDecimal(periodBalance.creditedSickMinutes, en)
+                val sickH = ShiftDomainUtils.formatHoursDecimal(periodBalance.creditedSickMinutes, en)
                 DemoModeHelper.str(context, R.string.period_balance_sick_note, periodBalance.creditedSickDays, sickH)
             } else {
                 ""
@@ -766,7 +628,7 @@ internal fun NativeShiftsView.showPeriodSummaryDialog(
         val btnShareImg = Button(context).apply {
             text = DemoModeHelper.str(context, R.string.ui_11049dad)
             isAllCaps = false
-            setTextColor(Color.WHITE)
+            setTextColor(UiStyleHelper.onAccentColor())
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
             setTypeface(typeface, Typeface.BOLD)
             background = UiStyleHelper.primaryButtonBg(context, 12f)
@@ -908,7 +770,7 @@ internal fun NativeShiftsView.showMonthJumpDialog() {
                 val btn = Button(context).apply {
                     text = shortNames[mVal - 1]
                     isAllCaps = false
-                    setTextColor(if (isSelected) Color.WHITE else UiStyleHelper.parseColorCached(UiStyleHelper.textSoftHex(context)))
+                    setTextColor(if (isSelected) UiStyleHelper.onAccentColor() else UiStyleHelper.parseColorCached(UiStyleHelper.textSoftHex(context)))
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
                     setTypeface(typeface, Typeface.BOLD)
                     background = if (isSelected) {
@@ -921,6 +783,7 @@ internal fun NativeShiftsView.showMonthJumpDialog() {
                     setOnClickListener {
                         dialog.dismiss()
                         displayedMonth = YearMonth.of(selectedYear, mVal)
+                        syncFocusHighlightForDisplayedMonth()
                         loadMonth(forceNetwork = false, fromSwipe = false)
                     }
                 }
@@ -976,16 +839,9 @@ internal fun NativeShiftsView.showMonthJumpDialog() {
             jumpToCurrentMonth()
         }
     }
-    val btnCancel = Button(context).apply {
-        text = DemoModeHelper.str(context, R.string.ui_10cb154e)
-        isAllCaps = false
-        setTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.textMutedHex(context)))
-        setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
-        background = UiStyleHelper.rippleTransparentBg(context, 12f)
-        setOnClickListener { dialog.dismiss() }
-    }
+    val btnClose = UiStyleHelper.createSheetCloseButton(context, dialog)
     footer.addView(btnNow, LayoutParams(0, dp(42), 1f).apply { marginEnd = dp(8) })
-    footer.addView(btnCancel, LayoutParams(0, dp(42), 1f))
+    footer.addView(btnClose, LayoutParams(0, dp(42), 1f))
     root.addView(footer)
 
     renderMonths()

@@ -131,6 +131,9 @@ object CalendarChangeTracker {
     private var cachedChangesRaw: String? = null
     @Volatile
     private var cachedChangesList: List<CalendarChangeItem>? = null
+    @Volatile
+    var version: Long = 0L
+        private set
 
     fun preload(context: Context) {
         getLastChanges(context.applicationContext)
@@ -148,6 +151,7 @@ object CalendarChangeTracker {
             .apply()
         cachedChangesRaw = serialized
         cachedChangesList = changes.toList()
+        version++
     }
 
     fun getLastChanges(context: Context): List<CalendarChangeItem> = synchronized(trackerLock) {
@@ -281,6 +285,7 @@ object CalendarChangeTracker {
     fun invalidateCache() = synchronized(trackerLock) {
         cachedChangesRaw = null
         cachedChangesList = null
+        version++
     }
 
     fun clearChanges(context: Context, clearYearlyLog: Boolean = false) = synchronized(trackerLock) {
@@ -293,6 +298,7 @@ object CalendarChangeTracker {
         editor.apply()
         cachedChangesRaw = null
         cachedChangesList = null
+        version++
     }
 
     fun formatSummary(context: Context, changes: List<CalendarChangeItem>): String {
@@ -881,7 +887,7 @@ object CalendarChangeTracker {
             textSize = 13.5f
             setTypeface(typeface, Typeface.BOLD)
             background = UiStyleHelper.positiveButtonBg(context, 12f)
-            setTextColor(Color.WHITE)
+            setTextColor(UiStyleHelper.onAccentColor())
             UiStyleHelper.attachPressScale(this)
             setOnClickListener {
                 clearChanges(context)
@@ -1074,7 +1080,7 @@ object CalendarChangeTracker {
             isAllCaps = false
             setTypeface(typeface, Typeface.BOLD)
             background = UiStyleHelper.primaryButtonBg(context, 12f)
-            setTextColor(Color.WHITE)
+            setTextColor(UiStyleHelper.onAccentColor())
             setPadding(dp(20), dp(10), dp(20), dp(10))
             UiStyleHelper.attachPressScale(this)
         }

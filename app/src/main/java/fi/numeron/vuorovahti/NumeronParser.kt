@@ -150,7 +150,8 @@ object NumeronParser {
         if (timeParts.size != 2) return null
         return try {
             val startTime = LocalTime.parse(timeParts[0], FMT_TIME_H_MM)
-            val endTime = LocalTime.parse(timeParts[1], FMT_TIME_H_MM)
+            val endRaw = timeParts[1]
+            val endTime = if (endRaw == "24:00") LocalTime.MIDNIGHT else LocalTime.parse(endRaw, FMT_TIME_H_MM)
             startTime to endTime
         } catch (_: Exception) {
             null

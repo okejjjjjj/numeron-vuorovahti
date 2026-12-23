@@ -2,7 +2,6 @@ package fi.numeron.vuorovahti
 
 import android.app.Activity
 import android.content.Context
-import android.content.ContextWrapper
 import android.os.Handler
 import android.os.Looper
 import com.android.billingclient.api.BillingClient
@@ -189,7 +188,7 @@ class SupportBillingHelper(
     }
 
     fun launchPurchase(productDetails: ProductDetails) {
-        val activity = findActivity(context)
+        val activity = UiStyleHelper.findHostActivity(context)
         if (activity == null) {
             postStatus(
                 DemoModeHelper.str(appContext, R.string.billing_dialog_error),
@@ -302,15 +301,6 @@ class SupportBillingHelper(
                 onStatusMessage(message, isSuccess)
             }
         }
-    }
-
-    private fun findActivity(ctx: Context): Activity? {
-        var current: Context? = ctx
-        while (current is ContextWrapper) {
-            if (current is Activity) return current
-            current = current.baseContext
-        }
-        return null
     }
 
     private fun endConnectionSafe() {

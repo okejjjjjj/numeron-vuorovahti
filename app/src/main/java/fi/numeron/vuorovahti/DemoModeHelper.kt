@@ -125,6 +125,9 @@ object DemoModeHelper {
         return !sysLang.equals("fi", ignoreCase = true)
     }
 
+    fun appLocale(context: Context): Locale =
+        if (isEnglish(context)) Locale.ENGLISH else Locale.forLanguageTag("fi")
+
 
     @Volatile
     private var cachedEnResources: Pair<String, Resources>? = null

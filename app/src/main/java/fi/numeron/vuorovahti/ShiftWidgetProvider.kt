@@ -59,13 +59,15 @@ class ShiftWidgetProvider : AppWidgetProvider() {
             try {
                 val manager = AppWidgetManager.getInstance(appCtx)
                 val ids = manager.getAppWidgetIds(ComponentName(appCtx, ShiftWidgetProvider::class.java))
-                if (ids.isEmpty()) return
-                val snapshot = buildSnapshot(appCtx)
-                for (id in ids) {
-                    applySnapshot(appCtx, manager, id, snapshot)
+                if (ids.isNotEmpty()) {
+                    val snapshot = buildSnapshot(appCtx)
+                    for (id in ids) {
+                        applySnapshot(appCtx, manager, id, snapshot)
+                    }
                 }
             } catch (_: Exception) {
             }
+            ShiftWeekStripWidgetProvider.updateAllWidgetsSync(appCtx)
         }
 
         fun updateAllWidgets(context: Context) {
@@ -82,9 +84,7 @@ class ShiftWidgetProvider : AppWidgetProvider() {
         private fun pickShiftColor(context: Context, shift: WorkShift?): Int {
             if (shift == null) return UiStyleHelper.parseColorCached(UiStyleHelper.accentHex(context))
             val prefs = context.numeronPrefs()
-            val morningRgb = prefs.getInt("color_morning_rgb", SettingsDialogHelper.DEFAULT_MORNING_RGB)
-            val eveningRgb = prefs.getInt("color_evening_rgb", SettingsDialogHelper.DEFAULT_EVENING_RGB)
-            val nightRgb = prefs.getInt("color_night_rgb", SettingsDialogHelper.DEFAULT_NIGHT_RGB)
+            val (morningRgb, eveningRgb, nightRgb) = UiStyleHelper.shiftCategoryColors(prefs)
             return when (ShiftDomainUtils.classifyShift(shift)) {
                 ShiftDomainUtils.ShiftCategory.NIGHT -> nightRgb
                 ShiftDomainUtils.ShiftCategory.EVENING -> eveningRgb

@@ -54,6 +54,7 @@ import kotlin.math.abs
 import kotlin.math.ceil
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import android.text.InputFilter
 import android.widget.EditText
 import java.util.concurrent.ConcurrentHashMap
@@ -73,7 +74,8 @@ object UiStyleHelper {
 
     fun parseColorCached(hex: String): Int =
         colorParseCache[hex] ?: Color.parseColor(hex).also {
-            if (colorParseCache.size < 256) colorParseCache[hex] = it
+            if (colorParseCache.size >= 256) colorParseCache.clear()
+            colorParseCache[hex] = it
         }
     private val FMT_DATE_TIME: DateTimeFormatter = DateTimeFormatter.ofPattern("dd.MM. HH:mm")
 
@@ -218,6 +220,46 @@ object UiStyleHelper {
     fun requestColors(context: Context): Triple<String, String, String> =
         if (isLight(context)) Triple("#EFEAF7", "#BFAEDB", "#5E4785")
         else Triple("#251E36", "#558E74B8", "#CEC0E6")
+
+    fun onAccentColor(): Int = parseColorCached(onAccentTextHex())
+
+    fun ovalBg(colorInt: Int): GradientDrawable = GradientDrawable().apply {
+        shape = GradientDrawable.OVAL
+        setColor(colorInt)
+    }
+
+    fun ovalBg(hex: String): GradientDrawable = ovalBg(parseColorCached(hex))
+
+    fun shiftCategoryColors(prefs: android.content.SharedPreferences): Triple<Int, Int, Int> = Triple(
+        prefs.getInt("color_morning_rgb", SettingsDialogHelper.DEFAULT_MORNING_RGB),
+        prefs.getInt("color_evening_rgb", SettingsDialogHelper.DEFAULT_EVENING_RGB),
+        prefs.getInt("color_night_rgb", SettingsDialogHelper.DEFAULT_NIGHT_RGB)
+    )
+
+    fun shiftCategoryColors(context: Context): Triple<Int, Int, Int> =
+        shiftCategoryColors(context.numeronPrefs())
+
+    fun isUrgentDeadline(
+        deadlineDate: LocalDate?,
+        today: LocalDate = LocalDate.now()
+    ): Boolean {
+        val active = deadlineDate?.takeIf { !today.isAfter(it) } ?: return false
+        return java.time.temporal.ChronoUnit.DAYS.between(today, active) <= 3L
+    }
+
+    fun resolveDeadlineBadgeColors(
+        context: Context,
+        deadlineDate: LocalDate?,
+        today: LocalDate = LocalDate.now()
+    ): Triple<String, String, String> {
+        val active = deadlineDate?.takeIf { !today.isAfter(it) } ?: return infoColors(context)
+        if (isUrgentDeadline(active, today)) return warningColors(context)
+        val acc = accentHex(context)
+        val accColor = parseColorCached(acc)
+        val bgHex = String.format(java.util.Locale.US, "#%08X", ColorUtils.setAlphaComponent(accColor, 26))
+        val bdHex = String.format(java.util.Locale.US, "#%08X", ColorUtils.setAlphaComponent(accColor, 110))
+        return Triple(bgHex, bdHex, acc)
+    }
 
     fun infoColors(context: Context): Triple<String, String, String> =
         if (isLight(context)) Triple("#E4EFF7", "#97BED9", "#225D85")
@@ -386,6 +428,17 @@ object UiStyleHelper {
             parseColorCached("#56657A")
         )
     )
+
+    fun findHostActivity(context: Context): android.app.Activity? {
+        var cur: Context? = context
+        var depth = 0
+        while (cur != null && depth < 16) {
+            if (cur is android.app.Activity) return cur
+            cur = (cur as? android.content.ContextWrapper)?.baseContext
+            depth++
+        }
+        return null
+    }
 
     fun dp(context: Context, value: Int): Int {
         return TypedValue.applyDimension(
@@ -759,14 +812,21 @@ object UiStyleHelper {
         topAccentHex: String? = null,
         topAccentAlpha: Float = 1f,
         strokeHex: String? = null,
-        strokeDp: Float = 1.5f
+        strokeDp: Float = 1.5f,
+        fillTintHex: String? = null
     ): Drawable {
         val safeStrokeHex = strokeHex?.takeIf { it.isNotEmpty() }
         val hasStroke = safeStrokeHex != null
+        val baseFillColor = parseColorCached(fillHex)
+        val resolvedFillColor = if (!fillTintHex.isNullOrEmpty()) {
+            ColorUtils.blendARGB(baseFillColor, parseColorCached(fillTintHex), if (isLight(context)) 0.14f else 0.22f)
+        } else {
+            baseFillColor
+        }
         val base = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
             cornerRadius = dpF(context, 7f)
-            setColor(parseColorCached(fillHex))
+            setColor(resolvedFillColor)
             if (safeStrokeHex != null) {
                 setStroke(dpF(context, strokeDp).toInt().coerceAtLeast(2), parseColorCached(safeStrokeHex))
             }
@@ -1354,12 +1414,19 @@ object UiStyleHelper {
             SurfaceStyle.AMOLED -> 0.72f
             SurfaceStyle.DARK -> 0.62f
         }
+        val isLightSheet = isLight(context)
         dialog.window?.apply {
             setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
             setGravity(Gravity.BOTTOM)
             setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT)
             @Suppress("DEPRECATION")
-            setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+            run {
+                navigationBarColor = parseColorCached(cardBg)
+                setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+            }
+            WindowInsetsControllerCompat(this, decorView).apply {
+                isAppearanceLightNavigationBars = isLightSheet
+            }
             setDimAmount(dimAmount)
             addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
         }
@@ -1377,6 +1444,31 @@ object UiStyleHelper {
         }
 
         return dialog
+    }
+
+    fun createSheetCloseButton(
+        context: Context,
+        dialog: Dialog,
+        labelRes: Int = R.string.ui_a4b30410,
+        bold: Boolean = false,
+        onClick: (() -> Unit)? = null
+    ): Button = Button(context).apply {
+        text = DemoModeHelper.str(context, labelRes)
+        isAllCaps = false
+        setTextColor(parseColorCached(textMutedHex(context)))
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+        if (bold) {
+            setTypeface(typeface, Typeface.BOLD)
+        }
+        background = rippleTransparentBg(context, 12f)
+        setOnClickListener {
+            performTickHaptic(it)
+            if (onClick != null) {
+                onClick()
+            } else {
+                dialog.dismiss()
+            }
+        }
     }
 
     fun configureSwipeRefresh(srl: SwipeRefreshLayout) {

@@ -1,7 +1,6 @@
 package fi.numeron.vuorovahti
 
 import android.content.Context
-import android.content.ContextWrapper
 import android.os.Looper
 import android.graphics.Color
 import android.graphics.Typeface
@@ -52,15 +51,6 @@ internal object AppAnnouncementsHelper {
         val secondaryActionLabel: String? = null,
         val onSecondaryAction: ((Context) -> Unit)? = null
     )
-
-    private fun findMainActivity(context: Context): MainActivity? {
-        var cur: Context? = context
-        while (cur is ContextWrapper) {
-            if (cur is MainActivity) return cur
-            cur = cur.baseContext
-        }
-        return cur as? MainActivity
-    }
 
     private fun resolveRealUsageDays(context: Context, today: LocalDate): Long {
         if (DemoModeHelper.isDemoEnabled(context)) return -1L
@@ -178,7 +168,7 @@ internal object AppAnnouncementsHelper {
                     dateBadge = badgeTip,
                     bodyText = DemoModeHelper.str(context, R.string.app_ann_past_fetch_body),
                     actionLabel = DemoModeHelper.str(context, R.string.app_ann_past_fetch_btn),
-                    onAction = { ctx -> findMainActivity(ctx)?.openSettingsToTab(0) }
+                    onAction = { ctx -> MainActivity.findIn(ctx)?.openSettingsToTab(0) }
                 )
             )
         }
@@ -195,7 +185,7 @@ internal object AppAnnouncementsHelper {
                     actionLabel = DemoModeHelper.str(context, R.string.app_ann_feedback_rate_btn),
                     onAction = { ctx -> SettingsSystemHelper.openPlayStorePage(ctx) },
                     secondaryActionLabel = DemoModeHelper.str(context, R.string.app_ann_feedback_support_btn),
-                    onSecondaryAction = { ctx -> findMainActivity(ctx)?.openSettingsToTab(3) }
+                    onSecondaryAction = { ctx -> MainActivity.findIn(ctx)?.openSettingsToTab(3) }
                 )
             )
         }
@@ -208,7 +198,7 @@ internal object AppAnnouncementsHelper {
                 dateBadge = badgeTip,
                 bodyText = DemoModeHelper.str(context, R.string.app_ann_onb_basics_body),
                 actionLabel = DemoModeHelper.str(context, R.string.app_ann_onb_basics_btn),
-                onAction = { ctx -> findMainActivity(ctx)?.openSettingsToTab(1) }
+                onAction = { ctx -> MainActivity.findIn(ctx)?.openSettingsToTab(1) }
             )
         )
         list.add(
@@ -218,7 +208,7 @@ internal object AppAnnouncementsHelper {
                 dateBadge = badgeTip,
                 bodyText = DemoModeHelper.str(context, R.string.app_ann_onb_sync_body),
                 actionLabel = DemoModeHelper.str(context, R.string.app_ann_onb_sync_btn),
-                onAction = { ctx -> findMainActivity(ctx)?.openSettingsToTab(2) }
+                onAction = { ctx -> MainActivity.findIn(ctx)?.openSettingsToTab(2) }
             )
         )
         list.add(
@@ -416,7 +406,7 @@ internal object AppAnnouncementsHelper {
             val btnAction = Button(context).apply {
                 text = actionLabel
                 isAllCaps = false
-                setTextColor(Color.WHITE)
+                setTextColor(UiStyleHelper.onAccentColor())
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
                 setTypeface(typeface, Typeface.BOLD)
                 background = UiStyleHelper.rippleHairlineBg(context, accentHex, 12f, strokeHex = null)

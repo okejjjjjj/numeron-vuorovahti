@@ -125,7 +125,8 @@ object YearlyInsightsHelper {
         var nightCount = 0
         var maxNightStreak = 0
         var curNightStreak = 0
-        var otherUnitCount = 0
+        var otherShiftCount = 0
+        val otherUnitsSet = HashSet<String>()
         var workedWeekendDays = 0
 
         // Esilasketaan edeltävä työputki (jopa 6 pv ennen jakson alkua)
@@ -167,7 +168,8 @@ object YearlyInsightsHelper {
                         dayHasNight = true
                     }
                     if (checkOther && sh.location.isNotBlank() && ShiftDomainUtils.isOtherLocation(homeUnit, sh.location, sh.rawTitle)) {
-                        otherUnitCount++
+                        otherShiftCount++
+                        otherUnitsSet.add(ShiftDomainUtils.normalizeUnitToken(sh.location).ifBlank { sh.location.trim().lowercase() })
                     }
                     val (sZdt, eZdt) = ShiftDomainUtils.resolveShiftZonedBounds(d, sh.startMinutes, sh.endMinutes, zone)
                     val prevE = prevEndZdt
@@ -203,7 +205,7 @@ object YearlyInsightsHelper {
         if (longestStreak >= 5) score += (longestStreak - 4) * 9
         score += nightCount * 4
         if (maxNightStreak >= 3) score += (maxNightStreak - 2) * 7
-        score += otherUnitCount * 4
+        score += otherShiftCount * 4
         if (workedWeekendDays >= 3) score += (workedWeekendDays - 2) * 5
         val clamped = score.coerceIn(10, 100)
 
@@ -223,7 +225,7 @@ object YearlyInsightsHelper {
             longestStreakDays = longestStreak,
             nightCount = nightCount,
             maxNightStreak = maxNightStreak,
-            otherUnitCount = otherUnitCount,
+            otherUnitCount = otherUnitsSet.size,
             workedWeekendDays = workedWeekendDays
         )
     }
@@ -329,7 +331,12 @@ object YearlyInsightsHelper {
             factors.add(DemoModeHelper.str(context, R.string.workload_factor_nights, info.nightCount))
         }
         if (info.otherUnitCount > 0) {
-            factors.add(DemoModeHelper.str(context, R.string.workload_factor_other_units, info.otherUnitCount))
+            val label = if (info.otherUnitCount == 1) {
+                DemoModeHelper.str(context, R.string.workload_factor_other_unit)
+            } else {
+                DemoModeHelper.str(context, R.string.workload_factor_other_units, info.otherUnitCount)
+            }
+            factors.add(label)
         }
         if (factors.isEmpty()) {
             factors.add(DemoModeHelper.str(context, R.string.workload_factor_smooth, info.longestStreakDays))
@@ -657,6 +664,145 @@ object YearlyInsightsHelper {
         )
     }
 
+    internal fun appendShiftClock24hSection(
+        context: Context,
+        parent: LinearLayout,
+        hourlyMinutes: IntArray
+    ) {
+        if (hourlyMinutes.size < 24 || hourlyMinutes.none { it > 0 }) return
+        fun dp(v: Int): Int = context.dp(v)
+
+        val en = DemoModeHelper.isEnglish(context)
+        val altBg = UiStyleHelper.cardAltHex(context)
+        val accentHex = UiStyleHelper.accentHex(context)
+        val accentColor = UiStyleHelper.parseColorCached(accentHex)
+        val primaryColor = UiStyleHelper.parseColorCached(UiStyleHelper.textPrimaryHex(context))
+        val secondaryColor = UiStyleHelper.parseColorCached(UiStyleHelper.textSecondaryHex(context))
+        val mutedColor = UiStyleHelper.parseColorCached(UiStyleHelper.textMutedHex(context))
+        val animEnabled = UiStyleHelper.areAnimationsEnabled(context)
+
+        val prefs = context.numeronPrefs()
+        val (morningColor, eveningColor, nightColor) = UiStyleHelper.shiftCategoryColors(prefs)
+
+        val peakH = hourlyMinutes.indices.maxByOrNull { hourlyMinutes[it] } ?: 0
+        val peakMins = hourlyMinutes[peakH]
+        val peakHourStr = String.format(Locale.US, "%02d–%02d", peakH, (peakH + 1) % 24)
+        val peakDefaultTxt = DemoModeHelper.str(
+            context,
+            R.string.yearly_clock_peak_label,
+            peakHourStr,
+            ShiftDomainUtils.formatHoursDecimal(peakMins, en)
+        )
+
+        val clockHeader = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(2), 0, dp(6))
+        }
+        clockHeader.addView(
+            TextView(context).apply {
+                text = DemoModeHelper.str(context, R.string.yearly_clock_header)
+                setTextColor(accentColor)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+                setTypeface(typeface, Typeface.BOLD)
+                isAllCaps = true
+                letterSpacing = 0.05f
+            },
+            LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)
+        )
+        val clockDetailTv = TextView(context).apply {
+            text = peakDefaultTxt
+            setTextColor(secondaryColor)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            setTypeface(typeface, Typeface.BOLD)
+            UiStyleHelper.applyTabularNums(this)
+        }
+        clockHeader.addView(clockDetailTv)
+        parent.addView(clockHeader, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+
+        val clockCard = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = UiStyleHelper.hairlineBg(context, altBg, 12f)
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+        }
+        val clockView = ShiftClock24hView(
+            context = context,
+            hourlyMinutes = hourlyMinutes,
+            morningColor = morningColor,
+            eveningColor = eveningColor,
+            nightColor = nightColor,
+            en = en,
+            animateEnabled = animEnabled,
+            onHourSelected = { hIdx ->
+                if (hIdx == null) {
+                    clockDetailTv.text = peakDefaultTxt
+                } else {
+                    val hStr = String.format(Locale.US, "%02d–%02d", hIdx, (hIdx + 1) % 24)
+                    val hrs = ShiftDomainUtils.formatHoursDecimal(hourlyMinutes[hIdx], en)
+                    clockDetailTv.text = DemoModeHelper.str(context, R.string.yearly_clock_sel_label, hStr, hrs)
+                }
+            }
+        )
+        clockCard.addView(clockView, LayoutParams(dp(146), dp(146)).apply { marginEnd = dp(12) })
+
+        val mMins = (6..13).sumOf { hourlyMinutes[it] }
+        val eMins = (14..21).sumOf { hourlyMinutes[it] }
+        val nMins = (22..23).sumOf { hourlyMinutes[it] } + (0..5).sumOf { hourlyMinutes[it] }
+        val totMins = (mMins + eMins + nMins).coerceAtLeast(1).toDouble()
+
+        val sideCol = LinearLayout(context).apply { orientation = VERTICAL }
+        fun addClockBand(dotColor: Int, labelRes: Int, mins: Int) {
+            val pct = ((mins / totMins) * 100.0).roundToInt()
+            val r = LinearLayout(context).apply {
+                orientation = VERTICAL
+                setPadding(0, dp(3), 0, dp(3))
+            }
+            val top = LinearLayout(context).apply {
+                orientation = HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            top.addView(
+                View(context).apply {
+                    background = UiStyleHelper.ovalBg(dotColor)
+                },
+                LayoutParams(dp(8), dp(8)).apply { marginEnd = dp(6) }
+            )
+            top.addView(
+                TextView(context).apply {
+                    text = DemoModeHelper.str(context, labelRes)
+                    setTextColor(secondaryColor)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                }
+            )
+            r.addView(top)
+            r.addView(
+                TextView(context).apply {
+                    text = "${ShiftDomainUtils.formatHoursDecimal(mins, en)} h ($pct %)"
+                    setTextColor(primaryColor)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                    setTypeface(typeface, Typeface.BOLD)
+                    setPadding(dp(14), dp(1), 0, 0)
+                    UiStyleHelper.applyTabularNums(this)
+                }
+            )
+            sideCol.addView(r)
+        }
+        addClockBand(morningColor, R.string.yearly_clock_band_day, mMins)
+        addClockBand(eveningColor, R.string.yearly_clock_band_evening, eMins)
+        addClockBand(nightColor, R.string.yearly_clock_band_night, nMins)
+        sideCol.addView(
+            TextView(context).apply {
+                text = DemoModeHelper.str(context, R.string.yearly_clock_tap_hint)
+                setTextColor(mutedColor)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+                setPadding(0, dp(4), 0, 0)
+            }
+        )
+        clockCard.addView(sideCol, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+        parent.addView(clockCard, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10) })
+    }
+
     fun appendYearlyInsightsSection(
         context: Context,
         parent: LinearLayout,
@@ -675,135 +821,14 @@ object YearlyInsightsHelper {
         val animEnabled = UiStyleHelper.areAnimationsEnabled(context)
 
         val prefs = context.numeronPrefs()
-        val morningColor = prefs.getInt("color_morning_rgb", SettingsDialogHelper.DEFAULT_MORNING_RGB)
-        val eveningColor = prefs.getInt("color_evening_rgb", SettingsDialogHelper.DEFAULT_EVENING_RGB)
-        val nightColor = prefs.getInt("color_night_rgb", SettingsDialogHelper.DEFAULT_NIGHT_RGB)
+        val (morningColor, eveningColor, nightColor) = UiStyleHelper.shiftCategoryColors(prefs)
         val vacColor = UiStyleHelper.parseColorCached(UiStyleHelper.vacationBadgeBgHex(context))
         val sickColor = UiStyleHelper.parseColorCached(UiStyleHelper.sickBadgeBgHex(context))
         val otherAbsColor = UiStyleHelper.parseColorCached(UiStyleHelper.otherAbsenceBadgeBgHex(context))
 
         // 1. 24h vuorokello
         if (report.totalShifts > 0 && insights.hourlyMinutes.any { it > 0 }) {
-            val peakH = insights.hourlyMinutes.indices.maxByOrNull { insights.hourlyMinutes[it] } ?: 0
-            val peakMins = insights.hourlyMinutes[peakH]
-            val peakHourStr = String.format(Locale.US, "%02d–%02d", peakH, (peakH + 1) % 24)
-            val peakDefaultTxt = DemoModeHelper.str(
-                context,
-                R.string.yearly_clock_peak_label,
-                peakHourStr,
-                ShiftDomainUtils.formatHoursDecimal(peakMins, en)
-            )
-
-            val clockHeader = LinearLayout(context).apply {
-                orientation = HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                setPadding(0, dp(2), 0, dp(6))
-            }
-            clockHeader.addView(
-                TextView(context).apply {
-                    text = DemoModeHelper.str(context, R.string.yearly_clock_header)
-                    setTextColor(accentColor)
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
-                    setTypeface(typeface, Typeface.BOLD)
-                    isAllCaps = true
-                    letterSpacing = 0.05f
-                },
-                LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)
-            )
-            val clockDetailTv = TextView(context).apply {
-                text = peakDefaultTxt
-                setTextColor(secondaryColor)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-                setTypeface(typeface, Typeface.BOLD)
-                UiStyleHelper.applyTabularNums(this)
-            }
-            clockHeader.addView(clockDetailTv)
-            parent.addView(clockHeader, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-
-            val clockCard = LinearLayout(context).apply {
-                orientation = HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                background = UiStyleHelper.hairlineBg(context, altBg, 12f)
-                setPadding(dp(12), dp(10), dp(12), dp(10))
-            }
-            val clockView = ShiftClock24hView(
-                context = context,
-                hourlyMinutes = insights.hourlyMinutes,
-                morningColor = morningColor,
-                eveningColor = eveningColor,
-                nightColor = nightColor,
-                en = en,
-                animateEnabled = animEnabled,
-                onHourSelected = { hIdx ->
-                    if (hIdx == null) {
-                        clockDetailTv.text = peakDefaultTxt
-                    } else {
-                        val hStr = String.format(Locale.US, "%02d–%02d", hIdx, (hIdx + 1) % 24)
-                        val hrs = ShiftDomainUtils.formatHoursDecimal(insights.hourlyMinutes[hIdx], en)
-                        clockDetailTv.text = DemoModeHelper.str(context, R.string.yearly_clock_sel_label, hStr, hrs)
-                    }
-                }
-            )
-            clockCard.addView(clockView, LayoutParams(dp(146), dp(146)).apply { marginEnd = dp(12) })
-
-            val mMins = (6..13).sumOf { insights.hourlyMinutes[it] }
-            val eMins = (14..21).sumOf { insights.hourlyMinutes[it] }
-            val nMins = (22..23).sumOf { insights.hourlyMinutes[it] } + (0..5).sumOf { insights.hourlyMinutes[it] }
-            val totMins = (mMins + eMins + nMins).coerceAtLeast(1).toDouble()
-
-            val sideCol = LinearLayout(context).apply { orientation = VERTICAL }
-            fun addClockBand(dotColor: Int, labelRes: Int, mins: Int) {
-                val pct = ((mins / totMins) * 100.0).roundToInt()
-                val r = LinearLayout(context).apply {
-                    orientation = VERTICAL
-                    setPadding(0, dp(3), 0, dp(3))
-                }
-                val top = LinearLayout(context).apply {
-                    orientation = HORIZONTAL
-                    gravity = Gravity.CENTER_VERTICAL
-                }
-                top.addView(
-                    View(context).apply {
-                        background = GradientDrawable().apply {
-                            shape = GradientDrawable.OVAL
-                            setColor(dotColor)
-                        }
-                    },
-                    LayoutParams(dp(8), dp(8)).apply { marginEnd = dp(6) }
-                )
-                top.addView(
-                    TextView(context).apply {
-                        text = DemoModeHelper.str(context, labelRes)
-                        setTextColor(secondaryColor)
-                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-                    }
-                )
-                r.addView(top)
-                r.addView(
-                    TextView(context).apply {
-                        text = "${ShiftDomainUtils.formatHoursDecimal(mins, en)} h ($pct %)"
-                        setTextColor(primaryColor)
-                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
-                        setTypeface(typeface, Typeface.BOLD)
-                        setPadding(dp(14), dp(1), 0, 0)
-                        UiStyleHelper.applyTabularNums(this)
-                    }
-                )
-                sideCol.addView(r)
-            }
-            addClockBand(morningColor, R.string.yearly_clock_band_day, mMins)
-            addClockBand(eveningColor, R.string.yearly_clock_band_evening, eMins)
-            addClockBand(nightColor, R.string.yearly_clock_band_night, nMins)
-            sideCol.addView(
-                TextView(context).apply {
-                    text = DemoModeHelper.str(context, R.string.yearly_clock_tap_hint)
-                    setTextColor(mutedColor)
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
-                    setPadding(0, dp(4), 0, 0)
-                }
-            )
-            clockCard.addView(sideCol, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
-            parent.addView(clockCard, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10) })
+            appendShiftClock24hSection(context, parent, insights.hourlyMinutes)
         }
 
         // 2. Vuoden värikartta (52-viikon ruudukko)
@@ -1368,7 +1393,7 @@ object YearlyInsightsHelper {
                 val col = (jan1Offset + dayOfYearIdx) / 7
                 val lx = gridLeft + col * cellStep
                 if (lx - lastLabelX >= UiStyleHelper.dpF(context, 11f)) {
-                    val ch = shortMonths.getOrElse(mo - 1) { "$mo" }.take(1).uppercase(Locale.getDefault())
+                    val ch = shortMonths.getOrElse(mo - 1) { "$mo" }.take(1).uppercase(DemoModeHelper.appLocale(context))
                     canvas.drawText(ch, lx, topMargin - UiStyleHelper.dpF(context, 3f), labelPaint)
                     lastLabelX = lx
                 }
@@ -1376,7 +1401,7 @@ object YearlyInsightsHelper {
 
             labelPaint.textAlign = Paint.Align.CENTER
             for (row in intArrayOf(0, 2, 4, 6)) {
-                val ch = weekdaysShort.getOrElse(row) { "" }.take(1).uppercase(Locale.getDefault())
+                val ch = weekdaysShort.getOrElse(row) { "" }.take(1).uppercase(DemoModeHelper.appLocale(context))
                 val ty = gridTop + row * cellStep + tileSize * 0.85f
                 canvas.drawText(ch, leftMargin * 0.45f, ty, labelPaint)
             }

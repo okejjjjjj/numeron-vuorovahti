@@ -66,10 +66,7 @@ internal object DayExtrasDialogs {
                 }
             }
             val dot = View(context).apply {
-                background = GradientDrawable().apply {
-                    shape = GradientDrawable.OVAL
-                    setColor(UiStyleHelper.parseColorCached(badgeColorHex))
-                }
+                background = UiStyleHelper.ovalBg(badgeColorHex)
             }
             row.addView(dot, LayoutParams(context.dp(9), context.dp(9)).apply { marginEnd = context.dp(12) })
             val textCol = LinearLayout(context).apply { orientation = VERTICAL }
@@ -110,6 +107,11 @@ internal object DayExtrasDialogs {
             sub = DemoModeHelper.str(context, R.string.day_add_opt_comp_sub),
             badgeColorHex = UiStyleHelper.compensationDotHex(context)
         ) { showCompensationEditorDialog(context, date, onChanged) }
+
+        chooserRoot.addView(
+            UiStyleHelper.createSheetCloseButton(context, chooserDialog),
+            LayoutParams(LayoutParams.MATCH_PARENT, context.dp(40)).apply { topMargin = context.dp(2) }
+        )
 
         chooserDialog.show()
     }
@@ -175,7 +177,7 @@ internal object DayExtrasDialogs {
         val btnSave = Button(context).apply {
             text = DemoModeHelper.str(context, R.string.day_note_save)
             isAllCaps = false
-            setTextColor(Color.WHITE)
+            setTextColor(UiStyleHelper.onAccentColor())
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
             setTypeface(typeface, Typeface.BOLD)
             background = UiStyleHelper.primaryButtonBg(context, 10f)
@@ -245,7 +247,7 @@ internal object DayExtrasDialogs {
             background = UiStyleHelper.hairlineBg(context, altBg, 10f)
             setPadding(dp(12), dp(10), dp(12), dp(10))
             if (existingComp != null) {
-                val sep = if (en) "." else ","
+                val sep = ShiftDomainUtils.decimalSeparator(en)
                 setText(String.format(Locale.US, "%.2f", existingComp.amountEuros).replace(".", sep))
             }
         }
@@ -320,7 +322,7 @@ internal object DayExtrasDialogs {
         val btnSave = Button(context).apply {
             text = DemoModeHelper.str(context, R.string.day_note_save)
             isAllCaps = false
-            setTextColor(Color.WHITE)
+            setTextColor(UiStyleHelper.onAccentColor())
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
             setTypeface(typeface, Typeface.BOLD)
             background = UiStyleHelper.primaryButtonBg(context, 10f)

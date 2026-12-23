@@ -117,9 +117,12 @@ internal object NativeBulletinsSheet {
 
     fun filterVisibleBulletins(context: Context, items: List<BulletinItem>): List<BulletinItem> {
         if (items.isEmpty()) return emptyList()
+        val today = LocalDate.now()
         val hidden = getHiddenFingerprints(context)
-        if (hidden.isEmpty()) return items
         return items.filterNot { item ->
+            val dl = ShiftDomainUtils.parseRequestDeadlineFromBulletin(item)?.deadlineDate
+            if (dl != null && today.isAfter(dl)) return@filterNot true
+            if (hidden.isEmpty()) return@filterNot false
             val fp = bulletinFingerprint(item)
             fp.isNotEmpty() && fp in hidden
         }
@@ -365,7 +368,7 @@ internal object NativeBulletinsSheet {
         val today = LocalDate.now()
         val activeDeadline = parsedDeadline?.takeIf { !today.isAfter(it.deadlineDate) }
         val deadlineDaysLeft = activeDeadline?.let { ChronoUnit.DAYS.between(today, it.deadlineDate) }
-        val isUrgentDeadline = deadlineDaysLeft != null && deadlineDaysLeft <= 3L
+        val isUrgentDeadline = UiStyleHelper.isUrgentDeadline(activeDeadline?.deadlineDate, today)
         val sheetAccentHex = if (isUrgentDeadline) UiStyleHelper.warningIconHex(context) else accentHex
         val sheetAccentColor = UiStyleHelper.parseColorCached(sheetAccentHex)
         val strongColor = UiStyleHelper.parseColorCached(UiStyleHelper.textStrongHex(context))
@@ -611,7 +614,7 @@ internal object NativeBulletinsSheet {
             val btnOpenCal = Button(context).apply {
                 text = DemoModeHelper.str(context, R.string.bulletin_open_period_in_calendar)
                 isAllCaps = false
-                setTextColor(Color.WHITE)
+                setTextColor(UiStyleHelper.onAccentColor())
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
                 setTypeface(typeface, Typeface.BOLD)
                 background = UiStyleHelper.primaryButtonBg(context, 12f)

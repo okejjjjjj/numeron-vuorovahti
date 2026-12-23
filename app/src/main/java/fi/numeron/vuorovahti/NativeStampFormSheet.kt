@@ -506,7 +506,7 @@ internal fun NativeStampView.showStampFormSheet(
         val btnSaveSheet = Button(context).apply {
             text = DemoModeHelper.str(context, R.string.ui_0cf2248b)
             isAllCaps = false
-            setTextColor(Color.WHITE)
+            setTextColor(UiStyleHelper.onAccentColor())
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
             setTypeface(typeface, Typeface.BOLD)
             background = UiStyleHelper.positiveButtonBg(context, 12f)

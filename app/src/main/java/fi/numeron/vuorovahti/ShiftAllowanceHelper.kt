@@ -289,19 +289,6 @@ object ShiftAllowanceHelper {
             } catch (_: Exception) {
             }
         }
-        if (list.isEmpty()) {
-            val legacyVal = getSalaryValue(context)
-            if (legacyVal > 0.0) {
-                list.add(
-                    SalaryHistoryEntry(
-                        effectiveFrom = EPOCH_DATE,
-                        mode = getSalaryMode(context),
-                        value = legacyVal,
-                        monthlyDivisor = getMonthlyDivisor(context)
-                    )
-                )
-            }
-        }
         val sorted = list.sortedBy { it.effectiveFrom }
         synchronized(salaryCacheLock) {
             cachedHistoryDemo = demo
@@ -412,7 +399,7 @@ object ShiftAllowanceHelper {
 
     fun formatEuros(amount: Double, en: Boolean): String {
         val safe = if (amount.isFinite()) amount else 0.0
-        val sep = if (en) "." else ","
+        val sep = ShiftDomainUtils.decimalSeparator(en)
         val formatted = String.format(Locale.US, "%,.2f", safe)
             .replace(",", " ")
             .replace(".", sep)

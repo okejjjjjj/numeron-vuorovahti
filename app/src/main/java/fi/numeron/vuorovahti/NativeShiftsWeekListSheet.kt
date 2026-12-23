@@ -87,9 +87,7 @@ internal fun NativeShiftsView.showSurroundingDaysListSheet(initialDate: LocalDat
     val mutedColor = UiStyleHelper.parseColorCached(UiStyleHelper.textMutedHex(context))
     val holidayColor = UiStyleHelper.parseColorCached(UiStyleHelper.holidayTextHex(context))
     val prefs = context.numeronPrefs()
-    val morningRgb = prefs.getInt("color_morning_rgb", SettingsDialogHelper.DEFAULT_MORNING_RGB)
-    val eveningRgb = prefs.getInt("color_evening_rgb", SettingsDialogHelper.DEFAULT_EVENING_RGB)
-    val nightRgb = prefs.getInt("color_night_rgb", SettingsDialogHelper.DEFAULT_NIGHT_RGB)
+    val (morningRgb, eveningRgb, nightRgb) = UiStyleHelper.shiftCategoryColors(prefs)
     val showHolidays = prefs.getBoolean("show_finnish_holidays", true)
     val showShortRest = prefs.getBoolean("show_short_rest_warning", true)
     val highlightOther = DemoModeHelper.isHighlightOtherLocationEnabled(context)
@@ -445,7 +443,7 @@ internal fun NativeShiftsView.showSurroundingDaysListSheet(initialDate: LocalDat
             if (entryDayBalance != null && entryDayBalance.isCreditedSick) {
                 dayHasContent = true
                 val credMin = (entryDayBalance.plannedMinutes - entryDayBalance.actualMinutes).coerceAtLeast(0)
-                val credH = PeriodBalanceManager.formatHoursDecimal(credMin, en)
+                val credH = ShiftDomainUtils.formatHoursDecimal(credMin, en)
                 val timesPart = if (entryDayBalance.plannedStartText.isNotEmpty()) {
                     " ${entryDayBalance.plannedStartText}–${entryDayBalance.plannedEndText}"
                 } else {

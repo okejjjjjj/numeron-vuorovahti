@@ -189,11 +189,14 @@ internal class HolidayMedalView(
             HolidayKind.NIGHT_VETERAN -> drawCrescent(canvas, cx, symY, symScale * 0.88f)
             HolidayKind.MARATHON_STREAK -> drawFlame(canvas, cx, symY, symScale * 0.95f)
             HolidayKind.SINGLE_OFF_GRIND -> drawChainLinks(canvas, cx, symY, symScale * 0.95f)
-            HolidayKind.QUICK_TURNAROUND -> drawBolt(canvas, cx, symY, symScale * 0.95f)
             HolidayKind.IRON_HEALTH -> drawShield(canvas, cx, symY, symScale * 0.92f)
             HolidayKind.UNIT_NOMAD -> drawCompassRose(canvas, cx, symY, symScale * 0.95f)
             HolidayKind.RESCUE_ANGEL -> drawHeart(canvas, cx, symY, symScale * 0.92f)
             HolidayKind.ROAD_RUNNER -> drawWingedChevron(canvas, cx, symY, symScale * 0.95f)
+            HolidayKind.BETWEEN_HOLIDAYS -> drawSnowflake(canvas, cx, symY, symScale * 0.92f)
+            HolidayKind.WEEKEND_WARRIOR -> drawLightningBolt(canvas, cx, symY, symScale * 0.95f)
+            HolidayKind.TIME_TRAVELER -> drawHourglass(canvas, cx, symY, symScale * 0.92f)
+            HolidayKind.DST_TIME_TRAVELER -> drawClockSymbol(canvas, cx, symY, symScale * 0.90f)
         }
 
         if (isLarge) {
@@ -371,19 +374,6 @@ internal class HolidayMedalView(
         c.drawCircle(cx, cy + size * 0.32f, size * 0.24f, fillPaint)
     }
 
-    private fun drawBolt(c: Canvas, cx: Float, cy: Float, size: Float) {
-        fillPaint.color = cardColor
-        tmpPath.reset()
-        tmpPath.moveTo(cx + size * 0.14f, cy - size * 0.92f)
-        tmpPath.lineTo(cx - size * 0.56f, cy + size * 0.08f)
-        tmpPath.lineTo(cx - size * 0.02f, cy + size * 0.08f)
-        tmpPath.lineTo(cx - size * 0.20f, cy + size * 0.92f)
-        tmpPath.lineTo(cx + size * 0.56f, cy - size * 0.10f)
-        tmpPath.lineTo(cx + size * 0.02f, cy - size * 0.10f)
-        tmpPath.close()
-        c.drawPath(tmpPath, fillPaint)
-    }
-
     private fun drawShield(c: Canvas, cx: Float, cy: Float, size: Float) {
         fillPaint.color = cardColor
         tmpPath.reset()
@@ -451,6 +441,57 @@ internal class HolidayMedalView(
         tmpRect.set(cx - linkW * 0.12f, cy - linkH * 0.5f, cx + linkW * 0.88f, cy + linkH * 0.5f)
         c.drawRoundRect(tmpRect, r, r, strokePaint)
         c.restore()
+    }
+
+    private fun drawSnowflake(c: Canvas, cx: Float, cy: Float, size: Float) {
+        strokePaint.color = cardColor
+        strokePaint.strokeWidth = (size * 0.16f).coerceAtLeast(1.1f)
+        for (i in 0 until 3) {
+            val angle = i * PI / 3.0
+            val dx = (cos(angle) * size * 0.88f).toFloat()
+            val dy = (sin(angle) * size * 0.88f).toFloat()
+            c.drawLine(cx - dx, cy - dy, cx + dx, cy + dy, strokePaint)
+        }
+        fillPaint.color = cardColor
+        c.drawCircle(cx, cy, size * 0.22f, fillPaint)
+    }
+
+    private fun drawLightningBolt(c: Canvas, cx: Float, cy: Float, size: Float) {
+        fillPaint.color = cardColor
+        tmpPath.reset()
+        tmpPath.moveTo(cx + size * 0.16f, cy - size * 0.92f)
+        tmpPath.lineTo(cx - size * 0.56f, cy + size * 0.08f)
+        tmpPath.lineTo(cx - size * 0.02f, cy + size * 0.08f)
+        tmpPath.lineTo(cx - size * 0.20f, cy + size * 0.92f)
+        tmpPath.lineTo(cx + size * 0.56f, cy - size * 0.12f)
+        tmpPath.lineTo(cx + size * 0.02f, cy - size * 0.12f)
+        tmpPath.close()
+        c.drawPath(tmpPath, fillPaint)
+    }
+
+    private fun drawHourglass(c: Canvas, cx: Float, cy: Float, size: Float) {
+        fillPaint.color = cardColor
+        tmpPath.reset()
+        tmpPath.moveTo(cx - size * 0.64f, cy - size * 0.82f)
+        tmpPath.lineTo(cx + size * 0.64f, cy - size * 0.82f)
+        tmpPath.lineTo(cx + size * 0.10f, cy)
+        tmpPath.lineTo(cx + size * 0.64f, cy + size * 0.82f)
+        tmpPath.lineTo(cx - size * 0.64f, cy + size * 0.82f)
+        tmpPath.lineTo(cx - size * 0.10f, cy)
+        tmpPath.close()
+        c.drawPath(tmpPath, fillPaint)
+        strokePaint.color = cardColor
+        strokePaint.strokeWidth = (size * 0.18f).coerceAtLeast(1.2f)
+        c.drawLine(cx - size * 0.72f, cy - size * 0.82f, cx + size * 0.72f, cy - size * 0.82f, strokePaint)
+        c.drawLine(cx - size * 0.72f, cy + size * 0.82f, cx + size * 0.72f, cy + size * 0.82f, strokePaint)
+    }
+
+    private fun drawClockSymbol(c: Canvas, cx: Float, cy: Float, size: Float) {
+        strokePaint.color = cardColor
+        strokePaint.strokeWidth = (size * 0.18f).coerceAtLeast(1.2f)
+        c.drawCircle(cx, cy, size * 0.78f, strokePaint)
+        c.drawLine(cx, cy, cx, cy - size * 0.44f, strokePaint)
+        c.drawLine(cx, cy, cx + size * 0.36f, cy + size * 0.16f, strokePaint)
     }
 }
 

@@ -18,9 +18,6 @@ import javax.crypto.spec.GCMParameterSpec
  */
 object SecureCredentialManager {
 
-    private const val LEGACY_TINK_PREFS_FILE = "secure_numeron_prefs"
-    private const val LEGACY_TINK_KEY_ALIAS = "_androidx_security_master_key_"
-    private const val PREF_LEGACY_CLEANED = "legacy_tink_cleaned_v2"
     private const val KEYSTORE_PREFS_FILE = "secure_numeron_keystore_v2"
     private const val KEY_ALIAS = "numeron_vuorovahti_aes_gcm_v2"
     private const val ANDROID_KEYSTORE = "AndroidKeyStore"
@@ -145,29 +142,11 @@ object SecureCredentialManager {
         }
     }
 
-    private fun cleanupLegacyTinkStoreOnce(appCtx: Context) {
-        val mainPrefs = appCtx.numeronPrefs()
-        if (mainPrefs.getBoolean(PREF_LEGACY_CLEANED, false)) return
-        try {
-            appCtx.deleteSharedPreferences(LEGACY_TINK_PREFS_FILE)
-        } catch (_: Exception) {
-        }
-        try {
-            val ks = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
-            if (ks.containsAlias(LEGACY_TINK_KEY_ALIAS)) {
-                ks.deleteEntry(LEGACY_TINK_KEY_ALIAS)
-            }
-        } catch (_: Exception) {
-        }
-        mainPrefs.edit().putBoolean(PREF_LEGACY_CLEANED, true).apply()
-    }
-
     private fun getEncryptedPrefs(context: Context): SharedPreferences? {
         cachedEncryptedPrefs?.let { return it }
         return synchronized(this) {
             cachedEncryptedPrefs?.let { return@synchronized it }
             val appCtx = context.applicationContext
-            cleanupLegacyTinkStoreOnce(appCtx)
             val rawPrefs = appCtx.getSharedPreferences(KEYSTORE_PREFS_FILE, Context.MODE_PRIVATE)
             val key = getOrCreateSecretKey()
             if (key == null) {

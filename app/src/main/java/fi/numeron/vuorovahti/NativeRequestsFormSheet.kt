@@ -607,7 +607,7 @@ internal fun NativeRequestsView.openRequestFormSheetInternal(
         val btnSave = Button(context).apply {
             text = DemoModeHelper.str(context, R.string.ui_0cf2248b)
             isAllCaps = false
-            setTextColor(Color.WHITE)
+            setTextColor(UiStyleHelper.onAccentColor())
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
             setTypeface(typeface, Typeface.BOLD)
             background = UiStyleHelper.primaryButtonBg(context, 12f)

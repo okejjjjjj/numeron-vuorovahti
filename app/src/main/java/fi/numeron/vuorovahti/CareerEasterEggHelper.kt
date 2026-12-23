@@ -13,7 +13,6 @@ import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.view.animation.DecelerateInterpolator
-import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.LinearLayout.HORIZONTAL
 import android.widget.LinearLayout.LayoutParams
@@ -485,18 +484,7 @@ internal object CareerEasterEggHelper {
         )
 
         root.addView(
-            Button(context).apply {
-                text = DemoModeHelper.str(context, R.string.ui_a4b30410)
-                isAllCaps = false
-                setTextColor(mutedColor)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
-                setTypeface(typeface, Typeface.BOLD)
-                background = UiStyleHelper.rippleTransparentBg(context, 12f)
-                setOnClickListener {
-                    UiStyleHelper.performTickHaptic(it)
-                    dialog.dismiss()
-                }
-            },
+            UiStyleHelper.createSheetCloseButton(context, dialog, bold = true),
             LayoutParams(LayoutParams.MATCH_PARENT, dp(40)).apply {
                 topMargin = dp(4)
             }
@@ -504,7 +492,7 @@ internal object CareerEasterEggHelper {
 
         dialog.show()
 
-        AppCoroutines.launchIo {
+        val careerJob = AppCoroutines.launchIo {
             val snap = readCareerTotals(appCtx)
             withContext(Dispatchers.Main) {
                 val hostAct = context as? Activity
@@ -1113,6 +1101,7 @@ internal object CareerEasterEggHelper {
                 }
             }
         }
+        dialog.setOnDismissListener { careerJob.cancel() }
     }
 
     /**

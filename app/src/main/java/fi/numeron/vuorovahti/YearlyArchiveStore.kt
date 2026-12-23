@@ -112,7 +112,12 @@ internal object YearlyArchiveStore {
             for (abs in day.absences) {
                 val lower = abs.title.lowercase()
                 val isSick = abs.kind == "sick" || lower.contains("sair") || lower.contains("sick")
-                absMask = absMask or if (isSick) 1 else 2
+                val isVac = abs.kind == "vacation" || lower.contains("loma") || lower.contains("vacation") || lower.contains("annual leave")
+                absMask = absMask or when {
+                    isSick -> 1
+                    isVac -> 4
+                    else -> 2
+                }
             }
             if (day.shifts.isEmpty() && absMask == 0) continue
 
@@ -141,7 +146,7 @@ internal object YearlyArchiveStore {
         }
     }
 
-    private fun decodeMonth(year: Int, month: Int, obj: JSONObject): MonthDisplayData {
+    private fun decodeMonth(year: Int, month: Int, obj: JSONObject, en: Boolean = false): MonthDisplayData {
         val uArr = obj.optJSONArray("u")
         val units = ArrayList<String>(uArr?.length() ?: 0)
         if (uArr != null) {
@@ -195,10 +200,31 @@ internal object YearlyArchiveStore {
                 val absMask = row.optInt(2, 0)
                 val absences = ArrayList<CalendarDisplayAbsence>()
                 if ((absMask and 1) != 0) {
-                    absences.add(CalendarDisplayAbsence(title = "Sairausloma", kind = "sick", spanDays = 1))
+                    absences.add(
+                        CalendarDisplayAbsence(
+                            title = if (en) "Sick leave" else "Sairausloma",
+                            kind = "sick",
+                            spanDays = 1
+                        )
+                    )
+                }
+                if ((absMask and 4) != 0) {
+                    absences.add(
+                        CalendarDisplayAbsence(
+                            title = if (en) "Annual leave" else "Vuosiloma",
+                            kind = "vacation",
+                            spanDays = 1
+                        )
+                    )
                 }
                 if ((absMask and 2) != 0) {
-                    absences.add(CalendarDisplayAbsence(title = "Poissaolo", kind = "other", spanDays = 1))
+                    absences.add(
+                        CalendarDisplayAbsence(
+                            title = if (en) "Absence" else "Poissaolo",
+                            kind = "other",
+                            spanDays = 1
+                        )
+                    )
                 }
 
                 daysMap[date] = CalendarDisplayDay(
@@ -265,6 +291,45 @@ internal object YearlyArchiveStore {
      * Varmistaa, että yksittäinen poistettavaksi merkitty kuukausivälimuisti on arkistoitu
      * ennen tiedoston poistoa. Palauttaa true, jos tiedoston voi turvallisesti poistaa.
      */
+    fun archiveMonthsBatch(
+        context: Context,
+        months: List<MonthDisplayData>,
+        onlyCompletedPast: Boolean = true
+    ): Int {
+        if (DemoModeHelper.isDemoEnabled(context) || months.isEmpty()) return 0
+        val appCtx = context.applicationContext
+        val nowYm = YearMonth.now()
+        val encodedList = ArrayList<Pair<String, JSONObject>>(months.size)
+        for (data in months) {
+            if (data.days.isEmpty()) continue
+            val ym = try {
+                YearMonth.of(data.year, data.month)
+            } catch (_: Exception) {
+                continue
+            }
+            if (onlyCompletedPast && !ym.isBefore(nowYm)) continue
+            encodedList.add(monthKey(data.year, data.month) to encodeMonth(data))
+        }
+        if (encodedList.isEmpty()) return 0
+        var written = 0
+        synchronized(lock) {
+            ensureLoadedLocked(appCtx)
+            var dirty = false
+            for ((key, enc) in encodedList) {
+                val existing = monthsMap[key]
+                if (existing == null || existing.toString() != enc.toString()) {
+                    monthsMap[key] = enc
+                    dirty = true
+                    written++
+                }
+            }
+            if (dirty) {
+                persistLocked(appCtx)
+            }
+        }
+        return written
+    }
+
     fun ensureMonthArchivedBeforeDelete(context: Context, year: Int, month: Int): Boolean {
         if (DemoModeHelper.isDemoEnabled(context)) return true
         val md = NumeronCacheStore.loadMonthDisplayCache(context, year, month)
@@ -332,8 +397,9 @@ internal object YearlyArchiveStore {
             ensureLoadedLocked(appCtx)
             monthsMap[key]
         } ?: return null
+        val en = DemoModeHelper.isEnglish(context)
         return try {
-            decodeMonth(year, month, obj)
+            decodeMonth(year, month, obj, en)
         } catch (_: Exception) {
             null
         }
@@ -353,6 +419,44 @@ internal object YearlyArchiveStore {
             }
         }
         return years
+    }
+
+    fun getArchivedYearMonths(context: Context): List<YearMonth> {
+        if (DemoModeHelper.isDemoEnabled(context)) return emptyList()
+        val appCtx = context.applicationContext
+        val result = ArrayList<YearMonth>()
+        synchronized(lock) {
+            ensureLoadedLocked(appCtx)
+            for (k in monthsMap.keys) {
+                val y = k.substringBefore('-').toIntOrNull() ?: continue
+                val m = k.substringAfter('-', "").toIntOrNull() ?: continue
+                if (y in 2000..2100 && m in 1..12) {
+                    result.add(YearMonth.of(y, m))
+                }
+            }
+        }
+        result.sort()
+        return result
+    }
+
+    fun getEarliestArchivedMonth(context: Context): YearMonth? {
+        if (DemoModeHelper.isDemoEnabled(context)) return null
+        val appCtx = context.applicationContext
+        var earliest: YearMonth? = null
+        synchronized(lock) {
+            ensureLoadedLocked(appCtx)
+            for (k in monthsMap.keys) {
+                val y = k.substringBefore('-').toIntOrNull() ?: continue
+                val m = k.substringAfter('-', "").toIntOrNull() ?: continue
+                if (y in 2000..2100 && m in 1..12) {
+                    val ym = YearMonth.of(y, m)
+                    if (earliest == null || ym.isBefore(earliest)) {
+                        earliest = ym
+                    }
+                }
+            }
+        }
+        return earliest
     }
 
     fun exportArchiveJson(context: Context): JSONObject {

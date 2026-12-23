@@ -80,7 +80,7 @@ object ScheduleShareHelper {
             val btn = Button(context).apply {
                 text = label
                 isAllCaps = false
-                setTextColor(if (primary) Color.WHITE else softTextColor)
+                setTextColor(if (primary) UiStyleHelper.onAccentColor() else softTextColor)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
                 setTypeface(typeface, Typeface.BOLD)
                 background = if (primary) {
@@ -141,16 +141,9 @@ object ScheduleShareHelper {
             shareAsText(context, monthTitle, monthStart, monthEnd, allDayMap)
         }
 
-        val btnCancel = Button(context).apply {
-            text = DemoModeHelper.str(context, R.string.ui_10cb154e)
-            isAllCaps = false
-            setTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.textMutedHex(context)))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
-            background = UiStyleHelper.rippleTransparentBg(context, 12f)
-            setOnClickListener { dialog.dismiss() }
-        }
+        val btnClose = UiStyleHelper.createSheetCloseButton(context, dialog)
         root.addView(
-            btnCancel,
+            btnClose,
             LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 dp(40)
@@ -341,9 +334,7 @@ object ScheduleShareHelper {
     ): Bitmap {
         val en = DemoModeHelper.isEnglish(context)
         val prefs = context.numeronPrefs()
-        val morningRgb = prefs.getInt("color_morning_rgb", SettingsDialogHelper.DEFAULT_MORNING_RGB)
-        val eveningRgb = prefs.getInt("color_evening_rgb", SettingsDialogHelper.DEFAULT_EVENING_RGB)
-        val nightRgb = prefs.getInt("color_night_rgb", SettingsDialogHelper.DEFAULT_NIGHT_RGB)
+        val (morningRgb, eveningRgb, nightRgb) = UiStyleHelper.shiftCategoryColors(prefs)
         val showHolidays = prefs.getBoolean("show_finnish_holidays", true)
         val highlightOther = DemoModeHelper.isHighlightOtherLocationEnabled(context)
         val homeUnit = DemoModeHelper.resolveHomeUnitName(context)
@@ -372,6 +363,7 @@ object ScheduleShareHelper {
         val vacBgColor = UiStyleHelper.parseColorCached(UiStyleHelper.vacationBadgeBgHex(context))
         val sickBgColor = UiStyleHelper.parseColorCached(UiStyleHelper.sickBadgeBgHex(context))
         val otherAbsBgColor = UiStyleHelper.parseColorCached(UiStyleHelper.otherAbsenceBadgeBgHex(context))
+        val otherAbsFgColor = UiStyleHelper.parseColorCached(UiStyleHelper.otherAbsenceBadgeFgHex())
 
         val gridStart = startDate.with(DayOfWeek.MONDAY)
         val gridEnd = endDate.with(DayOfWeek.SUNDAY)
@@ -540,20 +532,20 @@ object ScheduleShareHelper {
                 // 2. Poissaolot
                 dayData?.absences?.take(1)?.forEach { absItem ->
                     if (itemY + 28f <= y + rowH - 4f) {
-                        val absBgColor = when {
-                            absItem.kind == "vacation" -> vacBgColor
-                            ShiftDomainUtils.isSickStyledAbsence(absItem.kind, absItem.title) -> sickBgColor
-                            else -> otherAbsBgColor
+                        val (absBgColor, absFgColor) = when {
+                            absItem.kind == "vacation" -> vacBgColor to Color.WHITE
+                            ShiftDomainUtils.isSickStyledAbsence(absItem.kind, absItem.title) -> sickBgColor to Color.WHITE
+                            else -> otherAbsBgColor to otherAbsFgColor
                         }
                         val badgeRect = RectF(x + 7f, itemY, x + colW - 7f, itemY + 28f)
                         fillPaint.color = absBgColor
                         canvas.drawRoundRect(badgeRect, 8f, 8f, fillPaint)
-                        smallPaint.color = Color.WHITE
+                        smallPaint.color = absFgColor
                         val parsedAbsTime = ShiftDomainUtils.parseAbsenceTimeRange(absItem.title)
                         val displayLabel = if (parsedAbsTime != null) {
-                            "${parsedAbsTime.startText}–${parsedAbsTime.endText} ${ShiftDomainUtils.compactAbsenceCellLabel(absItem.title, hasTimeRange = true)}"
+                            "${parsedAbsTime.startText}–${parsedAbsTime.endText} ${ShiftDomainUtils.compactAbsenceCellLabel(absItem.title, hasTimeRange = true, en = en)}"
                         } else {
-                            ShiftDomainUtils.compactAbsenceCellLabel(absItem.title, hasTimeRange = false)
+                            ShiftDomainUtils.compactAbsenceCellLabel(absItem.title, hasTimeRange = false, en = en)
                         }
                         val clipped = clipText(displayLabel, smallPaint, colW - 22f)
                         canvas.drawText(clipped, x + 11f, itemY + 20f, smallPaint)

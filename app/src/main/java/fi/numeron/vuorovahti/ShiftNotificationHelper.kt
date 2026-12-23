@@ -22,6 +22,8 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import java.util.concurrent.ConcurrentHashMap
+import java.time.Instant
+import java.time.ZoneId
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 
@@ -39,6 +41,7 @@ internal object ShiftNotificationHelper {
     private val livePillTickers = ConcurrentHashMap<Int, Job>()
     private val livePillPostLock = Any()
     private val livePillLastPosted = HashMap<Int, Triple<Long, Long, Long>>()
+    private val badgeBitmapCache = ConcurrentHashMap<Pair<Int, Boolean>, Bitmap>()
 
     internal fun ensureNotificationChannel(context: Context, nm: NotificationManager) {
         nm.createNotificationChannel(
@@ -58,6 +61,12 @@ internal object ShiftNotificationHelper {
                 NotificationManager.IMPORTANCE_DEFAULT
             )
         )
+    }
+
+    internal fun refreshChannelNames(context: Context) {
+        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+        ensureNotificationChannel(context, nm)
+        ensureLivePillNotificationChannel(context, nm)
     }
 
     private fun createStampPendingIntent(
@@ -94,6 +103,8 @@ internal object ShiftNotificationHelper {
     }
 
     private fun createColoredStampBadgeBitmap(context: Context, accentColor: Int, isEnding: Boolean): Bitmap {
+        val key = accentColor to isEnding
+        badgeBitmapCache[key]?.let { if (!it.isRecycled) return it }
         val size = 96
         val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bmp)
@@ -114,6 +125,8 @@ internal object ShiftNotificationHelper {
             drawable.setBounds(pad, pad, size - pad, size - pad)
             drawable.draw(canvas)
         }
+        if (badgeBitmapCache.size >= 16) badgeBitmapCache.clear()
+        badgeBitmapCache[key] = bmp
         return bmp
     }
 
@@ -665,7 +678,57 @@ internal object ShiftNotificationHelper {
         return hasPerm && NotificationManagerCompat.from(context).areNotificationsEnabled()
     }
 
-    fun showCalendarChangesNotification(context: Context, changes: List<CalendarChangeItem>) {
+    fun showNewScheduleNotification(
+        context: Context,
+        newShifts: List<CalendarChangeItem>,
+        syncedToCalendar: Boolean
+    ) {
+        if (newShifts.isEmpty() || !canPostNotifications(context)) return
+        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        ensureNotificationChannel(context, nm)
+
+        val zone = ZoneId.systemDefault()
+        val dates = newShifts.map { Instant.ofEpochMilli(it.startMs).atZone(zone).toLocalDate() }
+        val minDate = dates.minOrNull() ?: return
+        val maxDate = dates.maxOrNull() ?: minDate
+        val rangeStr = if (minDate == maxDate) {
+            minDate.format(ShiftDomainUtils.FMT_SHORT_DATE)
+        } else {
+            "${minDate.format(ShiftDomainUtils.FMT_SHORT_DATE)}–${maxDate.format(ShiftDomainUtils.FMT_SHORT_DATE)}"
+        }
+
+        val openIntent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            putExtra("OPEN_SHIFTS_DATE", minDate.toString())
+        }
+        val openPi = PendingIntent.getActivity(
+            context,
+            ShiftReminderReceiver.NOTIF_ID_CALENDAR_CHANGES,
+            openIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val titleText = DemoModeHelper.str(
+            context,
+            if (syncedToCalendar) R.string.notif_new_schedule_cal_title else R.string.notif_new_schedule_title,
+            newShifts.size
+        )
+        val subText = DemoModeHelper.str(context, R.string.notif_new_schedule_sub, rangeStr)
+        val notif = NotificationCompat.Builder(context, CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.ic_menu_my_calendar)
+            .setContentTitle(titleText)
+            .setContentText(subText)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setAutoCancel(true)
+            .setContentIntent(openPi)
+            .build()
+        nm.notify(ShiftReminderReceiver.NOTIF_ID_CALENDAR_CHANGES, notif)
+    }
+
+    fun showCalendarChangesNotification(
+        context: Context,
+        changes: List<CalendarChangeItem>,
+        autoAcceptedCount: Int = 0
+    ) {
         if (changes.isEmpty() || !canPostNotifications(context)) return
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         ensureNotificationChannel(context, nm)
@@ -675,6 +738,11 @@ internal object ShiftNotificationHelper {
         if (changes.size > 6) {
             shownItems.add(
                 DemoModeHelper.str(context, R.string.notif_cal_more_changes, changes.size - 6)
+            )
+        }
+        if (autoAcceptedCount > 0) {
+            shownItems.add(
+                DemoModeHelper.str(context, R.string.notif_new_schedule_extra_line, autoAcceptedCount)
             )
         }
         val detailsLines = shownItems.joinToString("\n")

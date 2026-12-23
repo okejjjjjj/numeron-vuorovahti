@@ -6,6 +6,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.LocalDate
 import java.time.LocalDateTime
+import java.time.YearMonth
+import java.time.ZoneId
 
 class PeriodBalanceManagerTest {
 
@@ -96,5 +98,76 @@ class PeriodBalanceManagerTest {
         assertEquals(240, res.creditedSickMinutes)
         assertFalse(res.dayDetails[day2]?.isCreditedSick == true)
         assertEquals(DayShiftChangeKind.ADDED, res.dayDetails[day3]?.changeKind)
+    }
+
+    @Test
+    fun newPeriodSync_autoAcceptsFreshFuturePeriodAndFetchesBoundaryMonth() {
+        val zone = ZoneId.of("Europe/Helsinki")
+        val anchor = LocalDate.of(2026, 12, 28)
+        val today = LocalDate.of(2026, 12, 17)
+
+        // 1. Kuukausirajan ylittävä 3 viikon jakso (28.12.2026–17.1.2027) tunnistaa tammikuun lisähaun
+        val decShifts = listOf(
+            WorkShift("Aamu", LocalDateTime.of(2026, 12, 28, 7, 0), LocalDateTime.of(2026, 12, 28, 15, 0)),
+            WorkShift("Ilta", LocalDateTime.of(2026, 12, 30, 13, 0), LocalDateTime.of(2026, 12, 30, 21, 0))
+        )
+        val extraForDec = ShiftSyncCoordinator.resolveBoundaryExtraMonths(
+            shifts = decShifts,
+            fetchedMonths = setOf(YearMonth.of(2026, 12)),
+            anchorMonday = anchor,
+            today = today
+        )
+        assertEquals(setOf(YearMonth.of(2027, 1)), extraForDec)
+
+        // 2. Uuden tulevan jakson ADDED-vuorot hyväksytään automaattisesti;
+        //    käynnissä olevan jakson tai jo olemassa olevan jakson muutokset pysyvät tarkistettavina
+        fun makeChange(id: String, type: ChangeType, d: LocalDate): CalendarChangeItem {
+            val sMs = d.atTime(7, 0).atZone(zone).toInstant().toEpochMilli()
+            val eMs = d.atTime(15, 0).atZone(zone).toInstant().toEpochMilli()
+            return CalendarChangeItem(
+                id = id,
+                type = type,
+                calendarId = 1L,
+                eventId = 10L,
+                title = "Aamu",
+                startMs = sMs,
+                endMs = eMs,
+                isAllDay = false
+            )
+        }
+
+        val items = listOf(
+            makeChange("new_p1", ChangeType.ADDED, LocalDate.of(2026, 12, 28)),
+            makeChange("new_p2", ChangeType.ADDED, LocalDate.of(2027, 1, 4)),
+            makeChange("cur_add", ChangeType.ADDED, LocalDate.of(2026, 12, 20)),
+            makeChange("mod_future", ChangeType.MODIFIED, LocalDate.of(2027, 1, 5)),
+            makeChange("known_period_add", ChangeType.ADDED, LocalDate.of(2027, 1, 20))
+        )
+        val existingWorkDates = setOf(
+            LocalDate.of(2026, 12, 18),
+            LocalDate.of(2027, 1, 19)
+        )
+        val part = CalendarSyncHelper.partitionNewPeriodAutoAcceptedChanges(
+            changes = items,
+            existingWorkDates = existingWorkDates,
+            anchorMonday = anchor,
+            today = today,
+            zone = zone
+        )
+        assertEquals(listOf("new_p1", "new_p2"), part.autoAcceptedNewSchedule.map { it.id })
+        assertEquals(listOf("cur_add", "mod_future", "known_period_add"), part.reviewableChanges.map { it.id })
+    }
+
+    @Test
+    fun buildPastFetchTargetMonths_ordersNewestFirstAndClampsTo2000() {
+        val nowYm = YearMonth.of(2026, 12)
+        val from2007 = ShiftSyncCoordinator.buildPastFetchTargetMonths(LocalDate.of(2007, 1, 1), nowYm)
+        assertEquals(240, from2007.size)
+        assertEquals(YearMonth.of(2026, 12), from2007.first())
+        assertEquals(YearMonth.of(2007, 1), from2007.last())
+
+        val from1985 = ShiftSyncCoordinator.buildPastFetchTargetMonths(LocalDate.of(1985, 5, 10), nowYm)
+        assertEquals(YearMonth.of(2026, 12), from1985.first())
+        assertEquals(YearMonth.of(2000, 1), from1985.last())
     }
 }

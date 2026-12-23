@@ -28,7 +28,6 @@ import java.time.ZoneOffset
 import java.time.temporal.WeekFields
 import kotlin.math.abs
 import android.view.View.MeasureSpec
-import java.time.temporal.ChronoUnit
 import android.graphics.drawable.Drawable
 import androidx.core.graphics.ColorUtils
 
@@ -98,9 +97,7 @@ internal fun NativeShiftsView.renderCalendarGridInternal() {
     val combinedMap = buildCombinedDayMap()
 
     val prefs = context.numeronPrefs()
-    val morningRgb = prefs.getInt("color_morning_rgb", SettingsDialogHelper.DEFAULT_MORNING_RGB)
-    val eveningRgb = prefs.getInt("color_evening_rgb", SettingsDialogHelper.DEFAULT_EVENING_RGB)
-    val nightRgb = prefs.getInt("color_night_rgb", SettingsDialogHelper.DEFAULT_NIGHT_RGB)
+    val (morningRgb, eveningRgb, nightRgb) = UiStyleHelper.shiftCategoryColors(prefs)
     val showShiftPeriods = prefs.getBoolean("show_shift_periods", true)
     val showHolidays = prefs.getBoolean("show_finnish_holidays", true)
     val showShortRest = prefs.getBoolean("show_short_rest_warning", true)
@@ -199,22 +196,15 @@ internal fun NativeShiftsView.renderCalendarGridInternal() {
     val openCalendarChanges = CalendarChangeTracker.getLastChanges(context)
     val movedOrModifiedDates = HashSet<LocalDate>()
     for (ch in openCalendarChanges) {
+        if (ch.type != ChangeType.MODIFIED) continue
         val zone = if (ch.isAllDay) ZoneOffset.UTC else systemZone
-        if (ch.type == ChangeType.MODIFIED) {
-            val sDate = Instant.ofEpochMilli(ch.startMs).atZone(zone).toLocalDate()
-            val eDateRaw = Instant.ofEpochMilli(ch.endMs).atZone(zone).toLocalDate()
-            val eDate = if (ch.isAllDay && eDateRaw.isAfter(sDate)) eDateRaw.minusDays(1) else eDateRaw
-            var cur = sDate
-            while (!cur.isAfter(eDate)) {
-                movedOrModifiedDates.add(cur)
-                cur = cur.plusDays(1)
-            }
-        } else if (!ch.isAllDay) {
-            val sDate = Instant.ofEpochMilli(ch.startMs).atZone(zone).toLocalDate()
-            movedOrModifiedDates.add(sDate)
-            ch.prevStartMs?.let { pStart ->
-                movedOrModifiedDates.add(Instant.ofEpochMilli(pStart).atZone(zone).toLocalDate())
-            }
+        val sDate = Instant.ofEpochMilli(ch.startMs).atZone(zone).toLocalDate()
+        val eDateRaw = Instant.ofEpochMilli(ch.endMs).atZone(zone).toLocalDate()
+        val eDate = if (ch.isAllDay && eDateRaw.isAfter(sDate)) eDateRaw.minusDays(1) else eDateRaw
+        var cur = sDate
+        while (!cur.isAfter(eDate)) {
+            movedOrModifiedDates.add(cur)
+            cur = cur.plusDays(1)
         }
     }
 
@@ -319,7 +309,11 @@ internal fun NativeShiftsView.renderCalendarGridInternal() {
                 }
                 rightBox.addView(hoursTv, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
 
-                if (periodBalance != null) {
+                val hideFutureZeroBalance = periodBalance != null &&
+                    periodStart.isAfter(today) &&
+                    periodBalance.diffMinutes == 0 &&
+                    periodBalance.creditedSickDays == 0
+                if (periodBalance != null && !hideFutureZeroBalance) {
                     val signedStr = PeriodBalanceManager.formatSignedHours(context, periodBalance.diffMinutes)
                     val (pillBg, pillBd, pillFgColor) = when {
                         periodBalance.diffMinutes > 0 -> {
@@ -377,9 +371,8 @@ internal fun NativeShiftsView.renderCalendarGridInternal() {
                 val periodDeadline = ShiftDomainUtils.findRequestDeadlineForDate(context, periodStart)
                 if (periodDeadline != null && !today.isAfter(periodDeadline.deadlineDate)) {
                     val dlShort = periodDeadline.deadlineDate.format(NativeShiftsView.FMT_SHORT_DATE)
-                    val daysLeft = ChronoUnit.DAYS.between(today, periodDeadline.deadlineDate)
                     val dlLabel = DemoModeHelper.str(context, R.string.req_deadline_by_short, dlShort)
-                    val dlColor = if (daysLeft <= 3L) {
+                    val dlColor = if (UiStyleHelper.isUrgentDeadline(periodDeadline.deadlineDate, today)) {
                         UiStyleHelper.parseColorCached(UiStyleHelper.warningIconHex(context))
                     } else {
                         periodAccentColor
@@ -661,7 +654,10 @@ internal fun NativeShiftsView.renderCalendarGridInternal() {
             val isCurrentMonth = (date.monthValue == ym.monthValue && date.year == ym.year)
             val isToday = (date == today)
             val isPast = date.isBefore(today)
+            val focusHl = activeFocusHighlight
+            val isFocusHighlighted = focusHl?.contains(date) == true
             val contentAlpha = when {
+                isFocusHighlighted -> if (!isCurrentMonth) 0.88f else 1f
                 !isCurrentMonth -> 0.42f
                 isPast -> 0.64f
                 else -> 1f
@@ -699,12 +695,13 @@ internal fun NativeShiftsView.renderCalendarGridInternal() {
 
             val cellHasOtherLoc = highlightOther && dayData?.shifts?.any { isOtherLocationShift(it, homeUnit) } == true
             val topAccentAlpha = when {
+                isFocusHighlighted -> 1f
                 !isCurrentMonth -> 0.44f
                 isPast -> 0.74f
                 else -> 1f
             }
             val cellTopPad = when {
-                isToday && cellHasOtherLoc -> dp(6)
+                (isToday || isFocusHighlighted) && cellHasOtherLoc -> dp(6)
                 cellHasOtherLoc -> dp(5)
                 else -> dp(3)
             }
@@ -715,8 +712,13 @@ internal fun NativeShiftsView.renderCalendarGridInternal() {
                     fillHex = cellBgColor,
                     topAccentHex = if (cellHasOtherLoc) UiStyleHelper.otherLocationBarHex(context) else null,
                     topAccentAlpha = topAccentAlpha,
-                    strokeHex = if (isToday) accentHex else null,
-                    strokeDp = 1.5f
+                    strokeHex = when {
+                        isFocusHighlighted -> focusHl?.accentHex
+                        isToday -> accentHex
+                        else -> null
+                    },
+                    strokeDp = if (isFocusHighlighted) 1.8f else 1.5f,
+                    fillTintHex = if (isFocusHighlighted) focusHl?.accentHex else null
                 )
                 setPadding(dp(2), cellTopPad, dp(2), dp(3))
                 minimumHeight = dp(72)
@@ -741,10 +743,7 @@ internal fun NativeShiftsView.renderCalendarGridInternal() {
                     setTextColor(todayCircleTextColor)
                     UiStyleHelper.applyCappedTextSize(this, 11f)
                     setTypeface(typeface, Typeface.BOLD)
-                    background = GradientDrawable().apply {
-                        shape = GradientDrawable.OVAL
-                        setColor(accentColor)
-                    }
+                    background = UiStyleHelper.ovalBg(accentColor)
                 } else {
                     setTextColor(
                         when {
@@ -930,7 +929,7 @@ internal fun NativeShiftsView.renderCalendarGridInternal() {
                             otherAbsFgColor
                         )
                     }
-                    val subLabel = ShiftDomainUtils.compactAbsenceCellLabel(absItem.title, hasTimeRange = true)
+                    val subLabel = ShiftDomainUtils.compactAbsenceCellLabel(absItem.title, hasTimeRange = true, en = en)
                     val timedAbsBox = LinearLayout(context).apply {
                         orientation = VERTICAL
                         gravity = Gravity.CENTER
@@ -1115,7 +1114,7 @@ internal fun NativeShiftsView.renderCalendarGridInternal() {
                         ShiftDomainUtils.isSickStyledAbsence(absItem.kind, absItem.title) -> sickBgColor to Color.WHITE
                         else -> otherAbsBgColor to otherAbsFgColor
                     }
-                    val compactTitle = ShiftDomainUtils.compactAbsenceCellLabel(absItem.title, hasTimeRange = false, isSpan = false)
+                    val compactTitle = ShiftDomainUtils.compactAbsenceCellLabel(absItem.title, hasTimeRange = false, isSpan = false, en = en)
                     val r = dp(5).toFloat()
                     val rL = if (connectedLeft) 0f else r
                     val rR = if (connectedRight) 0f else r
@@ -1209,10 +1208,7 @@ internal fun NativeShiftsView.renderCalendarGridInternal() {
                 }
                 if (hasNoteOrComment) {
                     val dot = View(context).apply {
-                        background = GradientDrawable().apply {
-                            shape = GradientDrawable.OVAL
-                            setColor(commentDotColor)
-                        }
+                        background = UiStyleHelper.ovalBg(commentDotColor)
                         alpha = contentAlpha
                     }
                     markerRow.addView(
@@ -1224,10 +1220,7 @@ internal fun NativeShiftsView.renderCalendarGridInternal() {
                 }
                 if (hasComp) {
                     val compDot = View(context).apply {
-                        background = GradientDrawable().apply {
-                            shape = GradientDrawable.OVAL
-                            setColor(compDotColor)
-                        }
+                        background = UiStyleHelper.ovalBg(compDotColor)
                         alpha = contentAlpha
                     }
                     markerRow.addView(
@@ -1274,7 +1267,7 @@ internal fun NativeShiftsView.renderCalendarGridInternal() {
                 val rR = if (span.continuesRight) 0f else r
                 var lastTapX = -1f
                 val spanTv = TextView(context).apply {
-                    text = ShiftDomainUtils.compactAbsenceCellLabel(span.title, hasTimeRange = false, isSpan = true)
+                    text = ShiftDomainUtils.compactAbsenceCellLabel(span.title, hasTimeRange = false, isSpan = true, en = en)
                     setTextColor(fgColor)
                     UiStyleHelper.applyCappedTextSize(this, 9.5f)
                     setTypeface(typeface, Typeface.BOLD)

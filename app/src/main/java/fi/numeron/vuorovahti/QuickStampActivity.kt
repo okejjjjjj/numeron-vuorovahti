@@ -19,6 +19,7 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.view.WindowInsetsControllerCompat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -73,14 +74,27 @@ class QuickStampActivity : AppCompatActivity() {
     private var isAwaitingConfirm = false
     private var currentGreetingExtendedRead = false
 
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(DemoModeHelper.wrapLocalizedContext(newBase))
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
-        setTheme(R.style.Theme_Vuorovahti_Translucent)
+        val isLight = UiStyleHelper.isLight(this)
+        setTheme(
+            if (isLight) R.style.Theme_Vuorovahti_Translucent_Light
+            else R.style.Theme_Vuorovahti_Translucent
+        )
         super.onCreate(savedInstanceState)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) window.decorView.isForceDarkAllowed = false
 
         @Suppress("DEPRECATION")
         run {
             window.statusBarColor = Color.TRANSPARENT
             window.navigationBarColor = Color.TRANSPARENT
+        }
+        WindowInsetsControllerCompat(window, window.decorView).apply {
+            isAppearanceLightStatusBars = isLight
+            isAppearanceLightNavigationBars = isLight
         }
 
         buildOverlayUi()
@@ -260,7 +274,7 @@ class QuickStampActivity : AppCompatActivity() {
         btnConfirmProceed = Button(this).apply {
             text = DemoModeHelper.str(this@QuickStampActivity, R.string.ui_faead0f5)
             isAllCaps = false
-            setTextColor(Color.WHITE)
+            setTextColor(UiStyleHelper.onAccentColor())
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
             setTypeface(typeface, Typeface.BOLD)
             background = UiStyleHelper.warningButtonBg(this@QuickStampActivity, 12f)

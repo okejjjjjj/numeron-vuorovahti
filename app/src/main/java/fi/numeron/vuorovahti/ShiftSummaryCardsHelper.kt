@@ -155,10 +155,7 @@ object ShiftSummaryCardsHelper {
                     setPadding(0, UiStyleHelper.dp(context, 3), 0, UiStyleHelper.dp(context, 3))
                 }
                 val dot = View(context).apply {
-                    background = GradientDrawable().apply {
-                        shape = GradientDrawable.OVAL
-                        setColor(UiStyleHelper.parseColorCached(accentHex))
-                    }
+                    background = UiStyleHelper.ovalBg(accentHex)
                 }
                 r.addView(
                     dot,
@@ -217,10 +214,7 @@ object ShiftSummaryCardsHelper {
                     setPadding(0, UiStyleHelper.dp(context, 3), 0, UiStyleHelper.dp(context, 3))
                 }
                 val compDot = View(context).apply {
-                    background = GradientDrawable().apply {
-                        shape = GradientDrawable.OVAL
-                        setColor(UiStyleHelper.parseColorCached(UiStyleHelper.compensationDotHex(context)))
-                    }
+                    background = UiStyleHelper.ovalBg(UiStyleHelper.compensationDotHex(context))
                 }
                 compRow.addView(
                     compDot,
@@ -296,9 +290,9 @@ object ShiftSummaryCardsHelper {
                     "+${ShiftAllowanceHelper.formatEuros(euroEst.totalAllowanceEuros + extraCompTotal, en)}",
                     boldValue = true
                 )
-                val totalHoursStr = PeriodBalanceManager.formatHoursDecimal(summary.totalMinutes, en)
+                val totalHoursStr = ShiftDomainUtils.formatHoursDecimal(summary.totalMinutes, en)
                 val grossLabel = if (euroEst.paidHolidayMinutes > 0) {
-                    val holHoursStr = PeriodBalanceManager.formatHoursDecimal(euroEst.paidHolidayMinutes, en)
+                    val holHoursStr = ShiftDomainUtils.formatHoursDecimal(euroEst.paidHolidayMinutes, en)
                     DemoModeHelper.str(context, R.string.allowance_euro_gross_estimate_with_holidays, totalHoursStr, holHoursStr)
                 } else {
                     DemoModeHelper.str(context, R.string.allowance_euro_gross_estimate, totalHoursStr)
@@ -436,7 +430,7 @@ object ShiftSummaryCardsHelper {
         val btnPickDate = Button(context).apply {
             text = DemoModeHelper.str(context, R.string.allowance_salary_scope_pick_date)
             isAllCaps = false
-            setTextColor(Color.WHITE)
+            setTextColor(UiStyleHelper.onAccentColor())
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
             setTypeface(typeface, Typeface.BOLD)
             background = UiStyleHelper.primaryButtonBg(context, 12f)
@@ -570,7 +564,7 @@ object ShiftSummaryCardsHelper {
             background = UiStyleHelper.hairlineBg(context, altBg, 10f)
             setPadding(UiStyleHelper.dp(context, 12), UiStyleHelper.dp(context, 10), UiStyleHelper.dp(context, 12), UiStyleHelper.dp(context, 10))
             if (initialVal > 0.0) {
-                val sep = if (en) "." else ","
+                val sep = ShiftDomainUtils.decimalSeparator(en)
                 setText(String.format(Locale.US, "%.2f", initialVal).replace(".", sep))
             }
         }
@@ -668,7 +662,7 @@ object ShiftSummaryCardsHelper {
         val btnSave = Button(context).apply {
             text = DemoModeHelper.str(context, R.string.allowance_salary_save)
             isAllCaps = false
-            setTextColor(Color.WHITE)
+            setTextColor(UiStyleHelper.onAccentColor())
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
             setTypeface(typeface, Typeface.BOLD)
             background = UiStyleHelper.primaryButtonBg(context, 10f)

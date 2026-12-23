@@ -38,6 +38,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
+import java.time.temporal.ChronoUnit
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import android.graphics.drawable.Drawable
@@ -52,6 +53,7 @@ class NativeStampView(
     context: Context,
     internal val scope: CoroutineScope,
     private val onOpenSettings: () -> Unit,
+    private val onOpenAppMenu: (() -> Unit)? = null,
     private val onOpenCalendarDate: ((LocalDate) -> Unit)? = null
 ) : LinearLayout(context) {
 
@@ -94,11 +96,13 @@ class NativeStampView(
     private var lastRenderedClockOutReady: Boolean? = null
     private var cachedNextShiftModel: NextShiftDisplayModel? = null
     private var cachedVacationCountdown: VacationCountdownModel? = null
+    private var cachedNextOffStreak: NextOffStreakModel? = null
     internal var cachedWorkShifts: List<WorkShift>? = null
     private var cachedPeriodBalance: PeriodBalanceResult? = null
     private var extraStampPairsLoaded: Int = 0
     private var lastRenderedExtraPairs: Int = 0
     private var currentBulletins: List<BulletinItem> = emptyList()
+    private var currentLatestBulletinDeadline: PeriodRequestDeadline? = null
     private var lastBulletinsFetchMs: Long = 0L
     private var loadJob: Job? = null
     private var moreStampsJob: Job? = null
@@ -112,6 +116,7 @@ class NativeStampView(
             if (state != null) {
                 renderStateIfChanged(state)
             }
+            if (currentBulletins.isNotEmpty()) renderBulletinsCard()
             tickerHandler.postDelayed(this, 30_000L)
         }
     }
@@ -133,6 +138,8 @@ class NativeStampView(
     private val btnDismissLatestBulletin: ImageButton
     private val appAnnouncementsCard: NativeStampAnnouncementsCard
 
+    private val txtScreenTitle: TextView
+    private val btnMenu: ImageButton
     private val txtTodayCaption: TextView
     private val btnRefresh: ImageButton
     private val txtStatus: TextView
@@ -155,6 +162,7 @@ class NativeStampView(
     private val txtPeriodBalance: TextView
     private val txtNextShift: TextView
     private val txtVacationCountdown: TextView
+    private val txtNextOffStreak: TextView
 
     private val txtStampCaption: TextView
     private val btnPunch: Button
@@ -164,6 +172,10 @@ class NativeStampView(
     private val txtCommentLabel: TextView
     private val editComment: EditText
     private val btnForgotten: Button
+    private val btnDayExtrasWrap: FrameLayout
+    private val btnDayExtras: ImageButton
+    private val dayExtrasDot: View
+    private val txtDayExtrasSummary: TextView
 
     private val txtLatestCaption: TextView
     internal val stampsListContainer: LinearLayout
@@ -176,6 +188,32 @@ class NativeStampView(
         topLoadingBar = UiStyleHelper.createTopLoadingBar(context)
         addView(topLoadingBar, LayoutParams(LayoutParams.MATCH_PARENT, dp(2)))
 
+        // Yhden rivin kehyksetön otsikkopalkki (yhtenäinen Toiveet- ja Vuorot-välilehtien kanssa)
+        val headerRow = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(14), dp(8), dp(10), dp(6))
+        }
+        txtScreenTitle = TextView(context).apply {
+            text = DemoModeHelper.str(context, R.string.nav_stamp)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f)
+            setTypeface(typeface, Typeface.BOLD)
+            maxLines = 1
+        }
+        headerRow.addView(txtScreenTitle, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+
+        btnMenu = ImageButton(context).apply {
+            scaleType = ImageView.ScaleType.CENTER
+            setPadding(0, 0, 0, 0)
+            contentDescription = DemoModeHelper.str(context, R.string.cd_more_actions)
+            setOnClickListener {
+                UiStyleHelper.performTickHaptic(it)
+                onOpenAppMenu?.invoke() ?: onOpenSettings()
+            }
+        }
+        headerRow.addView(btnMenu, LayoutParams(dp(38), dp(38)))
+        addView(headerRow, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+
         swipeRefresh = SwipeRefreshLayout(context).apply {
             setOnRefreshListener { loadState(forceNetwork = true, fromSwipe = true) }
         }
@@ -185,7 +223,7 @@ class NativeStampView(
         }
         val content = LinearLayout(context).apply {
             orientation = VERTICAL
-            setPadding(dp(14), dp(12), dp(14), dp(16))
+            setPadding(dp(14), dp(4), dp(14), dp(16))
         }
 
         // === KORTTI 1: TÄNÄÄN (Hero-kortti kevyellä diagonaalisella liukuvärillä) ===
@@ -320,6 +358,37 @@ class NativeStampView(
         shiftMetaCol.addView(txtShiftDetails, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
 
         shiftHeroRow.addView(shiftMetaCol, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+
+        btnDayExtrasWrap = FrameLayout(context)
+        btnDayExtras = ImageButton(context).apply {
+            scaleType = ImageView.ScaleType.CENTER
+            setPadding(0, 0, 0, 0)
+            contentDescription = DemoModeHelper.str(context, R.string.stamp_day_extras_btn)
+            setOnClickListener {
+                UiStyleHelper.performTickHaptic(it)
+                val targetDate = resolveDayExtrasTargetDate(currentState)
+                DayExtrasDialogs.showAddChooserDialog(context, targetDate) {
+                    updateDayExtrasButton()
+                }
+            }
+        }
+        btnDayExtrasWrap.addView(
+            btnDayExtras,
+            FrameLayout.LayoutParams(dp(34), dp(34))
+        )
+        dayExtrasDot = View(context).apply {
+            visibility = View.GONE
+        }
+        btnDayExtrasWrap.addView(
+            dayExtrasDot,
+            FrameLayout.LayoutParams(dp(8), dp(8), Gravity.TOP or Gravity.END)
+        )
+        shiftHeroRow.addView(
+            btnDayExtrasWrap,
+            LayoutParams(dp(34), dp(34)).apply {
+                marginStart = dp(10)
+            }
+        )
         todayCard.addView(shiftHeroRow, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
 
         // Vuoron edistymispalkki
@@ -373,6 +442,46 @@ class NativeStampView(
             txtVacationCountdown,
             LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
                 topMargin = dp(7)
+            }
+        )
+
+        txtNextOffStreak = TextView(context).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            visibility = View.GONE
+            UiStyleHelper.applyTabularNums(this)
+        }
+        todayCard.addView(
+            txtNextOffStreak,
+            LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                topMargin = dp(4)
+            }
+        )
+
+        txtDayExtrasSummary = TextView(context).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            setTypeface(typeface, Typeface.BOLD)
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            gravity = Gravity.CENTER_VERTICAL
+            compoundDrawablePadding = dp(6)
+            setPadding(dp(2), dp(2), dp(2), dp(2))
+            background = UiStyleHelper.rippleTransparentBg(context, 8f)
+            visibility = View.GONE
+            UiStyleHelper.applyTabularNums(this)
+            setOnClickListener {
+                UiStyleHelper.performTickHaptic(it)
+                val targetDate = resolveDayExtrasTargetDate(currentState)
+                DayExtrasDialogs.showAddChooserDialog(context, targetDate) {
+                    updateDayExtrasButton()
+                }
+            }
+        }
+        todayCard.addView(
+            txtDayExtrasSummary,
+            LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
+                topMargin = dp(6)
             }
         )
 
@@ -756,6 +865,9 @@ class NativeStampView(
         bulletinsCard.background = UiStyleHelper.hairlineBg(context, card, 16f)
         appAnnouncementsCard.applyTheme()
 
+        txtScreenTitle.setTextColor(primaryColor)
+        btnMenu.setImageDrawable(UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_menu, UiStyleHelper.textSecondaryHex(context)))
+        btnMenu.background = UiStyleHelper.rippleHairlineBg(context, headerBtn, 99f, strokeHex = null)
         txtTodayCaption.setTextColor(mutedColor)
         txtStatus.setTextColor(mutedColor)
         txtShiftTimes.setTextColor(strongColor)
@@ -767,6 +879,8 @@ class NativeStampView(
         txtNextShift.setTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.textSoftHex(context)))
         txtVacationCountdown.setTextColor(mutedColor)
         txtVacationCountdown.alpha = 0.85f
+        txtNextOffStreak.setTextColor(mutedColor)
+        txtNextOffStreak.alpha = 0.72f
 
         txtStampCaption.setTextColor(mutedColor)
         btnOptionsToggle.setTextColor(primaryColor)
@@ -780,6 +894,7 @@ class NativeStampView(
             null,
             null
         )
+        updateDayExtrasButton()
 
         val borderHex = UiStyleHelper.borderHex(context)
         val mutedHex = UiStyleHelper.textMutedHex(context)
@@ -811,14 +926,8 @@ class NativeStampView(
         btnAllBulletins.setTextColor(accentColor)
         txtBulletinLatestTitle.setTextColor(strongColor)
         txtBulletinLatestMeta.setTextColor(mutedColor)
-        bulletinUnreadDot.background = GradientDrawable().apply {
-            shape = GradientDrawable.OVAL
-            setColor(accentColor)
-        }
-        imgBulletinIcon.setImageDrawable(
-            UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_bulletin_megaphone, infoFgHex, 20)
-        )
-        imgBulletinIcon.background = UiStyleHelper.hairlineBg(context, infoBgHex, 10f, infoBdHex)
+        bulletinUnreadDot.background = UiStyleHelper.ovalBg(accentColor)
+        applyBulletinBadgeStyle(currentLatestBulletinDeadline)
         imgBulletinChevron.setImageDrawable(
             UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_chevron_small, mutedHex)
         )
@@ -1102,11 +1211,14 @@ class NativeStampView(
     }
 
     private fun updateLocalizedLabels() {
+        txtScreenTitle.text = DemoModeHelper.str(context, R.string.nav_stamp)
+        btnMenu.contentDescription = DemoModeHelper.str(context, R.string.cd_more_actions)
         txtTodayCaption.text = DemoModeHelper.str(context, R.string.ui_c6fe4149)
         txtStampCaption.text = DemoModeHelper.str(context, R.string.ui_9739d358)
         txtCommentLabel.text = DemoModeHelper.str(context, R.string.ui_07970f68)
         editComment.hint = DemoModeHelper.str(context, R.string.ui_168fad48)
         btnForgotten.text = DemoModeHelper.str(context, R.string.ui_b92978a4)
+        updateDayExtrasButton()
         txtLatestCaption.text = DemoModeHelper.str(context, R.string.ui_d5cddb57)
         btnShowMore.text = DemoModeHelper.str(context, R.string.ui_942d7be7)
         txtBulletinsCaption.text = DemoModeHelper.str(context, R.string.ui_12952415)
@@ -1117,13 +1229,106 @@ class NativeStampView(
         updateOptionsToggleText()
     }
 
+    internal fun resolveDayExtrasTargetDate(state: StampingPageState?): LocalDate {
+        if (state != null) {
+            if (state.nextDirection.equals("OUT", ignoreCase = true)) {
+                state.latestStamps.firstOrNull { it.isIn }
+                    ?.let { parseStampRowDateTime(it)?.toLocalDate() }
+                    ?.let { return it }
+            }
+            val completed = detectCompletedShiftToday(state)
+            if (completed != null && !completed.displayedShiftIsUpcomingLater) {
+                return completed.inDt.toLocalDate()
+            }
+        }
+        return LocalDate.now()
+    }
+
+    internal fun updateDayExtrasButton() {
+        val hasAccount = DemoModeHelper.isDemoEnabled(context) || UrlNormalizer.getSavedBaseUrl(context).isNotBlank()
+        if (!hasAccount) {
+            btnDayExtrasWrap.visibility = View.GONE
+            txtDayExtrasSummary.visibility = View.GONE
+            return
+        }
+        btnDayExtrasWrap.visibility = View.VISIBLE
+        val targetDate = resolveDayExtrasTargetDate(currentState)
+        val note = DayNotesManager.getNote(context, targetDate)
+        val comp = DayNotesManager.getCompensation(context, targetDate)
+        val hasAny = comp != null || note.isNotEmpty()
+        val en = DemoModeHelper.isEnglish(context)
+        val headerBtn = UiStyleHelper.headerCellHex(context)
+        val ringBgHex = UiStyleHelper.heroStartHex(context)
+        val fgHex = when {
+            comp != null -> UiStyleHelper.compensationDotHex(context)
+            note.isNotEmpty() -> UiStyleHelper.commentDotHex(context)
+            else -> UiStyleHelper.accentHex(context)
+        }
+        val fgColor = UiStyleHelper.parseColorCached(fgHex)
+        val strokeHex = if (hasAny) {
+            String.format(java.util.Locale.US, "#%08X", ColorUtils.setAlphaComponent(fgColor, 140))
+        } else {
+            UiStyleHelper.borderHex(context)
+        }
+        btnDayExtras.setImageDrawable(
+            UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_day_note, fgHex, 18)
+        )
+        btnDayExtras.background = UiStyleHelper.rippleHairlineBg(context, headerBtn, 99f, strokeHex = strokeHex)
+
+        if (hasAny) {
+            dayExtrasDot.background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(fgColor)
+                setStroke(dp(1).coerceAtLeast(1), UiStyleHelper.parseColorCached(ringBgHex))
+            }
+            dayExtrasDot.visibility = View.VISIBLE
+            val summaryText = when {
+                comp != null && note.isNotEmpty() -> {
+                    val compStr = ShiftAllowanceHelper.formatEuros(comp.amountEuros, en)
+                    "$compStr • ${DemoModeHelper.str(context, R.string.stamp_day_extras_note_short)}"
+                }
+                comp != null -> {
+                    val compStr = ShiftAllowanceHelper.formatEuros(comp.amountEuros, en)
+                    DemoModeHelper.str(context, R.string.day_comp_card_prefix, compStr)
+                }
+                else -> {
+                    val shortNote = if (note.length > 26) note.take(26) + "…" else note
+                    DemoModeHelper.str(context, R.string.day_note_prefix, shortNote)
+                }
+            }
+            val dotPx = dp(7)
+            val summaryDot = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(fgColor)
+                setBounds(0, 0, dotPx, dotPx)
+            }
+            txtDayExtrasSummary.text = summaryText
+            txtDayExtrasSummary.setTextColor(fgColor)
+            txtDayExtrasSummary.setCompoundDrawables(summaryDot, null, null, null)
+            txtDayExtrasSummary.visibility = View.VISIBLE
+            btnDayExtras.contentDescription = summaryText
+        } else {
+            dayExtrasDot.visibility = View.GONE
+            txtDayExtrasSummary.visibility = View.GONE
+            btnDayExtras.contentDescription = DemoModeHelper.str(context, R.string.stamp_day_extras_btn)
+        }
+    }
+
     private fun updateVacationCountdownView() {
         val txt = formatVacationCountdownText(cachedVacationCountdown)
         if (txt != null) {
             txtVacationCountdown.text = txt
             txtVacationCountdown.visibility = View.VISIBLE
+            txtNextOffStreak.visibility = View.GONE
         } else {
             txtVacationCountdown.visibility = View.GONE
+            val offTxt = formatNextOffStreakText(cachedNextOffStreak)
+            if (offTxt != null) {
+                txtNextOffStreak.text = offTxt
+                txtNextOffStreak.visibility = View.VISIBLE
+            } else {
+                txtNextOffStreak.visibility = View.GONE
+            }
         }
     }
 
@@ -1295,6 +1500,7 @@ class NativeStampView(
             updateWorkingStatusPill(comp)
             updateVacationCountdownView()
             updateOptionsToggleText()
+            updateDayExtrasButton()
             return
         }
         lastRenderedState = state
@@ -1343,6 +1549,7 @@ class NativeStampView(
             cachedWorkShifts = demoShifts
             cachedNextShiftModel = findNextUpcomingShiftModel(demoShifts, allowDiskFallback = false)
             cachedVacationCountdown = findUpcomingVacationCountdown(demoShifts, allowDiskFallback = false)
+            cachedNextOffStreak = findNextOffStreak(demoShifts, allowDiskFallback = false)
             currentBulletins = DemoModeHelper.generateDemoBulletins(context)
             renderBulletinsCard()
             val demoState = buildDemoState()
@@ -1364,7 +1571,9 @@ class NativeStampView(
             txtPeriodBalance.visibility = View.GONE
             txtNextShift.visibility = View.GONE
             cachedVacationCountdown = null
+            cachedNextOffStreak = null
             txtVacationCountdown.visibility = View.GONE
+            txtNextOffStreak.visibility = View.GONE
             txtShiftTimes.visibility = View.VISIBLE
             txtShiftTimes.alpha = 1f
             txtShiftTimes.setTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.textStrongHex(context)))
@@ -1376,6 +1585,8 @@ class NativeStampView(
             txtShiftDetails.visibility = View.GONE
             txtShiftDetails.alpha = 1f
             shiftHeroDivider.visibility = View.GONE
+            btnDayExtrasWrap.visibility = View.GONE
+            txtDayExtrasSummary.visibility = View.GONE
             lastRenderedState = null
             currentBulletins = emptyList()
             bulletinsCard.visibility = View.GONE
@@ -1412,15 +1623,19 @@ class NativeStampView(
                     val b = PeriodBalanceManager.computeCurrentPeriodBalance(context)
                     val nm = cachedNextShiftModel ?: findNextUpcomingShiftModel(cachedWorkShifts, allowDiskFallback = true)
                     val vc = cachedVacationCountdown ?: findUpcomingVacationCountdown(cachedWorkShifts, allowDiskFallback = true)
-                    Triple(b, nm, vc)
+                    val no = cachedNextOffStreak ?: findNextOffStreak(cachedWorkShifts, allowDiskFallback = true)
+                    arrayOf<Any?>(b, nm, vc, no)
                 }
                 if (SessionCookieStore.sessionEpoch != epoch) return@launch
-                cachedPeriodBalance = bal.first
-                if (cachedNextShiftModel == null && bal.second != null) {
-                    cachedNextShiftModel = bal.second
+                cachedPeriodBalance = bal[0] as? PeriodBalanceResult
+                if (cachedNextShiftModel == null && bal[1] != null) {
+                    cachedNextShiftModel = bal[1] as? NextShiftDisplayModel
                 }
-                if (cachedVacationCountdown == null && bal.third != null) {
-                    cachedVacationCountdown = bal.third
+                if (cachedVacationCountdown == null && bal[2] != null) {
+                    cachedVacationCountdown = bal[2] as? VacationCountdownModel
+                }
+                if (cachedNextOffStreak == null && bal[3] != null) {
+                    cachedNextOffStreak = bal[3] as? NextOffStreakModel
                 }
                 renderStateIfChanged(existing)
             }
@@ -1447,7 +1662,8 @@ class NativeStampView(
                     currentBulletins
                 }
                 val vacCd = findUpcomingVacationCountdown(shifts, allowDiskFallback = false)
-                arrayOf<Any?>(diskState, diskMs, nextShift, bal, shifts, cachedBuls, vacCd)
+                val nextOff = findNextOffStreak(shifts, allowDiskFallback = false)
+                arrayOf<Any?>(diskState, diskMs, nextShift, bal, shifts, cachedBuls, vacCd, nextOff)
             }
             if (SessionCookieStore.sessionEpoch != epoch) return@launch
 
@@ -1455,6 +1671,7 @@ class NativeStampView(
             cachedAtMs = (diskResult[1] as? Long) ?: 0L
             cachedNextShiftModel = diskResult[2] as? NextShiftDisplayModel
             cachedVacationCountdown = diskResult[6] as? VacationCountdownModel
+            cachedNextOffStreak = diskResult[7] as? NextOffStreakModel
             cachedPeriodBalance = diskResult[3] as? PeriodBalanceResult
             @Suppress("UNCHECKED_CAST")
             cachedWorkShifts = diskResult[4] as? List<WorkShift>
@@ -1612,6 +1829,7 @@ class NativeStampView(
         updateVacationCountdownView()
 
         updateOptionsToggleText()
+        updateDayExtrasButton()
 
         val isOutNext = state.nextDirection.equals("OUT", ignoreCase = true)
         btnPunch.isEnabled = !isSubmitting && (state.nextDirection == "IN" || state.nextDirection == "OUT")
@@ -1945,7 +2163,7 @@ class NativeStampView(
                     val btnOk = Button(context).apply {
                         text = DemoModeHelper.str(context, R.string.common_ok)
                         isAllCaps = false
-                        setTextColor(Color.WHITE)
+                        setTextColor(UiStyleHelper.onAccentColor())
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
                         setTypeface(typeface, Typeface.BOLD)
                         background = UiStyleHelper.primaryButtonBg(context, 12f)
@@ -1987,6 +2205,14 @@ class NativeStampView(
         MainActivity.refreshStampUnreadBadge(context)
     }
 
+    private fun applyBulletinBadgeStyle(parsedDeadline: PeriodRequestDeadline?) {
+        val (bgHex, bdHex, fgHex) = UiStyleHelper.resolveDeadlineBadgeColors(context, parsedDeadline?.deadlineDate)
+        imgBulletinIcon.setImageDrawable(
+            UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_bulletin_megaphone, fgHex, 20)
+        )
+        imgBulletinIcon.background = UiStyleHelper.hairlineBg(context, bgHex, 10f, bdHex)
+    }
+
     private fun renderBulletinsCard() {
         renderAppBulletinsCard()
         val items = NativeBulletinsSheet.filterVisibleBulletins(context, currentBulletins)
@@ -2012,6 +2238,8 @@ class NativeStampView(
         } else {
             null
         }
+        currentLatestBulletinDeadline = parsedDeadline
+        applyBulletinBadgeStyle(parsedDeadline)
         val tapHint = DemoModeHelper.str(context, R.string.ui_62d564a9)
         val metaLead = if (parsedDeadline != null) {
             val startFmt = if (parsedDeadline.periodStart.year == parsedDeadline.periodEnd.year) {

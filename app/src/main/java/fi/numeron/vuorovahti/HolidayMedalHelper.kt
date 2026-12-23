@@ -13,6 +13,7 @@ import android.widget.LinearLayout.VERTICAL
 import android.widget.TextView
 import java.time.DayOfWeek
 import java.time.LocalDate
+import java.time.ZoneId
 import java.time.temporal.TemporalAdjusters
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
@@ -24,7 +25,7 @@ import java.util.concurrent.atomic.AtomicLong
  */
 object HolidayMedalHelper {
 
-    private const val MAX_STREAK_LOOKBACK_YEARS = 8
+    private const val MAX_STREAK_LOOKBACK_YEARS = 30
     private const val MAX_YEAR_CACHE_SIZE = 24
 
     enum class HolidayKind {
@@ -40,11 +41,14 @@ object HolidayMedalHelper {
         NIGHT_VETERAN,
         MARATHON_STREAK,
         SINGLE_OFF_GRIND,
-        QUICK_TURNAROUND,
         IRON_HEALTH,
         UNIT_NOMAD,
         RESCUE_ANGEL,
-        ROAD_RUNNER
+        ROAD_RUNNER,
+        BETWEEN_HOLIDAYS,
+        WEEKEND_WARRIOR,
+        TIME_TRAVELER,
+        DST_TIME_TRAVELER
     }
 
     enum class MedalTier(val level: Int) {
@@ -70,13 +74,17 @@ object HolidayMedalHelper {
 
     private val cacheVersion = AtomicLong(1L)
     private val yearCache = ConcurrentHashMap<String, YearMedalSummary>()
+    private val lastKnownYearCache = ConcurrentHashMap<String, YearMedalSummary>()
 
     val version: Long
         get() = cacheVersion.get()
 
-    fun invalidateCache() {
+    fun invalidateCache(clearFallback: Boolean = false) {
         cacheVersion.incrementAndGet()
         yearCache.clear()
+        if (clearFallback) {
+            lastKnownYearCache.clear()
+        }
     }
 
 
@@ -103,7 +111,8 @@ object HolidayMedalHelper {
     fun isHolidayMedalCandidateDate(date: LocalDate): Boolean {
         val m = date.monthValue
         val d = date.dayOfMonth
-        if (m == 12 && (d == 6 || d in 24..26 || d == 31)) return true
+        if (m == 12 && (d == 6 || d in 24..31)) return true
+        if ((m == 3 || m == 10) && d in 24..30 && date.dayOfWeek == DayOfWeek.SATURDAY) return true
         if (m == 1 && d == 1) return true
         if (m == 2 && d == 29) return true
         if ((m == 4 && d == 30) || (m == 5 && d == 1)) return true
@@ -257,12 +266,17 @@ object HolidayMedalHelper {
         if (yearCache.size >= MAX_YEAR_CACHE_SIZE) {
             yearCache.clear()
         }
+        if (lastKnownYearCache.size >= MAX_YEAR_CACHE_SIZE) {
+            lastKnownYearCache.clear()
+        }
         yearCache[cacheKey] = summary
+        lastKnownYearCache["$year|$isDemo"] = summary
         return summary
     }
 
     internal fun evaluateHolidayYearSummary(
         year: Int,
+        zone: ZoneId = ZoneId.of("Europe/Helsinki"),
         monthProvider: (Int, Int) -> MonthDisplayData?
     ): YearMedalSummary {
         fun getCachedMonth(y: Int, m: Int): MonthDisplayData? = monthProvider(y, m)
@@ -485,6 +499,126 @@ object HolidayMedalHelper {
             dateMedals[LocalDate.of(year, 2, 29)] = leapMedal
         }
 
+        // Välipäivien selviytyjä (27.–30.12., >= 2 työpäivää, ei vuosilomaa välipäivinä)
+        val decForExtra = getCachedMonth(year, 12)
+        if (decForExtra != null && decForExtra.days.isNotEmpty()) {
+            var hasVacInBetween = false
+            val workedBetweenDates = ArrayList<LocalDate>(4)
+            for (dNum in 27..30) {
+                val d = LocalDate.of(year, 12, dNum)
+                val day = decForExtra.days[d]
+                if (day != null && day.absences.any { it.kind == "vacation" }) {
+                    hasVacInBetween = true
+                    break
+                }
+                val directWorked = day?.shifts?.isNotEmpty() == true
+                val overnightInto27 = dNum == 27 &&
+                    decForExtra.days[LocalDate.of(year, 12, 26)]?.shifts?.any { ShiftDomainUtils.isOvernightShift(it) } == true
+                if (directWorked || overnightInto27) {
+                    workedBetweenDates.add(d)
+                }
+            }
+            if (!hasVacInBetween && workedBetweenDates.size >= 2) {
+                val tier = tierForThresholds(workedBetweenDates.size, bronze = 2, silver = 3, gold = 4)!!
+                val betweenMedal = HolidayMedal(
+                    kind = HolidayKind.BETWEEN_HOLIDAYS,
+                    tier = tier,
+                    year = year,
+                    streakYears = 0,
+                    startYear = year,
+                    metricValue = workedBetweenDates.size
+                )
+                earnedMedals.add(betweenMedal)
+                for (d in workedBetweenDates) {
+                    dateMedals.putIfAbsent(d, betweenMedal)
+                }
+            }
+
+            // Aikamatkaaja (yövuoro 31.12. -> 1.1.)
+            val dec31Overnight = decForExtra.days[dec31]?.shifts?.any { ShiftDomainUtils.isOvernightShift(it) } == true
+            if (dec31Overnight) {
+                val timeMedal = HolidayMedal(
+                    kind = HolidayKind.TIME_TRAVELER,
+                    tier = MedalTier.GOLD,
+                    year = year,
+                    streakYears = 0,
+                    startYear = year,
+                    metricValue = 1
+                )
+                earnedMedals.add(timeMedal)
+                dateMedals.putIfAbsent(dec31, timeMedal)
+            }
+        }
+
+        // Viikonloppusoturi (peräkkäiset työviikonloput vuoden aikana)
+        var sat = LocalDate.of(year, 1, 1).with(TemporalAdjusters.nextOrSame(DayOfWeek.SATURDAY))
+        var curWkndStreak = 0
+        var bestWkndStreak = 0
+        while (sat.year == year) {
+            val sun = sat.plusDays(1)
+            val fri = sat.minusDays(1)
+            val satMd = getCachedMonth(sat.year, sat.monthValue)?.takeIf { it.days.isNotEmpty() }
+            val sunMd = getCachedMonth(sun.year, sun.monthValue)?.takeIf { it.days.isNotEmpty() }
+            if (satMd == null && sunMd == null) {
+                curWkndStreak = 0
+            } else {
+                val friMd = getCachedMonth(fri.year, fri.monthValue)
+                val workedSat = satMd?.days?.get(sat)?.shifts?.isNotEmpty() == true
+                val workedSun = sunMd?.days?.get(sun)?.shifts?.isNotEmpty() == true
+                val workedFriNight = friMd?.days?.get(fri)?.shifts?.any { ShiftDomainUtils.isOvernightShift(it) } == true
+                if (workedSat || workedSun || workedFriNight) {
+                    curWkndStreak++
+                    if (curWkndStreak > bestWkndStreak) bestWkndStreak = curWkndStreak
+                } else {
+                    curWkndStreak = 0
+                }
+            }
+            sat = sat.plusWeeks(1)
+        }
+        tierForThresholds(bestWkndStreak, bronze = 3, silver = 4, gold = 5)?.let { tier ->
+            earnedMedals.add(
+                HolidayMedal(
+                    kind = HolidayKind.WEEKEND_WARRIOR,
+                    tier = tier,
+                    year = year,
+                    streakYears = 0,
+                    startYear = year,
+                    metricValue = bestWkndStreak
+                )
+            )
+        }
+
+        // Kellonsiirtomatkaaja (yövuoro kellojen siirtoyönä)
+        val dstDates = LinkedHashSet<LocalDate>()
+        for (m in 1..12) {
+            val md = getCachedMonth(year, m) ?: continue
+            for ((date, day) in md.days) {
+                if (date.year != year || day.shifts.isEmpty()) continue
+                val crossesDst = day.shifts.any { sh ->
+                    if (!ShiftDomainUtils.isOvernightShift(sh)) return@any false
+                    val (sZdt, eZdt) = ShiftDomainUtils.resolveShiftZonedBounds(date, sh.startMinutes, sh.endMinutes, zone)
+                    sZdt.offset != eZdt.offset
+                }
+                if (crossesDst) {
+                    dstDates.add(date)
+                }
+            }
+        }
+        if (dstDates.isNotEmpty()) {
+            val dstMedal = HolidayMedal(
+                kind = HolidayKind.DST_TIME_TRAVELER,
+                tier = if (dstDates.size >= 2) MedalTier.GOLD else MedalTier.SILVER,
+                year = year,
+                streakYears = 0,
+                startYear = year,
+                metricValue = dstDates.size
+            )
+            earnedMedals.add(dstMedal)
+            for (d in dstDates) {
+                dateMedals.putIfAbsent(d, dstMedal)
+            }
+        }
+
         return YearMedalSummary(
             year = year,
             medals = earnedMedals,
@@ -505,7 +639,6 @@ object HolidayMedalHelper {
         unitsCount: Int = 0,
         longestWorkStreakDays: Int = 0,
         longestSingleOffStreakDays: Int = 0,
-        shortRestCount: Int = 0,
         compensationCount: Int = 0,
         commuteTotalKm: Double = 0.0
     ): List<HolidayMedal> {
@@ -548,7 +681,7 @@ object HolidayMedalHelper {
                 )
             )
         }
-        tierForThresholds(longestSingleOffStreakDays, bronze = 6, silver = 8, gold = 10)?.let { tier ->
+        tierForThresholds(longestSingleOffStreakDays, bronze = 9, silver = 10, gold = 11)?.let { tier ->
             result.add(
                 HolidayMedal(
                     kind = HolidayKind.SINGLE_OFF_GRIND,
@@ -557,18 +690,6 @@ object HolidayMedalHelper {
                     streakYears = 0,
                     startYear = year,
                     metricValue = longestSingleOffStreakDays
-                )
-            )
-        }
-        tierForThresholds(shortRestCount, bronze = 5, silver = 10, gold = 15)?.let { tier ->
-            result.add(
-                HolidayMedal(
-                    kind = HolidayKind.QUICK_TURNAROUND,
-                    tier = tier,
-                    year = year,
-                    streakYears = 0,
-                    startYear = year,
-                    metricValue = shortRestCount
                 )
             )
         }
@@ -635,7 +756,7 @@ object HolidayMedalHelper {
         if (!isHolidayMedalCandidateDate(date)) return null
         val isDemo = DemoModeHelper.isDemoEnabled(context)
         val cacheKey = "${date.year}|$isDemo|${cacheVersion.get()}"
-        val summary = yearCache[cacheKey] ?: return null
+        val summary = yearCache[cacheKey] ?: lastKnownYearCache["${date.year}|$isDemo"] ?: return null
         return summary.dateMedals[date]
     }
 
@@ -677,11 +798,14 @@ object HolidayMedalHelper {
             HolidayKind.NIGHT_VETERAN -> R.string.medal_night_vet_title
             HolidayKind.MARATHON_STREAK -> R.string.medal_marathon_title
             HolidayKind.SINGLE_OFF_GRIND -> R.string.medal_single_off_title
-            HolidayKind.QUICK_TURNAROUND -> R.string.medal_turnaround_title
             HolidayKind.IRON_HEALTH -> R.string.medal_iron_health_title
             HolidayKind.UNIT_NOMAD -> R.string.medal_unit_nomad_title
             HolidayKind.RESCUE_ANGEL -> R.string.medal_rescue_angel_title
             HolidayKind.ROAD_RUNNER -> R.string.medal_road_runner_title
+            HolidayKind.BETWEEN_HOLIDAYS -> R.string.medal_between_holidays_title
+            HolidayKind.WEEKEND_WARRIOR -> R.string.medal_weekend_warrior_title
+            HolidayKind.TIME_TRAVELER -> R.string.medal_time_traveler_title
+            HolidayKind.DST_TIME_TRAVELER -> R.string.medal_dst_traveler_title
         }
         return DemoModeHelper.str(context, resId)
     }
@@ -705,13 +829,20 @@ object HolidayMedalHelper {
             HolidayKind.NIGHT_VETERAN -> DemoModeHelper.str(context, R.string.medal_night_vet_sub, medal.metricValue)
             HolidayKind.MARATHON_STREAK -> DemoModeHelper.str(context, R.string.medal_marathon_sub, medal.metricValue)
             HolidayKind.SINGLE_OFF_GRIND -> DemoModeHelper.str(context, R.string.medal_single_off_sub, medal.metricValue)
-            HolidayKind.QUICK_TURNAROUND -> DemoModeHelper.str(context, R.string.medal_turnaround_sub, medal.metricValue)
             HolidayKind.IRON_HEALTH -> DemoModeHelper.str(context, R.string.medal_iron_health_sub, medal.metricValue)
             HolidayKind.UNIT_NOMAD -> DemoModeHelper.str(context, R.string.medal_unit_nomad_sub, medal.metricValue)
             HolidayKind.RESCUE_ANGEL -> DemoModeHelper.str(context, R.string.medal_rescue_angel_sub, medal.metricValue)
             HolidayKind.ROAD_RUNNER -> {
                 val kmStr = String.format(Locale.US, "%,d", medal.metricValue).replace(",", " ")
                 DemoModeHelper.str(context, R.string.medal_road_runner_sub, kmStr)
+            }
+            HolidayKind.BETWEEN_HOLIDAYS -> DemoModeHelper.str(context, R.string.medal_between_holidays_sub, medal.metricValue)
+            HolidayKind.WEEKEND_WARRIOR -> DemoModeHelper.str(context, R.string.medal_weekend_warrior_sub, medal.metricValue)
+            HolidayKind.TIME_TRAVELER -> DemoModeHelper.str(context, R.string.medal_time_traveler_sub, medal.year, medal.year + 1)
+            HolidayKind.DST_TIME_TRAVELER -> if (medal.metricValue == 1) {
+                DemoModeHelper.str(context, R.string.medal_dst_traveler_sub_one)
+            } else {
+                DemoModeHelper.str(context, R.string.medal_dst_traveler_sub, medal.metricValue)
             }
         }
     }
@@ -734,7 +865,6 @@ object HolidayMedalHelper {
         HolidayKind.NIGHT_VETERAN,
         HolidayKind.MARATHON_STREAK,
         HolidayKind.SINGLE_OFF_GRIND,
-        HolidayKind.QUICK_TURNAROUND,
         HolidayKind.UNIT_NOMAD,
         HolidayKind.RESCUE_ANGEL -> "${medal.metricValue}"
         else -> "${medal.streakYears}"

@@ -16,7 +16,6 @@ import android.graphics.drawable.GradientDrawable
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
-import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.LinearLayout.HORIZONTAL
 import android.widget.LinearLayout.LayoutParams
@@ -34,6 +33,7 @@ import kotlinx.coroutines.coroutineScope
 import java.io.File
 import java.io.FileOutputStream
 import java.time.LocalDate
+import java.time.YearMonth
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.cos
@@ -51,33 +51,76 @@ object YearlyShowcaseHelper {
 
     private val isSharingYearCard = AtomicBoolean(false)
 
+    private data class CareerUnitStat(
+        val unitName: String,
+        val workedDays: Int,
+        val totalMinutes: Int
+    )
+
+    private data class HofRecordRow(
+        val dotHex: String,
+        val label: String,
+        val value: String,
+        val highlight: CalendarFocusHighlight? = null
+    )
+
     private data class HallOfFameData(
         val trackedYearsCount: Int,
         val firstYear: Int,
         val lastYear: Int,
         val totalCoveredMonths: Int,
         val totalWorkedDays: Int,
+        val totalSickDays: Int,
+        val totalOtherAbsenceDays: Int,
         val totalShifts: Int,
         val totalMinutes: Int,
         val totalMorning: Int,
         val totalEvening: Int,
         val totalNight: Int,
+        val yearlyMinutes: List<Pair<Int, Int>>,
+        val yearlyShifts: List<Pair<Int, Int>>,
+        val weekdayWorkedDays: IntArray,
+        val weekdayMinutes: IntArray,
+        val hourlyMinutes: IntArray,
+        val units: List<CareerUnitStat>,
+        val allowances: YearlyReportExtrasHelper.YearlyAllowanceBreakdown?,
         val totalCommuteKm: Double,
         val totalHolidaysWorked: Int,
         val bestWorkStreakDays: Int,
         val bestWorkStreakYear: Int,
+        val bestWorkStreakDate: LocalDate?,
+        val bestWorkStreakEndDate: LocalDate?,
+        val bestSingleOffStreakWorkDays: Int,
+        val bestSingleOffStreakSingleOffs: Int,
+        val bestSingleOffStreakYear: Int,
+        val bestSingleOffStreakDate: LocalDate?,
+        val bestSingleOffStreakEndDate: LocalDate?,
         val bestOffStreakDays: Int,
         val bestOffStreakYear: Int,
+        val bestOffStreakDate: LocalDate?,
+        val bestOffStreakEndDate: LocalDate?,
         val busiestMonthMinutes: Int,
         val busiestMonthIndex: Int?,
         val busiestMonthYear: Int,
         val longestDayMinutes: Int,
         val longestDayDate: LocalDate?,
+        val shortestDayMinutes: Int,
+        val shortestDayDate: LocalDate?,
+        val totalShortRestCount: Int,
+        val shortestRestMinutes: Int?,
+        val shortestRestDate: LocalDate?,
+        val shortestRestPrevDate: LocalDate?,
+        val totalFreeWeekends: Int,
+        val totalCoveredWeekends: Int,
+        val earliestStartMinutes: Int?,
+        val latestEndMinutes: Int?,
+        val latestEndWasOvernight: Boolean,
         val mostNightsInYear: Int,
         val mostNightsYear: Int,
-        val topUnitName: String?,
-        val topUnitDays: Int,
-        val distinctUnitsCount: Int,
+        val requestHits: YearlyInsightsHelper.RequestHitStats?,
+        val careerProfileKind: YearlyFunStatsHelper.ProfileKind,
+        val careerProfileM1: Int,
+        val careerProfileM2: Int,
         val careerMedals: List<HolidayMedalHelper.HolidayMedal>
     )
 
@@ -98,7 +141,10 @@ object YearlyShowcaseHelper {
         val prefs = appCtx.numeronPrefs()
         val kmPref = prefs.getString(if (isDemo) "demo_unit_commute_km_json" else "unit_commute_km_json", "").orEmpty().hashCode()
         val mergePref = prefs.getString(if (isDemo) "demo_unit_merge_map_json" else "unit_merge_map_json", "").orEmpty().hashCode()
-        val cacheKey = "$currentYear|$isDemo|$en|${HolidayMedalHelper.version}|${DayNotesManager.version}|${NumeronCacheStore.monthCacheVersion}|${YearlyArchiveStore.version}|$kmPref|$mergePref"
+        val salHistPref = prefs.getString(if (isDemo) "demo_allowance_salary_history_json" else "allowance_salary_history_json", "").orEmpty().hashCode()
+        val salValPref = prefs.getString(if (isDemo) "demo_allowance_salary_value" else "allowance_salary_value", "").orEmpty().hashCode()
+        val reqTs = ShiftRequestsHelper.getRequestsCacheTimestamp(appCtx)
+        val cacheKey = "$currentYear|$isDemo|$en|${HolidayMedalHelper.version}|${DayNotesManager.version}|${NumeronCacheStore.monthCacheVersion}|${YearlyArchiveStore.version}|$kmPref|$mergePref|$salHistPref|$salValPref|$reqTs"
         synchronized(hofCacheLock) {
             if (cachedHofKey == cacheKey) {
                 return@coroutineScope cachedHofData
@@ -111,6 +157,8 @@ object YearlyShowcaseHelper {
         var lastYear = 0
         var totalCoveredMonths = 0
         var totalWorkedDays = 0
+        var totalSickDays = 0
+        var totalOtherAbsenceDays = 0
         var totalShifts = 0
         var totalMinutes = 0
         var totalMorning = 0
@@ -119,19 +167,59 @@ object YearlyShowcaseHelper {
         var totalCommuteKm = 0.0
         var totalHolidays = 0
 
+        val yearlyMinutesList = ArrayList<Pair<Int, Int>>()
+        val yearlyShiftsList = ArrayList<Pair<Int, Int>>()
+        val weekdayWorkedDays = IntArray(7)
+        val weekdayMinutes = IntArray(7)
+        val hourlyMinutes = IntArray(24)
+
+        var evMin = 0
+        var niMin = 0
+        var saMin = 0
+        var suMin = 0
+        var hasAnyEuro = false
+        var evEur = 0.0
+        var niEur = 0.0
+        var saEur = 0.0
+        var suEur = 0.0
+        var compCount = 0
+        var compEur = 0.0
+        var weightedBaseRateSum = 0.0
+        var weightedBaseMinutes = 0L
+
         var bestWorkStreak = 0
         var bestWorkStreakYear = 0
+        var bestWorkStreakDate: LocalDate? = null
+        var bestWorkStreakEndDate: LocalDate? = null
+        var bestSingleOffWork = 0
+        var bestSingleOffGaps = 0
+        var bestSingleOffYear = 0
+        var bestSingleOffDate: LocalDate? = null
+        var bestSingleOffEndDate: LocalDate? = null
         var bestOffStreak = 0
         var bestOffStreakYear = 0
+        var bestOffStreakDate: LocalDate? = null
+        var bestOffStreakEndDate: LocalDate? = null
         var busiestMonthMins = 0
         var busiestMonthIdx: Int? = null
         var busiestMonthYear = 0
         var longestDayMins = 0
         var longestDayDate: LocalDate? = null
+        var shortestDayMins = Int.MAX_VALUE
+        var shortestDayDate: LocalDate? = null
+        var totalShortRestCount = 0
+        var shortestRestMinutes: Int? = null
+        var shortestRestDate: LocalDate? = null
+        var shortestRestPrevDate: LocalDate? = null
+        var totalFreeWeekends = 0
+        var totalCoveredWeekends = 0
+        var earliestStartMinutes: Int? = null
+        var latestSameDayEnd: Int? = null
+        var latestOvernightEnd: Int? = null
         var mostNights = 0
         var mostNightsYear = 0
 
-        val unitDaysMap = LinkedHashMap<String, Int>()
+        val unitAggMap = LinkedHashMap<String, Pair<Int, Int>>()
         val bestMedalByKind = LinkedHashMap<HolidayMedalHelper.HolidayKind, HolidayMedalHelper.HolidayMedal>()
 
         val computedPairs = years.map { y ->
@@ -148,28 +236,63 @@ object YearlyShowcaseHelper {
                     unitsCount = rep.units.size,
                     longestWorkStreakDays = rep.funStats?.longestWorkStreakDays ?: 0,
                     longestSingleOffStreakDays = if ((rep.funStats?.longestSingleOffStreakSingleOffs ?: 0) > 0) (rep.funStats?.longestSingleOffStreakWorkDays ?: 0) else 0,
-                    shortRestCount = rep.funStats?.shortRestCount ?: 0,
                     compensationCount = rep.extras?.allowances?.compensationCount ?: 0,
                     commuteTotalKm = yKm
                 )
                 Triple(y, rep, yMedals)
             }
-        }.awaitAll().filterNotNull()
+        }.awaitAll().filterNotNull().sortedBy { it.first }
 
         for ((y, rep, yMedals) in computedPairs) {
-
             trackedYears++
             if (y < firstYear) firstYear = y
             if (y > lastYear) lastYear = y
             totalCoveredMonths += rep.coveredMonths
             totalWorkedDays += rep.workedDays
+            totalSickDays += rep.sickDays
+            totalOtherAbsenceDays += rep.otherAbsenceDays
             totalShifts += rep.totalShifts
             totalMinutes += rep.totalMinutes
             totalMorning += rep.morningCount
             totalEvening += rep.eveningCount
             totalNight += rep.nightCount
-            val yKm = rep.extras?.commuteTotalKm ?: 0.0
-            totalCommuteKm += yKm
+            yearlyMinutesList.add(y to rep.totalMinutes)
+            yearlyShiftsList.add(y to rep.totalShifts)
+
+            rep.extras?.let { ex ->
+                totalCommuteKm += ex.commuteTotalKm
+                for (i in 0 until minOf(7, ex.weekdayWorkedDays.size)) {
+                    weekdayWorkedDays[i] += ex.weekdayWorkedDays[i]
+                }
+                for (i in 0 until minOf(7, ex.weekdayMinutes.size)) {
+                    weekdayMinutes[i] += ex.weekdayMinutes[i]
+                }
+                val al = ex.allowances
+                evMin += al.eveningMinutes
+                niMin += al.nightMinutes
+                saMin += al.saturdayMinutes
+                suMin += al.sundayMinutes
+                if (al.totalAllowanceEuros != null) {
+                    hasAnyEuro = true
+                    evEur += al.eveningEuros ?: 0.0
+                    niEur += al.nightEuros ?: 0.0
+                    saEur += al.saturdayEuros ?: 0.0
+                    suEur += al.sundayEuros ?: 0.0
+                }
+                compCount += al.compensationCount
+                compEur += al.compensationTotalEuros
+                val baseKta = al.baseHourlyRate
+                if (baseKta != null && baseKta > 0.0 && rep.totalMinutes > 0) {
+                    weightedBaseRateSum += baseKta * rep.totalMinutes.toDouble()
+                    weightedBaseMinutes += rep.totalMinutes.toLong()
+                }
+            }
+
+            rep.insights?.let { ins ->
+                for (h in 0 until minOf(24, ins.hourlyMinutes.size)) {
+                    hourlyMinutes[h] += ins.hourlyMinutes[h]
+                }
+            }
 
             if (rep.nightCount > mostNights) {
                 mostNights = rep.nightCount
@@ -177,7 +300,8 @@ object YearlyShowcaseHelper {
             }
 
             for (u in rep.units) {
-                unitDaysMap[u.unitName] = (unitDaysMap[u.unitName] ?: 0) + u.workedDays
+                val cur = unitAggMap[u.unitName]
+                unitAggMap[u.unitName] = ((cur?.first ?: 0) + u.workedDays) to ((cur?.second ?: 0) + u.totalMinutes)
             }
 
             rep.funStats?.let { fs ->
@@ -185,10 +309,21 @@ object YearlyShowcaseHelper {
                 if (fs.longestWorkStreakDays > bestWorkStreak) {
                     bestWorkStreak = fs.longestWorkStreakDays
                     bestWorkStreakYear = y
+                    bestWorkStreakDate = fs.longestWorkStreakStart
+                    bestWorkStreakEndDate = fs.longestWorkStreakEnd
+                }
+                if (fs.longestSingleOffStreakSingleOffs > 0 && fs.longestSingleOffStreakWorkDays > bestSingleOffWork) {
+                    bestSingleOffWork = fs.longestSingleOffStreakWorkDays
+                    bestSingleOffGaps = fs.longestSingleOffStreakSingleOffs
+                    bestSingleOffYear = y
+                    bestSingleOffDate = fs.longestSingleOffStreakStart
+                    bestSingleOffEndDate = fs.longestSingleOffStreakEnd
                 }
                 if (fs.longestOffStreakDays > bestOffStreak) {
                     bestOffStreak = fs.longestOffStreakDays
                     bestOffStreakYear = y
+                    bestOffStreakDate = fs.longestOffStreakStart
+                    bestOffStreakEndDate = fs.longestOffStreakEnd
                 }
                 if (fs.busiestMonth != null && fs.busiestMonthMinutes > busiestMonthMins) {
                     busiestMonthMins = fs.busiestMonthMinutes
@@ -198,6 +333,40 @@ object YearlyShowcaseHelper {
                 if (fs.longestDayMinutes > longestDayMins) {
                     longestDayMins = fs.longestDayMinutes
                     longestDayDate = fs.longestDayDate
+                }
+                if (fs.shortestDayMinutes in 1 until shortestDayMins) {
+                    shortestDayMins = fs.shortestDayMinutes
+                    shortestDayDate = fs.shortestDayDate
+                }
+                totalShortRestCount += fs.shortRestCount
+                fs.shortestRestMinutes?.let { rMin ->
+                    val curShort = shortestRestMinutes
+                    if (curShort == null || rMin < curShort) {
+                        shortestRestMinutes = rMin
+                        shortestRestDate = fs.shortestRestDate
+                        shortestRestPrevDate = fs.shortestRestPrevDate
+                    }
+                }
+                totalFreeWeekends += fs.freeWeekendsCount
+                totalCoveredWeekends += fs.coveredWeekendsCount
+                fs.earliestStartMinutes?.let { sMin ->
+                    val curEarly = earliestStartMinutes
+                    if (curEarly == null || sMin < curEarly) {
+                        earliestStartMinutes = sMin
+                    }
+                }
+                fs.latestEndMinutes?.let { eMin ->
+                    if (fs.latestEndWasOvernight) {
+                        val curNightEnd = latestOvernightEnd
+                        if (curNightEnd == null || eMin > curNightEnd) {
+                            latestOvernightEnd = eMin
+                        }
+                    } else {
+                        val curSameEnd = latestSameDayEnd
+                        if (curSameEnd == null || eMin > curSameEnd) {
+                            latestSameDayEnd = eMin
+                        }
+                    }
                 }
             }
 
@@ -222,11 +391,68 @@ object YearlyShowcaseHelper {
             return@coroutineScope null
         }
 
-        val topUnit = unitDaysMap.entries.maxByOrNull { it.value }
+        val sortedUnits = unitAggMap.entries
+            .map { CareerUnitStat(it.key, it.value.first, it.value.second) }
+            .sortedWith(compareByDescending<CareerUnitStat> { it.totalMinutes }.thenByDescending { it.workedDays })
+
+        val totalAllowMin = evMin + niMin + saMin + suMin
+        val totalAllowEur = if (hasAnyEuro) evEur + niEur + saEur + suEur else null
+        val combinedEur = when {
+            totalAllowEur != null -> totalAllowEur + compEur
+            compEur > 0.0 -> compEur
+            else -> null
+        }
+        val careerAllowances = if (totalAllowMin > 0 || compCount > 0) {
+            val avgBaseKta = if (weightedBaseMinutes > 0L) weightedBaseRateSum / weightedBaseMinutes.toDouble() else null
+            val effKta = if (avgBaseKta != null && weightedBaseMinutes > 0L && combinedEur != null) {
+                avgBaseKta + (combinedEur / (weightedBaseMinutes.toDouble() / 60.0))
+            } else {
+                null
+            }
+            YearlyReportExtrasHelper.YearlyAllowanceBreakdown(
+                eveningMinutes = evMin,
+                nightMinutes = niMin,
+                saturdayMinutes = saMin,
+                sundayMinutes = suMin,
+                totalAllowanceMinutes = totalAllowMin,
+                eveningEuros = if (hasAnyEuro) evEur else null,
+                nightEuros = if (hasAnyEuro) niEur else null,
+                saturdayEuros = if (hasAnyEuro) saEur else null,
+                sundayEuros = if (hasAnyEuro) suEur else null,
+                totalAllowanceEuros = totalAllowEur,
+                compensationCount = compCount,
+                compensationTotalEuros = compEur,
+                combinedEuros = combinedEur,
+                baseHourlyRate = avgBaseKta,
+                effectiveHourlyRate = effKta
+            )
+        } else {
+            null
+        }
+
+        val reqHits = YearlyInsightsHelper.computeRequestHitStats(
+            context = appCtx,
+            rangeStart = LocalDate.of(firstYear, 1, 1),
+            rangeEnd = LocalDate.of(lastYear, 12, 31)
+        )
+
+        val (profKind, profM1, profM2) = YearlyFunStatsHelper.resolveProfileKind(
+            totalShifts = totalShifts,
+            morningCount = totalMorning,
+            eveningCount = totalEvening,
+            nightCount = totalNight,
+            holidaysWorkedCount = totalHolidays,
+            unitsCount = sortedUnits.size,
+            yearsCount = trackedYears
+        )
+
         val sortedMedals = bestMedalByKind.values.sortedWith(
             compareByDescending<HolidayMedalHelper.HolidayMedal> { it.tier.level }
                 .thenBy { it.kind.ordinal }
         )
+
+        val effLatestEnd = latestSameDayEnd ?: latestOvernightEnd
+        val effLatestOvernight = latestSameDayEnd == null && latestOvernightEnd != null
 
         val built = HallOfFameData(
             trackedYearsCount = trackedYears,
@@ -234,27 +460,57 @@ object YearlyShowcaseHelper {
             lastYear = lastYear,
             totalCoveredMonths = totalCoveredMonths,
             totalWorkedDays = totalWorkedDays,
+            totalSickDays = totalSickDays,
+            totalOtherAbsenceDays = totalOtherAbsenceDays,
             totalShifts = totalShifts,
             totalMinutes = totalMinutes,
             totalMorning = totalMorning,
             totalEvening = totalEvening,
             totalNight = totalNight,
+            yearlyMinutes = yearlyMinutesList,
+            yearlyShifts = yearlyShiftsList,
+            weekdayWorkedDays = weekdayWorkedDays,
+            weekdayMinutes = weekdayMinutes,
+            hourlyMinutes = hourlyMinutes,
+            units = sortedUnits,
+            allowances = careerAllowances,
             totalCommuteKm = totalCommuteKm,
             totalHolidaysWorked = totalHolidays,
             bestWorkStreakDays = bestWorkStreak,
             bestWorkStreakYear = bestWorkStreakYear,
+            bestWorkStreakDate = bestWorkStreakDate,
+            bestWorkStreakEndDate = bestWorkStreakEndDate,
+            bestSingleOffStreakWorkDays = bestSingleOffWork,
+            bestSingleOffStreakSingleOffs = bestSingleOffGaps,
+            bestSingleOffStreakYear = bestSingleOffYear,
+            bestSingleOffStreakDate = bestSingleOffDate,
+            bestSingleOffStreakEndDate = bestSingleOffEndDate,
             bestOffStreakDays = bestOffStreak,
             bestOffStreakYear = bestOffStreakYear,
+            bestOffStreakDate = bestOffStreakDate,
+            bestOffStreakEndDate = bestOffStreakEndDate,
             busiestMonthMinutes = busiestMonthMins,
             busiestMonthIndex = busiestMonthIdx,
             busiestMonthYear = busiestMonthYear,
             longestDayMinutes = longestDayMins,
             longestDayDate = longestDayDate,
+            shortestDayMinutes = if (shortestDayMins == Int.MAX_VALUE) 0 else shortestDayMins,
+            shortestDayDate = shortestDayDate,
+            totalShortRestCount = totalShortRestCount,
+            shortestRestMinutes = shortestRestMinutes,
+            shortestRestDate = shortestRestDate,
+            shortestRestPrevDate = shortestRestPrevDate,
+            totalFreeWeekends = totalFreeWeekends,
+            totalCoveredWeekends = totalCoveredWeekends,
+            earliestStartMinutes = earliestStartMinutes,
+            latestEndMinutes = effLatestEnd,
+            latestEndWasOvernight = effLatestOvernight,
             mostNightsInYear = mostNights,
             mostNightsYear = mostNightsYear,
-            topUnitName = topUnit?.key,
-            topUnitDays = topUnit?.value ?: 0,
-            distinctUnitsCount = unitDaysMap.size,
+            requestHits = reqHits,
+            careerProfileKind = profKind,
+            careerProfileM1 = profM1,
+            careerProfileM2 = profM2,
             careerMedals = sortedMedals
         )
         synchronized(hofCacheLock) {
@@ -264,7 +520,20 @@ object YearlyShowcaseHelper {
         built
     }
 
-    fun showHallOfFameDialog(context: Context) {
+    fun showHallOfFameDialog(
+        context: Context,
+        initialScrollY: Int = 0,
+        onOpenCalendarHighlight: ((CalendarFocusHighlight, Int) -> Unit)? = null
+    ) {
+        val mainAct = MainActivity.findIn(context)
+        val openHighlightCallback: ((CalendarFocusHighlight, Int) -> Unit)? = onOpenCalendarHighlight
+            ?: mainAct?.let { act ->
+                { hl, savedScroll ->
+                    act.openCalendarHighlight(hl) {
+                        showHallOfFameDialog(context, initialScrollY = savedScroll)
+                    }
+                }
+            }
         fun dp(v: Int): Int = context.dp(v)
 
         val appCtx = context.applicationContext
@@ -315,9 +584,9 @@ object YearlyShowcaseHelper {
             }
         )
 
-        val maxScrollH = (context.resources.displayMetrics.heightPixels * 0.66f)
+        val maxScrollH = (context.resources.displayMetrics.heightPixels * 0.78f)
             .toInt()
-            .coerceAtLeast(dp(320))
+            .coerceAtLeast(dp(340))
         val scroll = object : ScrollView(context) {
             override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
                 super.onMeasure(widthMeasureSpec, MeasureSpec.makeMeasureSpec(maxScrollH, MeasureSpec.AT_MOST))
@@ -337,22 +606,14 @@ object YearlyShowcaseHelper {
             accentHex = goldHex
         )
 
-        val btnClose = Button(context).apply {
-            text = DemoModeHelper.str(context, R.string.ui_a4b30410)
-            isAllCaps = false
-            setTextColor(mutedColor)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
-            background = UiStyleHelper.rippleTransparentBg(context, 12f)
-            setOnClickListener {
-                UiStyleHelper.performTickHaptic(it)
-                dialog.dismiss()
-            }
-        }
-        root.addView(btnClose, LayoutParams(LayoutParams.MATCH_PARENT, dp(40)).apply { topMargin = dp(6) })
+        root.addView(
+            UiStyleHelper.createSheetCloseButton(context, dialog),
+            LayoutParams(LayoutParams.MATCH_PARENT, dp(40)).apply { topMargin = dp(6) }
+        )
 
         dialog.show()
 
-        AppCoroutines.launchIo {
+        val hofJob = AppCoroutines.launchIo {
             val hof = computeHallOfFame(appCtx)
             withContext(Dispatchers.Main) {
                 val hostAct = context as? Activity
@@ -372,165 +633,638 @@ object YearlyShowcaseHelper {
                     return@withContext
                 }
 
-                // 1. Uran kokonaisluvut
-                val spanText = if (hof.firstYear == hof.lastYear) {
-                    "${hof.firstYear}"
-                } else {
-                    "${hof.firstYear}–${hof.lastYear}"
-                }
-                val totalsCard = LinearLayout(context).apply {
+                val animEnabled = UiStyleHelper.areAnimationsEnabled(context)
+                val prefs = context.numeronPrefs()
+                val (morningColor, eveningColor, nightColor) = UiStyleHelper.shiftCategoryColors(prefs)
+
+                // 1. Bento Hero -kortti (samanlainen kuin vuosikoosteessa)
+                val spanText = if (hof.firstYear == hof.lastYear) "${hof.firstYear}" else "${hof.firstYear}–${hof.lastYear}"
+                val totalHoursStr = ShiftDomainUtils.formatHoursDecimal(hof.totalMinutes, en)
+                val totalDays24h = ShiftDomainUtils.formatDecimal(hof.totalMinutes / 1440.0, en, 1)
+                val (heroInfoBg, heroInfoBd, heroInfoFg) = UiStyleHelper.infoColors(context)
+                val heroCard = LinearLayout(context).apply {
                     orientation = VERTICAL
-                    background = UiStyleHelper.cardCornerAccentBg(
+                    background = UiStyleHelper.heroCornerAccentBg(
                         context = context,
-                        fillHex = altBg,
-                        radiusDp = 12f,
-                        accentHex = accentHex,
-                        strong = false
+                        startHex = UiStyleHelper.heroStartHex(context),
+                        endHex = UiStyleHelper.heroEndHex(context),
+                        radiusDp = 16f,
+                        accentHex = goldHex,
+                        strong = true
                     )
-                    setPadding(dp(12), dp(10), dp(12), dp(10))
+                    setPadding(dp(15), dp(13), dp(15), dp(12))
                 }
-                totalsCard.addView(
+                val heroTopRow = LinearLayout(context).apply {
+                    orientation = HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                }
+                heroTopRow.addView(
                     TextView(context).apply {
-                        text = DemoModeHelper.str(context, R.string.hof_span_caption, spanText, hof.totalCoveredMonths)
-                        setTextColor(accentColor)
-                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+                        text = DemoModeHelper.str(context, R.string.hof_hero_label)
+                        setTextColor(mutedColor)
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
                         setTypeface(typeface, Typeface.BOLD)
                         isAllCaps = true
-                        letterSpacing = 0.05f
-                        setPadding(0, 0, 0, dp(6))
+                        letterSpacing = 0.06f
+                    },
+                    LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)
+                )
+                heroTopRow.addView(
+                    TextView(context).apply {
+                        text = DemoModeHelper.str(context, R.string.hof_hero_span_pill, spanText, hof.totalCoveredMonths)
+                        setTextColor(UiStyleHelper.parseColorCached(heroInfoFg))
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+                        setTypeface(typeface, Typeface.BOLD)
+                        background = UiStyleHelper.hairlineBg(context, heroInfoBg, 99f, heroInfoBd)
+                        setPadding(dp(9), dp(2), dp(9), dp(2))
                         UiStyleHelper.applyTabularNums(this)
                     }
                 )
-                fun addTotalRow(label: String, value: String) {
-                    val r = LinearLayout(context).apply {
-                        orientation = HORIZONTAL
-                        setPadding(0, dp(2), 0, dp(2))
+                heroCard.addView(heroTopRow)
+
+                val heroMainRow = LinearLayout(context).apply {
+                    orientation = HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(0, dp(6), 0, dp(3))
+                }
+                heroMainRow.addView(
+                    TextView(context).apply {
+                        text = "$totalHoursStr h"
+                        setTextColor(primaryColor)
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 30f)
+                        setTypeface(typeface, Typeface.BOLD)
+                        includeFontPadding = false
+                        UiStyleHelper.applyTabularNums(this)
+                    },
+                    LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)
+                )
+                val shiftWordHero = DemoModeHelper.str(
+                    context,
+                    if (hof.totalShifts == 1) R.string.shift_word_one else R.string.shift_word_many
+                )
+                heroMainRow.addView(
+                    TextView(context).apply {
+                        text = "${hof.totalShifts} $shiftWordHero"
+                        setTextColor(accentColor)
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                        setTypeface(typeface, Typeface.BOLD)
+                        background = UiStyleHelper.hairlineBg(context, altBg, 99f)
+                        setPadding(dp(10), dp(4), dp(10), dp(4))
+                        UiStyleHelper.applyTabularNums(this)
                     }
-                    r.addView(
+                )
+                heroCard.addView(heroMainRow)
+
+                heroCard.addView(
+                    TextView(context).apply {
+                        text = DemoModeHelper.str(context, R.string.yearly_fun_work_24h_val, totalDays24h)
+                        setTextColor(mutedColor)
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                        setPadding(0, 0, 0, dp(9))
+                        UiStyleHelper.applyTabularNums(this)
+                    }
+                )
+
+                val heroStrip = LinearLayout(context).apply {
+                    orientation = HORIZONTAL
+                    background = UiStyleHelper.hairlineBg(context, altBg, 11f)
+                    setPadding(dp(6), dp(8), dp(6), dp(8))
+                }
+                val sickValColor = if (hof.totalSickDays == 0) {
+                    UiStyleHelper.parseColorCached(UiStyleHelper.positiveTextHex(context))
+                } else {
+                    UiStyleHelper.parseColorCached(UiStyleHelper.negativeTextHex(context))
+                }
+                fun addHeroMetric(valStr: String, lblStr: String, valCol: Int, showDivider: Boolean) {
+                    val col = LinearLayout(context).apply {
+                        orientation = VERTICAL
+                        gravity = Gravity.CENTER_HORIZONTAL
+                    }
+                    col.addView(
                         TextView(context).apply {
-                            text = label
-                            setTextColor(secondaryColor)
-                            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
-                        },
-                        LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)
-                    )
-                    r.addView(
-                        TextView(context).apply {
-                            text = value
-                            setTextColor(primaryColor)
-                            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                            text = valStr
+                            setTextColor(valCol)
+                            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
                             setTypeface(typeface, Typeface.BOLD)
                             UiStyleHelper.applyTabularNums(this)
                         }
                     )
-                    totalsCard.addView(r)
-                }
-                val totalHoursStr = ShiftDomainUtils.formatHoursDecimal(hof.totalMinutes, en)
-                val totalDays24h = ShiftDomainUtils.formatDecimal(hof.totalMinutes / 1440.0, en, 1)
-                addTotalRow(DemoModeHelper.str(context, R.string.hof_total_days), "${hof.totalWorkedDays}")
-                addTotalRow(
-                    DemoModeHelper.str(context, R.string.hof_total_shifts_hours),
-                    "${hof.totalShifts} • $totalHoursStr h"
-                )
-                addTotalRow(
-                    DemoModeHelper.str(context, R.string.yearly_fun_work_24h),
-                    DemoModeHelper.str(context, R.string.yearly_fun_work_24h_val, totalDays24h)
-                )
-                if (hof.totalShifts > 0) {
-                    val fTot = hof.totalShifts.toFloat()
-                    val mPct = ((hof.totalMorning / fTot) * 100f).roundToInt()
-                    val ePct = ((hof.totalEvening / fTot) * 100f).roundToInt()
-                    val nPct = ((hof.totalNight / fTot) * 100f).roundToInt()
-                    addTotalRow(
-                        DemoModeHelper.str(context, R.string.hof_shift_split),
-                        DemoModeHelper.str(context, R.string.hof_shift_split_val, mPct, ePct, nPct)
+                    col.addView(
+                        TextView(context).apply {
+                            text = lblStr
+                            setTextColor(mutedColor)
+                            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
+                            maxLines = 1
+                        }
                     )
+                    heroStrip.addView(col, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+                    if (showDivider) {
+                        heroStrip.addView(
+                            View(context).apply { setBackgroundColor(hairlineColor) },
+                            LayoutParams(1, dp(22)).apply { gravity = Gravity.CENTER_VERTICAL }
+                        )
+                    }
                 }
-                if (hof.totalHolidaysWorked > 0) {
-                    addTotalRow(DemoModeHelper.str(context, R.string.hof_total_holidays), "${hof.totalHolidaysWorked}")
-                }
-                if (hof.totalCommuteKm >= 1.0) {
-                    val kmStr = ShiftDomainUtils.formatDecimal(hof.totalCommuteKm, en, 0)
-                    val earthPct = ShiftDomainUtils.formatDecimal((hof.totalCommuteKm / YearlyFunStatsHelper.EARTH_CIRCUMFERENCE_KM) * 100.0, en, 1)
-                    addTotalRow(
-                        DemoModeHelper.str(context, R.string.hof_total_commute),
-                        "$kmStr km ($earthPct % 🌍)"
-                    )
-                }
-                contentHost.addView(totalsCard, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10) })
+                addHeroMetric(hof.totalWorkedDays.toString(), DemoModeHelper.str(context, R.string.yearly_stat_worked_days), primaryColor, true)
+                addHeroMetric(hof.totalSickDays.toString(), DemoModeHelper.str(context, R.string.hof_hero_sick_short), sickValColor, true)
+                addHeroMetric(hof.totalOtherAbsenceDays.toString(), DemoModeHelper.str(context, R.string.hof_hero_other_off_short), secondaryColor, false)
+                heroCard.addView(heroStrip)
+                contentHost.addView(heroCard, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10) })
 
-                // 2. Kaikkien aikojen ennätykset
-                val records = ArrayList<Triple<String, String, String>>()
+                // 2. Vuorojakauma-donitsi (Aamu / Ilta / Yö)
+                if (hof.totalShifts > 0) {
+                    val totalF = hof.totalShifts.toFloat()
+                    val chartCard = LinearLayout(context).apply {
+                        orientation = HORIZONTAL
+                        gravity = Gravity.CENTER_VERTICAL
+                        background = UiStyleHelper.cardCornerAccentBg(
+                            context = context,
+                            fillHex = altBg,
+                            radiusDp = 14f,
+                            accentHex = accentHex,
+                            strong = false
+                        )
+                        setPadding(dp(13), dp(11), dp(13), dp(11))
+                    }
+                    val donut = YearlyReportHelper.DonutChartView(
+                        context = context,
+                        slices = listOf(
+                            morningColor to hof.totalMorning.toFloat(),
+                            eveningColor to hof.totalEvening.toFloat(),
+                            nightColor to hof.totalNight.toFloat()
+                        ),
+                        centerMain = hof.totalShifts.toString(),
+                        centerSub = shiftWordHero,
+                        mainTextColor = primaryColor,
+                        subTextColor = mutedColor
+                    )
+                    chartCard.addView(donut, LayoutParams(dp(92), dp(92)).apply { marginEnd = dp(14) })
+
+                    val legendCol = LinearLayout(context).apply { orientation = VERTICAL }
+                    fun addLegendRow(dotColor: Int, label: String, count: Int) {
+                        val pct = ((count / totalF) * 100f).roundToInt()
+                        val row = LinearLayout(context).apply {
+                            orientation = HORIZONTAL
+                            gravity = Gravity.CENTER_VERTICAL
+                            setPadding(0, dp(3), 0, dp(3))
+                        }
+                        row.addView(
+                            View(context).apply {
+                                background = UiStyleHelper.ovalBg(dotColor)
+                            },
+                            LayoutParams(dp(9), dp(9)).apply { marginEnd = dp(8) }
+                        )
+                        row.addView(
+                            TextView(context).apply {
+                                text = label
+                                setTextColor(secondaryColor)
+                                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                            },
+                            LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)
+                        )
+                        row.addView(
+                            TextView(context).apply {
+                                text = "$count ($pct %)"
+                                setTextColor(primaryColor)
+                                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                                setTypeface(typeface, Typeface.BOLD)
+                                UiStyleHelper.applyTabularNums(this)
+                            }
+                        )
+                        legendCol.addView(row, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+                    }
+                    addLegendRow(morningColor, DemoModeHelper.str(context, R.string.yearly_type_morning), hof.totalMorning)
+                    addLegendRow(eveningColor, DemoModeHelper.str(context, R.string.yearly_type_evening), hof.totalEvening)
+                    addLegendRow(nightColor, DemoModeHelper.str(context, R.string.yearly_type_night), hof.totalNight)
+                    chartCard.addView(legendCol, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+                    contentHost.addView(chartCard, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10) })
+                }
+
+                // 3. Vuosittaiset työtunnit (pylväskaavio, jos >= 2 vuotta dataa)
+                if (hof.yearlyMinutes.size >= 2) {
+                    val avgYearMins = (hof.totalMinutes.toDouble() / hof.yearlyMinutes.size.toDouble()).roundToInt()
+                    val avgStr = DemoModeHelper.str(
+                        context,
+                        R.string.hof_yearly_chart_avg,
+                        ShiftDomainUtils.formatHoursDecimal(avgYearMins, en)
+                    )
+                    val yrHeaderRow = LinearLayout(context).apply {
+                        orientation = HORIZONTAL
+                        gravity = Gravity.CENTER_VERTICAL
+                        setPadding(0, dp(2), 0, dp(6))
+                    }
+                    yrHeaderRow.addView(
+                        TextView(context).apply {
+                            text = DemoModeHelper.str(context, R.string.hof_yearly_chart_header)
+                            setTextColor(accentColor)
+                            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+                            setTypeface(typeface, Typeface.BOLD)
+                            isAllCaps = true
+                            letterSpacing = 0.05f
+                        },
+                        LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)
+                    )
+                    val yrDetailTv = TextView(context).apply {
+                        text = avgStr
+                        setTextColor(secondaryColor)
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                        setTypeface(typeface, Typeface.BOLD)
+                        UiStyleHelper.applyTabularNums(this)
+                    }
+                    yrHeaderRow.addView(yrDetailTv)
+                    contentHost.addView(yrHeaderRow, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+
+                    val yrCard = LinearLayout(context).apply {
+                        orientation = VERTICAL
+                        background = UiStyleHelper.cardCornerAccentBg(
+                            context = context,
+                            fillHex = altBg,
+                            radiusDp = 14f,
+                            accentHex = accentHex,
+                            strong = false
+                        )
+                        setPadding(dp(10), dp(10), dp(10), dp(8))
+                    }
+                    val yrMinsArr = IntArray(hof.yearlyMinutes.size) { hof.yearlyMinutes[it].second }
+                    val yrLabels = Array(hof.yearlyMinutes.size) { idx ->
+                        val yNum = hof.yearlyMinutes[idx].first
+                        if (hof.yearlyMinutes.size <= 6) yNum.toString() else "'${yNum % 100}"
+                    }
+                    val yrChart = YearlyReportExtrasHelper.MonthlyHoursBarChartView(
+                        context = context,
+                        monthlyMinutes = yrMinsArr,
+                        monthInitials = yrLabels,
+                        en = en,
+                        animateEnabled = animEnabled,
+                        onMonthSelected = { idx ->
+                            if (idx == null || idx !in hof.yearlyMinutes.indices) {
+                                yrDetailTv.text = avgStr
+                            } else {
+                                val (yNum, mins) = hof.yearlyMinutes[idx]
+                                val shCnt = hof.yearlyShifts.getOrNull(idx)?.second ?: 0
+                                val hStr = ShiftDomainUtils.formatHoursDecimal(mins, en)
+                                val shWord = DemoModeHelper.str(context, if (shCnt == 1) R.string.shift_word_one else R.string.shift_word_many)
+                                yrDetailTv.text = DemoModeHelper.str(context, R.string.yearly_monthly_chart_sel, yNum.toString(), hStr, shCnt, shWord)
+                            }
+                        }
+                    )
+                    yrCard.addView(yrChart, LayoutParams(LayoutParams.MATCH_PARENT, dp(116)))
+                    contentHost.addView(yrCard, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10) })
+                }
+
+                // 4. Työpäivät viikonpäivittäin + 24 h uran vuorokello
+                YearlyReportExtrasHelper.appendWeekdayBarChartSection(context, contentHost, hof.weekdayWorkedDays, hof.weekdayMinutes)
+                YearlyInsightsHelper.appendShiftClock24hSection(context, contentHost, hof.hourlyMinutes)
+
+                // 5. Toimipisteet koko uralta
+                if (hof.units.isNotEmpty()) {
+                    contentHost.addView(
+                        TextView(context).apply {
+                            text = DemoModeHelper.str(context, R.string.hof_units_header)
+                            setTextColor(accentColor)
+                            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+                            setTypeface(typeface, Typeface.BOLD)
+                            isAllCaps = true
+                            letterSpacing = 0.05f
+                            setPadding(0, dp(2), 0, dp(6))
+                        }
+                    )
+                    val unitsBox = LinearLayout(context).apply {
+                        orientation = VERTICAL
+                        background = UiStyleHelper.cardCornerAccentBg(
+                            context = context,
+                            fillHex = altBg,
+                            radiusDp = 14f,
+                            accentHex = accentHex,
+                            strong = false
+                        )
+                        setPadding(dp(12), dp(11), dp(12), dp(9))
+                    }
+                    val palette = UiStyleHelper.unitChartPalette(context)
+                    val totUnitMins = hof.units.sumOf { it.totalMinutes }.coerceAtLeast(1)
+                    val segments = hof.units.mapIndexed { idx, u ->
+                        palette[idx % palette.size] to u.totalMinutes.toFloat()
+                    }
+                    unitsBox.addView(
+                        YearlyReportHelper.StackedBarView(context, segments),
+                        LayoutParams(LayoutParams.MATCH_PARENT, dp(12)).apply { bottomMargin = dp(9) }
+                    )
+                    hof.units.forEachIndexed { idx, u ->
+                        val uColor = palette[idx % palette.size]
+                        val uHours = ShiftDomainUtils.formatHoursDecimal(u.totalMinutes, en)
+                        val uPct = ((u.totalMinutes.toFloat() / totUnitMins.toFloat()) * 100f).roundToInt()
+                        val row = LinearLayout(context).apply {
+                            orientation = HORIZONTAL
+                            gravity = Gravity.CENTER_VERTICAL
+                            setPadding(0, dp(4), 0, dp(4))
+                        }
+                        row.addView(
+                            View(context).apply {
+                                background = UiStyleHelper.ovalBg(uColor)
+                            },
+                            LayoutParams(dp(8), dp(8)).apply { marginEnd = dp(8) }
+                        )
+                        row.addView(
+                            TextView(context).apply {
+                                text = u.unitName
+                                setTextColor(primaryColor)
+                                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                                setTypeface(typeface, Typeface.BOLD)
+                            },
+                            LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(8) }
+                        )
+                        row.addView(
+                            TextView(context).apply {
+                                text = "${DemoModeHelper.str(context, R.string.yearly_unit_row_val, u.workedDays, uHours)} ($uPct %)"
+                                setTextColor(secondaryColor)
+                                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                                UiStyleHelper.applyTabularNums(this)
+                            }
+                        )
+                        unitsBox.addView(row, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+                        if (idx < hof.units.lastIndex) {
+                            unitsBox.addView(
+                                View(context).apply { setBackgroundColor(hairlineColor) },
+                                LayoutParams(LayoutParams.MATCH_PARENT, 1)
+                            )
+                        }
+                    }
+                    contentHost.addView(unitsBox, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10) })
+                }
+
+                // 6. Koko uran lisät ja kertakorvaukset
+                hof.allowances?.let { allow ->
+                    YearlyReportExtrasHelper.appendAllowancesBreakdownSection(context, contentHost, allow)
+                }
+
+                // 7. Koko uran profiili + mitalivitriini
+                val profileCard = YearlyFunStatsHelper.createProfileCardView(
+                    context = context,
+                    kind = hof.careerProfileKind,
+                    metric1 = hof.careerProfileM1,
+                    metric2 = hof.careerProfileM2,
+                    animEnabled = animEnabled,
+                    kickerRes = R.string.hof_profile_kicker
+                )
+                contentHost.addView(profileCard, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10) })
+
+                if (hof.careerMedals.isNotEmpty()) {
+                    HolidayMedalHelper.appendYearMedalsCard(
+                        context = context,
+                        parent = contentHost,
+                        medals = hof.careerMedals,
+                        animateEnabled = animEnabled
+                    )
+                }
+
+                // 8. Laajennetut kaikkien aikojen ennätykset
+                val records = ArrayList<HofRecordRow>()
                 val posHex = UiStyleHelper.positiveTextHex(context)
                 val warnHex = UiStyleHelper.warningIconHex(context)
+                val negHex = UiStyleHelper.negativeTextHex(context)
                 val reqHex = UiStyleHelper.requestColors(context).third
                 if (hof.bestWorkStreakDays >= 2) {
+                    val lbl = DemoModeHelper.str(context, R.string.hof_rec_work_streak)
+                    val valStr = DemoModeHelper.str(context, R.string.hof_rec_days_year, hof.bestWorkStreakDays, hof.bestWorkStreakYear)
+                    val sDate = hof.bestWorkStreakDate
                     records.add(
-                        Triple(
+                        HofRecordRow(
                             warnHex,
-                            DemoModeHelper.str(context, R.string.hof_rec_work_streak),
-                            DemoModeHelper.str(context, R.string.hof_rec_days_year, hof.bestWorkStreakDays, hof.bestWorkStreakYear)
+                            lbl,
+                            valStr,
+                            highlight = sDate?.let { sd ->
+                                CalendarFocusHighlight(
+                                    startDate = sd,
+                                    endDate = hof.bestWorkStreakEndDate ?: sd,
+                                    label = "$lbl • $valStr",
+                                    accentHex = warnHex,
+                                    highlightCells = true
+                                )
+                            }
+                        )
+                    )
+                }
+                if (hof.bestSingleOffStreakSingleOffs > 0 && hof.bestSingleOffStreakWorkDays >= 5) {
+                    val lbl = DemoModeHelper.str(context, R.string.yearly_fun_longest_single_off_streak)
+                    val valStr = DemoModeHelper.str(
+                        context,
+                        R.string.hof_rec_single_off_val,
+                        hof.bestSingleOffStreakWorkDays,
+                        hof.bestSingleOffStreakSingleOffs,
+                        hof.bestSingleOffStreakYear
+                    )
+                    val sDate = hof.bestSingleOffStreakDate
+                    records.add(
+                        HofRecordRow(
+                            warnHex,
+                            lbl,
+                            valStr,
+                            highlight = sDate?.let { sd ->
+                                CalendarFocusHighlight(
+                                    startDate = sd,
+                                    endDate = hof.bestSingleOffStreakEndDate ?: sd,
+                                    label = "$lbl • $valStr",
+                                    accentHex = warnHex,
+                                    highlightCells = true
+                                )
+                            }
                         )
                     )
                 }
                 if (hof.bestOffStreakDays >= 3) {
+                    val lbl = DemoModeHelper.str(context, R.string.hof_rec_off_streak)
+                    val valStr = DemoModeHelper.str(context, R.string.hof_rec_days_year, hof.bestOffStreakDays, hof.bestOffStreakYear)
+                    val sDate = hof.bestOffStreakDate
                     records.add(
-                        Triple(
+                        HofRecordRow(
                             posHex,
-                            DemoModeHelper.str(context, R.string.hof_rec_off_streak),
-                            DemoModeHelper.str(context, R.string.hof_rec_days_year, hof.bestOffStreakDays, hof.bestOffStreakYear)
+                            lbl,
+                            valStr,
+                            highlight = sDate?.let { sd ->
+                                CalendarFocusHighlight(
+                                    startDate = sd,
+                                    endDate = hof.bestOffStreakEndDate ?: sd,
+                                    label = "$lbl • $valStr",
+                                    accentHex = posHex,
+                                    highlightCells = true
+                                )
+                            }
                         )
                     )
                 }
                 if (hof.busiestMonthIndex != null && hof.busiestMonthMinutes > 0) {
+                    val lbl = DemoModeHelper.str(context, R.string.hof_rec_busiest_month)
                     val mNames = DemoModeHelper.strArray(context, R.array.months_full)
                     val mName = mNames.getOrElse(hof.busiestMonthIndex - 1) { "${hof.busiestMonthIndex}" }
                     val hStr = ShiftDomainUtils.formatHoursDecimal(hof.busiestMonthMinutes, en)
+                    val valStr = "$mName ${hof.busiestMonthYear} ($hStr h)"
+                    val targetYm = YearMonth.of(hof.busiestMonthYear, hof.busiestMonthIndex.coerceIn(1, 12))
                     records.add(
-                        Triple(
+                        HofRecordRow(
                             accentHex,
-                            DemoModeHelper.str(context, R.string.hof_rec_busiest_month),
-                            "$mName ${hof.busiestMonthYear} ($hStr h)"
+                            lbl,
+                            valStr,
+                            highlight = CalendarFocusHighlight(
+                                startDate = targetYm.atDay(1),
+                                endDate = targetYm.atEndOfMonth(),
+                                label = "$lbl • $valStr",
+                                accentHex = accentHex,
+                                highlightCells = false
+                            )
                         )
                     )
                 }
                 if (hof.longestDayMinutes > 0) {
+                    val lbl = DemoModeHelper.str(context, R.string.hof_rec_longest_day)
                     val hStr = ShiftDomainUtils.formatHoursDecimal(hof.longestDayMinutes, en)
                     val dPart = hof.longestDayDate?.format(ShiftDomainUtils.FMT_DATE_SINGLE)?.let { " ($it)" }.orEmpty()
+                    val valStr = "$hStr h$dPart"
                     records.add(
-                        Triple(
+                        HofRecordRow(
                             warnHex,
-                            DemoModeHelper.str(context, R.string.hof_rec_longest_day),
-                            "$hStr h$dPart"
+                            lbl,
+                            valStr,
+                            highlight = hof.longestDayDate?.let { d ->
+                                CalendarFocusHighlight(
+                                    startDate = d,
+                                    endDate = d,
+                                    label = "$lbl • $valStr",
+                                    accentHex = warnHex,
+                                    highlightCells = true
+                                )
+                            }
+                        )
+                    )
+                }
+                if (hof.shortestDayMinutes > 0 && hof.shortestDayMinutes < hof.longestDayMinutes) {
+                    val lbl = DemoModeHelper.str(context, R.string.yearly_fun_shortest_day)
+                    val hStr = ShiftDomainUtils.formatHoursDecimal(hof.shortestDayMinutes, en)
+                    val dPart = hof.shortestDayDate?.format(ShiftDomainUtils.FMT_DATE_SINGLE)?.let { " ($it)" }.orEmpty()
+                    val valStr = "$hStr h$dPart"
+                    records.add(
+                        HofRecordRow(
+                            posHex,
+                            lbl,
+                            valStr,
+                            highlight = hof.shortestDayDate?.let { d ->
+                                CalendarFocusHighlight(
+                                    startDate = d,
+                                    endDate = d,
+                                    label = "$lbl • $valStr",
+                                    accentHex = posHex,
+                                    highlightCells = true
+                                )
+                            }
+                        )
+                    )
+                }
+                if (hof.totalShortRestCount > 0 && hof.shortestRestMinutes != null) {
+                    val lbl = DemoModeHelper.str(context, R.string.yearly_fun_short_rests)
+                    val restStr = YearlyFunStatsHelper.formatRestDuration(context, hof.shortestRestMinutes)
+                    val restDate = hof.shortestRestDate
+                    val restStart = hof.shortestRestPrevDate?.takeIf { restDate != null && !it.isAfter(restDate) } ?: restDate
+                    records.add(
+                        HofRecordRow(
+                            negHex,
+                            lbl,
+                            DemoModeHelper.str(
+                                context,
+                                R.string.yearly_fun_short_rests_val,
+                                hof.totalShortRestCount,
+                                restStr
+                            ),
+                            highlight = if (restStart != null && restDate != null) {
+                                CalendarFocusHighlight(
+                                    startDate = restStart,
+                                    endDate = restDate,
+                                    label = "$lbl • $restStr",
+                                    accentHex = negHex,
+                                    highlightCells = true
+                                )
+                            } else null
+                        )
+                    )
+                } else if (hof.shortestRestMinutes != null) {
+                    val lbl = DemoModeHelper.str(context, R.string.yearly_fun_tightest_rest)
+                    val restStr = YearlyFunStatsHelper.formatRestDuration(context, hof.shortestRestMinutes)
+                    val restDate = hof.shortestRestDate
+                    val restStart = hof.shortestRestPrevDate?.takeIf { restDate != null && !it.isAfter(restDate) } ?: restDate
+                    records.add(
+                        HofRecordRow(
+                            posHex,
+                            lbl,
+                            restStr,
+                            highlight = if (restStart != null && restDate != null) {
+                                CalendarFocusHighlight(
+                                    startDate = restStart,
+                                    endDate = restDate,
+                                    label = "$lbl • $restStr",
+                                    accentHex = posHex,
+                                    highlightCells = true
+                                )
+                            } else null
+                        )
+                    )
+                }
+                if (hof.totalCoveredWeekends > 0) {
+                    val wkPct = ((hof.totalFreeWeekends.toDouble() / hof.totalCoveredWeekends.toDouble()) * 100.0).roundToInt()
+                    records.add(
+                        HofRecordRow(
+                            posHex,
+                            DemoModeHelper.str(context, R.string.yearly_fun_free_weekends),
+                            "${hof.totalFreeWeekends} / ${hof.totalCoveredWeekends} ($wkPct %)"
+                        )
+                    )
+                }
+                if (hof.totalHolidaysWorked > 0) {
+                    records.add(
+                        HofRecordRow(
+                            warnHex,
+                            DemoModeHelper.str(context, R.string.hof_total_holidays),
+                            "${hof.totalHolidaysWorked}"
+                        )
+                    )
+                }
+                if (hof.earliestStartMinutes != null && hof.latestEndMinutes != null) {
+                    val earlyStr = ShiftDomainUtils.formatClockMinutes(hof.earliestStartMinutes)
+                    val lateStr = ShiftDomainUtils.formatClockMinutes(hof.latestEndMinutes)
+                    val extVal = if (hof.latestEndWasOvernight) {
+                        DemoModeHelper.str(context, R.string.yearly_fun_clock_extremes_overnight, earlyStr, lateStr)
+                    } else {
+                        "$earlyStr / $lateStr"
+                    }
+                    records.add(
+                        HofRecordRow(
+                            accentHex,
+                            DemoModeHelper.str(context, R.string.yearly_fun_clock_extremes),
+                            extVal
                         )
                     )
                 }
                 if (hof.mostNightsInYear > 0) {
                     records.add(
-                        Triple(
+                        HofRecordRow(
                             reqHex,
                             DemoModeHelper.str(context, R.string.hof_rec_most_nights),
                             DemoModeHelper.str(context, R.string.hof_rec_nights_year, hof.mostNightsInYear, hof.mostNightsYear)
                         )
                     )
                 }
-                if (hof.topUnitName != null && hof.topUnitDays > 0) {
-                    records.add(
-                        Triple(
-                            posHex,
-                            DemoModeHelper.str(context, R.string.hof_rec_loyal_unit),
-                            DemoModeHelper.str(
-                                context,
-                                R.string.hof_rec_loyal_unit_val,
-                                hof.topUnitName,
-                                hof.topUnitDays,
-                                hof.distinctUnitsCount
+                hof.requestHits?.let { rh ->
+                    val pct = rh.hitPercent
+                    if (pct != null && rh.decided > 0) {
+                        records.add(
+                            HofRecordRow(
+                                posHex,
+                                DemoModeHelper.str(context, R.string.hof_req_hits_label),
+                                DemoModeHelper.str(context, R.string.hof_req_hits_val, pct, rh.approved, rh.decided)
                             )
                         )
-                    )
+                    }
                 }
 
                 if (records.isNotEmpty()) {
+                    val anyLinkable = openHighlightCallback != null && records.any { it.highlight != null }
                     contentHost.addView(
                         TextView(context).apply {
                             text = DemoModeHelper.str(context, R.string.hof_records_header)
@@ -545,26 +1279,34 @@ object YearlyShowcaseHelper {
                     val recCard = LinearLayout(context).apply {
                         orientation = VERTICAL
                         background = UiStyleHelper.hairlineBg(context, altBg, 12f)
-                        setPadding(dp(12), dp(8), dp(12), dp(8))
+                        setPadding(dp(8), dp(8), dp(8), dp(8))
                     }
-                    records.forEachIndexed { idx, (dotHex, lbl, valStr) ->
+                    records.forEachIndexed { idx, item ->
+                        val hl = item.highlight
+                        val clickable = openHighlightCallback != null && hl != null
                         val r = LinearLayout(context).apply {
                             orientation = HORIZONTAL
                             gravity = Gravity.CENTER_VERTICAL
-                            setPadding(0, dp(4), 0, dp(4))
+                            setPadding(dp(4), dp(5), dp(4), dp(5))
+                            if (openHighlightCallback != null && hl != null) {
+                                background = UiStyleHelper.rippleTransparentBg(context, 8f)
+                                setOnClickListener {
+                                    UiStyleHelper.performTickHaptic(it)
+                                    val savedScrollY = scroll.scrollY
+                                    dialog.dismiss()
+                                    openHighlightCallback.invoke(hl, savedScrollY)
+                                }
+                            }
                         }
                         r.addView(
                             View(context).apply {
-                                background = GradientDrawable().apply {
-                                    shape = GradientDrawable.OVAL
-                                    setColor(UiStyleHelper.parseColorCached(dotHex))
-                                }
+                                background = UiStyleHelper.ovalBg(item.dotHex)
                             },
                             LayoutParams(dp(7), dp(7)).apply { marginEnd = dp(8) }
                         )
                         r.addView(
                             TextView(context).apply {
-                                text = lbl
+                                text = item.label
                                 setTextColor(secondaryColor)
                                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.2f)
                             },
@@ -572,7 +1314,7 @@ object YearlyShowcaseHelper {
                         )
                         r.addView(
                             TextView(context).apply {
-                                text = valStr
+                                text = item.value
                                 setTextColor(primaryColor)
                                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.2f)
                                 setTypeface(typeface, Typeface.BOLD)
@@ -580,28 +1322,57 @@ object YearlyShowcaseHelper {
                                 UiStyleHelper.applyTabularNums(this)
                             }
                         )
+                        if (anyLinkable) {
+                            if (clickable) {
+                                r.addView(
+                                    TextView(context).apply {
+                                        text = "›"
+                                        setTextColor(mutedColor)
+                                        alpha = 0.72f
+                                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+                                        gravity = Gravity.END or Gravity.CENTER_VERTICAL
+                                        includeFontPadding = false
+                                    },
+                                    LayoutParams(dp(12), LayoutParams.WRAP_CONTENT).apply { marginStart = dp(4) }
+                                )
+                            } else {
+                                r.addView(
+                                    View(context),
+                                    LayoutParams(dp(12), 1).apply { marginStart = dp(4) }
+                                )
+                            }
+                        }
                         recCard.addView(r)
                         if (idx < records.lastIndex) {
                             recCard.addView(
                                 View(context).apply { setBackgroundColor(hairlineColor) },
-                                LayoutParams(LayoutParams.MATCH_PARENT, 1)
+                                LayoutParams(LayoutParams.MATCH_PARENT, 1).apply {
+                                    marginStart = dp(4)
+                                    marginEnd = dp(4)
+                                }
                             )
                         }
                     }
                     contentHost.addView(recCard, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10) })
                 }
 
-                // 3. Koko uran mitalivitriini
-                if (hof.careerMedals.isNotEmpty()) {
-                    HolidayMedalHelper.appendYearMedalsCard(
-                        context = context,
-                        parent = contentHost,
-                        medals = hof.careerMedals,
-                        animateEnabled = UiStyleHelper.areAnimationsEnabled(context)
-                    )
+                // 9. Työmatkat Suomen kartalla (koko ura)
+                YearlyFunStatsHelper.appendCommuteMapCard(
+                    context = context,
+                    parent = contentHost,
+                    totalCommuteKm = hof.totalCommuteKm,
+                    animEnabled = animEnabled,
+                    delayMs = 40L,
+                    showFunTimeComparison = true
+                )
+                if (initialScrollY > 0) {
+                    scroll.post {
+                        if (dialog.isShowing) scroll.scrollTo(0, initialScrollY)
+                    }
                 }
             }
         }
+        dialog.setOnDismissListener { hofJob.cancel() }
     }
 
     // =========================================================================
@@ -683,9 +1454,7 @@ object YearlyShowcaseHelper {
         val hairlineCol = UiStyleHelper.parseColorCached(UiStyleHelper.hairlineHex(context))
 
         val prefs = context.numeronPrefs()
-        val morningCol = prefs.getInt("color_morning_rgb", SettingsDialogHelper.DEFAULT_MORNING_RGB)
-        val eveningCol = prefs.getInt("color_evening_rgb", SettingsDialogHelper.DEFAULT_EVENING_RGB)
-        val nightCol = prefs.getInt("color_night_rgb", SettingsDialogHelper.DEFAULT_NIGHT_RGB)
+        val (morningCol, eveningCol, nightCol) = UiStyleHelper.shiftCategoryColors(prefs)
         val vacCol = UiStyleHelper.parseColorCached(UiStyleHelper.vacationBadgeBgHex(context))
         val sickCol = UiStyleHelper.parseColorCached(UiStyleHelper.sickBadgeBgHex(context))
         val otherAbsCol = UiStyleHelper.parseColorCached(UiStyleHelper.otherAbsenceBadgeBgHex(context))
@@ -730,7 +1499,7 @@ object YearlyShowcaseHelper {
         }
 
         // Yläotsikko + Vuoden profiilipilleri
-        canvas.drawText(DemoModeHelper.str(context, R.string.yearly_share_card_kicker).uppercase(Locale.getDefault()), pad, y + 22f, kickerPaint)
+        canvas.drawText(DemoModeHelper.str(context, R.string.yearly_share_card_kicker).uppercase(DemoModeHelper.appLocale(context)), pad, y + 22f, kickerPaint)
         canvas.drawText(report.year.toString(), pad, y + 106f, titlePaint)
 
         val funStats = report.funStats
@@ -831,7 +1600,7 @@ object YearlyShowcaseHelper {
         }
         val centerNumPaint = Paint(kpiValPaint).apply { textAlign = Paint.Align.CENTER; textSize = 36f }
         canvas.drawText("${report.totalShifts}", donutCx, donutCy + 12f, centerNumPaint)
-        canvas.drawText(DemoModeHelper.str(context, R.string.yearly_share_split_title).uppercase(Locale.getDefault()), pad + 28f, y + 38f, kickerPaint)
+        canvas.drawText(DemoModeHelper.str(context, R.string.yearly_share_split_title).uppercase(DemoModeHelper.appLocale(context)), pad + 28f, y + 38f, kickerPaint)
 
         val boldLabelPaint = Paint(subPaint).apply { color = primaryCol; textSize = 23f }
         var legY = y + 96f
@@ -852,7 +1621,7 @@ object YearlyShowcaseHelper {
             val maxHr = insights.hourlyMinutes.maxOrNull()?.coerceAtLeast(1) ?: 1
             val cRect = RectF()
             canvas.drawText(
-                DemoModeHelper.str(context, R.string.yearly_clock_header).uppercase(Locale.getDefault()),
+                DemoModeHelper.str(context, R.string.yearly_clock_header).uppercase(DemoModeHelper.appLocale(context)),
                 w - pad - 310f,
                 y + 38f,
                 kickerPaint
@@ -895,7 +1664,7 @@ object YearlyShowcaseHelper {
             fillPaint.color = cardCol
             canvas.drawRoundRect(mapRect, 26f, 26f, fillPaint)
             canvas.drawRoundRect(mapRect, 26f, 26f, strokePaint)
-            canvas.drawText(DemoModeHelper.str(context, R.string.yearly_colormap_header).uppercase(Locale.getDefault()), pad + 28f, y + 38f, kickerPaint)
+            canvas.drawText(DemoModeHelper.str(context, R.string.yearly_colormap_header).uppercase(DemoModeHelper.appLocale(context)), pad + 28f, y + 38f, kickerPaint)
 
             val jan1Off = LocalDate.of(report.year, 1, 1).dayOfWeek.value - 1
             val cols = ((jan1Off + insights.dayCodes.size - 1) / 7) + 1
@@ -936,7 +1705,7 @@ object YearlyShowcaseHelper {
 
         val leftHalfW = if (commuteKm >= 1.0) contentW * 0.56f else contentW - 56f
         canvas.drawText(
-            DemoModeHelper.str(context, R.string.yearly_medals_kicker).uppercase(Locale.getDefault()),
+            DemoModeHelper.str(context, R.string.yearly_medals_kicker).uppercase(DemoModeHelper.appLocale(context)),
             pad + 28f,
             y + 42f,
             kickerPaint
@@ -1028,7 +1797,7 @@ object YearlyShowcaseHelper {
 
             val txtX = mapX + mapW + 22f
             val kmStr = ShiftDomainUtils.formatDecimal(commuteKm, en, 0)
-            canvas.drawText(DemoModeHelper.str(context, R.string.yearly_cmp_commute).uppercase(Locale.getDefault()), txtX, y + 92f, kickerPaint)
+            canvas.drawText(DemoModeHelper.str(context, R.string.yearly_cmp_commute).uppercase(DemoModeHelper.appLocale(context)), txtX, y + 92f, kickerPaint)
             canvas.drawText("$kmStr km", txtX, y + 142f, Paint(kpiValPaint).apply { textSize = 36f })
             val routeTxt = DemoModeHelper.str(context, R.string.yearly_share_route_short, targetCity.name)
             canvas.drawText(routeTxt, txtX, y + 178f, Paint(smallPaint).apply { color = secondaryCol; textSize = 22f })

@@ -96,7 +96,7 @@ class BackgroundSyncWorker(
         }
 
         if (syncResult != null) {
-            val detectedChanges = if (needShifts) {
+            val changePartition = if (needShifts) {
                 val previousShifts = if (!syncCalendar && notifyShiftChanges) {
                     CalendarSyncHelper.loadCachedShifts(appContext)
                 } else {
@@ -108,8 +108,8 @@ class BackgroundSyncWorker(
                     syncResult.shifts,
                     updateWidgets = false
                 )
-                val calChanges = if (syncCalendar && calId != null) {
-                    CalendarSyncHelper.syncShiftsToCalendar(
+                val part = if (syncCalendar && calId != null) {
+                    CalendarSyncHelper.syncShiftsToCalendarDetailed(
                         appContext,
                         calId,
                         mergedShifts,
@@ -123,23 +123,46 @@ class BackgroundSyncWorker(
                             newShifts = mergedShifts,
                             fetchedMonths = syncResult.fetchedMonths
                         )
-                        if (localDiff.isNotEmpty()) {
-                            CalendarChangeTracker.mergeChanges(appContext, localDiff)
+                        val existingWorkDates = previousShifts
+                            .filter { !it.isAllDayLeave }
+                            .mapTo(HashSet()) { it.start.toLocalDate() }
+                        val localPart = CalendarSyncHelper.partitionNewPeriodAutoAcceptedChanges(
+                            changes = localDiff,
+                            existingWorkDates = existingWorkDates,
+                            anchorMonday = ShiftDomainUtils.resolvePeriodAnchorMonday(appContext)
+                        )
+                        if (localPart.reviewableChanges.isNotEmpty()) {
+                            CalendarChangeTracker.mergeChanges(appContext, localPart.reviewableChanges)
                         }
-                        localDiff
+                        localPart
                     } else {
-                        emptyList()
+                        CalendarSyncHelper.SyncChangePartition(emptyList(), emptyList())
                     }
                 }
                 ShiftReminderScheduler.scheduleShiftReminders(appContext, calId)
-                calChanges
+                part
             } else {
                 ShiftReminderScheduler.scheduleShiftReminders(appContext, calId)
-                emptyList()
+                CalendarSyncHelper.SyncChangePartition(emptyList(), emptyList())
             }
 
-            if (detectedChanges.isNotEmpty() && notifyShiftChanges) {
-                ShiftReminderReceiver.showCalendarChangesNotification(appContext, detectedChanges)
+            if (notifyShiftChanges) {
+                when {
+                    changePartition.reviewableChanges.isNotEmpty() -> {
+                        ShiftReminderReceiver.showCalendarChangesNotification(
+                            appContext,
+                            changePartition.reviewableChanges,
+                            autoAcceptedCount = changePartition.autoAcceptedNewSchedule.size
+                        )
+                    }
+                    changePartition.autoAcceptedNewSchedule.isNotEmpty() -> {
+                        ShiftReminderReceiver.showNewScheduleNotification(
+                            appContext,
+                            changePartition.autoAcceptedNewSchedule,
+                            syncedToCalendar = (syncCalendar && calId != null)
+                        )
+                    }
+                }
             }
             prefs.edit()
                 .putLong("last_valid_session_ms", System.currentTimeMillis())

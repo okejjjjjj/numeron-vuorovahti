@@ -25,7 +25,6 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.ZoneId
-import java.util.Locale
 import kotlin.math.roundToInt
 import java.time.format.DateTimeFormatter
 import android.view.MotionEvent
@@ -39,7 +38,8 @@ import androidx.core.widget.doOnTextChanged
 class NativeRequestsView(
     private val context: Context,
     internal val scope: CoroutineScope,
-    internal val onRequestSaved: (() -> Unit)? = null
+    internal val onRequestSaved: (() -> Unit)? = null,
+    private val onOpenAppMenu: (() -> Unit)? = null
 ) : LinearLayout(context) {
 
     companion object {
@@ -74,6 +74,7 @@ class NativeRequestsView(
 
     private val btnSearch: ImageButton
     private val btnRefresh: ImageButton
+    private val btnMenu: ImageButton
     private val btnFilterActive: Button
     private val btnFilterOld: Button
     private val txtStatus: TextView
@@ -88,12 +89,13 @@ class NativeRequestsView(
         // Kehyksetön yläosa suoraan taustalla
         val headerArea = LinearLayout(context).apply {
             orientation = VERTICAL
-            setPadding(dp(14), dp(10), dp(14), dp(8))
+            setPadding(0, 0, 0, dp(8))
         }
 
         val titleRow = LinearLayout(context).apply {
             orientation = HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(14), dp(8), dp(10), 0)
         }
 
         txtTitle = TextView(context).apply {
@@ -132,6 +134,22 @@ class NativeRequestsView(
             LayoutParams(dp(38), dp(38))
         )
 
+        btnMenu = ImageButton(context).apply {
+            scaleType = ImageView.ScaleType.CENTER
+            setPadding(0, 0, 0, 0)
+            contentDescription = DemoModeHelper.str(context, R.string.cd_more_actions)
+            setOnClickListener {
+                UiStyleHelper.performTickHaptic(it)
+                onOpenAppMenu?.invoke()
+            }
+        }
+        titleRow.addView(
+            btnMenu,
+            LayoutParams(dp(38), dp(38)).apply {
+                marginStart = dp(8)
+            }
+        )
+
         headerArea.addView(titleRow, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
 
         // Yhtenäinen segmenttipalkki liukuvalla valintapillerillä
@@ -146,12 +164,14 @@ class NativeRequestsView(
             filterSegmentBar,
             LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
                 topMargin = dp(10)
+                marginStart = dp(14)
+                marginEnd = dp(14)
             }
         )
 
         txtStatus = TextView(context).apply {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-            setPadding(dp(2), dp(8), 0, 0)
+            setPadding(dp(16), dp(8), dp(14), 0)
             UiStyleHelper.applyTabularNums(this)
         }
         headerArea.addView(txtStatus, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
@@ -224,6 +244,8 @@ class NativeRequestsView(
         filterSegmentBar.applyTheme(card)
         btnRefresh.setImageDrawable(UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_refresh, accent))
         btnRefresh.background = UiStyleHelper.rippleHairlineBg(context, headerBtn, 99f, strokeHex = null)
+        btnMenu.setImageDrawable(UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_menu, UiStyleHelper.textSecondaryHex(context)))
+        btnMenu.background = UiStyleHelper.rippleHairlineBg(context, headerBtn, 99f, strokeHex = null)
         val (fabStartHex, fabEndHex) = UiStyleHelper.fabGradient(context)
         btnAdd.background = UiStyleHelper.rippleGradientRoundedBg(
             context = context,
@@ -279,6 +301,7 @@ class NativeRequestsView(
 
     private fun updateLocalizedLabels() {
         txtTitle.text = DemoModeHelper.str(context, R.string.nav_requests)
+        btnMenu.contentDescription = DemoModeHelper.str(context, R.string.cd_more_actions)
         btnFilterActive.text = DemoModeHelper.str(context, R.string.ui_42ba9a75)
         btnFilterOld.text = DemoModeHelper.str(context, R.string.ui_257e3942)
     }
@@ -642,7 +665,7 @@ class NativeRequestsView(
                 val sel = getSelected()
                 for ((value, b) in btns) {
                     val active = (value == sel)
-                    b.setTextColor(if (active) Color.WHITE else secondaryColor)
+                    b.setTextColor(if (active) UiStyleHelper.onAccentColor() else secondaryColor)
                     b.setTypeface(b.typeface, if (active) Typeface.BOLD else Typeface.NORMAL)
                     b.background = if (active) {
                         UiStyleHelper.primaryButtonBg(context, 99f)
@@ -706,7 +729,7 @@ class NativeRequestsView(
         val btnDone = Button(context).apply {
             text = DemoModeHelper.str(context, R.string.req_filter_done)
             isAllCaps = false
-            setTextColor(Color.WHITE)
+            setTextColor(UiStyleHelper.onAccentColor())
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
             setTypeface(typeface, Typeface.BOLD)
             background = UiStyleHelper.primaryButtonBg(context, 12f)
@@ -834,7 +857,7 @@ class NativeRequestsView(
                 }
                 headerRow.addView(
                     TextView(context).apply {
-                        text = "$monthName ${ymKey.year}".uppercase(Locale.getDefault())
+                        text = "$monthName ${ymKey.year}".uppercase(DemoModeHelper.appLocale(context))
                         setTextColor(accentColor)
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
                         setTypeface(typeface, Typeface.BOLD)

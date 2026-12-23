@@ -814,7 +814,7 @@ object PeriodBalanceManager {
 
     fun formatSignedHours(context: Context, diffMinutes: Int): String {
         val en = DemoModeHelper.isEnglish(context)
-        val sep = if (en) "." else ","
+        val sep = ShiftDomainUtils.decimalSeparator(en)
         if (diffMinutes == 0) return "±0${sep}0 h"
         val sign = if (diffMinutes > 0) "+" else "−"
         val absMin = abs(diffMinutes)
@@ -838,6 +838,4 @@ object PeriodBalanceManager {
         }
     }
 
-    fun formatHoursDecimal(totalMinutes: Int, en: Boolean): String =
-        ShiftDomainUtils.formatHoursDecimal(totalMinutes, en)
 }
