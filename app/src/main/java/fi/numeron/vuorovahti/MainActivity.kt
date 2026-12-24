@@ -99,6 +99,12 @@ class MainActivity : AppCompatActivity() {
     private var lastAppliedThemeKey: String = ""
     private var appliedLightTheme: Boolean = false
     private var appliedLangEn: Boolean = false
+    private var pendingSavedDraftComment: String? = null
+    private var pendingSavedShiftsMonth: String? = null
+    private var pendingSavedPeriodStart: String? = null
+    private var pendingSavedWeekListMode: Boolean = false
+    private var pendingSavedWeekAnchor: String? = null
+    private var pendingSavedReqFilter: String? = null
 
     private val backupImportLauncher = registerForActivityResult(
         ActivityResultContracts.OpenDocument()
@@ -211,6 +217,12 @@ class MainActivity : AppCompatActivity() {
         savedInstanceState?.getString("current_tab")?.let { savedName ->
             try { currentTab = Tab.valueOf(savedName) } catch (_: Exception) {}
         }
+        pendingSavedDraftComment = savedInstanceState?.getString("stamp_draft_comment")
+        pendingSavedShiftsMonth = savedInstanceState?.getString("shifts_month")
+        pendingSavedPeriodStart = savedInstanceState?.getString("shifts_selected_period")
+        pendingSavedWeekListMode = savedInstanceState?.getBoolean("shifts_week_list_mode", false) == true
+        pendingSavedWeekAnchor = savedInstanceState?.getString("shifts_week_anchor")
+        pendingSavedReqFilter = savedInstanceState?.getString("req_filter")
         val shouldRequestPermsAfterRecreate = savedInstanceState?.getBoolean("pending_perm_check", false) == true
         window.setBackgroundDrawable(ColorDrawable(UiStyleHelper.parseColorCached(UiStyleHelper.bgHex(this))))
         setContentView(R.layout.activity_main)
@@ -258,7 +270,11 @@ class MainActivity : AppCompatActivity() {
         val insetTarget = rootContentFrame?.getChildAt(0)
         if (insetTarget != null) {
             ViewCompat.setOnApplyWindowInsetsListener(insetTarget) { v, windowInsets ->
-                val insets = windowInsets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.ime())
+                val insets = windowInsets.getInsets(
+                    WindowInsetsCompat.Type.systemBars() or
+                        WindowInsetsCompat.Type.ime() or
+                        WindowInsetsCompat.Type.displayCutout()
+                )
                 v.setPadding(insets.left, insets.top, insets.right, insets.bottom)
                 windowInsets
             }
@@ -395,6 +411,10 @@ class MainActivity : AppCompatActivity() {
                 FrameLayout.LayoutParams.MATCH_PARENT
             )
         )
+        pendingSavedDraftComment?.let { draft ->
+            if (draft.isNotEmpty()) v.restoreCommentDraft(draft)
+            pendingSavedDraftComment = null
+        }
         nativeStampView = v
         return v
     }
@@ -424,6 +444,26 @@ class MainActivity : AppCompatActivity() {
                 FrameLayout.LayoutParams.MATCH_PARENT
             )
         )
+        pendingSavedShiftsMonth?.let { ymStr ->
+            try { v.displayedMonth = java.time.YearMonth.parse(ymStr) } catch (_: Exception) {}
+            pendingSavedShiftsMonth = null
+        }
+        pendingSavedPeriodStart?.let { pStr ->
+            try { v.selectedPeriodStart = java.time.LocalDate.parse(pStr) } catch (_: Exception) {}
+            pendingSavedPeriodStart = null
+        }
+        pendingSavedWeekAnchor?.let { wStr ->
+            try { v.activeWeekAnchorDate = java.time.LocalDate.parse(wStr) } catch (_: Exception) {}
+            pendingSavedWeekAnchor = null
+        }
+        if (pendingSavedWeekListMode && v.isTwoPaneLandscape) {
+            pendingSavedWeekListMode = false
+            val anchor = v.activeWeekAnchorDate
+                ?: if (java.time.YearMonth.now() == v.displayedMonth) LocalDate.now() else v.displayedMonth.atDay(1)
+            v.post { v.enterLandscapeWeekListMode(anchor) }
+        } else {
+            pendingSavedWeekListMode = false
+        }
         nativeShiftsView = v
         return v
     }
@@ -448,6 +488,10 @@ class MainActivity : AppCompatActivity() {
                 FrameLayout.LayoutParams.MATCH_PARENT
             )
         )
+        pendingSavedReqFilter?.let { flt ->
+            v.restoreFilter(flt)
+            pendingSavedReqFilter = null
+        }
         nativeRequestsView = v
         return v
     }
@@ -740,6 +784,9 @@ class MainActivity : AppCompatActivity() {
                                 return
                             }
                             val shiftsView = nativeShiftsView
+                            if (shiftsView != null && shiftsView.handleBackPress()) {
+                                return
+                            }
                             if (shiftsView != null && !shiftsView.isOnCurrentMonth()) {
                                 shiftsView.jumpToCurrentMonth()
                             } else {
@@ -795,13 +842,37 @@ class MainActivity : AppCompatActivity() {
         )
     }
 
+    private fun isNavRail(): Boolean =
+        (bottomNavBarView as? LinearLayout)?.orientation == LinearLayout.VERTICAL
+
     private fun positionNavIndicator(targetBtn: Button, animate: Boolean) {
         val ind = bottomNavIndicatorView ?: return
         val bar = bottomNavBarView ?: return
+        if (isNavRail()) {
+            val btnH = targetBtn.height
+            if (btnH <= 0) return
+            val targetY = bar.top + targetBtn.top + UiStyleHelper.dp(this, 6).toFloat()
+            ind.translationX = 0f
+            ind.animate().cancel()
+            if (!isNavIndicatorPlaced || !animate || !UiStyleHelper.areAnimationsEnabled(this)) {
+                ind.translationY = targetY
+                ind.visibility = View.VISIBLE
+                isNavIndicatorPlaced = true
+            } else {
+                ind.visibility = View.VISIBLE
+                ind.animate()
+                    .translationY(targetY)
+                    .setDuration(180L)
+                    .setInterpolator(DecelerateInterpolator())
+                    .start()
+            }
+            return
+        }
         val btnW = targetBtn.width
         val indW = ind.width.takeIf { it > 0 } ?: UiStyleHelper.dp(this, 56)
         if (btnW <= 0) return
         val targetX = bar.left + targetBtn.left + (btnW - indW) / 2f
+        ind.translationY = 0f
         ind.animate().cancel()
         if (!isNavIndicatorPlaced || !animate || !UiStyleHelper.areAnimationsEnabled(this)) {
             ind.translationX = targetX
@@ -824,6 +895,11 @@ class MainActivity : AppCompatActivity() {
         if (btnW <= 0) return
         val centerX = bar.left + btnNavStamp.left + btnW / 2f
         dot.translationX = centerX + UiStyleHelper.dp(this, 10).toFloat()
+        dot.translationY = if (isNavRail()) {
+            bar.top + btnNavStamp.top + UiStyleHelper.dp(this, 10).toFloat()
+        } else {
+            0f
+        }
     }
 
     internal fun updateStampUnreadBadge() {
@@ -1328,6 +1404,22 @@ class MainActivity : AppCompatActivity() {
         super.onSaveInstanceState(outState)
         outState.putString("current_tab", currentTab.name)
         outState.putBoolean("pending_perm_check", pendingPermissionCheckAfterRecreate)
+        nativeStampView?.getCommentDraft()?.takeIf { it.isNotEmpty() }?.let {
+            outState.putString("stamp_draft_comment", it)
+        }
+        nativeShiftsView?.displayedMonth?.let {
+            outState.putString("shifts_month", it.toString())
+        }
+        nativeShiftsView?.selectedPeriodStart?.let {
+            outState.putString("shifts_selected_period", it.toString())
+        }
+        nativeShiftsView?.let { sv ->
+            outState.putBoolean("shifts_week_list_mode", sv.isCenterWeekListActive)
+            sv.activeWeekAnchorDate?.let { outState.putString("shifts_week_anchor", it.toString()) }
+        }
+        nativeRequestsView?.getCurrentFilter()?.let {
+            outState.putString("req_filter", it)
+        }
     }
 
     override fun onDestroy() {

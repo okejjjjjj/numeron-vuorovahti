@@ -156,6 +156,19 @@ class NativeShiftsView(
     internal val txtSummarySub: TextView
     internal val txtSummaryHint: TextView
     internal val sumArrow: ImageView
+    internal val isTwoPaneLandscape: Boolean = UiStyleHelper.isWideLandscape(context, 600)
+    internal var selectedPeriodStart: LocalDate? = null
+    internal var centerPaneHost: FrameLayout? = null
+    internal var centerWeekListContainer: FrameLayout? = null
+    internal var rightPaneHost: FrameLayout? = null
+    internal var detailPaneWeekHost: FrameLayout? = null
+    internal var detailPaneScroll: ScrollView? = null
+    internal var detailPaneCard: LinearLayout? = null
+    internal var detailOtherReqJob: Job? = null
+    internal var isCenterWeekListActive: Boolean = false
+    internal var activeWeekAnchorDate: LocalDate? = null
+    internal var embeddedWeekListHandle: EmbeddedWeekListHandle? = null
+    internal var embeddedWeekListThemeKey: String = "" 
 
     init {
         orientation = VERTICAL
@@ -202,8 +215,13 @@ class NativeShiftsView(
             contentDescription = DemoModeHelper.str(context, R.string.cd_week_list)
             setOnClickListener {
                 UiStyleHelper.performTickHaptic(it)
-                val anchor = if (YearMonth.now() == displayedMonth) LocalDate.now() else displayedMonth.atDay(1)
-                showSurroundingDaysListSheet(anchor)
+                val anchor = activeWeekAnchorDate
+                    ?: if (YearMonth.now() == displayedMonth) LocalDate.now() else displayedMonth.atDay(1)
+                if (isTwoPaneLandscape) {
+                    toggleLandscapeWeekListMode(anchor)
+                } else {
+                    showSurroundingDaysListSheet(anchor)
+                }
             }
         }
         headerRow.addView(btnList, LayoutParams(dp(38), dp(38)))
@@ -381,7 +399,81 @@ class NativeShiftsView(
 
         scroll.addView(scrollBody, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         swipeRefresh.addView(scroll)
-        addView(swipeRefresh, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
+        if (isTwoPaneLandscape) {
+            val splitRow = LinearLayout(context).apply { orientation = HORIZONTAL }
+            val cWeek = FrameLayout(context).apply {
+                visibility = View.GONE
+            }
+            centerWeekListContainer = cWeek
+            val cHost = FrameLayout(context).apply {
+                addView(
+                    swipeRefresh,
+                    FrameLayout.LayoutParams(
+                        FrameLayout.LayoutParams.MATCH_PARENT,
+                        FrameLayout.LayoutParams.MATCH_PARENT
+                    )
+                )
+                addView(
+                    cWeek,
+                    FrameLayout.LayoutParams(
+                        FrameLayout.LayoutParams.MATCH_PARENT,
+                        FrameLayout.LayoutParams.MATCH_PARENT
+                    ).apply {
+                        marginStart = dp(10)
+                        marginEnd = dp(4)
+                        topMargin = dp(4)
+                        bottomMargin = dp(8)
+                    }
+                )
+            }
+            centerPaneHost = cHost
+            splitRow.addView(cHost, LayoutParams(0, LayoutParams.MATCH_PARENT, 1.48f))
+
+            val dCard = LinearLayout(context).apply { orientation = VERTICAL }
+            val dScroll = ScrollView(context).apply {
+                isFillViewport = false
+                overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
+                visibility = View.GONE
+            }
+            dScroll.addView(dCard, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+            detailPaneCard = dCard
+            detailPaneScroll = dScroll
+
+            val dWeek = FrameLayout(context).apply {
+                visibility = View.VISIBLE
+            }
+            detailPaneWeekHost = dWeek
+
+            val rHost = FrameLayout(context).apply {
+                addView(
+                    dWeek,
+                    FrameLayout.LayoutParams(
+                        FrameLayout.LayoutParams.MATCH_PARENT,
+                        FrameLayout.LayoutParams.MATCH_PARENT
+                    )
+                )
+                addView(
+                    dScroll,
+                    FrameLayout.LayoutParams(
+                        FrameLayout.LayoutParams.MATCH_PARENT,
+                        FrameLayout.LayoutParams.MATCH_PARENT
+                    )
+                )
+            }
+            rightPaneHost = rHost
+            splitRow.addView(
+                rHost,
+                LayoutParams(0, LayoutParams.MATCH_PARENT, 1f).apply {
+                    marginStart = dp(6)
+                    marginEnd = dp(10)
+                    topMargin = dp(4)
+                    bottomMargin = dp(8)
+                }
+            )
+            addView(splitRow, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
+        } else {
+            addView(swipeRefresh, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
+        }
 
         applyThemeColors(reRenderGrid = false)
     }
@@ -411,8 +503,7 @@ class NativeShiftsView(
         )
         txtMonthTitle.background = UiStyleHelper.rippleTransparentBg(context, 12f)
 
-        btnList.setImageDrawable(UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_list, secondary))
-        btnList.background = UiStyleHelper.rippleHairlineBg(context, chipBg, 99f, strokeHex = null)
+        updateListToggleButtonStyle()
         btnSearch.setImageDrawable(UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_search, secondary))
         btnSearch.background = UiStyleHelper.rippleHairlineBg(context, chipBg, 99f, strokeHex = null)
         btnMore.setImageDrawable(UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_menu, secondary))
@@ -423,7 +514,19 @@ class NativeShiftsView(
         txtSummaryHint.setTextColor(mutedColor)
         sumArrow.setImageDrawable(UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_chevron_small, muted))
         monthSummaryCard.background = UiStyleHelper.rippleCardCornerAccentBg(context, card, 16f, accentHex = accent, strong = false)
+        val cardPanelBg = UiStyleHelper.cardCornerAccentBg(context, card, 16f, accentHex = accent, strong = false)
+        rightPaneHost?.background = cardPanelBg
+        centerWeekListContainer?.background = UiStyleHelper.cardCornerAccentBg(context, card, 16f, accentHex = accent, strong = false)
         updateFocusBannerUi()
+        val curThemeKey = UiStyleHelper.themeCacheKey(context)
+        if (isTwoPaneLandscape && embeddedWeekListHandle != null && embeddedWeekListThemeKey != curThemeKey) {
+            val anchor = activeWeekAnchorDate
+                ?: if (YearMonth.now() == displayedMonth) LocalDate.now() else displayedMonth.atDay(1)
+            val targetHost = if (isCenterWeekListActive) centerWeekListContainer else detailPaneWeekHost
+            if (targetHost != null) {
+                mountLandscapeWeekList(targetHost, anchor, scrollToDate = null)
+            }
+        }
 
         if (reRenderGrid) {
             renderCalendarGridIfChanged()
@@ -451,7 +554,7 @@ class NativeShiftsView(
             MotionEvent.ACTION_UP -> {
                 val dx = ev.x - swipeDownX
                 val dy = ev.y - swipeDownY
-                if (abs(dx) > dp(64) && abs(dx) > abs(dy) * 1.8f) {
+                if (!isCenterWeekListActive && !(isTwoPaneLandscape && swipeDownX > (centerPaneHost?.right ?: swipeRefresh.right)) && abs(dx) > dp(64) && abs(dx) > abs(dy) * 1.8f) {
                     val cancelEv = MotionEvent.obtain(ev)
                     cancelEv.action = MotionEvent.ACTION_CANCEL
                     super.dispatchTouchEvent(cancelEv)
@@ -776,7 +879,7 @@ class NativeShiftsView(
         val notesVer = DayNotesManager.version
         val medalVer = HolidayMedalHelper.version
         val focusKey = activeFocusHighlight?.let { "${it.startDate}_${it.endDate}_${it.highlightCells}_${it.accentHex}" }.orEmpty()
-        return "$displayedMonth|$en|$isDemo|$themeKey|$tinted|$morningRgb|$highlightOther|$homeUnit|$eveningRgb|$nightRgb|$showPeriods|$showHolidays|$showShortRest|$balanceEnabled|$balVer|$currentMonthLoaded|${adjacentLoadedMonths.size}|$anchor|$openChangesVer|$reqCacheTs|$dlVer|$notesVer|$medalVer|${LocalDate.now()}|$focusKey"
+        return "$displayedMonth|$en|$isDemo|$themeKey|$tinted|$morningRgb|$highlightOther|$homeUnit|$eveningRgb|$nightRgb|$showPeriods|$showHolidays|$showShortRest|$balanceEnabled|$balVer|$currentMonthLoaded|${adjacentLoadedMonths.size}|$anchor|$openChangesVer|$reqCacheTs|$dlVer|$notesVer|$medalVer|${LocalDate.now()}|$focusKey|$selectedPeriodStart|$isCenterWeekListActive"
     }
 
     internal fun renderCalendarGridIfChanged(forceRender: Boolean = false) {
@@ -986,6 +1089,7 @@ class NativeShiftsView(
         val appCtx = context.applicationContext
         val epoch = SessionCookieStore.sessionEpoch
         absenceEnrichJob?.cancel()
+        detailOtherReqJob?.cancel()
         absenceEnrichJob = scope.launch {
             val fetchedEntries = withContext(Dispatchers.IO) {
                 if (BackgroundAuthHelper.isCredentialBlocked(appCtx)) return@withContext emptyList<DayListEntry>()
@@ -1495,6 +1599,154 @@ class NativeShiftsView(
         )
     }
 
+    internal fun updateListToggleButtonStyle() {
+        val chipBg = UiStyleHelper.headerCellHex(context)
+        val secondary = UiStyleHelper.textSecondaryHex(context)
+        if (isTwoPaneLandscape && isCenterWeekListActive) {
+            btnList.setImageDrawable(
+                UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_nav_shifts, UiStyleHelper.onAccentTextHex())
+            )
+            btnList.background = UiStyleHelper.primaryButtonBg(context, 99f)
+            btnList.contentDescription = DemoModeHelper.str(context, R.string.nav_shifts)
+        } else {
+            btnList.setImageDrawable(UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_list, secondary))
+            btnList.background = UiStyleHelper.rippleHairlineBg(context, chipBg, 99f, strokeHex = null)
+            btnList.contentDescription = DemoModeHelper.str(context, R.string.cd_week_list)
+        }
+    }
+
+    internal fun handleBackPress(): Boolean {
+        if (isTwoPaneLandscape && isCenterWeekListActive) {
+            exitLandscapeWeekListMode()
+            return true
+        }
+        return false
+    }
+
+    internal fun toggleLandscapeWeekListMode(anchorDate: LocalDate) {
+        if (!isTwoPaneLandscape) {
+            showSurroundingDaysListSheet(anchorDate)
+            return
+        }
+        if (isCenterWeekListActive) {
+            exitLandscapeWeekListMode()
+        } else {
+            enterLandscapeWeekListMode(anchorDate)
+        }
+    }
+
+    internal fun mountLandscapeWeekList(
+        targetHost: FrameLayout,
+        anchorDate: LocalDate,
+        scrollToDate: LocalDate?
+    ) {
+        embeddedWeekListHandle?.cancel?.invoke()
+        embeddedWeekListHandle = null
+        centerWeekListContainer?.removeAllViews()
+        detailPaneWeekHost?.removeAllViews()
+
+        val handle = buildWeekListCore(
+            initialDate = anchorDate,
+            isEmbedded = true,
+            isActive = { isAttachedToWindow && targetHost.visibility == View.VISIBLE },
+            onDismissForAction = null,
+            onBeforeReturnAction = null,
+            onWeekChanged = { newAnchor ->
+                activeWeekAnchorDate = newAnchor
+                if (isTwoPaneLandscape && isCenterWeekListActive) {
+                    val period = resolvePeriodRange(newAnchor, ShiftDomainUtils.resolvePeriodAnchorMonday(context))
+                    val targetYm = YearMonth.from(newAnchor)
+                    val monthChanged = targetYm != displayedMonth
+                    val periodChanged = selectedPeriodStart != period.start
+                    selectedPeriodStart = period.start
+                    if (monthChanged) {
+                        displayedMonth = targetYm
+                        syncFocusHighlightForDisplayedMonth()
+                        loadMonth(forceNetwork = false, fromSwipe = false)
+                    } else if (periodChanged) {
+                        post {
+                            if (isAttachedToWindow) renderCalendarGridIfChanged(forceRender = true)
+                        }
+                    }
+                }
+            }
+        )
+        embeddedWeekListHandle = handle
+        embeddedWeekListThemeKey = UiStyleHelper.themeCacheKey(context)
+        activeWeekAnchorDate = anchorDate
+        targetHost.addView(
+            handle.rootView,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
+        )
+        handle.loadWeek(anchorDate, scrollToDate)
+    }
+
+    internal fun showWeekInLandscapePane(targetDate: LocalDate, scrollToDate: LocalDate? = targetDate) {
+        if (!isTwoPaneLandscape) {
+            showSurroundingDaysListSheet(targetDate)
+            return
+        }
+        activeWeekAnchorDate = targetDate
+        val targetHost = if (isCenterWeekListActive) centerWeekListContainer else detailPaneWeekHost
+        val existing = embeddedWeekListHandle
+        if (targetHost != null && existing != null && existing.rootView.parent === targetHost) {
+            existing.loadWeek(targetDate, scrollToDate)
+        } else if (targetHost != null) {
+            mountLandscapeWeekList(targetHost, targetDate, scrollToDate)
+        }
+    }
+
+    internal fun ensureLandscapeSideWeekList(ym: YearMonth) {
+        if (!isTwoPaneLandscape || isCenterWeekListActive) return
+        val host = detailPaneWeekHost ?: return
+        val cur = activeWeekAnchorDate
+        val fallback = if (YearMonth.now() == ym) LocalDate.now() else ym.atDay(1)
+        val desired = if (cur != null && YearMonth.from(cur) == ym) cur else fallback
+        val existing = embeddedWeekListHandle
+        if (existing != null && existing.rootView.parent === host && YearMonth.from(existing.getAnchor()) == ym) {
+            return
+        }
+        if (existing != null && existing.rootView.parent === host) {
+            existing.loadWeek(desired, desired)
+        } else {
+            mountLandscapeWeekList(host, desired, scrollToDate = desired)
+        }
+    }
+
+    internal fun enterLandscapeWeekListMode(anchorDate: LocalDate) {
+        val centerHost = centerWeekListContainer ?: return
+        isCenterWeekListActive = true
+        activeWeekAnchorDate = anchorDate
+        swipeRefresh.visibility = View.GONE
+        centerHost.visibility = View.VISIBLE
+        detailPaneWeekHost?.visibility = View.GONE
+        detailPaneScroll?.visibility = View.VISIBLE
+        val period = resolvePeriodRange(anchorDate, ShiftDomainUtils.resolvePeriodAnchorMonday(context))
+        selectedPeriodStart = period.start
+        updateListToggleButtonStyle()
+        mountLandscapeWeekList(centerHost, anchorDate, scrollToDate = anchorDate)
+        renderCalendarGridIfChanged(forceRender = true)
+    }
+
+    internal fun exitLandscapeWeekListMode() {
+        val sideHost = detailPaneWeekHost ?: return
+        val anchor = activeWeekAnchorDate
+            ?: if (YearMonth.now() == displayedMonth) LocalDate.now() else displayedMonth.atDay(1)
+        isCenterWeekListActive = false
+        detailOtherReqJob?.cancel()
+        detailOtherReqJob = null
+        centerWeekListContainer?.visibility = View.GONE
+        swipeRefresh.visibility = View.VISIBLE
+        detailPaneScroll?.visibility = View.GONE
+        sideHost.visibility = View.VISIBLE
+        updateListToggleButtonStyle()
+        mountLandscapeWeekList(sideHost, anchor, scrollToDate = anchor)
+        renderCalendarGridIfChanged(forceRender = true)
+    }
+
     private fun renderCalendarGrid() = renderCalendarGridInternal()
 
     private fun showAllowanceBottomSheet(
@@ -1552,6 +1804,10 @@ class NativeShiftsView(
         loadJob?.cancel()
         prefetchJob?.cancel()
         absenceEnrichJob?.cancel()
+        detailOtherReqJob?.cancel()
+        detailOtherReqJob = null
+        embeddedWeekListHandle?.cancel?.invoke()
+        embeddedWeekListHandle = null
         gridContainer.animate().cancel()
         super.onDetachedFromWindow()
     }

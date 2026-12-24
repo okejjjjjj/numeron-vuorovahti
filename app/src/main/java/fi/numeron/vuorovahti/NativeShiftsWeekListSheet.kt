@@ -75,7 +75,82 @@ internal fun NativeShiftsView.buildDemoWeekEntries(wkMon: LocalDate): List<DayLi
 internal fun NativeShiftsView.isNewRequestBlockedForPeriod(targetDate: LocalDate): Boolean =
     ShiftDomainUtils.isNewRequestBlockedForPeriod(context, targetDate)
 
+internal class EmbeddedWeekListHandle(
+    val rootView: LinearLayout,
+    val listScrollView: ScrollView,
+    val loadWeek: (targetAnchor: LocalDate, scrollToDate: LocalDate?) -> Unit,
+    val cancel: () -> Unit,
+    val getAnchor: () -> LocalDate
+)
+
 internal fun NativeShiftsView.showSurroundingDaysListSheet(initialDate: LocalDate, onDismissReturn: (() -> Unit)? = null) {
+    val accentHex = UiStyleHelper.accentHex(context)
+    var dialogRef: android.app.Dialog? = null
+    var returnedToParent = false
+
+    val handle = buildWeekListCore(
+        initialDate = initialDate,
+        isEmbedded = false,
+        isActive = { dialogRef?.isShowing == true },
+        onDismissForAction = { dialogRef?.dismiss() },
+        onBeforeReturnAction = {
+            returnedToParent = true
+            dialogRef?.dismiss()
+        },
+        onWeekChanged = null
+    )
+
+    val dialog = UiStyleHelper.createBottomSheetDialog(
+        context = context,
+        contentView = handle.rootView,
+        accentHex = accentHex,
+        wrapInScrollView = false,
+        dragHeaderExtraPx = dp(64),
+        canChildScrollUp = { handle.listScrollView.scrollY > 0 }
+    )
+    dialogRef = dialog
+
+    dialog.setOnDismissListener {
+        handle.cancel()
+        if (!returnedToParent && onDismissReturn != null) {
+            returnedToParent = true
+            onDismissReturn.invoke()
+        }
+    }
+
+    handle.rootView.addView(
+        createDialogCloseButton {
+            dialog.dismiss()
+        },
+        LayoutParams(LayoutParams.MATCH_PARENT, dp(40)).apply { topMargin = dp(6) }
+    )
+
+    val initMondayRef = initialDate.with(DayOfWeek.MONDAY)
+    dialog.setOnKeyListener { _, keyCode, event ->
+        if (keyCode == KeyEvent.KEYCODE_BACK &&
+            event.action == KeyEvent.ACTION_UP &&
+            handle.getAnchor().with(DayOfWeek.MONDAY) != initMondayRef
+        ) {
+            UiStyleHelper.performTickHaptic(handle.listScrollView)
+            handle.loadWeek(initialDate, initialDate)
+            true
+        } else {
+            false
+        }
+    }
+
+    dialog.show()
+    handle.loadWeek(initialDate, initialDate)
+}
+
+internal fun NativeShiftsView.buildWeekListCore(
+    initialDate: LocalDate,
+    isEmbedded: Boolean,
+    isActive: () -> Boolean,
+    onDismissForAction: (() -> Unit)? = null,
+    onBeforeReturnAction: (() -> Unit)? = null,
+    onWeekChanged: ((LocalDate) -> Unit)? = null
+): EmbeddedWeekListHandle {
     val en = DemoModeHelper.isEnglish(context)
     val accentHex = UiStyleHelper.accentHex(context)
     val accentColor = UiStyleHelper.parseColorCached(accentHex)
@@ -98,7 +173,11 @@ internal fun NativeShiftsView.showSurroundingDaysListSheet(initialDate: LocalDat
 
     val root = LinearLayout(context).apply {
         orientation = VERTICAL
-        setPadding(dp(18), dp(2), dp(18), dp(6))
+        if (isEmbedded) {
+            setPadding(dp(12), dp(10), dp(12), dp(8))
+        } else {
+            setPadding(dp(18), dp(2), dp(18), dp(6))
+        }
     }
 
     val initMonday = initialDate.with(DayOfWeek.MONDAY)
@@ -184,36 +263,15 @@ internal fun NativeShiftsView.showSurroundingDaysListSheet(initialDate: LocalDat
         itemsHost,
         FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
     )
-    root.addView(UiStyleHelper.wrapScrollWithTopEdgeFade(context, listScroll), LayoutParams(LayoutParams.MATCH_PARENT, listMaxH))
-
-    val dialog = UiStyleHelper.createBottomSheetDialog(
-        context = context,
-        contentView = root,
-        accentHex = accentHex,
-        wrapInScrollView = false,
-        dragHeaderExtraPx = dp(64),
-        canChildScrollUp = { listScroll.scrollY > 0 }
-    )
+    val scrollWrap = UiStyleHelper.wrapScrollWithTopEdgeFade(context, listScroll)
+    if (isEmbedded) {
+        root.addView(scrollWrap, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
+    } else {
+        root.addView(scrollWrap, LayoutParams(LayoutParams.MATCH_PARENT, listMaxH))
+    }
 
     var activeAnchor = initialDate
     var activeJob: Job? = null
-    var returnedToParent = false
-    dialog.setOnDismissListener {
-        activeJob?.cancel()
-        activeJob = null
-        if (!returnedToParent && onDismissReturn != null) {
-            returnedToParent = true
-            onDismissReturn.invoke()
-        }
-    }
-
-    root.addView(
-        createDialogCloseButton {
-            dialog.dismiss()
-        },
-        LayoutParams(LayoutParams.MATCH_PARENT, dp(40)).apply { topMargin = dp(6) }
-    )
-    dialog.show()
 
     val weekFields = WeekFields.ISO
 
@@ -372,8 +430,7 @@ internal fun NativeShiftsView.showSurroundingDaysListSheet(initialDate: LocalDat
                     setPadding(dp(8), dp(3), dp(8), dp(3))
                     setOnClickListener {
                         UiStyleHelper.performTickHaptic(it)
-                        returnedToParent = true
-                        dialog.dismiss()
+                        onBeforeReturnAction?.invoke()
                         onOpenRequestSheet(
                             entry.date,
                             null,
@@ -772,7 +829,7 @@ internal fun NativeShiftsView.showSurroundingDaysListSheet(initialDate: LocalDat
                         if (canEditReq && editReqId != null) {
                             setOnClickListener {
                                 UiStyleHelper.performTickHaptic(it)
-                                dialog.dismiss()
+                                onDismissForAction?.invoke()
                                 onEditRequest?.invoke(editReqId)
                             }
                         }
@@ -812,8 +869,7 @@ internal fun NativeShiftsView.showSurroundingDaysListSheet(initialDate: LocalDat
                                 return@setOnClickListener
                             }
                             UiStyleHelper.performTickHaptic(it)
-                            returnedToParent = true
-                            dialog.dismiss()
+                            onBeforeReturnAction?.invoke()
                             onOpenRequestSheet(entry.date, oReq.requestTypeId, oReq.typeName)
                         }
                     }
@@ -940,7 +996,7 @@ internal fun NativeShiftsView.showSurroundingDaysListSheet(initialDate: LocalDat
         if (targetView != null) {
             val focusCard = targetView
             listScroll.post {
-                if (dialog.isShowing) {
+                if (isActive()) {
                     val yPos = (focusCard.top - dp(8)).coerceAtLeast(0)
                     listScroll.scrollTo(0, yPos)
                     if (UiStyleHelper.areAnimationsEnabled(context)) {
@@ -955,7 +1011,7 @@ internal fun NativeShiftsView.showSurroundingDaysListSheet(initialDate: LocalDat
                             startDelay = 100L
                             interpolator = DecelerateInterpolator()
                             addUpdateListener { anim ->
-                                if (!dialog.isShowing) {
+                                if (!isActive()) {
                                     anim.cancel()
                                     return@addUpdateListener
                                 }
@@ -980,6 +1036,7 @@ internal fun NativeShiftsView.showSurroundingDaysListSheet(initialDate: LocalDat
 
     fun loadWeek(targetAnchor: LocalDate, scrollToDate: LocalDate?) {
         activeAnchor = targetAnchor
+        onWeekChanged?.invoke(targetAnchor)
         val wkMon = targetAnchor.with(DayOfWeek.MONDAY)
         val wkSun = wkMon.plusDays(6)
         val wkNum = wkMon.get(weekFields.weekOfWeekBasedYear())
@@ -1014,13 +1071,11 @@ internal fun NativeShiftsView.showSurroundingDaysListSheet(initialDate: LocalDat
             if (list != null && !DemoModeHelper.isDemoEnabled(context)) {
                 mergeDayListAbsencesFromWeek(list)
             }
-            if (dialog.isShowing && activeAnchor == targetAnchor) {
+            if (isActive() && activeAnchor == targetAnchor) {
                 renderEntries(list, scrollToDate, cachedUserRequests)
             }
         }
     }
-
-    val initMondayRef = initialDate.with(DayOfWeek.MONDAY)
 
     btnEarlier.setOnClickListener {
         UiStyleHelper.performTickHaptic(it)
@@ -1031,23 +1086,19 @@ internal fun NativeShiftsView.showSurroundingDaysListSheet(initialDate: LocalDat
         loadWeek(activeAnchor.plusWeeks(1), scrollToDate = null)
     }
 
-    dialog.setOnKeyListener { _, keyCode, event ->
-        if (keyCode == KeyEvent.KEYCODE_BACK &&
-            event.action == KeyEvent.ACTION_UP &&
-            activeAnchor.with(DayOfWeek.MONDAY) != initMondayRef
-        ) {
-            UiStyleHelper.performTickHaptic(listScroll)
-            loadWeek(initialDate, scrollToDate = initialDate)
-            true
-        } else {
-            false
-        }
-    }
-
     onWeekSwipe = { dir ->
         val nextAnchor = if (dir > 0) activeAnchor.plusWeeks(1) else activeAnchor.minusWeeks(1)
         loadWeek(nextAnchor, scrollToDate = null)
     }
 
-    loadWeek(initialDate, scrollToDate = initialDate)
+    return EmbeddedWeekListHandle(
+        rootView = root,
+        listScrollView = listScroll,
+        loadWeek = { target, scrollTo -> loadWeek(target, scrollTo) },
+        cancel = {
+            activeJob?.cancel()
+            activeJob = null
+        },
+        getAnchor = { activeAnchor }
+    )
 }

@@ -23,6 +23,7 @@ import fi.numeron.vuorovahti.NativeShiftsView.WeekAbsenceSpan
 import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
+import java.time.YearMonth
 import java.time.ZoneId
 import java.time.ZoneOffset
 import java.time.temporal.WeekFields
@@ -215,6 +216,18 @@ internal fun NativeShiftsView.renderCalendarGridInternal() {
     var eveningCount = 0
     var nightCount = 0
 
+    val dockedNow = LocalDate.now()
+    val activeDockedStart = if (isTwoPaneLandscape) {
+        selectedPeriodStart ?: resolvePeriodRange(
+            if (YearMonth.from(dockedNow) == ym) dockedNow else ym.atDay(15),
+            anchorMonday
+        ).start
+    } else {
+        null
+    }
+    var dockedMatched: PeriodPanelData? = null
+    var dockedCurrent: PeriodPanelData? = null
+    var dockedBest: PeriodPanelData? = null
     var isFirstWeekRow = true
     var currentPeriodGroup: LinearLayout? = null
 
@@ -257,18 +270,30 @@ internal fun NativeShiftsView.renderCalendarGridInternal() {
             )
             currentPeriodGroup = periodGroup
 
+            val pData = PeriodPanelData(periodStart, periodEnd, pStats, periodBalance)
+            if (isTwoPaneLandscape) {
+                if (activeDockedStart == periodStart) dockedMatched = pData
+                if (!dockedNow.isBefore(periodStart) && !dockedNow.isAfter(periodEnd)) dockedCurrent = pData
+                if (dockedBest == null || pStats.shiftCount > dockedBest!!.stats.shiftCount) dockedBest = pData
+            }
+            val isSelectedPeriod = isTwoPaneLandscape && isCenterWeekListActive && activeDockedStart == periodStart
             val periodBar = LinearLayout(context).apply {
                 orientation = HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
                 background = UiStyleHelper.rippleHairlineBg(
                     context = context,
-                    fillHex = if (isPeriodStartRow) periodBarStartHex else periodBarMidHex,
+                    fillHex = if (isPeriodStartRow || isSelectedPeriod) periodBarStartHex else periodBarMidHex,
                     radiusDp = 8f,
-                    strokeHex = null
+                    strokeHex = if (isSelectedPeriod) periodAccentHex else null
                 )
                 setPadding(dp(10), dp(6), dp(6), dp(5))
                 setOnClickListener {
-                    showPeriodSummaryDialog(periodStart, periodEnd, pStats, periodBalance, combinedMap)
+                    if (isTwoPaneLandscape && isCenterWeekListActive) {
+                        selectedPeriodStart = periodStart
+                        renderCalendarGridIfChanged(forceRender = true)
+                    } else {
+                        showPeriodSummaryDialog(periodStart, periodEnd, pStats, periodBalance, combinedMap)
+                    }
                 }
             }
 
@@ -628,7 +653,7 @@ internal fun NativeShiftsView.renderCalendarGridInternal() {
 
         val row = LinearLayout(context).apply {
             orientation = HORIZONTAL
-            minimumHeight = dp(74)
+            minimumHeight = dp(if (isTwoPaneLandscape) 54 else 74)
             setPadding(0, dp(2), 0, dp(2))
         }
 
@@ -690,7 +715,13 @@ internal fun NativeShiftsView.renderCalendarGridInternal() {
                 else -> cardHex
             }
 
-            val clickAction: () -> Unit = { showSurroundingDaysListSheet(date) }
+            val clickAction: () -> Unit = {
+                if (isTwoPaneLandscape && !isCenterWeekListActive) {
+                    showWeekInLandscapePane(date, scrollToDate = date)
+                } else {
+                    showSurroundingDaysListSheet(date)
+                }
+            }
             dayClickActions[offset] = clickAction
 
             val cellHasOtherLoc = highlightOther && dayData?.shifts?.any { isOtherLocationShift(it, homeUnit) } == true
@@ -721,7 +752,7 @@ internal fun NativeShiftsView.renderCalendarGridInternal() {
                     fillTintHex = if (isFocusHighlighted) focusHl?.accentHex else null
                 )
                 setPadding(dp(2), cellTopPad, dp(2), dp(3))
-                minimumHeight = dp(72)
+                minimumHeight = dp(if (isTwoPaneLandscape) 52 else 72)
                 setOnClickListener { clickAction() }
             }
             dayCells[offset] = cell
@@ -1440,6 +1471,35 @@ internal fun NativeShiftsView.renderCalendarGridInternal() {
             weekTarget.addView(weekFrame, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         }
         weekStart = weekStart.plusWeeks(1)
+    }
+
+    if (isTwoPaneLandscape) {
+        if (isCenterWeekListActive) {
+            val picked = dockedMatched ?: dockedCurrent ?: dockedBest ?: run {
+                val refDate = activeWeekAnchorDate
+                    ?: if (YearMonth.from(dockedNow) == ym) dockedNow else ym.atDay(15)
+                val pr = resolvePeriodRange(refDate, anchorMonday)
+                val ps = computePeriodStats(pr.start, pr.end, combinedMap)
+                val pb = if (balanceEnabled) {
+                    periodBalanceCache.getOrPut(pr.start) {
+                        PeriodBalanceManager.computePeriodBalance(
+                            context = context,
+                            periodStart = pr.start,
+                            periodEnd = pr.end,
+                            combinedDayMap = combinedMap,
+                            availableMonths = availableMonths
+                        )
+                    }
+                } else {
+                    null
+                }
+                PeriodPanelData(pr.start, pr.end, ps, pb)
+            }
+            selectedPeriodStart = picked.start
+            updateDockedPeriodDetail(picked, combinedMap)
+        } else {
+            ensureLandscapeSideWeekList(ym)
+        }
     }
 
     // Kaksiosainen kuukausikooste + SOTE-TES lisälaskenta tai pelkät toiveet / tyhjä tila

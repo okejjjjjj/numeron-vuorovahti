@@ -214,7 +214,7 @@ object AppMenuSheetHelper {
                 addActionRow(
                     label = DemoModeHelper.str(context, R.string.ui_1940a576),
                     iconRes = R.drawable.ic_share,
-                    iconTintHex = UiStyleHelper.textSecondaryHex(context),
+                    iconTintHex = accentHex,
                     onClick = onShareShifts
                 )
             }
@@ -253,7 +253,7 @@ object AppMenuSheetHelper {
             addActionRow(
                 label = DemoModeHelper.str(context, R.string.ui_91c04807),
                 iconRes = R.drawable.ic_nav_shifts,
-                iconTintHex = if (changesCount > 0) UiStyleHelper.warningIconHex(context) else UiStyleHelper.textSecondaryHex(context),
+                iconTintHex = if (changesCount > 0) UiStyleHelper.warningIconHex(context) else accentHex,
                 badgeCount = changesCount,
                 onClick = onManageChanges
             )

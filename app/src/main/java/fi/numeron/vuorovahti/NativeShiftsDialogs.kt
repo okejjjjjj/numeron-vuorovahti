@@ -27,6 +27,13 @@ import android.widget.ProgressBar
 import android.text.TextUtils
 import android.content.res.ColorStateList
 
+internal data class PeriodPanelData(
+    val start: LocalDate,
+    val end: LocalDate,
+    val stats: PeriodStats,
+    val balance: PeriodBalanceResult?
+)
+
 internal fun NativeShiftsView.showPeriodSummaryDialog(
     periodStart: LocalDate,
     periodEnd: LocalDate,
@@ -35,13 +42,85 @@ internal fun NativeShiftsView.showPeriodSummaryDialog(
     combinedMap: Map<LocalDate, CalendarDisplayDay>,
     onDismissReturn: (() -> Unit)? = null
 ) {
+    var navigatingToChild = false
+    var returnedToParent = false
+    var otherReqFetchJob: Job? = null
+    var dialogRef: android.app.Dialog? = null
+
+    val root = buildPeriodSummaryContent(
+        periodStart = periodStart,
+        periodEnd = periodEnd,
+        stats = stats,
+        periodBalance = periodBalance,
+        combinedMap = combinedMap,
+        isDocked = false,
+        onCloseOrNavigate = { dialogRef?.dismiss() },
+        isStillActive = { dialogRef?.isShowing == true },
+        onJobCreated = { otherReqFetchJob = it },
+        onRefreshParent = { renderCalendarGridIfChanged(forceRender = true) },
+        onBeforeChildNavigation = {
+            navigatingToChild = true
+            dialogRef?.dismiss()
+        },
+        onReturnAfterChild = {
+            showPeriodSummaryDialog(periodStart, periodEnd, stats, periodBalance, combinedMap, onDismissReturn)
+        }
+    )
+
+    val dialog = UiStyleHelper.createBottomSheetDialog(context, root)
+    dialogRef = dialog
+
+    fun returnOnce() {
+        if (!returnedToParent && onDismissReturn != null) {
+            returnedToParent = true
+            onDismissReturn.invoke()
+        }
+    }
+    dialog.setOnDismissListener {
+        otherReqFetchJob?.cancel()
+        otherReqFetchJob = null
+        if (!navigatingToChild) {
+            returnOnce()
+        }
+    }
+
+    root.addView(
+        createDialogCloseButton {
+            navigatingToChild = false
+            dialog.dismiss()
+        },
+        LayoutParams(LayoutParams.MATCH_PARENT, dp(40)).apply {
+            topMargin = dp(6)
+        }
+    )
+    dialog.show()
+}
+
+internal fun NativeShiftsView.buildPeriodSummaryContent(
+    periodStart: LocalDate,
+    periodEnd: LocalDate,
+    stats: PeriodStats,
+    periodBalance: PeriodBalanceResult?,
+    combinedMap: Map<LocalDate, CalendarDisplayDay>,
+    isDocked: Boolean = false,
+    onCloseOrNavigate: (() -> Unit)? = null,
+    isStillActive: () -> Boolean = { true },
+    onJobCreated: ((Job) -> Unit)? = null,
+    onRefreshParent: (() -> Unit)? = null,
+    onBeforeChildNavigation: (() -> Unit)? = null,
+    onReturnAfterChild: (() -> Unit)? = null
+): LinearLayout {
     val en = DemoModeHelper.isEnglish(context)
     val altBg = UiStyleHelper.cardAltHex(context)
     val btnBg = UiStyleHelper.headerCellHex(context)
 
     val root = LinearLayout(context).apply {
         orientation = VERTICAL
-        setPadding(dp(20), dp(4), dp(20), dp(6))
+        if (isDocked) {
+            setPadding(dp(14), dp(12), dp(14), dp(14))
+        } else {
+            setPadding(dp(20), dp(4), dp(20), dp(6))
+        }
     }
 
     val pNum = resolvePeriodNumbering(periodStart, ShiftDomainUtils.resolvePeriodAnchorMonday(context))
@@ -161,8 +240,6 @@ internal fun NativeShiftsView.showPeriodSummaryDialog(
         )
     }
 
-    val dialog = UiStyleHelper.createBottomSheetDialog(context, root)
-
     val isPastWithoutBaseline = periodBalance == null && periodEnd.isBefore(LocalDate.now())
     if (PeriodBalanceManager.isEnabled(context) && !DemoModeHelper.isDemoEnabled(context) && !isPastWithoutBaseline) {
         val balBox = LinearLayout(context).apply {
@@ -233,16 +310,16 @@ internal fun NativeShiftsView.showPeriodSummaryDialog(
                     onPositive = {
                         if (isRemove) {
                             PeriodBalanceManager.removeBaseline(context, periodStart)
-                            dialog.dismiss()
-                            renderCalendarGridIfChanged(forceRender = true)
+                            onCloseOrNavigate?.invoke()
+                            onRefreshParent?.let { cb -> post { if (isAttachedToWindow) cb() } }
                             Toast.makeText(
                                 context,
                                 DemoModeHelper.str(context, R.string.ui_55e9c185),
                                 Toast.LENGTH_SHORT
                             ).show()
                         } else if (PeriodBalanceManager.saveManualBaseline(context, periodStart, periodEnd, combinedMap)) {
-                            dialog.dismiss()
-                            renderCalendarGridIfChanged(forceRender = true)
+                            onCloseOrNavigate?.invoke()
+                            onRefreshParent?.let { cb -> post { if (isAttachedToWindow) cb() } }
                             Toast.makeText(
                                 context,
                                 DemoModeHelper.str(context, R.string.ui_b05daec9),
@@ -307,8 +384,8 @@ internal fun NativeShiftsView.showPeriodSummaryDialog(
                     minimumHeight = dp(38)
                     setOnClickListener {
                         if (PeriodBalanceManager.saveManualBaseline(context, periodStart, periodEnd, combinedMap)) {
-                            dialog.dismiss()
-                            renderCalendarGridIfChanged(forceRender = true)
+                            onCloseOrNavigate?.invoke()
+                            onRefreshParent?.let { cb -> post { if (isAttachedToWindow) cb() } }
                             Toast.makeText(
                                 context,
                                 DemoModeHelper.str(context, R.string.ui_2df31d8a),
@@ -346,33 +423,15 @@ internal fun NativeShiftsView.showPeriodSummaryDialog(
         )
     }
 
-    var navigatingToChild = false
-    var returnedToParent = false
-    var otherReqFetchJob: Job? = null
-    fun returnOnce() {
-        if (!returnedToParent && onDismissReturn != null) {
-            returnedToParent = true
-            onDismissReturn.invoke()
-        }
-    }
-    dialog.setOnDismissListener {
-        otherReqFetchJob?.cancel()
-        otherReqFetchJob = null
-        if (!navigatingToChild) {
-            returnOnce()
-        }
-    }
-
     val periodReqBox = ShiftSummaryCardsHelper.buildRequestsSummaryCardView(
-            context = context,
+        context = context,
         rangeStart = periodStart,
         rangeEnd = periodEnd,
         combinedMap = combinedMap,
         onRequestClick = { reqStart, _ ->
-            navigatingToChild = true
-            dialog.dismiss()
+            onBeforeChildNavigation?.invoke()
             openTargetFromRequest(reqStart) {
-                showPeriodSummaryDialog(periodStart, periodEnd, stats, periodBalance, combinedMap, onDismissReturn)
+                onReturnAfterChild?.invoke()
             }
         }
     )
@@ -477,10 +536,9 @@ internal fun NativeShiftsView.showPeriodSummaryDialog(
                     setPadding(dp(10), dp(7), dp(8), dp(7))
                     setOnClickListener {
                         UiStyleHelper.performTickHaptic(it)
-                        navigatingToChild = true
-                        dialog.dismiss()
+                        onBeforeChildNavigation?.invoke()
                         openTargetFromRequest(dayItem.date) {
-                            showPeriodSummaryDialog(periodStart, periodEnd, stats, periodBalance, combinedMap, onDismissReturn)
+                            onReturnAfterChild?.invoke()
                         }
                     }
                 }
@@ -605,12 +663,13 @@ internal fun NativeShiftsView.showPeriodSummaryDialog(
             )
             otherReqHost.addView(loadRow, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
 
-            otherReqFetchJob = scope.launch {
+            val fetchJob = scope.launch {
                 val fetched = NumeronApiClient.fetchPeriodOtherRequests(context, periodStart, periodEnd)
-                if (dialog.isShowing) {
+                if (isStillActive()) {
                     bindOtherRequestsCard(fetched)
                 }
             }
+            onJobCreated?.invoke(fetchJob)
         }
 
         root.addView(
@@ -634,7 +693,7 @@ internal fun NativeShiftsView.showPeriodSummaryDialog(
             background = UiStyleHelper.primaryButtonBg(context, 12f)
             UiStyleHelper.attachPressScale(this)
             setOnClickListener {
-                dialog.dismiss()
+                if (!isDocked) onCloseOrNavigate?.invoke()
                 ScheduleShareHelper.sharePeriodDirectly(context, periodStart, periodEnd, combinedMap, asImage = true)
             }
         }
@@ -646,7 +705,7 @@ internal fun NativeShiftsView.showPeriodSummaryDialog(
             setTypeface(typeface, Typeface.BOLD)
             background = UiStyleHelper.rippleHairlineBg(context, btnBg, 12f)
             setOnClickListener {
-                dialog.dismiss()
+                if (!isDocked) onCloseOrNavigate?.invoke()
                 ScheduleShareHelper.sharePeriodDirectly(context, periodStart, periodEnd, combinedMap, asImage = false)
             }
         }
@@ -655,17 +714,38 @@ internal fun NativeShiftsView.showPeriodSummaryDialog(
         root.addView(shareRow)
     }
 
-    root.addView(
-        createDialogCloseButton {
-            navigatingToChild = false
-            dialog.dismiss()
-        },
-        LayoutParams(LayoutParams.MATCH_PARENT, dp(40)).apply {
-            topMargin = dp(6)
-        }
-    )
+    return root
+}
 
-    dialog.show()
+internal fun NativeShiftsView.updateDockedPeriodDetail(
+    data: PeriodPanelData,
+    combinedMap: Map<LocalDate, CalendarDisplayDay>
+) {
+    val host = detailPaneCard ?: return
+    detailOtherReqJob?.cancel()
+    detailOtherReqJob = null
+    val targetStart = data.start
+    val samePeriod = (host.tag == targetStart)
+    host.tag = targetStart
+    host.removeAllViews()
+    val content = buildPeriodSummaryContent(
+        periodStart = data.start,
+        periodEnd = data.end,
+        stats = data.stats,
+        periodBalance = data.balance,
+        combinedMap = combinedMap,
+        isDocked = true,
+        onCloseOrNavigate = null,
+        isStillActive = { detailPaneCard != null && selectedPeriodStart == targetStart && isAttachedToWindow },
+        onJobCreated = { job -> detailOtherReqJob = job },
+        onRefreshParent = { renderCalendarGridIfChanged(forceRender = true) },
+        onBeforeChildNavigation = null,
+        onReturnAfterChild = { renderCalendarGridIfChanged(forceRender = true) }
+    )
+    host.addView(content, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+    if (!samePeriod) {
+        detailPaneScroll?.scrollTo(0, 0)
+    }
 }
 
 internal fun NativeShiftsView.getNewRequestBlockReason(targetDate: LocalDate): String? =

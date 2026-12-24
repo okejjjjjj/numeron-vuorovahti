@@ -1333,9 +1333,11 @@ object UiStyleHelper {
         val baseBottomPad = dp(context, 12)
         ViewCompat.setOnApplyWindowInsetsListener(sheetRoot) { v, windowInsets ->
             val insets = windowInsets.getInsets(
-                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.ime()
+                WindowInsetsCompat.Type.systemBars() or
+                    WindowInsetsCompat.Type.ime() or
+                    WindowInsetsCompat.Type.displayCutout()
             )
-            v.setPadding(insets.left, 0, insets.right, baseBottomPad + insets.bottom)
+            v.setPadding(0, 0, 0, baseBottomPad + insets.bottom)
             windowInsets
         }
 
@@ -1389,6 +1391,9 @@ object UiStyleHelper {
             )
         }
 
+        val useCenteredSheet = isWideLandscape(context, 600)
+        val sheetWidth = if (useCenteredSheet) dp(context, 560) else FrameLayout.LayoutParams.MATCH_PARENT
+        val sheetGravity = if (useCenteredSheet) (Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL) else Gravity.BOTTOM
         sheetRoot.isClickable = true
         val backdrop = FrameLayout(context).apply {
             setOnClickListener {
@@ -1397,11 +1402,18 @@ object UiStyleHelper {
             addView(
                 sheetRoot,
                 FrameLayout.LayoutParams(
-                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    sheetWidth,
                     FrameLayout.LayoutParams.WRAP_CONTENT,
-                    Gravity.BOTTOM
+                    sheetGravity
                 )
             )
+        }
+        ViewCompat.setOnApplyWindowInsetsListener(backdrop) { v, windowInsets ->
+            val insets = windowInsets.getInsets(
+                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
+            )
+            v.setPadding(insets.left, 0, insets.right, 0)
+            windowInsets
         }
 
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
@@ -1880,6 +1892,14 @@ object UiStyleHelper {
             }
         }
         return wrapper
+    }
+
+    fun isLandscape(context: Context): Boolean =
+        context.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+
+    fun isWideLandscape(context: Context, minWidthDp: Int = 600): Boolean {
+        val cfg = context.resources.configuration
+        return cfg.orientation == Configuration.ORIENTATION_LANDSCAPE && cfg.screenWidthDp >= minWidthDp
     }
 
 }

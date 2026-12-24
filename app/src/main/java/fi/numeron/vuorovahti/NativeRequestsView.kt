@@ -79,6 +79,7 @@ class NativeRequestsView(
     private val btnFilterOld: Button
     private val txtStatus: TextView
     private val listContainer: LinearLayout
+    private val isWideLand: Boolean = UiStyleHelper.isWideLandscape(context, 600)
 
     init {
         orientation = VERTICAL
@@ -89,7 +90,7 @@ class NativeRequestsView(
         // Kehyksetön yläosa suoraan taustalla
         val headerArea = LinearLayout(context).apply {
             orientation = VERTICAL
-            setPadding(0, 0, 0, dp(8))
+            setPadding(0, 0, 0, dp(if (isWideLand) 4 else 8))
         }
 
         val titleRow = LinearLayout(context).apply {
@@ -101,24 +102,10 @@ class NativeRequestsView(
         txtTitle = TextView(context).apply {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f)
             setTypeface(typeface, Typeface.BOLD)
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
         }
         titleRow.addView(txtTitle, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
-
-        btnSearch = ImageButton(context).apply {
-            scaleType = ImageView.ScaleType.CENTER
-            setPadding(0, 0, 0, 0)
-            contentDescription = DemoModeHelper.str(context, R.string.req_filter_title)
-            setOnClickListener {
-                UiStyleHelper.performTickHaptic(it)
-                openFilterSheet()
-            }
-        }
-        titleRow.addView(
-            btnSearch,
-            LayoutParams(dp(38), dp(38)).apply {
-                marginEnd = dp(8)
-            }
-        )
 
         btnRefresh = ImageButton(context).apply {
             scaleType = ImageView.ScaleType.CENTER
@@ -131,6 +118,22 @@ class NativeRequestsView(
         }
         titleRow.addView(
             btnRefresh,
+            LayoutParams(dp(38), dp(38)).apply {
+                marginEnd = dp(8)
+            }
+        )
+
+        btnSearch = ImageButton(context).apply {
+            scaleType = ImageView.ScaleType.CENTER
+            setPadding(0, 0, 0, 0)
+            contentDescription = DemoModeHelper.str(context, R.string.req_filter_title)
+            setOnClickListener {
+                UiStyleHelper.performTickHaptic(it)
+                openFilterSheet()
+            }
+        }
+        titleRow.addView(
+            btnSearch,
             LayoutParams(dp(38), dp(38))
         )
 
@@ -160,14 +163,30 @@ class NativeRequestsView(
 
         filterSegmentBar.addSegmentButton(btnFilterActive, heightDp = 34)
         filterSegmentBar.addSegmentButton(btnFilterOld, heightDp = 34)
-        headerArea.addView(
-            filterSegmentBar,
-            LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
-                topMargin = dp(10)
-                marginStart = dp(14)
-                marginEnd = dp(14)
+        if (isWideLand) {
+            val wideCenter = context.resources.configuration.screenWidthDp >= 720
+            val segW = dp(if (wideCenter) 220 else 208)
+            titleRow.addView(
+                filterSegmentBar,
+                1,
+                LayoutParams(segW, LayoutParams.WRAP_CONTENT).apply {
+                    marginStart = dp(12)
+                    marginEnd = dp(12)
+                }
+            )
+            if (wideCenter) {
+                titleRow.addView(View(context), 2, LayoutParams(0, 1, 1f))
             }
-        )
+        } else {
+            headerArea.addView(
+                filterSegmentBar,
+                LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                    topMargin = dp(10)
+                    marginStart = dp(14)
+                    marginEnd = dp(14)
+                }
+            )
+        }
 
         txtStatus = TextView(context).apply {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
@@ -242,7 +261,7 @@ class NativeRequestsView(
         txtTitle.setTextColor(primaryColor)
         txtStatus.setTextColor(mutedColor)
         filterSegmentBar.applyTheme(card)
-        btnRefresh.setImageDrawable(UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_refresh, accent))
+        btnRefresh.setImageDrawable(UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_refresh, UiStyleHelper.textSecondaryHex(context)))
         btnRefresh.background = UiStyleHelper.rippleHairlineBg(context, headerBtn, 99f, strokeHex = null)
         btnMenu.setImageDrawable(UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_menu, UiStyleHelper.textSecondaryHex(context)))
         btnMenu.background = UiStyleHelper.rippleHairlineBg(context, headerBtn, 99f, strokeHex = null)
@@ -419,14 +438,7 @@ class NativeRequestsView(
             txtStatus.text = DemoModeHelper.str(context, R.string.settings_org_preview_demo)
             val demoItems = DemoModeHelper.generateDemoRequests(context)
             val today = LocalDate.now()
-            val filteredDemo = when (filter) {
-                "removed" -> emptyList()
-                "old" -> demoItems
-                    .filter { (it.dateTo ?: it.dateFrom)?.isBefore(today) == true }
-                    .sortedByDescending { it.dateFrom ?: LocalDate.MIN }
-                else -> demoItems
-                    .filter { (it.dateTo ?: it.dateFrom)?.isBefore(today) != true }
-            }
+            val filteredDemo = partitionRequestsByDate(demoItems, filter)
             renderRequestsIfChanged(filteredDemo)
             return
         }
@@ -442,7 +454,11 @@ class NativeRequestsView(
 
         val mem = memoryByFilter[filter]
         if (mem != null) {
-            renderRequestsIfChanged(mem.first)
+            val memPool = buildList {
+                addAll(mem.first)
+                memoryByFilter[if (filter == "old") "active" else "old"]?.first?.let { addAll(it) }
+            }
+            renderRequestsIfChanged(partitionRequestsByDate(memPool, filter))
             if (!forceNetwork && (System.currentTimeMillis() - mem.second) < 45_000L) {
                 swipeRefresh.isRefreshing = false
                 topLoadingBar.visibility = View.INVISIBLE
@@ -488,7 +504,11 @@ class NativeRequestsView(
                 if (!result.fromCache) {
                     memoryByFilter[filter] = result.items to nowMs
                 }
-                renderRequestsIfChanged(result.items)
+                val mergedPool = buildList {
+                    addAll(result.items)
+                    memoryByFilter[if (filter == "old") "active" else "old"]?.first?.let { addAll(it) }
+                }
+                renderRequestsIfChanged(partitionRequestsByDate(mergedPool, filter))
                 val tsMs = if (result.fromCache) {
                     if (cachedAtMs > 0L) cachedAtMs else withContext(Dispatchers.IO) {
                         NumeronCacheStore.getRequestsCacheSavedAtMs(context, filter)
@@ -526,21 +546,35 @@ class NativeRequestsView(
 
     private fun updateSearchButtonStyle() {
         val headerBtn = UiStyleHelper.headerCellHex(context)
-        val accent = UiStyleHelper.accentHex(context)
         if (hasActiveRequestFilters()) {
             btnSearch.setImageDrawable(UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_search, UiStyleHelper.onAccentTextHex()))
             btnSearch.background = UiStyleHelper.primaryButtonBg(context, 99f)
         } else {
-            btnSearch.setImageDrawable(UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_search, accent))
+            btnSearch.setImageDrawable(UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_search, UiStyleHelper.textSecondaryHex(context)))
             btnSearch.background = UiStyleHelper.rippleHairlineBg(context, headerBtn, 99f, strokeHex = null)
         }
     }
 
-    private fun baseTabItems(rawItems: List<PersonRequestItem>): List<PersonRequestItem> {
-        if (currentFilter != "old") return rawItems
-        val activeIds = memoryByFilter["active"]?.first?.mapTo(HashSet()) { it.id }.orEmpty()
-        return if (activeIds.isNotEmpty()) rawItems.filterNot { it.id in activeIds } else rawItems
+    private fun partitionRequestsByDate(raw: List<PersonRequestItem>, filter: String): List<PersonRequestItem> {
+        val today = LocalDate.now()
+        val deduped = LinkedHashMap<Int, PersonRequestItem>()
+        for (item in raw) {
+            deduped.putIfAbsent(item.id, item)
+        }
+        val list = deduped.values.toList()
+        return when (filter) {
+            "removed" -> emptyList()
+            "old" -> list
+                .filter { (it.dateTo ?: it.dateFrom)?.isBefore(today) == true }
+                .sortedByDescending { it.dateTo ?: it.dateFrom ?: LocalDate.MIN }
+            else -> list
+                .filter { (it.dateTo ?: it.dateFrom)?.isBefore(today) != true }
+                .sortedWith(compareBy({ it.dateFrom ?: LocalDate.MAX }, { it.id }))
+        }
     }
+
+    private fun baseTabItems(rawItems: List<PersonRequestItem>): List<PersonRequestItem> =
+        partitionRequestsByDate(rawItems, currentFilter)
 
     private fun applyRequestFilters(baseItems: List<PersonRequestItem>): List<PersonRequestItem> {
         val q = searchQuery.trim().lowercase()
@@ -845,67 +879,63 @@ class NativeRequestsView(
             monthGroups.getOrPut(ymKey) { ArrayList() }.add(item)
         }
         val showGroupHeaders = monthGroups.size > 1 || (monthGroups.size == 1 && monthGroups.keys.first() != null)
-        var groupIdx = 0
-
-        for ((ymKey, groupItems) in monthGroups) {
-            if (showGroupHeaders && ymKey != null) {
-                val monthName = fullMonths.getOrElse(ymKey.monthValue - 1) { "${ymKey.monthValue}" }
-                val headerRow = LinearLayout(context).apply {
-                    orientation = HORIZONTAL
-                    gravity = Gravity.CENTER_VERTICAL
-                    setPadding(dp(4), if (groupIdx == 0) dp(2) else dp(8), dp(4), dp(6))
+        fun buildGroupHeaderRow(ymKey: YearMonth, groupItems: List<PersonRequestItem>, isFirstInCol: Boolean): LinearLayout {
+            val monthName = fullMonths.getOrElse(ymKey.monthValue - 1) { "${ymKey.monthValue}" }
+            val headerRow = LinearLayout(context).apply {
+                orientation = HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(4), if (isFirstInCol) dp(2) else dp(8), dp(4), dp(6))
+            }
+            headerRow.addView(
+                TextView(context).apply {
+                    text = "$monthName ${ymKey.year}".uppercase(DemoModeHelper.appLocale(context))
+                    setTextColor(accentColor)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+                    setTypeface(typeface, Typeface.BOLD)
+                    letterSpacing = 0.06f
+                    UiStyleHelper.applyTabularNums(this)
+                },
+                LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)
+            )
+            var gApp = 0
+            var gPart = 0
+            var gRej = 0
+            for (gi in groupItems) {
+                when (ShiftRequestsHelper.resolveStatusCode(gi.statusCode, gi.statusDescription)) {
+                    50 -> gApp++
+                    40 -> gPart++
+                    80 -> gRej++
+                }
+            }
+            val gDec = gApp + gPart + gRej
+            if (gDec > 0 && statusFilterCode == null) {
+                val gPct = (((gApp + gPart * 0.5) / gDec.toDouble()) * 100.0).roundToInt().coerceIn(0, 100)
+                val (pBg, pBd, pFg) = when {
+                    gPct >= 75 -> posColors
+                    gPct >= 45 -> warnColors
+                    else -> negColors
+                }
+                val pillTxt = if (gPart > 0) {
+                    DemoModeHelper.str(context, R.string.req_hit_rate_pill_partial, gPct, gApp, gDec)
+                } else {
+                    DemoModeHelper.str(context, R.string.req_hit_rate_pill, gPct, gApp, gDec)
                 }
                 headerRow.addView(
                     TextView(context).apply {
-                        text = "$monthName ${ymKey.year}".uppercase(DemoModeHelper.appLocale(context))
-                        setTextColor(accentColor)
-                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+                        text = pillTxt
+                        setTextColor(UiStyleHelper.parseColorCached(pFg))
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
                         setTypeface(typeface, Typeface.BOLD)
-                        letterSpacing = 0.06f
+                        background = UiStyleHelper.hairlineBg(context, pBg, 99f, pBd)
+                        setPadding(dp(8), dp(2), dp(8), dp(2))
                         UiStyleHelper.applyTabularNums(this)
-                    },
-                    LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)
+                    }
                 )
-                var gApp = 0
-                var gPart = 0
-                var gRej = 0
-                for (gi in groupItems) {
-                    when (ShiftRequestsHelper.resolveStatusCode(gi.statusCode, gi.statusDescription)) {
-                        50 -> gApp++
-                        40 -> gPart++
-                        80 -> gRej++
-                    }
-                }
-                val gDec = gApp + gPart + gRej
-                if (gDec > 0 && statusFilterCode == null) {
-                    val gPct = (((gApp + gPart * 0.5) / gDec.toDouble()) * 100.0).roundToInt().coerceIn(0, 100)
-                    val (pBg, pBd, pFg) = when {
-                        gPct >= 75 -> posColors
-                        gPct >= 45 -> warnColors
-                        else -> negColors
-                    }
-                    val pillTxt = if (gPart > 0) {
-                        DemoModeHelper.str(context, R.string.req_hit_rate_pill_partial, gPct, gApp, gDec)
-                    } else {
-                        DemoModeHelper.str(context, R.string.req_hit_rate_pill, gPct, gApp, gDec)
-                    }
-                    headerRow.addView(
-                        TextView(context).apply {
-                            text = pillTxt
-                            setTextColor(UiStyleHelper.parseColorCached(pFg))
-                            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
-                            setTypeface(typeface, Typeface.BOLD)
-                            background = UiStyleHelper.hairlineBg(context, pBg, 99f, pBd)
-                            setPadding(dp(8), dp(2), dp(8), dp(2))
-                            UiStyleHelper.applyTabularNums(this)
-                        }
-                    )
-                }
-                listContainer.addView(headerRow, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
             }
-            groupIdx++
+            return headerRow
+        }
 
-            for (item in groupItems) {
+        fun buildRequestCard(item: PersonRequestItem): LinearLayout {
             val resolvedCode = ShiftRequestsHelper.resolveStatusCode(item.statusCode, item.statusDescription)
             val isPending = resolvedCode == 10
             val (badgeBg, badgeBorder, badgeFgColor) = when (resolvedCode) {
@@ -1097,12 +1127,90 @@ class NativeRequestsView(
                     }
                 )
             }
-            listContainer.addView(
-                cardOuter,
-                LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
-                    bottomMargin = dp(9)
+            return cardOuter
+        }
+
+        if (isWideLand && monthGroups.size >= 2) {
+            val colsRow = LinearLayout(context).apply { orientation = HORIZONTAL }
+            val leftCol = LinearLayout(context).apply { orientation = VERTICAL }
+            val rightCol = LinearLayout(context).apply { orientation = VERTICAL }
+            var leftWeight = 0
+            var rightWeight = 0
+            var leftCount = 0
+            var rightCount = 0
+            for ((ymKey, groupItems) in monthGroups) {
+                val targetCol = if (leftWeight <= rightWeight) leftCol else rightCol
+                val isFirst = if (targetCol === leftCol) leftCount == 0 else rightCount == 0
+                if (showGroupHeaders && ymKey != null) {
+                    targetCol.addView(
+                        buildGroupHeaderRow(ymKey, groupItems, isFirst),
+                        LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
+                    )
                 }
-            )
+                for (item in groupItems) {
+                    targetCol.addView(
+                        buildRequestCard(item),
+                        LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                            bottomMargin = dp(9)
+                        }
+                    )
+                }
+                val estWeight = 1 + groupItems.size
+                if (targetCol === leftCol) {
+                    leftWeight += estWeight
+                    leftCount++
+                } else {
+                    rightWeight += estWeight
+                    rightCount++
+                }
+            }
+            colsRow.addView(leftCol, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(12) })
+            colsRow.addView(rightCol, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+            listContainer.addView(colsRow, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        } else {
+            var groupIdx = 0
+            for ((ymKey, groupItems) in monthGroups) {
+                if (showGroupHeaders && ymKey != null) {
+                    listContainer.addView(
+                        buildGroupHeaderRow(ymKey, groupItems, groupIdx == 0),
+                        LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
+                    )
+                }
+                groupIdx++
+                if (isWideLand) {
+                    var i = 0
+                    while (i < groupItems.size) {
+                        val pairRow = LinearLayout(context).apply { orientation = HORIZONTAL }
+                        pairRow.addView(
+                            buildRequestCard(groupItems[i]),
+                            LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply {
+                                marginEnd = dp(10)
+                                bottomMargin = dp(9)
+                            }
+                        )
+                        if (i + 1 < groupItems.size) {
+                            pairRow.addView(
+                                buildRequestCard(groupItems[i + 1]),
+                                LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply {
+                                    bottomMargin = dp(9)
+                                }
+                            )
+                        } else {
+                            pairRow.addView(View(context), LayoutParams(0, 1, 1f))
+                        }
+                        listContainer.addView(pairRow, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+                        i += 2
+                    }
+                } else {
+                    for (item in groupItems) {
+                        listContainer.addView(
+                            buildRequestCard(item),
+                            LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                                bottomMargin = dp(9)
+                            }
+                        )
+                    }
+                }
             }
         }
     }
@@ -1115,6 +1223,13 @@ class NativeRequestsView(
         preselectedDate: LocalDate? = null,
         preselectedTypeId: Int? = null
     ) = openRequestFormSheetInternal(requestId, preselectedDate, preselectedTypeId)
+
+    internal fun getCurrentFilter(): String = currentFilter
+
+    internal fun restoreFilter(filter: String) {
+        currentFilter = if (filter == "old") "old" else "active"
+        updateFilterStyles(animate = false)
+    }
 
     override fun onDetachedFromWindow() {
         loadJob?.cancel()

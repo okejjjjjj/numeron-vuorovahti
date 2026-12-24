@@ -221,9 +221,24 @@ class NativeStampView(
         val scroll = ScrollView(context).apply {
             isFillViewport = true
         }
-        val content = LinearLayout(context).apply {
-            orientation = VERTICAL
+        val isWideLand = UiStyleHelper.isWideLandscape(context, 600)
+        val rootContent = LinearLayout(context).apply {
+            orientation = if (isWideLand) HORIZONTAL else VERTICAL
             setPadding(dp(14), dp(4), dp(14), dp(16))
+        }
+        val leftCol = if (isWideLand) {
+            LinearLayout(context).apply { orientation = VERTICAL }
+        } else {
+            rootContent
+        }
+        val content = if (isWideLand) {
+            LinearLayout(context).apply { orientation = VERTICAL }
+        } else {
+            rootContent
+        }
+        if (isWideLand) {
+            rootContent.addView(leftCol, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(12) })
+            rootContent.addView(content, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
         }
 
         // === KORTTI 1: TÄNÄÄN (Hero-kortti kevyellä diagonaalisella liukuvärillä) ===
@@ -485,7 +500,7 @@ class NativeStampView(
             }
         )
 
-        content.addView(
+        leftCol.addView(
             todayCard,
             LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
                 bottomMargin = dp(12)
@@ -618,7 +633,7 @@ class NativeStampView(
             }
         )
 
-        content.addView(
+        leftCol.addView(
             stampCard,
             LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
                 bottomMargin = dp(12)
@@ -824,11 +839,19 @@ class NativeStampView(
         // === KORTTI 5: VUOROVAHDIN OMAT TIEDOTTEET (eriytetty NativeStampAnnouncementsCard.kt) ===
         appAnnouncementsCard = NativeStampAnnouncementsCard(context)
         content.addView(appAnnouncementsCard.rootView, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-        scroll.addView(content, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        scroll.addView(rootContent, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         swipeRefresh.addView(scroll)
         addView(swipeRefresh, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
 
         applyThemeColors(reRenderState = false)
+    }
+
+    internal fun getCommentDraft(): String = editComment.text?.toString().orEmpty()
+
+    internal fun restoreCommentDraft(text: String) {
+        editComment.setText(text)
+        editComment.setSelection(text.length)
+        updateOptionsToggleText()
     }
 
     fun applyThemeColors(reRenderState: Boolean = true) {
@@ -1322,7 +1345,8 @@ class NativeStampView(
             txtNextOffStreak.visibility = View.GONE
         } else {
             txtVacationCountdown.visibility = View.GONE
-            val offTxt = formatNextOffStreakText(cachedNextOffStreak)
+            val clockedIn = currentState?.nextDirection.equals("OUT", ignoreCase = true)
+            val offTxt = if (clockedIn) null else formatNextOffStreakText(cachedNextOffStreak)
             if (offTxt != null) {
                 txtNextOffStreak.text = offTxt
                 txtNextOffStreak.visibility = View.VISIBLE

@@ -520,7 +520,9 @@ object SettingsDialogHelper {
         val footerBaseEnd = dp(16)
         val footerBaseBottom = dp(12)
         ViewCompat.setOnApplyWindowInsetsListener(rootContainer) { _, windowInsets ->
-            val sysInsets = windowInsets.getInsets(WindowInsetsCompat.Type.systemBars())
+            val sysInsets = windowInsets.getInsets(
+                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
+            )
             val imeInsets = windowInsets.getInsets(WindowInsetsCompat.Type.ime())
             val bottomInset = maxOf(sysInsets.bottom, imeInsets.bottom)
             headerBar.setPadding(
