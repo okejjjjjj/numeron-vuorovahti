@@ -71,7 +71,7 @@ internal object SettingsAboutTabBuilder {
                     val title = product.name.ifBlank { DemoModeHelper.str(context, R.string.ui_b7035e08) }
                     val icon = icons.getOrElse(index) { "☕" }
                     val btnTier = Button(context).apply {
-                        text = if (price.isNotEmpty()) "$icon $title — $price" else "$icon $title"
+                        text = if (price.isNotEmpty()) "$icon $title • $price" else "$icon $title"
                         ui.styleButton(this, themeInfoBg, themeInfoBd, themeInfoFg)
                         setOnClickListener { billingHelper.launchPurchase(product) }
                     }

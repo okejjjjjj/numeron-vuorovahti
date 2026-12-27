@@ -229,12 +229,12 @@
     <string name="ui_9de8ef69">Muistutukset ja ilmoitukset</string>
     <string name="ui_fb1acf52">Työvuorojen leimausmuistutukset</string>
     <string name="ui_f92cc78b">Ilmoitus ennen vuoron alkua ja loppua pikaleimauspainikkeella</string>
-    <string name="ui_1ec9e937">Muistutus ennen vuoroa (min)</string>
+    <string name="ui_1ec9e937">Muistutus ennen vuoroa</string>
     <string name="ui_d9e98247">Yläpalkin Live-ilmoitus</string>
     <string name="ui_e8a198c1">Näyttää vuoron lähtölaskennan yläpalkin Live-ilmoituksena (Android 16+)</string>
-    <string name="ui_f4190378">Unohditko leimata? -turvavahti</string>
-    <string name="ui_e5c4f8d9">Tarkistaa leimaustilan vuoron alun/lopun jälkeen ja muistuttaa jos leimaus puuttuu</string>
-    <string name="ui_5e7f8755">Tarkistusviive vuoron alun/lopun jälkeen (min)</string>
+    <string name="ui_f4190378">Unohtuneen leimauksen vahti</string>
+    <string name="ui_e5c4f8d9">Tarkistaa leimaustilan vuoron alun/lopun jälkeen ja muistuttaa, jos leimaus puuttuu</string>
+    <string name="ui_5e7f8755">Tarkistusviive vuoron alun/lopun jälkeen</string>
     <string name="ui_7e45b109">Ilmoita käsitellyistä toiveista</string>
     <string name="ui_b2fed4a5">Lähettää ilmoituksen, kun työvuoro- tai lomatoiveesi hyväksytään tai hylätään</string>
     <string name="ui_fc160e5e">Lähetä testi-ilmoitus</string>
@@ -247,7 +247,7 @@
     <string name="ui_1a7f80cc">Ei tulevia ajoitettuja hälytyksiä</string>
     <string name="ui_d2cd119a">Tarkat leimaushälytykset</string>
     <string name="ui_11273b07">Ilmoitusten tila</string>
-    <string name="ui_11fc582a">Yläpalkin Live-ilmoitukset</string>
+    <string name="ui_11fc582a">Yläpalkin Live-ilmoitus</string>
     <string name="ui_d8d8e64d">•••••••• (tallennettu – kirjoita uusi vaihtaaksesi)</string>
     <string name="ui_b8387ecb">Ei kirjoitettavia kalentereita</string>
     <string name="ui_11e1e7e6">Kalenterilupa pyydetään tallennettaessa</string>
@@ -264,7 +264,7 @@
     <string name="ui_dc3dfccc">Napauta avataksesi ilmoitusasetukset</string>
     <string name="ui_d093ad63">Estetty – napauta ottaaksesi käyttöön</string>
     <string name="ui_3c08321a">Vaaditaan leimaus- ja kalenteri-ilmoituksiin</string>
-    <string name="ui_1c5018c7">Käytössä (Live-ilmoitus)</string>
+    <string name="ui_1c5018c7">Käytössä</string>
     <string name="ui_4afb506d">Napauta avataksesi Live-ilmoitusasetukset</string>
     <string name="ui_115e929e">Ei sallittu – napauta ottaaksesi käyttöön</string>
     <string name="ui_f1cf2c53">Näyttää vuoron lähtölaskennan yläpalkin Live-ilmoituksena</string>
@@ -274,8 +274,8 @@
     <string name="ui_a82bc0d1">Jatka muokkausta</string>
     <string name="ui_8ac84417">Sovellus on ajan tasalla</string>
     <string name="ui_7ec58c34">Napauta tarkistaaksesi päivitykset Google Playsta</string>
-    <string name="ui_896e9355">Vuorovahti on maksuton ja itsenäinen harrastusprojekti. Kaikki ominaisuudet ovat aina kaikkien käytössä. Halutessasi voit tukea kehitystä vapaaehtoisella kertamaksulla:</string>
-    <string name="ui_5a9bf8c6">Tämä on itsenäinen, epävirallinen kolmannen osapuolen asiakassovellus. Numeron Vuorovahti ei ole millään tavalla sidoksissa Vismaan, Numeroniin tai muihin mahdollisiin tahoihin.</string>
+    <string name="ui_896e9355">Vuorovahti on maksuton ja itsenäinen harrastusprojekti. Kaikki ominaisuudet ovat aina kaikkien käytössä. Halutessasi voit tukea kehitystä vapaaehtoisella kertamaksulla.</string>
+    <string name="ui_5a9bf8c6">Tämä on itsenäinen, epävirallinen kolmannen osapuolen asiakassovellus. Numeron Vuorovahti ei ole sidoksissa Vismaan, Numeroniin tai muihin järjestelmäntoimittajiin.</string>
     <string name="ui_ed3f0e76">Tue sovelluksen kehitystä</string>
     <string name="ui_46e569ad">Haetaan tukivaihtoehtoja Google Playsta…</string>
     <string name="ui_5cdc0afa">☕ Tarjoa kehittäjälle kahvit</string>
@@ -392,7 +392,7 @@
     <string name="ui_552d6a06">Perhejuhla</string>
     <string name="ui_bf7c0a81">Työvuorotoiveet tulevalle jaksolle</string>
     <string name="bulletins_section_title">Numeronin tiedotteet</string>
-    <string name="bulletins_section_desc">Katso Numeronin verkkosivun tiedotteet ja palauta piilotetut tiedotteet takaisin etusivulle.</string>
+    <string name="bulletins_section_desc">Katso Numeronin verkkosivun tiedotteet ja palauta piilotetut tiedotteet etusivulle.</string>
     <string name="bulletins_open_btn">Katso tiedotteet</string>
     <string name="bulletins_btn_with_count">Katso tiedotteet (%1$d)</string>
     <string name="bulletins_btn_with_hidden">Katso tiedotteet (%1$d • %2$d piilotettu)</string>
@@ -425,7 +425,7 @@
     <string name="settings_colors_reset">Palauta oletukset</string>
     <string name="settings_style_label">Vuoropalkkien tyyli</string>
     <string name="settings_style_solid">Täytetty</string>
-    <string name="settings_style_tinted">Pehmeä (Tinted)</string>
+    <string name="settings_style_tinted">Pehmeä</string>
     <string name="settings_reset_balance_btn">Nollaa saldohistoria</string>
     <string name="settings_reset_balance_title">Nollataanko saldohistoria?</string>
     <string name="settings_reset_balance_msg">Tämä poistaa saldoseurantaan tallennetut alkuperäiset jaksovertailut. Tulevien jaksojen seuranta alkaa automaattisesti uudelleen.</string>
@@ -450,8 +450,8 @@
     <string name="auth_test_success">Yhteys ja tunnukset toimivat! (%1$s)</string>
     <string name="auth_test_failed">Kirjautuminen epäonnistui: %1$s</string>
     <string name="auth_testing_url">Testataan osoitetta %1$s…</string>
-    <string name="next_reminder_in_label">Sisään (%1$s, vuoro klo %2$s)</string>
-    <string name="next_reminder_out_label">Ulos (%1$s, päättyy klo %2$s)</string>
+    <string name="next_reminder_in_label">Sisään – %1$s • klo %2$s</string>
+    <string name="next_reminder_out_label">Ulos – %1$s • klo %2$s</string>
     <string name="cd_refresh">Päivitä</string>
     <string name="cd_week_list">Viikkoluettelo</string>
     <string name="cd_search_shifts">Etsi vuoroja ja vapaita</string>
@@ -497,7 +497,7 @@
     <string name="req_block_past_list">Et voi esittää toiveita menneelle jaksolle</string>
     <string name="req_block_current_list">Et voi esittää toiveita meneillään olevalle jaksolle</string>
     <string name="req_block_deadline_ended">Toiveiden jättöaika on päättynyt</string>
-    <string name="req_deadline_compact">Toiveet jaksolle %1$s %2$s mennessä</string>
+    <string name="req_deadline_compact">Jakson %1$s toiveet %2$s mennessä</string>
     <string name="req_deadline_compact_no_label">Toiveet seuraavalle jaksolle %1$s mennessä</string>
     <string name="req_deadline_by_short">Toiveet %1$s mennessä</string>
     <string name="req_deadline_today">Toiveiden jättöaika: tänään (%1$s)</string>
@@ -666,7 +666,7 @@
         <item>Juhannusaatto</item>
         <item>Juhannusp.</item>
         <item>Pyhäinpäivä</item>
-        <item>Itsenäisyysp.</item>
+        <item>Itsen.p.</item>
         <item>Jouluaatto</item>
         <item>Joulupäivä</item>
         <item>Tapaninp.</item>
@@ -907,7 +907,7 @@
     <string name="demo_welcome_continue_no_notif">Jatka ilman ilmoituksia</string>
     <string name="demo_welcome_ok">Selvä</string>
     <string name="settings_notify_shift_changes_title">Ilmoita uusista ja muuttuneista vuoroista</string>
-    <string name="settings_notify_shift_changes_sub">Lähettää ilmoituksen uusista, muuttuneista tai poistuneista työvuoroista myös ilman kalenterisynkronointia.</string>
+    <string name="settings_notify_shift_changes_sub">Lähettää ilmoituksen uusista, muuttuneista tai poistuneista työvuoroista myös ilman kalenterisynkronointia</string>
     <string name="notif_shifts_updated_title">Työvuoroja päivitetty (%1$s)</string>
     <string name="notif_shifts_updated_sub_fallback">Napauta nähdäksesi havaitut työvuoromuutokset</string>
     <string name="notif_shifts_view_changes">Näytä muutokset</string>
@@ -1029,7 +1029,7 @@
     <string name="search_scope_tab_all">Kaikki</string>
     <string name="allowance_euro_gross_estimate_with_holidays">Peruspalkka (%1$s + %2$s h pyhä) + lisät</string>
     <string name="past_fetch_card_title">Hae menneet merkinnät</string>
-    <string name="past_fetch_card_desc">Hakee menneet työvuorot ja Numeronin kommentit paikalliseen välimuistiin valitusta päivästä nykyhetkeen statistiikkojen rakentamista varten (kertaluontoinen haku, ei lisää Google-kalenteriin).</string>
+    <string name="past_fetch_card_desc">Hakee menneet työvuorot ja Numeronin kommentit paikalliseen välimuistiin valitusta päivästä nykyhetkeen tilastoja varten (kertaluontoinen haku, ei lisää niitä Google-kalenteriin).</string>
     <string name="past_fetch_from_btn">Alkaen: %1$s</string>
     <string name="past_fetch_run_btn">Hae nyt</string>
     <string name="past_fetch_save_first">Tallenna ensin tunnukset ennen menneiden merkintöjen hakua.</string>
@@ -1336,7 +1336,7 @@ Nykyiset paikalliset asetukset korvataan.</string>
     <string name="menu_tools_header">SYNKRONOINTI</string>
     <string name="menu_sync_now">Synkronoi vuorot nyt</string>
     <string name="menu_absurd_stats">Absurdit uratilastot</string>
-    <string name="past_fetch_fetched_until">Haettu %1$s saakka</string>
+    <string name="past_fetch_fetched_until">Haettu %1$s alkaen</string>
     <string name="past_fetch_done_no_older">Valmis! Haettu %1$d kk (ei vanhempia merkintöjä).</string>
     <string name="past_fetch_done_no_older_comments">Valmis! Haettu %1$d kk, kommentit %2$d pv (ei vanhempia merkintöjä).</string>
     <string name="focus_banner_back_btn">Takaisin</string>

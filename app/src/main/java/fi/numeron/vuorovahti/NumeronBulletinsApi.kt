@@ -80,10 +80,10 @@ internal object NumeronBulletinsApi {
                 ?: "/Widget/GetBulletinsData"
             if (widgetId != null && widgetId > 0) {
                 prefs.edit()
-                    .putString("bulletins_widget_base_url", baseUrl)
-                    .putInt("bulletins_widget_id", widgetId)
+                    .putString(PrefKeys.BULLETINS_WIDGET_BASE_URL, baseUrl)
+                    .putInt(PrefKeys.BULLETINS_WIDGET_ID, widgetId)
                     .putString("bulletins_widget_url", widgetUrl)
-                    .putLong("bulletins_widget_checked_ms", System.currentTimeMillis())
+                    .putLong(PrefKeys.BULLETINS_WIDGET_CHECKED_MS, System.currentTimeMillis())
                     .apply()
                 return widgetId to widgetUrl
             }
@@ -94,9 +94,9 @@ internal object NumeronBulletinsApi {
             dashHtml.contains("navbar-brand", ignoreCase = true)
         if (validDashboard) {
             prefs.edit()
-                .putString("bulletins_widget_base_url", baseUrl)
-                .putInt("bulletins_widget_id", -1)
-                .putLong("bulletins_widget_checked_ms", System.currentTimeMillis())
+                .putString(PrefKeys.BULLETINS_WIDGET_BASE_URL, baseUrl)
+                .putInt(PrefKeys.BULLETINS_WIDGET_ID, -1)
+                .putLong(PrefKeys.BULLETINS_WIDGET_CHECKED_MS, System.currentTimeMillis())
                 .apply()
             return -1 to "/Widget/GetBulletinsData"
         }
@@ -109,15 +109,15 @@ internal object NumeronBulletinsApi {
         if (baseUrl.isBlank() || BackgroundAuthHelper.isCredentialBlocked(context)) return@withContext null
 
         val prefs = context.numeronPrefs()
-        val cachedBase = prefs.getString("bulletins_widget_base_url", "").orEmpty()
-        var widgetId = if (cachedBase == baseUrl) prefs.getInt("bulletins_widget_id", 0) else 0
+        val cachedBase = prefs.getString(PrefKeys.BULLETINS_WIDGET_BASE_URL, "").orEmpty()
+        var widgetId = if (cachedBase == baseUrl) prefs.getInt(PrefKeys.BULLETINS_WIDGET_ID, 0) else 0
         var widgetUrl = if (cachedBase == baseUrl) {
             prefs.getString("bulletins_widget_url", "/Widget/GetBulletinsData").orEmpty()
                 .ifBlank { "/Widget/GetBulletinsData" }
         } else {
             "/Widget/GetBulletinsData"
         }
-        val checkedMs = if (cachedBase == baseUrl) prefs.getLong("bulletins_widget_checked_ms", 0L) else 0L
+        val checkedMs = if (cachedBase == baseUrl) prefs.getLong(PrefKeys.BULLETINS_WIDGET_CHECKED_MS, 0L) else 0L
         val nowMs = System.currentTimeMillis()
 
         if (widgetId == -1 && (nowMs - checkedMs) < 24L * 60L * 60L * 1000L) {
@@ -141,7 +141,7 @@ internal object NumeronBulletinsApi {
             BackgroundAuthHelper.ensureAuthenticatedSession(context)
         }
 
-        fun postBulletins(id: Int, path: String): NumeronApiClient.SimpleHttpResponse? {
+        suspend fun postBulletins(id: Int, path: String): NumeronApiClient.SimpleHttpResponse? {
             return NumeronApiClient.executeAjaxPost(
                 context = context,
                 baseUrl = baseUrl,

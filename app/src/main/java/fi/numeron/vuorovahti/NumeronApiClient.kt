@@ -1,8 +1,11 @@
 package fi.numeron.vuorovahti
 
 import android.content.Context
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.withContext
+import kotlin.coroutines.coroutineContext
 import org.json.JSONObject
 import org.jsoup.Jsoup
 import java.io.OutputStreamWriter
@@ -337,7 +340,7 @@ object NumeronApiClient {
             context.numeronPrefs()
                 .edit()
                 .putLong("server_session_expiry_ms", expiryMs)
-                .putLong("last_valid_session_ms", nowMs)
+                .putLong(PrefKeys.LAST_VALID_SESSION_MS, nowMs)
                 .apply()
         }
     }
@@ -359,7 +362,7 @@ object NumeronApiClient {
             return nowMs < (serverExpiryMs - bufferMs)
         }
 
-        val lastSessionMs = prefs.getLong("last_valid_session_ms", 0L)
+        val lastSessionMs = prefs.getLong(PrefKeys.LAST_VALID_SESSION_MS, 0L)
         val maxAgeMs = if (isAutoStamping) 10L * 60_000L else 4L * 60L * 60_000L
         return lastSessionMs > 0L && (nowMs - lastSessionMs) <= maxAgeMs
     }
@@ -378,7 +381,7 @@ object NumeronApiClient {
         }
     }
 
-    private fun executeAjaxRequest(
+    private suspend fun executeAjaxRequest(
         context: Context,
         baseUrl: String,
         urlString: String,
@@ -387,12 +390,12 @@ object NumeronApiClient {
         accept: String = "text/html, */*; q=0.01",
         refererPath: String = "/WorktimeStamping"
     ): SimpleHttpResponse? {
-        var conn: HttpURLConnection? = null
+        val parentJob = coroutineContext[Job]
         return try {
             val cookies = SessionCookieStore.getCookieHeader(context, baseUrl)
             if (cookies.isNullOrBlank()) return null
 
-            conn = (URL(urlString).openConnection() as HttpURLConnection).apply {
+            val conn = (URL(urlString).openConnection() as HttpURLConnection).apply {
                 requestMethod = method
                 instanceFollowRedirects = false
                 setRequestProperty("Cookie", cookies)
@@ -421,36 +424,39 @@ object NumeronApiClient {
                 }
             }
 
-            if (method == "POST" && body != null) {
-                OutputStreamWriter(conn.outputStream, Charsets.UTF_8).use { writer ->
-                    writer.write(body)
-                    writer.flush()
+            AppCoroutines.withCancellableHttp(conn, parentJob) { activeConn ->
+                if (method == "POST" && body != null) {
+                    OutputStreamWriter(activeConn.outputStream, Charsets.UTF_8).use { writer ->
+                        writer.write(body)
+                        writer.flush()
+                    }
                 }
+
+                val code = activeConn.responseCode
+                val location = activeConn.getHeaderField("Location").orEmpty()
+                val stream = if (code in 200..299) activeConn.inputStream else activeConn.errorStream
+                val text = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+
+                // Päivitetään mahdolliset Set-Cookie-otsikot natiiviin SessionCookieStoreen (myös GET-pyynnöistä)
+                val setCookies = activeConn.headerFields
+                    .filterKeys { it != null && it.equals("Set-Cookie", ignoreCase = true) }
+                    .values
+                    .flatten()
+                if (setCookies.isNotEmpty()) {
+                    SessionCookieStore.mergeFromSetCookieHeaders(context, baseUrl, setCookies)
+                }
+
+                SimpleHttpResponse(statusCode = code, body = text, location = location)
             }
-
-            val code = conn.responseCode
-            val location = conn.getHeaderField("Location").orEmpty()
-            val stream = if (code in 200..299) conn.inputStream else conn.errorStream
-            val text = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
-
-            // Päivitetään mahdolliset Set-Cookie-otsikot natiiviin SessionCookieStoreen (myös GET-pyynnöistä)
-            val setCookies = conn.headerFields
-                .filterKeys { it != null && it.equals("Set-Cookie", ignoreCase = true) }
-                .values
-                .flatten()
-            if (setCookies.isNotEmpty()) {
-                SessionCookieStore.mergeFromSetCookieHeaders(context, baseUrl, setCookies)
-            }
-
-            SimpleHttpResponse(statusCode = code, body = text, location = location)
+        } catch (ce: CancellationException) {
+            throw ce
         } catch (_: Exception) {
+            if (parentJob?.isCancelled == true) throw CancellationException("HTTP request cancelled")
             null
-        } finally {
-            conn?.disconnect()
         }
     }
 
-    internal fun executeAjaxPost(
+    internal suspend fun executeAjaxPost(
         context: Context,
         baseUrl: String,
         urlString: String,
@@ -467,7 +473,7 @@ object NumeronApiClient {
         refererPath = refererPath
     )
 
-    internal fun executeAjaxGet(
+    internal suspend fun executeAjaxGet(
         context: Context,
         baseUrl: String,
         urlString: String,
@@ -708,7 +714,7 @@ object NumeronApiClient {
                 NumeronCacheStore.saveCachedStampingState(context, merged)
                 context.numeronPrefs()
                     .edit()
-                    .putLong("last_valid_session_ms", System.currentTimeMillis())
+                    .putLong(PrefKeys.LAST_VALID_SESSION_MS, System.currentTimeMillis())
                     .apply()
                 return StampSubmitResult.Success(merged, eventType) to false
             }
@@ -771,7 +777,7 @@ object NumeronApiClient {
         )
     }
 
-    private fun fetchAlertMessageText(context: Context, baseUrl: String): String? {
+    private suspend fun fetchAlertMessageText(context: Context, baseUrl: String): String? {
         val resp = executeAjaxGet(context, baseUrl, resolveAbsoluteUrl(baseUrl, "/WorktimeStamping/GetAlertMessages"))
         if (resp == null || resp.statusCode != 200 || resp.body.isBlank()) return null
         val doc = Jsoup.parseBodyFragment(resp.body)

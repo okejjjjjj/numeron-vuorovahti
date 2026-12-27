@@ -67,8 +67,8 @@ object UrlNormalizer {
 
     fun getSavedBaseUrl(context: Context): String {
         val prefs = context.numeronPrefs()
-        val serverUrl = (prefs.getString("server_url", "") ?: "").trim()
-        val rawOrg = (prefs.getString("org_raw_input", "") ?: "").trim()
+        val serverUrl = (prefs.getString(PrefKeys.SERVER_URL, "") ?: "").trim()
+        val rawOrg = (prefs.getString(PrefKeys.ORG_RAW_INPUT, "") ?: "").trim()
         val candidate = serverUrl.ifEmpty { rawOrg }
         if (isDemoInput(candidate)) return ""
         val normalized = normalizeOrgUrl(candidate)

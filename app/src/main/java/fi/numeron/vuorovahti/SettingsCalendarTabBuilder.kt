@@ -219,7 +219,7 @@ internal object SettingsCalendarTabBuilder {
                 ContextCompat.checkSelfPermission(context, Manifest.permission.WRITE_CALENDAR) == PackageManager.PERMISSION_GRANTED
             btnGrantCalPerm.visibility = if (hasCalPerm) View.GONE else View.VISIBLE
             if (cals.isNotEmpty()) {
-                val targetId = selectedCalendarOption?.id ?: prefs.getLong("calendar_id", -1L)
+                val targetId = selectedCalendarOption?.id ?: prefs.getLong(PrefKeys.CALENDAR_ID, -1L)
                 val idx = cals.indexOfFirst { it.id == targetId }
                 val targetIdx = if (idx >= 0) idx else 0
                 val chosen = cals[targetIdx]
@@ -246,7 +246,7 @@ internal object SettingsCalendarTabBuilder {
         calDetailsContainer.addView(ui.createLabel(DemoModeHelper.str(context, R.string.ui_63968ae1)))
         val editUserTag = EditText(context).apply {
             hint = DemoModeHelper.str(context, R.string.ui_f834a166)
-            setText(prefs.getString("calendar_user_tag", ""))
+            setText(prefs.getString(PrefKeys.CALENDAR_USER_TAG, ""))
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_WORDS
             isSingleLine = true
             ui.styleEditText(this)
@@ -300,9 +300,9 @@ internal object SettingsCalendarTabBuilder {
             ShiftColorChoice(colorNames.getOrElse(idx) { "" }, rgb)
         }
 
-        val initialMorningRgb = prefs.getInt("color_morning_rgb", defaultMorningRgb)
-        val initialEveningRgb = prefs.getInt("color_evening_rgb", defaultEveningRgb)
-        val initialNightRgb = prefs.getInt("color_night_rgb", defaultNightRgb)
+        val initialMorningRgb = prefs.getInt(PrefKeys.COLOR_MORNING_RGB, defaultMorningRgb)
+        val initialEveningRgb = prefs.getInt(PrefKeys.COLOR_EVENING_RGB, defaultEveningRgb)
+        val initialNightRgb = prefs.getInt(PrefKeys.COLOR_NIGHT_RGB, defaultNightRgb)
         var selectedMorningRgb = initialMorningRgb
         var selectedEveningRgb = initialEveningRgb
         var selectedNightRgb = initialNightRgb
@@ -356,7 +356,7 @@ internal object SettingsCalendarTabBuilder {
 
         val displayCard = ui.createSectionCard(secCal, DemoModeHelper.str(context, R.string.ui_5715babd))
 
-        val initialShowShiftPeriods = prefs.getBoolean("show_shift_periods", true)
+        val initialShowShiftPeriods = prefs.getBoolean(PrefKeys.SHOW_SHIFT_PERIODS, true)
         val periodBalanceContainer = ui.createCollapsibleContainer(initialShowShiftPeriods)
         val switchShowShiftPeriods = ui.createToggleRow(
             parent = displayCard,
@@ -413,7 +413,7 @@ internal object SettingsCalendarTabBuilder {
         periodBalanceContainer.addView(balanceResetContainer)
         displayCard.addView(periodBalanceContainer)
 
-        val initialShowHolidays = prefs.getBoolean("show_finnish_holidays", true)
+        val initialShowHolidays = prefs.getBoolean(PrefKeys.SHOW_FINNISH_HOLIDAYS, true)
         val switchShowHolidays = ui.createToggleRow(
             parent = displayCard,
             title = DemoModeHelper.str(context, R.string.ui_d0b8aa4d),
@@ -421,7 +421,7 @@ internal object SettingsCalendarTabBuilder {
             initialChecked = initialShowHolidays
         )
 
-        val initialShortRest = prefs.getBoolean("show_short_rest_warning", true)
+        val initialShortRest = prefs.getBoolean(PrefKeys.SHOW_SHORT_REST_WARNING, true)
         val switchShortRest = ui.createToggleRow(
             parent = displayCard,
             title = DemoModeHelper.str(context, R.string.ui_66c21b42),
@@ -482,6 +482,8 @@ internal object SettingsCalendarTabBuilder {
         }
         val homeUnitChipsScroll = HorizontalScrollView(context).apply {
             isHorizontalScrollBarEnabled = false
+            isHorizontalFadingEdgeEnabled = true
+            setFadingEdgeLength(dp(20))
             addView(homeUnitChipsRow)
         }
         homeUnitChipsBox.addView(homeUnitChipsScroll)
@@ -568,9 +570,9 @@ internal object SettingsCalendarTabBuilder {
 
         secCal.removeAllViews()
         secCal.addView(calActionsCard)
+        secCal.addView(calCard)
         secCal.addView(displayCard)
         secCal.addView(colorsCard)
-        secCal.addView(calCard)
 
         return SettingsCalendarTabResult(
             switchSyncCalendar = switchSyncCalendar,

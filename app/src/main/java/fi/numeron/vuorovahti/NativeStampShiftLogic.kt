@@ -366,11 +366,7 @@ internal fun NativeStampView.findNextUpcomingShiftModel(
 ): NextShiftDisplayModel? {
     val now = LocalDateTime.now()
     val shifts = preloadedShifts ?: if (allowDiskFallback) {
-        if (DemoModeHelper.isDemoEnabled(context)) {
-            DemoModeHelper.generateDemoWorkShifts(context)
-        } else {
-            CalendarSyncHelper.loadCachedShifts(context)
-        }
+        ShiftDomainUtils.loadCachedOrDemoWorkShifts(context)
     } else {
         null
     }
@@ -1239,11 +1235,7 @@ internal fun NativeStampView.findUpcomingVacationCountdown(
     allowDiskFallback: Boolean = true
 ): VacationCountdownModel? {
     val shifts = preloadedShifts ?: if (allowDiskFallback) {
-        if (DemoModeHelper.isDemoEnabled(context)) {
-            DemoModeHelper.generateDemoWorkShifts(context)
-        } else {
-            CalendarSyncHelper.loadCachedShifts(context)
-        }
+        ShiftDomainUtils.loadCachedOrDemoWorkShifts(context)
     } else {
         null
     }
@@ -1252,15 +1244,7 @@ internal fun NativeStampView.findUpcomingVacationCountdown(
     val today = LocalDate.now()
     val now = LocalDateTime.now()
 
-    fun isVacationLeave(ws: WorkShift): Boolean {
-        if (!ws.isAllDayLeave) return false
-        val t = ws.title.lowercase()
-        if (t.contains("sair") || t.contains("sick") || t.contains("hoitovapaa")) return false
-        return t.contains("loma") ||
-            t.contains("säästövapaa") ||
-            t.contains("annual leave") ||
-            t.contains("vacation")
-    }
+    fun isVacationLeave(ws: WorkShift): Boolean = ShiftDomainUtils.isVacationLeave(ws)
 
     // Älä näytä lomalaskuria, jos käyttäjä on jo lomalla tänään
     val onVacationToday = shifts.any { ws ->
@@ -1331,11 +1315,7 @@ internal fun NativeStampView.findNextOffStreak(
     allowDiskFallback: Boolean = true
 ): NextOffStreakModel? {
     val shifts = preloadedShifts ?: if (allowDiskFallback) {
-        if (DemoModeHelper.isDemoEnabled(context)) {
-            DemoModeHelper.generateDemoWorkShifts(context)
-        } else {
-            CalendarSyncHelper.loadCachedShifts(context)
-        }
+        ShiftDomainUtils.loadCachedOrDemoWorkShifts(context)
     } else {
         null
     }

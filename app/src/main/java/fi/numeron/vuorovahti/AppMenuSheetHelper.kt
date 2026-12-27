@@ -44,7 +44,7 @@ object AppMenuSheetHelper {
         val mutedHex = UiStyleHelper.textMutedHex(context)
         val mutedColor = UiStyleHelper.parseColorCached(mutedHex)
         val prefs = context.numeronPrefs()
-        val syncCalEnabled = prefs.getBoolean("sync_calendar_enabled", false)
+        val syncCalEnabled = prefs.getBoolean(PrefKeys.SYNC_CALENDAR_ENABLED, false)
         val changesCount = CalendarChangeTracker.getLastChanges(context).size
 
         val root = LinearLayout(context).apply {

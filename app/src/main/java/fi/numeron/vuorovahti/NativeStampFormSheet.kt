@@ -863,11 +863,4 @@ internal fun NativeStampView.showStampFormSheet(
 }
 
 internal fun NativeStampView.createSheetCloseButton(onClick: () -> Unit): Button =
-    Button(context).apply {
-        text = DemoModeHelper.str(context, R.string.ui_a4b30410)
-        isAllCaps = false
-        setTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.textMutedHex(context)))
-        setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
-        background = UiStyleHelper.rippleTransparentBg(context, 12f)
-        setOnClickListener { onClick() }
-    }
+    UiStyleHelper.createSheetCloseButton(context, dialog = null, onClick = onClick)

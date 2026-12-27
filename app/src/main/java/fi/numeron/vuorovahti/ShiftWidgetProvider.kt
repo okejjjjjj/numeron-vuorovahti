@@ -3,7 +3,6 @@ package fi.numeron.vuorovahti
 import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
-import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.widget.RemoteViews
@@ -11,7 +10,6 @@ import java.time.Duration
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
-import android.os.Looper
 
 class ShiftWidgetProvider : AppWidgetProvider() {
 
@@ -20,21 +18,14 @@ class ShiftWidgetProvider : AppWidgetProvider() {
         appWidgetManager: AppWidgetManager,
         appWidgetIds: IntArray
     ) {
-        if (appWidgetIds.isEmpty()) return
-        val appCtx = context.applicationContext
-        val idsCopy = appWidgetIds.copyOf()
-        val pendingResult = goAsync()
-        AppCoroutines.launchIo {
-            try {
-                val snapshot = buildSnapshot(appCtx)
-                for (appWidgetId in idsCopy) {
-                    applySnapshot(appCtx, appWidgetManager, appWidgetId, snapshot)
-                }
-            } catch (_: Exception) {
-            } finally {
-                pendingResult.finish()
-            }
-        }
+        ShiftWidgetHelper.runWidgetUpdateAsync(
+            provider = this,
+            context = context,
+            appWidgetManager = appWidgetManager,
+            appWidgetIds = appWidgetIds,
+            buildSnapshot = { buildSnapshot(it) },
+            applySnapshot = { ctx, mgr, id, snap -> applySnapshot(ctx, mgr, id, snap) }
+        )
     }
 
     companion object {
@@ -56,29 +47,18 @@ class ShiftWidgetProvider : AppWidgetProvider() {
         )
 
         private fun updateAllWidgetsSync(appCtx: Context) {
-            try {
-                val manager = AppWidgetManager.getInstance(appCtx)
-                val ids = manager.getAppWidgetIds(ComponentName(appCtx, ShiftWidgetProvider::class.java))
-                if (ids.isNotEmpty()) {
-                    val snapshot = buildSnapshot(appCtx)
-                    for (id in ids) {
-                        applySnapshot(appCtx, manager, id, snapshot)
-                    }
-                }
-            } catch (_: Exception) {
-            }
+            ShiftWidgetHelper.updateProviderWidgetsSync(
+                appCtx = appCtx,
+                providerClass = ShiftWidgetProvider::class.java,
+                buildSnapshot = { buildSnapshot(it) },
+                applySnapshot = { ctx, mgr, id, snap -> applySnapshot(ctx, mgr, id, snap) }
+            )
             ShiftWeekStripWidgetProvider.updateAllWidgetsSync(appCtx)
         }
 
         fun updateAllWidgets(context: Context) {
             val appCtx = context.applicationContext
-            if (Looper.myLooper() == Looper.getMainLooper()) {
-                AppCoroutines.launchIo {
-                    updateAllWidgetsSync(appCtx)
-                }
-            } else {
-                updateAllWidgetsSync(appCtx)
-            }
+            ShiftWidgetHelper.runOnIoOrCurrent { updateAllWidgetsSync(appCtx) }
         }
 
         private fun pickShiftColor(context: Context, shift: WorkShift?): Int {
@@ -97,34 +77,21 @@ class ShiftWidgetProvider : AppWidgetProvider() {
             return ShiftDomainUtils.isOtherLocation(context, shift.location, shift.title)
         }
 
-        private fun formatDurationShort(context: Context, mins: Long): String {
-            val h = mins / 60L
-            val m = mins % 60L
-            return when {
-                h > 0L && m > 0L -> DemoModeHelper.str(context, R.string.dur_hm, h, m)
-                h > 0L -> DemoModeHelper.str(context, R.string.dur_h, h)
-                else -> DemoModeHelper.str(context, R.string.dur_m, m)
-            }
-        }
+        private fun formatDurationShort(context: Context, mins: Long): String =
+            ShiftDomainUtils.formatDurationShort(context, mins)
 
         private fun buildSnapshot(context: Context): WidgetSnapshot {
             val isDemo = DemoModeHelper.isDemoEnabled(context)
-            val isLight = UiStyleHelper.isLight(context)
-            val isAmoled = UiStyleHelper.isAmoled(context)
             val prefs = context.numeronPrefs()
 
             val isClockedIn = if (isDemo) {
-                prefs.getBoolean("demo_stamped_in", false)
+                prefs.getBoolean(PrefKeys.DEMO_STAMPED_IN, false)
             } else {
                 NumeronCacheStore.loadCachedStampingState(context)
                     ?.nextDirection?.equals("OUT", ignoreCase = true) == true
             }
 
-            val shifts = if (isDemo) {
-                DemoModeHelper.generateDemoWorkShifts(context)
-            } else {
-                CalendarSyncHelper.loadCachedShifts(context)
-            }.orEmpty()
+            val shifts = ShiftDomainUtils.loadCachedOrDemoWorkShifts(context)
 
             val now = LocalDateTime.now()
             val today = LocalDate.now()
@@ -202,11 +169,7 @@ class ShiftWidgetProvider : AppWidgetProvider() {
                 isClockedIn -> R.drawable.bg_notif_btn_out
                 else -> R.drawable.bg_notif_btn_in
             }
-            val cardBg = when {
-                isLight -> R.drawable.bg_widget_card_light
-                isAmoled -> R.drawable.bg_widget_card_amoled
-                else -> R.drawable.bg_widget_card
-            }
+            val cardBg = ShiftWidgetHelper.widgetCardBgRes(context)
             val accentColor = pickShiftColor(context, displayShift)
 
             return WidgetSnapshot(

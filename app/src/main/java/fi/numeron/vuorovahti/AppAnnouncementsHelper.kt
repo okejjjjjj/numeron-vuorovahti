@@ -16,7 +16,6 @@ import android.widget.LinearLayout.LayoutParams
 import android.widget.LinearLayout.VERTICAL
 import android.widget.TextView
 import android.widget.Toast
-import java.io.File
 import java.time.LocalDate
 import java.time.YearMonth
 
@@ -33,9 +32,10 @@ internal object AppAnnouncementsHelper {
 
     private const val PAST_FETCH_TIP_MIN_DAYS = 3L
     private const val PAST_FETCH_TIP_MAX_EXISTING_MONTHS = 4
+    private const val YEARLY_REPORT_MIN_MONTHS = 3
     private const val FEEDBACK_TIP_MIN_DAYS = 14L
 
-    private val MONTH_CACHE_REGEX = Regex("^vv_month_(\\d{4})_(\\d{1,2})\\.json$")
+    private val MONTH_CACHE_REGEX = ShiftDomainUtils.MONTH_CACHE_FILE_REGEX
 
     private val stateLock = Any()
     private val demoHiddenIds = HashSet<String>()
@@ -68,10 +68,13 @@ internal object AppAnnouncementsHelper {
     @Volatile
     private var cachedPastMonthsCount: Int? = null
     @Volatile
+    private var cachedMonthsByYear: Map<Int, Int>? = null
+    @Volatile
     private var cachedPastMonthsEpochDay: Long = Long.MIN_VALUE
 
     fun invalidatePastMonthsCache() {
         cachedPastMonthsCount = null
+        cachedMonthsByYear = null
         cachedPastMonthsEpochDay = Long.MIN_VALUE
     }
 
@@ -82,31 +85,35 @@ internal object AppAnnouncementsHelper {
 
     private fun computePastCachedMonthsDisk(appCtx: Context, today: LocalDate): Int {
         val todayEpoch = today.toEpochDay()
+        val nowYm = YearMonth.from(today)
+        val uniqueMonths = HashSet<YearMonth>()
         try {
-            val archiveFile = File(appCtx.filesDir, "vv_yearly_archive.json")
-            if (archiveFile.exists() && archiveFile.length() > 1500L) {
-                cachedPastMonthsCount = PAST_FETCH_TIP_MAX_EXISTING_MONTHS
-                cachedPastMonthsEpochDay = todayEpoch
-                return PAST_FETCH_TIP_MAX_EXISTING_MONTHS
+            YearlyArchiveStore.getArchivedYearMonths(appCtx).forEach { ym ->
+                uniqueMonths.add(ym)
             }
         } catch (_: Exception) {
         }
-        val nowYm = YearMonth.from(today)
-        var count = 0
         try {
-            appCtx.cacheDir?.list()?.forEach { name ->
-                val m = MONTH_CACHE_REGEX.matchEntire(name) ?: return@forEach
+            appCtx.cacheDir?.listFiles()?.forEach { f ->
+                if (!f.isFile || f.length() <= 32L) return@forEach
+                val m = MONTH_CACHE_REGEX.matchEntire(f.name) ?: return@forEach
                 val y = m.groupValues[1].toIntOrNull() ?: return@forEach
                 val mo = m.groupValues[2].toIntOrNull() ?: return@forEach
-                if (mo in 1..12 && YearMonth.of(y, mo).isBefore(nowYm)) {
-                    count++
+                if (mo in 1..12) {
+                    uniqueMonths.add(YearMonth.of(y, mo))
                 }
             }
         } catch (_: Exception) {
         }
-        cachedPastMonthsCount = count
+        val pastCount = uniqueMonths.count { it.isBefore(nowYm) }
+        val byYear = HashMap<Int, Int>()
+        for (ym in uniqueMonths) {
+            byYear[ym.year] = (byYear[ym.year] ?: 0) + 1
+        }
+        cachedPastMonthsCount = pastCount
+        cachedMonthsByYear = byYear
         cachedPastMonthsEpochDay = todayEpoch
-        return count
+        return pastCount
     }
 
     private fun countPastCachedMonths(context: Context, today: LocalDate): Int {
@@ -125,6 +132,23 @@ internal object AppAnnouncementsHelper {
         return computePastCachedMonthsDisk(appCtx, today)
     }
 
+    private fun countCoveredMonthsForYear(context: Context, year: Int, today: LocalDate): Int {
+        val todayEpoch = today.toEpochDay()
+        val cachedMap = cachedMonthsByYear
+        if (cachedMap != null && cachedPastMonthsEpochDay == todayEpoch) {
+            return cachedMap[year] ?: 0
+        }
+        val appCtx = context.applicationContext
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            AppCoroutines.launchIo {
+                computePastCachedMonthsDisk(appCtx, today)
+            }
+            return cachedMap?.get(year) ?: 0
+        }
+        computePastCachedMonthsDisk(appCtx, today)
+        return cachedMonthsByYear?.get(year) ?: 0
+    }
+
     /**
      * Palauttaa tällä hetkellä ajankohtaiset Vuorovahdin omat tiedotteet tärkeysjärjestyksessä.
      */
@@ -138,21 +162,26 @@ internal object AppAnnouncementsHelper {
         val badgeApp = DemoModeHelper.str(context, R.string.app_ann_yearly_badge)
         val badgeTip = DemoModeHelper.str(context, R.string.app_ann_tip_badge)
 
-        // 1. Vuosikoostetiedote: aktiivinen 15.12. – 15.1.
+        // 1. Vuosikoostetiedote: aktiivinen 15.12. – 15.1., kun vuodelta on oikeasti dataa
+        //    (demotilassa tai vähintään 3 kuukautta tallennettuna kyseiseltä vuodelta).
         val isYearlyWindow = (today.monthValue == 12 && today.dayOfMonth >= 15) ||
             (today.monthValue == 1 && today.dayOfMonth <= 15)
         if (isYearlyWindow) {
             val reportYear = if (today.monthValue == 1) today.year - 1 else today.year
-            list.add(
-                AppAnnouncement(
-                    id = "yearly_report_$reportYear",
-                    title = DemoModeHelper.str(context, R.string.app_ann_yearly_title, reportYear),
-                    dateBadge = badgeApp,
-                    bodyText = DemoModeHelper.str(context, R.string.app_ann_yearly_body, reportYear),
-                    actionLabel = DemoModeHelper.str(context, R.string.app_ann_yearly_open_btn, reportYear),
-                    onAction = { ctx -> YearlyReportHelper.showDialog(ctx, reportYear) }
+            val hasReportData = isDemo ||
+                countCoveredMonthsForYear(context, reportYear, today) >= YEARLY_REPORT_MIN_MONTHS
+            if (hasReportData) {
+                list.add(
+                    AppAnnouncement(
+                        id = "yearly_report_$reportYear",
+                        title = DemoModeHelper.str(context, R.string.app_ann_yearly_title, reportYear),
+                        dateBadge = badgeApp,
+                        bodyText = DemoModeHelper.str(context, R.string.app_ann_yearly_body, reportYear),
+                        actionLabel = DemoModeHelper.str(context, R.string.app_ann_yearly_open_btn, reportYear),
+                        onAction = { ctx -> YearlyReportHelper.showDialog(ctx, reportYear) }
+                    )
                 )
-            )
+            }
         }
 
         // 2. Menneiden kuukausien hakuvinkki oikealle käyttäjälle (kun sovellus on tullut tutuksi >= 3 pv

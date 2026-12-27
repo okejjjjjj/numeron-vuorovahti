@@ -5,6 +5,7 @@ import android.content.SharedPreferences
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
+import org.json.JSONArray
 import java.security.KeyStore
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
@@ -116,10 +117,30 @@ object SecureCredentialManager {
             val key = getOrCreateSecretKey() ?: return null
             return encryptWithKey(key, plainText)
         } catch (_: Exception) {
+            // Yritä ensin noutaa nykyinen avain uudelleen ilman tuhoavaa tyhjennystä (tilapäinen KeyStore-häiriö)
+            try {
+                synchronized(keyLock) { cachedSecretKey = null }
+                val existingKey = getOrCreateSecretKey(forceRecreate = false)
+                if (existingKey != null) {
+                    return encryptWithKey(existingKey, plainText)
+                }
+            } catch (_: Exception) {
+            }
+            // Luo uusi avain ja varmista sen toimivuus ENNEN vanhan tiedoston tyhjennystä; säilytä muistissa olevat tunnukset
             return try {
-                rawPrefsForRecovery?.edit()?.clear()?.apply()
                 val freshKey = getOrCreateSecretKey(forceRecreate = true) ?: return null
-                encryptWithKey(freshKey, plainText)
+                val freshEncrypted = encryptWithKey(freshKey, plainText)
+                rawPrefsForRecovery?.let { raw ->
+                    val recoveryEditor = raw.edit().clear()
+                    cachedUsername?.takeIf { it.isNotEmpty() }?.let { u ->
+                        try { recoveryEditor.putString(KEY_USERNAME, encryptWithKey(freshKey, u)) } catch (_: Exception) {}
+                    }
+                    cachedPassword?.takeIf { it.isNotEmpty() }?.let { p ->
+                        try { recoveryEditor.putString(KEY_PASSWORD, encryptWithKey(freshKey, p)) } catch (_: Exception) {}
+                    }
+                    recoveryEditor.apply()
+                }
+                freshEncrypted
             } catch (_: Exception) {
                 null
             }
@@ -150,8 +171,8 @@ object SecureCredentialManager {
             val rawPrefs = appCtx.getSharedPreferences(KEYSTORE_PREFS_FILE, Context.MODE_PRIVATE)
             val key = getOrCreateSecretKey()
             if (key == null) {
-                rawPrefs.edit().clear().apply()
                 getOrCreateSecretKey(forceRecreate = true) ?: return@synchronized null
+                rawPrefs.edit().clear().apply()
             }
             KeystoreEncryptedPrefs(rawPrefs).also { cachedEncryptedPrefs = it }
         }
@@ -201,7 +222,7 @@ object SecureCredentialManager {
                 ?.remove(KEY_PASSWORD)
                 ?.apply()
             context.numeronPrefs().edit()
-                .putBoolean("demo_mode", true)
+                .putBoolean(PrefKeys.DEMO_MODE, true)
                 .apply()
         }
         SessionCookieStore.clear(context)
@@ -228,7 +249,19 @@ object SecureCredentialManager {
             return decryptValue(raw) ?: defValue
         }
 
-        override fun getStringSet(key: String?, defValues: MutableSet<String>?): MutableSet<String>? = defValues
+        override fun getStringSet(key: String?, defValues: MutableSet<String>?): MutableSet<String>? {
+            val raw = getString(key, null) ?: return defValues
+            return try {
+                val arr = JSONArray(raw)
+                val out = LinkedHashSet<String>(arr.length())
+                for (i in 0 until arr.length()) {
+                    if (!arr.isNull(i)) out.add(arr.getString(i))
+                }
+                out
+            } catch (_: Exception) {
+                defValues
+            }
+        }
         override fun getInt(key: String?, defValue: Int): Int = getString(key, null)?.toIntOrNull() ?: defValue
         override fun getLong(key: String?, defValue: Long): Long = getString(key, null)?.toLongOrNull() ?: defValue
         override fun getFloat(key: String?, defValue: Float): Float = getString(key, null)?.toFloatOrNull() ?: defValue
@@ -257,7 +290,17 @@ object SecureCredentialManager {
                 return this
             }
 
-            override fun putStringSet(key: String?, values: MutableSet<String>?): SharedPreferences.Editor = this
+            override fun putStringSet(key: String?, values: MutableSet<String>?): SharedPreferences.Editor {
+                if (key == null) return this
+                if (values == null) {
+                    delegate.remove(key)
+                } else {
+                    val arr = JSONArray()
+                    for (item in values) arr.put(item)
+                    putString(key, arr.toString())
+                }
+                return this
+            }
             override fun putInt(key: String?, value: Int): SharedPreferences.Editor = putString(key, value.toString())
             override fun putLong(key: String?, value: Long): SharedPreferences.Editor = putString(key, value.toString())
             override fun putFloat(key: String?, value: Float): SharedPreferences.Editor = putString(key, value.toString())

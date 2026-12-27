@@ -40,7 +40,7 @@ import kotlin.math.sin
  */
 object YearlyFunStatsHelper {
 
-    const val PREF_COMMUTE_MODE = "yearly_commute_mode"
+    const val PREF_COMMUTE_MODE = PrefKeys.YEARLY_COMMUTE_MODE
     internal const val EARTH_CIRCUMFERENCE_KM = 40075.0
 
     enum class ProfileKind {

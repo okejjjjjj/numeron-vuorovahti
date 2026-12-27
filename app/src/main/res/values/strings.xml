@@ -229,12 +229,12 @@
     <string name="ui_9de8ef69">Reminders and notifications</string>
     <string name="ui_fb1acf52">Shift stamp reminders</string>
     <string name="ui_f92cc78b">Notification before shift start and end with quick-stamp action</string>
-    <string name="ui_1ec9e937">Reminder before shift (min)</string>
+    <string name="ui_1ec9e937">Reminder before shift</string>
     <string name="ui_d9e98247">Status bar countdown pill</string>
     <string name="ui_e8a198c1">Shows a live countdown to shift start/end via Android 16 Live Updates</string>
     <string name="ui_f4190378">Forgot-to-stamp safety check</string>
     <string name="ui_e5c4f8d9">Checks stamp status after shift start/end and alerts if a stamp is missing</string>
-    <string name="ui_5e7f8755">Safety check delay after shift start/end (min)</string>
+    <string name="ui_5e7f8755">Safety check delay after shift start/end</string>
     <string name="ui_7e45b109">Notify about processed requests</string>
     <string name="ui_b2fed4a5">Sends a notification when your shift or leave request is approved or rejected</string>
     <string name="ui_fc160e5e">Send test notification</string>
@@ -264,7 +264,7 @@
     <string name="ui_dc3dfccc">Tap to open notification settings</string>
     <string name="ui_d093ad63">Blocked – tap to enable</string>
     <string name="ui_3c08321a">Required for stamp and calendar notifications</string>
-    <string name="ui_1c5018c7">Allowed (countdown pill active)</string>
+    <string name="ui_1c5018c7">Enabled</string>
     <string name="ui_4afb506d">Tap to open Live Updates settings</string>
     <string name="ui_115e929e">Disabled – tap to enable</string>
     <string name="ui_f1cf2c53">Shows shift countdown in the status bar pill</string>
@@ -274,8 +274,8 @@
     <string name="ui_a82bc0d1">Keep editing</string>
     <string name="ui_8ac84417">Up to date</string>
     <string name="ui_7ec58c34">Tap to check Google Play for updates</string>
-    <string name="ui_896e9355">Vuorovahti is a free, independent hobby project. All features are always available to everyone. If you wish, you can support development with a voluntary one-time tip:</string>
-    <string name="ui_5a9bf8c6">This is an independent, unofficial third-party client application. Numeron Vuorovahti is not affiliated with Visma, Numeron, or any other entity.</string>
+    <string name="ui_896e9355">Vuorovahti is a free, independent hobby project. All features are always available to everyone. If you wish, you can support development with a voluntary one-time tip.</string>
+    <string name="ui_5a9bf8c6">This is an independent, unofficial third-party client application. Numeron Vuorovahti is not affiliated with Visma, Numeron, or any other system provider.</string>
     <string name="ui_ed3f0e76">Support app development</string>
     <string name="ui_46e569ad">Fetching support options from Google Play…</string>
     <string name="ui_5cdc0afa">☕ Buy the developer a coffee</string>
@@ -392,7 +392,7 @@
     <string name="ui_552d6a06">Family event</string>
     <string name="ui_bf7c0a81">Shift requests for upcoming period</string>
     <string name="bulletins_section_title">Numeron bulletins</string>
-    <string name="bulletins_section_desc">View bulletins from the Numeron website and restore hidden bulletins back to the home screen.</string>
+    <string name="bulletins_section_desc">View bulletins from the Numeron website and restore hidden bulletins to the home screen.</string>
     <string name="bulletins_open_btn">View bulletins</string>
     <string name="bulletins_btn_with_count">View bulletins (%1$d)</string>
     <string name="bulletins_btn_with_hidden">View bulletins (%1$d • %2$d hidden)</string>
@@ -425,7 +425,7 @@
     <string name="settings_colors_reset">Reset defaults</string>
     <string name="settings_style_label">Shift badge style</string>
     <string name="settings_style_solid">Solid</string>
-    <string name="settings_style_tinted">Soft (Tinted)</string>
+    <string name="settings_style_tinted">Soft</string>
     <string name="settings_reset_balance_btn">Reset balance history</string>
     <string name="settings_reset_balance_title">Reset balance history?</string>
     <string name="settings_reset_balance_msg">This clears saved original shift baselines used for period balance comparisons. Future periods will be tracked automatically.</string>
@@ -450,8 +450,8 @@
     <string name="auth_test_success">Connection and credentials work! (%1$s)</string>
     <string name="auth_test_failed">Login failed: %1$s</string>
     <string name="auth_testing_url">Testing address %1$s…</string>
-    <string name="next_reminder_in_label">In (%1$s, shift at %2$s)</string>
-    <string name="next_reminder_out_label">Out (%1$s, ends at %2$s)</string>
+    <string name="next_reminder_in_label">In – %1$s • at %2$s</string>
+    <string name="next_reminder_out_label">Out – %1$s • at %2$s</string>
     <string name="cd_refresh">Refresh</string>
     <string name="cd_week_list">Weekly list</string>
     <string name="cd_search_shifts">Search shifts and days off</string>
@@ -907,7 +907,7 @@
     <string name="demo_welcome_continue_no_notif">Continue without notifications</string>
     <string name="demo_welcome_ok">Got it</string>
     <string name="settings_notify_shift_changes_title">Notify about new and changed shifts</string>
-    <string name="settings_notify_shift_changes_sub">Sends a notification when shifts are added, modified, or removed — even without calendar sync.</string>
+    <string name="settings_notify_shift_changes_sub">Sends a notification when shifts are added, modified, or removed — even without calendar sync</string>
     <string name="notif_shifts_updated_title">Work shifts updated (%1$s)</string>
     <string name="notif_shifts_updated_sub_fallback">Tap to view detected shift changes</string>
     <string name="notif_shifts_view_changes">View changes</string>

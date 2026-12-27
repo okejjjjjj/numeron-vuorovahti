@@ -106,7 +106,6 @@ class NativeShiftsView(
             ShiftDomainUtils.getWeekdaysShort(context)
         internal val LEADING_NUMS_REGEX = ShiftDomainUtils.LEADING_NUMS_REGEX
         internal val MULTI_SPACE_REGEX = ShiftDomainUtils.MULTI_SPACE_REGEX
-        internal val ABSENCE_TIME_PREFIX_REGEX = Regex("^\\d{1,2}:\\d{2}\\s*[–-]\\s*\\d{1,2}:\\d{2}\\s+")
     }
 
     internal var displayedMonth: YearMonth = YearMonth.now()
@@ -167,6 +166,7 @@ class NativeShiftsView(
     internal var detailOtherReqJob: Job? = null
     internal var isCenterWeekListActive: Boolean = false
     internal var activeWeekAnchorDate: LocalDate? = null
+    private var lastSideWeekListMonth: YearMonth? = null
     internal var embeddedWeekListHandle: EmbeddedWeekListHandle? = null
     internal var embeddedWeekListThemeKey: String = "" 
 
@@ -865,14 +865,14 @@ class NativeShiftsView(
         val themeKey = UiStyleHelper.themeCacheKey(context)
         val tinted = UiStyleHelper.isTintedShifts(context)
         val (morningRgb, eveningRgb, nightRgb) = UiStyleHelper.shiftCategoryColors(prefs)
-        val showPeriods = prefs.getBoolean("show_shift_periods", true)
-        val showHolidays = prefs.getBoolean("show_finnish_holidays", true)
-        val showShortRest = prefs.getBoolean("show_short_rest_warning", true)
+        val showPeriods = prefs.getBoolean(PrefKeys.SHOW_SHIFT_PERIODS, true)
+        val showHolidays = prefs.getBoolean(PrefKeys.SHOW_FINNISH_HOLIDAYS, true)
+        val showShortRest = prefs.getBoolean(PrefKeys.SHOW_SHORT_REST_WARNING, true)
         val highlightOther = DemoModeHelper.isHighlightOtherLocationEnabled(context)
         val homeUnit = DemoModeHelper.resolveHomeUnitName(context)
         val balanceEnabled = PeriodBalanceManager.isEnabled(context)
         val balVer = PeriodBalanceManager.version
-        val anchor = prefs.getString("shift_period_anchor_iso", "2026-12-28").orEmpty()
+        val anchor = prefs.getString(PrefKeys.SHIFT_PERIOD_ANCHOR_ISO, "2026-12-28").orEmpty()
         val openChangesVer = CalendarChangeTracker.version
         val reqCacheTs = ShiftRequestsHelper.getRequestsCacheTimestamp(context)
         val dlVer = NumeronCacheStore.requestDeadlinesVersion
@@ -1306,7 +1306,7 @@ class NativeShiftsView(
                     schedulePartialAbsenceTimeEnrichment(ym, parsed)
 
                     val syncEnabled = context.numeronPrefs()
-                        .getBoolean("sync_calendar_enabled", false)
+                        .getBoolean(PrefKeys.SYNC_CALENDAR_ENABLED, false)
                     val baseUrlForSync = UrlNormalizer.getSavedBaseUrl(context)
                     val circleDatesForComments = parsed.days.values
                         .filter { it.hasCommentCircle }
@@ -1506,14 +1506,7 @@ class NativeShiftsView(
     }
 
     internal fun createDialogCloseButton(onClick: () -> Unit): Button =
-        Button(context).apply {
-            text = DemoModeHelper.str(context, R.string.ui_a4b30410)
-            isAllCaps = false
-            setTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.textMutedHex(context)))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
-            background = UiStyleHelper.rippleTransparentBg(context, 12f)
-            setOnClickListener { onClick() }
-        }
+        UiStyleHelper.createSheetCloseButton(context, dialog = null, onClick = onClick)
 
     internal fun computePeriodStats(
         periodStart: LocalDate,
@@ -1702,13 +1695,16 @@ class NativeShiftsView(
     internal fun ensureLandscapeSideWeekList(ym: YearMonth) {
         if (!isTwoPaneLandscape || isCenterWeekListActive) return
         val host = detailPaneWeekHost ?: return
-        val cur = activeWeekAnchorDate
-        val fallback = if (YearMonth.now() == ym) LocalDate.now() else ym.atDay(1)
-        val desired = if (cur != null && YearMonth.from(cur) == ym) cur else fallback
         val existing = embeddedWeekListHandle
-        if (existing != null && existing.rootView.parent === host && YearMonth.from(existing.getAnchor()) == ym) {
+        if (existing != null && existing.rootView.parent === host && lastSideWeekListMonth == ym) {
             return
         }
+        lastSideWeekListMonth = ym
+        val cur = activeWeekAnchorDate
+        val gridStart = ym.atDay(1).with(DayOfWeek.MONDAY)
+        val gridEnd = ym.atEndOfMonth().with(DayOfWeek.SUNDAY)
+        val fallback = if (YearMonth.now() == ym) LocalDate.now() else ym.atDay(1)
+        val desired = if (cur != null && !cur.isBefore(gridStart) && !cur.isAfter(gridEnd)) cur else fallback
         if (existing != null && existing.rootView.parent === host) {
             existing.loadWeek(desired, desired)
         } else {
@@ -1743,6 +1739,7 @@ class NativeShiftsView(
         detailPaneScroll?.visibility = View.GONE
         sideHost.visibility = View.VISIBLE
         updateListToggleButtonStyle()
+        lastSideWeekListMonth = displayedMonth
         mountLandscapeWeekList(sideHost, anchor, scrollToDate = anchor)
         renderCalendarGridIfChanged(forceRender = true)
     }
@@ -1808,6 +1805,7 @@ class NativeShiftsView(
         detailOtherReqJob = null
         embeddedWeekListHandle?.cancel?.invoke()
         embeddedWeekListHandle = null
+        lastSideWeekListMonth = null
         gridContainer.animate().cancel()
         super.onDetachedFromWindow()
     }

@@ -226,13 +226,8 @@ object YearlyReportExtrasHelper {
         else -> "±0"
     }
 
-    private fun formatSignedHours(diffMinutes: Int, en: Boolean): String {
-        val sep = ShiftDomainUtils.decimalSeparator(en)
-        if (diffMinutes == 0) return "±0${sep}0 h"
-        val sign = if (diffMinutes > 0) "+" else "−"
-        val absStr = ShiftDomainUtils.formatHoursDecimal(abs(diffMinutes), en)
-        return "$sign$absStr h"
-    }
+    private fun formatSignedHours(diffMinutes: Int, en: Boolean): String =
+        ShiftDomainUtils.formatSignedHoursDecimal(diffMinutes, en)
 
     private fun formatSignedKm(diffKm: Double, en: Boolean): String {
         val sep = ShiftDomainUtils.decimalSeparator(en)
@@ -528,11 +523,7 @@ object YearlyReportExtrasHelper {
         val secondaryColor = UiStyleHelper.parseColorCached(UiStyleHelper.textSecondaryHex(context))
 
         val shortWeekdays = ShiftDomainUtils.getWeekdaysShort(context)
-        val fullWeekdays = if (en) {
-            arrayOf("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
-        } else {
-            arrayOf("Maanantai", "Tiistai", "Keskiviikko", "Torstai", "Perjantai", "Lauantai", "Sunnuntai")
-        }
+        val fullWeekdays = ShiftDomainUtils.getWeekdaysFull(context)
         val peakDowIdx = weekdayWorkedDays.indices.maxByOrNull { weekdayWorkedDays[it] } ?: 0
         val peakDays = weekdayWorkedDays[peakDowIdx]
         val peakShort = shortWeekdays.getOrElse(peakDowIdx) { "" }

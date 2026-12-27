@@ -16,7 +16,10 @@ import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.TextView
 import android.widget.Toast
+import android.graphics.Color
 import androidx.activity.OnBackPressedCallback
+import androidx.activity.SystemBarStyle
+import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
@@ -203,6 +206,12 @@ class MainActivity : AppCompatActivity() {
             }
         )
         super.onCreate(savedInstanceState)
+        val initBarStyle = if (appliedLightTheme) {
+            SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
+        } else {
+            SystemBarStyle.dark(Color.TRANSPARENT)
+        }
+        enableEdgeToEdge(statusBarStyle = initBarStyle, navigationBarStyle = initBarStyle)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) window.decorView.isForceDarkAllowed = false
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             splashScreen.setOnExitAnimationListener { splashScreenView ->
@@ -270,14 +279,26 @@ class MainActivity : AppCompatActivity() {
         val insetTarget = rootContentFrame?.getChildAt(0)
         if (insetTarget != null) {
             ViewCompat.setOnApplyWindowInsetsListener(insetTarget) { v, windowInsets ->
-                val insets = windowInsets.getInsets(
+                val sysInsets = windowInsets.getInsets(
                     WindowInsetsCompat.Type.systemBars() or
-                        WindowInsetsCompat.Type.ime() or
                         WindowInsetsCompat.Type.displayCutout()
                 )
-                v.setPadding(insets.left, insets.top, insets.right, insets.bottom)
+                val imeInsets = windowInsets.getInsets(WindowInsetsCompat.Type.ime())
+                val navContainer = bottomNavContainerView
+                if (!isNavRail() && navContainer != null) {
+                    val imeVisible = imeInsets.bottom > sysInsets.bottom
+                    val rootBottom = if (imeVisible) imeInsets.bottom else 0
+                    val navBottom = if (imeVisible) 0 else sysInsets.bottom
+                    v.setPadding(sysInsets.left, sysInsets.top, sysInsets.right, rootBottom)
+                    navContainer.setPadding(0, 0, 0, navBottom)
+                } else {
+                    val bottomPad = maxOf(sysInsets.bottom, imeInsets.bottom)
+                    v.setPadding(sysInsets.left, sysInsets.top, sysInsets.right, bottomPad)
+                    navContainer?.setPadding(0, 0, 0, 0)
+                }
                 windowInsets
             }
+            ViewCompat.requestApplyInsets(insetTarget)
         }
 
         setupBottomBar()
@@ -513,6 +534,9 @@ class MainActivity : AppCompatActivity() {
                     container.visibility = View.VISIBLE
                 }
             } else {
+                if (t == Tab.STAMP && container.visibility == View.VISIBLE) {
+                    nativeStampView?.onHide()
+                }
                 container.visibility = View.GONE
             }
         }
@@ -530,11 +554,6 @@ class MainActivity : AppCompatActivity() {
         val divider = UiStyleHelper.parseColorCached(UiStyleHelper.hairlineHex(this))
         val mutedColor = UiStyleHelper.parseColorCached(UiStyleHelper.textMutedHex(this))
 
-        @Suppress("DEPRECATION")
-        run {
-            window.statusBarColor = bg
-            window.navigationBarColor = bar
-        }
         WindowInsetsControllerCompat(window, window.decorView).apply {
             isAppearanceLightStatusBars = isLight
             isAppearanceLightNavigationBars = isLight
@@ -815,7 +834,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun triggerTestReminderNotification(overrideMinutes: Int? = null, overrideLivePill: Boolean? = null) {
         val prefs = numeronPrefs()
-        val reminderMins = (overrideMinutes ?: prefs.getInt("reminder_minutes", 15)).coerceIn(1, 240)
+        val reminderMins = (overrideMinutes ?: prefs.getInt(PrefKeys.REMINDER_MINUTES, 15)).coerceIn(1, 240)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) {
@@ -995,12 +1014,12 @@ class MainActivity : AppCompatActivity() {
             return
         }
         val prefs = numeronPrefs()
-        val syncCalendar = prefs.getBoolean("sync_calendar_enabled", false)
+        val syncCalendar = prefs.getBoolean(PrefKeys.SYNC_CALENDAR_ENABLED, false)
         if (DemoModeHelper.isDemoEnabled(this)) {
             manualSyncJob = scope.launch(Dispatchers.IO) {
                 val demoShifts = DemoModeHelper.generateDemoWorkShifts(this@MainActivity)
                 CalendarSyncHelper.saveCachedShifts(this@MainActivity, demoShifts)
-                prefs.edit().putLong("last_calendar_sync_ms", System.currentTimeMillis()).apply()
+                prefs.edit().putLong(PrefKeys.LAST_CALENDAR_SYNC_MS, System.currentTimeMillis()).apply()
                 ShiftReminderScheduler.scheduleShiftReminders(this@MainActivity, null)
 
                 withContext(Dispatchers.Main) {
@@ -1085,7 +1104,7 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    override fun onNewIntent(intent: Intent?) {
+    override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
         handleIncomingIntent(intent)
@@ -1244,11 +1263,11 @@ class MainActivity : AppCompatActivity() {
     private fun requestNeededPermissionsForSettings() {
         if (DemoModeHelper.isDemoEnabled(this)) return
         val prefs = numeronPrefs()
-        val needCalendar = prefs.getBoolean("sync_calendar_enabled", false)
-        val needNotifications = prefs.getBoolean("shift_reminders_enabled", true) ||
-            prefs.getBoolean("forgotten_stamp_guard_enabled", true) ||
-            prefs.getBoolean("track_requests", true) ||
-            prefs.getBoolean("notify_shift_changes_enabled", true) ||
+        val needCalendar = prefs.getBoolean(PrefKeys.SYNC_CALENDAR_ENABLED, false)
+        val needNotifications = prefs.getBoolean(PrefKeys.SHIFT_REMINDERS_ENABLED, true) ||
+            prefs.getBoolean(PrefKeys.FORGOTTEN_STAMP_GUARD_ENABLED, true) ||
+            prefs.getBoolean(PrefKeys.TRACK_REQUESTS, true) ||
+            prefs.getBoolean(PrefKeys.NOTIFY_SHIFT_CHANGES_ENABLED, true) ||
             needCalendar
         requestPermissionsIfMissing(
             needCalendar = needCalendar,
@@ -1300,8 +1319,8 @@ class MainActivity : AppCompatActivity() {
                         ShiftReminderScheduler.scheduleShiftReminders(appCtx)
                         ShiftReminderReceiver.ensureBackgroundSyncScheduled(appCtx)
                         val prefs = appCtx.numeronPrefs()
-                        val syncEnabled = prefs.getBoolean("sync_calendar_enabled", false)
-                        val neverSyncedCal = prefs.getLong("last_calendar_sync_ms", 0L) <= 0L
+                        val syncEnabled = prefs.getBoolean(PrefKeys.SYNC_CALENDAR_ENABLED, false)
+                        val neverSyncedCal = prefs.getLong(PrefKeys.LAST_CALENDAR_SYNC_MS, 0L) <= 0L
                         if (calGranted &&
                             syncEnabled &&
                             !DemoModeHelper.isDemoEnabled(appCtx) &&
@@ -1343,7 +1362,7 @@ class MainActivity : AppCompatActivity() {
     ) {
         scope.launch(Dispatchers.IO) {
             val prefs = numeronPrefs()
-            val syncCalendar = prefs.getBoolean("sync_calendar_enabled", false)
+            val syncCalendar = prefs.getBoolean(PrefKeys.SYNC_CALENDAR_ENABLED, false)
             val calId = if (syncCalendar) CalendarSyncHelper.getTargetCalendarId(this@MainActivity) else null
             val allShifts = CalendarSyncHelper.mergeAndSaveCachedShifts(
                 this@MainActivity,
@@ -1360,11 +1379,11 @@ class MainActivity : AppCompatActivity() {
                     syncedMonths = syncResult.fetchedMonths
                 )
             } else {
-                prefs.edit().putLong("last_calendar_sync_ms", System.currentTimeMillis()).apply()
+                prefs.edit().putLong(PrefKeys.LAST_CALENDAR_SYNC_MS, System.currentTimeMillis()).apply()
                 CalendarSyncHelper.SyncChangePartition(emptyList(), emptyList())
             }
             ShiftReminderScheduler.scheduleShiftReminders(this@MainActivity, calId)
-            if (prefs.getBoolean("track_requests", true) && baseUrl.isNotBlank()) {
+            if (prefs.getBoolean(PrefKeys.TRACK_REQUESTS, true) && baseUrl.isNotBlank()) {
                 ShiftReminderReceiver.syncRequestsAndNotify(this@MainActivity, baseUrl)
             }
             ShiftReminderReceiver.deferImminentBackgroundSync(this@MainActivity)

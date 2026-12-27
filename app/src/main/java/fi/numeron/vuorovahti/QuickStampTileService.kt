@@ -91,7 +91,7 @@ class QuickStampTileService : TileService() {
         private fun resolveStampDirection(context: Context): String? {
             if (DemoModeHelper.isDemoEnabled(context)) {
                 val isIn = context.numeronPrefs()
-                    .getBoolean("demo_stamped_in", false)
+                    .getBoolean(PrefKeys.DEMO_STAMPED_IN, false)
                 return if (isIn) "OUT" else "IN"
             }
             val dir = NumeronCacheStore.loadCachedStampingState(context)?.nextDirection

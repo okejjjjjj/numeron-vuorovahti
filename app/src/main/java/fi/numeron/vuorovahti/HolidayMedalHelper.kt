@@ -518,8 +518,13 @@ object HolidayMedalHelper {
                     workedBetweenDates.add(d)
                 }
             }
-            if (!hasVacInBetween && workedBetweenDates.size >= 2) {
-                val tier = tierForThresholds(workedBetweenDates.size, bronze = 2, silver = 3, gold = 4)!!
+            val betweenTier = if (!hasVacInBetween) {
+                tierForThresholds(workedBetweenDates.size, bronze = 2, silver = 3, gold = 4)
+            } else {
+                null
+            }
+            if (betweenTier != null) {
+                val tier = betweenTier
                 val betweenMedal = HolidayMedal(
                     kind = HolidayKind.BETWEEN_HOLIDAYS,
                     tier = tier,

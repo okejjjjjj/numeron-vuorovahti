@@ -18,6 +18,8 @@ import android.view.animation.DecelerateInterpolator
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.activity.SystemBarStyle
+import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.WindowInsetsControllerCompat
 import kotlinx.coroutines.CoroutineScope
@@ -87,11 +89,12 @@ class QuickStampActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) window.decorView.isForceDarkAllowed = false
 
-        @Suppress("DEPRECATION")
-        run {
-            window.statusBarColor = Color.TRANSPARENT
-            window.navigationBarColor = Color.TRANSPARENT
+        val barStyle = if (isLight) {
+            SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
+        } else {
+            SystemBarStyle.dark(Color.TRANSPARENT)
         }
+        enableEdgeToEdge(statusBarStyle = barStyle, navigationBarStyle = barStyle)
         WindowInsetsControllerCompat(window, window.decorView).apply {
             isAppearanceLightStatusBars = isLight
             isAppearanceLightNavigationBars = isLight
@@ -102,22 +105,20 @@ class QuickStampActivity : AppCompatActivity() {
         processIntent(intent)
     }
 
-    override fun onNewIntent(intent: Intent?) {
+    override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        if (intent != null) {
-            isCompleted = false
-            isClosing = false
-            isAwaitingConfirm = false
-            lastFinalStyle = null
-            activeJob?.cancel()
-            greetingJob?.cancel()
-            mainHandler.removeCallbacksAndMessages(null)
-            cancelTimeout()
-            resetToLoadingUi()
-            playEntranceAnimation()
-            processIntent(intent)
-        }
+        isCompleted = false
+        isClosing = false
+        isAwaitingConfirm = false
+        lastFinalStyle = null
+        activeJob?.cancel()
+        greetingJob?.cancel()
+        mainHandler.removeCallbacksAndMessages(null)
+        cancelTimeout()
+        resetToLoadingUi()
+        playEntranceAnimation()
+        processIntent(intent)
     }
 
     private fun buildOverlayUi() {
@@ -646,15 +647,8 @@ class QuickStampActivity : AppCompatActivity() {
         }
     }
 
-    private fun formatDurationShort(mins: Long): String {
-        val h = mins / 60L
-        val m = mins % 60L
-        return when {
-            h > 0L && m > 0L -> DemoModeHelper.str(this, R.string.dur_hm, h, m)
-            h > 0L -> DemoModeHelper.str(this, R.string.dur_h, h)
-            else -> DemoModeHelper.str(this, R.string.dur_m, m)
-        }
-    }
+    private fun formatDurationShort(mins: Long): String =
+        ShiftDomainUtils.formatDurationShort(this, mins)
 
     private fun parseShiftBoundsFromText(shiftTimes: String, referenceInDt: LocalDateTime?): Pair<LocalDateTime, LocalDateTime>? {
         val m = NativeStampView.SHIFT_BOUNDS_REGEX.find(shiftTimes) ?: return null
@@ -922,7 +916,7 @@ class QuickStampActivity : AppCompatActivity() {
         activeJob = scope.launch {
             delay(550L)
             val prefs = numeronPrefs()
-            val currentlyIn = prefs.getBoolean("demo_stamped_in", false)
+            val currentlyIn = prefs.getBoolean(PrefKeys.DEMO_STAMPED_IN, false)
             if (wantIn != currentlyIn) {
                 val nowTime = DemoModeHelper.recordDemoStamp(this@QuickStampActivity, wantIn)
 

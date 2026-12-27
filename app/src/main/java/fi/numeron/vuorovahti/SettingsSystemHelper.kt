@@ -49,8 +49,8 @@ data class ShiftColorChoice(
 
 internal object SettingsSystemHelper {
 
-    private val FMT_TS_FI: DateTimeFormatter = DateTimeFormatter.ofPattern("dd.MM.yyyy 'klo' HH:mm")
-    private val FMT_TS_EN: DateTimeFormatter = DateTimeFormatter.ofPattern("dd.MM.yyyy 'at' HH:mm")
+    private val FMT_TS_FI: DateTimeFormatter = ShiftDomainUtils.FMT_TS_FI
+    private val FMT_TS_EN: DateTimeFormatter = ShiftDomainUtils.FMT_TS_EN
 
     fun getAvailableCalendars(context: Context): List<CalendarOption> {
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CALENDAR) != PackageManager.PERMISSION_GRANTED) {

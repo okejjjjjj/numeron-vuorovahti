@@ -163,8 +163,8 @@ internal fun NativeShiftsView.buildWeekListCore(
     val holidayColor = UiStyleHelper.parseColorCached(UiStyleHelper.holidayTextHex(context))
     val prefs = context.numeronPrefs()
     val (morningRgb, eveningRgb, nightRgb) = UiStyleHelper.shiftCategoryColors(prefs)
-    val showHolidays = prefs.getBoolean("show_finnish_holidays", true)
-    val showShortRest = prefs.getBoolean("show_short_rest_warning", true)
+    val showHolidays = prefs.getBoolean(PrefKeys.SHOW_FINNISH_HOLIDAYS, true)
+    val showShortRest = prefs.getBoolean(PrefKeys.SHOW_SHORT_REST_WARNING, true)
     val highlightOther = DemoModeHelper.isHighlightOtherLocationEnabled(context)
     val homeUnit = DemoModeHelper.resolveHomeUnitName(context)
 

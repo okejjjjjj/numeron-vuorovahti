@@ -22,7 +22,7 @@ class BackgroundSyncWorker(
 ) : CoroutineWorker(appContext, params) {
 
     companion object {
-        private val MONTH_CACHE_FILE_REGEX = Regex("^vv_month_(\\d{4})_(\\d{1,2})\\.json$")
+        private val MONTH_CACHE_FILE_REGEX = ShiftDomainUtils.MONTH_CACHE_FILE_REGEX
     }
 
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
@@ -34,11 +34,11 @@ class BackgroundSyncWorker(
         val rawUser = SecureCredentialManager.getUsername(appContext) ?: ""
         val rawPass = SecureCredentialManager.getPassword(appContext) ?: ""
         val baseUrl = UrlNormalizer.getSavedBaseUrl(appContext)
-        val syncCalendar = prefs.getBoolean("sync_calendar_enabled", false)
-        val shiftReminders = prefs.getBoolean("shift_reminders_enabled", true)
-        val forgottenGuard = prefs.getBoolean("forgotten_stamp_guard_enabled", true)
-        val trackRequests = prefs.getBoolean("track_requests", true)
-        val notifyShiftChanges = prefs.getBoolean("notify_shift_changes_enabled", true)
+        val syncCalendar = prefs.getBoolean(PrefKeys.SYNC_CALENDAR_ENABLED, false)
+        val shiftReminders = prefs.getBoolean(PrefKeys.SHIFT_REMINDERS_ENABLED, true)
+        val forgottenGuard = prefs.getBoolean(PrefKeys.FORGOTTEN_STAMP_GUARD_ENABLED, true)
+        val trackRequests = prefs.getBoolean(PrefKeys.TRACK_REQUESTS, true)
+        val notifyShiftChanges = prefs.getBoolean(PrefKeys.NOTIFY_SHIFT_CHANGES_ENABLED, true)
 
         if (!syncCalendar && !shiftReminders && !forgottenGuard && !trackRequests && !notifyShiftChanges) {
             ShiftReminderReceiver.ensureBackgroundSyncScheduled(appContext)
@@ -116,7 +116,7 @@ class BackgroundSyncWorker(
                         syncedMonths = syncResult.fetchedMonths
                     )
                 } else {
-                    prefs.edit().putLong("last_calendar_sync_ms", System.currentTimeMillis()).apply()
+                    prefs.edit().putLong(PrefKeys.LAST_CALENDAR_SYNC_MS, System.currentTimeMillis()).apply()
                     if (previousShifts != null && notifyShiftChanges) {
                         val localDiff = detectLocalShiftChanges(
                             previousShifts = previousShifts,
@@ -165,7 +165,7 @@ class BackgroundSyncWorker(
                 }
             }
             prefs.edit()
-                .putLong("last_valid_session_ms", System.currentTimeMillis())
+                .putLong(PrefKeys.LAST_VALID_SESSION_MS, System.currentTimeMillis())
                 .apply()
             cleanupAppCaches(appContext)
             ShiftWidgetProvider.updateAllWidgets(appContext)

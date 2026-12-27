@@ -89,8 +89,45 @@ private fun buildSplitOvernightDrawable(
     }
 }
 
+internal fun NativeShiftsView.updateDockedPeriodDetailFast() {
+    if (!isTwoPaneLandscape || !isCenterWeekListActive) return
+    val ym = displayedMonth
+    val combinedMap = buildCombinedDayMap()
+    val anchorMonday = ShiftDomainUtils.resolvePeriodAnchorMonday(context)
+    val dockedNow = LocalDate.now()
+    val refDate = selectedPeriodStart
+        ?: activeWeekAnchorDate
+        ?: if (YearMonth.from(dockedNow) == ym) dockedNow else ym.atDay(15)
+    val pr = resolvePeriodRange(refDate, anchorMonday)
+    val ps = computePeriodStats(pr.start, pr.end, combinedMap)
+    val availableMonths = LinkedHashSet<String>().apply {
+        if (currentMonthLoaded) add(ym.toString())
+        addAll(adjacentLoadedMonths)
+    }
+    val balanceEnabled = PeriodBalanceManager.isEnabled(context) && !DemoModeHelper.isDemoEnabled(context)
+    val preKey = "${ym}|${PeriodBalanceManager.version}|$currentMonthLoaded|${adjacentLoadedMonths.size}|$balanceEnabled"
+    val pb = if (balanceEnabled) {
+        val cached = if (precomputedBalancesKey == preKey) precomputedPeriodBalances[pr.start] else null
+        cached ?: PeriodBalanceManager.computePeriodBalance(
+            context = context,
+            periodStart = pr.start,
+            periodEnd = pr.end,
+            combinedDayMap = combinedMap,
+            availableMonths = availableMonths
+        )
+    } else {
+        null
+    }
+    selectedPeriodStart = pr.start
+    updateDockedPeriodDetail(PeriodPanelData(pr.start, pr.end, ps, pb), combinedMap)
+}
+
 @SuppressLint("ClickableViewAccessibility")
 internal fun NativeShiftsView.renderCalendarGridInternal() {
+    if (isTwoPaneLandscape && isCenterWeekListActive) {
+        updateDockedPeriodDetailFast()
+        return
+    }
     gridContainer.removeAllViews()
     val en = DemoModeHelper.isEnglish(context)
     val ym = displayedMonth
@@ -99,9 +136,9 @@ internal fun NativeShiftsView.renderCalendarGridInternal() {
 
     val prefs = context.numeronPrefs()
     val (morningRgb, eveningRgb, nightRgb) = UiStyleHelper.shiftCategoryColors(prefs)
-    val showShiftPeriods = prefs.getBoolean("show_shift_periods", true)
-    val showHolidays = prefs.getBoolean("show_finnish_holidays", true)
-    val showShortRest = prefs.getBoolean("show_short_rest_warning", true)
+    val showShiftPeriods = prefs.getBoolean(PrefKeys.SHOW_SHIFT_PERIODS, true)
+    val showHolidays = prefs.getBoolean(PrefKeys.SHOW_FINNISH_HOLIDAYS, true)
+    val showShortRest = prefs.getBoolean(PrefKeys.SHOW_SHORT_REST_WARNING, true)
     val highlightOther = DemoModeHelper.isHighlightOtherLocationEnabled(context)
     val homeUnit = DemoModeHelper.resolveHomeUnitName(context)
     val anchorMonday = ShiftDomainUtils.resolvePeriodAnchorMonday(context)
@@ -274,7 +311,8 @@ internal fun NativeShiftsView.renderCalendarGridInternal() {
             if (isTwoPaneLandscape) {
                 if (activeDockedStart == periodStart) dockedMatched = pData
                 if (!dockedNow.isBefore(periodStart) && !dockedNow.isAfter(periodEnd)) dockedCurrent = pData
-                if (dockedBest == null || pStats.shiftCount > dockedBest!!.stats.shiftCount) dockedBest = pData
+                val curBest = dockedBest
+                if (curBest == null || pStats.shiftCount > curBest.stats.shiftCount) dockedBest = pData
             }
             val isSelectedPeriod = isTwoPaneLandscape && isCenterWeekListActive && activeDockedStart == periodStart
             val periodBar = LinearLayout(context).apply {
@@ -462,8 +500,7 @@ internal fun NativeShiftsView.renderCalendarGridInternal() {
         val weekDates = Array(7) { off -> weekStart.plusDays(off.toLong()) }
         val weekDayData = Array(7) { off -> combinedMap[weekDates[off]] }
         val weekDayBalances = Array(7) { off -> periodBalance?.dayDetails?.get(weekDates[off]) }
-        fun normAbsenceKeyTitle(raw: String): String = raw
-            .replace(NativeShiftsView.ABSENCE_TIME_PREFIX_REGEX, "")
+        fun normAbsenceKeyTitle(raw: String): String = ShiftDomainUtils.stripAnyAbsenceTimePrefix(raw)
             .replace(NativeShiftsView.MULTI_SPACE_REGEX, " ")
             .trim()
             .lowercase()

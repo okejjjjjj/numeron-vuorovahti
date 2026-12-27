@@ -23,6 +23,7 @@ import com.google.android.play.core.install.model.UpdateAvailability
 import android.graphics.drawable.Drawable
 import android.text.InputType
 import androidx.core.animation.addListener
+import java.util.WeakHashMap
 
 /**
  * Asetusdialogin uudelleenkäytettävät UI-komponentit, animaatiot, vahvistuskortit ja Play-päivitystarkistus.
@@ -73,7 +74,7 @@ internal class SettingsUiKit(private val context: Context) {
     val negTextColor: Int = UiStyleHelper.parseColorCached(themeNegText)
     val warnIconColor: Int = UiStyleHelper.parseColorCached(themeWarnIcon)
 
-    private val collapsibleAnimators = HashMap<View, ValueAnimator>()
+    private val collapsibleAnimators = WeakHashMap<View, ValueAnimator>()
 
     fun dp(v: Int): Int = UiStyleHelper.dp(context, v)
 
@@ -463,6 +464,8 @@ internal class SettingsUiKit(private val context: Context) {
 
         val hScroll = HorizontalScrollView(context).apply {
             isHorizontalScrollBarEnabled = false
+            isHorizontalFadingEdgeEnabled = true
+            setFadingEdgeLength(dp(24))
             addView(row)
         }
         parent.addView(
@@ -820,6 +823,8 @@ internal class SettingsUiKit(private val context: Context) {
 
         val chipsScroll = HorizontalScrollView(context).apply {
             isHorizontalScrollBarEnabled = false
+            isHorizontalFadingEdgeEnabled = true
+            setFadingEdgeLength(dp(24))
             addView(chipsRow)
         }
         card.addView(

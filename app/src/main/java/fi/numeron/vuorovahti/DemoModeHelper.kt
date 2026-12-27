@@ -26,7 +26,7 @@ import kotlin.math.abs
 
 object DemoModeHelper {
 
-    const val PREF_APP_LANGUAGE = "app_language"
+    const val PREF_APP_LANGUAGE = PrefKeys.APP_LANGUAGE
     const val LANG_SYSTEM = "system"
     const val LANG_FI = "fi"
     const val LANG_EN = "en"
@@ -35,21 +35,15 @@ object DemoModeHelper {
     private val FMT_TIME: DateTimeFormatter = ShiftDomainUtils.FMT_TIME
 
     fun isDemoCredentials(org: String, user: String, pass: String): Boolean {
-        val cleanOrg = org.trim().trimEnd('/')
-        val isDemoOrg = UrlNormalizer.isDemoInput(cleanOrg) ||
-            cleanOrg.equals("demo", ignoreCase = true) ||
-            cleanOrg.equals("demo.numeronwfm.com", ignoreCase = true) ||
-            cleanOrg.equals("https://demo.numeronwfm.com", ignoreCase = true) ||
-            cleanOrg.equals("http://demo.numeronwfm.com", ignoreCase = true)
-        return isDemoOrg &&
+        return UrlNormalizer.isDemoInput(org) &&
             user.trim().equals("demo", ignoreCase = true) &&
             pass.trim().equals("demo", ignoreCase = true)
     }
 
     fun isDemoEnabled(context: Context): Boolean {
         val prefs = context.numeronPrefs()
-        val org = prefs.getString("org_raw_input", "").orEmpty().trim()
-        val serverUrl = prefs.getString("server_url", "").orEmpty().trim()
+        val org = prefs.getString(PrefKeys.ORG_RAW_INPUT, "").orEmpty().trim()
+        val serverUrl = prefs.getString(PrefKeys.SERVER_URL, "").orEmpty().trim()
 
         if (org.isEmpty() && serverUrl.isEmpty()) {
             return true
@@ -57,13 +51,13 @@ object DemoModeHelper {
         if (UrlNormalizer.isDemoInput(org) || UrlNormalizer.isDemoInput(serverUrl)) {
             return true
         }
-        if (prefs.contains("demo_mode")) {
-            return prefs.getBoolean("demo_mode", true)
+        if (prefs.contains(PrefKeys.DEMO_MODE)) {
+            return prefs.getBoolean(PrefKeys.DEMO_MODE, true)
         }
         val user = SecureCredentialManager.getUsername(context).orEmpty().trim()
         val pass = SecureCredentialManager.getPassword(context).orEmpty()
         val demo = user.isEmpty() || pass.isEmpty() || isDemoCredentials(org.ifEmpty { serverUrl }, user, pass)
-        prefs.edit().putBoolean("demo_mode", demo).apply()
+        prefs.edit().putBoolean(PrefKeys.DEMO_MODE, demo).apply()
         return demo
     }
 
@@ -858,7 +852,7 @@ object DemoModeHelper {
             .take(MAX_DEMO_HISTORY_ROWS)
             .joinToString("\n")
         prefs.edit()
-            .putBoolean("demo_stamped_in", wantIn)
+            .putBoolean(PrefKeys.DEMO_STAMPED_IN, wantIn)
             .putString("demo_stamp_history", newHistory)
             .apply()
         return nowTime
@@ -887,7 +881,7 @@ object DemoModeHelper {
         return if (isDemoEnabled(context)) {
             prefs.getBoolean(KEY_DEMO_SHIFT_REMINDERS, true)
         } else {
-            prefs.getBoolean("shift_reminders_enabled", true)
+            prefs.getBoolean(PrefKeys.SHIFT_REMINDERS_ENABLED, true)
         }
     }
 
@@ -1040,7 +1034,7 @@ object DemoModeHelper {
         if (!ShiftReminderReceiver.canPostNotifications(context)) return false
         val prefs = context.numeronPrefs()
         if (prefs.getBoolean(KEY_DEMO_INITIAL_NOTIF_POSTED, false)) return false
-        if (prefs.getBoolean("demo_stamped_in", false)) return false
+        if (prefs.getBoolean(PrefKeys.DEMO_STAMPED_IN, false)) return false
 
         val startDt = getDemoTodayShiftStart(context)
         val zone = ZoneId.systemDefault()
@@ -1105,7 +1099,7 @@ object DemoModeHelper {
         return if (isDemoEnabled(context)) {
             prefs.getBoolean(KEY_DEMO_HIGHLIGHT_OTHER, true)
         } else {
-            prefs.getBoolean("highlight_other_location_shifts", false)
+            prefs.getBoolean(PrefKeys.HIGHLIGHT_OTHER_LOCATION_SHIFTS, false)
         }
     }
 
@@ -1121,7 +1115,7 @@ object DemoModeHelper {
                 saved
             }
         } else {
-            prefs.getString("home_unit_name", "").orEmpty()
+            prefs.getString(PrefKeys.HOME_UNIT_NAME, "").orEmpty()
         }
     }
 
@@ -1134,8 +1128,8 @@ object DemoModeHelper {
                 .apply()
         } else {
             prefs.edit()
-                .putBoolean("highlight_other_location_shifts", enabled)
-                .putString("home_unit_name", homeUnit)
+                .putBoolean(PrefKeys.HIGHLIGHT_OTHER_LOCATION_SHIFTS, enabled)
+                .putString(PrefKeys.HOME_UNIT_NAME, homeUnit)
                 .apply()
         }
     }
@@ -1876,7 +1870,7 @@ object DemoModeHelper {
         context.numeronPrefs()
             .edit()
             .putString("demo_stamp_history", raw)
-            .putBoolean("demo_stamped_in", latestIn)
+            .putBoolean(PrefKeys.DEMO_STAMPED_IN, latestIn)
             .apply()
     }
 
@@ -1901,7 +1895,7 @@ object DemoModeHelper {
         val idx = (stampId - 1L).toInt()
         val existing = if (stampId > 0L && idx in entries.indices) entries[idx] else null
         val isInNext = !context.numeronPrefs()
-            .getBoolean("demo_stamped_in", false)
+            .getBoolean(PrefKeys.DEMO_STAMPED_IN, false)
         val dir = existing?.let { if (it.third) "IN" else "OUT" } ?: if (isInNext) "IN" else "OUT"
         val date = existing?.first ?: LocalDate.now()
         val time = existing?.second ?: LocalTime.now().withSecond(0).withNano(0)
@@ -2009,12 +2003,12 @@ object DemoModeHelper {
         } catch (_: Exception) {
         }
         prefs.edit()
-            .remove("last_calendar_sync_ms")
+            .remove(PrefKeys.LAST_CALENDAR_SYNC_MS)
             .remove("scheduled_alarm_req_codes")
             .remove("scheduled_guard_req_codes")
             .remove("next_reminder_ms")
             .remove("next_reminder_label")
-            .remove("demo_stamped_in")
+            .remove(PrefKeys.DEMO_STAMPED_IN)
             .remove("demo_stamp_history")
             .remove("demo_shift_variant")
             .remove(KEY_DEMO_HISTORY_SEED)

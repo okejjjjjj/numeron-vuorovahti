@@ -162,7 +162,7 @@ class ShiftReminderReceiver : BroadcastReceiver() {
             if (action == ACTION_FORGOTTEN_STAMP_CHECK) {
                 val appCtx = context.applicationContext
                 val prefs = appCtx.numeronPrefs()
-                if (!prefs.getBoolean("forgotten_stamp_guard_enabled", true) || DemoModeHelper.isDemoEnabled(appCtx)) {
+                if (!prefs.getBoolean(PrefKeys.FORGOTTEN_STAMP_GUARD_ENABLED, true) || DemoModeHelper.isDemoEnabled(appCtx)) {
                     return
                 }
                 val title = intent.getStringExtra("SHIFT_TITLE") ?: DemoModeHelper.str(appCtx, R.string.notif_default_shift_title)
@@ -171,7 +171,7 @@ class ShiftReminderReceiver : BroadcastReceiver() {
                 val shiftStartMs = intent.getLongExtra("SHIFT_START_MS", 0L)
                 val shiftEndMs = intent.getLongExtra("SHIFT_END_MS", 0L)
                 val guardTargetMs = if (isEnding) shiftEndMs else shiftStartMs
-                val currentGuardMins = prefs.getInt("forgotten_stamp_guard_minutes", 15).coerceIn(5, 60)
+                val currentGuardMins = prefs.getInt(PrefKeys.FORGOTTEN_STAMP_GUARD_MINUTES, 15).coerceIn(5, 60)
                 val minAllowedGuardMs = (currentGuardMins - 2L).coerceAtLeast(1L) * 60_000L
                 if (guardTargetMs > 0L && (System.currentTimeMillis() - guardTargetMs) < minAllowedGuardMs) {
                     val pendingResult = goAsync()
@@ -192,7 +192,7 @@ class ShiftReminderReceiver : BroadcastReceiver() {
                 AppCoroutines.launchIo {
                     try {
                         if (BackgroundAuthHelper.isCredentialBlocked(appCtx)) return@launchIo
-                        val state = withTimeoutOrNull(12_000L) {
+                        val state = withTimeoutOrNull(7_500L) {
                             NumeronApiClient.fetchStampingState(appCtx, forceRefreshSession = false)
                         } ?: return@launchIo
                         ShiftWidgetProvider.updateAllWidgets(appCtx)
@@ -232,7 +232,7 @@ class ShiftReminderReceiver : BroadcastReceiver() {
 
             val appCtx = context.applicationContext
             val prefs = appCtx.numeronPrefs()
-            if (!prefs.getBoolean("shift_reminders_enabled", true)) {
+            if (!prefs.getBoolean(PrefKeys.SHIFT_REMINDERS_ENABLED, true)) {
                 val pendingResult = goAsync()
                 AppCoroutines.launchIo {
                     try {
@@ -256,7 +256,7 @@ class ShiftReminderReceiver : BroadcastReceiver() {
 
             // Hylätään vanhan reminder_minutes-asetuksen mukaiset liian aikaiset hälytykset
             // (esim. vanha 30 min hälytys kun asetukseksi on vaihdettu 15 min) merkitsemättä vuoroa ilmoitetuksi.
-            val currentReminderMins = prefs.getInt("reminder_minutes", 15).coerceIn(1, 240)
+            val currentReminderMins = prefs.getInt(PrefKeys.REMINDER_MINUTES, 15).coerceIn(1, 240)
             val maxAllowedLeadMs = (currentReminderMins + 2L) * 60_000L
             if (targetTimeMs > 0L && (targetTimeMs - System.currentTimeMillis()) > maxAllowedLeadMs) {
                 val pendingResult = goAsync()
@@ -342,7 +342,7 @@ class ShiftReminderReceiver : BroadcastReceiver() {
         private const val MAX_NOTIFIED_REQUEST_IDS = 300
         private val FMT_DATE_DMY: DateTimeFormatter = ShiftDomainUtils.FMT_DATE_PADDED
 
-        const val PREF_LIVE_PILL_ENABLED = "live_stamp_pill_enabled"
+        const val PREF_LIVE_PILL_ENABLED = PrefKeys.LIVE_STAMP_PILL_ENABLED
         const val TAG_SCHEDULED_SYNC = "scheduled_sync"
         const val ACTION_SHIFT_REMINDER = "fi.numeron.vuorovahti.ACTION_SHIFT_REMINDER"
         const val ACTION_FORGOTTEN_STAMP_CHECK = "fi.numeron.vuorovahti.ACTION_FORGOTTEN_STAMP_CHECK"
@@ -388,7 +388,7 @@ class ShiftReminderReceiver : BroadcastReceiver() {
             if (DemoModeHelper.isDemoEnabled(appCtx) || BackgroundAuthHelper.isCredentialBlocked(appCtx)) {
                 return true
             }
-            val freshState = withTimeoutOrNull(5_000L) {
+            val freshState = withTimeoutOrNull(4_500L) {
                 NumeronApiClient.fetchStampingState(appCtx, forceRefreshSession = false)
             }
             if (freshState != null) {
@@ -411,7 +411,7 @@ class ShiftReminderReceiver : BroadcastReceiver() {
                     }
                 }
             } else if (warmSessionOnFailure) {
-                withTimeoutOrNull(5_000L) {
+                withTimeoutOrNull(2_500L) {
                     BackgroundAuthHelper.ensureAuthenticatedSession(appCtx)
                 }
             }
@@ -584,7 +584,7 @@ class ShiftReminderReceiver : BroadcastReceiver() {
             }
 
             if (DemoModeHelper.isDemoEnabled(appCtx)) {
-                return prefs.getBoolean("demo_stamped_in", false)
+                return prefs.getBoolean(PrefKeys.DEMO_STAMPED_IN, false)
             }
 
             val cached = if (cachePreloaded) preloadedCache else NumeronCacheStore.loadCachedStampingState(appCtx)
@@ -653,15 +653,15 @@ class ShiftReminderReceiver : BroadcastReceiver() {
             fromScheduledWorker: Boolean = false
         ) {
             val prefs = context.numeronPrefs()
-            val syncCalendar = prefs.getBoolean("sync_calendar_enabled", false)
-            val shiftReminders = prefs.getBoolean("shift_reminders_enabled", true)
-            val forgottenGuard = prefs.getBoolean("forgotten_stamp_guard_enabled", true)
-            val trackRequests = prefs.getBoolean("track_requests", true)
-            val notifyShiftChanges = prefs.getBoolean("notify_shift_changes_enabled", true)
+            val syncCalendar = prefs.getBoolean(PrefKeys.SYNC_CALENDAR_ENABLED, false)
+            val shiftReminders = prefs.getBoolean(PrefKeys.SHIFT_REMINDERS_ENABLED, true)
+            val forgottenGuard = prefs.getBoolean(PrefKeys.FORGOTTEN_STAMP_GUARD_ENABLED, true)
+            val trackRequests = prefs.getBoolean(PrefKeys.TRACK_REQUESTS, true)
+            val notifyShiftChanges = prefs.getBoolean(PrefKeys.NOTIFY_SHIFT_CHANGES_ENABLED, true)
 
             if (!syncCalendar && !shiftReminders && !forgottenGuard && !trackRequests && !notifyShiftChanges) {
                 WorkManager.getInstance(context).cancelUniqueWork("NumeronVuorovahtiSync")
-                prefs.edit().remove("next_calendar_sync_ms").apply()
+                prefs.edit().remove(PrefKeys.NEXT_CALENDAR_SYNC_MS).apply()
                 return
             }
 
@@ -691,9 +691,9 @@ class ShiftReminderReceiver : BroadcastReceiver() {
                 syncRequest
             )
 
-            if (forceReplace || prefs.getLong("next_calendar_sync_ms", 0L) <= nowMs) {
+            if (forceReplace || prefs.getLong(PrefKeys.NEXT_CALENDAR_SYNC_MS, 0L) <= nowMs) {
                 prefs.edit()
-                    .putLong("next_calendar_sync_ms", nextTargetMs)
+                    .putLong(PrefKeys.NEXT_CALENDAR_SYNC_MS, nextTargetMs)
                     .apply()
             }
         }
@@ -703,17 +703,17 @@ class ShiftReminderReceiver : BroadcastReceiver() {
             minLeadMs: Long = TimeUnit.HOURS.toMillis(2)
         ) {
             val prefs = context.numeronPrefs()
-            val syncCalendar = prefs.getBoolean("sync_calendar_enabled", false)
-            val shiftReminders = prefs.getBoolean("shift_reminders_enabled", true)
-            val forgottenGuard = prefs.getBoolean("forgotten_stamp_guard_enabled", true)
-            val trackRequests = prefs.getBoolean("track_requests", true)
-            val notifyShiftChanges = prefs.getBoolean("notify_shift_changes_enabled", true)
+            val syncCalendar = prefs.getBoolean(PrefKeys.SYNC_CALENDAR_ENABLED, false)
+            val shiftReminders = prefs.getBoolean(PrefKeys.SHIFT_REMINDERS_ENABLED, true)
+            val forgottenGuard = prefs.getBoolean(PrefKeys.FORGOTTEN_STAMP_GUARD_ENABLED, true)
+            val trackRequests = prefs.getBoolean(PrefKeys.TRACK_REQUESTS, true)
+            val notifyShiftChanges = prefs.getBoolean(PrefKeys.NOTIFY_SHIFT_CHANGES_ENABLED, true)
             if (!syncCalendar && !shiftReminders && !forgottenGuard && !trackRequests && !notifyShiftChanges) {
                 return
             }
 
             val nowMs = System.currentTimeMillis()
-            val currentNextMs = prefs.getLong("next_calendar_sync_ms", 0L)
+            val currentNextMs = prefs.getLong(PrefKeys.NEXT_CALENDAR_SYNC_MS, 0L)
             if (currentNextMs <= nowMs || (currentNextMs - nowMs) > minLeadMs) {
                 return
             }
@@ -737,7 +737,7 @@ class ShiftReminderReceiver : BroadcastReceiver() {
                 syncRequest
             )
             prefs.edit()
-                .putLong("next_calendar_sync_ms", deferredTargetMs)
+                .putLong(PrefKeys.NEXT_CALENDAR_SYNC_MS, deferredTargetMs)
                 .apply()
         }
 

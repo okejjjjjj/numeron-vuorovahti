@@ -208,10 +208,10 @@ object ShiftAllowanceHelper {
     const val SALARY_MODE_HOURLY = "hourly"
     const val DEFAULT_MONTHLY_DIVISOR = 163
 
-    private const val PREF_SALARY_MODE = "allowance_salary_mode"
-    private const val PREF_SALARY_VALUE = "allowance_salary_value"
-    private const val PREF_MONTHLY_DIVISOR = "allowance_monthly_divisor"
-    private const val PREF_SALARY_HISTORY = "allowance_salary_history_json"
+    private const val PREF_SALARY_MODE = PrefKeys.ALLOWANCE_SALARY_MODE
+    private const val PREF_SALARY_VALUE = PrefKeys.ALLOWANCE_SALARY_VALUE
+    private const val PREF_MONTHLY_DIVISOR = PrefKeys.ALLOWANCE_MONTHLY_DIVISOR
+    private const val PREF_SALARY_HISTORY = PrefKeys.ALLOWANCE_SALARY_HISTORY_JSON
 
     private const val RATE_EVENING = 0.15
     private const val RATE_NIGHT = 0.40

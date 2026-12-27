@@ -3,10 +3,8 @@ package fi.numeron.vuorovahti
 import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
-import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
-import android.os.Looper
 import android.view.View
 import android.widget.RemoteViews
 import java.time.DayOfWeek
@@ -20,21 +18,14 @@ class ShiftWeekStripWidgetProvider : AppWidgetProvider() {
         appWidgetManager: AppWidgetManager,
         appWidgetIds: IntArray
     ) {
-        if (appWidgetIds.isEmpty()) return
-        val appCtx = context.applicationContext
-        val idsCopy = appWidgetIds.copyOf()
-        val pendingResult = goAsync()
-        AppCoroutines.launchIo {
-            try {
-                val snap = buildSnapshot(appCtx)
-                for (id in idsCopy) {
-                    applySnapshot(appCtx, appWidgetManager, id, snap)
-                }
-            } catch (_: Exception) {
-            } finally {
-                pendingResult.finish()
-            }
-        }
+        ShiftWidgetHelper.runWidgetUpdateAsync(
+            provider = this,
+            context = context,
+            appWidgetManager = appWidgetManager,
+            appWidgetIds = appWidgetIds,
+            buildSnapshot = { buildSnapshot(it) },
+            applySnapshot = { ctx, mgr, id, snap -> applySnapshot(ctx, mgr, id, snap) }
+        )
     }
 
     companion object {
@@ -94,25 +85,17 @@ class ShiftWeekStripWidgetProvider : AppWidgetProvider() {
         )
 
         internal fun updateAllWidgetsSync(appCtx: Context) {
-            try {
-                val manager = AppWidgetManager.getInstance(appCtx)
-                val ids = manager.getAppWidgetIds(ComponentName(appCtx, ShiftWeekStripWidgetProvider::class.java))
-                if (ids.isEmpty()) return
-                val snap = buildSnapshot(appCtx)
-                for (id in ids) {
-                    applySnapshot(appCtx, manager, id, snap)
-                }
-            } catch (_: Exception) {
-            }
+            ShiftWidgetHelper.updateProviderWidgetsSync(
+                appCtx = appCtx,
+                providerClass = ShiftWeekStripWidgetProvider::class.java,
+                buildSnapshot = { buildSnapshot(it) },
+                applySnapshot = { ctx, mgr, id, snap -> applySnapshot(ctx, mgr, id, snap) }
+            )
         }
 
         fun updateAllWidgets(context: Context) {
             val appCtx = context.applicationContext
-            if (Looper.myLooper() == Looper.getMainLooper()) {
-                AppCoroutines.launchIo { updateAllWidgetsSync(appCtx) }
-            } else {
-                updateAllWidgetsSync(appCtx)
-            }
+            ShiftWidgetHelper.runOnIoOrCurrent { updateAllWidgetsSync(appCtx) }
         }
 
         private fun compactShiftTag(shift: WorkShift, isOther: Boolean): String {
@@ -125,20 +108,9 @@ class ShiftWeekStripWidgetProvider : AppWidgetProvider() {
         }
 
         private fun buildSnapshot(context: Context): WeekSnapshot {
-            val isDemo = DemoModeHelper.isDemoEnabled(context)
-            val isLight = UiStyleHelper.isLight(context)
-            val isAmoled = UiStyleHelper.isAmoled(context)
             val prefs = context.numeronPrefs()
-
-            val morningRgb = prefs.getInt("color_morning_rgb", SettingsDialogHelper.DEFAULT_MORNING_RGB)
-            val eveningRgb = prefs.getInt("color_evening_rgb", SettingsDialogHelper.DEFAULT_EVENING_RGB)
-            val nightRgb = prefs.getInt("color_night_rgb", SettingsDialogHelper.DEFAULT_NIGHT_RGB)
-
-            val shifts = if (isDemo) {
-                DemoModeHelper.generateDemoWorkShifts(context)
-            } else {
-                CalendarSyncHelper.loadCachedShifts(context)
-            }.orEmpty()
+            val (morningRgb, eveningRgb, nightRgb) = UiStyleHelper.shiftCategoryColors(prefs)
+            val shifts = ShiftDomainUtils.loadCachedOrDemoWorkShifts(context)
 
             val accentColor = UiStyleHelper.parseColorCached(UiStyleHelper.accentHex(context))
             val primaryColor = UiStyleHelper.parseColorCached(UiStyleHelper.textPrimaryHex(context))
@@ -213,12 +185,8 @@ class ShiftWeekStripWidgetProvider : AppWidgetProvider() {
                         tagColor = secondaryColor
                     }
                     leave != null -> {
-                        val lower = leave.title.lowercase()
-                        val isSick = ShiftDomainUtils.isSickStyledAbsence(
-                            if (lower.contains("sair") || lower.contains("sick")) "sick" else "other",
-                            leave.title
-                        )
-                        val isVac = lower.contains("loma") || lower.contains("leave") || lower.contains("vacation")
+                        val isSick = ShiftDomainUtils.isSickStyledAbsence("other", leave.title)
+                        val isVac = ShiftDomainUtils.isVacationLeave(leave)
                         barColor = when {
                             isSick -> sickColor
                             isVac -> vacColor
@@ -250,11 +218,7 @@ class ShiftWeekStripWidgetProvider : AppWidgetProvider() {
                 )
             }
 
-            val cardBg = when {
-                isLight -> R.drawable.bg_widget_card_light
-                isAmoled -> R.drawable.bg_widget_card_amoled
-                else -> R.drawable.bg_widget_card
-            }
+            val cardBg = ShiftWidgetHelper.widgetCardBgRes(context)
             val titleText = if (shifts.isEmpty()) {
                 DemoModeHelper.str(context, R.string.widget_week_empty)
             } else {

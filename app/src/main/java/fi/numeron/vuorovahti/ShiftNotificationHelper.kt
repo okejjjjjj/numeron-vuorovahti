@@ -268,7 +268,7 @@ internal object ShiftNotificationHelper {
             nowMs
         } else {
             val reminderMins = context.numeronPrefs()
-                .getInt("reminder_minutes", 15)
+                .getInt(PrefKeys.REMINDER_MINUTES, 15)
                 .coerceIn(1, 240)
             targetTimeMs - reminderMins * 60_000L
         }
@@ -599,8 +599,8 @@ internal object ShiftNotificationHelper {
         val testSuffix = if (isTest) (DemoModeHelper.str(context, R.string.ui_572210b5)) else ""
         context.numeronPrefs()
             .edit()
-            .putLong("last_reminder_sent_ms", System.currentTimeMillis())
-            .putString("last_reminder_sent_label", "$dirTag – $shiftTitle$testSuffix")
+            .putLong(PrefKeys.LAST_REMINDER_SENT_MS, System.currentTimeMillis())
+            .putString(PrefKeys.LAST_REMINDER_SENT_LABEL, "$dirTag – $shiftTitle$testSuffix")
             .apply()
 
         val fallbackChipText = dirTag

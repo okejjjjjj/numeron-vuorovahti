@@ -486,7 +486,7 @@ internal object NativeBulletinsSheet {
         var navigatingToCalendar = false
         val returnOnDismiss = (onDismissReturn != null)
         val syncCalEnabled = !DemoModeHelper.isDemoEnabled(context) &&
-            context.numeronPrefs().getBoolean("sync_calendar_enabled", false)
+            context.numeronPrefs().getBoolean(PrefKeys.SYNC_CALENDAR_ENABLED, false)
         val appCtxDetail = context.applicationContext
 
         detailScope.launch {

@@ -21,7 +21,7 @@ import java.util.concurrent.atomic.AtomicInteger
 internal object ShiftSyncCoordinator {
 
     const val PREF_LAST_EXTENDED_LEAVE_SYNC_MS = "last_extended_leave_sync_ms"
-    const val PREF_PAST_FETCHED_FROM_ISO = "past_history_fetched_from_iso"
+    const val PREF_PAST_FETCHED_FROM_ISO = PrefKeys.PAST_HISTORY_FETCHED_FROM_ISO
     private const val EXTENDED_SYNC_INTERVAL_MS = 7L * 24L * 60L * 60L * 1000L
     private const val NORMAL_MONTHS_AHEAD = 1
     private const val EXTENDED_MONTHS_AHEAD = 4
@@ -30,7 +30,7 @@ internal object ShiftSyncCoordinator {
     private const val SHIFT_CACHE_RETENTION_MONTHS = 24L
     private const val MAX_CONSECUTIVE_EMPTY_PAST_MONTHS = 24
     val MIN_PAST_FETCH_DATE: LocalDate = LocalDate.of(2000, 1, 1)
-    private val CACHE_MONTH_FILE_REGEX = Regex("^vv_month_(\\d{4})_(\\d{1,2})\\.json$")
+    private val CACHE_MONTH_FILE_REGEX = ShiftDomainUtils.MONTH_CACHE_FILE_REGEX
 
     data class SyncResult(
         val shifts: List<WorkShift>,

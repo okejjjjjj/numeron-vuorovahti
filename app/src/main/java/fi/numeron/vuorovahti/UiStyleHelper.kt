@@ -62,8 +62,8 @@ import androidx.core.widget.doAfterTextChanged
 
 object UiStyleHelper {
 
-    const val PREF_TINTED_SHIFTS = "tinted_shift_badges"
-    const val PREF_THEME_MODE = "app_theme_mode"
+    const val PREF_TINTED_SHIFTS = PrefKeys.TINTED_SHIFT_BADGES
+    const val PREF_THEME_MODE = PrefKeys.APP_THEME_MODE
     const val THEME_SYSTEM = "system"
     const val THEME_LIGHT = "light"
     const val THEME_DARK = "dark"
@@ -77,7 +77,7 @@ object UiStyleHelper {
             if (colorParseCache.size >= 256) colorParseCache.clear()
             colorParseCache[hex] = it
         }
-    private val FMT_DATE_TIME: DateTimeFormatter = DateTimeFormatter.ofPattern("dd.MM. HH:mm")
+    private val FMT_DATE_TIME: DateTimeFormatter = ShiftDomainUtils.FMT_DATE_TIME_SHORT
 
     private enum class SurfaceStyle { LIGHT, AMOLED, DARK }
 
@@ -231,9 +231,9 @@ object UiStyleHelper {
     fun ovalBg(hex: String): GradientDrawable = ovalBg(parseColorCached(hex))
 
     fun shiftCategoryColors(prefs: android.content.SharedPreferences): Triple<Int, Int, Int> = Triple(
-        prefs.getInt("color_morning_rgb", SettingsDialogHelper.DEFAULT_MORNING_RGB),
-        prefs.getInt("color_evening_rgb", SettingsDialogHelper.DEFAULT_EVENING_RGB),
-        prefs.getInt("color_night_rgb", SettingsDialogHelper.DEFAULT_NIGHT_RGB)
+        prefs.getInt(PrefKeys.COLOR_MORNING_RGB, SettingsDialogHelper.DEFAULT_MORNING_RGB),
+        prefs.getInt(PrefKeys.COLOR_EVENING_RGB, SettingsDialogHelper.DEFAULT_EVENING_RGB),
+        prefs.getInt(PrefKeys.COLOR_NIGHT_RGB, SettingsDialogHelper.DEFAULT_NIGHT_RGB)
     )
 
     fun shiftCategoryColors(context: Context): Triple<Int, Int, Int> =
@@ -1432,10 +1432,7 @@ object UiStyleHelper {
             setGravity(Gravity.BOTTOM)
             setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT)
             @Suppress("DEPRECATION")
-            run {
-                navigationBarColor = parseColorCached(cardBg)
-                setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
-            }
+            setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
             WindowInsetsControllerCompat(this, decorView).apply {
                 isAppearanceLightNavigationBars = isLightSheet
             }
@@ -1460,7 +1457,7 @@ object UiStyleHelper {
 
     fun createSheetCloseButton(
         context: Context,
-        dialog: Dialog,
+        dialog: Dialog? = null,
         labelRes: Int = R.string.ui_a4b30410,
         bold: Boolean = false,
         onClick: (() -> Unit)? = null
@@ -1478,7 +1475,7 @@ object UiStyleHelper {
             if (onClick != null) {
                 onClick()
             } else {
-                dialog.dismiss()
+                dialog?.dismiss()
             }
         }
     }
@@ -1892,6 +1889,103 @@ object UiStyleHelper {
             }
         }
         return wrapper
+    }
+
+    fun addHeroMetricCell(
+        parent: LinearLayout,
+        valueText: String,
+        labelText: String,
+        valueColor: Int,
+        showDivider: Boolean,
+        valueTextSizeSp: Float = 14f,
+        singleLineLabel: Boolean = true,
+        dividerColor: Int = parseColorCached(hairlineHex(parent.context))
+    ) {
+        val ctx = parent.context
+        val mutedColor = parseColorCached(textMutedHex(ctx))
+        val col = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+        }
+        col.addView(
+            TextView(ctx).apply {
+                text = valueText
+                setTextColor(valueColor)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, valueTextSizeSp)
+                setTypeface(typeface, Typeface.BOLD)
+                applyTabularNums(this)
+            }
+        )
+        col.addView(
+            TextView(ctx).apply {
+                text = labelText
+                setTextColor(mutedColor)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
+                if (singleLineLabel) maxLines = 1
+            }
+        )
+        parent.addView(
+            col,
+            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        )
+        if (showDivider) {
+            parent.addView(
+                View(ctx).apply { setBackgroundColor(dividerColor) },
+                LinearLayout.LayoutParams(1, dp(ctx, 22)).apply {
+                    gravity = Gravity.CENTER_VERTICAL
+                }
+            )
+        }
+    }
+
+    fun addShiftLegendRow(
+        parent: LinearLayout,
+        dotColor: Int,
+        label: String,
+        count: Int,
+        totalFloat: Float,
+        primaryColor: Int,
+        secondaryColor: Int
+    ) {
+        val ctx = parent.context
+        val pct = if (totalFloat > 0f) Math.round((count / totalFloat) * 100f) else 0
+        val row = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(ctx, 3), 0, dp(ctx, 3))
+        }
+        row.addView(
+            View(ctx).apply {
+                background = ovalBg(dotColor)
+            },
+            LinearLayout.LayoutParams(dp(ctx, 9), dp(ctx, 9)).apply {
+                marginEnd = dp(ctx, 8)
+            }
+        )
+        row.addView(
+            TextView(ctx).apply {
+                text = label
+                setTextColor(secondaryColor)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            },
+            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        )
+        row.addView(
+            TextView(ctx).apply {
+                text = "$count ($pct %)"
+                setTextColor(primaryColor)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                setTypeface(typeface, Typeface.BOLD)
+                applyTabularNums(this)
+            }
+        )
+        parent.addView(
+            row,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+        )
     }
 
     fun isLandscape(context: Context): Boolean =

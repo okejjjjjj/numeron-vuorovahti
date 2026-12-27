@@ -735,36 +735,15 @@ object YearlyShowcaseHelper {
                 } else {
                     UiStyleHelper.parseColorCached(UiStyleHelper.negativeTextHex(context))
                 }
-                fun addHeroMetric(valStr: String, lblStr: String, valCol: Int, showDivider: Boolean) {
-                    val col = LinearLayout(context).apply {
-                        orientation = VERTICAL
-                        gravity = Gravity.CENTER_HORIZONTAL
-                    }
-                    col.addView(
-                        TextView(context).apply {
-                            text = valStr
-                            setTextColor(valCol)
-                            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-                            setTypeface(typeface, Typeface.BOLD)
-                            UiStyleHelper.applyTabularNums(this)
-                        }
+                fun addHeroMetric(valStr: String, lblStr: String, valCol: Int, showDivider: Boolean) =
+                    UiStyleHelper.addHeroMetricCell(
+                        parent = heroStrip,
+                        valueText = valStr,
+                        labelText = lblStr,
+                        valueColor = valCol,
+                        showDivider = showDivider,
+                        dividerColor = hairlineColor
                     )
-                    col.addView(
-                        TextView(context).apply {
-                            text = lblStr
-                            setTextColor(mutedColor)
-                            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
-                            maxLines = 1
-                        }
-                    )
-                    heroStrip.addView(col, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
-                    if (showDivider) {
-                        heroStrip.addView(
-                            View(context).apply { setBackgroundColor(hairlineColor) },
-                            LayoutParams(1, dp(22)).apply { gravity = Gravity.CENTER_VERTICAL }
-                        )
-                    }
-                }
                 addHeroMetric(hof.totalWorkedDays.toString(), DemoModeHelper.str(context, R.string.yearly_stat_worked_days), primaryColor, true)
                 addHeroMetric(hof.totalSickDays.toString(), DemoModeHelper.str(context, R.string.hof_hero_sick_short), sickValColor, true)
                 addHeroMetric(hof.totalOtherAbsenceDays.toString(), DemoModeHelper.str(context, R.string.hof_hero_other_off_short), secondaryColor, false)
@@ -801,38 +780,16 @@ object YearlyShowcaseHelper {
                     chartCard.addView(donut, LayoutParams(dp(92), dp(92)).apply { marginEnd = dp(14) })
 
                     val legendCol = LinearLayout(context).apply { orientation = VERTICAL }
-                    fun addLegendRow(dotColor: Int, label: String, count: Int) {
-                        val pct = ((count / totalF) * 100f).roundToInt()
-                        val row = LinearLayout(context).apply {
-                            orientation = HORIZONTAL
-                            gravity = Gravity.CENTER_VERTICAL
-                            setPadding(0, dp(3), 0, dp(3))
-                        }
-                        row.addView(
-                            View(context).apply {
-                                background = UiStyleHelper.ovalBg(dotColor)
-                            },
-                            LayoutParams(dp(9), dp(9)).apply { marginEnd = dp(8) }
+                    fun addLegendRow(dotColor: Int, label: String, count: Int) =
+                        UiStyleHelper.addShiftLegendRow(
+                            parent = legendCol,
+                            dotColor = dotColor,
+                            label = label,
+                            count = count,
+                            totalFloat = totalF,
+                            primaryColor = primaryColor,
+                            secondaryColor = secondaryColor
                         )
-                        row.addView(
-                            TextView(context).apply {
-                                text = label
-                                setTextColor(secondaryColor)
-                                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
-                            },
-                            LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)
-                        )
-                        row.addView(
-                            TextView(context).apply {
-                                text = "$count ($pct %)"
-                                setTextColor(primaryColor)
-                                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
-                                setTypeface(typeface, Typeface.BOLD)
-                                UiStyleHelper.applyTabularNums(this)
-                            }
-                        )
-                        legendCol.addView(row, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-                    }
                     addLegendRow(morningColor, DemoModeHelper.str(context, R.string.yearly_type_morning), hof.totalMorning)
                     addLegendRow(eveningColor, DemoModeHelper.str(context, R.string.yearly_type_evening), hof.totalEvening)
                     addLegendRow(nightColor, DemoModeHelper.str(context, R.string.yearly_type_night), hof.totalNight)

@@ -625,37 +625,16 @@ internal object CareerEasterEggHelper {
                     background = UiStyleHelper.hairlineBg(context, altBg, 11f)
                     setPadding(dp(6), dp(8), dp(6), dp(8))
                 }
-                fun addHeroMetric(valStr: String, lblStr: String, showDivider: Boolean) {
-                    val col = LinearLayout(context).apply {
-                        orientation = VERTICAL
-                        gravity = Gravity.CENTER_HORIZONTAL
-                    }
-                    col.addView(
-                        TextView(context).apply {
-                            text = valStr
-                            setTextColor(primaryColor)
-                            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
-                            setTypeface(typeface, Typeface.BOLD)
-                            UiStyleHelper.applyTabularNums(this)
-                        }
+                fun addHeroMetric(valStr: String, lblStr: String, showDivider: Boolean) =
+                    UiStyleHelper.addHeroMetricCell(
+                        parent = heroStrip,
+                        valueText = valStr,
+                        labelText = lblStr,
+                        valueColor = primaryColor,
+                        showDivider = showDivider,
+                        valueTextSizeSp = 13.5f,
+                        singleLineLabel = false
                     )
-                    col.addView(
-                        TextView(context).apply {
-                            text = lblStr
-                            setTextColor(mutedColor)
-                            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
-                        }
-                    )
-                    heroStrip.addView(col, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
-                    if (showDivider) {
-                        heroStrip.addView(
-                            View(context).apply {
-                                setBackgroundColor(UiStyleHelper.parseColorCached(UiStyleHelper.hairlineHex(context)))
-                            },
-                            LayoutParams(1, dp(22)).apply { gravity = Gravity.CENTER_VERTICAL }
-                        )
-                    }
-                }
                 addHeroMetric(fmtInt(snap.shiftCount, en), if (en) "shifts" else "vuoroa", true)
                 addHeroMetric("${ShiftDomainUtils.formatHoursDecimal(snap.totalMins.toInt(), en)} h", if (en) "hours" else "tuntia", true)
                 addHeroMetric(fmtInt(snap.weekendShifts, en), if (en) "weekends" else "vklp-vuoroa", false)

@@ -86,14 +86,14 @@ internal object ShiftReminderScheduler {
     fun scheduleShiftReminders(context: Context, calendarId: Long? = CalendarSyncHelper.getTargetCalendarId(context)) = synchronized(scheduleLock) {
         val prefs = context.numeronPrefs()
         val remindersEnabled = DemoModeHelper.isShiftRemindersEnabled(context)
-        val guardEnabled = prefs.getBoolean("forgotten_stamp_guard_enabled", true)
+        val guardEnabled = prefs.getBoolean(PrefKeys.FORGOTTEN_STAMP_GUARD_ENABLED, true)
         if (!remindersEnabled && !guardEnabled) {
             cancelAllShiftReminders(context)
             return@synchronized
         }
 
-        val minutesBefore = prefs.getInt("reminder_minutes", 15)
-        val guardDelayMins = prefs.getInt("forgotten_stamp_guard_minutes", 15).coerceIn(5, 60)
+        val minutesBefore = prefs.getInt(PrefKeys.REMINDER_MINUTES, 15)
+        val guardDelayMins = prefs.getInt(PrefKeys.FORGOTTEN_STAMP_GUARD_MINUTES, 15).coerceIn(5, 60)
         val userTag = CalendarSyncHelper.getUserTag(context)
         val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
         val now = System.currentTimeMillis()
@@ -121,7 +121,7 @@ internal object ShiftReminderScheduler {
                 val displayTitle = if (shiftRoleInfo.isNotEmpty()) "$baseTitle ($shiftRoleInfo)" else baseTitle
                 userShifts.add(ReminderEventItem(displayTitle, startMs, endMs))
             }
-        } else if (prefs.getBoolean("sync_calendar_enabled", false) &&
+        } else if (prefs.getBoolean(PrefKeys.SYNC_CALENDAR_ENABLED, false) &&
             calendarId != null &&
             ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CALENDAR) == PackageManager.PERMISSION_GRANTED
         ) {

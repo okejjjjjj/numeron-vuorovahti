@@ -104,7 +104,7 @@ data class CalendarChangeItem(
 object CalendarChangeTracker {
 
     private const val KEY_CHANGES = "last_calendar_changes"
-    private const val KEY_YEARLY_CHANGE_LOG = "yearly_change_log_v1"
+    private const val KEY_YEARLY_CHANGE_LOG = PrefKeys.YEARLY_CHANGE_LOG_V1
 
     private val FMT_DATE: DateTimeFormatter = ShiftDomainUtils.FMT_DATE_PADDED
     private val FMT_TIME: DateTimeFormatter = ShiftDomainUtils.FMT_TIME

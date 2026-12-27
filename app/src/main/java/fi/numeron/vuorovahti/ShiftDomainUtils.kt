@@ -19,6 +19,7 @@ import android.net.Uri
 import androidx.core.content.FileProvider
 import java.time.YearMonth
 import android.content.SharedPreferences
+import kotlin.math.abs
 
 /**
  * Keskitetty domain-logiikka vuorojen kestoille ja luokittelulle, kotiosastotarkistukselle,
@@ -42,6 +43,9 @@ internal object ShiftDomainUtils {
     fun getWeekdaysShort(context: Context): Array<String> =
         DemoModeHelper.strArray(context, R.array.weekdays_short)
 
+    fun getWeekdaysFull(context: Context): Array<String> =
+        DemoModeHelper.strArray(context, R.array.weekdays_full)
+
     val FMT_TIME: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
     val FMT_TIME_H_MM: DateTimeFormatter = DateTimeFormatter.ofPattern("H:mm")
     val FMT_DATE_PADDED: DateTimeFormatter = DateTimeFormatter.ofPattern("dd.MM.yyyy")
@@ -49,7 +53,12 @@ internal object ShiftDomainUtils {
     val FMT_DATE_SINGLE: DateTimeFormatter = DateTimeFormatter.ofPattern("d.M.yyyy")
     val FMT_DAY_MONTH_PADDED: DateTimeFormatter = DateTimeFormatter.ofPattern("dd.MM.")
     val FMT_DATE_US: DateTimeFormatter = DateTimeFormatter.ofPattern("MM/dd/yyyy")
+    val FMT_DATE_TIME_FULL: DateTimeFormatter = DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm")
+    val FMT_DATE_TIME_SHORT: DateTimeFormatter = DateTimeFormatter.ofPattern("dd.MM. HH:mm")
+    val FMT_TS_FI: DateTimeFormatter = DateTimeFormatter.ofPattern("dd.MM.yyyy 'klo' HH:mm")
+    val FMT_TS_EN: DateTimeFormatter = DateTimeFormatter.ofPattern("dd.MM.yyyy 'at' HH:mm")
 
+    val MONTH_CACHE_FILE_REGEX = Regex("^vv_month_(\\d{4})_(\\d{1,2})\\.json$")
     val LEADING_NUMS_REGEX = Regex("^\\d+\\s*")
     private val NON_ALNUM_REGEX = Regex("[^a-zåäö0-9]+")
     val MULTI_SPACE_REGEX = Regex("\\s+")
@@ -256,6 +265,25 @@ internal object ShiftDomainUtils {
         return String.format(Locale.US, "%.1f", totalMinutes / 60.0).replace(".", sep)
     }
 
+    fun formatSignedHoursDecimal(diffMinutes: Int, en: Boolean): String {
+        val sep = decimalSeparator(en)
+        if (diffMinutes == 0) return "±0${sep}0 h"
+        val sign = if (diffMinutes > 0) "+" else "−"
+        val absStr = formatHoursDecimal(abs(diffMinutes), en)
+        return "$sign$absStr h"
+    }
+
+    fun formatDurationShort(context: Context, mins: Long): String {
+        val safeMins = mins.coerceAtLeast(0L)
+        val h = safeMins / 60L
+        val m = safeMins % 60L
+        return when {
+            h > 0L && m > 0L -> DemoModeHelper.str(context, R.string.dur_hm, h, m)
+            h > 0L -> DemoModeHelper.str(context, R.string.dur_h, h)
+            else -> DemoModeHelper.str(context, R.string.dur_m, m)
+        }
+    }
+
     fun formatDecimal(value: Double, en: Boolean, decimals: Int = 1): String {
         val sep = decimalSeparator(en)
         val safe = if (value.isFinite() && value >= 0.0) value else 0.0
@@ -362,11 +390,7 @@ internal object ShiftDomainUtils {
 
         val found = LinkedHashSet<String>()
         try {
-            val shifts = if (isDemo) {
-                DemoModeHelper.generateDemoWorkShifts(context)
-            } else {
-                CalendarSyncHelper.loadCachedShifts(context).orEmpty()
-            }
+            val shifts = loadCachedOrDemoWorkShifts(context)
             for (sh in shifts) {
                 if (sh.isAllDayLeave || sh.location.isBlank()) continue
                 if (!isOtherLocation(homeTrimmed, sh.location, sh.title)) {
@@ -444,7 +468,7 @@ internal object ShiftDomainUtils {
 
     fun resolvePeriodAnchorMonday(context: Context): LocalDate {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val rawAnchor = prefs.getString("shift_period_anchor_iso", "2026-12-28").orEmpty().trim()
+        val rawAnchor = prefs.getString(PrefKeys.SHIFT_PERIOD_ANCHOR_ISO, "2026-12-28").orEmpty().trim()
         val parsedAnchor = try {
             LocalDate.parse(rawAnchor)
         } catch (_: Exception) {
@@ -463,7 +487,7 @@ internal object ShiftDomainUtils {
     fun resolvePeriodRange(context: Context, date: LocalDate): PeriodRange =
         resolvePeriodRange(date, resolvePeriodAnchorMonday(context))
 
-    fun parseRequestDeadlineFromBulletin(item: BulletinItem): PeriodRequestDeadline? {
+    private fun normalizeBulletinCombinedText(item: BulletinItem): String {
         val plainBody = item.htmlBody
             .replace("&nbsp;", " ", ignoreCase = true)
             .replace("&ndash;", "-", ignoreCase = true)
@@ -471,7 +495,11 @@ internal object ShiftDomainUtils {
             .replace(HTML_TAG_REGEX, " ")
             .replace(MULTI_SPACE_REGEX, " ")
             .trim()
-        val combined = "${item.title} $plainBody".trim()
+        return "${item.title} $plainBody".trim()
+    }
+
+    fun parseRequestDeadlineFromBulletin(item: BulletinItem): PeriodRequestDeadline? {
+        val combined = normalizeBulletinCombinedText(item)
         val lower = combined.lowercase()
         if (!lower.contains("toive") && !lower.contains("request") && !lower.contains("lukit") && !lower.contains("lock")) return null
 
@@ -523,7 +551,7 @@ internal object ShiftDomainUtils {
     fun formatCompactRequestBulletinHeadline(context: Context, item: BulletinItem): String? {
         val dl = parseRequestDeadlineFromBulletin(item)
         if (dl != null) {
-            val ddmm = dl.deadlineDate.format(FMT_DAY_MONTH_PADDED)
+            val ddmm = dl.deadlineDate.format(FMT_SHORT_DATE)
             return if (dl.periodLabel.isNotBlank()) {
                 DemoModeHelper.str(context, R.string.req_deadline_compact, dl.periodLabel, ddmm)
             } else {
@@ -532,14 +560,7 @@ internal object ShiftDomainUtils {
         }
 
         // Varapolku: tiedotteessa on toive-maininta, jaksonumero ja jättöpäivä, mutta ei suluissa olevaa aikaväliä
-        val plainBody = item.htmlBody
-            .replace("&nbsp;", " ", ignoreCase = true)
-            .replace("&ndash;", "-", ignoreCase = true)
-            .replace("&mdash;", "-", ignoreCase = true)
-            .replace(HTML_TAG_REGEX, " ")
-            .replace(MULTI_SPACE_REGEX, " ")
-            .trim()
-        val combined = "${item.title} $plainBody".trim()
+        val combined = normalizeBulletinCombinedText(item)
         val lower = combined.lowercase()
         if (!lower.contains("toive") && !lower.contains("request") && !lower.contains("lukit") && !lower.contains("lock")) return null
 
@@ -559,7 +580,7 @@ internal object ShiftDomainUtils {
         val dMonth = dlMatch.groupValues[2].toIntOrNull() ?: return null
         if (dDay !in 1..31 || dMonth !in 1..12) return null
 
-        val ddmm = "${dDay.toString().padStart(2, '0')}.${dMonth.toString().padStart(2, '0')}."
+        val ddmm = "$dDay.$dMonth."
         return DemoModeHelper.str(context, R.string.req_deadline_compact, periodLabel, ddmm)
     }
 
@@ -774,6 +795,56 @@ internal object ShiftDomainUtils {
     fun isPartialAbsence(rawTitle: String): Boolean {
         val lower = rawTitle.trim().lowercase()
         return lower.contains("osapoissa") || lower.contains("partial absence")
+    }
+
+    fun isVacationLeave(rawTitle: String, isAllDayLeave: Boolean = true): Boolean {
+        if (!isAllDayLeave) return false
+        val t = rawTitle.trim().lowercase()
+        if (t.isEmpty()) return false
+        if (t.contains("sair") ||
+            t.contains("sick") ||
+            t.contains("hoitovapaa") ||
+            t.contains("care leave") ||
+            t.contains("osapoissa") ||
+            t.contains("partial") ||
+            t.contains("koulutus") ||
+            t.contains("training") ||
+            t.contains("palkaton") ||
+            t.contains("unpaid")
+        ) {
+            return false
+        }
+        return t.contains("loma") ||
+            t.contains("säästövapaa") ||
+            t.contains("lomarahavapaa") ||
+            t.contains("annual leave") ||
+            t.contains("summer leave") ||
+            t.contains("winter leave") ||
+            t.contains("saved leave") ||
+            t.contains("vacation")
+    }
+
+    fun isVacationLeave(shift: WorkShift): Boolean =
+        isVacationLeave(shift.title, shift.isAllDayLeave)
+
+    fun classifyAbsenceKind(rawTitle: String): String {
+        val lower = rawTitle.trim().lowercase()
+        return when {
+            lower.contains("sair") ||
+                lower.contains("hoitovapaa") ||
+                lower.contains("sick") ||
+                lower.contains("care leave") -> "sick"
+            isVacationLeave(rawTitle, isAllDayLeave = true) -> "vacation"
+            else -> "other"
+        }
+    }
+
+    fun loadCachedOrDemoWorkShifts(context: Context): List<WorkShift> {
+        return if (DemoModeHelper.isDemoEnabled(context)) {
+            DemoModeHelper.generateDemoWorkShifts(context)
+        } else {
+            CalendarSyncHelper.loadCachedShifts(context).orEmpty()
+        }
     }
 
     fun isSickStyledAbsence(kind: String, rawTitle: String): Boolean {

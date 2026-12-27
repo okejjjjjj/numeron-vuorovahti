@@ -31,17 +31,7 @@ internal data class GreetingPayload(
 
 internal object QuickStampGreetingHelper {
 
-    private fun isVacationLeave(shift: WorkShift): Boolean {
-        if (!shift.isAllDayLeave) return false
-        val t = shift.title.lowercase()
-        if (t.contains("sairaus") || t.contains("sick")) return false
-        return t.contains("loma") ||
-            t.contains("säästövapaa") ||
-            t.contains("lomarahavapaa") ||
-            t.contains("vacation") ||
-            t.contains("leave") ||
-            t.contains("holiday")
-    }
+    private fun isVacationLeave(shift: WorkShift): Boolean = ShiftDomainUtils.isVacationLeave(shift)
 
     private fun detectGreetingContext(context: Context, isEnding: Boolean): Pair<GreetingContext, String?> {
         val now = LocalDateTime.now()
@@ -50,11 +40,7 @@ internal object QuickStampGreetingHelper {
         val hour = now.hour
 
         val shifts = try {
-            if (DemoModeHelper.isDemoEnabled(context)) {
-                DemoModeHelper.generateDemoWorkShifts(context)
-            } else {
-                CalendarSyncHelper.loadCachedShifts(context).orEmpty()
-            }
+            ShiftDomainUtils.loadCachedOrDemoWorkShifts(context)
         } catch (_: Exception) {
             emptyList()
         }
@@ -113,7 +99,7 @@ internal object QuickStampGreetingHelper {
 
                 // 4. Arkipyhävapaa huomenna (kattaa myös joulu- ja juhannusaaton)
                 val showHolidays = context.numeronPrefs()
-                    .getBoolean("show_finnish_holidays", true)
+                    .getBoolean(PrefKeys.SHOW_FINNISH_HOLIDAYS, true)
                 val tomorrowHoliday = if (showHolidays) FinnishHolidays.getHolidayName(context, tomorrow) else null
                 if (tomorrowHoliday != null && !hasWorkOn(tomorrow)) {
                     return GreetingContext.HOLIDAY_TOMORROW to tomorrowHoliday

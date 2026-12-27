@@ -109,7 +109,7 @@ object ScheduleShareHelper {
         }
 
         val showShiftPeriods = context.numeronPrefs()
-            .getBoolean("show_shift_periods", true)
+            .getBoolean(PrefKeys.SHOW_SHIFT_PERIODS, true)
 
         if (showShiftPeriods) {
             addOptionButton(
@@ -179,7 +179,7 @@ object ScheduleShareHelper {
     ) {
         val en = DemoModeHelper.isEnglish(context)
         val prefs = context.numeronPrefs()
-        val showHolidays = prefs.getBoolean("show_finnish_holidays", true)
+        val showHolidays = prefs.getBoolean(PrefKeys.SHOW_FINNISH_HOLIDAYS, true)
         val highlightOther = DemoModeHelper.isHighlightOtherLocationEnabled(context)
         val homeUnit = DemoModeHelper.resolveHomeUnitName(context)
         val dows = ShiftDomainUtils.getWeekdaysShort(context)
@@ -335,7 +335,7 @@ object ScheduleShareHelper {
         val en = DemoModeHelper.isEnglish(context)
         val prefs = context.numeronPrefs()
         val (morningRgb, eveningRgb, nightRgb) = UiStyleHelper.shiftCategoryColors(prefs)
-        val showHolidays = prefs.getBoolean("show_finnish_holidays", true)
+        val showHolidays = prefs.getBoolean(PrefKeys.SHOW_FINNISH_HOLIDAYS, true)
         val highlightOther = DemoModeHelper.isHighlightOtherLocationEnabled(context)
         val homeUnit = DemoModeHelper.resolveHomeUnitName(context)
         val otherLocBarColor = UiStyleHelper.parseColorCached(UiStyleHelper.otherLocationBarHex(context))

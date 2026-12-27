@@ -8,6 +8,7 @@ import android.graphics.Paint
 import android.graphics.Typeface
 import android.os.PowerManager
 import android.text.InputType
+import android.text.TextUtils
 import android.text.method.PasswordTransformationMethod
 import android.util.TypedValue
 import android.view.Gravity
@@ -44,6 +45,7 @@ internal data class SettingsConnectionTabResult(
     val batteryOptSubTv: TextView,
     val btnManageBulletins: Button,
     val updateBulletinsButtonLabel: (List<BulletinItem>?) -> Unit,
+    val syncAuthAccountState: (username: String, hasPassword: Boolean, isBlocked: Boolean) -> Unit,
     val cancelPastFetchJob: () -> Unit,
     val cancelTestCredentialsJob: () -> Unit
 )
@@ -165,10 +167,139 @@ internal object SettingsConnectionTabBuilder {
 
         val authCard = ui.createSectionCard(secConn, DemoModeHelper.str(context, R.string.ui_8c4a5c47))
 
-        authCard.addView(ui.createLabel(DemoModeHelper.str(context, R.string.ui_454a3710)))
-        val savedServerUrlPref = (prefs.getString("server_url", "") ?: "").trim()
-        val savedOrgPref = (prefs.getString("org_raw_input", "") ?: "").trim()
+        val savedServerUrlPref = (prefs.getString(PrefKeys.SERVER_URL, "") ?: "").trim()
+        val savedOrgPref = (prefs.getString(PrefKeys.ORG_RAW_INPUT, "") ?: "").trim()
             .ifEmpty { savedServerUrlPref }
+        val hasSavedRealOrg = !DemoModeHelper.isDemoEnabled(context) &&
+            savedOrgPref.isNotEmpty() &&
+            !UrlNormalizer.isDemoInput(savedOrgPref)
+        val hasFailedAuthOnOpen = !prefs.getString("failed_auth_fingerprint", "").isNullOrEmpty()
+        val startAuthCollapsed = hasSavedRealOrg && !hasFailedAuthOnOpen
+        var isAuthExpanded = !startAuthCollapsed
+        var authBlockedFlag = hasFailedAuthOnOpen
+
+        val authStatusDot = View(context).apply {
+            background = UiStyleHelper.ovalBg(
+                if (authBlockedFlag) ui.negTextColor
+                else UiStyleHelper.parseColorCached(UiStyleHelper.positiveAccentHex(context))
+            )
+        }
+        val tvAuthSummaryMain = TextView(context).apply {
+            text = savedOrgPref
+            setTextColor(ui.primaryTextColor)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            setTypeface(typeface, Typeface.BOLD)
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            UiStyleHelper.applyTabularNums(this)
+        }
+        val tvAuthSummarySub = TextView(context).apply {
+            text = UrlNormalizer.normalizeOrgUrl(savedOrgPref).ifEmpty { savedOrgPref }
+            setTextColor(if (authBlockedFlag) ui.negTextColor else ui.mutedTextColor)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            setPadding(0, dp(1), 0, 0)
+        }
+        val authSummaryTextCol = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(tvAuthSummaryMain)
+            addView(tvAuthSummarySub)
+        }
+        val tvAuthToggleLabel = TextView(context).apply {
+            text = DemoModeHelper.str(
+                context,
+                if (isAuthExpanded) R.string.ui_44ffe2dc else R.string.ui_01d2493b
+            )
+            setTextColor(ui.secondaryTextColor)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setTypeface(typeface, Typeface.BOLD)
+            maxLines = 1
+        }
+        val ivAuthToggleChevron = ImageView(context).apply {
+            setImageDrawable(
+                UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_chevron_down, ui.themeTextSecondary, 16)
+            )
+            scaleType = ImageView.ScaleType.CENTER_INSIDE
+            rotation = if (isAuthExpanded) 180f else 0f
+        }
+        val authToggleChip = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = UiStyleHelper.hairlineBg(context, ui.themeBtnHex, 99f, strokeHex = null)
+            setPadding(dp(10), dp(5), dp(8), dp(5))
+            addView(tvAuthToggleLabel)
+            addView(
+                ivAuthToggleChevron,
+                LinearLayout.LayoutParams(dp(16), dp(16)).apply { marginStart = dp(4) }
+            )
+        }
+        val authSummaryRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = UiStyleHelper.rippleHairlineBg(
+                context = context,
+                fillHex = ui.themeCardAltHex,
+                radiusDp = 12f,
+                strokeHex = ui.themeBorderHex
+            )
+            setPadding(dp(12), dp(10), dp(10), dp(10))
+            visibility = if (hasSavedRealOrg) View.VISIBLE else View.GONE
+            addView(
+                authStatusDot,
+                LinearLayout.LayoutParams(dp(8), dp(8)).apply { marginEnd = dp(10) }
+            )
+            addView(
+                authSummaryTextCol,
+                LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    marginEnd = dp(8)
+                }
+            )
+            addView(authToggleChip)
+        }
+        authCard.addView(authSummaryRow)
+
+        val authFormContainer = ui.createCollapsibleContainer(initialVisible = isAuthExpanded).apply {
+            if (hasSavedRealOrg) {
+                setPadding(0, dp(4), 0, 0)
+            }
+        }
+        authCard.addView(authFormContainer)
+
+        fun setAuthExpanded(expand: Boolean, animate: Boolean) {
+            isAuthExpanded = expand
+            tvAuthToggleLabel.text = DemoModeHelper.str(
+                context,
+                if (expand) R.string.ui_44ffe2dc else R.string.ui_01d2493b
+            )
+            if (animate && UiStyleHelper.areAnimationsEnabled(context)) {
+                ivAuthToggleChevron.animate().cancel()
+                ivAuthToggleChevron.animate()
+                    .rotation(if (expand) 180f else 0f)
+                    .setDuration(190L)
+                    .start()
+            } else {
+                ivAuthToggleChevron.animate().cancel()
+                ivAuthToggleChevron.rotation = if (expand) 180f else 0f
+            }
+            if (animate) {
+                ui.animateCollapsibleSection(authFormContainer, expand)
+            } else {
+                val lp = authFormContainer.layoutParams
+                if (lp != null) {
+                    lp.height = ViewGroup.LayoutParams.WRAP_CONTENT
+                    authFormContainer.layoutParams = lp
+                }
+                authFormContainer.alpha = 1f
+                authFormContainer.visibility = if (expand) View.VISIBLE else View.GONE
+            }
+        }
+        authSummaryRow.setOnClickListener {
+            UiStyleHelper.performTickHaptic(it)
+            setAuthExpanded(!isAuthExpanded, animate = true)
+        }
+
+        authFormContainer.addView(ui.createLabel(DemoModeHelper.str(context, R.string.ui_454a3710)))
         val editOrg = EditText(context).apply {
             hint = "demo"
             setText(savedOrgPref)
@@ -176,7 +307,7 @@ internal object SettingsConnectionTabBuilder {
             isSingleLine = true
             ui.styleEditText(this)
         }
-        authCard.addView(editOrg)
+        authFormContainer.addView(editOrg)
         val tvOrgPreview = TextView(context).apply {
             setTextColor(ui.accentColor)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
@@ -206,9 +337,9 @@ internal object SettingsConnectionTabBuilder {
         editOrg.doAfterTextChanged {
             updateOrgPreview()
         }
-        authCard.addView(tvOrgPreview)
+        authFormContainer.addView(tvOrgPreview)
 
-        authCard.addView(ui.createLabel(DemoModeHelper.str(context, R.string.ui_c5623e20)))
+        authFormContainer.addView(ui.createLabel(DemoModeHelper.str(context, R.string.ui_c5623e20)))
         val editUser = EditText(context).apply {
             hint = DemoModeHelper.str(context, R.string.ui_c5623e20)
             setText("")
@@ -218,9 +349,9 @@ internal object SettingsConnectionTabBuilder {
             importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_YES
             ui.styleEditText(this)
         }
-        authCard.addView(editUser)
+        authFormContainer.addView(editUser)
 
-        authCard.addView(ui.createLabel(DemoModeHelper.str(context, R.string.ui_f8d223a3)))
+        authFormContainer.addView(ui.createLabel(DemoModeHelper.str(context, R.string.ui_f8d223a3)))
         var passwordVisible = false
         val editPass = EditText(context).apply {
             hint = DemoModeHelper.str(context, R.string.ui_f8d223a3)
@@ -269,7 +400,7 @@ internal object SettingsConnectionTabBuilder {
                 }
             )
         }
-        authCard.addView(passWrap)
+        authFormContainer.addView(passWrap)
 
         val tvTestStatus = TextView(context).apply {
             text = ""
@@ -558,15 +689,15 @@ internal object SettingsConnectionTabBuilder {
         editUser.doAfterTextChanged { updatePastFetchVisibility() }
         editPass.doAfterTextChanged { updatePastFetchVisibility() }
 
-        authCard.addView(btnTestCredentials)
-        authCard.addView(tvTestStatus)
-        authCard.addView(TextView(context).apply {
+        authFormContainer.addView(btnTestCredentials)
+        authFormContainer.addView(tvTestStatus)
+        authFormContainer.addView(TextView(context).apply {
             text = DemoModeHelper.str(context, R.string.ui_36fc19d3)
             textSize = 11f
             setTextColor(ui.mutedTextColor)
             setPadding(0, dp(8), 0, dp(4))
         })
-        authCard.addView(TextView(context).apply {
+        authFormContainer.addView(TextView(context).apply {
             text = DemoModeHelper.str(context, R.string.ui_81489e67)
             textSize = 12.5f
             setTypeface(typeface, Typeface.BOLD)
@@ -575,6 +706,39 @@ internal object SettingsConnectionTabBuilder {
             setPadding(0, dp(4), 0, dp(2))
             setOnClickListener { SettingsSystemHelper.openPrivacyPolicy(context) }
         })
+
+        fun updateAuthSummaryTexts(usernameOverride: String? = null, isBlocked: Boolean = authBlockedFlag) {
+            val rawOrg = editOrg.text.toString().trim().ifEmpty { savedOrgPref }
+            val userText = (usernameOverride ?: editUser.text.toString()).trim()
+            val normUrl = UrlNormalizer.normalizeOrgUrl(rawOrg)
+            tvAuthSummaryMain.text = when {
+                rawOrg.isNotEmpty() && userText.isNotEmpty() -> "$rawOrg • $userText"
+                rawOrg.isNotEmpty() -> rawOrg
+                userText.isNotEmpty() -> userText
+                else -> DemoModeHelper.str(context, R.string.settings_org_preview_demo)
+            }
+            if (isBlocked) {
+                tvAuthSummarySub.text = DemoModeHelper.str(context, R.string.ui_c93a358a)
+                tvAuthSummarySub.setTextColor(ui.negTextColor)
+                authStatusDot.background = UiStyleHelper.ovalBg(ui.negTextColor)
+            } else {
+                tvAuthSummarySub.text = normUrl.ifEmpty { rawOrg }
+                tvAuthSummarySub.setTextColor(ui.mutedTextColor)
+                authStatusDot.background = UiStyleHelper.ovalBg(
+                    UiStyleHelper.parseColorCached(UiStyleHelper.positiveAccentHex(context))
+                )
+            }
+        }
+        editOrg.doAfterTextChanged { updateAuthSummaryTexts() }
+        editUser.doAfterTextChanged { updateAuthSummaryTexts() }
+
+        val syncAuthAccountState: (String, Boolean, Boolean) -> Unit = { username, hasPassword, isBlocked ->
+            authBlockedFlag = isBlocked
+            updateAuthSummaryTexts(usernameOverride = username, isBlocked = isBlocked)
+            if (isBlocked || username.isBlank() || !hasPassword) {
+                setAuthExpanded(true, animate = false)
+            }
+        }
 
         val btnDeleteAllData = Button(context).apply {
             text = DemoModeHelper.str(context, R.string.ui_3613bee8)
@@ -661,7 +825,7 @@ internal object SettingsConnectionTabBuilder {
 
 
         val statusCard = ui.createSectionCard(secConn, DemoModeHelper.str(context, R.string.ui_bbffaf25))
-        val lastSyncMs = prefs.getLong("last_calendar_sync_ms", 0L)
+        val lastSyncMs = prefs.getLong(PrefKeys.LAST_CALENDAR_SYNC_MS, 0L)
 
         ui.addStatusRow(
             statusCard,
@@ -675,7 +839,7 @@ internal object SettingsConnectionTabBuilder {
                 DemoModeHelper.str(context, R.string.ui_c59b3898)
             } else {
                 SettingsSystemHelper.formatTimestamp(
-                    prefs.getLong("next_calendar_sync_ms", 0L),
+                    prefs.getLong(PrefKeys.NEXT_CALENDAR_SYNC_MS, 0L),
                     DemoModeHelper.str(context, R.string.ui_892328a9),
                     en
                 )
@@ -768,6 +932,7 @@ internal object SettingsConnectionTabBuilder {
             batteryOptSubTv = batteryOptSubTv,
             btnManageBulletins = btnManageBulletins,
             updateBulletinsButtonLabel = updateBulletinsButtonLabel,
+            syncAuthAccountState = syncAuthAccountState,
             cancelPastFetchJob = { ShiftSyncCoordinator.removePastFetchListener(pastFetchUiListener) },
             cancelTestCredentialsJob = { testCredentialsJob?.cancel() }
         )

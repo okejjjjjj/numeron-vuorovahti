@@ -23,7 +23,7 @@ internal object YearlyArchiveStore {
 
     private const val FILE_NAME = "vv_yearly_archive.json"
     private const val FORMAT_VERSION = 1
-    private val MONTH_FILE_REGEX = Regex("^vv_month_(\\d{4})_(\\d{1,2})\\.json$")
+    private val MONTH_FILE_REGEX = ShiftDomainUtils.MONTH_CACHE_FILE_REGEX
 
     private val lock = Any()
     @Volatile
@@ -112,7 +112,7 @@ internal object YearlyArchiveStore {
             for (abs in day.absences) {
                 val lower = abs.title.lowercase()
                 val isSick = abs.kind == "sick" || lower.contains("sair") || lower.contains("sick")
-                val isVac = abs.kind == "vacation" || lower.contains("loma") || lower.contains("vacation") || lower.contains("annual leave")
+                val isVac = abs.kind == "vacation" || ShiftDomainUtils.isVacationLeave(abs.title)
                 absMask = absMask or when {
                     isSick -> 1
                     isVac -> 4

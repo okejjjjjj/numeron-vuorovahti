@@ -45,7 +45,7 @@ class NativeRequestsView(
     companion object {
         internal val FMT_DATE: DateTimeFormatter = ShiftDomainUtils.FMT_DATE_PADDED
         private val FMT_SHORT_DATE: DateTimeFormatter = ShiftDomainUtils.FMT_DAY_MONTH_PADDED
-        private val FMT_DATE_TIME: DateTimeFormatter = DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm")
+        private val FMT_DATE_TIME: DateTimeFormatter = ShiftDomainUtils.FMT_DATE_TIME_FULL
         internal val FMT_TIME: DateTimeFormatter = ShiftDomainUtils.FMT_TIME
     }
 
@@ -437,7 +437,6 @@ class NativeRequestsView(
             topLoadingBar.visibility = View.INVISIBLE
             txtStatus.text = DemoModeHelper.str(context, R.string.settings_org_preview_demo)
             val demoItems = DemoModeHelper.generateDemoRequests(context)
-            val today = LocalDate.now()
             val filteredDemo = partitionRequestsByDate(demoItems, filter)
             renderRequestsIfChanged(filteredDemo)
             return
@@ -458,11 +457,12 @@ class NativeRequestsView(
                 addAll(mem.first)
                 memoryByFilter[if (filter == "old") "active" else "old"]?.first?.let { addAll(it) }
             }
-            renderRequestsIfChanged(partitionRequestsByDate(memPool, filter))
+            val partitionedMem = partitionRequestsByDate(memPool, filter)
+            renderRequestsIfChanged(partitionedMem)
             if (!forceNetwork && (System.currentTimeMillis() - mem.second) < 45_000L) {
                 swipeRefresh.isRefreshing = false
                 topLoadingBar.visibility = View.INVISIBLE
-                txtStatus.text = formatStatusLine(mem.first.size, mem.second, isCache = false)
+                txtStatus.text = formatStatusLine(partitionedMem.size, mem.second, isCache = false)
                 return
             }
         }
@@ -474,14 +474,21 @@ class NativeRequestsView(
             if (cached == null) {
                 val diskRes = withContext(Dispatchers.IO) {
                     val items = NumeronCacheStore.loadCachedRequests(context, filter)
+                    val otherFilter = if (filter == "old") "active" else "old"
+                    val otherItems = NumeronCacheStore.loadCachedRequests(context, otherFilter)
                     val savedMs = NumeronCacheStore.getRequestsCacheSavedAtMs(context, filter)
-                    items to savedMs
+                    Triple(items, otherItems, savedMs)
                 }
                 if (filter != currentFilter) return@launch
                 cached = diskRes.first
-                cachedAtMs = diskRes.second
-                if (cached != null) {
-                    renderRequestsIfChanged(cached)
+                cachedAtMs = diskRes.third
+                val diskPrimary = diskRes.first
+                if (diskPrimary != null) {
+                    val diskPool = buildList {
+                        addAll(diskPrimary)
+                        diskRes.second?.let { addAll(it) }
+                    }
+                    renderRequestsIfChanged(partitionRequestsByDate(diskPool, filter))
                 }
             }
 
@@ -508,7 +515,8 @@ class NativeRequestsView(
                     addAll(result.items)
                     memoryByFilter[if (filter == "old") "active" else "old"]?.first?.let { addAll(it) }
                 }
-                renderRequestsIfChanged(partitionRequestsByDate(mergedPool, filter))
+                val partitioned = partitionRequestsByDate(mergedPool, filter)
+                renderRequestsIfChanged(partitioned)
                 val tsMs = if (result.fromCache) {
                     if (cachedAtMs > 0L) cachedAtMs else withContext(Dispatchers.IO) {
                         NumeronCacheStore.getRequestsCacheSavedAtMs(context, filter)
@@ -516,7 +524,7 @@ class NativeRequestsView(
                 } else {
                     nowMs
                 }
-                txtStatus.text = formatStatusLine(result.items.size, tsMs, isCache = result.fromCache)
+                txtStatus.text = formatStatusLine(partitioned.size, tsMs, isCache = result.fromCache)
             } else {
                 txtStatus.text = result.errorMessage ?: (DemoModeHelper.str(context, R.string.ui_c7b2d390))
                 if (cached == null) {
@@ -555,23 +563,8 @@ class NativeRequestsView(
         }
     }
 
-    private fun partitionRequestsByDate(raw: List<PersonRequestItem>, filter: String): List<PersonRequestItem> {
-        val today = LocalDate.now()
-        val deduped = LinkedHashMap<Int, PersonRequestItem>()
-        for (item in raw) {
-            deduped.putIfAbsent(item.id, item)
-        }
-        val list = deduped.values.toList()
-        return when (filter) {
-            "removed" -> emptyList()
-            "old" -> list
-                .filter { (it.dateTo ?: it.dateFrom)?.isBefore(today) == true }
-                .sortedByDescending { it.dateTo ?: it.dateFrom ?: LocalDate.MIN }
-            else -> list
-                .filter { (it.dateTo ?: it.dateFrom)?.isBefore(today) != true }
-                .sortedWith(compareBy({ it.dateFrom ?: LocalDate.MAX }, { it.id }))
-        }
-    }
+    private fun partitionRequestsByDate(raw: List<PersonRequestItem>, filter: String): List<PersonRequestItem> =
+        ShiftRequestsHelper.partitionRequestsByDate(raw, filter)
 
     private fun baseTabItems(rawItems: List<PersonRequestItem>): List<PersonRequestItem> =
         partitionRequestsByDate(rawItems, currentFilter)

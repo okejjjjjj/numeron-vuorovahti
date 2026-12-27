@@ -1,13 +1,16 @@
 package fi.numeron.vuorovahti
 
 import android.content.Context
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlin.coroutines.coroutineContext
 import org.jsoup.Jsoup
 import java.io.OutputStreamWriter
 import java.net.HttpURLConnection
@@ -92,7 +95,7 @@ object BackgroundAuthHelper {
             .edit()
             .putString("failed_auth_fingerprint", fp)
             .putString("failed_auth_message", reason)
-            .putLong("last_valid_session_ms", 0L)
+            .putLong(PrefKeys.LAST_VALID_SESSION_MS, 0L)
             .apply()
     }
 
@@ -103,13 +106,13 @@ object BackgroundAuthHelper {
         if (context != null) {
             context.numeronPrefs()
                 .edit()
-                .putLong("last_valid_session_ms", 0L)
+                .putLong(PrefKeys.LAST_VALID_SESSION_MS, 0L)
                 .remove("failed_auth_fingerprint")
                 .remove("failed_auth_message")
-                .remove("bulletins_widget_base_url")
-                .remove("bulletins_widget_id")
+                .remove(PrefKeys.BULLETINS_WIDGET_BASE_URL)
+                .remove(PrefKeys.BULLETINS_WIDGET_ID)
                 .remove("bulletins_widget_url")
-                .remove("bulletins_widget_checked_ms")
+                .remove(PrefKeys.BULLETINS_WIDGET_CHECKED_MS)
                 .remove("hidden_bulletin_fps")
                 .remove("last_seen_bulletin_fp")
                 .apply()
@@ -149,10 +152,11 @@ object BackgroundAuthHelper {
                 return@withLock true
             }
 
+            val callerJob = coroutineContext[Job]
             val cookieStore = LinkedHashMap<String, String>()
-            when (val attempt = submitLoginForm(baseUrl, username, password, cookieStore, context)) {
+            when (val attempt = submitLoginForm(baseUrl, username, password, cookieStore, context, callerJob)) {
                 is LoginAttempt.Success -> {
-                    applyServerLanguageCookie(context, baseUrl, cookieStore)
+                    applyServerLanguageCookie(context, baseUrl, cookieStore, callerJob)
                     SessionCookieStore.replaceAll(context, baseUrl, cookieStore)
                     lastAuthBaseUrl = baseUrl
                     lastAuthSuccessMs = System.currentTimeMillis()
@@ -204,7 +208,8 @@ object BackgroundAuthHelper {
     private fun applyServerLanguageCookie(
         context: Context,
         baseUrl: String,
-        cookieStore: MutableMap<String, String>
+        cookieStore: MutableMap<String, String>,
+        parentJob: Job? = null
     ): Boolean {
         val wantEn = DemoModeHelper.isEnglish(context)
         val langCode = desiredServerLangCode(context)
@@ -217,7 +222,8 @@ object BackgroundAuthHelper {
                 cookieStore = cookieStore,
                 stopAfterRedirect = true,
                 refererUrl = "$cleanBase/WorktimeStamping",
-                acceptLanguage = desiredAcceptLanguage(context)
+                acceptLanguage = desiredAcceptLanguage(context),
+                parentJob = parentJob
             )
             val ok = res != null && res.statusCode in 200..399 && (
                 cookieMapMatchesLang(cookieStore, wantEn) ||
@@ -227,6 +233,8 @@ object BackgroundAuthHelper {
                 ensureIntraCultureCookie(cookieStore, wantEn)
             }
             ok
+        } catch (ce: CancellationException) {
+            throw ce
         } catch (_: Exception) {
             false
         }
@@ -245,15 +253,16 @@ object BackgroundAuthHelper {
             if (isCredentialBlockedFor(context, baseUrl, username, password)) {
                 return@withLock false
             }
+            val callerJob = coroutineContext[Job]
             val localStore = SessionCookieStore.getCookieMap(context, baseUrl)
-            if (localStore.isNotEmpty() && applyServerLanguageCookie(context, baseUrl, localStore)) {
+            if (localStore.isNotEmpty() && applyServerLanguageCookie(context, baseUrl, localStore, callerJob)) {
                 SessionCookieStore.replaceAll(context, baseUrl, localStore)
                 true
             } else {
                 val freshStore = LinkedHashMap<String, String>()
-                when (val attempt = submitLoginForm(baseUrl, username, password, freshStore, context)) {
+                when (val attempt = submitLoginForm(baseUrl, username, password, freshStore, context, callerJob)) {
                     is LoginAttempt.Success -> {
-                        applyServerLanguageCookie(context, baseUrl, freshStore)
+                        applyServerLanguageCookie(context, baseUrl, freshStore, callerJob)
                         SessionCookieStore.replaceAll(context, baseUrl, freshStore)
                         lastAuthBaseUrl = baseUrl
                         lastAuthSuccessMs = System.currentTimeMillis()
@@ -292,7 +301,7 @@ object BackgroundAuthHelper {
             if (curStore.isEmpty() || cookieMapMatchesLang(curStore, wantEn)) {
                 return@withLock true
             }
-            if (applyServerLanguageCookie(context, baseUrl, curStore)) {
+            if (applyServerLanguageCookie(context, baseUrl, curStore, coroutineContext[Job])) {
                 SessionCookieStore.replaceAll(context, baseUrl, curStore)
                 true
             } else {
@@ -330,14 +339,16 @@ object BackgroundAuthHelper {
         username: String,
         password: String,
         cookieStore: MutableMap<String, String>,
-        context: Context? = null
+        context: Context? = null,
+        parentJob: Job? = null
     ): LoginAttempt {
         return try {
             // 1. Hae kirjautumissivu ja poimi lomake + __RequestVerificationToken
             val initial = executeRequest(
                 urlString = "$baseUrl/Login/Login",
                 method = "GET",
-                cookieStore = cookieStore
+                cookieStore = cookieStore,
+                parentJob = parentJob
             ) ?: return LoginAttempt.Failure(context?.let { DemoModeHelper.str(it, R.string.auth_err_org_unreachable, baseUrl) } ?: "Connection error: $baseUrl")
 
             val doc = Jsoup.parse(initial.body, initial.finalUrl)
@@ -382,7 +393,8 @@ object BackgroundAuthHelper {
                 method = "POST",
                 cookieStore = cookieStore,
                 postBody = encodedBody,
-                stopAfterRedirect = true
+                stopAfterRedirect = true,
+                parentJob = parentJob
             ) ?: return LoginAttempt.Failure(context?.let { DemoModeHelper.str(it, R.string.auth_err_during_login) } ?: "Connection error during login")
 
             if (loginResp.statusCode !in 200..399) {
@@ -411,6 +423,8 @@ object BackgroundAuthHelper {
             }
 
             LoginAttempt.Success
+        } catch (ce: CancellationException) {
+            throw ce
         } catch (e: Exception) {
             LoginAttempt.Failure(context?.let { DemoModeHelper.str(it, R.string.auth_err_generic, e.message ?: DemoModeHelper.str(it, R.string.auth_err_no_connection)) } ?: "Connection error: ${e.message}")
         }
@@ -424,7 +438,8 @@ object BackgroundAuthHelper {
         maxRedirects: Int = 5,
         stopAfterRedirect: Boolean = false,
         refererUrl: String? = null,
-        acceptLanguage: String? = null
+        acceptLanguage: String? = null,
+        parentJob: Job? = null
     ): HttpResult? {
         val originUrl = urlString
         if (!isSameSecureHost(originUrl, originUrl)) return null
@@ -433,6 +448,9 @@ object BackgroundAuthHelper {
         var currentBody = postBody
 
         repeat(maxRedirects + 1) {
+            if (parentJob?.isCancelled == true) {
+                throw CancellationException("HTTP request cancelled")
+            }
             val conn = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
                 instanceFollowRedirects = false
                 requestMethod = currentMethod
@@ -457,14 +475,14 @@ object BackgroundAuthHelper {
                 }
             }
 
-            try {
+            AppCoroutines.withCancellableHttp(conn, parentJob) { activeConn ->
                 if (currentMethod == "POST" && currentBody != null) {
-                    OutputStreamWriter(conn.outputStream, Charsets.UTF_8).use { it.write(currentBody) }
+                    OutputStreamWriter(activeConn.outputStream, Charsets.UTF_8).use { it.write(currentBody) }
                 }
 
-                val code = conn.responseCode
+                val code = activeConn.responseCode
 
-                val setCookies = conn.headerFields
+                val setCookies = activeConn.headerFields
                     .filterKeys { it != null && it.equals("Set-Cookie", ignoreCase = true) }
                     .values
                     .flatten()
@@ -473,7 +491,7 @@ object BackgroundAuthHelper {
                 }
 
                 if (code in 300..399) {
-                    val location = conn.getHeaderField("Location") ?: return null
+                    val location = activeConn.getHeaderField("Location") ?: return null
                     val nextUrl = resolveUrl(currentUrl, location)
                     if (!isSameSecureHost(originUrl, nextUrl)) {
                         return null
@@ -485,12 +503,10 @@ object BackgroundAuthHelper {
                     currentMethod = "GET"
                     currentBody = null
                 } else {
-                    val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+                    val stream = if (code in 200..299) activeConn.inputStream else activeConn.errorStream
                     val text = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
                     return HttpResult(currentUrl, code, text)
                 }
-            } finally {
-                conn.disconnect()
             }
         }
         return null
@@ -565,7 +581,8 @@ object BackgroundAuthHelper {
                         urlString = targetUrl,
                         method = "GET",
                         cookieStore = localStore,
-                        acceptLanguage = acceptLang
+                        acceptLanguage = acceptLang,
+                        parentJob = coroutineContext[Job]
                     )
                     if (res != null) {
                         persistUpdatedCookies(localStore, baseCookies)
@@ -608,7 +625,7 @@ object BackgroundAuthHelper {
 
         context.numeronPrefs()
             .edit()
-            .putLong("last_valid_session_ms", System.currentTimeMillis())
+            .putLong(PrefKeys.LAST_VALID_SESSION_MS, System.currentTimeMillis())
             .apply()
 
         bodies

@@ -90,7 +90,7 @@ data class PeriodBalanceResult(
 
 object PeriodBalanceManager {
 
-    const val PREF_ENABLED = "period_balance_tracking_enabled"
+    const val PREF_ENABLED = PrefKeys.PERIOD_BALANCE_TRACKING_ENABLED
     private const val FILE_NAME = "vv_period_baselines.json"
     private const val DAILY_DETAIL_RETENTION_DAYS = 60L
     private const val FROZEN_SUMMARY_RETENTION_DAYS = 730L
@@ -106,7 +106,7 @@ object PeriodBalanceManager {
 
     fun isEnabled(context: Context): Boolean {
         val prefs = context.numeronPrefs()
-        return prefs.getBoolean("show_shift_periods", true) &&
+        return prefs.getBoolean(PrefKeys.SHOW_SHIFT_PERIODS, true) &&
             prefs.getBoolean(PREF_ENABLED, true)
     }
 
@@ -814,15 +814,12 @@ object PeriodBalanceManager {
 
     fun formatSignedHours(context: Context, diffMinutes: Int): String {
         val en = DemoModeHelper.isEnglish(context)
-        val sep = ShiftDomainUtils.decimalSeparator(en)
-        if (diffMinutes == 0) return "±0${sep}0 h"
-        val sign = if (diffMinutes > 0) "+" else "−"
         val absMin = abs(diffMinutes)
-        if (absMin < 60 && absMin % 6 != 0) {
+        if (absMin in 1 until 60 && absMin % 6 != 0) {
+            val sign = if (diffMinutes > 0) "+" else "−"
             return DemoModeHelper.str(context, R.string.dur_signed_m, sign, absMin)
         }
-        val hoursStr = ShiftDomainUtils.formatHoursDecimal(absMin, en)
-        return "$sign$hoursStr h"
+        return ShiftDomainUtils.formatSignedHoursDecimal(diffMinutes, en)
     }
 
     fun formatSignedExact(context: Context, diffMinutes: Int): String {

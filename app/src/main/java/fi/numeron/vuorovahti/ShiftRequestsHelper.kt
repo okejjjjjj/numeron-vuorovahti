@@ -122,6 +122,27 @@ object ShiftRequestsHelper {
         }
     }
 
+    fun partitionRequestsByDate(
+        raw: List<PersonRequestItem>,
+        filter: String,
+        today: LocalDate = LocalDate.now()
+    ): List<PersonRequestItem> {
+        val deduped = LinkedHashMap<Int, PersonRequestItem>()
+        for (item in raw) {
+            deduped.putIfAbsent(item.id, item)
+        }
+        val list = deduped.values.toList()
+        return when (filter) {
+            "removed" -> emptyList()
+            "old" -> list
+                .filter { (it.dateTo ?: it.dateFrom)?.isBefore(today) == true }
+                .sortedByDescending { it.dateTo ?: it.dateFrom ?: LocalDate.MIN }
+            else -> list
+                .filter { (it.dateTo ?: it.dateFrom)?.isBefore(today) != true }
+                .sortedWith(compareBy({ it.dateFrom ?: LocalDate.MAX }, { it.id }))
+        }
+    }
+
     fun mergeRequestsForDate(
         date: LocalDate,
         displayRequests: List<CalendarDisplayRequest>,

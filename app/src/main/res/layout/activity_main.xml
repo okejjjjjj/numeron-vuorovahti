@@ -94,7 +94,7 @@
     <FrameLayout
         android:id="@+id/bottomNavContainer"
         android:layout_width="match_parent"
-        android:layout_height="64dp"
+        android:layout_height="wrap_content"
         android:background="?android:attr/windowBackground">
 
         <View

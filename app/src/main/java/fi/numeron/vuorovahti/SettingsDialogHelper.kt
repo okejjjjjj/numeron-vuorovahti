@@ -336,11 +336,11 @@ object SettingsDialogHelper {
         contentRoot.addView(secNotif)
         contentRoot.addView(secAbout)
 
-        val initialSyncCalendar = prefs.getBoolean("sync_calendar_enabled", false)
-        val initialShiftReminders = prefs.getBoolean("shift_reminders_enabled", true)
-        val initialGuardEnabled = prefs.getBoolean("forgotten_stamp_guard_enabled", true)
-        val initialTrackRequests = prefs.getBoolean("track_requests", true)
-        val initialNotifyShiftChanges = prefs.getBoolean("notify_shift_changes_enabled", true)
+        val initialSyncCalendar = prefs.getBoolean(PrefKeys.SYNC_CALENDAR_ENABLED, false)
+        val initialShiftReminders = prefs.getBoolean(PrefKeys.SHIFT_REMINDERS_ENABLED, true)
+        val initialGuardEnabled = prefs.getBoolean(PrefKeys.FORGOTTEN_STAMP_GUARD_ENABLED, true)
+        val initialTrackRequests = prefs.getBoolean(PrefKeys.TRACK_REQUESTS, true)
+        val initialNotifyShiftChanges = prefs.getBoolean(PrefKeys.NOTIFY_SHIFT_CHANGES_ENABLED, true)
         val anyBackgroundEnabled = initialSyncCalendar || initialShiftReminders || initialGuardEnabled || initialTrackRequests || initialNotifyShiftChanges
 
         var asyncInitCompleted = false
@@ -544,11 +544,7 @@ object SettingsDialogHelper {
             setBackgroundDrawable(ColorDrawable(bgColor))
             setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT)
             @Suppress("DEPRECATION")
-            run {
-                statusBarColor = cardColor
-                navigationBarColor = cardColor
-                setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
-            }
+            setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
             WindowInsetsControllerCompat(this, decorView).apply {
                 isAppearanceLightStatusBars = isLight
                 isAppearanceLightNavigationBars = isLight
@@ -556,10 +552,10 @@ object SettingsDialogHelper {
         }
         dialogRef = dialog
 
-        val initialUserTag = prefs.getString("calendar_user_tag", "").orEmpty().trim()
+        val initialUserTag = prefs.getString(PrefKeys.CALENDAR_USER_TAG, "").orEmpty().trim()
         val initialHomeUnit = DemoModeHelper.resolveHomeUnitName(context).trim()
-        val initialReminderMins = prefs.getInt("reminder_minutes", 15)
-        val initialGuardMinutes = prefs.getInt("forgotten_stamp_guard_minutes", 15)
+        val initialReminderMins = prefs.getInt(PrefKeys.REMINDER_MINUTES, 15)
+        val initialGuardMinutes = prefs.getInt(PrefKeys.FORGOTTEN_STAMP_GUARD_MINUTES, 15)
         val initialLivePill = ShiftReminderReceiver.isLivePillEnabled(context)
 
         fun hasUnsavedChanges(): Boolean {
@@ -679,16 +675,13 @@ object SettingsDialogHelper {
                 tvTestStatus.setTextColor(negTextColor)
                 tvTestStatus.text = DemoModeHelper.str(context, R.string.ui_c93a358a)
             }
+            connTab.syncAuthAccountState(u, existingPassword.isNotEmpty(), wasBlockedOnOpen)
             applyCalendarOptions(cals)
             val baseLabel = DemoModeHelper.str(context, R.string.ui_91c04807)
             btnChanges.text = if (pendingChangesCount > 0) "$baseLabel ($pendingChangesCount)" else baseLabel
             val suggestedUnits = withContext(Dispatchers.IO) {
                 val locations = ArrayList<String>()
-                val srcShifts = if (isDemoActive) {
-                    DemoModeHelper.generateDemoWorkShifts(context)
-                } else {
-                    CalendarSyncHelper.loadCachedShifts(context).orEmpty()
-                }
+                val srcShifts = ShiftDomainUtils.loadCachedOrDemoWorkShifts(context)
                 for (sh in srcShifts) {
                     if (!sh.isAllDayLeave && sh.location.isNotBlank()) {
                         locations.add(sh.location)
@@ -840,28 +833,28 @@ object SettingsDialogHelper {
                 }
 
                 prefs.edit()
-                    .putString("org_raw_input", rawOrg)
-                    .putString("server_url", normalizedUrl)
-                    .putBoolean("demo_mode", isDemo)
-                    .putBoolean("sync_calendar_enabled", newSyncCalendar)
-                    .putBoolean("shift_reminders_enabled", newShiftReminders)
-                    .putBoolean("track_requests", newTrackRequests)
-                    .putBoolean("notify_shift_changes_enabled", newNotifyShiftChanges)
-                    .putBoolean("show_shift_periods", newShowShiftPeriods)
+                    .putString(PrefKeys.ORG_RAW_INPUT, rawOrg)
+                    .putString(PrefKeys.SERVER_URL, normalizedUrl)
+                    .putBoolean(PrefKeys.DEMO_MODE, isDemo)
+                    .putBoolean(PrefKeys.SYNC_CALENDAR_ENABLED, newSyncCalendar)
+                    .putBoolean(PrefKeys.SHIFT_REMINDERS_ENABLED, newShiftReminders)
+                    .putBoolean(PrefKeys.TRACK_REQUESTS, newTrackRequests)
+                    .putBoolean(PrefKeys.NOTIFY_SHIFT_CHANGES_ENABLED, newNotifyShiftChanges)
+                    .putBoolean(PrefKeys.SHOW_SHIFT_PERIODS, newShowShiftPeriods)
                     .putBoolean(PeriodBalanceManager.PREF_ENABLED, newPeriodBalance)
-                    .putBoolean("show_finnish_holidays", newShowHolidays)
-                    .putBoolean("show_short_rest_warning", newShortRest)
+                    .putBoolean(PrefKeys.SHOW_FINNISH_HOLIDAYS, newShowHolidays)
+                    .putBoolean(PrefKeys.SHOW_SHORT_REST_WARNING, newShortRest)
 
                     .putBoolean(UiStyleHelper.PREF_TINTED_SHIFTS, newTintedShifts)
-                    .putBoolean("forgotten_stamp_guard_enabled", newGuardEnabled)
-                    .putInt("forgotten_stamp_guard_minutes", guardMins)
-                    .putString("calendar_user_tag", userTag)
-                    .putInt("reminder_minutes", reminderMins)
-                    .putInt("color_morning_rgb", selectedMorningRgb)
-                    .putInt("color_evening_rgb", selectedEveningRgb)
-                    .putInt("color_night_rgb", selectedNightRgb)
+                    .putBoolean(PrefKeys.FORGOTTEN_STAMP_GUARD_ENABLED, newGuardEnabled)
+                    .putInt(PrefKeys.FORGOTTEN_STAMP_GUARD_MINUTES, guardMins)
+                    .putString(PrefKeys.CALENDAR_USER_TAG, userTag)
+                    .putInt(PrefKeys.REMINDER_MINUTES, reminderMins)
+                    .putInt(PrefKeys.COLOR_MORNING_RGB, selectedMorningRgb)
+                    .putInt(PrefKeys.COLOR_EVENING_RGB, selectedEveningRgb)
+                    .putInt(PrefKeys.COLOR_NIGHT_RGB, selectedNightRgb)
                     .also { if (newLivePillChecked != null) it.putBoolean(ShiftReminderReceiver.PREF_LIVE_PILL_ENABLED, newLivePillChecked) }
-                    .also { if (selectedCal != null) it.putLong("calendar_id", selectedCal.id) }
+                    .also { if (selectedCal != null) it.putLong(PrefKeys.CALENDAR_ID, selectedCal.id) }
                     .apply()
                 if (isDemo == isDemoActive) {
                     DemoModeHelper.saveHighlightOtherLocationSetting(context, newHighlightOther, newHomeUnit)

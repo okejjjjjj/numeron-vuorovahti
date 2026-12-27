@@ -458,7 +458,7 @@ internal fun NativeShiftsView.buildPeriodSummaryContent(
         val accentColor = UiStyleHelper.parseColorCached(accentHex)
         val mutedColor = UiStyleHelper.parseColorCached(UiStyleHelper.textMutedHex(context))
         val trackBgHex = UiStyleHelper.hairlineHex(context)
-        val showHolidaysPref = context.numeronPrefs().getBoolean("show_finnish_holidays", true)
+        val showHolidaysPref = context.numeronPrefs().getBoolean(PrefKeys.SHOW_FINNISH_HOLIDAYS, true)
 
         fun bindOtherRequestsCard(summary: PeriodOtherRequestsSummary?) {
             otherReqHost.removeAllViews()

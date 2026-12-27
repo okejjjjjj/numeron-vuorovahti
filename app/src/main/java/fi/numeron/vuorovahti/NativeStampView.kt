@@ -112,6 +112,7 @@ class NativeStampView(
     private val tickerHandler = Handler(Looper.getMainLooper())
     private val liveDurationRunnable = object : Runnable {
         override fun run() {
+            if (!isAttachedToWindow || windowVisibility != View.VISIBLE || !isShown) return
             val state = currentState
             if (state != null) {
                 renderStateIfChanged(state)
@@ -814,7 +815,8 @@ class NativeStampView(
         bulletinLatestRow.addView(
             btnDismissLatestBulletin,
             LayoutParams(dp(34), dp(34)).apply {
-                marginStart = dp(6)
+                marginStart = dp(8)
+                marginEnd = dp(8)
             }
         )
 
@@ -824,7 +826,7 @@ class NativeStampView(
         bulletinLatestRow.addView(
             imgBulletinChevron,
             LayoutParams(dp(18), dp(18)).apply {
-                marginStart = dp(2)
+                marginStart = dp(4)
             }
         )
         bulletinsCard.addView(bulletinLatestRow, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
@@ -974,6 +976,7 @@ class NativeStampView(
     }
 
     internal fun startWorkingDotPulse() {
+        if (!isShown) return
         if (workingDotAnimator?.isRunning == true) return
         workingDotAnimator?.cancel()
         workingPulseDot.alpha = 1f
@@ -1080,26 +1083,10 @@ class NativeStampView(
         postDelayed(r, delayMs)
     }
 
-    override fun onAttachedToWindow() {
-        super.onAttachedToWindow()
-        if (windowVisibility == View.VISIBLE) {
+    private fun syncTickerAndPulseVisibility() {
+        if (isAttachedToWindow && windowVisibility == View.VISIBLE && isShown) {
             tickerHandler.removeCallbacks(liveDurationRunnable)
             tickerHandler.postDelayed(liveDurationRunnable, 30_000L)
-            if (workingPillBox.visibility == View.VISIBLE && workingPulseDot.visibility == View.VISIBLE) {
-                startWorkingDotPulse()
-            }
-        }
-    }
-
-    override fun onWindowVisibilityChanged(visibility: Int) {
-        super.onWindowVisibilityChanged(visibility)
-        if (visibility == View.VISIBLE) {
-            tickerHandler.removeCallbacks(liveDurationRunnable)
-            tickerHandler.postDelayed(liveDurationRunnable, 30_000L)
-            val state = currentState
-            if (state != null) {
-                renderStateIfChanged(state)
-            }
             if (workingPillBox.visibility == View.VISIBLE && workingPulseDot.visibility == View.VISIBLE) {
                 startWorkingDotPulse()
             }
@@ -1107,6 +1094,32 @@ class NativeStampView(
             tickerHandler.removeCallbacks(liveDurationRunnable)
             stopWorkingDotPulse()
         }
+    }
+
+    fun onHide() {
+        tickerHandler.removeCallbacks(liveDurationRunnable)
+        stopWorkingDotPulse()
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        syncTickerAndPulseVisibility()
+    }
+
+    override fun onVisibilityChanged(changedView: View, visibility: Int) {
+        super.onVisibilityChanged(changedView, visibility)
+        syncTickerAndPulseVisibility()
+    }
+
+    override fun onWindowVisibilityChanged(visibility: Int) {
+        super.onWindowVisibilityChanged(visibility)
+        if (visibility == View.VISIBLE && isShown) {
+            val state = currentState
+            if (state != null) {
+                renderStateIfChanged(state)
+            }
+        }
+        syncTickerAndPulseVisibility()
     }
 
     override fun onDetachedFromWindow() {
@@ -1147,7 +1160,7 @@ class NativeStampView(
         updateLocalizedLabels()
         if (DemoModeHelper.isDemoEnabled(context)) {
             val prefs = context.numeronPrefs()
-            val currentlyIn = prefs.getBoolean("demo_stamped_in", false)
+            val currentlyIn = prefs.getBoolean(PrefKeys.DEMO_STAMPED_IN, false)
             val dirLabel = DemoModeHelper.str(context, if (wantIn) R.string.stamp_dir_in else R.string.stamp_dir_out)
             if (wantIn != currentlyIn) {
                 DemoModeHelper.recordDemoStamp(context, wantIn)
@@ -2092,7 +2105,7 @@ class NativeStampView(
 
         if (DemoModeHelper.isDemoEnabled(context)) {
             val prefs = context.numeronPrefs()
-            val currentlyIn = prefs.getBoolean("demo_stamped_in", false)
+            val currentlyIn = prefs.getBoolean(PrefKeys.DEMO_STAMPED_IN, false)
             val wantIn = !currentlyIn
             DemoModeHelper.recordDemoStamp(context, wantIn)
             UiStyleHelper.performStampSuccessHaptic(context)
@@ -2378,7 +2391,7 @@ class NativeStampView(
 
     private fun buildDemoState(): StampingPageState {
         val prefs = context.numeronPrefs()
-        val isIn = prefs.getBoolean("demo_stamped_in", false)
+        val isIn = prefs.getBoolean(PrefKeys.DEMO_STAMPED_IN, false)
         val today = LocalDate.now()
         val rows = DemoModeHelper.getDemoStampHistoryRows(context)
 

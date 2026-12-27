@@ -13,8 +13,6 @@ import java.time.LocalDate
  */
 internal object YearDataLoader {
 
-    private val MONTH_CACHE_YEAR_REGEX = Regex("^vv_month_(\\d{4})_")
-
     data class MonthLoadResult(
         val data: MonthDisplayData?,
         val hasPrimarySource: Boolean
@@ -79,7 +77,7 @@ internal object YearDataLoader {
             try {
                 context.applicationContext.cacheDir?.listFiles()?.forEach { f ->
                     if (!f.isFile || f.length() <= 32L) return@forEach
-                    val m = MONTH_CACHE_YEAR_REGEX.find(f.name) ?: return@forEach
+                    val m = ShiftDomainUtils.MONTH_CACHE_FILE_REGEX.matchEntire(f.name) ?: return@forEach
                     val y = m.groupValues[1].toIntOrNull() ?: return@forEach
                     if (y <= maxYear) years.add(y)
                 }

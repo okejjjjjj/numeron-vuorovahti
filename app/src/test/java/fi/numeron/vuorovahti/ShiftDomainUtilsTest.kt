@@ -95,4 +95,45 @@ class ShiftDomainUtilsTest {
         assertEquals("Leave", ShiftDomainUtils.compactAbsenceCellLabel("Loma, ennalta tiedetty", en = true))
         assertEquals("Annual leave", ShiftDomainUtils.compactAbsenceCellLabel("Vuosiloma", isSpan = true, en = true))
     }
+
+    @Test
+    fun isVacationLeave_acceptsVacationsAndExcludesSickOrCareLeave() {
+        assertTrue(ShiftDomainUtils.isVacationLeave("Vuosiloma"))
+        assertTrue(ShiftDomainUtils.isVacationLeave("Kesäloma"))
+        assertTrue(ShiftDomainUtils.isVacationLeave("Säästövapaa"))
+        assertTrue(ShiftDomainUtils.isVacationLeave("Lomarahavapaa"))
+        assertTrue(ShiftDomainUtils.isVacationLeave("Annual leave"))
+        assertTrue(ShiftDomainUtils.isVacationLeave("Vacation"))
+
+        assertFalse(ShiftDomainUtils.isVacationLeave("Sairausloma"))
+        assertFalse(ShiftDomainUtils.isVacationLeave("Sick leave"))
+        assertFalse(ShiftDomainUtils.isVacationLeave("Hoitovapaa"))
+        assertFalse(ShiftDomainUtils.isVacationLeave("Care leave"))
+        assertFalse(ShiftDomainUtils.isVacationLeave("Osapoissaolo"))
+        assertFalse(ShiftDomainUtils.isVacationLeave("Koulutus"))
+        assertFalse(ShiftDomainUtils.isVacationLeave("Vuosiloma", isAllDayLeave = false))
+    }
+
+    @Test
+    fun formatSignedHoursDecimal_formatsZeroPositiveAndNegative() {
+        assertEquals("±0,0 h", ShiftDomainUtils.formatSignedHoursDecimal(0, en = false))
+        assertEquals("±0.0 h", ShiftDomainUtils.formatSignedHoursDecimal(0, en = true))
+        assertEquals("+1,5 h", ShiftDomainUtils.formatSignedHoursDecimal(90, en = false))
+        assertEquals("−2.5 h", ShiftDomainUtils.formatSignedHoursDecimal(-150, en = true))
+    }
+
+    @Test
+    fun classifyAbsenceKind_mapsSickVacationAndOtherConsistently() {
+        assertEquals("sick", ShiftDomainUtils.classifyAbsenceKind("Sairausloma"))
+        assertEquals("sick", ShiftDomainUtils.classifyAbsenceKind("Hoitovapaa"))
+        assertEquals("sick", ShiftDomainUtils.classifyAbsenceKind("Sick leave"))
+        assertEquals("sick", ShiftDomainUtils.classifyAbsenceKind("Care leave"))
+
+        assertEquals("vacation", ShiftDomainUtils.classifyAbsenceKind("Vuosiloma"))
+        assertEquals("vacation", ShiftDomainUtils.classifyAbsenceKind("Säästövapaa"))
+        assertEquals("vacation", ShiftDomainUtils.classifyAbsenceKind("Annual leave"))
+
+        assertEquals("other", ShiftDomainUtils.classifyAbsenceKind("Koulutus"))
+        assertEquals("other", ShiftDomainUtils.classifyAbsenceKind("Muu poissaolo"))
+    }
 }

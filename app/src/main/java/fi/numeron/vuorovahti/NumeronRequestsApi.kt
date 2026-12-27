@@ -747,7 +747,7 @@ internal object NumeronRequestsApi {
                 NumeronCacheStore.saveCachedRequestsJson(context, filter, json, parsed)
                 context.numeronPrefs()
                     .edit()
-                    .putLong("last_valid_session_ms", System.currentTimeMillis())
+                    .putLong(PrefKeys.LAST_VALID_SESSION_MS, System.currentTimeMillis())
                     .apply()
                 RequestsFetchResult(parsed, fromCache = false)
             } else {
@@ -758,7 +758,7 @@ internal object NumeronRequestsApi {
             }
         }
 
-    private fun executeRequestsPost(context: Context, baseUrl: String, filter: String): String? {
+    private suspend fun executeRequestsPost(context: Context, baseUrl: String, filter: String): String? {
         val safeFilter = ShiftDomainUtils.normalizeRequestFilter(filter)
         val resp = NumeronApiClient.executeAjaxPost(
             context = context,

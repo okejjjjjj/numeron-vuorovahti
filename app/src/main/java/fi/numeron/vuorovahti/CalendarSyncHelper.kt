@@ -112,19 +112,19 @@ object CalendarSyncHelper {
     fun getTargetCalendarId(context: Context): Long? {
         val prefs = context.numeronPrefs()
         val available = SettingsDialogHelper.getAvailableCalendars(context)
-        val savedId = prefs.getLong("calendar_id", -1L)
+        val savedId = prefs.getLong(PrefKeys.CALENDAR_ID, -1L)
         if (savedId > 0 && available.any { it.id == savedId }) return savedId
 
         val defaultGoogle = available.firstOrNull()
         if (defaultGoogle != null) {
-            prefs.edit().putLong("calendar_id", defaultGoogle.id).apply()
+            prefs.edit().putLong(PrefKeys.CALENDAR_ID, defaultGoogle.id).apply()
         }
         return defaultGoogle?.id
     }
 
     internal fun getUserTag(context: Context): String {
         val prefs = context.numeronPrefs()
-        return prefs.getString("calendar_user_tag", "").orEmpty().trim()
+        return prefs.getString(PrefKeys.CALENDAR_USER_TAG, "").orEmpty().trim()
     }
 
     internal fun formatShiftTitle(baseTitle: String, userTag: String): String {
@@ -141,15 +141,7 @@ object CalendarSyncHelper {
         return if (clean.isEmpty()) tagLine else "$clean\n\n$tagLine"
     }
 
-    private fun isVacationLeaveShift(shift: WorkShift): Boolean {
-        if (!shift.isAllDayLeave) return false
-        val lower = shift.title.trim().lowercase()
-        if (lower.contains("sairaus") || lower.contains("sairas") || lower.contains("sick")) return false
-        return lower.contains("loma") ||
-            lower.contains("säästövapaa") ||
-            lower.contains("lomarahavapaa") ||
-            lower.contains("leave")
-    }
+    private fun isVacationLeaveShift(shift: WorkShift): Boolean = ShiftDomainUtils.isVacationLeave(shift)
 
     private fun normalizeLeaveTitle(rawTitle: String, en: Boolean): String {
         val trimmed = rawTitle.trim()
@@ -179,9 +171,9 @@ object CalendarSyncHelper {
 
     private fun resolveGoogleShiftColorKeys(context: Context, calendarId: Long): ShiftColorKeys {
         val prefs = context.numeronPrefs()
-        val morningRgb = mapAppRgbToGoogleTargetRgb(prefs.getInt("color_morning_rgb", SettingsDialogHelper.DEFAULT_MORNING_RGB))
-        val eveningRgb = mapAppRgbToGoogleTargetRgb(prefs.getInt("color_evening_rgb", SettingsDialogHelper.DEFAULT_EVENING_RGB))
-        val nightRgb = mapAppRgbToGoogleTargetRgb(prefs.getInt("color_night_rgb", SettingsDialogHelper.DEFAULT_NIGHT_RGB))
+        val morningRgb = mapAppRgbToGoogleTargetRgb(prefs.getInt(PrefKeys.COLOR_MORNING_RGB, SettingsDialogHelper.DEFAULT_MORNING_RGB))
+        val eveningRgb = mapAppRgbToGoogleTargetRgb(prefs.getInt(PrefKeys.COLOR_EVENING_RGB, SettingsDialogHelper.DEFAULT_EVENING_RGB))
+        val nightRgb = mapAppRgbToGoogleTargetRgb(prefs.getInt(PrefKeys.COLOR_NIGHT_RGB, SettingsDialogHelper.DEFAULT_NIGHT_RGB))
         val resolver = context.contentResolver
         var accountName: String? = null
         var accountType: String? = null
@@ -668,7 +660,7 @@ object CalendarSyncHelper {
 
         context.numeronPrefs()
             .edit()
-            .putLong("last_calendar_sync_ms", System.currentTimeMillis())
+            .putLong(PrefKeys.LAST_CALENDAR_SYNC_MS, System.currentTimeMillis())
             .apply()
 
         val existingWorkDates = ownedEvents

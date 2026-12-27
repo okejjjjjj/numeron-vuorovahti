@@ -76,7 +76,7 @@ internal object SettingsNotifTabBuilder {
         val reminderPicker = ui.createMinutesPickerControl(
             parent = reminderDetailsContainer,
             title = DemoModeHelper.str(context, R.string.ui_1ec9e937),
-            initialMinutes = prefs.getInt("reminder_minutes", 15).coerceIn(1, 240),
+            initialMinutes = prefs.getInt(PrefKeys.REMINDER_MINUTES, 15).coerceIn(1, 240),
             presets = listOf(5, 10, 15, 20, 30, 45, 60),
             allowCustom = true,
             minVal = 1,
@@ -98,7 +98,7 @@ internal object SettingsNotifTabBuilder {
         val guardPicker = ui.createMinutesPickerControl(
             parent = guardDetailsContainer,
             title = DemoModeHelper.str(context, R.string.ui_5e7f8755),
-            initialMinutes = prefs.getInt("forgotten_stamp_guard_minutes", 15).coerceIn(5, 60),
+            initialMinutes = prefs.getInt(PrefKeys.FORGOTTEN_STAMP_GUARD_MINUTES, 15).coerceIn(5, 60),
             presets = listOf(5, 10, 15, 20, 30, 45, 60),
             allowCustom = false,
             minVal = 5,
@@ -172,8 +172,8 @@ internal object SettingsNotifTabBuilder {
         actionCard.addView(btnTestQuickStamp)
 
         val notifStatusCard = ui.createSectionCard(secNotif, DemoModeHelper.str(context, R.string.ui_9435060a))
-        val lastNotifMs = prefs.getLong("last_reminder_sent_ms", 0L)
-        val lastNotifLabel = prefs.getString("last_reminder_sent_label", "") ?: ""
+        val lastNotifMs = prefs.getLong(PrefKeys.LAST_REMINDER_SENT_MS, 0L)
+        val lastNotifLabel = prefs.getString(PrefKeys.LAST_REMINDER_SENT_LABEL, "") ?: ""
         val nextNotifMs = prefs.getLong("next_reminder_ms", 0L)
         val nextNotifLabel = prefs.getString("next_reminder_label", "") ?: ""
 
