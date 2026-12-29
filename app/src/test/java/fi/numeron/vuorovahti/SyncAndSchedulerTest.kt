@@ -2,6 +2,8 @@ package fi.numeron.vuorovahti
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.DayOfWeek
@@ -101,11 +103,11 @@ class SyncAndSchedulerTest {
 
     @Test
     fun computeNextOfficeHourSyncMs_schedulesWithinWeekdayOfficeWindows() {
-        val zone = ZoneId.systemDefault()
+        val zone = ZoneId.of("Europe/Helsinki")
 
         // Keskiviikko klo 08:00 -> saman päivän klo 10:15–11:00 ikkuna
         val wedMorningMs = LocalDateTime.of(2026, 12, 23, 8, 0).atZone(zone).toInstant().toEpochMilli()
-        val next1 = Instant.ofEpochMilli(ShiftReminderReceiver.computeNextOfficeHourSyncMs(wedMorningMs))
+        val next1 = Instant.ofEpochMilli(ShiftReminderReceiver.computeNextOfficeHourSyncMs(wedMorningMs, zone))
             .atZone(zone)
             .toLocalDateTime()
         assertEquals(LocalDate.of(2026, 12, 23), next1.toLocalDate())
@@ -114,7 +116,7 @@ class SyncAndSchedulerTest {
 
         // Keskiviikko klo 12:00 -> saman päivän klo 14:30–15:00 ikkuna
         val wedNoonMs = LocalDateTime.of(2026, 12, 23, 12, 0).atZone(zone).toInstant().toEpochMilli()
-        val next2 = Instant.ofEpochMilli(ShiftReminderReceiver.computeNextOfficeHourSyncMs(wedNoonMs))
+        val next2 = Instant.ofEpochMilli(ShiftReminderReceiver.computeNextOfficeHourSyncMs(wedNoonMs, zone))
             .atZone(zone)
             .toLocalDateTime()
         assertEquals(LocalDate.of(2026, 12, 23), next2.toLocalDate())
@@ -123,12 +125,89 @@ class SyncAndSchedulerTest {
 
         // Perjantai klo 18:00 -> hyppää viikonlopun yli maanantaille klo 10:15–11:00
         val friEveMs = LocalDateTime.of(2026, 12, 25, 18, 0).atZone(zone).toInstant().toEpochMilli()
-        val next3 = Instant.ofEpochMilli(ShiftReminderReceiver.computeNextOfficeHourSyncMs(friEveMs))
+        val next3 = Instant.ofEpochMilli(ShiftReminderReceiver.computeNextOfficeHourSyncMs(friEveMs, zone))
             .atZone(zone)
             .toLocalDateTime()
         assertEquals(DayOfWeek.MONDAY, next3.dayOfWeek)
         assertEquals(LocalDate.of(2026, 12, 28), next3.toLocalDate())
         assertFalse(next3.toLocalTime().isBefore(LocalTime.of(10, 15)))
         assertFalse(next3.toLocalTime().isAfter(LocalTime.of(11, 0)))
+    }
+
+    @Test
+    fun stampConfirmHelper_rejectsStaleYesterdayCacheAndAllowsOvernightOut() {
+        val zone = ZoneId.of("Europe/Helsinki")
+        val yesterdayMs = LocalDateTime.of(2026, 12, 26, 14, 0).atZone(zone).toInstant().toEpochMilli()
+        val todayMorning = LocalDateTime.of(2026, 12, 27, 10, 0)
+
+        assertFalse(
+            StampConfirmHelper.isStampingCacheShiftTimesFresh(
+                cacheSavedAtMs = yesterdayMs,
+                wantIn = true,
+                referenceInDt = null,
+                now = todayMorning,
+                zone = zone
+            )
+        )
+
+        val todayMs = LocalDateTime.of(2026, 12, 27, 7, 10).atZone(zone).toInstant().toEpochMilli()
+        assertTrue(
+            StampConfirmHelper.isStampingCacheShiftTimesFresh(
+                cacheSavedAtMs = todayMs,
+                wantIn = true,
+                referenceInDt = null,
+                now = todayMorning,
+                zone = zone
+            )
+        )
+
+        val nightStart = LocalDateTime.of(2026, 12, 26, 21, 0)
+        val nightSavedMs = LocalDateTime.of(2026, 12, 26, 21, 5).atZone(zone).toInstant().toEpochMilli()
+        val nightEndCheck = LocalDateTime.of(2026, 12, 27, 7, 0)
+        assertTrue(
+            StampConfirmHelper.isStampingCacheShiftTimesFresh(
+                cacheSavedAtMs = nightSavedMs,
+                wantIn = false,
+                referenceInDt = nightStart,
+                now = nightEndCheck,
+                zone = zone
+            )
+        )
+
+        val shiftEnd = LocalDateTime.of(2026, 12, 27, 15, 0)
+        val earlyOut = StampConfirmHelper.detectEarlyClockOut(
+            shiftEnd = shiftEnd,
+            now = LocalDateTime.of(2026, 12, 27, 13, 30),
+            zone = zone
+        )
+        assertNotNull(earlyOut)
+        assertEquals(90L, earlyOut?.first)
+
+        assertNull(
+            StampConfirmHelper.detectEarlyClockOut(
+                shiftEnd = shiftEnd,
+                now = LocalDateTime.of(2026, 12, 27, 14, 50),
+                zone = zone
+            )
+        )
+    }
+
+    @Test
+    fun computeNextMidnightRefreshMs_targetsFiveSecondsAfterNextLocalMidnight() {
+        val zone = ZoneId.of("Europe/Helsinki")
+        val eveningMs = LocalDateTime.of(2026, 12, 28, 22, 30).atZone(zone).toInstant().toEpochMilli()
+        val nextDt = Instant.ofEpochMilli(ShiftReminderScheduler.computeNextMidnightRefreshMs(eveningMs, zone))
+            .atZone(zone)
+            .toLocalDateTime()
+        assertEquals(LocalDate.of(2026, 12, 29), nextDt.toLocalDate())
+        assertEquals(LocalTime.of(0, 0, 5), nextDt.toLocalTime())
+
+        // Kesäaikaan siirtymisen ilta -> seuraavan päivän 00:00:05 paikallista aikaa
+        val dstEveMs = LocalDateTime.of(2026, 3, 28, 23, 55).atZone(zone).toInstant().toEpochMilli()
+        val dstNextDt = Instant.ofEpochMilli(ShiftReminderScheduler.computeNextMidnightRefreshMs(dstEveMs, zone))
+            .atZone(zone)
+            .toLocalDateTime()
+        assertEquals(LocalDate.of(2026, 3, 29), dstNextDt.toLocalDate())
+        assertEquals(LocalTime.of(0, 0, 5), dstNextDt.toLocalTime())
     }
 }

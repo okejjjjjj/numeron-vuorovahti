@@ -9,7 +9,7 @@
     <string name="widget_open_to_sync">Avaa sovellus synkronoidaksesi</string>
     <string name="notif_default_title">Vuoro alkaa klo 07:00</string>
     <string name="notif_default_subtitle">Aamuvuoro</string>
-    <string name="demo_banner_text">DEMOTILA AKTIIVINEN – Kokeile leimausta, vuoroja ja ilmoituksia</string>
+    <string name="demo_banner_text">DEMOTILA • Napauta aloittaaksesi käyttöönoton ›</string>
     <string name="nav_stamp">Leimaus</string>
     <string name="nav_requests">Toiveet</string>
     <string name="nav_shifts">Vuorot</string>
@@ -187,7 +187,7 @@
     <string name="ui_b9bc63ac">Testaa yhteys ja tunnukset</string>
     <string name="ui_ced5f25c">Virhe: Syötä organisaatiotunnus.</string>
     <string name="ui_4d22b341">Virhe: Syötä käyttäjätunnus ja salasana.</string>
-    <string name="ui_81489e67">Lue tietoturvaseloste →</string>
+    <string name="ui_81489e67">Lue tietosuojaseloste →</string>
     <string name="ui_3613bee8">Poista kaikki tietoni sovelluksesta</string>
     <string name="ui_a3b7d606">Poistetaanko kaikki tiedot?</string>
     <string name="ui_aa38971c">Poista kaikki</string>
@@ -282,10 +282,10 @@
     <string name="ui_b4842432">Yhdistetään Google Playhin…</string>
     <string name="ui_4655b00e">Valitse sopiva kertatuki (Google Play):</string>
     <string name="ui_b7035e08">Tue kehitystä</string>
-    <string name="ui_016a5028">Tietoja ja tietoturva</string>
+    <string name="ui_016a5028">Tietoja ja tietosuoja</string>
     <string name="ui_c87ac940">Sovelluksen versio</string>
     <string name="ui_adb78804">Tarkistetaan päivityksiä…</string>
-    <string name="ui_16c2262e">Tietoturvaseloste</string>
+    <string name="ui_16c2262e">Tietosuojaseloste</string>
     <string name="ui_23bf3694">Selainta ei voitu avata</string>
     <string name="ui_7853113a">TIEDOTE</string>
     <string name="ui_69895af6">Ei lisätekstiä.</string>
@@ -319,7 +319,7 @@
     <string name="ui_a3a98f2b">Jaa vuorolistakuva</string>
     <string name="ui_ac99151d">Laskettu kalenterin kellonajoista (kellojen siirto huomioitu, ei sisällä palkattomia ruokataukoja).</string>
     <string name="ui_7f28c9f7">Perustuu välimuistin toiveisiin; päivitä tilat Toiveet-välilehdeltä.</string>
-    <string name="ui_87284bea">HAITTATYÖLISÄT (SOTE-TES ARVIO)</string>
+    <string name="ui_87284bea">HAITTATYÖLISÄT (SOTE-TES-ARVIO)</string>
     <string name="ui_01a2b3ff" formatted="false">Iltatyö 18–22 (15 %)</string>
     <string name="ui_b9dc9dcb" formatted="false">Yötyö 22–07 (40 %)</string>
     <string name="ui_1ae30146" formatted="false">Lauantaityö 06–18 (20 %)</string>
@@ -380,7 +380,7 @@
     <string name="ui_47a43d2d">SEURAAVA VUORO</string>
     <string name="ui_5e794dcb">Huomenna</string>
     <string name="ui_bf3bc037">Eilen</string>
-    <string name="ui_b3124d45">Napauta avataksesi Vuorovahti</string>
+    <string name="ui_b3124d45">Napauta avataksesi Vuorovahdin</string>
     <string name="ui_f50d4143">Ilta • Hoitaja</string>
     <string name="ui_86486bfe">Yö • Hoitaja</string>
     <string name="ui_7682b2ff">Vuosiloma (Demo)</string>
@@ -416,11 +416,20 @@
     <string name="settings_cal_changed_msg">Kohdekalenteri vaihdettiin. Haluatko poistaa sovelluksen aiempaan Google-kalenteriin lisäämät tulevat merkinnät (%1$d kpl)?</string>
     <string name="settings_tag_changed_title">Poistetaanko vanhan henkilötunnisteen merkinnät?</string>
     <string name="settings_tag_changed_msg">Kalenterin henkilötunniste muutettiin. Haluatko poistaa vanhalla tunnisteella synkronoidut tulevat merkinnät (%1$d kpl), jotta kalenteriin ei jää tuplamerkintöjä?</string>
-    <string name="demo_sync_no_google_cal">Demovuorot ja muistutukset päivitetty (%1$d vuoroa) — Google-kalenteriin ei kirjoiteta demotilassa</string>
+    <string name="demo_sync_no_google_cal">Demovuorot ja muistutukset päivitetty (%1$d vuoroa) – Google-kalenteriin ei kirjoiteta demotilassa</string>
     <string name="settings_org_preview_demo">Demotila</string>
     <string name="settings_pass_show">Näytä salasana</string>
     <string name="settings_pass_hide">Piilota salasana</string>
     <string name="settings_grant_cal_perm">Myönnä kalenterilupa</string>
+    <string name="settings_grant_cal_read_perm">Myönnä kalenterin lukuoikeus</string>
+    <string name="settings_conflict_section_title">Omat menot toiveiden tukena</string>
+    <string name="settings_conflict_toggle_title">Tarkista omat kalenterimenot toivejaksoilla</string>
+    <string name="settings_conflict_toggle_sub">Näyttää valitsemiesi kalenterien merkinnät tiedotteissa ja lukittautuvilla jaksoilla toiveiden jättämisen tueksi (vain lukuoikeus, ei vaadi työvuorosynkronointia)</string>
+    <string name="settings_conflict_cals_label">Tarkistettavat kalenterit</string>
+    <string name="settings_conflict_cals_none">Valitse kalenterit…</string>
+    <string name="settings_conflict_cals_count">%1$d kalenteria valittu</string>
+    <string name="settings_conflict_picker_title">VALITSE TARKISTETTAVAT KALENTERIT</string>
+    <string name="settings_conflict_picker_done">Valmis</string>
     <string name="settings_tag_preview">Esikatselu: %1$s (%2$s)</string>
     <string name="settings_colors_reset">Palauta oletukset</string>
     <string name="settings_style_label">Vuoropalkkien tyyli</string>
@@ -435,7 +444,7 @@
     <string name="settings_custom_minutes_title">Oma muistutusaika</string>
     <string name="settings_custom_minutes_hint">Syötä minuutit ennen vuoroa (1–240)</string>
     <string name="settings_custom_apply">Aseta</string>
-    <string name="settings_live_pill_perm_cta">Live-ilmoitusten lupa puuttuu — myönnä tästä →</string>
+    <string name="settings_live_pill_perm_cta">Live-ilmoitusten lupa puuttuu – myönnä tästä →</string>
     <string name="settings_app_language_label">Sovelluksen kieli</string>
     <string name="settings_lang_auto">Auto</string>
     <string name="settings_lang_fi">Suomi</string>
@@ -549,12 +558,12 @@
     <string name="bulletins_show_all_count">Näytä kaikki (%1$d)</string>
     <string name="demo_bulletin_req_html">&lt;p&gt;Jakson (%1$s) työvuorotoiveet tulee jättää &lt;b&gt;%2$s&lt;/b&gt; mennessä.&lt;/p&gt;&lt;p&gt;Lisääthän lisätiedon koulutuspäiviin ja osapäivätoiveisiin.&lt;/p&gt;</string>
     <string name="period_balance_title">Jakson saldo: %1$s</string>
-    <string name="period_balance_sick_note"> (sis. %1$d hyvitetty SL: %2$s h)</string>
+    <string name="period_balance_sick_note"> (sis. hyvitetty SL %1$d pv: %2$s h)</string>
     <string name="period_balance_detail">Julkaistu jakso: %1$s h  •  Hyväksiluettu: %2$s h%3$s</string>
     <string name="grid_balance_short">Saldo %1$s</string>
     <string name="search_wk_free_weekend">Vko %1$d • La &amp; Su vapaana</string>
     <string name="short_rest_banner">Lyhyt lepoaika: %1$s edellisestä vuorosta</string>
-    <string name="credited_sick_banner">Hyvitetty sairausloma:%1$s (%2$s h) — ei kerrytä miinussaldoa</string>
+    <string name="credited_sick_banner">Hyvitetty sairausloma:%1$s (%2$s h) – ei kerrytä miinussaldoa</string>
     <string name="week_planned_line">Suunniteltu: %1$s–%2$s (%3$s)</string>
     <string name="week_actual_line">Toteutunut: %1$s–%2$s (%3$s) • %4$s</string>
     <string name="week_changed_from_orig">Muuttunut alkuperäisestä: %1$s–%2$s</string>
@@ -582,8 +591,8 @@
     <string name="qs_sub_time_done">%1$s • klo %2$s</string>
     <string name="qs_sub_demo_already">Demotila: Olet jo tilassa %1$s</string>
     <string name="share_period_title">Työvuorolista %1$s</string>
-    <string name="share_period_img">Jaa 3 vko työvuorolista kuvana (%1$s)</string>
-    <string name="share_period_text">Jaa 3 vko työvuorolista tekstinä (%1$s)</string>
+    <string name="share_period_img">Jaa 3 viikon työvuorolista kuvana (%1$s)</string>
+    <string name="share_period_text">Jaa 3 viikon työvuorolista tekstinä (%1$s)</string>
     <string name="share_month_img">Jaa kuukausi kuvana (%1$s)</string>
     <string name="share_month_text">Jaa kuukausi tekstinä (%1$s)</string>
     <string name="share_total_line">Yhteensä: %1$d %2$s • %3$s h</string>
@@ -645,7 +654,7 @@
     <string-array name="shift_color_names">
         <item>Havunvihreä</item>
         <item>Salvia</item>
-        <item>Meren sininen</item>
+        <item>Merensininen</item>
         <item>Teräksensininen</item>
         <item>Luumu</item>
         <item>Kanerva</item>
@@ -711,7 +720,7 @@
         <item>Ihanaa ja rentouttavaa lomaa!</item>
         <item>Nauti ansaitusta lomasta täysillä!</item>
         <item>Hyvää lomaa ja akkujen latausta!</item>
-        <item>Loma alkaa nyt — nauti joka päivästä!</item>
+        <item>Loma alkaa nyt – nauti joka päivästä!</item>
     </string-array>
     <string-array name="greeting_long_break_open">
         <item>Hieno puristus!</item>
@@ -721,7 +730,7 @@
     </string-array>
     <string-array name="greeting_long_break_close">
         <item>Nauti useamman päivän vapaaputkesta!</item>
-        <item>Edessä reilusti vapaata — ota rennosti!</item>
+        <item>Edessä reilusti vapaata – ota rennosti!</item>
         <item>Hyvää pitkää vapaata ja lepoa!</item>
         <item>Nyt ehtii kunnolla palautua vapailla!</item>
     </string-array>
@@ -781,7 +790,7 @@
     <string-array name="greeting_dayoff_close">
         <item>Nauti huomisen vapaapäivästä!</item>
         <item>Mukavaa vapaapäivää huomiselle!</item>
-        <item>Ota rennosti — huomenna saa levätä!</item>
+        <item>Ota rennosti – huomenna saa levätä!</item>
         <item>Hyvää palautumista vapaapäivään!</item>
     </string-array>
     <string-array name="greeting_night_end_open">
@@ -794,7 +803,7 @@
         <item>Nyt ansaituille unille ja hyvää lepoa.</item>
         <item>Rentouttavaa vapaata yövuoron päälle!</item>
         <item>Nuku hyvin ja palaudu rauhassa.</item>
-        <item>Kiitos yön uurastuksesta — hyviä unia!</item>
+        <item>Kiitos yön uurastuksesta – hyviä unia!</item>
     </string-array>
     <string-array name="greeting_out_open_afternoon">
         <item>Kiitos työvuorosta!</item>
@@ -833,13 +842,13 @@
         <item>Leppoisaa yötä sinulle.</item>
     </string-array>
     <string-array name="greeting_last_vac_close">
-        <item>Viimeinen vuoro ennen lomaa — tsemppiä!</item>
+        <item>Viimeinen vuoro ennen lomaa – tsemppiä!</item>
         <item>Enää tämä vuoro, sitten alkaa loma!</item>
         <item>Hyvää työvirettä viimeiseen vuoroon ennen lomaa!</item>
     </string-array>
     <string-array name="greeting_last_wknd_close">
         <item>Tämän jälkeen kohti vapaata viikonloppua!</item>
-        <item>Hyvää työvirettä — viikonloppuvapaa häämöttää!</item>
+        <item>Hyvää työvirettä – viikonloppuvapaa häämöttää!</item>
         <item>Sujuvaa vuoroa ja sitten viikonlopun viettoon!</item>
     </string-array>
     <string-array name="greeting_in_close_morning">
@@ -869,7 +878,7 @@
     <string-array name="greeting_in_close_night">
         <item>Rauhallista yövuoroa ja hyvää virettä!</item>
         <item>Sujuvaa ja tasaista yötä töihin.</item>
-        <item>Kyllä se siitä rullaa — mukavaa yövuoroa!</item>
+        <item>Kyllä se siitä rullaa – mukavaa yövuoroa!</item>
         <item>Tasaista ja leppoisaa yövuoroa.</item>
     </string-array>
     <string name="req_empty_hint_active">Luo uusi toive alakulman +-painikkeesta.</string>
@@ -892,20 +901,81 @@
     <string name="search_empty_requests">Ei tulevia toiveita</string>
     <string name="demo_req_type_evening">Iltavuoro</string>
     <string name="demo_req_type_night">Yövuoro</string>
-    <string name="demo_req_saved_toast">Demotoive tallennettu — käsitellään demotilassa 30 s sisällä (ei vastaa oikeaa tilannetta)</string>
+    <string name="demo_req_saved_toast">Demotoive tallennettu – käsitellään demotilassa 30 s sisällä (ei vastaa oikeaa tilannetta)</string>
     <string name="demo_req_setup_note">Demotila: toive käsitellään 30 sekunnin sisällä ja siitä lähetetään ilmoitus. Tämä ei vastaa oikeaa tilannetta.</string>
     <string name="demo_stamp_hint">Demotila: muutokset tallennetaan paikallisesti laitteelle.</string>
     <string name="demo_other_unit_name">Hoivakoti Mäntylä</string>
     <string name="demo_bulletin_tips_1_title">Demotilan testausvinkit: leimaukset ja toiveet</string>
     <string name="demo_bulletin_tips_1_html">&lt;p&gt;&lt;b&gt;Leimaukset:&lt;/b&gt; Kokeile etusivun leimausnappia, &lt;i&gt;Lisää puuttuva leimaus&lt;/i&gt; -lomaketta sekä yksittäisen leimauksen muokkausta ja poistoa historiasta.&lt;/p&gt;&lt;p&gt;&lt;b&gt;Toiveet ja vuoromuutokset:&lt;/b&gt; Lisää uusi toive &lt;i&gt;Toiveet&lt;/i&gt;-välilehdellä. Demotilassa toive käsitellään 30 sekunnin sisällä ilmoituksen kera (ei vastaa oikeaa tilannetta), ja hyväksytty toive mukauttaa kalenterin vuoroja muutosmerkintöineen.&lt;/p&gt;</string>
     <string name="demo_bulletin_tips_2_title">Vinkit kalenteriin, hakuun ja asetuksiin</string>
-    <string name="demo_bulletin_tips_2_html">&lt;p&gt;&lt;b&gt;Kalenteri ja haku:&lt;/b&gt; Vieraan osaston korostus (↗, Hoivakoti Mäntylä) on demossa valmiina päällä. Kokeile yläpalkin hakua (vapaat viikonloput, aamut, illat, yöt, lomat, toiveet), viikkoluetteloa sekä vuorolistan jakamista kuvana tai tekstinä.&lt;/p&gt;&lt;p&gt;&lt;b&gt;Asetukset ja teemat:&lt;/b&gt; Testaa asetuksista vaaleaa, tummaa ja AMOLED-teemaa, vuorojen värejä, kielen vaihtoa (FI/EN) sekä Live-leimausilmoitusta. Kaikki demotiedot ovat keksittyjä ja poistuvat automaattisesti demotilasta poistuttaessa.&lt;/p&gt;</string>
+    <string name="demo_bulletin_tips_2_html">&lt;p&gt;&lt;b&gt;Kalenteri ja haku:&lt;/b&gt; Vieraan osaston korostus (↗, Hoivakoti Mäntylä) on demossa valmiina päällä. Kokeile yläpalkin hakua (vapaat viikonloput, aamut, illat, yöt, lomat, toiveet), viikkoluetteloa sekä vuorolistan jakamista kuvana tai tekstinä.&lt;/p&gt;&lt;p&gt;&lt;b&gt;Asetukset ja teemat:&lt;/b&gt; Testaa asetuksista vaaleaa, tummaa ja AMOLED-teemaa, vuorojen värejä, kielen vaihtoa (FI/EN) sekä yläpalkin Live-ilmoitusta. Kaikki demotiedot ovat keksittyjä ja poistuvat automaattisesti demotilasta poistuttaessa.&lt;/p&gt;</string>
     <string name="demo_welcome_title">Tervetuloa demotilaan</string>
     <string name="demo_welcome_body">Demotilan työvuoro on alkamassa 5 minuutin päästä, joten pääset kokeilemaan ilmoitusta ja pikaleimausta heti. Lisäksi yksi valmiiksi esitetty työvuorotoive käsitellään noin 3 minuutin kuluttua.</string>
     <string name="demo_welcome_perm_note">Jos haluat testata pikaleimausta ja ilmoituksia, salli ilmoitusoikeudet alta. Voit myös halutessasi kieltäytyä ja jatkaa sovelluksen kokeilua ilman ilmoituksia.</string>
     <string name="demo_welcome_allow_notif">Salli ilmoitukset</string>
     <string name="demo_welcome_continue_no_notif">Jatka ilman ilmoituksia</string>
     <string name="demo_welcome_ok">Selvä</string>
+    <string name="settings_restart_onboarding_btn">Käynnistä käyttöönottoapuri uudelleen</string>
+    <string name="onb_step_progress">Vaihe %1$d / %2$d</string>
+    <string name="onb_skip_step">Ohita</string>
+    <string name="onb_btn_back">Takaisin</string>
+    <string name="onb_btn_next">Jatka ›</string>
+    <string name="onb_btn_open_app">Avaa Vuorovahti</string>
+    <string name="onb_btn_start_fetch_and_next">Aloita haku &amp; jatka ›</string>
+    <string name="onb_welcome_title">Tervetuloa Vuorovahtiin</string>
+    <string name="onb_welcome_sub">Leimaa vuorot nopeasti, seuraa 3 viikon jaksoja, toiveita ja lisäarvioita yhdessä paikassa.</string>
+    <string name="onb_welcome_look_title">Teema ja kieli</string>
+    <string name="onb_btn_start_setup">Aloita käyttöönotto</string>
+    <string name="onb_btn_try_demo">Kokeile demotilassa</string>
+    <string name="onb_btn_restore_backup">Palauta varmuuskopio (.json)</string>
+    <string name="onb_demo_started_toast">Demotila käytössä. Voit aloittaa käyttöönoton yläpalkista milloin tahansa.</string>
+    <string name="onb_step1_title">Numeron-yhteys</string>
+    <string name="onb_step1_sub">Syötä organisaatiosi Numeron-tunnus sekä kirjautumistietosi. Tunnukset pysyvät salattuina vain omalla laitteellasi.</string>
+    <string name="onb_org_hint">esim. omaorganisaatio tai oma.numeronwfm.com</string>
+    <string name="onb_btn_test_save_conn">Testaa ja tallenna yhteys</string>
+    <string name="onb_auth_incomplete_warn">Täytä organisaatio, käyttäjätunnus ja salasana tai paina Ohita.</string>
+    <string name="onb_step2_title">Vuorohistoria taustalla</string>
+    <string name="onb_step2_sub">Haluatko hakea aiempien kuukausien työvuorot valmiiksi vuosikoostetta, tilastoja ja loma-arvioita varten?</string>
+    <string name="onb_hist_nocreds_title">Yhteys puuttuu</string>
+    <string name="onb_hist_nocreds_body">Vuorohistorian haku vaatii Numeron-tunnukset. Voit palata syöttämään tunnukset tai hakea historian myöhemmin Asetuksista.</string>
+    <string name="onb_hist_back_to_auth">‹ Palaa syöttämään tunnukset</string>
+    <string name="onb_hist_card_title">Valitse haettava aikaväli</string>
+    <string name="onb_hist_opt_year_title">Kuluvan vuoden alusta (suositus)</string>
+    <string name="onb_hist_opt_12m_title">Viimeiset 12 kuukautta</string>
+    <string name="onb_hist_opt_custom_title">Valitse oma alkupäivä…</string>
+    <string name="onb_hist_opt_from_date">Alkaen %1$s</string>
+    <string name="onb_hist_opt_skip_title">Älä hae historiaa nyt</string>
+    <string name="onb_hist_opt_skip_sub">Voit hakea aiemmat vuorot milloin tahansa Asetuksista.</string>
+    <string name="onb_hist_bg_note">Haku käynnistyy taustalla heti jatkaessasi, eikä sinun tarvitse jäädä odottamaan sen valmistumista.</string>
+    <string name="onb_step3_title">Kalenteri ja työjaksot</string>
+    <string name="onb_step3_sub">Valitse haluamasi kalenteri- ja jakso-ominaisuudet. Kaikki valinnat voi muuttaa myöhemmin.</string>
+    <string name="onb_home_unit_chips_loading">Haetaan yksikköehdotuksia vuoroistasi…</string>
+    <string name="onb_step4_title">Ilmoitukset ja muistutukset</string>
+    <string name="onb_step4_sub">Kytke päälle vain ne muistutukset, joita oikeasti tarvitset. Ilman ilmoituksia sovellus toimii täysin hiljaa.</string>
+    <string name="onb_notif_perm_needed">Ilmoituslupa tarvitaan, jotta valitut muistutukset näkyvät puhelimessa.</string>
+    <string name="onb_notif_perm_ok">✓ Ilmoituslupa on myönnetty.</string>
+    <string name="onb_step5_title">Palkka- ja lisäarvio</string>
+    <string name="onb_step5_sub">Täysin valinnainen toiminto haittatyölisien, ylityön ja loma-arvioiden laskemiseen. Voit ohittaa tämän vapaasti.</string>
+    <string name="onb_salary_toggle_sub">Jos pois päältä, korteissa näytetään vain lisätunnit ilman euroarvioita.</string>
+    <string name="onb_step6_title">Käyttöönotto on valmis!</string>
+    <string name="onb_step6_sub">Asetukset on määritelty ja Vuorovahti on valmis käyttöön.</string>
+    <string name="onb_summary_card_title">Valitut asetukset</string>
+    <string name="onb_sum_conn">Numeron-yhteys</string>
+    <string name="onb_sum_history">Vuorohistoria</string>
+    <string name="onb_sum_calendar">Kalenterisynkronointi</string>
+    <string name="onb_sum_notifs">Ilmoitukset</string>
+    <string name="onb_sum_salary">Palkka- ja lisäarvio</string>
+    <string name="onb_sum_on">Käytössä</string>
+    <string name="onb_sum_off">Ei käytössä</string>
+    <string name="onb_sum_hist_running">Haetaan taustalla…</string>
+    <string name="onb_sum_notifs_count">%1$d käytössä</string>
+    <string name="onb_guide_card_title">Mistä löydät asetukset jatkossa</string>
+    <string name="onb_guide_1_title">Valikko (≡) → Asetukset</string>
+    <string name="onb_guide_1_body">Oikean yläkulman valikosta pääset muokkaamaan tunnuksia, kalenteria, ilmoituksia, palkka-asetuksia ja varmuuskopioita milloin tahansa.</string>
+    <string name="onb_guide_2_title">Napauta jaksoja ja kuukausikoostetta</string>
+    <string name="onb_guide_2_body">Vuorot-välilehdellä 3 viikon jakson otsikon napautus avaa saldon, lisätunnit ja jaksokohtaisen työaikaprosentin.</string>
+    <string name="onb_guide_3_title">Pikatoiminnot pitkällä painalluksella</string>
+    <string name="onb_guide_3_body">Alapalkin painikkeiden pitkä painallus päivittää leimauksen tai toiveet suoraan ja hyppää Vuorot-näkymässä kuluvaan kuukauteen.</string>
     <string name="settings_notify_shift_changes_title">Ilmoita uusista ja muuttuneista vuoroista</string>
     <string name="settings_notify_shift_changes_sub">Lähettää ilmoituksen uusista, muuttuneista tai poistuneista työvuoroista myös ilman kalenterisynkronointia</string>
     <string name="notif_shifts_updated_title">Työvuoroja päivitetty (%1$s)</string>
@@ -916,7 +986,7 @@
     <string name="bulletin_open_period_in_calendar">Avaa jakso kalenterissa</string>
     <string name="cal_actual_times_info_header">TYÖVUOROJEN AJAT KALENTERISSA</string>
     <string name="cal_actual_times_info_body_1">Toteutuneiden työvuorojen kellonajat näkyvät kalenterissa siinä muodossa kuin esihenkilö on ne Numeronissa hyväksynyt.</string>
-    <string name="cal_actual_times_info_body_2">Jos toteutunut aika eroaa alkuperäisestä listasta, alkuperäinen suunniteltu vuoro näkyy päivän tiedoissa viikkolistassa (ja saldoseurannan ollessa päällä myös +/- erotus).</string>
+    <string name="cal_actual_times_info_body_2">Jos toteutunut aika eroaa alkuperäisestä listasta, alkuperäinen suunniteltu vuoro näkyy päivän tiedoissa viikkolistassa (ja saldoseurannan ollessa päällä myös tuntierotus).</string>
     <string name="cal_actual_times_info_ok">Selvä</string>
     <string name="day_note_dialog_title">OMA MUISTIINPANO</string>
     <string name="day_note_hint">Esim. opiskelija mukana, vuoronvaihto, lisätieto…</string>
@@ -931,7 +1001,7 @@
     <string name="backup_export_failed">Varmuuskopion vienti epäonnistui.</string>
     <string name="backup_import_read_error">Valittua tiedostoa ei voitu lukea.</string>
     <string name="backup_import_invalid">Valittu tiedosto ei ole kelvollinen Numeron Vuorovahti -varmuuskopio.</string>
-    <string name="backup_import_ok">Palautettu %1$d asetusta, %2$d muistiinpanoa ja %3$d saldopohjaa.</string>
+    <string name="backup_import_ok">Palautettu %1$d asetusta, %2$d muistiinpanoa, %3$d saldopohjaa ja %4$d arkistokuukautta.</string>
     <string name="yearly_menu_action">Vuosi- ja työmatkakooste</string>
     <string name="yearly_report_title">Vuosi- ja työmatkakooste</string>
     <string name="yearly_stat_worked_days">Työpäivät</string>
@@ -939,27 +1009,38 @@
     <string name="yearly_stat_distribution">Vuorojakauma</string>
     <string name="yearly_dist_fmt">A %1$d • I %2$d • Y %3$d</string>
     <string name="yearly_stat_sick_days">Sairauspoissaolopäivät</string>
-    <string name="yearly_stat_other_abs">Muut poissaolopäivät</string>
     <string name="yearly_stat_months_covered">Välimuistissa olevat kuukaudet</string>
     <string name="yearly_units_header">Toimipisteet</string>
     <string name="yearly_unit_row_val">%1$d pv • %2$s h</string>
     <string name="yearly_empty_hint">Tälle vuodelle ei löytynyt vielä välimuistissa olevia vuoroja. Selaa kuukausia kalenterissa lisätäksesi ne koosteeseen.</string>
     <string name="yearly_cache_hint">Perustuu sovelluksen paikalliseen välimuistiin ja pysyvään vuosiarkistoon.</string>
-    <string name="yearly_export_csv">Vie CSV</string>
     <string name="yearly_export_pdf">Vie PDF</string>
     <string name="yearly_export_failed">Koostetiedoston luonti epäonnistui.</string>
     <string name="yearly_unknown_unit">Määrittelemätön yksikkö</string>
     <string name="yearly_type_morning">Aamu</string>
     <string name="yearly_type_evening">Ilta</string>
     <string name="yearly_type_night">Yö</string>
-    <string name="yearly_csv_units_header">Yksikkö;Työpäivät;Vuorot;Tunnit</string>
-    <string name="allowance_salary_chip_add">+ Palkka-arvio</string>
     <string name="allowance_salary_chip_edit">Muokkaa palkkaa</string>
     <string name="allowance_salary_dialog_title">PALKKA- JA LISÄARVIO</string>
+    <string name="settings_salary_section_title">Palkka ja lisät</string>
+    <string name="settings_salary_section_sub">Kaikki palkan, työaikaprosentin ja lomarahan asetukset yhdessä paikassa. Toiminnon voi jättää pois käytöstä.</string>
+    <string name="settings_salary_open_btn">Avaa palkka-asetukset ›</string>
+    <string name="salary_settings_status_off">Pois käytöstä</string>
+    <string name="salary_settings_status_empty">Ei palkkatietoja syötetty</string>
+    <string name="salary_master_toggle_title">Palkan ja lisien euroarviointi</string>
+    <string name="salary_master_toggle_sub">Näyttää euro-, ylityö- ja loma-arviot korteissa ja vuosikoosteessa. Jos pois päältä, näkyvät vain lisätunnit.</string>
+    <string name="salary_divisor_hourly_preview">Tuntipalkka tällä jakajalla: %1$s/h (SOTE-TES yleensä 163).</string>
+    <string name="salary_history_section_label">Palkkahistoria</string>
+    <string name="salary_history_initial_label">Alusta alkaen</string>
+    <string name="salary_history_from_date">Voimassa %1$s alkaen</string>
+    <string name="salary_overrides_section_label">Jaksokohtaiset työaikapoikkeukset (%1$d)</string>
+    <string name="salary_overrides_clear_all">Tyhjennä kaikki</string>
+    <string name="salary_clear_confirm_title">POISTA PALKKATIEDOT</string>
+    <string name="salary_clear_confirm_body">Haluatko varmasti poistaa kaikki tallennetut palkkatiedot, palkkahistorian, jaksopoikkeukset ja lomaraha-asetukset?</string>
     <string name="allowance_salary_dialog_sub">Syötä peruskuukausipalkkasi tai tuntipalkkasi nähdäksesi suuntaa-antavan euromääräisen arvion ilta-, yö-, lauantai- ja sunnuntailisistä. Tieto tallentuu vain tälle laitteelle.</string>
     <string name="allowance_salary_mode_monthly">Kuukausipalkka (€/kk)</string>
     <string name="allowance_salary_mode_hourly">Tuntipalkka (€/h)</string>
-    <string name="allowance_salary_amount_monthly">Peruspalkka (€/kk)</string>
+    <string name="allowance_salary_amount_monthly">Varsinainen 100 % palkka (€/kk, sis. työkokemuslisät)</string>
     <string name="allowance_salary_amount_hourly">Tuntipalkka (€/h)</string>
     <string name="allowance_salary_divisor_label">Tuntipalkan jakaja</string>
     <string name="allowance_salary_divisor_hint">SOTE-TES:ssä tuntipalkan jakaja on yleensä 163.</string>
@@ -969,6 +1050,8 @@
     <string name="allowance_euro_total_allowances">Lisät yhteensä (arvio)</string>
     <string name="allowance_euro_gross_estimate">Peruspalkka (%1$s h) + lisät</string>
     <string name="allowance_euro_rate_monthly_sub">Tuntipalkka %1$s/h (%2$s/kk ÷ %3$d) • suuntaa-antava bruttoarvio</string>
+    <string name="allowance_euro_rate_monthly_part_sub">Tuntipalkka %1$s/h (%2$s/kk ÷ %3$d • työaika %4$d %%) • suuntaa-antava bruttoarvio</string>
+    <string name="allowance_euro_rate_monthly_mixed_sub">Tuntipalkka %1$s/h (%2$s/kk ÷ %3$d • työaika %4$d–%5$d %%, ka. %6$d %%) • suuntaa-antava bruttoarvio</string>
     <string name="allowance_euro_rate_hourly_sub">Tuntipalkka %1$s/h • suuntaa-antava bruttoarvio</string>
     <string name="allowance_salary_scope_title">UUDEN PALKAN VOIMAANTULO</string>
     <string name="allowance_salary_scope_body">Haluatko pitää vanhemmat laskelmat ennallaan ja valita päivämäärän, mistä eteenpäin uusi palkka on voimassa, vai päivitetäänkö myös vanhemmat laskelmat?</string>
@@ -1012,7 +1095,6 @@
     <string name="yearly_commute_section_header">KULJETUT TYÖMATKAT</string>
     <string name="yearly_commute_row_val">%1$d pv × 2 × %2$s = %3$s</string>
     <string name="yearly_commute_total_label">Työmatkat yhteensä</string>
-    <string name="yearly_csv_commute_header">Toimipiste;Työpäivät;Yhdensuuntainen (km);Yhteensä (km)</string>
     <string name="search_query_hint">Hae osastoa, muistiinpanoa, vuoroa, pvm…</string>
     <string name="search_filter_notes">Kommentit</string>
     <string name="search_filter_compensations">Korvaukset</string>
@@ -1043,8 +1125,12 @@
     <string name="past_fetch_cancelled">Haku peruutettu.</string>
     <string name="past_fetch_exit_blocked">Menneiden merkintöjen haku on kesken. Odota tai peruuta haku.</string>
     <string name="bulletin_cal_conflicts_title">Kalenterimerkinnät lukittautuvalla jaksolla (%1$d)</string>
+    <string name="bulletin_cal_conflicts_partial">Kalenterimerkinnät jaksolla (%1$d/%2$d vaatii toiveen)</string>
+    <string name="bulletin_cal_conflicts_all_covered">✓ Kalenterimerkinnät hoidettu (%1$d)</string>
     <string name="bulletin_cal_conflict_untitled">Kalenterimerkintä</string>
     <string name="bulletin_cal_conflict_add_req">Napauta lisätäksesi toiveen tälle päivälle →</string>
+    <string name="bulletin_cal_conflict_has_req">✓ Toive jätetty: %1$s (%2$s)</string>
+    <string name="bulletin_cal_conflict_has_req_short">✓ Toive jätetty: %1$s</string>
     <string name="bulletin_cal_conflicts_more">+ %1$d muuta merkintää jaksolla</string>
     <string name="yearly_fetch_year_btn">Hae vuoden %1$d tiedot Numeronista</string>
     <string name="yearly_fetch_missing_btn">Hae puuttuvat kuukaudet (%1$d kk)</string>
@@ -1086,7 +1172,7 @@
     <string name="yearly_fun_days_with_range">%1$d pv (%2$s)</string>
     <string name="yearly_fun_longest_day">Pisin työpäivä</string>
     <string name="yearly_fun_shortest_day">Lyhin työpäivä</string>
-    <string name="yearly_fun_short_rests">Tiukat lepovälit (&lt;11 h)</string>
+    <string name="yearly_fun_short_rests">Tiukat lepovälit (&lt; 11 h)</string>
     <string name="yearly_fun_short_rests_val">%1$d kpl • lyhin %2$s</string>
     <string name="yearly_fun_tightest_rest">Lyhin palautumisaika</string>
     <string name="yearly_fun_busiest_month">Ahkerin kuukausi</string>
@@ -1120,8 +1206,8 @@
     <string name="app_ann_yearly_open_btn">Avaa vuoden %1$d vuosikooste</string>
     <string name="stamp_vacation_countdown_shifts_days">Lomaan %1$d %2$s (%3$d pv)</string>
     <string name="stamp_vacation_countdown_days_only">Lomaan %1$d pv</string>
-    <string name="yearly_cmp_header">VUOSIVERTAILU (%1$d VS %2$d)</string>
-    <string name="yearly_cmp_months_note">%1$d kk vs %2$d kk</string>
+    <string name="yearly_cmp_header">VUOSIVERTAILU (%1$d VS. %2$d)</string>
+    <string name="yearly_cmp_months_note">%1$d kk vs. %2$d kk</string>
     <string name="yearly_cmp_days_fmt">%1$s pv</string>
     <string name="yearly_cmp_allowances">Lisätunnit</string>
     <string name="yearly_cmp_commute">Työmatkat</string>
@@ -1132,23 +1218,93 @@
     <string name="yearly_allowances_header">LISÄT JA KERTAKORVAUKSET</string>
     <string name="yearly_allowances_total_label">Lisät ja korvaukset yht.</string>
     <string name="yearly_allowances_hours_total">Lisätunnit yhteensä</string>
-    <string name="yearly_csv_allowances_header">Lisät ja kertakorvaukset;Tunnit;Arvio €</string>
+    <string name="allowance_holiday_bonus_label">Lomaraha-arvio palvelusajan mukaan (valinnainen)</string>
+    <string name="allowance_holiday_bonus_none">Ei arviota</string>
+    <string name="allowance_holiday_bonus_kt_4">Alle 1 v (4 %)</string>
+    <string name="allowance_holiday_bonus_kt_5">1–14 v (5 %)</string>
+    <string name="allowance_holiday_bonus_kt_6">15+ v (6 %)</string>
+    <string name="allowance_holiday_bonus_priv_50">Yksityinen (50 %)</string>
+    <string name="allowance_holiday_bonus_hint" formatted="false">SOTE-TES / HYVTES: työkokemuslisäaika 31.3. mennessä (4 %, 5 % tai 6 % heinäkuun kuukausipalkasta / kk, kokoaikainen 12 kk arvio). Yksityinen: 50 % lomapalkasta.</string>
+    <string name="yearly_vac_section_kicker">Loma-ajan arviot</string>
+    <string name="yearly_vac_edit_salary">Muokkaa</string>
+    <string name="yearly_vac_increment_label">Lomapalkan lisäys (arvio)</string>
+    <string name="yearly_vac_inc_basis_credit">Lomanmääräytymisvuosi 1.4.–31.3. • %1$d kk</string>
+    <string name="yearly_vac_inc_basis_year">Vuoden %1$d luvut • %2$d kk</string>
+    <string name="yearly_vac_inc_days_val">+%1$s • %2$d lomapv</string>
+    <string name="yearly_vac_bonus_label">Lomaraha (arvio)</string>
+    <string name="allowance_holiday_bonus_month_label">Lomarahan maksukuukausi</string>
+    <string name="allowance_holiday_bonus_month_picker_title">VALITSE LOMARAHAN MAKSUKUUKAUSI</string>
+    <string name="yearly_vac_bonus_sub_kt_month">%1$d %% / kk × 12 kk (%2$s)</string>
+    <string name="range_vac_bonus_sub_kt_payout">Maksukuukausi: %2$s • %1$d %% / kk × 12 kk</string>
+    <string name="month_bonus_banner_title">Lomarahan maksukuukausi</string>
+    <string name="month_bonus_banner_action">Arvio ›</string>
+    <string name="month_bonus_badge_short">Lomaraha</string>
+    <string name="month_bonus_summary_sub">Napauta nähdäksesi lomaraha-arvion</string>
+    <string name="month_vac_only_summary_sub">Napauta nähdäksesi lomalisäarvion</string>
+    <string name="month_vac_only_summary_hint">Lomalisä</string>
+    <string name="yearly_vac_bonus_sub_priv_days">50 %% lomapalkasta (%1$d lomapv)</string>
+    <string name="yearly_vac_bonus_sub_priv_month">50 % lomapalkasta (1 kk arvio)</string>
+    <string name="vac_day_one">1 lomapäivä</string>
+    <string name="vac_day_many">%1$d lomapäivää</string>
+    <string name="month_vac_summary_sub">Napauta nähdäksesi lomalisä- ja lomaraha-arvion</string>
+    <string name="month_vac_summary_hint">Loma-arvio</string>
+    <string name="allowance_overtime_row_50">Ylityöarvio (50 %)</string>
+    <string name="allowance_overtime_row_50_100" formatted="false">Ylityöarvio (50 % / 100 %)</string>
+    <string name="allowance_overtime_threshold_sub">Jaksoraja %1$s h • rahakorvaus 150 %% (arvio)</string>
+    <string name="allowance_overtime_interrupted_sub">Keskeytynyt jakso (%1$s h) • rahakorvaus (arvio)</string>
+    <string name="allowance_overtime_split_sub">50 %%: %1$s h • 100 %%: %2$s h (raja %3$s h)</string>
+    <string name="allowance_overtime_cash_val">~%1$s rahana</string>
+    <string name="allowance_period_add_work_cash_line">Lisätyö rahana (100 %)</string>
+    <string name="allowance_period_ot_cash_line">Ylityö rahana (arvio)</string>
+    <string name="allowance_period_extras_total_line">Jakson lisät &amp; korvaukset yht.</string>
+    <string name="yearly_overtime_label">Ylityöarvio (3 vko jaksot)</string>
+    <string name="yearly_overtime_sub_50">50 %% ylityö • %1$d jaksolla (rahakorvausarvio)</string>
+    <string name="yearly_overtime_sub_50_100">50 %%: %1$s h • 100 %%: %2$s h (%3$d jaksolla)</string>
+    <string name="allowance_work_pct_label">Oletustyöaika</string>
+    <string name="allowance_work_pct_custom">Muu…</string>
+    <string name="allowance_work_pct_custom_title">OMA TYÖAIKAPROSENTTI</string>
+    <string name="allowance_work_pct_custom_hint">Syötä työaikaprosentti (10–100)</string>
+    <string name="allowance_work_pct_invalid">Syötä kelvollinen prosentti väliltä 10–100.</string>
+    <string name="allowance_work_pct_preview_part">Maksettava %1$d %% palkka: ~%2$s/kk • yksittäisen jakson %% vaihdettavissa jakson kortista.</string>
+    <string name="allowance_work_pct_preview_full" formatted="false">Syötä 100 % kuukausipalkka (jakaja 163). Yksittäisen jakson työaika-% on vaihdettavissa jakson kortista.</string>
+    <string name="allowance_add_work_row">Lisätyöarvio (100 %)</string>
+    <string name="allowance_add_work_sub">Raja %1$s h (%2$d %%) • perustuntipalkka</string>
+    <string name="period_work_pct_pill_default">Työaika: %1$d %%</string>
+    <string name="period_work_pct_pill_override">Työaika: %1$d %% (jakson poikkeus)</string>
+    <string name="period_work_pct_change_btn">Vaihda ›</string>
+    <string name="period_work_pct_dialog_title">JAKSON TYÖAIKAPROSENTTI</string>
+    <string name="period_work_pct_dialog_sub">%1$s • oletus %2$d %%</string>
+    <string name="period_work_pct_reset_default">Palauta oletukseen (%1$d %%)</string>
+    <string name="period_work_pct_dialog_note">Vaikuttaa tämän jakson lisätyö- ja ylityörajaan, arkipyhälyhennykseen sekä vuoden loma-arvioihin.</string>
+    <string name="period_work_pct_grid_hint">Tunnit vastaavat n. %1$d %% (asetettu %2$d %%)</string>
+    <string name="period_work_pct_dialog_mismatch_sub">Jakson tunnit (%1$s h) vastaavat n. %2$d %% työaikaa</string>
+    <string name="period_work_pct_mismatch_dialog_banner">Jakson tunnit vastaavat n. %1$d %% työaikaa (asetettu %2$d %%). Valitse alta uusi prosentti ja voimassaolo.</string>
+    <string name="period_work_pct_apply_temp_btn">Vain tämä jakso: %1$d %% (väliaikainen)</string>
+    <string name="period_work_pct_apply_perm_btn">Toistaiseksi: %1$d %% (%2$s alkaen)</string>
+    <string name="period_work_pct_keep_dismiss_btn">Pidä %1$d %% tällä jaksolla (piilota huomautus)</string>
+    <string name="work_pct_history_section_label">Työaikaprosentin historia</string>
     <string name="app_ann_tip_badge">Vinkki</string>
     <string name="app_ann_onb_basics_title">Vinkki: Säädä perusasetukset omiksi</string>
-    <string name="app_ann_onb_basics_body">Asetuksista saat sovelluksen istumaan omaan arkeesi hetkessä:\n\n• Aseta kotiyksikkö, jotta vieraiden osastojen vuorot korostuvat (↗).\n• Säädä vuorojen värit sekä vaalea, tumma tai AMOLED-teema.\n• Syötä kuukausi- tai tuntipalkka jaksoyhteenvedossa, niin näet ilta-, yö-, la- ja su-lisät euroarvioina.</string>
+    <string name="app_ann_onb_basics_body">Asetuksista saat sovelluksen istumaan omaan arkeesi hetkessä:\n\n• Aseta kotiyksikkö, jotta vieraiden osastojen vuorot korostuvat (↗).\n• Säädä vuorojen värit sekä vaalea, tumma tai AMOLED-teema.\n• Halutessasi voit ottaa käyttöön palkan ja lisien euroarvioinnin kohdasta Asetukset → Kalenteri → Palkka ja lisät.</string>
     <string name="app_ann_onb_basics_btn">Avaa kalenteriasetukset</string>
     <string name="app_ann_onb_sync_title">Vinkki: Muistutukset, kalenteri ja pikaleimaus</string>
-    <string name="app_ann_onb_sync_body">Ota taustatoiminnot halutessasi käyttöön:\n\n• Aktivoi Google-kalenterisynkronointi, niin työvuorot päivittyvät kalenteriisi automaattisesti.\n• Ota käyttöön leimausmuistutukset ja Live-leimausilmoitus.\n• Lisää aloitusnäytön widget tai pika-asetusruutu nopeaa leimausta varten.\n• Poista akun optimointi Vuorovahdilta, jotta muistutukset tulevat ajallaan.</string>
+    <string name="app_ann_onb_sync_body">Ota taustatoiminnot halutessasi käyttöön:\n\n• Aktivoi Google-kalenterisynkronointi, niin työvuorot päivittyvät kalenteriisi automaattisesti.\n• Ota käyttöön leimausmuistutukset ja yläpalkin Live-ilmoitus.\n• Lisää aloitusnäytön widget tai pika-asetusruutu nopeaa leimausta varten.\n• Poista akun optimointi Vuorovahdilta, jotta muistutukset tulevat ajallaan.</string>
     <string name="app_ann_onb_sync_btn">Avaa ilmoitusasetukset</string>
     <string name="app_ann_onb_tools_title">Vinkki: Kalenterin työkalut ja vuosikooste</string>
     <string name="app_ann_onb_tools_body">Vuorot-välilehdeltä löytyy arkea helpottavia työkaluja:\n\n• Napauta päivää nähdäksesi viikkonäkymän ja lisätäksesi muistiinpanoja tai kertakorvauksia (esim. hälytysraha).\n• Yläpalkin haulla löydät vapaat viikonloput, yövuorot, lomat, toiveet ja muistiinpanot.\n• Oikean yläkulman valikosta (☰) → Vuosi- ja työmatkakooste näet koko vuoden tunnit, työmatkat ja nippelit.</string>
     <string name="app_ann_past_fetch_title">Vinkki: Hae menneet kuukaudet talteen</string>
-    <string name="app_ann_past_fetch_body">Kun sovellus alkaa olla tuttu, voit hakea yhdellä kertahaulla aiempien kuukausien työvuorot ja Numeronin kommentit paikalliseen välimuistiin.\n\nNäin saat heti kalenterihaun ja vuosikoosteen täyteen historiaa — haku ei koske Google-kalenteriin.\n\nToiminto löytyy: Asetukset → Yleiset → Hae menneet merkinnät.</string>
+    <string name="app_ann_past_fetch_body">Kun sovellus alkaa olla tuttu, voit hakea yhdellä kertahaulla aiempien kuukausien työvuorot ja Numeronin kommentit paikalliseen välimuistiin.\n\nNäin saat heti kalenterihaun ja vuosikoosteen täyteen historiaa – haku ei koske Google-kalenteriin.\n\nToiminto löytyy: Asetukset → Yleiset → Hae menneet merkinnät.</string>
     <string name="app_ann_past_fetch_btn">Avaa menneiden haku</string>
     <string name="app_ann_feedback_title">Miten Vuorovahti on pelittänyt?</string>
-    <string name="app_ann_feedback_body">Olet käyttänyt Vuorovahtia nyt pari viikkoa – toivottavasti arki vuorojen ja leimausten kanssa on sujunut sen ansiosta vähän vaivattomammin!\n\nJos sovellus on ollut hyödyksi, lyhyt arvostelu Google Playssa auttaa muita vuorotyöläisiä löytämään sen. Kehitystä voi halutessaan tukea myös pienellä kahvirahalla Tietoja &amp; tuki -välilehdellä.\n\nTämän viestin voi huoletta piilottaa – kiitos kun käytät sovellusta!</string>
+    <string name="app_ann_feedback_body">Olet käyttänyt Vuorovahtia nyt pari viikkoa – toivottavasti arki vuorojen ja leimausten kanssa on sujunut sen ansiosta vähän vaivattomammin!\n\nJos sovellus on ollut hyödyksi, lyhyt arvostelu Google Playssa auttaa muita vuorotyöläisiä löytämään sen. Kehitystä voi halutessaan tukea myös pienellä kahvirahalla Tietoja-välilehdellä.\n\nTämän viestin voi huoletta piilottaa – kiitos, kun käytät sovellusta!</string>
     <string name="app_ann_feedback_rate_btn">Anna palautetta Play-kaupassa</string>
-    <string name="app_ann_feedback_support_btn">Avaa Tietoja &amp; tuki</string>
+    <string name="app_ann_feedback_support_btn">Avaa Tietoja-välilehti</string>
+    <string name="share_app_btn">Vinkkaa sovelluksesta kaverille</string>
+    <string name="share_app_subject">Numeron Vuorovahti – kätevä sovellus työvuoroille</string>
+    <string name="share_app_chooser_title">Vinkkaa sovelluksesta</string>
+    <string name="share_app_message">Vinkkinä tällainen maksuton Android-sovellus Numeronin käyttäjille. Mulla on ollut käytössä ja helpottaa kyllä arkea – vuorot siirtyy kalenteriin, leimaus onnistuu nopeasti ja toiveet hoituu ilman selainrumbaa:\n\n%1$s</string>
+    <string name="app_ann_share_title">Sujuuko arki Vuorovahdin kanssa?</string>
+    <string name="app_ann_share_body">Moni työkaveri ei vielä tiedä, että Numeronin työvuorot, leimaukset ja toiveet saa myös selkeään mobiilisovellukseen.\n\nJos Vuorovahti on helpottanut omaa arkeasi, vinkkaa siitä kaverille tai osaston kahvipöydässä – puskaradio auttaa muitakin vuorotyöläisiä löytämään sovelluksen.\n\nTämän viestin voi halutessaan piilottaa pysyvästi.</string>
     <string name="yearly_medals_kicker">MITALIT</string>
     <string name="medal_tier_bronze">Pronssi</string>
     <string name="medal_tier_silver">Hopea</string>
@@ -1205,7 +1361,7 @@
     <string name="workload_level_balanced">Tasapainoinen</string>
     <string name="workload_level_demanding">Kuormittava</string>
     <string name="workload_level_heavy">Raskas</string>
-    <string name="workload_factor_short_rest">%1$d pikakääntöä (&lt;11 h)</string>
+    <string name="workload_factor_short_rest">%1$d pikakääntöä (&lt; 11 h)</string>
     <string name="workload_factor_streak">%1$d pv työputki</string>
     <string name="workload_factor_nights">%1$d yövuoroa</string>
     <string name="workload_factor_other_units">%1$d vierasta yksikköä</string>
@@ -1214,7 +1370,7 @@
     <string name="req_hit_rate_pill">%1$d %% (%2$d/%3$d)</string>
     <string name="req_hit_rate_pill_partial">%1$d %% (%2$d+/%3$d)</string>
     <string name="yearly_req_hit_header">TOIVEIDEN OSUMAPROSENTTI</string>
-    <string name="yearly_req_hit_total">%1$d toivetta vuonna</string>
+    <string name="yearly_req_hit_total">%1$d toivetta</string>
     <string name="yearly_req_hit_best">Parhaiten toteutunut: %1$s (%2$d/%3$d)</string>
     <string name="yearly_volatility_header">LISTOJEN ELÄMISINDEKSI</string>
     <string name="yearly_volatility_count">%1$d listamuutosta</string>
@@ -1226,7 +1382,7 @@
     <string name="volatility_level_moderate">Vaihteleva</string>
     <string name="volatility_level_lively">Eläväinen</string>
     <string name="volatility_level_turbulent">Myrskyisä</string>
-    <string name="yearly_clock_header">24H VUOROKELLO</string>
+    <string name="yearly_clock_header">24 TUNNIN VUOROKELLO</string>
     <string name="yearly_clock_peak_label">Huippu klo %1$s (%2$s h)</string>
     <string name="yearly_clock_sel_label">Klo %1$s: %2$s h</string>
     <string name="yearly_clock_band_day">Päivä 06–14</string>
@@ -1249,7 +1405,7 @@
     <string name="hof_rec_work_streak">Pisin työputki koskaan</string>
     <string name="hof_rec_off_streak">Pisin vapaaputki koskaan</string>
     <string name="hof_rec_days_year">%1$d pv (%2$d)</string>
-    <string name="hof_rec_busiest_month">Kovin työtuntikuukausi</string>
+    <string name="hof_rec_busiest_month">Eniten työtunteja kuukaudessa</string>
     <string name="hof_rec_longest_day">Pisin yksittäinen työpäivä</string>
     <string name="hof_rec_most_nights">Eniten yövuoroja vuodessa</string>
     <string name="hof_rec_nights_year">%1$d yötä (%2$d)</string>
@@ -1288,9 +1444,9 @@
     <string name="search_empty_free_holidays">Ei vapaita arkipyhiä tällä aikavälillä.</string>
     <string name="yearly_tax_header">OMAVERO-YHTEENVETO</string>
     <string name="yearly_tax_copy_btn">Kopioi</string>
-    <string name="yearly_tax_months_days">%1$d työssäolokk • %2$d matkapäivää</string>
+    <string name="yearly_tax_months_days">%1$d työssäolo-kk • %2$d matkapäivää</string>
     <string name="yearly_tax_copied_toast">Matkakuluyhteenveto kopioitu leikepöydälle</string>
-    <string name="yearly_tax_copy_text">Työmatkat %1$d: %2$d työssäolokk, %3$d matkapäivää, yhteensä %4$s (edestakaisin)</string>
+    <string name="yearly_tax_copy_text">Työmatkat %1$d: %2$d työssäolokuukautta, %3$d matkapäivää, yhteensä %4$s (edestakaisin)</string>
     <string name="backup_preview_title">PALAUTA VARMUUSKOPIO</string>
     <string name="backup_preview_confirm_btn">Palauta nyt</string>
     <string name="backup_preview_body">Viety: %1$s
@@ -1331,7 +1487,7 @@ Nykyiset paikalliset asetukset korvataan.</string>
     <string name="hof_req_hits_label">Toiveiden osumaprosentti</string>
     <string name="hof_req_hits_val">%1$d %% (%2$d / %3$d)</string>
     <string name="menu_kicker">VALIKKO</string>
-    <string name="menu_settings_sub">Tili, kalenterisynkka, ilmoitukset ja teema</string>
+    <string name="menu_settings_sub">Tili, kalenteri, ilmoitukset ja teema</string>
     <string name="menu_reports_header">KOOSTEET JA TILASTOT</string>
     <string name="menu_tools_header">SYNKRONOINTI</string>
     <string name="menu_sync_now">Synkronoi vuorot nyt</string>
@@ -1352,11 +1508,24 @@ Nykyiset paikalliset asetukset korvataan.</string>
     <string name="workload_factor_other_unit">1 vieras yksikkö</string>
     <string name="stamp_day_extras_btn">Korvaus / muistiinpano</string>
     <string name="stamp_day_extras_note_short">Muistiinpano</string>
-    <string name="widget_week_label">Vuorovahti viikko</string>
+    <string name="widget_week_label">Vuorovahti – viikko</string>
     <string name="widget_week_title">Seuraavat 7 päivää</string>
     <string name="widget_week_leave">Loma</string>
     <string name="widget_week_sick">Sair.</string>
     <string name="widget_week_empty">Avaa sovellus synkronoidaksesi</string>
+    <string name="widget_shift_desc">Näyttää seuraavan työvuoron ja pikaleimauspainikkeen</string>
+    <string name="widget_week_desc">Näyttää seuraavien 7 päivän vuorot ja vapaat yhdellä silmäyksellä</string>
+    <string name="widget_preview_shift_status">Seuraava vuoro</string>
+    <string name="widget_preview_shift_main">Huomenna 07:00–15:00</string>
+    <string name="widget_preview_shift_sub">Aamuvuoro • Osasto 4</string>
+    <string name="widget_preview_dow_0">Ma</string>
+    <string name="widget_preview_dow_1">Ti</string>
+    <string name="widget_preview_dow_2">Ke</string>
+    <string name="widget_preview_dow_3">To</string>
+    <string name="widget_preview_dow_4">Pe</string>
+    <string name="widget_preview_dow_5">La</string>
+    <string name="widget_preview_dow_6">Su</string>
+    <string name="widget_preview_week_range">12.1.–18.1.</string>
     <string name="stamp_next_free_weekend">Seur. vapaa viikonloppu: %1$s (%2$d pv)</string>
     <string name="stamp_next_free_streak">Seur. %1$d pv vapaa: %2$s (%3$d pv)</string>
     <string name="medal_between_holidays_title">Välipäivien selviytyjä</string>

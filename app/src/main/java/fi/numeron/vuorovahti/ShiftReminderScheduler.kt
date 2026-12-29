@@ -19,6 +19,7 @@ import java.time.format.DateTimeFormatter
  */
 internal object ShiftReminderScheduler {
 
+    private const val MIDNIGHT_WIDGET_REQ_CODE = 910_001
     private val FMT_TIME: DateTimeFormatter = ShiftDomainUtils.FMT_TIME
     private val scheduleLock = Any()
 
@@ -67,20 +68,72 @@ internal object ShiftReminderScheduler {
             context,
             alarmManager,
             ShiftReminderReceiver.ACTION_SHIFT_REMINDER,
-            prefs.getStringSet("scheduled_alarm_req_codes", emptySet()).orEmpty()
+            prefs.getStringSet(PrefKeys.SCHEDULED_ALARM_REQ_CODES, emptySet()).orEmpty()
         )
         cancelAlarmCodes(
             context,
             alarmManager,
             ShiftReminderReceiver.ACTION_FORGOTTEN_STAMP_CHECK,
-            prefs.getStringSet("scheduled_guard_req_codes", emptySet()).orEmpty()
+            prefs.getStringSet(PrefKeys.SCHEDULED_GUARD_REQ_CODES, emptySet()).orEmpty()
         )
+        cancelMidnightWidgetRefresh(context, alarmManager)
         prefs.edit()
-            .remove("scheduled_alarm_req_codes")
-            .remove("scheduled_guard_req_codes")
+            .remove(PrefKeys.SCHEDULED_ALARM_REQ_CODES)
+            .remove(PrefKeys.SCHEDULED_GUARD_REQ_CODES)
             .remove("next_reminder_ms")
             .remove("next_reminder_label")
             .apply()
+    }
+
+    internal fun computeNextMidnightRefreshMs(
+        nowMs: Long = System.currentTimeMillis(),
+        zone: ZoneId = ZoneId.systemDefault()
+    ): Long {
+        val nextDay = Instant.ofEpochMilli(nowMs).atZone(zone).toLocalDate().plusDays(1)
+        return nextDay.atStartOfDay(zone).toInstant().toEpochMilli() + 5_000L
+    }
+
+    private fun cancelMidnightWidgetRefresh(context: Context, alarmManager: AlarmManager) {
+        try {
+            val intent = Intent(context, ShiftReminderReceiver.InternalReceiver::class.java).apply {
+                action = ShiftReminderReceiver.ACTION_MIDNIGHT_WIDGET_REFRESH
+            }
+            val pi = PendingIntent.getBroadcast(
+                context,
+                MIDNIGHT_WIDGET_REQ_CODE,
+                intent,
+                PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE
+            )
+            if (pi != null) {
+                alarmManager.cancel(pi)
+                pi.cancel()
+            }
+        } catch (_: Exception) {
+        }
+    }
+
+    fun scheduleMidnightWidgetRefresh(context: Context) {
+        try {
+            val appCtx = context.applicationContext
+            val alarmManager = appCtx.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
+            if (!ShiftWidgetHelper.hasAnyActiveWidget(appCtx)) {
+                cancelMidnightWidgetRefresh(appCtx, alarmManager)
+                return
+            }
+            val triggerMs = computeNextMidnightRefreshMs()
+            val intent = Intent(appCtx, ShiftReminderReceiver.InternalReceiver::class.java).apply {
+                action = ShiftReminderReceiver.ACTION_MIDNIGHT_WIDGET_REFRESH
+            }
+            val pi = PendingIntent.getBroadcast(
+                appCtx,
+                MIDNIGHT_WIDGET_REQ_CODE,
+                intent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            // RTC (ei RTC_WAKEUP): ei herätä puhelinta lepotilasta, mutta päivittää widgetit heti vuorokauden vaihduttua
+            alarmManager.setAndAllowWhileIdle(AlarmManager.RTC, triggerMs, pi)
+        } catch (_: Exception) {
+        }
     }
 
     fun scheduleShiftReminders(context: Context, calendarId: Long? = CalendarSyncHelper.getTargetCalendarId(context)) = synchronized(scheduleLock) {
@@ -333,20 +386,20 @@ internal object ShiftReminderScheduler {
             context,
             alarmManager,
             ShiftReminderReceiver.ACTION_SHIFT_REMINDER,
-            prefs.getStringSet("scheduled_alarm_req_codes", emptySet()).orEmpty(),
+            prefs.getStringSet(PrefKeys.SCHEDULED_ALARM_REQ_CODES, emptySet()).orEmpty(),
             keepCodes = newReqCodes
         )
         cancelAlarmCodes(
             context,
             alarmManager,
             ShiftReminderReceiver.ACTION_FORGOTTEN_STAMP_CHECK,
-            prefs.getStringSet("scheduled_guard_req_codes", emptySet()).orEmpty(),
+            prefs.getStringSet(PrefKeys.SCHEDULED_GUARD_REQ_CODES, emptySet()).orEmpty(),
             keepCodes = newGuardCodes
         )
 
         prefs.edit().apply {
-            putStringSet("scheduled_alarm_req_codes", newReqCodes)
-            putStringSet("scheduled_guard_req_codes", newGuardCodes)
+            putStringSet(PrefKeys.SCHEDULED_ALARM_REQ_CODES, newReqCodes)
+            putStringSet(PrefKeys.SCHEDULED_GUARD_REQ_CODES, newGuardCodes)
             if (earliestNextTriggerMs < Long.MAX_VALUE) {
                 putLong("next_reminder_ms", earliestNextTriggerMs)
                 putString("next_reminder_label", earliestNextLabel)

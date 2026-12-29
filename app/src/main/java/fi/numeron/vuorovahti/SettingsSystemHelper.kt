@@ -52,7 +52,13 @@ internal object SettingsSystemHelper {
     private val FMT_TS_FI: DateTimeFormatter = ShiftDomainUtils.FMT_TS_FI
     private val FMT_TS_EN: DateTimeFormatter = ShiftDomainUtils.FMT_TS_EN
 
-    fun getAvailableCalendars(context: Context): List<CalendarOption> {
+    fun getAvailableCalendars(context: Context): List<CalendarOption> =
+        queryCalendars(context, writableOnly = true)
+
+    fun getReadableCalendars(context: Context): List<CalendarOption> =
+        queryCalendars(context, writableOnly = false)
+
+    private fun queryCalendars(context: Context, writableOnly: Boolean): List<CalendarOption> {
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CALENDAR) != PackageManager.PERMISSION_GRANTED) {
             return emptyList()
         }
@@ -65,8 +71,16 @@ internal object SettingsSystemHelper {
             CalendarContract.Calendars.IS_PRIMARY,
             CalendarContract.Calendars.CALENDAR_COLOR
         )
-        val selection = "${CalendarContract.Calendars.CALENDAR_ACCESS_LEVEL} >= ? AND ${CalendarContract.Calendars.VISIBLE} = 1"
-        val selectionArgs = arrayOf(CalendarContract.Calendars.CAL_ACCESS_CONTRIBUTOR.toString())
+        val selection = if (writableOnly) {
+            "${CalendarContract.Calendars.CALENDAR_ACCESS_LEVEL} >= ? AND ${CalendarContract.Calendars.VISIBLE} = 1"
+        } else {
+            "${CalendarContract.Calendars.VISIBLE} = 1"
+        }
+        val selectionArgs = if (writableOnly) {
+            arrayOf(CalendarContract.Calendars.CAL_ACCESS_CONTRIBUTOR.toString())
+        } else {
+            null
+        }
 
         context.contentResolver.query(
             CalendarContract.Calendars.CONTENT_URI,
@@ -119,6 +133,22 @@ internal object SettingsSystemHelper {
         val marketIntent = Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=$pkg"))
         if (!launchSystemSettingsIntent(context, marketIntent)) {
             launchSystemSettingsIntent(context, Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/apps/details?id=$pkg")))
+        }
+    }
+
+    fun shareAppWithFriend(context: Context) {
+        val playUrl = "https://play.google.com/store/apps/details?id=${context.packageName}"
+        val shareText = DemoModeHelper.str(context, R.string.share_app_message, playUrl)
+        val subject = DemoModeHelper.str(context, R.string.share_app_subject)
+        val chooserTitle = DemoModeHelper.str(context, R.string.share_app_chooser_title)
+        val sendIntent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_SUBJECT, subject)
+            putExtra(Intent.EXTRA_TEXT, shareText)
+        }
+        val chooser = Intent.createChooser(sendIntent, chooserTitle)
+        if (launchSystemSettingsIntent(context, chooser)) {
+            AppAnnouncementsHelper.markAppSharedWithFriend(context)
         }
     }
 
@@ -213,6 +243,7 @@ internal object SettingsSystemHelper {
         CalendarChangeTracker.clearChanges(appCtx, clearYearlyLog = true)
         HolidayMedalHelper.invalidateCache()
         AppAnnouncementsHelper.invalidatePastMonthsCache()
+        ShiftSyncCoordinator.clearAttemptedUnitEnrichCache()
         ShiftReminderReceiver.cancelActiveStampNotifications(appCtx)
         appCtx.cacheDir?.listFiles()?.forEach { f ->
             if (f.isFile && (f.name.endsWith(".json") || f.name.endsWith(".tmp"))) {

@@ -113,7 +113,9 @@ class NumeronParserTest {
 
         val parsed = NumeronParser.parseDayListRangeHtml(sampleHtml)
         assertEquals(2, parsed.size)
-        assertEquals("12:15–14:02 Osapoissaolo, yllättävä", parsed[0].absences.first().title)
-        assertEquals("Muu poissaolo, yllättävä", parsed[1].absences.first().title)
+        assertEquals(LocalDate.of(2024, 10, 26), parsed[0].date)
+        assertEquals("Muu poissaolo, yllättävä", parsed[0].absences.first().title)
+        assertEquals(LocalDate.of(2025, 10, 6), parsed[1].date)
+        assertEquals("12:15–14:02 Osapoissaolo, yllättävä", parsed[1].absences.first().title)
     }
 }

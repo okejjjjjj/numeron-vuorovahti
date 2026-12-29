@@ -108,11 +108,16 @@ class MainActivity : AppCompatActivity() {
     private var pendingSavedWeekListMode: Boolean = false
     private var pendingSavedWeekAnchor: String? = null
     private var pendingSavedReqFilter: String? = null
+    private var pendingOnboardingAfterBackupImport: Boolean = false
+    private var pendingOnboardingAfterRecreate: Boolean = false
 
     private val backupImportLauncher = registerForActivityResult(
         ActivityResultContracts.OpenDocument()
     ) { uri ->
-        if (uri == null) return@registerForActivityResult
+        if (uri == null) {
+            pendingOnboardingAfterBackupImport = false
+            return@registerForActivityResult
+        }
         val appCtx = applicationContext
         scope.launch {
             val preview = withContext(Dispatchers.IO) {
@@ -149,15 +154,22 @@ class MainActivity : AppCompatActivity() {
                 positiveLabel = DemoModeHelper.str(this@MainActivity, R.string.backup_preview_confirm_btn),
                 style = UiStyleHelper.ConfirmStyle.ACCENT,
                 onPositive = {
-                    scope.launch {
+                    scope.launch importJob@{
                         val res = withContext(Dispatchers.IO) {
                             SettingsBackupManager.importFromUri(appCtx, uri)
                         }
-                        if (isFinishing || isDestroyed) return@launch
+                        if (isFinishing || isDestroyed) return@importJob
                         if (res.success) {
                             Toast.makeText(
                                 this@MainActivity,
-                                DemoModeHelper.str(this@MainActivity, R.string.backup_import_ok, res.prefsCount, res.notesCount, res.periodsCount),
+                                DemoModeHelper.str(
+                                    this@MainActivity,
+                                    R.string.backup_import_ok,
+                                    res.prefsCount,
+                                    res.notesCount,
+                                    res.periodsCount,
+                                    res.archivedMonthsCount
+                                ),
                                 Toast.LENGTH_LONG
                             ).show()
                             AppCoroutines.launchIo {
@@ -167,10 +179,20 @@ class MainActivity : AppCompatActivity() {
                                 ShiftWidgetProvider.updateAllWidgets(appCtx)
                                 QuickStampTileService.requestTileUpdate(appCtx)
                             }
+                            val resumeOnboarding = pendingOnboardingAfterBackupImport
+                            pendingOnboardingAfterBackupImport = false
+                            if (resumeOnboarding) {
+                                pendingOnboardingAfterRecreate = true
+                            }
                             if (!applyAppThemeColors()) {
+                                pendingOnboardingAfterRecreate = false
                                 navigateToTab(currentTab)
+                                if (resumeOnboarding) {
+                                    openOnboardingWizard(startStep = 1)
+                                }
                             }
                         } else {
+                            pendingOnboardingAfterBackupImport = false
                             Toast.makeText(
                                 this@MainActivity,
                                 res.errorMessage ?: DemoModeHelper.str(this@MainActivity, R.string.backup_import_invalid),
@@ -233,6 +255,7 @@ class MainActivity : AppCompatActivity() {
         pendingSavedWeekAnchor = savedInstanceState?.getString("shifts_week_anchor")
         pendingSavedReqFilter = savedInstanceState?.getString("req_filter")
         val shouldRequestPermsAfterRecreate = savedInstanceState?.getBoolean("pending_perm_check", false) == true
+        val shouldResumeOnboardingAfterRecreate = savedInstanceState?.getBoolean("pending_onboarding_after_recreate", false) == true
         window.setBackgroundDrawable(ColorDrawable(UiStyleHelper.parseColorCached(UiStyleHelper.bgHex(this))))
         setContentView(R.layout.activity_main)
 
@@ -254,6 +277,10 @@ class MainActivity : AppCompatActivity() {
         nativeRequestsContainer = findViewById(R.id.nativeRequestsContainer)
 
         bannerDemoMode = findViewById(R.id.bannerDemoMode)
+        bannerDemoMode.setOnClickListener {
+            UiStyleHelper.performTickHaptic(it)
+            openOnboardingWizard(startStep = 1)
+        }
         bannerPastFetch = findViewById(R.id.bannerPastFetch)
         bannerPastFetchText = findViewById(R.id.bannerPastFetchText)
         bannerPastFetchCancel = findViewById(R.id.bannerPastFetchCancel)
@@ -320,7 +347,11 @@ class MainActivity : AppCompatActivity() {
                 if (shouldRequestPermsAfterRecreate) {
                     requestNeededPermissionsForSettings()
                 }
-                maybeShowDemoWelcomeCard()
+                if (shouldResumeOnboardingAfterRecreate) {
+                    openOnboardingWizard(startStep = 1)
+                } else {
+                    maybeShowOnboardingOrDemoWelcome()
+                }
             }
         }
 
@@ -552,7 +583,6 @@ class MainActivity : AppCompatActivity() {
         val bg = UiStyleHelper.parseColorCached(UiStyleHelper.bgHex(this))
         val bar = UiStyleHelper.parseColorCached(UiStyleHelper.barHex(this))
         val divider = UiStyleHelper.parseColorCached(UiStyleHelper.hairlineHex(this))
-        val mutedColor = UiStyleHelper.parseColorCached(UiStyleHelper.textMutedHex(this))
 
         WindowInsetsControllerCompat(window, window.decorView).apply {
             isAppearanceLightStatusBars = isLight
@@ -588,6 +618,11 @@ class MainActivity : AppCompatActivity() {
 
     private fun animateTabReveal(target: View) {
         target.animate().cancel()
+        if (!UiStyleHelper.areAnimationsEnabled(this)) {
+            target.alpha = 1f
+            target.visibility = View.VISIBLE
+            return
+        }
         target.alpha = 0.25f
         target.visibility = View.VISIBLE
         target.animate()
@@ -766,7 +801,11 @@ class MainActivity : AppCompatActivity() {
             onTestNotification = { mins, livePill -> triggerTestReminderNotification(mins, livePill) },
             onBulletinsChanged = { nativeStampView?.refreshBulletinsDisplay() },
             onImportBackup = {
+                pendingOnboardingAfterBackupImport = false
                 backupImportLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+            },
+            onOpenOnboarding = {
+                openOnboardingWizard(startStep = 0)
             },
             initialTabIndex = initialTabIndex,
             onSaved = {
@@ -1139,6 +1178,37 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun maybeShowOnboardingOrDemoWelcome() {
+        if (OnboardingWizardDialog.shouldShowOnLaunch(this)) {
+            openOnboardingWizard(startStep = 0)
+            return
+        }
+        maybeShowDemoWelcomeCard()
+    }
+
+    internal fun openOnboardingWizard(startStep: Int = 0) {
+        OnboardingWizardDialog.show(
+            context = this,
+            startStep = startStep,
+            onImportBackup = {
+                pendingOnboardingAfterBackupImport = true
+                backupImportLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+            },
+            onFinished = { startedRealUse ->
+                if (isFinishing || isDestroyed) return@show
+                pendingPermissionCheckAfterRecreate = startedRealUse
+                if (applyAppThemeColors()) {
+                    return@show
+                }
+                pendingPermissionCheckAfterRecreate = false
+                navigateToTab(currentTab)
+                if (startedRealUse) {
+                    requestNeededPermissionsForSettings()
+                }
+            }
+        )
+    }
+
     private fun maybeShowDemoWelcomeCard() {
         if (!DemoModeHelper.isDemoEnabled(this)) return
         DemoModeHelper.ensureDemoSessionInitialized(this)
@@ -1150,7 +1220,6 @@ class MainActivity : AppCompatActivity() {
 
         val primaryColor = UiStyleHelper.parseColorCached(UiStyleHelper.textPrimaryHex(this))
         val secondaryColor = UiStyleHelper.parseColorCached(UiStyleHelper.textSecondaryHex(this))
-        val accentHex = UiStyleHelper.accentHex(this)
         val altBg = UiStyleHelper.cardAltHex(this)
 
         val root = LinearLayout(this).apply {
@@ -1264,6 +1333,7 @@ class MainActivity : AppCompatActivity() {
         if (DemoModeHelper.isDemoEnabled(this)) return
         val prefs = numeronPrefs()
         val needCalendar = prefs.getBoolean(PrefKeys.SYNC_CALENDAR_ENABLED, false)
+        val needCalendarReadOnly = !needCalendar && prefs.getBoolean(PrefKeys.CONFLICT_CALENDAR_CHECK_ENABLED, false)
         val needNotifications = prefs.getBoolean(PrefKeys.SHIFT_REMINDERS_ENABLED, true) ||
             prefs.getBoolean(PrefKeys.FORGOTTEN_STAMP_GUARD_ENABLED, true) ||
             prefs.getBoolean(PrefKeys.TRACK_REQUESTS, true) ||
@@ -1271,6 +1341,7 @@ class MainActivity : AppCompatActivity() {
             needCalendar
         requestPermissionsIfMissing(
             needCalendar = needCalendar,
+            needCalendarReadOnly = needCalendarReadOnly,
             needNotifications = needNotifications,
             requestCode = REQ_PERMS_ON_SAVE
         )
@@ -1279,12 +1350,15 @@ class MainActivity : AppCompatActivity() {
     private fun requestPermissionsIfMissing(
         needCalendar: Boolean,
         needNotifications: Boolean,
-        requestCode: Int
+        requestCode: Int,
+        needCalendarReadOnly: Boolean = false
     ) {
         val perms = mutableListOf<String>()
         if (needCalendar) {
             perms.add(Manifest.permission.READ_CALENDAR)
             perms.add(Manifest.permission.WRITE_CALENDAR)
+        } else if (needCalendarReadOnly) {
+            perms.add(Manifest.permission.READ_CALENDAR)
         }
         if (needNotifications && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             perms.add(Manifest.permission.POST_NOTIFICATIONS)
@@ -1307,10 +1381,11 @@ class MainActivity : AppCompatActivity() {
             REQ_PERMS_ON_SAVE -> {
                 if (grantResults.any { it == PackageManager.PERMISSION_GRANTED }) {
                     val appCtx = applicationContext
-                    val calGranted = ContextCompat.checkSelfPermission(
+                    val readCalGranted = ContextCompat.checkSelfPermission(
                         this,
                         Manifest.permission.READ_CALENDAR
-                    ) == PackageManager.PERMISSION_GRANTED &&
+                    ) == PackageManager.PERMISSION_GRANTED
+                    val calGranted = readCalGranted &&
                         ContextCompat.checkSelfPermission(
                             this,
                             Manifest.permission.WRITE_CALENDAR
@@ -1319,6 +1394,17 @@ class MainActivity : AppCompatActivity() {
                         ShiftReminderScheduler.scheduleShiftReminders(appCtx)
                         ShiftReminderReceiver.ensureBackgroundSyncScheduled(appCtx)
                         val prefs = appCtx.numeronPrefs()
+                        if (readCalGranted &&
+                            CalendarSyncHelper.isConflictCheckEnabled(appCtx) &&
+                            CalendarSyncHelper.getConflictCalendarIds(appCtx).isEmpty()
+                        ) {
+                            val readable = SettingsSystemHelper.getReadableCalendars(appCtx)
+                            if (readable.isNotEmpty()) {
+                                val syncTargetId = prefs.getLong(PrefKeys.CALENDAR_ID, -1L)
+                                val fallback = readable.firstOrNull { it.id == syncTargetId } ?: readable.first()
+                                CalendarSyncHelper.saveConflictCalendarIds(appCtx, setOf(fallback.id))
+                            }
+                        }
                         val syncEnabled = prefs.getBoolean(PrefKeys.SYNC_CALENDAR_ENABLED, false)
                         val neverSyncedCal = prefs.getLong(PrefKeys.LAST_CALENDAR_SYNC_MS, 0L) <= 0L
                         if (calGranted &&
@@ -1416,6 +1502,7 @@ class MainActivity : AppCompatActivity() {
         if (lastAppliedThemeKey.isNotEmpty() && (curThemeKey != lastAppliedThemeKey || curLangEn != appliedLangEn)) {
             applyAppThemeColors()
         }
+        nativeStampView?.refreshAppAnnouncementsCard()
         updateStampUnreadBadge()
     }
 
@@ -1423,6 +1510,7 @@ class MainActivity : AppCompatActivity() {
         super.onSaveInstanceState(outState)
         outState.putString("current_tab", currentTab.name)
         outState.putBoolean("pending_perm_check", pendingPermissionCheckAfterRecreate)
+        outState.putBoolean("pending_onboarding_after_recreate", pendingOnboardingAfterRecreate)
         nativeStampView?.getCommentDraft()?.takeIf { it.isNotEmpty() }?.let {
             outState.putString("stamp_draft_comment", it)
         }

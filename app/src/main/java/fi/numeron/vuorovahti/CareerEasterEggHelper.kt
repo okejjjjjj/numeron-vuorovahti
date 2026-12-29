@@ -229,6 +229,7 @@ internal object CareerEasterEggHelper {
         val demoShifts = lazy { DemoModeHelper.generateDemoWorkShifts(context) }
         val fallbackShifts = lazy { CalendarSyncHelper.loadCachedShifts(context).orEmpty() }
         val commuteMap = YearlyReportHelper.getUnitCommuteKmMap(context)
+        val unitMergeMap = YearlyReportHelper.getUnitMergeMap(context)
         val today = LocalDate.now()
         val years = YearDataLoader.resolveYearsWithData(context, maxYear = today.year)
         val memo = HashMap<Long, MonthDisplayData?>()
@@ -264,10 +265,24 @@ internal object CareerEasterEggHelper {
                     monthHasWork = true
                     val bundledList = ShiftDomainUtils.bundleConsecutiveDisplayShifts(day.shifts)
                     if (bundledList.isEmpty()) continue
-                    val primaryLoc = bundledList.first().primary.location.trim()
-                    val oneWayKm = commuteMap[primaryLoc] ?: 0.0
-                    if (oneWayKm > 0.0) {
-                        totalCommuteKm += oneWayKm * 2.0
+                    val dayUnitMins = LinkedHashMap<String, Int>()
+                    for (b in bundledList) {
+                        for (part in b.parts) {
+                            val rawLoc = part.location.trim()
+                            if (rawLoc.isEmpty() || ShiftDomainUtils.isGenericShiftPlaceholder(rawLoc)) continue
+                            val resolvedU = YearlyReportHelper.resolveMergedUnit(rawLoc, unitMergeMap)
+                            val pMins = ShiftDomainUtils.shiftDurationMinutes(date, part).coerceAtLeast(0)
+                            dayUnitMins[resolvedU] = (dayUnitMins[resolvedU] ?: 0) + pMins
+                        }
+                    }
+                    val chosenCommuteKm = dayUnitMins.entries
+                        .filter { (u, _) -> (commuteMap[u] ?: 0.0) > 0.0 }
+                        .maxWithOrNull(
+                            compareBy<Map.Entry<String, Int>> { it.value }
+                                .thenBy { commuteMap[it.key] ?: 0.0 }
+                        )?.let { commuteMap[it.key] ?: 0.0 } ?: 0.0
+                    if (chosenCommuteKm > 0.0) {
+                        totalCommuteKm += chosenCommuteKm * 2.0
                     }
                     val isWknd = date.dayOfWeek == DayOfWeek.SATURDAY || date.dayOfWeek == DayOfWeek.SUNDAY
                     for (bundled in bundledList) {
@@ -414,17 +429,15 @@ internal object CareerEasterEggHelper {
         val isLight = UiStyleHelper.isLight(context)
         val animateOn = UiStyleHelper.areAnimationsEnabled(context)
 
-        fun dp(v: Int): Int = UiStyleHelper.dp(context, v)
-
         val root = LinearLayout(context).apply {
             orientation = VERTICAL
-            setPadding(dp(16), dp(4), dp(16), dp(8))
+            setPadding(context.dp(16), context.dp(4), context.dp(16), context.dp(8))
         }
 
         val headerRow = LinearLayout(context).apply {
             orientation = HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(2), 0, dp(2), dp(8))
+            setPadding(context.dp(2), 0, context.dp(2), context.dp(8))
         }
         headerRow.addView(
             TextView(context).apply {
@@ -453,7 +466,7 @@ internal object CareerEasterEggHelper {
         contentHost.addView(
             ProgressBar(context).apply {
                 isIndeterminate = true
-                setPadding(0, dp(36), 0, dp(36))
+                setPadding(0, context.dp(36), 0, context.dp(36))
             },
             LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
                 gravity = Gravity.CENTER_HORIZONTAL
@@ -478,15 +491,15 @@ internal object CareerEasterEggHelper {
             context = context,
             contentView = root,
             wrapInScrollView = false,
-            dragHeaderExtraPx = dp(64),
+            dragHeaderExtraPx = context.dp(64),
             canChildScrollUp = { scroll.scrollY > 0 || scroll.canScrollVertically(-1) },
             accentHex = accentHex
         )
 
         root.addView(
             UiStyleHelper.createSheetCloseButton(context, dialog, bold = true),
-            LayoutParams(LayoutParams.MATCH_PARENT, dp(40)).apply {
-                topMargin = dp(4)
+            LayoutParams(LayoutParams.MATCH_PARENT, context.dp(40)).apply {
+                topMargin = context.dp(4)
             }
         )
 
@@ -540,7 +553,7 @@ internal object CareerEasterEggHelper {
                     contentHost.addView(
                         v,
                         LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
-                            bottomMargin = dp(9)
+                            bottomMargin = context.dp(9)
                         }
                     )
                 }
@@ -556,7 +569,7 @@ internal object CareerEasterEggHelper {
                         accentHex = accentHex,
                         strong = true
                     )
-                    setPadding(dp(15), dp(14), dp(15), dp(13))
+                    setPadding(context.dp(15), context.dp(14), context.dp(15), context.dp(13))
                 }
                 val heroTop = LinearLayout(context).apply {
                     orientation = HORIZONTAL
@@ -569,7 +582,7 @@ internal object CareerEasterEggHelper {
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
                         setTypeface(typeface, Typeface.BOLD)
                         background = UiStyleHelper.hairlineBg(context, infoTriple.first, 99f, infoTriple.second)
-                        setPadding(dp(10), dp(3), dp(10), dp(3))
+                        setPadding(context.dp(10), context.dp(3), context.dp(10), context.dp(3))
                     }
                 )
                 heroTop.addView(View(context), LayoutParams(0, 1, 1f))
@@ -580,7 +593,7 @@ internal object CareerEasterEggHelper {
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
                         setTypeface(typeface, Typeface.BOLD)
                         background = UiStyleHelper.hairlineBg(context, warnTriple.first, 99f, warnTriple.second)
-                        setPadding(dp(9), dp(3), dp(9), dp(3))
+                        setPadding(context.dp(9), context.dp(3), context.dp(9), context.dp(3))
                         UiStyleHelper.applyTabularNums(this)
                     }
                 )
@@ -593,7 +606,7 @@ internal object CareerEasterEggHelper {
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
                         setTypeface(typeface, Typeface.BOLD)
                         letterSpacing = 0.06f
-                        setPadding(0, dp(12), 0, dp(2))
+                        setPadding(0, context.dp(12), 0, context.dp(2))
                     }
                 )
                 heroCard.addView(
@@ -616,14 +629,14 @@ internal object CareerEasterEggHelper {
                         setTextColor(secondaryColor)
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
                         setLineSpacing(0f, 1.18f)
-                        setPadding(0, dp(4), 0, dp(11))
+                        setPadding(0, context.dp(4), 0, context.dp(11))
                     }
                 )
 
                 val heroStrip = LinearLayout(context).apply {
                     orientation = HORIZONTAL
                     background = UiStyleHelper.hairlineBg(context, altBg, 11f)
-                    setPadding(dp(6), dp(8), dp(6), dp(8))
+                    setPadding(context.dp(6), context.dp(8), context.dp(6), context.dp(8))
                 }
                 fun addHeroMetric(valStr: String, lblStr: String, showDivider: Boolean) =
                     UiStyleHelper.addHeroMetricCell(
@@ -637,7 +650,7 @@ internal object CareerEasterEggHelper {
                     )
                 addHeroMetric(fmtInt(snap.shiftCount, en), if (en) "shifts" else "vuoroa", true)
                 addHeroMetric("${ShiftDomainUtils.formatHoursDecimal(snap.totalMins.toInt(), en)} h", if (en) "hours" else "tuntia", true)
-                addHeroMetric(fmtInt(snap.weekendShifts, en), if (en) "weekends" else "vklp-vuoroa", false)
+                addHeroMetric(fmtInt(snap.weekendShifts, en), if (en) "weekends" else "vkl-vuoroa", false)
                 heroCard.addView(heroStrip)
                 registerBlock(heroCard)
 
@@ -662,7 +675,7 @@ internal object CareerEasterEggHelper {
                             accentHex = accentTileHex,
                             strong = false
                         )
-                        setPadding(dp(12), dp(11), dp(12), dp(11))
+                        setPadding(context.dp(12), context.dp(11), context.dp(12), context.dp(11))
                     }
                     val topR = LinearLayout(context).apply {
                         orientation = HORIZONTAL
@@ -679,7 +692,7 @@ internal object CareerEasterEggHelper {
                             setStroke(1, ColorUtils.setAlphaComponent(toneFg, if (isLight) 65 else 82))
                         }
                     }
-                    topR.addView(iconChip, LayoutParams(dp(30), dp(30)).apply { marginEnd = dp(8) })
+                    topR.addView(iconChip, LayoutParams(context.dp(30), context.dp(30)).apply { marginEnd = context.dp(8) })
                     topR.addView(
                         TextView(context).apply {
                             text = title
@@ -695,7 +708,7 @@ internal object CareerEasterEggHelper {
                     val valRow = LinearLayout(context).apply {
                         orientation = HORIZONTAL
                         gravity = Gravity.BOTTOM
-                        setPadding(0, dp(8), 0, dp(2))
+                        setPadding(0, context.dp(8), 0, context.dp(2))
                     }
                     valRow.addView(
                         TextView(context).apply {
@@ -714,7 +727,7 @@ internal object CareerEasterEggHelper {
                                 setTextColor(mutedColor)
                                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
                                 setTypeface(typeface, Typeface.BOLD)
-                                setPadding(0, 0, 0, dp(2))
+                                setPadding(0, 0, 0, context.dp(2))
                             }
                         )
                     }
@@ -723,9 +736,9 @@ internal object CareerEasterEggHelper {
                     if (extraView != null) {
                         tile.addView(
                             extraView,
-                            LayoutParams(LayoutParams.MATCH_PARENT, dp(6)).apply {
-                                topMargin = dp(4)
-                                bottomMargin = dp(4)
+                            LayoutParams(LayoutParams.MATCH_PARENT, context.dp(6)).apply {
+                                topMargin = context.dp(4)
+                                bottomMargin = context.dp(4)
                             }
                         )
                     }
@@ -736,7 +749,7 @@ internal object CareerEasterEggHelper {
                             setTextColor(mutedColor)
                             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
                             setLineSpacing(0f, 1.14f)
-                            setPadding(0, dp(2), 0, 0)
+                            setPadding(0, context.dp(2), 0, 0)
                         }
                     )
                     return tile
@@ -746,8 +759,8 @@ internal object CareerEasterEggHelper {
                     val row = LinearLayout(context).apply {
                         orientation = HORIZONTAL
                     }
-                    row.addView(left, LayoutParams(0, LayoutParams.MATCH_PARENT, 1f).apply { marginEnd = dp(4) })
-                    row.addView(right, LayoutParams(0, LayoutParams.MATCH_PARENT, 1f).apply { marginStart = dp(4) })
+                    row.addView(left, LayoutParams(0, LayoutParams.MATCH_PARENT, 1f).apply { marginEnd = context.dp(4) })
+                    row.addView(right, LayoutParams(0, LayoutParams.MATCH_PARENT, 1f).apply { marginStart = context.dp(4) })
                     registerBlock(row)
                 }
 
@@ -768,7 +781,7 @@ internal object CareerEasterEggHelper {
                         detail = if (en) {
                             "~${fmtInt(coffeeLiters, true)} L — fills ${ShiftDomainUtils.formatDecimal(bathtubs, true, 1)} bathtubs."
                         } else {
-                            "~${fmtInt(coffeeLiters, false)} l — täyttäisi ${ShiftDomainUtils.formatDecimal(bathtubs, false, 1)} kylpyammetta."
+                            "~${fmtInt(coffeeLiters, false)} l – täyttäisi ${ShiftDomainUtils.formatDecimal(bathtubs, false, 1)} kylpyammetta."
                         },
                         toneTriple = warnTriple,
                         accentTileHex = UiStyleHelper.warningAccentHex(context),
@@ -801,7 +814,7 @@ internal object CareerEasterEggHelper {
                         accentHex = accentHex,
                         strong = false
                     )
-                    setPadding(dp(14), dp(12), dp(14), dp(12))
+                    setPadding(context.dp(14), context.dp(12), context.dp(14), context.dp(12))
                 }
                 val spaceTop = LinearLayout(context).apply {
                     orientation = HORIZONTAL
@@ -832,7 +845,7 @@ internal object CareerEasterEggHelper {
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
                         setTypeface(typeface, Typeface.BOLD)
                         background = UiStyleHelper.hairlineBg(context, infoTriple.first, 99f, infoTriple.second)
-                        setPadding(dp(9), dp(2), dp(9), dp(2))
+                        setPadding(context.dp(9), context.dp(2), context.dp(9), context.dp(2))
                         UiStyleHelper.applyTabularNums(this)
                     }
                 )
@@ -846,9 +859,9 @@ internal object CareerEasterEggHelper {
                 )
                 spaceCard.addView(
                     spaceCanvas,
-                    LayoutParams(LayoutParams.MATCH_PARENT, dp(52)).apply {
-                        topMargin = dp(6)
-                        bottomMargin = dp(4)
+                    LayoutParams(LayoutParams.MATCH_PARENT, context.dp(52)).apply {
+                        topMargin = context.dp(6)
+                        bottomMargin = context.dp(4)
                     }
                 )
                 spaceCard.addView(
@@ -897,7 +910,7 @@ internal object CareerEasterEggHelper {
                         detail = if (en) {
                             "One proper 45-min sauna session per 45 min worked."
                         } else {
-                            "Yhdet 45 min löylyt jokaista työ-45-minuuttista kohden."
+                            "Yhdet 45 minuutin löylyt jokaista 45 minuutin työrupeamaa kohden."
                         },
                         toneTriple = warnTriple,
                         accentTileHex = UiStyleHelper.warningAccentHex(context)
@@ -917,7 +930,7 @@ internal object CareerEasterEggHelper {
                         accentHex = UiStyleHelper.allowanceNightDotHex(context),
                         strong = false
                     )
-                    setPadding(dp(14), dp(11), dp(14), dp(11))
+                    setPadding(context.dp(14), context.dp(11), context.dp(14), context.dp(11))
                 }
                 val owlTop = LinearLayout(context).apply {
                     orientation = HORIZONTAL
@@ -960,9 +973,9 @@ internal object CareerEasterEggHelper {
                         trackColor = UiStyleHelper.parseColorCached(UiStyleHelper.allowanceNightDotHex(context)),
                         animateEnabled = animateOn
                     ),
-                    LayoutParams(LayoutParams.MATCH_PARENT, dp(8)).apply {
-                        topMargin = dp(8)
-                        bottomMargin = dp(6)
+                    LayoutParams(LayoutParams.MATCH_PARENT, context.dp(8)).apply {
+                        topMargin = context.dp(8)
+                        bottomMargin = context.dp(6)
                     }
                 )
                 owlCard.addView(
@@ -971,13 +984,13 @@ internal object CareerEasterEggHelper {
                             if (en) {
                                 "$dayPctInt % day/evening • $nightPctInt % night — stacked into ${ShiftDomainUtils.formatDecimal(nightDays, true, 1)} full 24h nights."
                             } else {
-                                "$dayPctInt % päivä/ilta • $nightPctInt % yö — yövuoroissa valvottu yhteensä ${ShiftDomainUtils.formatDecimal(nightDays, false, 1)} täyttä vuorokautta."
+                                "$dayPctInt % päivä/ilta • $nightPctInt % yö – yövuoroissa valvottu yhteensä ${ShiftDomainUtils.formatDecimal(nightDays, false, 1)} täyttä vuorokautta."
                             }
                         } else {
                             if (en) {
                                 "Zero night shifts in archive — the owls are faithfully covering the graveyard shift for you."
                             } else {
-                                "Yhtään yövuoroa ei ole kertynyt — pöllöt hoitavat yövuorot puolestasi."
+                                "Yhtään yövuoroa ei ole kertynyt – pöllöt hoitavat yövuorot puolestasi."
                             }
                         }
                         setTextColor(mutedColor)
@@ -991,13 +1004,13 @@ internal object CareerEasterEggHelper {
                 addBentoRow(
                     buildBentoTile(
                         icon = "🏃",
-                        title = if (en) "Marathon pace" else "Maraton-suorite",
+                        title = if (en) "Marathon pace" else "Maratonsuorite",
                         bigValue = fmtInt(marathons, en),
                         unitLabel = if (en) "runs" else "kpl",
                         detail = if (en) {
                             "At 4.2h per 42.2 km. Your knees are grateful."
                         } else {
-                            "4,2 h / 42,2 km tahdilla. Polvet kiittävät ettei ollut."
+                            "4,2 h / 42,2 km -tahdilla. Polvet kiittävät, ettei tarvinnut juosta."
                         },
                         toneTriple = infoTriple,
                         accentTileHex = accentHex
@@ -1053,12 +1066,12 @@ internal object CareerEasterEggHelper {
                         text = if (en) {
                             "Calculated purely for fun from your local archive — not valid for taxes or union negotiations."
                         } else {
-                            "Laskettu arkistostasi pilke silmäkulmassa — ei kelpaa verottajalle eikä TES-neuvotteluihin."
+                            "Laskettu arkistostasi pilke silmäkulmassa – ei kelpaa verottajalle eikä TES-neuvotteluihin."
                         }
                         setTextColor(mutedColor)
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
                         gravity = Gravity.CENTER
-                        setPadding(dp(12), dp(2), dp(12), dp(6))
+                        setPadding(context.dp(12), context.dp(2), context.dp(12), context.dp(6))
                         alpha = 0.85f
                     }
                 )

@@ -336,7 +336,7 @@ internal fun NativeShiftsView.showShiftSearchSheet() {
             else -> true
         }
 
-        fun matchesRangeScope(start: LocalDate, end: LocalDate): Boolean = when (selectedScope) {
+        fun matchesRangeScope(end: LocalDate): Boolean = when (selectedScope) {
             "UPCOMING" -> !end.isBefore(today)
             "PAST" -> end.isBefore(today)
             else -> true
@@ -445,7 +445,7 @@ internal fun NativeShiftsView.showShiftSearchSheet() {
                 val filteredReqs = loadedRequestsList.filter { item ->
                     val sDate = item.dateFrom ?: return@filter false
                     val eDate = item.dateTo ?: sDate
-                    matchesRangeScope(sDate, eDate)
+                    matchesRangeScope(eDate)
                 }.let { list ->
                     if (selectedScope == "UPCOMING") list.sortedBy { it.dateFrom ?: LocalDate.MAX }
                     else list.sortedByDescending { it.dateFrom ?: LocalDate.MIN }
@@ -506,7 +506,7 @@ internal fun NativeShiftsView.showShiftSearchSheet() {
             var sat = effectiveStart.with(TemporalAdjusters.nextOrSame(DayOfWeek.SATURDAY))
             while (!sat.isAfter(effectiveHorizon)) {
                 val sun = sat.plusDays(1)
-                if (matchesRangeScope(sat, sun)) {
+                if (matchesRangeScope(sun)) {
                     val satYm = YearMonth.from(sat)
                     val sunYm = YearMonth.from(sun)
                     val satPeriod = resolvePeriodRange(sat, anchorMonday)
@@ -586,7 +586,7 @@ internal fun NativeShiftsView.showShiftSearchSheet() {
             if (rsTail != null && runLen >= 3) {
                 streaks.add(Triple(rsTail, endBound, runLen))
             }
-            val scoped = streaks.filter { (s, e, _) -> matchesRangeScope(s, e) }
+            val scoped = streaks.filter { (_, e, _) -> matchesRangeScope(e) }
             val ordered = if (selectedScope == "UPCOMING") scoped else scoped.asReversed()
             for ((s, e, len) in ordered.take(maxListRows)) {
                 val dowS = weekdaysShort[s.dayOfWeek.value - 1]
@@ -612,7 +612,7 @@ internal fun NativeShiftsView.showShiftSearchSheet() {
                     cnt++
                     j++
                 }
-                if (cnt >= 2 && matchesRangeScope(s, e)) {
+                if (cnt >= 2 && matchesRangeScope(e)) {
                     chains.add(Triple(s, e, cnt))
                 }
                 i = j
@@ -697,7 +697,7 @@ internal fun NativeShiftsView.showShiftSearchSheet() {
                         break
                     }
                 }
-                if (matchesRangeScope(startEntry.key, endDate)) {
+                if (matchesRangeScope(endDate)) {
                     val title = if (startEntry.key == endDate) {
                         startEntry.key.format(FMT_DATE_SINGLE)
                     } else {
@@ -715,7 +715,7 @@ internal fun NativeShiftsView.showShiftSearchSheet() {
                 .filter { item ->
                     val fromD = item.dateFrom ?: return@filter false
                     val toD = item.dateTo ?: fromD
-                    matchesRangeScope(fromD, toD)
+                    matchesRangeScope(toD)
                 }
                 .let { list ->
                     if (selectedScope == "UPCOMING") list.sortedBy { it.dateFrom ?: LocalDate.MAX }

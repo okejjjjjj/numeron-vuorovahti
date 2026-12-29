@@ -69,12 +69,12 @@ class BackgroundSyncWorker(
             ShiftReminderReceiver.syncRequestsAndNotify(appContext, baseUrl)
         }
         val nowBulMs = System.currentTimeMillis()
-        val lastBulMs = prefs.getLong("last_bg_bulletins_sync_ms", 0L)
+        val lastBulMs = prefs.getLong(PrefKeys.LAST_BG_BULLETINS_SYNC_MS, 0L)
         if (lastBulMs <= 0L || (nowBulMs - lastBulMs) >= 12L * 60L * 60L * 1000L) {
             try {
                 val fetchedBuls = NumeronBulletinsApi.fetchBulletins(appContext)
                 if (fetchedBuls != null) {
-                    prefs.edit().putLong("last_bg_bulletins_sync_ms", nowBulMs).apply()
+                    prefs.edit().putLong(PrefKeys.LAST_BG_BULLETINS_SYNC_MS, nowBulMs).apply()
                 }
             } catch (_: Exception) {
             }
@@ -97,7 +97,7 @@ class BackgroundSyncWorker(
 
         if (syncResult != null) {
             val changePartition = if (needShifts) {
-                val previousShifts = if (!syncCalendar && notifyShiftChanges) {
+                val previousShifts = if ((!syncCalendar || calId == null) && notifyShiftChanges) {
                     CalendarSyncHelper.loadCachedShifts(appContext)
                 } else {
                     null

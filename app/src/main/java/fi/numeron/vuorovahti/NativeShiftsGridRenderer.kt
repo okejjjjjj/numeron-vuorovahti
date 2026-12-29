@@ -180,6 +180,55 @@ internal fun NativeShiftsView.renderCalendarGridInternal() {
     val otherAbsBgColor = UiStyleHelper.parseColorCached(UiStyleHelper.otherAbsenceBadgeBgHex(context))
     val otherAbsFgColor = UiStyleHelper.parseColorCached(UiStyleHelper.otherAbsenceBadgeFgHex())
 
+    val monthHasBonusPayoutBanner = ShiftAllowanceHelper.isHolidayBonusPayoutMonth(context, ym)
+    if (monthHasBonusPayoutBanner) {
+        val (pBg, pBd, pFg) = UiStyleHelper.positiveColors(context)
+        val pFgColor = UiStyleHelper.parseColorCached(pFg)
+        val bonusBanner = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = UiStyleHelper.rippleHairlineBg(context, pBg, 10f, strokeHex = pBd)
+            setPadding(dp(10), dp(6), dp(10), dp(6))
+            setOnClickListener {
+                UiStyleHelper.performTickHaptic(it)
+                val mName = NativeShiftsView.getMonthsFull(context)[ym.monthValue - 1]
+                showAllowanceBottomSheet("$mName ${ym.year}", lastMonthAllowance)
+            }
+        }
+        bonusBanner.addView(
+            View(context).apply {
+                background = UiStyleHelper.ovalBg(pFg)
+            },
+            LayoutParams(dp(7), dp(7)).apply { marginEnd = dp(8) }
+        )
+        bonusBanner.addView(
+            TextView(context).apply {
+                text = DemoModeHelper.str(context, R.string.month_bonus_banner_title)
+                setTextColor(pFgColor)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                setTypeface(typeface, Typeface.BOLD)
+            },
+            LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(8) }
+        )
+        bonusBanner.addView(
+            TextView(context).apply {
+                text = DemoModeHelper.str(context, R.string.month_bonus_banner_action)
+                setTextColor(pFgColor)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                setTypeface(typeface, Typeface.BOLD)
+            }
+        )
+        gridContainer.addView(
+            bonusBanner,
+            LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                topMargin = dp(2)
+                bottomMargin = dp(6)
+                marginStart = dp(2)
+                marginEnd = dp(2)
+            }
+        )
+    }
+
     // Pehmeä viikonpäiväotsikkorivi ilman raskaita ristikon pystyviivoja
     val headerRow = LinearLayout(context).apply {
         orientation = HORIZONTAL
@@ -459,6 +508,75 @@ internal fun NativeShiftsView.renderCalendarGridInternal() {
                 }
             }
             periodContent.addView(topLine, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+
+            val workPctMismatch = if (pStats.shiftCount > 0) {
+                ShiftAllowanceHelper.detectPeriodWorkPercentMismatch(
+                    context = context,
+                    periodStart = periodStart,
+                    periodEnd = periodEnd,
+                    totalWorkedMinutes = pStats.totalMinutes,
+                    dayMap = combinedMap,
+                    periodBalance = periodBalance,
+                    availableMonths = availableMonths
+                )
+            } else {
+                null
+            }
+            if (workPctMismatch != null) {
+                val (wBg, wBd, wFg) = UiStyleHelper.warningColors(context)
+                val wFgColor = UiStyleHelper.parseColorCached(wFg)
+                val mismatchRow = LinearLayout(context).apply {
+                    orientation = HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    background = UiStyleHelper.rippleHairlineBg(context, wBg, 7f, strokeHex = wBd)
+                    setPadding(dp(7), dp(3), dp(7), dp(3))
+                    setOnClickListener {
+                        UiStyleHelper.performTickHaptic(it)
+                        val fullRangeStr = "${periodStart.format(NativeShiftsView.FMT_DATE_SINGLE)} – ${periodEnd.format(NativeShiftsView.FMT_DATE_SINGLE)}"
+                        val fullTitle = DemoModeHelper.str(context, R.string.list_period_header, pNum.number, pNum.year, fullRangeStr)
+                        ShiftSummaryCardsHelper.showPeriodWorkPercentDialog(
+                            context = context,
+                            periodLabel = fullTitle,
+                            periodStart = periodStart,
+                            suggestedPercent = workPctMismatch.suggestedPercent
+                        ) {
+                            renderCalendarGridIfChanged(forceRender = true)
+                        }
+                    }
+                }
+                mismatchRow.addView(
+                    TextView(context).apply {
+                        text = DemoModeHelper.str(
+                            context,
+                            R.string.period_work_pct_grid_hint,
+                            workPctMismatch.suggestedPercent,
+                            workPctMismatch.configuredPercent
+                        )
+                        setTextColor(wFgColor)
+                        UiStyleHelper.applyCappedTextSize(this, 9.5f)
+                        setTypeface(typeface, Typeface.BOLD)
+                        maxLines = 1
+                        ellipsize = TextUtils.TruncateAt.END
+                        UiStyleHelper.applyTabularNums(this)
+                    },
+                    LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(6) }
+                )
+                mismatchRow.addView(
+                    TextView(context).apply {
+                        text = DemoModeHelper.str(context, R.string.period_work_pct_change_btn)
+                        setTextColor(wFgColor)
+                        UiStyleHelper.applyCappedTextSize(this, 9.5f)
+                        setTypeface(typeface, Typeface.BOLD)
+                        maxLines = 1
+                    }
+                )
+                periodContent.addView(
+                    mismatchRow,
+                    LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                        topMargin = dp(4)
+                    }
+                )
+            }
 
             periodBar.addView(periodContent, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
             val periodArrow = ImageView(context).apply {
@@ -1542,17 +1660,31 @@ internal fun NativeShiftsView.renderCalendarGridInternal() {
     // Kaksiosainen kuukausikooste + SOTE-TES lisälaskenta tai pelkät toiveet / tyhjä tila
     val sumPrimaryColor = UiStyleHelper.parseColorCached(UiStyleHelper.textPrimaryHex(context))
     val sumMutedColor = UiStyleHelper.parseColorCached(UiStyleHelper.textMutedHex(context))
+    val monthVacDays = ShiftAllowanceHelper.collectAnnualVacationDatesInRange(firstOfMonth, lastOfMonth, combinedMap).size
+    val hasMonthlySalary = ShiftAllowanceHelper.hasMonthlySalaryForDate(context, lastOfMonth)
+    val monthHasBonusPayout = ShiftAllowanceHelper.isHolidayBonusPayoutMonth(context, ym)
+    val canShowMonthVacEstimate = hasMonthlySalary && (monthVacDays > 0 || monthHasBonusPayout)
+    lastMonthCanShowVacEstimate = canShowMonthVacEstimate
+
     if (shiftCount > 0) {
         lastMonthAllowance = ShiftAllowanceHelper.computeRangeAllowances(firstOfMonth, lastOfMonth, combinedMap)
         lastMonthRequestCount = 0
         val hoursStr = ScheduleShareHelper.formatHours(totalMinutes, en)
         val breakdown = formatShiftBreakdown(morningCount, eveningCount, nightCount)
+        val vacPart = if (monthVacDays > 0) {
+            if (monthVacDays == 1) DemoModeHelper.str(context, R.string.vac_day_one)
+            else DemoModeHelper.str(context, R.string.vac_day_many, monthVacDays)
+        } else {
+            ""
+        }
+        val bonusPart = if (monthHasBonusPayout) DemoModeHelper.str(context, R.string.month_bonus_badge_short) else ""
+        val subCombined = listOf(breakdown, vacPart, bonusPart).filter { it.isNotBlank() }.joinToString(" • ")
 
         val shiftWord = DemoModeHelper.str(context, if (shiftCount == 1) R.string.shift_word_one else R.string.shift_word_many)
         txtSummaryMain.text = "$shiftCount $shiftWord  •  $hoursStr h"
         txtSummaryMain.setTextColor(sumPrimaryColor)
-        if (breakdown.isNotEmpty()) {
-            txtSummarySub.text = breakdown
+        if (subCombined.isNotEmpty()) {
+            txtSummarySub.text = subCombined
             txtSummarySub.visibility = View.VISIBLE
         } else {
             txtSummarySub.visibility = View.GONE
@@ -1567,29 +1699,77 @@ internal fun NativeShiftsView.renderCalendarGridInternal() {
     } else {
         lastMonthAllowance = null
         val monthReqs = ShiftSummaryCardsHelper.collectRangeRequests(context, firstOfMonth, lastOfMonth, combinedMap)
-        if (monthReqs.isNotEmpty()) {
-            lastMonthRequestCount = monthReqs.size
-            txtSummaryMain.text = if (monthReqs.size == 1) {
-                DemoModeHelper.str(context, R.string.req_count_one)
-            } else {
-                DemoModeHelper.str(context, R.string.req_count_many, monthReqs.size)
+        lastMonthRequestCount = monthReqs.size
+        if (canShowMonthVacEstimate || monthReqs.isNotEmpty()) {
+            val mainParts = ArrayList<String>(3)
+            if (monthVacDays > 0) {
+                mainParts.add(
+                    if (monthVacDays == 1) DemoModeHelper.str(context, R.string.vac_day_one)
+                    else DemoModeHelper.str(context, R.string.vac_day_many, monthVacDays)
+                )
             }
+            if (monthHasBonusPayout) {
+                mainParts.add(
+                    DemoModeHelper.str(
+                        context,
+                        if (monthVacDays > 0) R.string.month_bonus_badge_short else R.string.yearly_vac_bonus_label
+                    )
+                )
+            }
+            if (monthReqs.isNotEmpty()) {
+                mainParts.add(
+                    if (monthReqs.size == 1) DemoModeHelper.str(context, R.string.req_count_one)
+                    else DemoModeHelper.str(context, R.string.req_count_many, monthReqs.size)
+                )
+            }
+            txtSummaryMain.text = mainParts.joinToString("  •  ")
             txtSummaryMain.setTextColor(sumPrimaryColor)
-            val reqBreakdown = ShiftSummaryCardsHelper.formatRequestStatusBreakdown(context, monthReqs)
-            if (reqBreakdown.isNotEmpty()) {
-                txtSummarySub.text = reqBreakdown
+            val reqBreakdown = if (monthReqs.isNotEmpty()) {
+                ShiftSummaryCardsHelper.formatRequestStatusBreakdown(context, monthReqs)
+            } else {
+                ""
+            }
+            val subText = when {
+                reqBreakdown.isNotEmpty() -> reqBreakdown
+                monthHasBonusPayout && monthVacDays > 0 -> DemoModeHelper.str(context, R.string.month_vac_summary_sub)
+                monthHasBonusPayout -> DemoModeHelper.str(context, R.string.month_bonus_summary_sub)
+                canShowMonthVacEstimate -> DemoModeHelper.str(context, R.string.month_vac_only_summary_sub)
+                else -> ""
+            }
+            if (subText.isNotEmpty()) {
+                txtSummarySub.text = subText
                 txtSummarySub.visibility = View.VISIBLE
             } else {
                 txtSummarySub.visibility = View.GONE
             }
-            txtSummaryHint.text = DemoModeHelper.str(context, R.string.nav_requests)
+            txtSummaryHint.text = DemoModeHelper.str(
+                context,
+                when {
+                    monthHasBonusPayout && monthVacDays == 0 -> R.string.month_bonus_badge_short
+                    canShowMonthVacEstimate && !monthHasBonusPayout -> R.string.month_vac_only_summary_hint
+                    canShowMonthVacEstimate -> R.string.month_vac_summary_hint
+                    else -> R.string.nav_requests
+                }
+            )
             txtSummaryHint.visibility = View.VISIBLE
             sumArrow.visibility = View.VISIBLE
             monthSummaryCard.isClickable = true
             monthSummaryCard.background = UiStyleHelper.rippleHairlineBg(context, cardHex, 16f)
             monthSummaryCard.visibility = View.VISIBLE
+        } else if (monthVacDays > 0) {
+            txtSummaryMain.text = if (monthVacDays == 1) {
+                DemoModeHelper.str(context, R.string.vac_day_one)
+            } else {
+                DemoModeHelper.str(context, R.string.vac_day_many, monthVacDays)
+            }
+            txtSummaryMain.setTextColor(sumPrimaryColor)
+            txtSummarySub.visibility = View.GONE
+            txtSummaryHint.visibility = View.GONE
+            sumArrow.visibility = View.GONE
+            monthSummaryCard.isClickable = false
+            monthSummaryCard.background = UiStyleHelper.hairlineBg(context, cardHex, 16f)
+            monthSummaryCard.visibility = View.VISIBLE
         } else {
-            lastMonthRequestCount = 0
             txtSummaryMain.text = DemoModeHelper.str(context, R.string.shifts_month_empty)
             txtSummaryMain.setTextColor(sumMutedColor)
             txtSummarySub.visibility = View.GONE

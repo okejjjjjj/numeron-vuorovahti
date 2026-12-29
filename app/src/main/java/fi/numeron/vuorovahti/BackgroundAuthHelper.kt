@@ -62,7 +62,7 @@ object BackgroundAuthHelper {
         val fp = computeCredentialFingerprint(baseUrl, username, password)
         if (blockedCredentialFingerprint == fp) return true
         val storedFp = context.numeronPrefs()
-            .getString("failed_auth_fingerprint", "")
+            .getString(PrefKeys.FAILED_AUTH_FINGERPRINT, "")
             .orEmpty()
         if (storedFp == fp) {
             blockedCredentialFingerprint = fp
@@ -93,9 +93,10 @@ object BackgroundAuthHelper {
         lastAuthBaseUrl = ""
         context.numeronPrefs()
             .edit()
-            .putString("failed_auth_fingerprint", fp)
-            .putString("failed_auth_message", reason)
+            .putString(PrefKeys.FAILED_AUTH_FINGERPRINT, fp)
+            .putString(PrefKeys.FAILED_AUTH_MESSAGE, reason)
             .putLong(PrefKeys.LAST_VALID_SESSION_MS, 0L)
+            .remove(PrefKeys.SERVER_SESSION_EXPIRY_MS)
             .apply()
     }
 
@@ -107,11 +108,12 @@ object BackgroundAuthHelper {
             context.numeronPrefs()
                 .edit()
                 .putLong(PrefKeys.LAST_VALID_SESSION_MS, 0L)
-                .remove("failed_auth_fingerprint")
-                .remove("failed_auth_message")
+                .remove(PrefKeys.SERVER_SESSION_EXPIRY_MS)
+                .remove(PrefKeys.FAILED_AUTH_FINGERPRINT)
+                .remove(PrefKeys.FAILED_AUTH_MESSAGE)
                 .remove(PrefKeys.BULLETINS_WIDGET_BASE_URL)
                 .remove(PrefKeys.BULLETINS_WIDGET_ID)
-                .remove("bulletins_widget_url")
+                .remove(PrefKeys.BULLETINS_WIDGET_URL)
                 .remove(PrefKeys.BULLETINS_WIDGET_CHECKED_MS)
                 .remove("hidden_bulletin_fps")
                 .remove("last_seen_bulletin_fp")
@@ -121,6 +123,7 @@ object BackgroundAuthHelper {
             NumeronApiClient.clearStampPanelCaches(context)
             NumeronRequestsApi.clearFormTemplateCache(context)
             NativeBulletinsSheet.clearDemoState()
+            ShiftSyncCoordinator.clearAttemptedUnitEnrichCache()
         }
     }
 

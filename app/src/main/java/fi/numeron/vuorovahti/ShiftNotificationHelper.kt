@@ -24,8 +24,10 @@ import androidx.core.content.ContextCompat
 import java.util.concurrent.ConcurrentHashMap
 import java.time.Instant
 import java.time.ZoneId
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /**
  * Ilmoituskanavat, muistutus- ja turvavahti-ilmoitukset, Android 16+ Live Updates -kortit
@@ -400,7 +402,7 @@ internal object ShiftNotificationHelper {
             if (showLiveCountdownInPill) {
                 // Kevyt prosessinsisäinen korutiinitickeri 5 min ikkunaan: ei kuluta AlarmManager-kiintiötä
                 // ja päivittää pillerin heti, kun näyttö on päällä tai herää unesta.
-                val tickerJob = AppCoroutines.launchIo {
+                val tickerJob = AppCoroutines.ioScope.launch(start = CoroutineStart.LAZY) {
                     while (true) {
                         val waitMs = nextUpdateMs - System.currentTimeMillis()
                         if (waitMs <= 0L) break
@@ -410,7 +412,7 @@ internal object ShiftNotificationHelper {
                         !ShiftReminderReceiver.canPostPromotedNotifications(appCtx)
                     ) {
                         cancelLivePillUpdateAlarm(appCtx, notifId)
-                        return@launchIo
+                        return@launch
                     }
                     val nmCheck = appCtx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
                     val stillActive = try {
@@ -420,7 +422,7 @@ internal object ShiftNotificationHelper {
                     }
                     if (!stillActive) {
                         cancelLivePillUpdateAlarm(appCtx, notifId)
-                        return@launchIo
+                        return@launch
                     }
                     postLiveUpdateStampNotification(
                         context = appCtx,
@@ -437,6 +439,7 @@ internal object ShiftNotificationHelper {
                     )
                 }
                 livePillTickers.put(notifId, tickerJob)?.cancel()
+                tickerJob.start()
             } else {
                 livePillTickers.remove(notifId)?.cancel()
             }

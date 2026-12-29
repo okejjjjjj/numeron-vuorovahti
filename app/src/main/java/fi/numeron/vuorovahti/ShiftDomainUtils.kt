@@ -60,6 +60,20 @@ internal object ShiftDomainUtils {
 
     val MONTH_CACHE_FILE_REGEX = Regex("^vv_month_(\\d{4})_(\\d{1,2})\\.json$")
     val LEADING_NUMS_REGEX = Regex("^\\d+\\s*")
+    private val GENERIC_SHIFT_PLACEHOLDER_REGEX = Regex(
+        "^(?:\\d+\\s+)?(?:työ(?:tä|vuoroa?)?|vuoroa?|töitä|works?|shifts?|arbeten?|pass)$",
+        RegexOption.IGNORE_CASE
+    )
+
+    /**
+     * Tunnistaa Numeronin kuukausinäkymän tiivistetyn monivuoropäivän yleisnimikkeen
+     * (esim. "2 työtä", "työtä", "2 works", "2 shifts"), joka ei ole oikea toimipiste.
+     */
+    fun isGenericShiftPlaceholder(raw: String?): Boolean {
+        val cleaned = raw?.trim()?.replace(MULTI_SPACE_REGEX, " ").orEmpty()
+        if (cleaned.isEmpty()) return false
+        return GENERIC_SHIFT_PLACEHOLDER_REGEX.matches(cleaned)
+    }
     private val NON_ALNUM_REGEX = Regex("[^a-zåäö0-9]+")
     val MULTI_SPACE_REGEX = Regex("\\s+")
     private val UNIT_SEGMENT_SPLIT_REGEX = Regex("(?:\\s+[-–—]\\s+|[/,;|•·()]+)")
@@ -308,8 +322,9 @@ internal object ShiftDomainUtils {
         // norm -> Triple(näyttöteksti, esiintymiskerrat, sanojen määrä)
         val counts = LinkedHashMap<String, Triple<String, Int, Int>>()
         for (rawLoc in locations) {
+            if (isGenericShiftPlaceholder(rawLoc)) continue
             val cleanFull = rawLoc.replace(LEADING_NUMS_REGEX, "").trim()
-            if (cleanFull.length < 2) continue
+            if (cleanFull.length < 2 || isGenericShiftPlaceholder(cleanFull)) continue
 
             val perShift = LinkedHashMap<String, Pair<String, Int>>()
 
@@ -448,8 +463,9 @@ internal object ShiftDomainUtils {
         if (homeTokens.isEmpty()) return false
 
         val candidates = candidatesRaw
+            .filterNot { isGenericShiftPlaceholder(it) }
             .map { normalizeUnitToken(it) }
-            .filter { it.isNotEmpty() }
+            .filter { it.isNotEmpty() && !isGenericShiftPlaceholder(it) }
         if (candidates.isEmpty()) return false
 
         val matchesHome = candidates.any { cand ->
@@ -838,6 +854,9 @@ internal object ShiftDomainUtils {
             else -> "other"
         }
     }
+
+    fun demoScopedPrefKey(context: Context, baseKey: String): String =
+        if (DemoModeHelper.isDemoEnabled(context)) "demo_$baseKey" else baseKey
 
     fun loadCachedOrDemoWorkShifts(context: Context): List<WorkShift> {
         return if (DemoModeHelper.isDemoEnabled(context)) {

@@ -31,7 +31,6 @@ import android.view.MotionEvent
 import android.view.ViewOutlineProvider
 import android.widget.EditText
 import android.widget.HorizontalScrollView
-import android.graphics.Color
 import android.os.Build
 import android.text.TextUtils
 import androidx.core.widget.doOnTextChanged
@@ -294,8 +293,10 @@ class NativeRequestsView(
             setOnClickListener {
                 if (currentFilter != filterKey) {
                     UiStyleHelper.performTickHaptic(it)
+                    val slideDir = if (filterKey == "old") 1 else -1
                     currentFilter = filterKey
                     updateFilterStyles(animate = true)
+                    animateFilterSlide(slideDir)
                     loadRequests(forceNetwork = false, fromSwipe = false)
                 }
             }
@@ -325,11 +326,30 @@ class NativeRequestsView(
         btnFilterOld.text = DemoModeHelper.str(context, R.string.ui_257e3942)
     }
 
+    private fun animateFilterSlide(direction: Int) {
+        listContainer.animate().cancel()
+        if (!UiStyleHelper.areAnimationsEnabled(context)) {
+            listContainer.translationX = 0f
+            listContainer.alpha = 1f
+            return
+        }
+        val shift = dp(24).toFloat() * direction
+        listContainer.translationX = shift
+        listContainer.alpha = 0.35f
+        listContainer.animate()
+            .translationX(0f)
+            .alpha(1f)
+            .setDuration(150L)
+            .start()
+    }
+
     private fun selectFilterBySwipe(targetFilter: String, sourceView: View) {
         if (targetFilter != currentFilter) {
             UiStyleHelper.performTickHaptic(sourceView)
+            val slideDir = if (targetFilter == "old") 1 else -1
             currentFilter = targetFilter
             updateFilterStyles(animate = true)
+            animateFilterSlide(slideDir)
             loadRequests(forceNetwork = false, fromSwipe = false)
         }
     }

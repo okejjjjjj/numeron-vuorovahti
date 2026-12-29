@@ -2,7 +2,6 @@ package fi.numeron.vuorovahti
 
 import android.content.Context
 import android.content.res.ColorStateList
-import android.graphics.Color
 import android.graphics.Typeface
 import android.text.TextUtils
 import android.util.TypedValue
@@ -131,6 +130,7 @@ class NativeShiftsView(
     private var swipeDownY: Float = 0f
     internal var lastMonthAllowance: ShiftAllowanceSummary? = null
     internal var lastMonthRequestCount: Int = 0
+    internal var lastMonthCanShowVacEstimate: Boolean = false
     private val isSyncingCalendarFromShifts = AtomicBoolean(false)
     private var lastShownChangesFingerprint: String = ""
 
@@ -382,7 +382,9 @@ class NativeShiftsView(
         )
         monthSummaryCard.setOnClickListener {
             val summary = lastMonthAllowance
-            if (summary == null && lastMonthRequestCount <= 0) return@setOnClickListener
+            if (summary == null && lastMonthRequestCount <= 0 && !lastMonthCanShowVacEstimate) {
+                return@setOnClickListener
+            }
             val mName = getMonthsFull(context)[displayedMonth.monthValue - 1]
             showAllowanceBottomSheet("$mName ${displayedMonth.year}", summary)
         }
@@ -535,6 +537,11 @@ class NativeShiftsView(
 
     private fun animateMonthSlide(direction: Int) {
         gridContainer.animate().cancel()
+        if (!UiStyleHelper.areAnimationsEnabled(context)) {
+            gridContainer.translationX = 0f
+            gridContainer.alpha = 1f
+            return
+        }
         val shift = dp(24).toFloat() * direction
         gridContainer.translationX = shift
         gridContainer.alpha = 0.35f
@@ -583,8 +590,8 @@ class NativeShiftsView(
         if (DemoModeHelper.isDemoEnabled(context)) return
         if (UrlNormalizer.getSavedBaseUrl(context).isBlank()) return
         val prefs = context.numeronPrefs()
-        if (prefs.getBoolean("cal_actual_times_info_shown", false)) return
-        prefs.edit().putBoolean("cal_actual_times_info_shown", true).apply()
+        if (prefs.getBoolean(PrefKeys.CAL_ACTUAL_TIMES_INFO_SHOWN, false)) return
+        prefs.edit().putBoolean(PrefKeys.CAL_ACTUAL_TIMES_INFO_SHOWN, true).apply()
 
         val root = LinearLayout(context).apply {
             orientation = VERTICAL
@@ -950,13 +957,37 @@ class NativeShiftsView(
         var anyChanged = false
         val mergedDays = LinkedHashMap<LocalDate, CalendarDisplayDay>(fresh.days.size)
         for ((date, day) in fresh.days) {
-            val prevAbsences = previous.days[date]?.absences.orEmpty()
-            if (day.absences.isEmpty() || prevAbsences.isEmpty()) {
-                mergedDays[date] = day
+            val prevDay = previous.days[date]
+            val prevAbsences = prevDay?.absences.orEmpty()
+            var dayChanged = false
+            var workingDay = day
+
+            // Säilytetään jo /Calendar/List-näkymästä rikastetut oikeat työpisteet, jos tuore
+            // kuukausinäkymä palautti monivuoropäivälle pelkän "2 työtä" -tiivistelmän.
+            val freshMissingLoc = workingDay.shifts.isNotEmpty() && workingDay.shifts.any {
+                it.location.isBlank() || ShiftDomainUtils.isGenericShiftPlaceholder(it.location)
+            }
+            val prevShifts = prevDay?.shifts.orEmpty()
+            val prevHasRealLocs = prevShifts.isNotEmpty() && prevShifts.all {
+                it.location.isNotBlank() && !ShiftDomainUtils.isGenericShiftPlaceholder(it.location)
+            }
+            if (freshMissingLoc && prevHasRealLocs) {
+                val freshSpanStart = workingDay.shifts.minOf { it.startMinutes }
+                val freshSpanEnd = workingDay.shifts.maxOf { it.endMinutes }
+                val prevSpanStart = prevShifts.minOf { it.startMinutes }
+                val prevSpanEnd = prevShifts.maxOf { it.endMinutes }
+                if (freshSpanStart == prevSpanStart && freshSpanEnd == prevSpanEnd) {
+                    workingDay = workingDay.copy(shifts = prevShifts)
+                    dayChanged = true
+                }
+            }
+
+            if (workingDay.absences.isEmpty() || prevAbsences.isEmpty()) {
+                if (dayChanged) anyChanged = true
+                mergedDays[date] = workingDay
                 continue
             }
-            var dayChanged = false
-            val updatedAbs = day.absences.map { freshAbs ->
+            val updatedAbs = workingDay.absences.map { freshAbs ->
                 if (ShiftDomainUtils.parseAbsenceTimeRange(freshAbs.title) != null) {
                     freshAbs
                 } else {
@@ -977,9 +1008,9 @@ class NativeShiftsView(
             }
             if (dayChanged) {
                 anyChanged = true
-                mergedDays[date] = day.copy(absences = updatedAbs)
+                mergedDays[date] = workingDay.copy(absences = updatedAbs)
             } else {
-                mergedDays[date] = day
+                mergedDays[date] = workingDay
             }
         }
         return if (anyChanged) fresh.copy(days = mergedDays) else fresh
@@ -987,56 +1018,81 @@ class NativeShiftsView(
 
     internal fun mergeDayListAbsencesFromWeek(entries: List<DayListEntry>) {
         if (entries.isEmpty() || DemoModeHelper.isDemoEnabled(context)) return
-        val entriesWithTimedAbs = entries.filter { entry ->
-            entry.absences.any { ShiftDomainUtils.parseAbsenceTimeRange(it.title) != null }
+        val relevantEntries = entries.filter { entry ->
+            entry.absences.any { ShiftDomainUtils.parseAbsenceTimeRange(it.title) != null } ||
+                entry.shifts.any { it.location.isNotBlank() && !ShiftDomainUtils.isGenericShiftPlaceholder(it.location) }
         }
-        if (entriesWithTimedAbs.isEmpty()) return
+        if (relevantEntries.isEmpty()) return
 
         val appCtx = context.applicationContext
-        val byMonth = entriesWithTimedAbs.groupBy { YearMonth.from(it.date) }
+        val byMonth = relevantEntries.groupBy { YearMonth.from(it.date) }
         scope.launch {
             val updatedMonths = withContext(Dispatchers.IO) {
                 val result = LinkedHashMap<YearMonth, MonthDisplayData>()
                 for ((targetYm, monthEntries) in byMonth) {
-                    val existing = getMemoryMonth(targetYm)?.first
-                        ?: NumeronCacheStore.loadMonthDisplayCache(appCtx, targetYm.year, targetYm.monthValue)
-                        ?: continue
+                    val diskExisting = NumeronCacheStore.loadMonthDisplayCache(appCtx, targetYm.year, targetYm.monthValue)
+                    val archivedExisting = if (diskExisting == null) {
+                        YearlyArchiveStore.loadArchivedMonth(appCtx, targetYm.year, targetYm.monthValue)
+                    } else {
+                        null
+                    }
+                    val existing = getMemoryMonth(targetYm)?.first ?: diskExisting ?: archivedExisting ?: continue
+                    val saveToArchiveOnly = (diskExisting == null && archivedExisting != null)
                     var monthChanged = false
                     val newDays = LinkedHashMap<LocalDate, CalendarDisplayDay>(existing.days)
                     for (entry in monthEntries) {
                         val day = newDays[entry.date] ?: continue
-                        val timedList = entry.absences.filter { ShiftDomainUtils.parseAbsenceTimeRange(it.title) != null }
-                        if (timedList.isEmpty()) continue
                         var dayChanged = false
-                        val usedTimedIdx = HashSet<Int>()
-                        val newAbs = day.absences.map { oldAbs ->
-                            if (ShiftDomainUtils.parseAbsenceTimeRange(oldAbs.title) != null) {
-                                oldAbs
-                            } else {
-                                val oldBase = ShiftDomainUtils.stripAnyAbsenceTimePrefix(oldAbs.title).lowercase()
-                                val matchIdx = timedList.indices.firstOrNull { idx ->
-                                    idx !in usedTimedIdx && (
-                                        ShiftDomainUtils.stripAnyAbsenceTimePrefix(timedList[idx].title).lowercase() == oldBase ||
-                                            (ShiftDomainUtils.isPartialAbsence(oldAbs.title) && ShiftDomainUtils.isPartialAbsence(timedList[idx].title))
-                                        )
-                                }
-                                if (matchIdx != null) {
-                                    usedTimedIdx.add(matchIdx)
-                                    dayChanged = true
-                                    oldAbs.copy(title = timedList[matchIdx].title)
-                                } else {
+                        var nextShifts = day.shifts
+                        var nextAbs = day.absences
+
+                        val hasMissingShiftLoc = day.shifts.isNotEmpty() && day.shifts.any {
+                            it.location.isBlank() || ShiftDomainUtils.isGenericShiftPlaceholder(it.location)
+                        }
+                        val entryHasRealShiftLoc = entry.shifts.isNotEmpty() && entry.shifts.any {
+                            it.location.isNotBlank() && !ShiftDomainUtils.isGenericShiftPlaceholder(it.location)
+                        }
+                        if (hasMissingShiftLoc && entryHasRealShiftLoc) {
+                            nextShifts = entry.shifts
+                            dayChanged = true
+                        }
+
+                        val timedList = entry.absences.filter { ShiftDomainUtils.parseAbsenceTimeRange(it.title) != null }
+                        if (timedList.isNotEmpty() && day.absences.isNotEmpty()) {
+                            val usedTimedIdx = HashSet<Int>()
+                            nextAbs = day.absences.map { oldAbs ->
+                                if (ShiftDomainUtils.parseAbsenceTimeRange(oldAbs.title) != null) {
                                     oldAbs
+                                } else {
+                                    val oldBase = ShiftDomainUtils.stripAnyAbsenceTimePrefix(oldAbs.title).lowercase()
+                                    val matchIdx = timedList.indices.firstOrNull { idx ->
+                                        idx !in usedTimedIdx && (
+                                            ShiftDomainUtils.stripAnyAbsenceTimePrefix(timedList[idx].title).lowercase() == oldBase ||
+                                                (ShiftDomainUtils.isPartialAbsence(oldAbs.title) && ShiftDomainUtils.isPartialAbsence(timedList[idx].title))
+                                            )
+                                    }
+                                    if (matchIdx != null) {
+                                        usedTimedIdx.add(matchIdx)
+                                        dayChanged = true
+                                        oldAbs.copy(title = timedList[matchIdx].title)
+                                    } else {
+                                        oldAbs
+                                    }
                                 }
                             }
                         }
                         if (dayChanged) {
                             monthChanged = true
-                            newDays[entry.date] = day.copy(absences = newAbs)
+                            newDays[entry.date] = day.copy(shifts = nextShifts, absences = nextAbs)
                         }
                     }
                     if (monthChanged) {
                         val updated = existing.copy(days = newDays)
-                        NumeronCacheStore.saveMonthDisplayCache(appCtx, updated)
+                        if (saveToArchiveOnly) {
+                            YearlyArchiveStore.archiveMonth(appCtx, updated, onlyCompletedPast = true)
+                        } else {
+                            NumeronCacheStore.saveMonthDisplayCache(appCtx, updated)
+                        }
                         result[targetYm] = updated
                     }
                 }
@@ -1076,7 +1132,10 @@ class NativeShiftsView(
                 ShiftDomainUtils.parseAbsenceTimeRange(a.title) == null &&
                     (day.shifts.isNotEmpty() || ShiftDomainUtils.isPartialAbsence(a.title))
             }
-            if (needsTime) {
+            val needsShiftUnit = day.shifts.any {
+                it.location.isBlank() || ShiftDomainUtils.isGenericShiftPlaceholder(it.location)
+            }
+            if (needsTime || needsShiftUnit) {
                 candidateWeeks.add(day.date.with(DayOfWeek.MONDAY))
             }
         }
@@ -1746,7 +1805,7 @@ class NativeShiftsView(
 
     private fun renderCalendarGrid() = renderCalendarGridInternal()
 
-    private fun showAllowanceBottomSheet(
+    internal fun showAllowanceBottomSheet(
         periodTitle: String,
         summary: ShiftAllowanceSummary?,
         onDismissReturn: (() -> Unit)? = null
@@ -1766,7 +1825,10 @@ class NativeShiftsView(
                     showAllowanceBottomSheet(periodTitle, summary, onDismissReturn)
                 }
             },
-            onDismissReturn = onDismissReturn
+            onDismissReturn = onDismissReturn,
+            onSalaryUpdated = {
+                renderCalendarGridIfChanged(forceRender = true)
+            }
         )
     }
 

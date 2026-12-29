@@ -1,6 +1,5 @@
 package fi.numeron.vuorovahti
 
-import android.graphics.Color
 import android.graphics.Typeface
 import android.util.TypedValue
 import android.view.Gravity
@@ -22,7 +21,9 @@ import java.time.YearMonth
 import java.time.temporal.ChronoUnit
 import android.content.Context
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.withContext
 import android.widget.ProgressBar
 import android.text.TextUtils
 import android.content.res.ColorStateList
@@ -219,6 +220,120 @@ internal fun NativeShiftsView.buildPeriodSummaryContent(
             )
         }
     }
+    var reloadAllowCardFn: (() -> Unit)? = null
+    var reloadVacCardFn: (() -> Unit)? = null
+    var refreshWorkPctPillFn: (() -> Unit)? = null
+    if (ShiftAllowanceHelper.hasMonthlySalaryForDate(context, periodEnd)) {
+        val (iBg, iBd, iFg) = UiStyleHelper.infoColors(context)
+        val (wBg, wBd, wFg) = UiStyleHelper.warningColors(context)
+        val secondaryColor = UiStyleHelper.parseColorCached(UiStyleHelper.textSecondaryHex(context))
+        val infoFgColor = UiStyleHelper.parseColorCached(iFg)
+        val warnFgColor = UiStyleHelper.parseColorCached(wFg)
+        val accentColor = UiStyleHelper.parseColorCached(UiStyleHelper.accentHex(context))
+        val availMonthsForMismatch = LinkedHashSet<String>().apply {
+            if (currentMonthLoaded) add(displayedMonth.toString())
+            addAll(adjacentLoadedMonths)
+        }
+        var currentMismatch: PeriodWorkPercentMismatch? = null
+
+        val workPctRow = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(10), dp(7), dp(10), dp(7))
+        }
+        val workPctTextCol = LinearLayout(context).apply { orientation = VERTICAL }
+        val tvWorkPctLabel = TextView(context).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setTypeface(typeface, Typeface.BOLD)
+            UiStyleHelper.applyTabularNums(this)
+        }
+        val tvWorkPctHint = TextView(context).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            setPadding(0, dp(2), 0, 0)
+            visibility = View.GONE
+            UiStyleHelper.applyTabularNums(this)
+        }
+        workPctTextCol.addView(tvWorkPctLabel)
+        workPctTextCol.addView(tvWorkPctHint)
+        val tvWorkPctAction = TextView(context).apply {
+            text = DemoModeHelper.str(context, R.string.period_work_pct_change_btn)
+            setTextColor(accentColor)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            setTypeface(typeface, Typeface.BOLD)
+        }
+        workPctRow.addView(workPctTextCol, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(8) })
+        workPctRow.addView(tvWorkPctAction)
+
+        fun refreshWorkPctRow() {
+            val ov = ShiftAllowanceHelper.getPeriodWorkPercentOverride(context, periodStart)
+            val resolved = ov ?: ShiftAllowanceHelper.resolveBaseWorkTimePercentForDate(context, periodStart)
+            val mismatch = if (stats.shiftCount > 0) {
+                ShiftAllowanceHelper.detectPeriodWorkPercentMismatch(
+                    context = context,
+                    periodStart = periodStart,
+                    periodEnd = periodEnd,
+                    totalWorkedMinutes = stats.totalMinutes,
+                    dayMap = combinedMap,
+                    periodBalance = periodBalance,
+                    availableMonths = availMonthsForMismatch.takeIf { it.isNotEmpty() }
+                )
+            } else {
+                null
+            }
+            currentMismatch = mismatch
+            if (ov != null) {
+                tvWorkPctLabel.text = DemoModeHelper.str(context, R.string.period_work_pct_pill_override, resolved)
+                tvWorkPctLabel.setTextColor(infoFgColor)
+                tvWorkPctHint.visibility = View.GONE
+                workPctRow.background = UiStyleHelper.rippleHairlineBg(context, iBg, 9f, strokeHex = iBd)
+                tvWorkPctAction.setTextColor(infoFgColor)
+            } else if (mismatch != null) {
+                tvWorkPctLabel.text = DemoModeHelper.str(context, R.string.period_work_pct_pill_default, resolved)
+                tvWorkPctLabel.setTextColor(warnFgColor)
+                tvWorkPctHint.text = DemoModeHelper.str(
+                    context,
+                    R.string.period_work_pct_dialog_mismatch_sub,
+                    ScheduleShareHelper.formatHours(mismatch.actualMinutes, en),
+                    mismatch.suggestedPercent
+                )
+                tvWorkPctHint.setTextColor(warnFgColor)
+                tvWorkPctHint.visibility = View.VISIBLE
+                workPctRow.background = UiStyleHelper.rippleHairlineBg(context, wBg, 9f, strokeHex = wBd)
+                tvWorkPctAction.setTextColor(warnFgColor)
+            } else {
+                tvWorkPctLabel.text = DemoModeHelper.str(context, R.string.period_work_pct_pill_default, resolved)
+                tvWorkPctLabel.setTextColor(secondaryColor)
+                tvWorkPctHint.visibility = View.GONE
+                workPctRow.background = UiStyleHelper.rippleHairlineBg(context, btnBg, 9f)
+                tvWorkPctAction.setTextColor(accentColor)
+            }
+            workPctRow.visibility = if (ShiftAllowanceHelper.hasMonthlySalaryForDate(context, periodEnd)) View.VISIBLE else View.GONE
+        }
+        refreshWorkPctPillFn = ::refreshWorkPctRow
+        refreshWorkPctRow()
+
+        workPctRow.setOnClickListener {
+            UiStyleHelper.performTickHaptic(it)
+            ShiftSummaryCardsHelper.showPeriodWorkPercentDialog(
+                context = context,
+                periodLabel = cardTitleText,
+                periodStart = periodStart,
+                suggestedPercent = currentMismatch?.suggestedPercent
+            ) {
+                refreshWorkPctRow()
+                reloadAllowCardFn?.invoke()
+                reloadVacCardFn?.invoke()
+                onRefreshParent?.invoke()
+            }
+        }
+        summaryBox.addView(
+            workPctRow,
+            LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                topMargin = dp(8)
+            }
+        )
+    }
+
     root.addView(
         summaryBox,
         LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
@@ -343,7 +458,7 @@ internal fun NativeShiftsView.buildPeriodSummaryContent(
                 setOnClickListener { showBalanceConfirmDialog(isRemove = false) }
             }
             val btnClearBase = Button(context).apply {
-                val (negBg, negBd, negFg) = UiStyleHelper.negativeColors(context)
+                val (_, _, negFg) = UiStyleHelper.negativeColors(context)
                 text = DemoModeHelper.str(context, R.string.ui_00da0f83)
                 isAllCaps = false
                 setTextColor(UiStyleHelper.parseColorCached(negFg))
@@ -411,16 +526,94 @@ internal fun NativeShiftsView.buildPeriodSummaryContent(
         )
     }
 
-    // SOTE-TES haittatyölisäerittely 3 viikon jaksolta
+    // SOTE-TES haittatyölisäerittely ja ylityöarvio 3 viikon jaksolta
     val periodAllow = ShiftAllowanceHelper.computeRangeAllowances(periodStart, periodEnd, combinedMap)
     if (periodAllow.shiftCount > 0) {
-        val allowBox = ShiftSummaryCardsHelper.buildAllowanceCardView(context, periodAllow, referenceDate = periodEnd, rangeStart = periodStart, rangeEnd = periodEnd)
+        val allowBoxHost = LinearLayout(context).apply { orientation = VERTICAL }
+        fun populateAllowHost() {
+            allowBoxHost.removeAllViews()
+            val allowBox = ShiftSummaryCardsHelper.buildAllowanceCardView(
+                context = context,
+                summary = periodAllow,
+                referenceDate = periodEnd,
+                rangeStart = periodStart,
+                rangeEnd = periodEnd,
+                dayMap = combinedMap,
+                periodBalance = periodBalance,
+                onSalaryChanged = {
+                    refreshWorkPctPillFn?.invoke()
+                    reloadVacCardFn?.invoke()
+                    onRefreshParent?.invoke()
+                }
+            )
+            allowBoxHost.addView(
+                allowBox,
+                LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
+            )
+        }
+        reloadAllowCardFn = ::populateAllowHost
+        populateAllowHost()
         root.addView(
-            allowBox,
+            allowBoxHost,
             LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
                 bottomMargin = dp(12)
             }
         )
+    }
+
+    val periodVacCount = ShiftAllowanceHelper.collectAnnualVacationDatesInRange(periodStart, periodEnd, combinedMap).size
+    if (periodVacCount > 0 && ShiftAllowanceHelper.hasMonthlySalaryForDate(context, periodEnd)) {
+        val periodVacHost = LinearLayout(context).apply {
+            orientation = VERTICAL
+            visibility = View.GONE
+        }
+        root.addView(periodVacHost, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        val appCtxVac = context.applicationContext
+        fun loadPeriodVacCard() {
+            scope.launch {
+                val est = withContext(Dispatchers.IO) {
+                    YearlyReportExtrasHelper.computeRangeVacationPayEstimate(
+                        context = appCtxVac,
+                        rangeStart = periodStart,
+                        rangeEnd = periodEnd,
+                        dayMap = combinedMap
+                    )
+                }
+                if (!isStillActive()) return@launch
+                periodVacHost.removeAllViews()
+                val card = ShiftSummaryCardsHelper.buildRangeVacationCardView(
+                    context = context,
+                    vacEst = est,
+                    vacDaysCount = periodVacCount,
+                    rangeStart = periodStart,
+                    rangeEnd = periodEnd,
+                    showHolidayBonus = false,
+                    onEditSalary = {
+                        refreshWorkPctPillFn?.invoke()
+                        reloadAllowCardFn?.invoke()
+                        loadPeriodVacCard()
+                        onRefreshParent?.invoke()
+                    }
+                )
+                if (card != null) {
+                    periodVacHost.addView(
+                        card,
+                        LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                            bottomMargin = dp(12)
+                        }
+                    )
+                    periodVacHost.visibility = View.VISIBLE
+                } else {
+                    periodVacHost.visibility = View.GONE
+                }
+            }
+        }
+        reloadVacCardFn = ::loadPeriodVacCard
+        periodVacHost.post {
+            if (isStillActive()) {
+                loadPeriodVacCard()
+            }
+        }
     }
 
     val periodReqBox = ShiftSummaryCardsHelper.buildRequestsSummaryCardView(
@@ -444,9 +637,27 @@ internal fun NativeShiftsView.buildPeriodSummaryContent(
         )
     }
 
-    val canLoadOtherRequests = stats.shiftCount == 0 &&
-        !periodEnd.isBefore(LocalDate.now()) &&
+    val isUnpublishedUpcomingPeriod = stats.shiftCount == 0 && !periodEnd.isBefore(LocalDate.now())
+    val canCheckPeriodConflicts = isUnpublishedUpcomingPeriod && CalendarSyncHelper.isConflictCheckEnabled(context)
+    val periodConflictHost = if (canCheckPeriodConflicts) {
+        LinearLayout(context).apply {
+            orientation = VERTICAL
+            visibility = View.GONE
+        }.also { host ->
+            root.addView(
+                host,
+                LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
+            )
+        }
+    } else {
+        null
+    }
+
+    val canLoadOtherRequests = isUnpublishedUpcomingPeriod &&
         (DemoModeHelper.isDemoEnabled(context) || UrlNormalizer.getSavedBaseUrl(context).isNotBlank())
+
+    var needOtherReqAsyncFetch = false
+    var bindOtherRequestsCallback: ((PeriodOtherRequestsSummary?) -> Unit)? = null
 
     if (canLoadOtherRequests) {
         val otherReqHost = LinearLayout(context).apply {
@@ -663,13 +874,8 @@ internal fun NativeShiftsView.buildPeriodSummaryContent(
             )
             otherReqHost.addView(loadRow, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
 
-            val fetchJob = scope.launch {
-                val fetched = NumeronApiClient.fetchPeriodOtherRequests(context, periodStart, periodEnd)
-                if (isStillActive()) {
-                    bindOtherRequestsCard(fetched)
-                }
-            }
-            onJobCreated?.invoke(fetchJob)
+            needOtherReqAsyncFetch = true
+            bindOtherRequestsCallback = ::bindOtherRequestsCard
         }
 
         root.addView(
@@ -678,6 +884,58 @@ internal fun NativeShiftsView.buildPeriodSummaryContent(
                 bottomMargin = dp(12)
             }
         )
+    }
+
+    if (needOtherReqAsyncFetch || periodConflictHost != null) {
+        val appCtxPeriod = context.applicationContext
+        val periodAsyncJob = scope.launch {
+            if (needOtherReqAsyncFetch) {
+                launch {
+                    val fetched = NumeronApiClient.fetchPeriodOtherRequests(context, periodStart, periodEnd)
+                    if (isStillActive()) {
+                        bindOtherRequestsCallback?.invoke(fetched)
+                    }
+                }
+            }
+            if (periodConflictHost != null) {
+                launch conflictJob@{
+                    val summary = NativeBulletinsSheet.loadPeriodConflictsSummary(
+                        appCtx = appCtxPeriod,
+                        rangeStart = periodStart,
+                        rangeEnd = periodEnd
+                    )
+                    if (!isStillActive() || summary.conflicts.isEmpty()) return@conflictJob
+                    periodConflictHost.removeAllViews()
+                    val card = NativeBulletinsSheet.buildPeriodConflictsCardView(
+                        context = context,
+                        summary = summary,
+                        onConflictClick = { ev, existingReq ->
+                            if (!isDocked) onBeforeChildNavigation?.invoke()
+                            val reqView = (context as? MainActivity)?.ensureNativeRequestsViewForRequest()
+                            if (reqView != null) {
+                                reqView.openRequestFormSheet(
+                                    requestId = existingReq?.id?.takeIf { id -> id > 0 },
+                                    preselectedDate = ev.date,
+                                    preselectedTypeId = null
+                                )
+                            } else {
+                                openTargetFromRequest(ev.date) {
+                                    onReturnAfterChild?.invoke()
+                                }
+                            }
+                        }
+                    )
+                    periodConflictHost.addView(
+                        card,
+                        LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                            bottomMargin = dp(12)
+                        }
+                    )
+                    periodConflictHost.visibility = View.VISIBLE
+                }
+            }
+        }
+        onJobCreated?.invoke(periodAsyncJob)
     }
 
     if (stats.shiftCount > 0) {

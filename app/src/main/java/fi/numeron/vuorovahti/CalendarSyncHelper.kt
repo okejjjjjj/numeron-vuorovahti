@@ -886,17 +886,45 @@ object CalendarSyncHelper {
         val endMs: Long
     )
 
+    fun isConflictCheckEnabled(context: Context): Boolean {
+        if (DemoModeHelper.isDemoEnabled(context)) return false
+        return context.numeronPrefs().getBoolean(PrefKeys.CONFLICT_CALENDAR_CHECK_ENABLED, false)
+    }
+
+    fun getConflictCalendarIds(context: Context): Set<Long> {
+        val raw = context.numeronPrefs()
+            .getStringSet(PrefKeys.CONFLICT_CALENDAR_IDS, emptySet())
+            .orEmpty()
+        val ids = LinkedHashSet<Long>()
+        for (item in raw) {
+            item.trim().toLongOrNull()?.takeIf { it > 0L }?.let { ids.add(it) }
+        }
+        return ids
+    }
+
+    fun saveConflictCalendarIds(context: Context, ids: Set<Long>) {
+        val clean = ids.filter { it > 0L }.mapTo(LinkedHashSet()) { it.toString() }
+        val editor = context.numeronPrefs().edit()
+        if (clean.isEmpty()) {
+            editor.remove(PrefKeys.CONFLICT_CALENDAR_IDS)
+        } else {
+            editor.putStringSet(PrefKeys.CONFLICT_CALENDAR_IDS, clean)
+        }
+        editor.apply()
+    }
+
     fun findConflictsInRange(
         context: Context,
         rangeStart: LocalDate,
         rangeEnd: LocalDate,
-        calendarIdOverride: Long? = null
+        calendarIdsOverride: Set<Long>? = null
     ): List<CalendarConflictEvent> {
         if (rangeEnd.isBefore(rangeStart)) return emptyList()
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CALENDAR) != PackageManager.PERMISSION_GRANTED) {
             return emptyList()
         }
-        val calId = calendarIdOverride ?: getTargetCalendarId(context) ?: return emptyList()
+        val calIds = (calendarIdsOverride ?: getConflictCalendarIds(context)).filter { it > 0L }
+        if (calIds.isEmpty()) return emptyList()
         val zone = ZoneId.systemDefault()
         val userTag = getUserTag(context)
 
@@ -921,8 +949,9 @@ object CalendarSyncHelper {
             CalendarContract.Instances.ALL_DAY,
             CalendarContract.Instances.STATUS
         )
-        val selection = "${CalendarContract.Instances.CALENDAR_ID} = ?"
-        val selectionArgs = arrayOf(calId.toString())
+        val placeholders = calIds.joinToString(",") { "?" }
+        val selection = "${CalendarContract.Instances.CALENDAR_ID} IN ($placeholders)"
+        val selectionArgs = calIds.map { it.toString() }.toTypedArray()
 
         val results = mutableListOf<CalendarConflictEvent>()
         val seenKeys = HashSet<String>()

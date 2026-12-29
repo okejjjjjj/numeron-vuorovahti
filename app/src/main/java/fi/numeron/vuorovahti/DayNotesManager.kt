@@ -221,17 +221,17 @@ object DayNotesManager {
         }
     }
 
-    fun exportNotesJson(context: Context): JSONObject {
-        val demo = isDemo(context)
+    fun exportNotesJson(context: Context, forceProduction: Boolean = false): JSONObject {
+        val demo = if (forceProduction) false else isDemo(context)
         return synchronized(lock) {
             ensureLoadedLocked(context, demo)
             buildNotesJsonLocked()
         }
     }
 
-    fun importNotesJson(context: Context, obj: JSONObject?): Int {
+    fun importNotesJson(context: Context, obj: JSONObject?, forceProduction: Boolean = false): Int {
         if (obj == null) return 0
-        val demo = isDemo(context)
+        val demo = if (forceProduction) false else isDemo(context)
         var imported = 0
         synchronized(lock) {
             ensureLoadedLocked(context, demo)
@@ -312,17 +312,17 @@ object DayNotesManager {
         }
     }
 
-    fun exportCompensationsJson(context: Context): JSONObject {
-        val demo = isDemo(context)
+    fun exportCompensationsJson(context: Context, forceProduction: Boolean = false): JSONObject {
+        val demo = if (forceProduction) false else isDemo(context)
         return synchronized(lock) {
             ensureCompLoadedLocked(context, demo)
             buildCompensationsJsonLocked()
         }
     }
 
-    fun importCompensationsJson(context: Context, obj: JSONObject?): Int {
+    fun importCompensationsJson(context: Context, obj: JSONObject?, forceProduction: Boolean = false): Int {
         if (obj == null) return 0
-        val demo = isDemo(context)
+        val demo = if (forceProduction) false else isDemo(context)
         var imported = 0
         synchronized(lock) {
             ensureCompLoadedLocked(context, demo)

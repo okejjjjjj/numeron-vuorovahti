@@ -8,7 +8,6 @@ import android.content.ContentUris
 import android.content.ContentValues
 import android.content.Context
 import android.content.res.ColorStateList
-import android.graphics.Color
 import android.graphics.Typeface
 import android.provider.CalendarContract
 import android.text.InputType
@@ -649,8 +648,6 @@ object CalendarChangeTracker {
 
     fun showManageChangesDialog(context: Context, onChanged: (() -> Unit)? = null) {
         val changes = getLastChanges(context)
-        fun dp(v: Int): Int = UiStyleHelper.dp(context, v)
-
         val themeCardAltHex = UiStyleHelper.cardAltHex(context)
         val accentColor = UiStyleHelper.parseColorCached(UiStyleHelper.accentHex(context))
         val textPrimaryColor = UiStyleHelper.parseColorCached(UiStyleHelper.textPrimaryHex(context))
@@ -659,12 +656,12 @@ object CalendarChangeTracker {
         val negativeColor = UiStyleHelper.parseColorCached(UiStyleHelper.negativeTextHex(context))
         val (infoBg, infoBd, infoFgHex) = UiStyleHelper.infoColors(context)
         val infoFgColor = UiStyleHelper.parseColorCached(infoFgHex)
-        val (negBg, negBd, negFgHex) = UiStyleHelper.negativeColors(context)
+        val (_, _, negFgHex) = UiStyleHelper.negativeColors(context)
         val negFgColor = UiStyleHelper.parseColorCached(negFgHex)
 
         val rootLayout = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(4), dp(20), dp(8))
+            setPadding(context.dp(20), context.dp(4), context.dp(20), context.dp(8))
         }
 
         val allLocalOnly = changes.isNotEmpty() && changes.none { it.calendarId != 0L }
@@ -685,7 +682,7 @@ object CalendarChangeTracker {
                 textSize = 16.5f
                 setTypeface(typeface, Typeface.BOLD)
                 setTextColor(textPrimaryColor)
-                setPadding(0, dp(3), 0, dp(12))
+                setPadding(0, context.dp(3), 0, context.dp(12))
             })
         }
 
@@ -695,7 +692,7 @@ object CalendarChangeTracker {
             val emptyBox = LinearLayout(context).apply {
                 orientation = LinearLayout.VERTICAL
                 background = UiStyleHelper.hairlineBg(context, themeCardAltHex, 14f)
-                setPadding(dp(16), dp(18), dp(16), dp(18))
+                setPadding(context.dp(16), context.dp(18), context.dp(16), context.dp(18))
             }
             emptyBox.addView(TextView(context).apply {
                 text = DemoModeHelper.str(context, R.string.ui_e5a23c35)
@@ -708,8 +705,8 @@ object CalendarChangeTracker {
                     LinearLayout.LayoutParams.MATCH_PARENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT
                 ).apply {
-                    topMargin = dp(10)
-                    bottomMargin = dp(12)
+                    topMargin = context.dp(10)
+                    bottomMargin = context.dp(12)
                 }
             )
         } else {
@@ -720,7 +717,7 @@ object CalendarChangeTracker {
                 )
                 setTextColor(textMutedColor)
                 textSize = 12.5f
-                setPadding(0, 0, 0, dp(10))
+                setPadding(0, 0, 0, context.dp(10))
             })
 
             for (item in changes) {
@@ -733,12 +730,12 @@ object CalendarChangeTracker {
                 val card = LinearLayout(context).apply {
                     orientation = LinearLayout.VERTICAL
                     background = UiStyleHelper.hairlineBg(context, themeCardAltHex, 14f)
-                    setPadding(dp(14), dp(12), dp(14), dp(12))
+                    setPadding(context.dp(14), context.dp(12), context.dp(14), context.dp(12))
                     layoutParams = LinearLayout.LayoutParams(
                         LinearLayout.LayoutParams.MATCH_PARENT,
                         LinearLayout.LayoutParams.WRAP_CONTENT
                     ).apply {
-                        bottomMargin = dp(10)
+                        bottomMargin = context.dp(10)
                     }
                 }
 
@@ -752,7 +749,7 @@ object CalendarChangeTracker {
                     letterSpacing = 0.06f
                     setTypeface(typeface, Typeface.BOLD)
                     setTextColor(badgeColor)
-                    setPadding(0, 0, 0, dp(4))
+                    setPadding(0, 0, 0, context.dp(4))
                 })
 
                 val bodyLines = formatChangeDisplay(context, item).substringAfter("] ").trim()
@@ -765,7 +762,7 @@ object CalendarChangeTracker {
 
                 val btnRow = LinearLayout(context).apply {
                     orientation = LinearLayout.HORIZONTAL
-                    setPadding(0, dp(10), 0, 0)
+                    setPadding(0, context.dp(10), 0, 0)
                 }
 
                 val btnEdit = Button(context).apply {
@@ -775,11 +772,11 @@ object CalendarChangeTracker {
                     setTypeface(typeface, Typeface.BOLD)
                     background = UiStyleHelper.rippleHairlineBg(context, infoBg, 10f, strokeHex = infoBd)
                     setTextColor(infoFgColor)
-                    setPadding(dp(12), dp(8), dp(12), dp(8))
+                    setPadding(context.dp(12), context.dp(8), context.dp(12), context.dp(8))
                     minHeight = 0
-                    minimumHeight = dp(38)
-                    layoutParams = LinearLayout.LayoutParams(0, dp(38), 1f).apply {
-                        marginEnd = dp(8)
+                    minimumHeight = context.dp(38)
+                    layoutParams = LinearLayout.LayoutParams(0, context.dp(38), 1f).apply {
+                        marginEnd = context.dp(8)
                     }
                 }
 
@@ -790,10 +787,10 @@ object CalendarChangeTracker {
                     setTypeface(typeface, Typeface.BOLD)
                     background = UiStyleHelper.dangerOutlineButtonBg(context, 10f)
                     setTextColor(negFgColor)
-                    setPadding(dp(12), dp(8), dp(12), dp(8))
+                    setPadding(context.dp(12), context.dp(8), context.dp(12), context.dp(8))
                     minHeight = 0
-                    minimumHeight = dp(38)
-                    layoutParams = LinearLayout.LayoutParams(0, dp(38), 1f)
+                    minimumHeight = context.dp(38)
+                    layoutParams = LinearLayout.LayoutParams(0, context.dp(38), 1f)
                 }
 
                 val isLocalOnly = item.calendarId == 0L
@@ -847,7 +844,7 @@ object CalendarChangeTracker {
 
         val actionRow = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
-            setPadding(0, dp(4), 0, 0)
+            setPadding(0, context.dp(4), 0, 0)
         }
 
         if (changes.any { it.calendarId != 0L }) {
@@ -858,7 +855,7 @@ object CalendarChangeTracker {
                 setTypeface(typeface, Typeface.BOLD)
                 background = UiStyleHelper.dangerOutlineButtonBg(context, 12f)
                 setTextColor(negFgColor)
-                setPadding(dp(12), dp(10), dp(12), dp(10))
+                setPadding(context.dp(12), context.dp(10), context.dp(12), context.dp(10))
                 setOnClickListener {
                     isEnabled = false
                     runAsyncThenUi(
@@ -878,7 +875,7 @@ object CalendarChangeTracker {
                     )
                 }
             }
-            actionRow.addView(btnRevertAll, LinearLayout.LayoutParams(0, dp(44), 1f).apply { marginEnd = dp(8) })
+            actionRow.addView(btnRevertAll, LinearLayout.LayoutParams(0, context.dp(44), 1f).apply { marginEnd = context.dp(8) })
         }
 
         val btnAccept = Button(context).apply {
@@ -895,7 +892,7 @@ object CalendarChangeTracker {
                 onChanged?.invoke()
             }
         }
-        actionRow.addView(btnAccept, LinearLayout.LayoutParams(0, dp(44), 1f))
+        actionRow.addView(btnAccept, LinearLayout.LayoutParams(0, context.dp(44), 1f))
         rootLayout.addView(actionRow, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
 
         val btnClose = Button(context).apply {
@@ -908,8 +905,8 @@ object CalendarChangeTracker {
         }
         rootLayout.addView(
             btnClose,
-            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(40)).apply {
-                topMargin = dp(6)
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, context.dp(40)).apply {
+                topMargin = context.dp(6)
             }
         )
 
@@ -923,14 +920,13 @@ object CalendarChangeTracker {
         item: CalendarChangeItem,
         onSaved: () -> Unit
     ) {
-        fun dp(v: Int): Int = UiStyleHelper.dp(context, v)
         val themeCardAltHex = UiStyleHelper.cardAltHex(context)
         val themeBtnHex = UiStyleHelper.headerCellHex(context)
         val accentColor = UiStyleHelper.parseColorCached(UiStyleHelper.accentHex(context))
 
         val layout = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(4), dp(20), dp(8))
+            setPadding(context.dp(20), context.dp(4), context.dp(20), context.dp(8))
         }
 
         layout.addView(TextView(context).apply {
@@ -939,21 +935,21 @@ object CalendarChangeTracker {
             letterSpacing = 0.06f
             setTypeface(typeface, Typeface.BOLD)
             setTextColor(accentColor)
-            setPadding(0, 0, 0, dp(10))
+            setPadding(0, 0, 0, context.dp(10))
         })
 
         val lblTitle = TextView(context).apply {
             text = DemoModeHelper.str(context, R.string.ui_2a219192)
             textSize = 12.5f
             setTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.textMutedHex(context)))
-            setPadding(dp(2), 0, 0, dp(5))
+            setPadding(context.dp(2), 0, 0, context.dp(5))
         }
         val inputTitle = EditText(context).apply {
             setText(item.title)
             inputType = InputType.TYPE_CLASS_TEXT
             background = UiStyleHelper.hairlineBg(context, themeCardAltHex, 12f)
             setTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.textPrimaryHex(context)))
-            setPadding(dp(12), dp(10), dp(12), dp(10))
+            setPadding(context.dp(12), context.dp(10), context.dp(12), context.dp(10))
             textSize = 14f
         }
 
@@ -962,7 +958,7 @@ object CalendarChangeTracker {
             isChecked = item.isAllDay
             setTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.textSoftHex(context)))
             buttonTintList = ColorStateList.valueOf(accentColor)
-            setPadding(dp(4), dp(12), 0, dp(12))
+            setPadding(context.dp(4), context.dp(12), 0, context.dp(12))
         }
 
         var selectedStart = if (item.isAllDay) {
@@ -984,13 +980,13 @@ object CalendarChangeTracker {
             btn.isAllCaps = false
             btn.textSize = 14f
             btn.setTypeface(btn.typeface, Typeface.BOLD)
-            btn.setPadding(dp(14), dp(11), dp(14), dp(11))
+            btn.setPadding(context.dp(14), context.dp(11), context.dp(14), context.dp(11))
             UiStyleHelper.applyTabularNums(btn)
             btn.layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply {
-                bottomMargin = dp(8)
+                bottomMargin = context.dp(8)
             }
         }
 
@@ -1064,7 +1060,7 @@ object CalendarChangeTracker {
 
         val footerBar = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
-            setPadding(0, dp(6), 0, 0)
+            setPadding(0, context.dp(6), 0, 0)
         }
 
         val btnCancel = Button(context).apply {
@@ -1072,7 +1068,7 @@ object CalendarChangeTracker {
             isAllCaps = false
             background = UiStyleHelper.rippleHairlineBg(context, themeBtnHex, 12f)
             setTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.textSecondaryHex(context)))
-            setPadding(dp(16), dp(10), dp(16), dp(10))
+            setPadding(context.dp(16), context.dp(10), context.dp(16), context.dp(10))
         }
 
         val btnSave = Button(context).apply {
@@ -1081,12 +1077,12 @@ object CalendarChangeTracker {
             setTypeface(typeface, Typeface.BOLD)
             background = UiStyleHelper.primaryButtonBg(context, 12f)
             setTextColor(UiStyleHelper.onAccentColor())
-            setPadding(dp(20), dp(10), dp(20), dp(10))
+            setPadding(context.dp(20), context.dp(10), context.dp(20), context.dp(10))
             UiStyleHelper.attachPressScale(this)
         }
 
-        footerBar.addView(btnCancel, LinearLayout.LayoutParams(0, dp(44), 1f).apply { marginEnd = dp(8) })
-        footerBar.addView(btnSave, LinearLayout.LayoutParams(0, dp(44), 1f))
+        footerBar.addView(btnCancel, LinearLayout.LayoutParams(0, context.dp(44), 1f).apply { marginEnd = context.dp(8) })
+        footerBar.addView(btnSave, LinearLayout.LayoutParams(0, context.dp(44), 1f))
         layout.addView(footerBar)
 
         val dialog = UiStyleHelper.createBottomSheetDialog(context, layout)

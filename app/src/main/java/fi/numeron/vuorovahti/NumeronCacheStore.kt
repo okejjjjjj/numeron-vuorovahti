@@ -385,7 +385,9 @@ internal object NumeronCacheStore {
                                 endText = s.optString("endText", ""),
                                 startMinutes = s.optInt("startMinutes", 0),
                                 endMinutes = s.optInt("endMinutes", 0),
-                                location = s.optString("location", ""),
+                                location = s.optString("location", "").let { loc ->
+                                    if (ShiftDomainUtils.isGenericShiftPlaceholder(loc)) "" else loc
+                                },
                                 shiftName = s.optString("shiftName", ""),
                                 role = s.optString("role", ""),
                                 rawTitle = s.optString("rawTitle", "")

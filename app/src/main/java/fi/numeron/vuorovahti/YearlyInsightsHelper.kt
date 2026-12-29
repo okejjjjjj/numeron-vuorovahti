@@ -152,36 +152,52 @@ object YearlyInsightsHelper {
         var d = periodStart
         while (!d.isAfter(periodEnd)) {
             val day = combinedMap[d]
-            val shifts = day?.shifts.orEmpty().sortedBy { it.startMinutes }
-            if (shifts.isNotEmpty()) {
+            val bundledShifts = ShiftDomainUtils.bundleConsecutiveDisplayShifts(day?.shifts.orEmpty())
+            if (bundledShifts.isNotEmpty()) {
                 curStreak++
                 if (curStreak > longestStreak) longestStreak = curStreak
                 if (d.dayOfWeek == DayOfWeek.SATURDAY || d.dayOfWeek == DayOfWeek.SUNDAY) {
                     workedWeekendDays++
                 }
                 var dayHasNight = false
-                for (sh in shifts) {
+                var dayFirstStartZdt: ZonedDateTime? = null
+                var dayLastEndZdt: ZonedDateTime? = null
+                for (bundled in bundledShifts) {
                     shiftCount++
-                    totalMinutes += ShiftDomainUtils.shiftDurationMinutes(d, sh)
-                    if (ShiftDomainUtils.classifyShift(sh) == ShiftDomainUtils.ShiftCategory.NIGHT) {
+                    if (ShiftDomainUtils.classifyShift(bundled.primary) == ShiftDomainUtils.ShiftCategory.NIGHT) {
                         nightCount++
                         dayHasNight = true
                     }
-                    if (checkOther && sh.location.isNotBlank() && ShiftDomainUtils.isOtherLocation(homeUnit, sh.location, sh.rawTitle)) {
-                        otherShiftCount++
-                        otherUnitsSet.add(ShiftDomainUtils.normalizeUnitToken(sh.location).ifBlank { sh.location.trim().lowercase() })
-                    }
-                    val (sZdt, eZdt) = ShiftDomainUtils.resolveShiftZonedBounds(d, sh.startMinutes, sh.endMinutes, zone)
-                    val prevE = prevEndZdt
-                    if (prevE != null) {
-                        val gapMins = Duration.between(prevE, sZdt).toMinutes()
-                        if (gapMins in 60L until 11L * 60L) {
-                            shortRestCount++
+                    var bundledHasOther = false
+                    for (part in bundled.parts) {
+                        totalMinutes += ShiftDomainUtils.shiftDurationMinutes(d, part)
+                        if (checkOther && part.location.isNotBlank() && ShiftDomainUtils.isOtherLocation(homeUnit, part.location, part.rawTitle)) {
+                            bundledHasOther = true
+                            otherUnitsSet.add(ShiftDomainUtils.normalizeUnitToken(part.location).ifBlank { part.location.trim().lowercase() })
+                        }
+                        val (sZdt, eZdt) = ShiftDomainUtils.resolveShiftZonedBounds(d, part.startMinutes, part.endMinutes, zone)
+                        if (dayFirstStartZdt == null || sZdt.isBefore(dayFirstStartZdt)) {
+                            dayFirstStartZdt = sZdt
+                        }
+                        if (dayLastEndZdt == null || eZdt.isAfter(dayLastEndZdt)) {
+                            dayLastEndZdt = eZdt
                         }
                     }
-                    if (prevEndZdt == null || eZdt.isAfter(prevEndZdt)) {
-                        prevEndZdt = eZdt
+                    if (bundledHasOther) {
+                        otherShiftCount++
                     }
+                }
+                val prevE = prevEndZdt
+                val firstS = dayFirstStartZdt
+                if (prevE != null && firstS != null) {
+                    val gapMins = Duration.between(prevE, firstS).toMinutes()
+                    if (gapMins in 60L until 11L * 60L) {
+                        shortRestCount++
+                    }
+                }
+                val lastE = dayLastEndZdt
+                if (lastE != null && (prevEndZdt == null || lastE.isAfter(prevEndZdt))) {
+                    prevEndZdt = lastE
                 }
                 if (dayHasNight) {
                     curNightStreak++
@@ -231,8 +247,6 @@ object YearlyInsightsHelper {
     }
 
     fun buildPeriodWorkloadCard(context: Context, info: PeriodWorkloadInfo): LinearLayout {
-        fun dp(v: Int): Int = context.dp(v)
-
         val altBg = UiStyleHelper.cardAltHex(context)
         val trackBg = UiStyleHelper.hairlineHex(context)
         val secondaryColor = UiStyleHelper.parseColorCached(UiStyleHelper.textSecondaryHex(context))
@@ -266,7 +280,7 @@ object YearlyInsightsHelper {
                 accentHex = pillFg,
                 strong = false
             )
-            setPadding(dp(14), dp(10), dp(14), dp(10))
+            setPadding(context.dp(14), context.dp(10), context.dp(14), context.dp(10))
         }
 
         val headerRow = LinearLayout(context).apply {
@@ -291,7 +305,7 @@ object YearlyInsightsHelper {
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
                 setTypeface(typeface, Typeface.BOLD)
                 background = UiStyleHelper.hairlineBg(context, pillBg, 99f, pillBd)
-                setPadding(dp(8), dp(2), dp(8), dp(2))
+                setPadding(context.dp(8), context.dp(2), context.dp(8), context.dp(2))
                 UiStyleHelper.applyTabularNums(this)
             }
         )
@@ -307,16 +321,16 @@ object YearlyInsightsHelper {
             View(context).apply {
                 background = UiStyleHelper.roundedBg(context, pillFg, UiStyleHelper.transparentHex(), 99f, 0)
             },
-            LayoutParams(0, dp(6), fillWeight)
+            LayoutParams(0, context.dp(6), fillWeight)
         )
         if (restWeight > 0f) {
-            track.addView(View(context), LayoutParams(0, dp(6), restWeight))
+            track.addView(View(context), LayoutParams(0, context.dp(6), restWeight))
         }
         card.addView(
             track,
-            LayoutParams(LayoutParams.MATCH_PARENT, dp(6)).apply {
-                topMargin = dp(8)
-                bottomMargin = dp(7)
+            LayoutParams(LayoutParams.MATCH_PARENT, context.dp(6)).apply {
+                topMargin = context.dp(8)
+                bottomMargin = context.dp(7)
             }
         )
 
@@ -447,8 +461,6 @@ object YearlyInsightsHelper {
      */
     fun buildRequestHitRateHeader(context: Context, stats: RequestHitStats): LinearLayout? {
         val pct = stats.hitPercent ?: return null
-        fun dp(v: Int): Int = context.dp(v)
-
         val (pillBg, pillBd, pillFg) = when {
             pct >= 75 -> UiStyleHelper.positiveColors(context)
             pct >= 45 -> UiStyleHelper.warningColors(context)
@@ -459,7 +471,7 @@ object YearlyInsightsHelper {
         val box = LinearLayout(context).apply {
             orientation = VERTICAL
             background = UiStyleHelper.hairlineBg(context, UiStyleHelper.cardHex(context), 10f)
-            setPadding(dp(10), dp(7), dp(10), dp(7))
+            setPadding(context.dp(10), context.dp(7), context.dp(10), context.dp(7))
         }
 
         val row = LinearLayout(context).apply {
@@ -487,7 +499,7 @@ object YearlyInsightsHelper {
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
                 setTypeface(typeface, Typeface.BOLD)
                 background = UiStyleHelper.hairlineBg(context, pillBg, 99f, pillBd)
-                setPadding(dp(8), dp(2), dp(8), dp(2))
+                setPadding(context.dp(8), context.dp(2), context.dp(8), context.dp(2))
                 UiStyleHelper.applyTabularNums(this)
             }
         )
@@ -495,7 +507,7 @@ object YearlyInsightsHelper {
 
         box.addView(
             buildRequestBreakdownBar(context, stats),
-            LayoutParams(LayoutParams.MATCH_PARENT, dp(5)).apply { topMargin = dp(6) }
+            LayoutParams(LayoutParams.MATCH_PARENT, context.dp(5)).apply { topMargin = context.dp(6) }
         )
         return box
     }
@@ -615,13 +627,14 @@ object YearlyInsightsHelper {
                         cursor = segEnd
                     }
                 }
-                val cats = day.shifts.map { ShiftDomainUtils.classifyShift(it) }
+                val bundledDay = ShiftDomainUtils.bundleConsecutiveDisplayShifts(day.shifts)
+                val cats = bundledDay.map { ShiftDomainUtils.classifyShift(it.primary) }
                 dayCodes[idx] = when {
                     ShiftDomainUtils.ShiftCategory.NIGHT in cats -> DAY_CODE_NIGHT
                     ShiftDomainUtils.ShiftCategory.EVENING in cats -> DAY_CODE_EVENING
                     else -> DAY_CODE_MORNING
                 }
-                val shTxt = day.shifts.joinToString(", ") { "${it.startText}–${it.endText}" }
+                val shTxt = bundledDay.joinToString(", ") { "${it.primary.startText}–${it.primary.endText}" }
                 dayLabels[idx] = "$datePrefix • $shTxt"
             } else if (day != null && day.absences.isNotEmpty()) {
                 val hasSick = day.absences.any { it.kind == "sick" }
@@ -670,8 +683,6 @@ object YearlyInsightsHelper {
         hourlyMinutes: IntArray
     ) {
         if (hourlyMinutes.size < 24 || hourlyMinutes.none { it > 0 }) return
-        fun dp(v: Int): Int = context.dp(v)
-
         val en = DemoModeHelper.isEnglish(context)
         val altBg = UiStyleHelper.cardAltHex(context)
         val accentHex = UiStyleHelper.accentHex(context)
@@ -697,7 +708,7 @@ object YearlyInsightsHelper {
         val clockHeader = LinearLayout(context).apply {
             orientation = HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, dp(2), 0, dp(6))
+            setPadding(0, context.dp(2), 0, context.dp(6))
         }
         clockHeader.addView(
             TextView(context).apply {
@@ -724,7 +735,7 @@ object YearlyInsightsHelper {
             orientation = HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             background = UiStyleHelper.hairlineBg(context, altBg, 12f)
-            setPadding(dp(12), dp(10), dp(12), dp(10))
+            setPadding(context.dp(12), context.dp(10), context.dp(12), context.dp(10))
         }
         val clockView = ShiftClock24hView(
             context = context,
@@ -744,7 +755,7 @@ object YearlyInsightsHelper {
                 }
             }
         )
-        clockCard.addView(clockView, LayoutParams(dp(146), dp(146)).apply { marginEnd = dp(12) })
+        clockCard.addView(clockView, LayoutParams(context.dp(146), context.dp(146)).apply { marginEnd = context.dp(12) })
 
         val mMins = (6..13).sumOf { hourlyMinutes[it] }
         val eMins = (14..21).sumOf { hourlyMinutes[it] }
@@ -756,7 +767,7 @@ object YearlyInsightsHelper {
             val pct = ((mins / totMins) * 100.0).roundToInt()
             val r = LinearLayout(context).apply {
                 orientation = VERTICAL
-                setPadding(0, dp(3), 0, dp(3))
+                setPadding(0, context.dp(3), 0, context.dp(3))
             }
             val top = LinearLayout(context).apply {
                 orientation = HORIZONTAL
@@ -766,7 +777,7 @@ object YearlyInsightsHelper {
                 View(context).apply {
                     background = UiStyleHelper.ovalBg(dotColor)
                 },
-                LayoutParams(dp(8), dp(8)).apply { marginEnd = dp(6) }
+                LayoutParams(context.dp(8), context.dp(8)).apply { marginEnd = context.dp(6) }
             )
             top.addView(
                 TextView(context).apply {
@@ -782,7 +793,7 @@ object YearlyInsightsHelper {
                     setTextColor(primaryColor)
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
                     setTypeface(typeface, Typeface.BOLD)
-                    setPadding(dp(14), dp(1), 0, 0)
+                    setPadding(context.dp(14), context.dp(1), 0, 0)
                     UiStyleHelper.applyTabularNums(this)
                 }
             )
@@ -796,11 +807,11 @@ object YearlyInsightsHelper {
                 text = DemoModeHelper.str(context, R.string.yearly_clock_tap_hint)
                 setTextColor(mutedColor)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
-                setPadding(0, dp(4), 0, 0)
+                setPadding(0, context.dp(4), 0, 0)
             }
         )
         clockCard.addView(sideCol, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
-        parent.addView(clockCard, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10) })
+        parent.addView(clockCard, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { bottomMargin = context.dp(10) })
     }
 
     fun appendYearlyInsightsSection(
@@ -809,8 +820,6 @@ object YearlyInsightsHelper {
         report: YearlyReportHelper.YearlyReportData,
         insights: YearlyInsightsData
     ) {
-        fun dp(v: Int): Int = context.dp(v)
-
         val en = DemoModeHelper.isEnglish(context)
         val altBg = UiStyleHelper.cardAltHex(context)
         val accentHex = UiStyleHelper.accentHex(context)
@@ -818,7 +827,6 @@ object YearlyInsightsHelper {
         val primaryColor = UiStyleHelper.parseColorCached(UiStyleHelper.textPrimaryHex(context))
         val secondaryColor = UiStyleHelper.parseColorCached(UiStyleHelper.textSecondaryHex(context))
         val mutedColor = UiStyleHelper.parseColorCached(UiStyleHelper.textMutedHex(context))
-        val animEnabled = UiStyleHelper.areAnimationsEnabled(context)
 
         val prefs = context.numeronPrefs()
         val (morningColor, eveningColor, nightColor) = UiStyleHelper.shiftCategoryColors(prefs)
@@ -836,7 +844,7 @@ object YearlyInsightsHelper {
             val mapHeader = LinearLayout(context).apply {
                 orientation = HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                setPadding(0, dp(2), 0, dp(6))
+                setPadding(0, context.dp(2), 0, context.dp(6))
             }
             mapHeader.addView(
                 TextView(context).apply {
@@ -864,7 +872,7 @@ object YearlyInsightsHelper {
             val mapCard = LinearLayout(context).apply {
                 orientation = VERTICAL
                 background = UiStyleHelper.hairlineBg(context, altBg, 12f)
-                setPadding(dp(10), dp(10), dp(10), dp(8))
+                setPadding(context.dp(10), context.dp(10), context.dp(10), context.dp(8))
             }
             val colorMapView = YearColorMapView(
                 context = context,
@@ -886,12 +894,12 @@ object YearlyInsightsHelper {
                     }
                 }
             )
-            mapCard.addView(colorMapView, LayoutParams(LayoutParams.MATCH_PARENT, dp(86)))
+            mapCard.addView(colorMapView, LayoutParams(LayoutParams.MATCH_PARENT, context.dp(86)))
 
             val legendRow = LinearLayout(context).apply {
                 orientation = HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                setPadding(0, dp(6), 0, 0)
+                setPadding(0, context.dp(6), 0, 0)
             }
             fun addLegendDot(dotCol: Int, labelRes: Int) {
                 legendRow.addView(
@@ -902,7 +910,7 @@ object YearlyInsightsHelper {
                             setColor(dotCol)
                         }
                     },
-                    LayoutParams(dp(8), dp(8)).apply { marginEnd = dp(4) }
+                    LayoutParams(context.dp(8), context.dp(8)).apply { marginEnd = context.dp(4) }
                 )
                 legendRow.addView(
                     TextView(context).apply {
@@ -910,7 +918,7 @@ object YearlyInsightsHelper {
                         setTextColor(mutedColor)
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
                     },
-                    LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(9) }
+                    LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply { marginEnd = context.dp(9) }
                 )
             }
             addLegendDot(morningColor, R.string.yearly_type_morning)
@@ -919,7 +927,7 @@ object YearlyInsightsHelper {
             addLegendDot(vacColor, R.string.colormap_legend_vacation)
             addLegendDot(sickColor, R.string.colormap_legend_sick)
             mapCard.addView(legendRow, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-            parent.addView(mapCard, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10) })
+            parent.addView(mapCard, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { bottomMargin = context.dp(10) })
         }
 
         // 3. Toiveiden osumaprosentti vuodelle
@@ -934,7 +942,7 @@ object YearlyInsightsHelper {
                         setTypeface(typeface, Typeface.BOLD)
                         isAllCaps = true
                         letterSpacing = 0.05f
-                        setPadding(0, dp(2), 0, dp(6))
+                        setPadding(0, context.dp(2), 0, context.dp(6))
                     }
                 )
                 val (pBg, pBd, pFg) = when {
@@ -946,7 +954,7 @@ object YearlyInsightsHelper {
                 val reqCard = LinearLayout(context).apply {
                     orientation = VERTICAL
                     background = UiStyleHelper.hairlineBg(context, altBg, 12f)
-                    setPadding(dp(12), dp(10), dp(12), dp(10))
+                    setPadding(context.dp(12), context.dp(10), context.dp(12), context.dp(10))
                 }
                 val top = LinearLayout(context).apply {
                     orientation = HORIZONTAL
@@ -959,10 +967,10 @@ object YearlyInsightsHelper {
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f)
                         setTypeface(typeface, Typeface.BOLD)
                         background = UiStyleHelper.hairlineBg(context, pBg, 10f, pBd)
-                        setPadding(dp(10), dp(4), dp(10), dp(4))
+                        setPadding(context.dp(10), context.dp(4), context.dp(10), context.dp(4))
                         UiStyleHelper.applyTabularNums(this)
                     },
-                    LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(12) }
+                    LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply { marginEnd = context.dp(12) }
                 )
                 val infoCol = LinearLayout(context).apply { orientation = VERTICAL }
                 val parts = ArrayList<String>(4)
@@ -1001,7 +1009,7 @@ object YearlyInsightsHelper {
                             )
                             setTextColor(mutedColor)
                             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-                            setPadding(0, dp(2), 0, 0)
+                            setPadding(0, context.dp(2), 0, 0)
                             UiStyleHelper.applyTabularNums(this)
                         }
                     )
@@ -1011,10 +1019,10 @@ object YearlyInsightsHelper {
                 if (rh.decided > 0) {
                     reqCard.addView(
                         buildRequestBreakdownBar(context, rh),
-                        LayoutParams(LayoutParams.MATCH_PARENT, dp(6)).apply { topMargin = dp(8) }
+                        LayoutParams(LayoutParams.MATCH_PARENT, context.dp(6)).apply { topMargin = context.dp(8) }
                     )
                 }
-                parent.addView(reqCard, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10) })
+                parent.addView(reqCard, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { bottomMargin = context.dp(10) })
             }
         }
 
@@ -1028,7 +1036,7 @@ object YearlyInsightsHelper {
                     setTypeface(typeface, Typeface.BOLD)
                     isAllCaps = true
                     letterSpacing = 0.05f
-                    setPadding(0, dp(2), 0, dp(6))
+                    setPadding(0, context.dp(2), 0, context.dp(6))
                 }
             )
             val perMonth = vol.totalChanges.toDouble() / vol.coveredMonths.coerceAtLeast(1).toDouble()
@@ -1053,7 +1061,7 @@ object YearlyInsightsHelper {
             val volCard = LinearLayout(context).apply {
                 orientation = VERTICAL
                 background = UiStyleHelper.hairlineBg(context, altBg, 12f)
-                setPadding(dp(12), dp(10), dp(12), dp(10))
+                setPadding(context.dp(12), context.dp(10), context.dp(12), context.dp(10))
             }
             val top = LinearLayout(context).apply {
                 orientation = HORIZONTAL
@@ -1076,7 +1084,7 @@ object YearlyInsightsHelper {
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
                     setTypeface(typeface, Typeface.BOLD)
                     background = UiStyleHelper.hairlineBg(context, vBg, 99f, vBd)
-                    setPadding(dp(8), dp(2), dp(8), dp(2))
+                    setPadding(context.dp(8), context.dp(2), context.dp(8), context.dp(2))
                 }
             )
             volCard.addView(top, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
@@ -1091,7 +1099,7 @@ object YearlyInsightsHelper {
                         text = parts.joinToString("  •  ")
                         setTextColor(secondaryColor)
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-                        setPadding(0, dp(4), 0, 0)
+                        setPadding(0, context.dp(4), 0, 0)
                         UiStyleHelper.applyTabularNums(this)
                     }
                 )
@@ -1102,11 +1110,11 @@ object YearlyInsightsHelper {
                     text = DemoModeHelper.str(context, R.string.yearly_volatility_avg_mo, perMoStr)
                     setTextColor(mutedColor)
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
-                    setPadding(0, dp(2), 0, 0)
+                    setPadding(0, context.dp(2), 0, 0)
                     UiStyleHelper.applyTabularNums(this)
                 }
             )
-            parent.addView(volCard, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10) })
+            parent.addView(volCard, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { bottomMargin = context.dp(10) })
         }
     }
 

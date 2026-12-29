@@ -82,7 +82,7 @@ internal object NumeronBulletinsApi {
                 prefs.edit()
                     .putString(PrefKeys.BULLETINS_WIDGET_BASE_URL, baseUrl)
                     .putInt(PrefKeys.BULLETINS_WIDGET_ID, widgetId)
-                    .putString("bulletins_widget_url", widgetUrl)
+                    .putString(PrefKeys.BULLETINS_WIDGET_URL, widgetUrl)
                     .putLong(PrefKeys.BULLETINS_WIDGET_CHECKED_MS, System.currentTimeMillis())
                     .apply()
                 return widgetId to widgetUrl
@@ -112,7 +112,7 @@ internal object NumeronBulletinsApi {
         val cachedBase = prefs.getString(PrefKeys.BULLETINS_WIDGET_BASE_URL, "").orEmpty()
         var widgetId = if (cachedBase == baseUrl) prefs.getInt(PrefKeys.BULLETINS_WIDGET_ID, 0) else 0
         var widgetUrl = if (cachedBase == baseUrl) {
-            prefs.getString("bulletins_widget_url", "/Widget/GetBulletinsData").orEmpty()
+            prefs.getString(PrefKeys.BULLETINS_WIDGET_URL, "/Widget/GetBulletinsData").orEmpty()
                 .ifBlank { "/Widget/GetBulletinsData" }
         } else {
             "/Widget/GetBulletinsData"

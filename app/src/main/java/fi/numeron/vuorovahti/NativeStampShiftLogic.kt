@@ -13,7 +13,6 @@ import java.time.Duration
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
-import android.graphics.drawable.GradientDrawable
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.DashPathEffect
@@ -38,33 +37,8 @@ import java.time.temporal.ChronoUnit
 internal fun NativeStampView.parseStampRowDateTime(row: StampHistoryRow): LocalDateTime? =
     ShiftDomainUtils.parseStampRowDateTime(row)
 
-internal fun NativeStampView.parseShiftBounds(shiftTimes: String, referenceInDt: LocalDateTime?): Pair<LocalDateTime, LocalDateTime>? {
-    val m = NativeStampView.SHIFT_BOUNDS_REGEX.find(shiftTimes) ?: return null
-    val sTime = try {
-        LocalTime.of(m.groupValues[1].toInt(), m.groupValues[2].toInt())
-    } catch (_: Exception) {
-        return null
-    }
-    val eTime = try {
-        LocalTime.of(m.groupValues[3].toInt(), m.groupValues[4].toInt())
-    } catch (_: Exception) {
-        return null
-    }
-    val baseDate = referenceInDt?.toLocalDate() ?: LocalDate.now()
-    var startDt = LocalDateTime.of(baseDate, sTime)
-    var endDt = LocalDateTime.of(if (eTime.isBefore(sTime)) baseDate.plusDays(1) else baseDate, eTime)
-    if (eTime.isBefore(sTime)) {
-        val refTime = referenceInDt?.toLocalTime() ?: LocalTime.now()
-        val refMin = refTime.hour * 60 + refTime.minute
-        val startMin = sTime.hour * 60 + sTime.minute
-        val endPlus2Min = eTime.hour * 60 + eTime.minute + 120
-        if (refMin < endPlus2Min && refMin < startMin - 60) {
-            startDt = startDt.minusDays(1)
-            endDt = endDt.minusDays(1)
-        }
-    }
-    return startDt to endDt
-}
+internal fun NativeStampView.parseShiftBounds(shiftTimes: String, referenceInDt: LocalDateTime?): Pair<LocalDateTime, LocalDateTime>? =
+    StampConfirmHelper.parseShiftBounds(shiftTimes, referenceInDt)
 
 internal fun NativeStampView.updateShiftProgressBar(state: StampingPageState, inDt: LocalDateTime?) {
     if (!state.nextDirection.equals("OUT", ignoreCase = true) || state.shiftTimes.isBlank()) {
@@ -1130,39 +1104,14 @@ internal fun NativeStampView.renderStampsTable(
 }
 
 internal fun NativeStampView.recentStampTimeLabel(): String? {
-    val nowMs = System.currentTimeMillis()
-    if (lastSuccessfulStampMs > 0L && (nowMs - lastSuccessfulStampMs) in 0L..(4L * 60_000L)) {
-        return Instant.ofEpochMilli(lastSuccessfulStampMs)
-            .atZone(ZoneId.systemDefault())
-            .toLocalTime()
-            .format(NativeStampView.FMT_TIME)
-    }
-    val latest = currentState?.latestStamps?.firstOrNull() ?: return null
-    val dt = parseStampRowDateTime(latest) ?: return null
-    val diffMins = Duration.between(dt, LocalDateTime.now()).toMinutes()
-    return if (diffMins in 0L..4L) dt.format(NativeStampView.FMT_TIME) else null
+    return StampConfirmHelper.detectRecentStampTime(
+        latestStamp = currentState?.latestStamps?.firstOrNull(),
+        lastSuccessfulStampMs = lastSuccessfulStampMs
+    )?.format(NativeStampView.FMT_TIME)
 }
 
-internal fun NativeStampView.findUpcomingShiftStartForClockIn(state: StampingPageState): LocalDateTime? {
-    val now = LocalDateTime.now()
-    val today = now.toLocalDate()
-    if (state.shiftTimes.isNotBlank()) {
-        val bounds = parseShiftBounds(state.shiftTimes, null)
-        if (bounds != null && now.isBefore(bounds.second)) {
-            return bounds.first
-        }
-    }
-    val shifts = cachedWorkShifts.orEmpty()
-    for (s in shifts) {
-        if (s.isAllDayLeave) continue
-        if ((s.start.toLocalDate() == today || (!now.isBefore(s.start.minusHours(4)) && now.isBefore(s.end))) &&
-            now.isBefore(s.end)
-        ) {
-            return s.start
-        }
-    }
-    return null
-}
+internal fun NativeStampView.findUpcomingShiftStartForClockIn(state: StampingPageState): LocalDateTime? =
+    StampConfirmHelper.findUpcomingShiftStartForClockIn(state.shiftTimes, cachedWorkShifts.orEmpty())
 
 internal fun NativeStampView.isClockInReadyWindow(state: StampingPageState): Boolean {
     val shiftStart = findUpcomingShiftStartForClockIn(state) ?: return false
@@ -1170,29 +1119,15 @@ internal fun NativeStampView.isClockInReadyWindow(state: StampingPageState): Boo
     return !now.isBefore(shiftStart.minusMinutes(90))
 }
 
-
 internal fun NativeStampView.findActiveShiftEndForClockOut(state: StampingPageState): LocalDateTime? {
     if (!state.nextDirection.equals("OUT", ignoreCase = true)) return null
     val latestIn = state.latestStamps.firstOrNull { it.isIn }
     val inDt = latestIn?.let { parseStampRowDateTime(it) }
-    val now = LocalDateTime.now()
-
-    var bounds = if (state.shiftTimes.isNotBlank()) parseShiftBounds(state.shiftTimes, inDt) else null
-    if (bounds == null) {
-        val matched = cachedWorkShifts.orEmpty()
-            .filter { !it.isAllDayLeave }
-            .firstOrNull { s ->
-                if (inDt != null) {
-                    abs(Duration.between(s.start, inDt).toMinutes()) <= 4L * 60L
-                } else {
-                    !now.isBefore(s.start.minusHours(1)) && now.isBefore(s.end.plusHours(2))
-                }
-            }
-        if (matched != null) {
-            bounds = matched.start to matched.end
-        }
-    }
-    return bounds?.second
+    return StampConfirmHelper.findActiveShiftEndForClockOut(
+        shiftTimes = state.shiftTimes,
+        latestInDt = inDt,
+        shifts = cachedWorkShifts.orEmpty()
+    )
 }
 
 internal fun NativeStampView.isClockOutReadyWindow(state: StampingPageState): Boolean {
@@ -1203,16 +1138,8 @@ internal fun NativeStampView.isClockOutReadyWindow(state: StampingPageState): Bo
     return nowZdt.isBefore(endZdt.minusHours(16)) || !nowZdt.isBefore(endZdt.minusMinutes(90))
 }
 
-internal fun NativeStampView.detectEarlyClockOut(state: StampingPageState): Pair<Long, LocalDateTime>? {
-    val shiftEnd = findActiveShiftEndForClockOut(state) ?: return null
-    val zone = ZoneId.systemDefault()
-    val remainingMins = Duration.between(Instant.now().atZone(zone), shiftEnd.atZone(zone)).toMinutes()
-    return if (remainingMins in 30L..(16L * 60L)) {
-        remainingMins to shiftEnd
-    } else {
-        null
-    }
-}
+internal fun NativeStampView.detectEarlyClockOut(state: StampingPageState): Pair<Long, LocalDateTime>? =
+    StampConfirmHelper.detectEarlyClockOut(findActiveShiftEndForClockOut(state))
 internal data class VacationCountdownModel(
     val startDate: LocalDate,
     val daysUntil: Int,

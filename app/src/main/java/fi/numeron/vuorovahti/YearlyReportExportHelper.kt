@@ -17,111 +17,12 @@ import java.time.LocalDate
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * Vuosi- ja työmatkakoosteen CSV- ja PDF-vienti.
+ * Vuosi- ja työmatkakoosteen PDF-vienti.
  * Erotettu YearlyReportHelper.kt-tiedostosta luettavuuden ja ylläpidettävyyden parantamiseksi.
  */
 internal object YearlyReportExportHelper {
 
     private val isExporting = AtomicBoolean(false)
-
-    private fun csvEscape(raw: String): String {
-        val cleaned = raw.replace("\r", " ").replace("\n", " ")
-        return if (cleaned.contains(';') || cleaned.contains('"')) {
-            val doubled = cleaned.replace("\"", "\"\"")
-            "\"$doubled\""
-        } else {
-            cleaned
-        }
-    }
-
-    fun exportCsv(context: Context, report: YearlyReportHelper.YearlyReportData) {
-        if (!isExporting.compareAndSet(false, true)) return
-        val appCtx = context.applicationContext
-        AppCoroutines.launchIo {
-            val outFile = try {
-                val en = DemoModeHelper.isEnglish(appCtx)
-                val sb = StringBuilder()
-                sb.append('\uFEFF')
-                sb.appendLine("${DemoModeHelper.str(appCtx, R.string.yearly_report_title)};${report.year}")
-                sb.appendLine("${DemoModeHelper.str(appCtx, R.string.yearly_stat_worked_days)};${report.workedDays}")
-                sb.appendLine("${DemoModeHelper.str(appCtx, R.string.yearly_stat_shifts_hours)};${report.totalShifts};${ShiftDomainUtils.formatHoursDecimal(report.totalMinutes, en)} h")
-                sb.appendLine("${DemoModeHelper.str(appCtx, R.string.yearly_stat_sick_days)};${report.sickDays}")
-                sb.appendLine("${DemoModeHelper.str(appCtx, R.string.yearly_stat_other_abs)};${report.otherAbsenceDays}")
-                sb.appendLine()
-                sb.appendLine(DemoModeHelper.str(appCtx, R.string.yearly_csv_units_header))
-                for (u in report.units) {
-                    val hStr = ShiftDomainUtils.formatHoursDecimal(u.totalMinutes, en)
-                    sb.appendLine("${csvEscape(u.unitName)};${u.workedDays};${u.shiftCount};$hStr")
-                }
-                val commuteMap = YearlyReportHelper.getUnitCommuteKmMap(appCtx)
-                val commuteRows = report.units.mapNotNull { u ->
-                    val oneWay = commuteMap[u.unitName] ?: return@mapNotNull null
-                    Triple(u, oneWay, u.workedDays * 2.0 * oneWay)
-                }
-                if (commuteRows.isNotEmpty()) {
-                    sb.appendLine()
-                    sb.appendLine(DemoModeHelper.str(appCtx, R.string.yearly_csv_commute_header))
-                    for ((u, oneWay, totalKm) in commuteRows) {
-                        sb.appendLine("${csvEscape(u.unitName)};${u.workedDays};${YearlyReportHelper.formatKm(oneWay, en)};${YearlyReportHelper.formatKm(totalKm, en)}")
-                    }
-                    val grandKm = commuteRows.sumOf { it.third }
-                    val workedMonthsCsv = report.extras?.monthlyMinutes?.count { it > 0 }?.takeIf { it > 0 }
-                        ?: report.coveredMonths.coerceAtLeast(1)
-                    val commuteDaysCsv = commuteRows.sumOf { it.first.workedDays }
-                    val taxDetailCsv = DemoModeHelper.str(appCtx, R.string.yearly_tax_months_days, workedMonthsCsv, commuteDaysCsv)
-                    sb.appendLine("${DemoModeHelper.str(appCtx, R.string.yearly_commute_total_label)};$commuteDaysCsv;;${YearlyReportHelper.formatKm(grandKm, en)}")
-                    val taxEstCsv = YearlyReportHelper.computeCommuteTaxEstimate(grandKm)
-                    val grossCsv = ShiftAllowanceHelper.formatEuros(taxEstCsv.grossEur, en)
-                    val statusCsv = YearlyReportHelper.formatCommuteTaxStatusLine(taxEstCsv, en)
-                    sb.appendLine("${csvEscape(DemoModeHelper.str(appCtx, R.string.yearly_tax_header))};${csvEscape(taxDetailCsv)};${csvEscape(YearlyReportHelper.formatCommuteTaxRate(en) + " -> " + grossCsv)};${csvEscape(statusCsv)}")
-                }
-                val allowCsv = report.extras?.allowances
-                if (allowCsv != null && (allowCsv.totalAllowanceMinutes > 0 || allowCsv.compensationCount > 0)) {
-                    sb.appendLine()
-                    sb.appendLine(DemoModeHelper.str(appCtx, R.string.yearly_csv_allowances_header))
-                    fun appendCsvAllowRow(labelRes: Int, mins: Int, eur: Double?) {
-                        if (mins <= 0) return
-                        val hStr = ShiftDomainUtils.formatHoursDecimal(mins, en)
-                        val eStr = if (eur != null && eur > 0.0) ShiftAllowanceHelper.formatEuros(eur, en) else ""
-                        sb.appendLine("${csvEscape(DemoModeHelper.str(appCtx, labelRes))};$hStr h;$eStr")
-                    }
-                    appendCsvAllowRow(R.string.ui_01a2b3ff, allowCsv.eveningMinutes, allowCsv.eveningEuros)
-                    appendCsvAllowRow(R.string.ui_b9dc9dcb, allowCsv.nightMinutes, allowCsv.nightEuros)
-                    appendCsvAllowRow(R.string.ui_1ae30146, allowCsv.saturdayMinutes, allowCsv.saturdayEuros)
-                    appendCsvAllowRow(R.string.ui_3faf5537, allowCsv.sundayMinutes, allowCsv.sundayEuros)
-                    if (allowCsv.compensationCount > 0 && allowCsv.compensationTotalEuros > 0.0) {
-                        val cLbl = DemoModeHelper.str(appCtx, R.string.allowance_extra_comp_row, allowCsv.compensationCount)
-                        sb.appendLine("${csvEscape(cLbl)};;${ShiftAllowanceHelper.formatEuros(allowCsv.compensationTotalEuros, en)}")
-                    }
-                    val totH = if (allowCsv.totalAllowanceMinutes > 0) "${ShiftDomainUtils.formatHoursDecimal(allowCsv.totalAllowanceMinutes, en)} h" else ""
-                    val totE = if (allowCsv.combinedEuros != null && allowCsv.combinedEuros > 0.0) ShiftAllowanceHelper.formatEuros(allowCsv.combinedEuros, en) else ""
-                    sb.appendLine("${csvEscape(DemoModeHelper.str(appCtx, R.string.yearly_allowances_total_label))};$totH;$totE")
-                }
-                val outDir = ShiftDomainUtils.sharedSchedulesDir(appCtx)
-                val csvPrefix = DemoModeHelper.str(appCtx, R.string.yearly_export_file_prefix)
-                File(outDir, "$csvPrefix-${report.year}.csv").apply {
-                    writeText(sb.toString(), Charsets.UTF_8)
-                }
-            } catch (_: Exception) {
-                null
-            }
-            withContext(Dispatchers.Main) {
-                try {
-                    val hostAct = context as? Activity
-                    if (hostAct != null && (hostAct.isFinishing || hostAct.isDestroyed)) return@withContext
-                    if (outFile == null) {
-                        Toast.makeText(hostAct ?: appCtx, DemoModeHelper.str(appCtx, R.string.yearly_export_failed), Toast.LENGTH_LONG).show()
-                        return@withContext
-                    }
-                    ShiftDomainUtils.shareFileViaProvider(hostAct ?: appCtx, outFile, "text/csv")
-                } catch (_: Exception) {
-                    Toast.makeText(appCtx, DemoModeHelper.str(appCtx, R.string.yearly_export_failed), Toast.LENGTH_LONG).show()
-                } finally {
-                    isExporting.set(false)
-                }
-            }
-        }
-    }
 
     fun exportPdf(context: Context, report: YearlyReportHelper.YearlyReportData) {
         if (!isExporting.compareAndSet(false, true)) return
@@ -299,7 +200,8 @@ internal object YearlyReportExportHelper {
                     val commuteMapPdf = YearlyReportHelper.getUnitCommuteKmMap(appCtx)
                     val commutePdfRows = report.units.mapNotNull { u ->
                         val oneWay = commuteMapPdf[u.unitName] ?: return@mapNotNull null
-                        Triple(u, oneWay, u.workedDays * 2.0 * oneWay)
+                        if (u.commuteDays <= 0) return@mapNotNull null
+                        Triple(u, oneWay, u.commuteDays * 2.0 * oneWay)
                     }
                     val grandKmPdf = commutePdfRows.sumOf { it.third }
                     val totalHoursStr = ShiftDomainUtils.formatHoursDecimal(report.totalMinutes, en)
@@ -531,8 +433,14 @@ internal object YearlyReportExportHelper {
                     if (commutePdfRows.isNotEmpty()) {
                         val rowH = 24f
                         val totalBarH = 56f
-                        val neededTotal = 26f + commutePdfRows.size * rowH + totalBarH + 10f
-                        ensureSpace(minOf(neededTotal, 122f))
+                        val cardH = 8f + commutePdfRows.size * rowH + totalBarH
+                        val sectionWithCardH = 8f + cardH
+                        val maxPageContentH = (footerTopY - 12f) - (margin + 6f)
+                        if (sectionWithCardH <= maxPageContentH) {
+                            ensureSpace(sectionWithCardH)
+                        } else {
+                            ensureSpace(minOf(sectionWithCardH, 122f))
+                        }
 
                         canvas.drawText(
                             DemoModeHelper.str(appCtx, R.string.yearly_commute_section_header).uppercase(DemoModeHelper.appLocale(appCtx)),
@@ -541,11 +449,6 @@ internal object YearlyReportExportHelper {
                             secPaint
                         )
                         y += 8f
-
-                        val cardH = 8f + commutePdfRows.size * rowH + totalBarH
-                        if (y + cardH > footerTopY - 12f) {
-                            startNextPage()
-                        }
                         val cardTop = y
                         val cardBottom = y + cardH
                         val cardRect = RectF(margin, cardTop, rightEdge, cardBottom)
@@ -558,7 +461,7 @@ internal object YearlyReportExportHelper {
                             val detailStr = DemoModeHelper.str(
                                 appCtx,
                                 R.string.yearly_commute_row_val,
-                                u.workedDays,
+                                u.commuteDays,
                                 YearlyReportHelper.formatKm(oneWay, en),
                                 YearlyReportHelper.formatKm(totalKm, en)
                             )
@@ -591,12 +494,12 @@ internal object YearlyReportExportHelper {
                         canvas.drawText(YearlyReportHelper.formatKm(grandKmPdf, en), rightEdge - 14f, totBaseline, totalValuePaint)
                         val workedMonthsPdf = report.extras?.monthlyMinutes?.count { it > 0 }?.takeIf { it > 0 }
                             ?: report.coveredMonths.coerceAtLeast(1)
-                        val commuteDaysPdf = commutePdfRows.sumOf { it.first.workedDays }
-                        val taxEstPdf = YearlyReportHelper.computeCommuteTaxEstimate(grandKmPdf)
+                        val commuteDaysPdf = commutePdfRows.sumOf { it.first.commuteDays }
+                        val taxEstPdf = YearlyReportHelper.computeCommuteTaxEstimate(grandKmPdf, report.year)
                         val grossPdf = ShiftAllowanceHelper.formatEuros(taxEstPdf.grossEur, en)
                         val taxLine1Pdf = "${DemoModeHelper.str(appCtx, R.string.yearly_tax_header)}: " +
                             DemoModeHelper.str(appCtx, R.string.yearly_tax_months_days, workedMonthsPdf, commuteDaysPdf) +
-                            " • ${YearlyReportHelper.formatCommuteTaxRate(en)} = $grossPdf"
+                            " • ${YearlyReportHelper.formatCommuteTaxRate(taxEstPdf, en)} = $grossPdf"
                         val taxLine2Pdf = YearlyReportHelper.formatCommuteTaxStatusLine(taxEstPdf, en)
                         canvas.drawText(
                             ellipsize(taxLine1Pdf, kpiSubPaint, contentW - 28f),
@@ -644,7 +547,7 @@ internal object YearlyReportExportHelper {
                             val rowH = 23f
                             val totalBarH = 30f
                             val cardH = 8f + allowRowsPdf.size * rowH + totalBarH
-                            ensureSpace(minOf(26f + cardH, 110f))
+                            ensureSpace(8f + cardH)
                             canvas.drawText(
                                 DemoModeHelper.str(appCtx, R.string.yearly_allowances_header).uppercase(DemoModeHelper.appLocale(appCtx)),
                                 margin,
@@ -652,9 +555,6 @@ internal object YearlyReportExportHelper {
                                 secPaint
                             )
                             y += 8f
-                            if (y + cardH > footerTopY - 12f) {
-                                startNextPage()
-                            }
                             val cardTop = y
                             val cardBottom = y + cardH
                             val cardRect = RectF(margin, cardTop, rightEdge, cardBottom)
@@ -698,7 +598,75 @@ internal object YearlyReportExportHelper {
 
                             strokePaint.color = pdfColors.cardBorder
                             canvas.drawPath(cardPath, strokePaint)
-                            y = cardBottom + 12f
+                            y = cardBottom + 10f
+
+                            val extraEstRows = ArrayList<Pair<String, String>>()
+                            if (allowPdf.overtimeTotalMinutes > 0) {
+                                val otDur = ShiftAllowanceHelper.formatMinutesAsHoursAndMins(appCtx, allowPdf.overtimeTotalMinutes)
+                                val otCash = allowPdf.overtimeCashEuros
+                                val otVal = if (otCash != null && otCash > 0.0) {
+                                    "$otDur  •  ${DemoModeHelper.str(appCtx, R.string.allowance_overtime_cash_val, ShiftAllowanceHelper.formatEuros(otCash, en))}"
+                                } else {
+                                    otDur
+                                }
+                                extraEstRows.add(DemoModeHelper.str(appCtx, R.string.yearly_overtime_label) to otVal)
+                            }
+                            val vacPdf = allowPdf.vacationEstimate
+                            if (vacPdf != null && (vacPdf.incrementPercent > 0.0 || (vacPdf.holidayBonusEuros ?: 0.0) > 0.0)) {
+                                if (vacPdf.incrementPercent > 0.0) {
+                                    val pctStr = "${ShiftDomainUtils.formatDecimal(vacPdf.incrementPercent * 100.0, en, 1)} %"
+                                    val incEur = vacPdf.vacationIncrementEuros
+                                    val incVal = if (incEur != null && incEur > 0.0) {
+                                        "${DemoModeHelper.str(appCtx, R.string.yearly_vac_inc_days_val, pctStr, vacPdf.vacationCalendarDays)}  •  +~${ShiftAllowanceHelper.formatEuros(incEur, en)}"
+                                    } else {
+                                        "+$pctStr"
+                                    }
+                                    extraEstRows.add(DemoModeHelper.str(appCtx, R.string.yearly_vac_increment_label) to incVal)
+                                }
+                                val bEur = vacPdf.holidayBonusEuros
+                                if (bEur != null && bEur > 0.0) {
+                                    val bSub = YearlyReportExtrasHelper.formatHolidayBonusSubtitle(appCtx, vacPdf)
+                                    val bLbl = if (bSub.isNotBlank()) {
+                                        "${DemoModeHelper.str(appCtx, R.string.yearly_vac_bonus_label)} ($bSub)"
+                                    } else {
+                                        DemoModeHelper.str(appCtx, R.string.yearly_vac_bonus_label)
+                                    }
+                                    extraEstRows.add(bLbl to "+~${ShiftAllowanceHelper.formatEuros(bEur, en)}")
+                                }
+                            }
+                            if (extraEstRows.isNotEmpty()) {
+                                val vacCardH = 22f + extraEstRows.size * 21f + 6f
+                                ensureSpace(vacCardH)
+                                val vTop = y
+                                val vBottom = y + vacCardH
+                                drawCardBox(margin, vTop, rightEdge, vBottom, pdfColors.cardBg, 10f)
+                                val kickerRes = if (allowPdf.overtimeTotalMinutes > 0 && vacPdf == null) {
+                                    R.string.yearly_overtime_label
+                                } else {
+                                    R.string.yearly_vac_section_kicker
+                                }
+                                canvas.drawText(
+                                    DemoModeHelper.str(appCtx, kickerRes).uppercase(DemoModeHelper.appLocale(appCtx)),
+                                    margin + 14f,
+                                    vTop + 16f,
+                                    secPaint
+                                )
+                                var vy = vTop + 22f
+                                extraEstRows.forEachIndexed { idx, (lbl, valStr) ->
+                                    val valW = rightBodyPaint.measureText(valStr)
+                                    val nameMaxW = (contentW - 36f - valW).coerceAtLeast(100f)
+                                    val bl = vy + 13f
+                                    canvas.drawText(ellipsize(lbl, bodyPaint, nameMaxW), margin + 14f, bl, bodyPaint)
+                                    canvas.drawText(valStr, rightEdge - 14f, bl, rightBodyPaint)
+                                    vy += 21f
+                                    if (idx < extraEstRows.lastIndex) {
+                                        canvas.drawLine(margin + 14f, vy, rightEdge - 14f, vy, linePaint)
+                                    }
+                                }
+                                y = vBottom + 12f
+                            } else {
+                                y += 2f
+                            }
                         }
                     }
 

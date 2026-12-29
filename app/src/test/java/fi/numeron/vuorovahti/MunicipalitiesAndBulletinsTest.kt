@@ -9,6 +9,7 @@ import org.junit.Test
 import java.io.File
 import java.nio.file.Files
 import java.time.LocalDate
+import java.time.LocalDateTime
 
 class MunicipalitiesAndBulletinsTest {
 
@@ -79,5 +80,138 @@ class MunicipalitiesAndBulletinsTest {
         } finally {
             dir.deleteRecursively()
         }
+    }
+
+    @Test
+    fun collectFullDayLeaveDatesInRange_filtersLeavesAndApprovedOffButNotPartialOrNoDayOff() {
+        val periodStart = LocalDate.of(2027, 2, 8)
+        val periodEnd = LocalDate.of(2027, 2, 28)
+
+        val cachedShifts = listOf(
+            // Koko päivän vuosiloma 15.2.–17.2. (end exclusive 18.2.)
+            WorkShift(
+                title = "Vuosiloma",
+                start = LocalDateTime.of(2027, 2, 15, 0, 0),
+                end = LocalDateTime.of(2027, 2, 18, 0, 0),
+                isAllDayLeave = true
+            ),
+            // Tavallinen työvuoro ei ole loma
+            WorkShift(
+                title = "Aamu",
+                start = LocalDateTime.of(2027, 2, 20, 7, 0),
+                end = LocalDateTime.of(2027, 2, 20, 15, 0),
+                isAllDayLeave = false
+            )
+        )
+
+        val monthCache = MonthDisplayData(
+            year = 2027,
+            month = 2,
+            days = mapOf(
+                // Koko päivän poissaolo -> mukaan
+                LocalDate.of(2027, 2, 22) to CalendarDisplayDay(
+                    date = LocalDate.of(2027, 2, 22),
+                    shifts = emptyList(),
+                    absences = listOf(CalendarDisplayAbsence("Hoitovapaa", "other")),
+                    requests = emptyList(),
+                    hasCommentCircle = false
+                ),
+                // Osapoissaolo / kellonajallinen poissaolo -> EI suodata koko päivää
+                LocalDate.of(2027, 2, 23) to CalendarDisplayDay(
+                    date = LocalDate.of(2027, 2, 23),
+                    shifts = emptyList(),
+                    absences = listOf(CalendarDisplayAbsence("07:00–11:00 Osapoissaolo", "other")),
+                    requests = emptyList(),
+                    hasCommentCircle = false
+                )
+            )
+        )
+
+        fun req(id: Int, type: String, day: LocalDate, status: Int) = PersonRequestItem(
+            id = id,
+            type = type,
+            dateFrom = day,
+            dateTo = day,
+            timeFromText = "",
+            timeToText = "",
+            info = "",
+            statusCode = status,
+            statusDescription = "",
+            belongsToSeries = false,
+            approvedBy = "",
+            approvedDateMs = null
+        )
+
+        val requests = listOf(
+            req(1, "Vuosiloma", LocalDate.of(2027, 2, 25), 50),        // hyväksytty -> mukaan
+            req(2, "Vapaapäivä", LocalDate.of(2027, 2, 26), 50),       // hyväksytty -> mukaan
+            req(3, "Vuosiloma", LocalDate.of(2027, 2, 27), 10),        // vasta odottaa -> ei mukaan
+            req(4, "Ei vapaapäivää", LocalDate.of(2027, 2, 28), 50),   // ei ole vapaa -> ei mukaan
+            req(5, "Aamu tai vapaa", LocalDate.of(2027, 2, 19), 50)    // ehdollinen -> ei mukaan
+        )
+
+        val covered = NativeBulletinsSheet.collectFullDayLeaveDatesInRange(
+            rangeStart = periodStart,
+            rangeEnd = periodEnd,
+            cachedShifts = cachedShifts,
+            monthCaches = listOf(monthCache),
+            cachedRequests = requests
+        )
+
+        assertEquals(
+            setOf(
+                LocalDate.of(2027, 2, 15),
+                LocalDate.of(2027, 2, 16),
+                LocalDate.of(2027, 2, 17),
+                LocalDate.of(2027, 2, 22),
+                LocalDate.of(2027, 2, 25),
+                LocalDate.of(2027, 2, 26)
+            ),
+            covered
+        )
+    }
+
+    @Test
+    fun collectActiveRequestsByDateInRange_mapsNonRejectedAndPrioritizesApproved() {
+        val periodStart = LocalDate.of(2027, 2, 8)
+        val periodEnd = LocalDate.of(2027, 2, 28)
+
+        fun makeReq(id: Int, type: String, from: LocalDate, to: LocalDate, status: Int) = PersonRequestItem(
+            id = id,
+            type = type,
+            dateFrom = from,
+            dateTo = to,
+            timeFromText = "",
+            timeToText = "",
+            info = "",
+            statusCode = status,
+            statusDescription = "",
+            belongsToSeries = false,
+            approvedBy = "",
+            approvedDateMs = null
+        )
+
+        val items = listOf(
+            makeReq(1, "Vapaapäivä", LocalDate.of(2027, 2, 20), LocalDate.of(2027, 2, 20), 10),     // odottaa
+            makeReq(2, "Aamuvuoro", LocalDate.of(2027, 2, 20), LocalDate.of(2027, 2, 20), 50),      // hyväksytty -> prioriteetti
+            makeReq(3, "Vapaapäivä", LocalDate.of(2027, 2, 21), LocalDate.of(2027, 2, 21), 80),     // hylätty -> ei mukaan
+            makeReq(4, "Viikonloppuvapaa", LocalDate.of(2027, 2, 27), LocalDate.of(2027, 2, 28), 10)
+        )
+
+        val mapped = NativeBulletinsSheet.collectActiveRequestsByDateInRange(periodStart, periodEnd, items)
+        assertEquals(2, mapped[LocalDate.of(2027, 2, 20)]?.id)
+        assertNull(mapped[LocalDate.of(2027, 2, 21)])
+        assertEquals(4, mapped[LocalDate.of(2027, 2, 27)]?.id)
+        assertEquals(4, mapped[LocalDate.of(2027, 2, 28)]?.id)
+    }
+
+    @Test
+    fun appAnnouncements_shareFriendTipTriggersOnlyForActiveNonDemoUsers() {
+        assertFalse(AppAnnouncementsHelper.shouldShowShareFriendTip(isDemo = true, realDays = 30L, activeDays = 15, alreadyShared = false))
+        assertFalse(AppAnnouncementsHelper.shouldShowShareFriendTip(isDemo = false, realDays = 30L, activeDays = 15, alreadyShared = true))
+        assertFalse(AppAnnouncementsHelper.shouldShowShareFriendTip(isDemo = false, realDays = 20L, activeDays = 10, alreadyShared = false))
+        assertFalse(AppAnnouncementsHelper.shouldShowShareFriendTip(isDemo = false, realDays = 30L, activeDays = 4, alreadyShared = false))
+        assertTrue(AppAnnouncementsHelper.shouldShowShareFriendTip(isDemo = false, realDays = 21L, activeDays = 5, alreadyShared = false))
+        assertTrue(AppAnnouncementsHelper.shouldShowShareFriendTip(isDemo = false, realDays = 60L, activeDays = 12, alreadyShared = false))
     }
 }

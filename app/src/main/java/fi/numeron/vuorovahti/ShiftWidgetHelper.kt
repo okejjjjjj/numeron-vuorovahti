@@ -12,6 +12,17 @@ import android.os.Looper
  */
 internal object ShiftWidgetHelper {
 
+    fun hasAnyActiveWidget(context: Context): Boolean {
+        return try {
+            val appCtx = context.applicationContext
+            val mgr = AppWidgetManager.getInstance(appCtx)
+            mgr.getAppWidgetIds(ComponentName(appCtx, ShiftWidgetProvider::class.java)).isNotEmpty() ||
+                mgr.getAppWidgetIds(ComponentName(appCtx, ShiftWeekStripWidgetProvider::class.java)).isNotEmpty()
+        } catch (_: Exception) {
+            false
+        }
+    }
+
     fun widgetCardBgRes(context: Context): Int = when {
         UiStyleHelper.isLight(context) -> R.drawable.bg_widget_card_light
         UiStyleHelper.isAmoled(context) -> R.drawable.bg_widget_card_amoled
@@ -44,6 +55,7 @@ internal object ShiftWidgetHelper {
                 for (id in idsCopy) {
                     applySnapshot(appCtx, appWidgetManager, id, snapshot)
                 }
+                ShiftReminderScheduler.scheduleMidnightWidgetRefresh(appCtx)
             } catch (_: Exception) {
             } finally {
                 pendingResult.finish()

@@ -38,7 +38,6 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
-import java.time.temporal.ChronoUnit
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import android.graphics.drawable.Drawable
@@ -64,7 +63,7 @@ class NativeStampView(
         internal val FMT_TIME: DateTimeFormatter = ShiftDomainUtils.FMT_TIME
         internal val FMT_SHORT_DATE: DateTimeFormatter = ShiftDomainUtils.FMT_SHORT_DATE
         internal val FMT_FULL_DATE: DateTimeFormatter = ShiftDomainUtils.FMT_DATE_PADDED
-        internal val SHIFT_BOUNDS_REGEX = Regex("(\\d{1,2}):(\\d{2})\\s*[-–—]\\s*(\\d{1,2}):(\\d{2})")
+        internal val SHIFT_BOUNDS_REGEX = StampConfirmHelper.SHIFT_BOUNDS_REGEX
         private val SHIFT_TIME_SPLIT_REGEX = Regex("\\s*[–—-]\\s*")
     }
 
@@ -923,7 +922,6 @@ class NativeStampView(
 
         val borderHex = UiStyleHelper.borderHex(context)
         val mutedHex = UiStyleHelper.textMutedHex(context)
-        val (infoBgHex, infoBdHex, infoFgHex) = UiStyleHelper.infoColors(context)
 
         txtStampCaption.setCompoundDrawables(
             UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_nav_stamp, mutedHex, 13),
@@ -2217,6 +2215,10 @@ class NativeStampView(
                 }
             }
         }
+    }
+
+    fun refreshAppAnnouncementsCard() {
+        appAnnouncementsCard.render()
     }
 
     fun refreshBulletinsDisplay() {

@@ -9,7 +9,6 @@ import android.graphics.Path
 import android.graphics.PathMeasure
 import android.graphics.RectF
 import android.graphics.Typeface
-import android.graphics.drawable.GradientDrawable
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
@@ -36,7 +35,7 @@ import kotlin.math.sin
 /**
  * Vuosikoosteen leikkimieliset nippelitiedot, vuoden profiili + vektorimaskotti
  * sekä animoitu Suomen työmatkakartta (Auto / Pyörä / Kävely).
- * Näytetään vain sovelluksen vuosikoostenäkymässä (ei PDF/CSV-vienneissä).
+ * Näytetään vain sovelluksen vuosikoostenäkymässä (ei PDF-viennissä).
  */
 object YearlyFunStatsHelper {
 
@@ -515,7 +514,7 @@ object YearlyFunStatsHelper {
         var latestOvernightEnd: Int? = null
         var latestOvernightDate: LocalDate? = null
 
-        val shiftBounds = ArrayList<Pair<ZonedDateTime, ZonedDateTime>>(totalShifts)
+        val dayWorkBounds = ArrayList<Triple<LocalDate, ZonedDateTime, ZonedDateTime>>(totalShifts)
         val holidaysMap = FinnishHolidays.getHolidaysForYear(context, year)
         var holidaysWorkedCount = 0
         val holidayNames = LinkedHashSet<String>()
@@ -526,11 +525,23 @@ object YearlyFunStatsHelper {
 
             workedDates.add(date)
             var dayMins = 0
-            for (sh in day.shifts) {
-                val mins = ShiftDomainUtils.shiftDurationMinutes(date, sh)
-                dayMins += mins
-                monthMinutes[date.monthValue] += mins
+            var dayFirstStart: ZonedDateTime? = null
+            var dayLastEnd: ZonedDateTime? = null
+            for (bundled in ShiftDomainUtils.bundleConsecutiveDisplayShifts(day.shifts)) {
+                val sh = bundled.primary
                 weekdayCounts[date.dayOfWeek.value]++
+                for (part in bundled.parts) {
+                    val mins = ShiftDomainUtils.shiftDurationMinutes(date, part)
+                    dayMins += mins
+                    monthMinutes[date.monthValue] += mins
+                    val (pStart, pEnd) = ShiftDomainUtils.resolveShiftZonedBounds(date, part.startMinutes, part.endMinutes)
+                    if (dayFirstStart == null || pStart.isBefore(dayFirstStart)) {
+                        dayFirstStart = pStart
+                    }
+                    if (dayLastEnd == null || pEnd.isAfter(dayLastEnd)) {
+                        dayLastEnd = pEnd
+                    }
+                }
 
                 val sMin = sh.startMinutes.coerceIn(0, 24 * 60 - 1)
                 val eMin = sh.endMinutes.coerceIn(0, 24 * 60)
@@ -558,8 +569,9 @@ object YearlyFunStatsHelper {
                         latestOvernightDate = date
                     }
                 }
-
-                shiftBounds.add(ShiftDomainUtils.resolveShiftZonedBounds(date, sh.startMinutes, sh.endMinutes))
+            }
+            if (dayFirstStart != null && dayLastEnd != null) {
+                dayWorkBounds.add(Triple(date, dayFirstStart, dayLastEnd))
             }
 
             if (dayMins > longestDayMinutes) {
@@ -596,16 +608,16 @@ object YearlyFunStatsHelper {
         val coveredWeekends = streakAndWeekendStats.coveredWeekends
         val freeWeekends = streakAndWeekendStats.freeWeekends
 
-        // Lyhyet lepovälit (< 11 h) & tiukin lepoväli
+        // Lyhyet lepovälit (< 11 h) & tiukin lepoväli työpäivien välillä
         var shortRestCount = 0
         var shortestRestMinutes: Int? = null
         var shortestRestDate: LocalDate? = null
         var shortestRestPrevDate: LocalDate? = null
-        if (shiftBounds.size >= 2) {
-            shiftBounds.sortBy { it.first }
-            var prevEnd = shiftBounds[0].second
-            for (i in 1 until shiftBounds.size) {
-                val (sZdt, eZdt) = shiftBounds[i]
+        if (dayWorkBounds.size >= 2) {
+            var prevDate = dayWorkBounds[0].first
+            var prevEnd = dayWorkBounds[0].third
+            for (i in 1 until dayWorkBounds.size) {
+                val (curDate, sZdt, eZdt) = dayWorkBounds[i]
                 val gapMins = Duration.between(prevEnd, sZdt).toMinutes().toInt()
                 if (gapMins > 15) {
                     if (gapMins < 11 * 60) {
@@ -614,13 +626,14 @@ object YearlyFunStatsHelper {
                     if (gapMins <= 48 * 60) {
                         if (shortestRestMinutes == null || gapMins < shortestRestMinutes) {
                             shortestRestMinutes = gapMins
-                            shortestRestDate = sZdt.toLocalDate()
-                            shortestRestPrevDate = prevEnd.toLocalDate()
+                            shortestRestDate = curDate
+                            shortestRestPrevDate = prevDate
                         }
                     }
                 }
                 if (eZdt.isAfter(prevEnd)) {
                     prevEnd = eZdt
+                    prevDate = curDate
                 }
             }
         }
@@ -774,7 +787,6 @@ object YearlyFunStatsHelper {
         animEnabled: Boolean,
         kickerRes: Int = R.string.yearly_profile_kicker
     ): LinearLayout {
-        fun dp(v: Int): Int = context.dp(v)
         val altBg = UiStyleHelper.cardAltHex(context)
         val accentHex = UiStyleHelper.accentHex(context)
         val primaryColor = UiStyleHelper.parseColorCached(UiStyleHelper.textPrimaryHex(context))
@@ -823,12 +835,12 @@ object YearlyFunStatsHelper {
                 accentHex = profileAccentHex,
                 strong = false
             )
-            setPadding(dp(12), dp(10), dp(12), dp(10))
+            setPadding(context.dp(12), context.dp(10), context.dp(12), context.dp(10))
         }
         val mascotView = ProfileMascotView(context, kind, profileAccentHex, animEnabled)
         profileCard.addView(
             mascotView,
-            LayoutParams(dp(50), dp(50)).apply { marginEnd = dp(12) }
+            LayoutParams(context.dp(50), context.dp(50)).apply { marginEnd = context.dp(12) }
         )
 
         val profileTextCol = LinearLayout(context).apply { orientation = VERTICAL }
@@ -848,7 +860,7 @@ object YearlyFunStatsHelper {
                 setTextColor(primaryColor)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.5f)
                 setTypeface(typeface, Typeface.BOLD)
-                setPadding(0, dp(1), 0, dp(2))
+                setPadding(0, context.dp(1), 0, context.dp(2))
             }
         )
         profileTextCol.addView(
@@ -871,11 +883,8 @@ object YearlyFunStatsHelper {
         holidayMedals: List<HolidayMedalHelper.HolidayMedal> = emptyList(),
         onOpenCalendarHighlight: ((CalendarFocusHighlight) -> Unit)? = null
     ) {
-        fun dp(v: Int): Int = context.dp(v)
-
         val en = DemoModeHelper.isEnglish(context)
         val altBg = UiStyleHelper.cardAltHex(context)
-        val cardBg = UiStyleHelper.cardHex(context)
         val accentHex = UiStyleHelper.accentHex(context)
         val accentColor = UiStyleHelper.parseColorCached(accentHex)
         val primaryColor = UiStyleHelper.parseColorCached(UiStyleHelper.textPrimaryHex(context))
@@ -890,7 +899,7 @@ object YearlyFunStatsHelper {
             setTypeface(typeface, Typeface.BOLD)
             isAllCaps = true
             letterSpacing = 0.05f
-            setPadding(0, dp(6), 0, dp(6))
+            setPadding(0, context.dp(6), 0, context.dp(6))
         }
         parent.addView(sectionHeader)
 
@@ -902,7 +911,7 @@ object YearlyFunStatsHelper {
             metric2 = stats.profileMetric2,
             animEnabled = animEnabled
         )
-        parent.addView(profileCard, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) })
+        parent.addView(profileCard, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { bottomMargin = context.dp(8) })
         animateReveal(profileCard, delayMs = 20L, enabled = animEnabled)
 
         // 1b. Pyhäpäiväputkien mitalit (vain jos ansaittu)
@@ -1204,7 +1213,7 @@ object YearlyFunStatsHelper {
             val factsCard = LinearLayout(context).apply {
                 orientation = VERTICAL
                 background = UiStyleHelper.hairlineBg(context, altBg, 12f)
-                setPadding(dp(8), dp(8), dp(8), dp(8))
+                setPadding(context.dp(8), context.dp(8), context.dp(8), context.dp(8))
             }
             factRows.forEachIndexed { idx, item ->
                 val hl = item.highlight
@@ -1212,7 +1221,7 @@ object YearlyFunStatsHelper {
                 val row = LinearLayout(context).apply {
                     orientation = HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
-                    setPadding(dp(4), dp(5), dp(4), dp(5))
+                    setPadding(context.dp(4), context.dp(5), context.dp(4), context.dp(5))
                     if (onOpenCalendarHighlight != null && hl != null) {
                         background = UiStyleHelper.rippleTransparentBg(context, 8f)
                         setOnClickListener {
@@ -1224,14 +1233,14 @@ object YearlyFunStatsHelper {
                 val dot = View(context).apply {
                     background = UiStyleHelper.ovalBg(item.dotHex)
                 }
-                row.addView(dot, LayoutParams(dp(7), dp(7)).apply { marginEnd = dp(8) })
+                row.addView(dot, LayoutParams(context.dp(7), context.dp(7)).apply { marginEnd = context.dp(8) })
                 row.addView(
                     TextView(context).apply {
                         text = item.label
                         setTextColor(secondaryColor)
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.2f)
                     },
-                    LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(8) }
+                    LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = context.dp(8) }
                 )
                 row.addView(
                     TextView(context).apply {
@@ -1254,12 +1263,12 @@ object YearlyFunStatsHelper {
                                 gravity = Gravity.END or Gravity.CENTER_VERTICAL
                                 includeFontPadding = false
                             },
-                            LayoutParams(dp(12), LayoutParams.WRAP_CONTENT).apply { marginStart = dp(4) }
+                            LayoutParams(context.dp(12), LayoutParams.WRAP_CONTENT).apply { marginStart = context.dp(4) }
                         )
                     } else {
                         row.addView(
                             View(context),
-                            LayoutParams(dp(12), 1).apply { marginStart = dp(4) }
+                            LayoutParams(context.dp(12), 1).apply { marginStart = context.dp(4) }
                         )
                     }
                 }
@@ -1270,14 +1279,14 @@ object YearlyFunStatsHelper {
                             setBackgroundColor(UiStyleHelper.parseColorCached(UiStyleHelper.hairlineHex(context)))
                         },
                         LayoutParams(LayoutParams.MATCH_PARENT, 1).apply {
-                            marginStart = dp(4)
-                            marginEnd = dp(4)
+                            marginStart = context.dp(4)
+                            marginEnd = context.dp(4)
                         }
                     )
                 }
                 animateReveal(row, delayMs = 45L + idx * 28L, enabled = animEnabled)
             }
-            parent.addView(factsCard, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) })
+            parent.addView(factsCard, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { bottomMargin = context.dp(8) })
         }
 
         // 3. Suomen työmatkakartta + kulkutavan valitsin (Auto / Pyörä / Kävely)
@@ -1356,8 +1365,6 @@ object YearlyFunStatsHelper {
         showFunTimeComparison: Boolean = false
     ) {
         if (totalCommuteKm < 1.0) return
-        fun dp(v: Int): Int = context.dp(v)
-
         val en = DemoModeHelper.isEnglish(context)
         val altBg = UiStyleHelper.cardAltHex(context)
         val cardBg = UiStyleHelper.cardHex(context)
@@ -1374,7 +1381,7 @@ object YearlyFunStatsHelper {
         val mapCard = LinearLayout(context).apply {
             orientation = VERTICAL
             background = UiStyleHelper.hairlineBg(context, altBg, 12f)
-            setPadding(dp(12), dp(10), dp(12), dp(10))
+            setPadding(context.dp(12), context.dp(10), context.dp(12), context.dp(10))
         }
 
         val topRow = LinearLayout(context).apply {
@@ -1389,7 +1396,7 @@ object YearlyFunStatsHelper {
         )
         topRow.addView(
             mapView,
-            LayoutParams(dp(110), dp(184)).apply { marginEnd = dp(12) }
+            LayoutParams(context.dp(110), context.dp(184)).apply { marginEnd = context.dp(12) }
         )
 
         val mapInfoCol = LinearLayout(context).apply { orientation = VERTICAL }
@@ -1409,7 +1416,7 @@ object YearlyFunStatsHelper {
                 setTextColor(primaryColor)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
                 setTypeface(typeface, Typeface.BOLD)
-                setPadding(0, dp(2), 0, dp(3))
+                setPadding(0, context.dp(2), 0, context.dp(3))
             }
         )
 
@@ -1442,7 +1449,7 @@ object YearlyFunStatsHelper {
                 text = DemoModeHelper.str(context, R.string.yearly_fun_earth_pct, earthPctStr)
                 setTextColor(mutedColor)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-                setPadding(0, dp(6), 0, dp(8))
+                setPadding(0, context.dp(6), 0, context.dp(8))
                 UiStyleHelper.applyTabularNums(this)
             }
         )
@@ -1461,7 +1468,7 @@ object YearlyFunStatsHelper {
             setTextColor(primaryColor)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
             setTypeface(typeface, Typeface.BOLD)
-            setPadding(0, dp(2), 0, dp(1))
+            setPadding(0, context.dp(2), 0, context.dp(1))
             UiStyleHelper.applyTabularNums(this)
         }
         mapInfoCol.addView(travelTimeValTv)
@@ -1480,7 +1487,7 @@ object YearlyFunStatsHelper {
             setTextColor(secondaryColor)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
             background = UiStyleHelper.hairlineBg(context, cardBg, 10f)
-            setPadding(dp(10), dp(7), dp(10), dp(7))
+            setPadding(context.dp(10), context.dp(7), context.dp(10), context.dp(7))
             visibility = if (showFunTimeComparison) View.VISIBLE else View.GONE
             UiStyleHelper.applyTabularNums(this)
         }
@@ -1488,7 +1495,7 @@ object YearlyFunStatsHelper {
             mapCard.addView(
                 funTimeNoteTv,
                 LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
-                    topMargin = dp(8)
+                    topMargin = context.dp(8)
                 }
             )
         }
@@ -1529,7 +1536,7 @@ object YearlyFunStatsHelper {
                 }
                 travelTimeValTv.animate().cancel()
                 travelTimeValTv.alpha = 0.35f
-                travelTimeValTv.translationY = dp(4).toFloat()
+                travelTimeValTv.translationY = context.dp(4).toFloat()
                 travelTimeValTv.animate()
                     .alpha(1f)
                     .translationY(0f)
@@ -1544,11 +1551,11 @@ object YearlyFunStatsHelper {
                 text = DemoModeHelper.str(context, labelRes)
                 isAllCaps = false
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-                setPadding(dp(4), 0, dp(4), 0)
+                setPadding(context.dp(4), 0, context.dp(4), 0)
                 minWidth = 0
                 minimumWidth = 0
                 minHeight = 0
-                minimumHeight = dp(30)
+                minimumHeight = context.dp(30)
                 setOnClickListener {
                     if (currentMode != mode) {
                         UiStyleHelper.performTickHaptic(it)
@@ -1569,10 +1576,10 @@ object YearlyFunStatsHelper {
         mapCard.addView(
             modeBar,
             LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
-                topMargin = dp(10)
+                topMargin = context.dp(10)
             }
         )
-        parent.addView(mapCard, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) })
+        parent.addView(mapCard, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { bottomMargin = context.dp(8) })
         animateReveal(mapCard, delayMs = delayMs, enabled = animEnabled)
     }
 

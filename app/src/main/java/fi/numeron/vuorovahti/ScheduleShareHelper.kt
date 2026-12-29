@@ -50,13 +50,12 @@ object ScheduleShareHelper {
         periodStart: LocalDate,
         periodEnd: LocalDate
     ) {
-        val dp = { v: Int -> UiStyleHelper.dp(context, v) }
         val btnBg = UiStyleHelper.headerCellHex(context)
         val softTextColor = UiStyleHelper.parseColorCached(UiStyleHelper.textSoftHex(context))
 
         val root = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(4), dp(20), dp(6))
+            setPadding(context.dp(20), context.dp(4), context.dp(20), context.dp(6))
         }
 
         root.addView(
@@ -66,7 +65,7 @@ object ScheduleShareHelper {
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
                 setTypeface(typeface, Typeface.BOLD)
                 letterSpacing = 0.06f
-                setPadding(0, 0, 0, dp(12))
+                setPadding(0, 0, 0, context.dp(12))
             }
         )
 
@@ -88,9 +87,9 @@ object ScheduleShareHelper {
                 } else {
                     UiStyleHelper.rippleHairlineBg(context, btnBg, 12f)
                 }
-                setPadding(dp(14), dp(12), dp(14), dp(12))
-                minHeight = dp(46)
-                minimumHeight = dp(46)
+                setPadding(context.dp(14), context.dp(12), context.dp(14), context.dp(12))
+                minHeight = context.dp(46)
+                minimumHeight = context.dp(46)
                 UiStyleHelper.attachPressScale(this)
                 setOnClickListener {
                     dialog.dismiss()
@@ -103,7 +102,7 @@ object ScheduleShareHelper {
                     LinearLayout.LayoutParams.MATCH_PARENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT
                 ).apply {
-                    bottomMargin = dp(8)
+                    bottomMargin = context.dp(8)
                 }
             )
         }
@@ -146,9 +145,9 @@ object ScheduleShareHelper {
             btnClose,
             LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
-                dp(40)
+                context.dp(40)
             ).apply {
-                topMargin = dp(2)
+                topMargin = context.dp(2)
             }
         )
 

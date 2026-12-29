@@ -44,7 +44,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 object SettingsDialogHelper {
 
-    const val PRIVACY_POLICY_URL = "https://github.com/okejjjjjj/numeron-vuorovahti/blob/main/privacy.md"
+    const val PRIVACY_POLICY_URL = "https://github.com/okejjjjjj/numeron-vuorovahti/blob/main/PRIVACY.md"
 
     val DEFAULT_MORNING_RGB = Color.rgb(22, 101, 74)
     val DEFAULT_EVENING_RGB = Color.rgb(168, 124, 38)
@@ -52,6 +52,9 @@ object SettingsDialogHelper {
 
     fun getAvailableCalendars(context: Context): List<CalendarOption> =
         SettingsSystemHelper.getAvailableCalendars(context)
+
+    fun getReadableCalendars(context: Context): List<CalendarOption> =
+        SettingsSystemHelper.getReadableCalendars(context)
 
     fun showSettingsDialog(
         context: Context,
@@ -61,14 +64,13 @@ object SettingsDialogHelper {
         onSaved: () -> Unit,
         onBulletinsChanged: () -> Unit = {},
         onImportBackup: (() -> Unit)? = null,
+        onOpenOnboarding: (() -> Unit)? = null,
         initialTabIndex: Int = 0
     ) {
         val en = DemoModeHelper.isEnglish(context)
         val isDemoActive = DemoModeHelper.isDemoEnabled(context)
         val prefs = context.numeronPrefs()
         val ui = SettingsUiKit(context)
-        fun dp(v: Int): Int = ui.dp(v)
-
         val isLight = ui.isLight
         val themeCardAltHex = ui.themeCardAltHex
         val themeBtnHex = ui.themeBtnHex
@@ -95,7 +97,7 @@ object SettingsDialogHelper {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setBackgroundColor(cardColor)
-            setPadding(dp(18), dp(16), dp(16), dp(12))
+            setPadding(context.dp(18), context.dp(16), context.dp(16), context.dp(12))
         }
         val headerTitleCol = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
@@ -111,7 +113,7 @@ object SettingsDialogHelper {
             text = DemoModeHelper.str(context, R.string.app_name)
             textSize = 12f
             setTextColor(mutedTextColor)
-            setPadding(0, dp(1), 0, 0)
+            setPadding(0, context.dp(1), 0, 0)
         })
         headerBar.addView(headerTitleCol)
 
@@ -126,7 +128,7 @@ object SettingsDialogHelper {
         val tabBarHost = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(cardColor)
-            setPadding(dp(12), dp(2), dp(12), dp(10))
+            setPadding(context.dp(12), context.dp(2), context.dp(12), context.dp(10))
         }
         val tabBar = UiStyleHelper.SlidingSegmentBar(context, paddingDp = 3).apply {
             applyTheme(themeCardAltHex)
@@ -142,7 +144,7 @@ object SettingsDialogHelper {
         // === SISÄLTÖALUE (4 OSION SÄILIÖT + VAAKAPYYHKÄISY) ===
         val contentRoot = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(14), dp(12), dp(14), dp(16))
+            setPadding(context.dp(14), context.dp(12), context.dp(14), context.dp(16))
         }
 
         val hitLoc = IntArray(2)
@@ -166,7 +168,7 @@ object SettingsDialogHelper {
         }
 
         var onTabSwipe: ((Int) -> Boolean)? = null
-        val swipeThresholdPx = dp(64)
+        val swipeThresholdPx = context.dp(64)
         val scrollView = object : ScrollView(context) {
             private var swipeDownX = 0f
             private var swipeDownY = 0f
@@ -224,7 +226,8 @@ object SettingsDialogHelper {
 
         fun selectSettingsTab(idx: Int, slideDirection: Int = 0, animatePill: Boolean = true) {
             activeTabIdx = idx
-            if (slideDirection == 0) {
+            val animOn = UiStyleHelper.areAnimationsEnabled(context)
+            if (slideDirection == 0 && animOn) {
                 try {
                     TransitionManager.beginDelayedTransition(contentRoot, Fade().apply { duration = 110L })
                 } catch (_: Exception) {
@@ -234,8 +237,8 @@ object SettingsDialogHelper {
                 sec.animate().cancel()
                 if (i == idx) {
                     sec.visibility = View.VISIBLE
-                    if (slideDirection != 0) {
-                        sec.translationX = dp(28).toFloat() * slideDirection
+                    if (slideDirection != 0 && animOn) {
+                        sec.translationX = context.dp(28).toFloat() * slideDirection
                         sec.alpha = 0.35f
                         sec.animate()
                             .translationX(0f)
@@ -252,7 +255,7 @@ object SettingsDialogHelper {
                     sec.alpha = 1f
                 }
             }
-            tabBar.selectIndex(idx, animate = animatePill)
+            tabBar.selectIndex(idx, animate = animatePill && animOn)
             scrollView.scrollTo(0, 0)
         }
 
@@ -272,11 +275,11 @@ object SettingsDialogHelper {
                 text = label
                 isAllCaps = false
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-                setPadding(dp(4), dp(2), dp(4), dp(2))
+                setPadding(context.dp(4), context.dp(2), context.dp(4), context.dp(2))
                 minWidth = 0
                 minimumWidth = 0
                 minHeight = 0
-                minimumHeight = dp(34)
+                minimumHeight = context.dp(34)
                 maxLines = 1
                 setOnClickListener {
                     if (activeTabIdx != idx) {
@@ -298,13 +301,13 @@ object SettingsDialogHelper {
                 accentHex = themeWarnIcon,
                 strong = true
             )
-            setPadding(dp(16), dp(14), dp(16), dp(14))
+            setPadding(context.dp(16), context.dp(14), context.dp(16), context.dp(14))
             visibility = View.GONE
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply {
-                bottomMargin = dp(12)
+                bottomMargin = context.dp(12)
             }
         }
         updateBanner.addView(TextView(context).apply {
@@ -318,14 +321,14 @@ object SettingsDialogHelper {
             text = DemoModeHelper.str(context, R.string.ui_d0ee0e2c)
             textSize = 13f
             setTextColor(UiStyleHelper.parseColorCached(themeWarnFg))
-            setPadding(0, dp(4), 0, dp(8))
+            setPadding(0, context.dp(4), 0, context.dp(8))
         }
         updateBanner.addView(updateBannerSubTv)
         val btnBannerUpdate = Button(context).apply {
             text = DemoModeHelper.str(context, R.string.ui_d626165f)
             val (uBg, uBd, uFg) = UiStyleHelper.updateBannerButtonColors(context)
             ui.styleButton(this, uBg, uBd, uFg)
-            (layoutParams as? LinearLayout.LayoutParams)?.topMargin = dp(2)
+            (layoutParams as? LinearLayout.LayoutParams)?.topMargin = context.dp(2)
             setOnClickListener { SettingsSystemHelper.openPlayStorePage(context) }
         }
         updateBanner.addView(btnBannerUpdate)
@@ -383,6 +386,8 @@ object SettingsDialogHelper {
         // =====================================================================
         // OSIO 2: KALENTERI & ULKOASU (secCal) -> SettingsCalendarTabBuilder.kt
         // =====================================================================
+        var salaryModifiedInSettings = false
+        var settingsSavedTriggered = false
         val calTab = SettingsCalendarTabBuilder.build(
             context = context,
             secCal = secCal,
@@ -391,10 +396,14 @@ object SettingsDialogHelper {
             initialSyncCalendar = initialSyncCalendar,
             defaultMorningRgb = DEFAULT_MORNING_RGB,
             defaultEveningRgb = DEFAULT_EVENING_RGB,
-            defaultNightRgb = DEFAULT_NIGHT_RGB
+            defaultNightRgb = DEFAULT_NIGHT_RGB,
+            onSalaryChanged = { salaryModifiedInSettings = true }
         )
         val switchSyncCalendar = calTab.switchSyncCalendar
         val applyCalendarOptions = calTab.applyCalendarOptions
+        val initialConflictCheckEnabled = calTab.initialConflictCheckEnabled
+        val switchConflictCheck = calTab.switchConflictCheck
+        val applyReadableCalendarOptions = calTab.applyReadableCalendarOptions
         val editUserTag = calTab.editUserTag
         val btnSync = calTab.btnSync
         val btnChanges = calTab.btnChanges
@@ -460,6 +469,13 @@ object SettingsDialogHelper {
                     try { dialogRef?.dismiss() } catch (_: Exception) {}
                     cb.invoke()
                 }
+            },
+            onOpenOnboarding = onOpenOnboarding?.let { cb ->
+                {
+                    isDialogDismissed = true
+                    try { dialogRef?.dismiss() } catch (_: Exception) {}
+                    cb.invoke()
+                }
             }
         )
         val billingHelper = aboutTab.billingHelper
@@ -475,7 +491,7 @@ object SettingsDialogHelper {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.END
             setBackgroundColor(cardColor)
-            setPadding(dp(16), dp(10), dp(16), dp(12))
+            setPadding(context.dp(16), context.dp(10), context.dp(16), context.dp(12))
         }
 
         val btnCancel = Button(context).apply {
@@ -484,12 +500,12 @@ object SettingsDialogHelper {
             setTextColor(secondaryTextColor)
             isAllCaps = false
             textSize = 14f
-            setPadding(dp(18), dp(10), dp(18), dp(10))
+            setPadding(context.dp(18), context.dp(10), context.dp(18), context.dp(10))
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply {
-                marginEnd = dp(10)
+                marginEnd = context.dp(10)
             }
         }
 
@@ -500,7 +516,7 @@ object SettingsDialogHelper {
             isAllCaps = false
             textSize = 14f
             setTypeface(typeface, Typeface.BOLD)
-            setPadding(dp(26), dp(10), dp(26), dp(10))
+            setPadding(context.dp(26), context.dp(10), context.dp(26), context.dp(10))
             UiStyleHelper.attachPressScale(this)
         }
 
@@ -511,14 +527,14 @@ object SettingsDialogHelper {
         // Kokoruudun dialogi
         val dialog = Dialog(context)
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
-        val headerBaseTop = dp(16)
-        val headerBaseStart = dp(18)
-        val headerBaseEnd = dp(16)
-        val headerBaseBottom = dp(12)
-        val footerBaseStart = dp(16)
-        val footerBaseTop = dp(10)
-        val footerBaseEnd = dp(16)
-        val footerBaseBottom = dp(12)
+        val headerBaseTop = context.dp(16)
+        val headerBaseStart = context.dp(18)
+        val headerBaseEnd = context.dp(16)
+        val headerBaseBottom = context.dp(12)
+        val footerBaseStart = context.dp(16)
+        val footerBaseTop = context.dp(10)
+        val footerBaseEnd = context.dp(16)
+        val footerBaseBottom = context.dp(12)
         ViewCompat.setOnApplyWindowInsetsListener(rootContainer) { _, windowInsets ->
             val sysInsets = windowInsets.getInsets(
                 WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
@@ -549,6 +565,9 @@ object SettingsDialogHelper {
                 isAppearanceLightStatusBars = isLight
                 isAppearanceLightNavigationBars = isLight
             }
+            if (UiStyleHelper.areAnimationsEnabled(context)) {
+                setWindowAnimations(R.style.Animation_Vuorovahti_SettingsDialog)
+            }
         }
         dialogRef = dialog
 
@@ -567,6 +586,8 @@ object SettingsDialogHelper {
             val selCal = if (asyncInitCompleted) calTab.getSelectedCalendarOption() else null
             val initCalId = calTab.getInitialSelectedCalId()
             val calChanged = initCalId != null && selCal != null && selCal.id != initCalId
+            val conflictCalsChanged = asyncInitCompleted &&
+                calTab.getSelectedConflictCalendarIds() != calTab.getInitialConflictCalendarIds()
             val remMins = reminderPicker.getValue()
             val grdMins = guardPicker.getValue()
 
@@ -577,6 +598,8 @@ object SettingsDialogHelper {
                 connTab.getSelectedAppLanguage() != initialAppLanguage ||
                 switchSyncCalendar.isChecked != initialSyncCalendar ||
                 calChanged ||
+                switchConflictCheck.isChecked != initialConflictCheckEnabled ||
+                conflictCalsChanged ||
                 editUserTag.text.toString().trim() != initialUserTag ||
                 calTab.getSelectedMorningRgb() != initialMorningRgb ||
                 calTab.getSelectedEveningRgb() != initialEveningRgb ||
@@ -643,6 +666,7 @@ object SettingsDialogHelper {
         dialogScope.launch {
             val loadedData = withContext(Dispatchers.IO) {
                 val cals = getAvailableCalendars(context)
+                val readableCals = getReadableCalendars(context)
                 val u = SecureCredentialManager.getUsername(context) ?: ""
                 val p = SecureCredentialManager.getPassword(context) ?: ""
                 val blocked = !isDemoActive && BackgroundAuthHelper.isCredentialBlocked(context)
@@ -652,12 +676,14 @@ object SettingsDialogHelper {
                 } else {
                     NumeronCacheStore.loadCachedBulletins(context).orEmpty()
                 }
-                arrayOf<Any>(cals, u, p, blocked, changesCount, cachedBulletins)
+                arrayOf<Any>(cals, u, p, blocked, changesCount, cachedBulletins, readableCals)
             }
             if (isDialogDismissed) return@launch
 
             @Suppress("UNCHECKED_CAST")
             val cals = loadedData[0] as List<CalendarOption>
+            @Suppress("UNCHECKED_CAST")
+            val readableCals = loadedData[6] as List<CalendarOption>
             val u = loadedData[1] as String
             initialUser = u
             existingPassword = loadedData[2] as String
@@ -677,6 +703,7 @@ object SettingsDialogHelper {
             }
             connTab.syncAuthAccountState(u, existingPassword.isNotEmpty(), wasBlockedOnOpen)
             applyCalendarOptions(cals)
+            applyReadableCalendarOptions(readableCals)
             val baseLabel = DemoModeHelper.str(context, R.string.ui_91c04807)
             btnChanges.text = if (pendingChangesCount > 0) "$baseLabel ($pendingChangesCount)" else baseLabel
             val suggestedUnits = withContext(Dispatchers.IO) {
@@ -777,6 +804,8 @@ object SettingsDialogHelper {
             val typedPass = editPass.text.toString()
 
             val newSyncCalendar = switchSyncCalendar.isChecked
+            val newConflictCheckEnabled = switchConflictCheck.isChecked
+            val selectedConflictCalIds = calTab.getSelectedConflictCalendarIds()
             val newShiftReminders = switchShiftReminders.isChecked
             val newTrackRequests = switchTrackRequests.isChecked
             val newNotifyShiftChanges = switchNotifyShiftChanges.isChecked
@@ -837,6 +866,7 @@ object SettingsDialogHelper {
                     .putString(PrefKeys.SERVER_URL, normalizedUrl)
                     .putBoolean(PrefKeys.DEMO_MODE, isDemo)
                     .putBoolean(PrefKeys.SYNC_CALENDAR_ENABLED, newSyncCalendar)
+                    .putBoolean(PrefKeys.CONFLICT_CALENDAR_CHECK_ENABLED, newConflictCheckEnabled)
                     .putBoolean(PrefKeys.SHIFT_REMINDERS_ENABLED, newShiftReminders)
                     .putBoolean(PrefKeys.TRACK_REQUESTS, newTrackRequests)
                     .putBoolean(PrefKeys.NOTIFY_SHIFT_CHANGES_ENABLED, newNotifyShiftChanges)
@@ -856,6 +886,7 @@ object SettingsDialogHelper {
                     .also { if (newLivePillChecked != null) it.putBoolean(ShiftReminderReceiver.PREF_LIVE_PILL_ENABLED, newLivePillChecked) }
                     .also { if (selectedCal != null) it.putLong(PrefKeys.CALENDAR_ID, selectedCal.id) }
                     .apply()
+                CalendarSyncHelper.saveConflictCalendarIds(appCtxForSave, selectedConflictCalIds)
                 if (isDemo == isDemoActive) {
                     DemoModeHelper.saveHighlightOtherLocationSetting(context, newHighlightOther, newHomeUnit)
                 }
@@ -890,6 +921,7 @@ object SettingsDialogHelper {
                     }
 
             fun finishSave(forceSync: Boolean = false) {
+                settingsSavedTriggered = true
                 val followUp = pendingAfterSaveAction
                 val suppressAutoSync = pendingAfterSaveIsManualSync
                 pendingAfterSaveAction = null
@@ -1060,7 +1092,8 @@ object SettingsDialogHelper {
         refreshSystemPermissionStates()
 
         var lastExactAllowed = ShiftReminderScheduler.canScheduleExactAlarms(context)
-        var lastCalPermAllowed = ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CALENDAR) == PackageManager.PERMISSION_GRANTED &&
+        var lastReadCalPermAllowed = ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CALENDAR) == PackageManager.PERMISSION_GRANTED
+        var lastCalPermAllowed = lastReadCalPermAllowed &&
             ContextCompat.checkSelfPermission(context, Manifest.permission.WRITE_CALENDAR) == PackageManager.PERMISSION_GRANTED
         val focusListener = ViewTreeObserver.OnWindowFocusChangeListener { hasFocus ->
             if (hasFocus) {
@@ -1073,16 +1106,21 @@ object SettingsDialogHelper {
                     }
                 }
                 lastExactAllowed = nowExact
-                val nowCalPerm = ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CALENDAR) == PackageManager.PERMISSION_GRANTED &&
+                val nowReadCalPerm = ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CALENDAR) == PackageManager.PERMISSION_GRANTED
+                val nowCalPerm = nowReadCalPerm &&
                     ContextCompat.checkSelfPermission(context, Manifest.permission.WRITE_CALENDAR) == PackageManager.PERMISSION_GRANTED
-                if (!lastCalPermAllowed && nowCalPerm) {
+                if ((!lastCalPermAllowed && nowCalPerm) || (!lastReadCalPermAllowed && nowReadCalPerm)) {
                     dialogScope.launch {
-                        val reloaded = withContext(Dispatchers.IO) { getAvailableCalendars(context) }
+                        val (reloadedWritable, reloadedReadable) = withContext(Dispatchers.IO) {
+                            getAvailableCalendars(context) to getReadableCalendars(context)
+                        }
                         if (!isDialogDismissed) {
-                            applyCalendarOptions(reloaded)
+                            applyCalendarOptions(reloadedWritable)
+                            applyReadableCalendarOptions(reloadedReadable)
                         }
                     }
                 }
+                lastReadCalPermAllowed = nowReadCalPerm
                 lastCalPermAllowed = nowCalPerm
             }
         }
@@ -1098,6 +1136,9 @@ object SettingsDialogHelper {
             dialogScope.cancel()
             rootContainer.viewTreeObserver.removeOnWindowFocusChangeListener(focusListener)
             billingHelper.destroy()
+            if (salaryModifiedInSettings && !settingsSavedTriggered) {
+                onSaved()
+            }
         }
         dialog.show()
         ViewCompat.requestApplyInsets(rootContainer)

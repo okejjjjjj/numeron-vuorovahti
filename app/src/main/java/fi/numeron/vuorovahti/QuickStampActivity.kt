@@ -36,12 +36,8 @@ import android.view.WindowManager
 import android.view.animation.AccelerateDecelerateInterpolator
 import android.util.TypedValue
 import android.widget.Button
-import java.time.Duration
-import java.time.Instant
-import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
-import kotlin.math.abs
 
 class QuickStampActivity : AppCompatActivity() {
 
@@ -295,9 +291,14 @@ class QuickStampActivity : AppCompatActivity() {
     private fun animateTextSwap(tv: TextView, newText: String) {
         if (tv.text?.toString() == newText) return
         tv.animate().cancel()
+        tv.text = newText
+        if (!UiStyleHelper.areAnimationsEnabled(this)) {
+            tv.alpha = 1f
+            tv.translationY = 0f
+            return
+        }
         tv.alpha = 0.2f
         tv.translationY = dp(6).toFloat()
-        tv.text = newText
         tv.animate()
             .alpha(1f)
             .translationY(0f)
@@ -309,6 +310,14 @@ class QuickStampActivity : AppCompatActivity() {
     private fun playEntranceAnimation() {
         dimView.animate().cancel()
         cardContainer.animate().cancel()
+        if (!UiStyleHelper.areAnimationsEnabled(this)) {
+            dimView.alpha = 1f
+            cardContainer.alpha = 1f
+            cardContainer.scaleX = 1f
+            cardContainer.scaleY = 1f
+            cardContainer.translationY = 0f
+            return
+        }
 
         dimView.alpha = 0f
         dimView.animate()
@@ -345,7 +354,7 @@ class QuickStampActivity : AppCompatActivity() {
             )
             greetingText.setTextColor(UiStyleHelper.parseColorCached(UiStyleHelper.accentHex(this)))
         }
-        if (animate && greetingText.visibility == View.VISIBLE) {
+        if (animate && greetingText.visibility == View.VISIBLE && UiStyleHelper.areAnimationsEnabled(this)) {
             greetingText.animate().cancel()
             greetingText.alpha = 0.35f
             greetingText.scaleX = 0.97f
@@ -474,6 +483,10 @@ class QuickStampActivity : AppCompatActivity() {
 
         dimView.animate().cancel()
         cardContainer.animate().cancel()
+        if (!UiStyleHelper.areAnimationsEnabled(this)) {
+            doFinish()
+            return
+        }
         dimView.animate().alpha(0f).setDuration(170L).start()
         cardContainer.animate()
             .alpha(0f)
@@ -650,100 +663,43 @@ class QuickStampActivity : AppCompatActivity() {
     private fun formatDurationShort(mins: Long): String =
         ShiftDomainUtils.formatDurationShort(this, mins)
 
-    private fun parseShiftBoundsFromText(shiftTimes: String, referenceInDt: LocalDateTime?): Pair<LocalDateTime, LocalDateTime>? {
-        val m = NativeStampView.SHIFT_BOUNDS_REGEX.find(shiftTimes) ?: return null
-        val sTime = try {
-            LocalTime.of(m.groupValues[1].toInt(), m.groupValues[2].toInt())
-        } catch (_: Exception) {
-            return null
-        }
-        val eTime = try {
-            LocalTime.of(m.groupValues[3].toInt(), m.groupValues[4].toInt())
-        } catch (_: Exception) {
-            return null
-        }
-        val baseDate = referenceInDt?.toLocalDate() ?: LocalDate.now()
-        var startDt = LocalDateTime.of(baseDate, sTime)
-        var endDt = LocalDateTime.of(if (eTime.isBefore(sTime)) baseDate.plusDays(1) else baseDate, eTime)
-        if (eTime.isBefore(sTime)) {
-            val refTime = referenceInDt?.toLocalTime() ?: LocalTime.now()
-            val refMin = refTime.hour * 60 + refTime.minute
-            val startMin = sTime.hour * 60 + sTime.minute
-            val endPlus2Min = eTime.hour * 60 + eTime.minute + 120
-            if (refMin < endPlus2Min && refMin < startMin - 60) {
-                startDt = startDt.minusDays(1)
-                endDt = endDt.minusDays(1)
-            }
-        }
-        return startDt to endDt
-    }
-
     private fun detectOffHoursConfirmPrompt(wantIn: Boolean): Pair<String, String>? {
         val cachedState = NumeronCacheStore.loadCachedStampingState(this)
+        val cacheSavedAtMs = NumeronCacheStore.getStampingCacheSavedAtMs(this)
         val shifts = CalendarSyncHelper.loadCachedShifts(this).orEmpty()
         val now = LocalDateTime.now()
-        val today = now.toLocalDate()
         val zone = ZoneId.systemDefault()
 
         // 1. Juuri tehty leimaus (0-4 min sitten)
-        val latest = cachedState?.latestStamps?.firstOrNull()
-        if (latest != null) {
-            val latestDt = ShiftDomainUtils.parseStampRowDateTime(latest)
-            if (latestDt != null) {
-                val diffMins = Duration.between(latestDt, now).toMinutes()
-                if (diffMins in 0L..4L) {
-                    return DemoModeHelper.str(this, R.string.ui_5896ebea) to
-                        DemoModeHelper.str(this, R.string.stamp_confirm_recent, latestDt.format(FMT_TIME))
-                }
-            }
+        val recentTime = StampConfirmHelper.detectRecentStampTime(
+            latestStamp = cachedState?.latestStamps?.firstOrNull(),
+            now = now,
+            zone = zone
+        )
+        if (recentTime != null) {
+            return DemoModeHelper.str(this, R.string.ui_5896ebea) to
+                DemoModeHelper.str(this, R.string.stamp_confirm_recent, recentTime.format(FMT_TIME))
         }
 
         if (wantIn) {
             // 2. Tämän päivän vuoro jo leimattu ulos
-            if (cachedState != null && cachedState.latestStamps.size >= 2) {
-                val s0 = cachedState.latestStamps[0]
-                val s1 = cachedState.latestStamps[1]
-                if (!s0.isIn && s1.isIn) {
-                    val outDt = ShiftDomainUtils.parseStampRowDateTime(s0)
-                    val inDt = ShiftDomainUtils.parseStampRowDateTime(s1)
-                    if (outDt != null && inDt != null &&
-                        outDt.toLocalDate() == today &&
-                        !outDt.isAfter(now.plusMinutes(5))
-                    ) {
-                        val actualMins = Duration.between(inDt.atZone(zone), outDt.atZone(zone)).toMinutes()
-                        if (actualMins in 15L..(20L * 60L)) {
-                            val nextStart = shifts
-                                .filter { !it.isAllDayLeave && it.start.isAfter(outDt.plusMinutes(30)) && it.start.isAfter(now.minusMinutes(30)) }
-                                .minOfOrNull { it.start }
-                            if (nextStart == null || Duration.between(now, nextStart).toMinutes() > 120L) {
-                                return DemoModeHelper.str(this, R.string.ui_d30f5d41) to
-                                    DemoModeHelper.str(this, R.string.stamp_confirm_completed_today, outDt.format(FMT_TIME))
-                            }
-                        }
-                    }
-                }
+            val completedOutDt = cachedState?.let {
+                StampConfirmHelper.findCompletedShiftOutTimeToday(it.latestStamps, shifts, now, zone)
+            }
+            if (completedOutDt != null) {
+                return DemoModeHelper.str(this, R.string.ui_d30f5d41) to
+                    DemoModeHelper.str(this, R.string.stamp_confirm_completed_today, completedOutDt.format(FMT_TIME))
             }
 
             // 3. Etuajassa sisäänleimaus (> 90 min ennen alkua) tai vapaapäivä
-            var upcomingStart: LocalDateTime? = null
-            val cachedShiftTimes = cachedState?.shiftTimes
-            if (!cachedShiftTimes.isNullOrBlank()) {
-                val bounds = parseShiftBoundsFromText(cachedShiftTimes, null)
-                if (bounds != null && now.isBefore(bounds.second)) {
-                    upcomingStart = bounds.first
-                }
+            val freshShiftTimes = if (
+                StampConfirmHelper.isStampingCacheShiftTimesFresh(cacheSavedAtMs, wantIn = true, referenceInDt = null, now = now, zone = zone)
+            ) {
+                cachedState?.shiftTimes
+            } else {
+                null
             }
-            if (upcomingStart == null) {
-                for (s in shifts) {
-                    if (s.isAllDayLeave) continue
-                    if ((s.start.toLocalDate() == today || (!now.isBefore(s.start.minusHours(4)) && now.isBefore(s.end))) &&
-                        now.isBefore(s.end)
-                    ) {
-                        upcomingStart = s.start
-                        break
-                    }
-                }
-            }
+            val upcomingStart = StampConfirmHelper.findUpcomingShiftStartForClockIn(freshShiftTimes, shifts, now)
             if (upcomingStart == null) {
                 return DemoModeHelper.str(this, R.string.ui_21710f05) to
                     DemoModeHelper.str(this, R.string.ui_49e624ac)
@@ -756,37 +712,24 @@ class QuickStampActivity : AppCompatActivity() {
             // 4. Etuajassa ulosleimaus (>= 30 min ennen vuoron loppua)
             val latestIn = cachedState?.latestStamps?.firstOrNull { it.isIn }
             val inDt = latestIn?.let { ShiftDomainUtils.parseStampRowDateTime(it) }
-            val cachedOutShiftTimes = cachedState?.shiftTimes
-            var bounds = if (!cachedOutShiftTimes.isNullOrBlank()) {
-                parseShiftBoundsFromText(cachedOutShiftTimes, inDt)
+            val freshShiftTimes = if (
+                StampConfirmHelper.isStampingCacheShiftTimesFresh(cacheSavedAtMs, wantIn = false, referenceInDt = inDt, now = now, zone = zone)
+            ) {
+                cachedState?.shiftTimes
             } else {
                 null
             }
-            if (bounds == null) {
-                val matched = shifts
-                    .filter { !it.isAllDayLeave }
-                    .firstOrNull { s ->
-                        if (inDt != null) {
-                            abs(Duration.between(s.start, inDt).toMinutes()) <= 4L * 60L
-                        } else {
-                            !now.isBefore(s.start.minusHours(1)) && now.isBefore(s.end.plusHours(2))
-                        }
-                    }
-                if (matched != null) {
-                    bounds = matched.start to matched.end
-                }
-            }
-            if (bounds != null) {
-                val remainingMins = Duration.between(Instant.now().atZone(zone), bounds.second.atZone(zone)).toMinutes()
-                if (remainingMins in 30L..(16L * 60L)) {
-                    return DemoModeHelper.str(this, R.string.ui_24eafef5) to
-                        DemoModeHelper.str(
-                            this,
-                            R.string.stamp_confirm_early_out,
-                            bounds.second.format(FMT_TIME),
-                            formatDurationShort(remainingMins)
-                        )
-                }
+            val shiftEnd = StampConfirmHelper.findActiveShiftEndForClockOut(freshShiftTimes, inDt, shifts, now)
+            val earlyOut = StampConfirmHelper.detectEarlyClockOut(shiftEnd, now, zone)
+            if (earlyOut != null) {
+                val (remainingMins, endDt) = earlyOut
+                return DemoModeHelper.str(this, R.string.ui_24eafef5) to
+                    DemoModeHelper.str(
+                        this,
+                        R.string.stamp_confirm_early_out,
+                        endDt.format(FMT_TIME),
+                        formatDurationShort(remainingMins)
+                    )
             }
         }
 

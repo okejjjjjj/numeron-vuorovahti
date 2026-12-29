@@ -28,6 +28,11 @@ class ShiftWeekStripWidgetProvider : AppWidgetProvider() {
         )
     }
 
+    override fun onDisabled(context: Context) {
+        super.onDisabled(context)
+        ShiftReminderScheduler.scheduleMidnightWidgetRefresh(context.applicationContext)
+    }
+
     companion object {
         private val FMT_SHORT_DATE: DateTimeFormatter = ShiftDomainUtils.FMT_SHORT_DATE
         private val FMT_TIME: DateTimeFormatter = ShiftDomainUtils.FMT_TIME

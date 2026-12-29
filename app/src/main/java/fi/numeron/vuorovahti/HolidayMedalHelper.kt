@@ -885,8 +885,6 @@ object HolidayMedalHelper {
         animateEnabled: Boolean
     ) {
         if (medals.isEmpty()) return
-        fun dp(v: Int): Int = context.dp(v)
-
         val altBg = UiStyleHelper.cardAltHex(context)
         val primaryColor = UiStyleHelper.parseColorCached(UiStyleHelper.textPrimaryHex(context))
         val secondaryColor = UiStyleHelper.parseColorCached(UiStyleHelper.textSecondaryHex(context))
@@ -905,14 +903,14 @@ object HolidayMedalHelper {
                 accentHex = topMetalHex,
                 strong = false
             )
-            setPadding(dp(12), dp(10), dp(12), dp(10))
+            setPadding(context.dp(12), context.dp(10), context.dp(12), context.dp(10))
         }
 
         // Otsikkorivi + mitalimääräpilleri
         val headerRow = LinearLayout(context).apply {
             orientation = HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, 0, 0, dp(6))
+            setPadding(0, 0, 0, context.dp(6))
         }
         headerRow.addView(
             TextView(context).apply {
@@ -932,7 +930,7 @@ object HolidayMedalHelper {
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
                 setTypeface(typeface, Typeface.BOLD)
                 background = UiStyleHelper.hairlineBg(context, topPillBg, 99f, topPillBd)
-                setPadding(dp(7), dp(2), dp(7), dp(2))
+                setPadding(context.dp(7), context.dp(2), context.dp(7), context.dp(2))
                 UiStyleHelper.applyTabularNums(this)
             }
         )
@@ -943,12 +941,12 @@ object HolidayMedalHelper {
             val row = LinearLayout(context).apply {
                 orientation = HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                setPadding(0, dp(4), 0, dp(4))
+                setPadding(0, context.dp(4), 0, context.dp(4))
             }
             val medalView = HolidayMedalView(context, medal, animateEnabled, staggerIndex = idx)
             row.addView(
                 medalView,
-                LayoutParams(dp(42), dp(42)).apply { marginEnd = dp(10) }
+                LayoutParams(context.dp(42), context.dp(42)).apply { marginEnd = context.dp(10) }
             )
 
             val textCol = LinearLayout(context).apply { orientation = VERTICAL }
@@ -963,7 +961,7 @@ object HolidayMedalHelper {
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
                     setTypeface(typeface, Typeface.BOLD)
                 },
-                LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(6) }
+                LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = context.dp(6) }
             )
             titleLine.addView(
                 TextView(context).apply {
@@ -972,7 +970,7 @@ object HolidayMedalHelper {
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
                     setTypeface(typeface, Typeface.BOLD)
                     background = UiStyleHelper.hairlineBg(context, pillBg, 99f, pillBd)
-                    setPadding(dp(7), dp(2), dp(7), dp(2))
+                    setPadding(context.dp(7), context.dp(2), context.dp(7), context.dp(2))
                 }
             )
             textCol.addView(titleLine, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
@@ -981,7 +979,7 @@ object HolidayMedalHelper {
                     text = medalSubtitle(context, medal)
                     setTextColor(secondaryColor)
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.8f)
-                    setPadding(0, dp(2), 0, 0)
+                    setPadding(0, context.dp(2), 0, 0)
                     UiStyleHelper.applyTabularNums(this)
                 }
             )
@@ -992,8 +990,8 @@ object HolidayMedalHelper {
                 card.addView(
                     View(context).apply { setBackgroundColor(hairlineColor) },
                     LayoutParams(LayoutParams.MATCH_PARENT, 1).apply {
-                        topMargin = dp(4)
-                        bottomMargin = dp(4)
+                        topMargin = context.dp(4)
+                        bottomMargin = context.dp(4)
                     }
                 )
             }
@@ -1001,7 +999,7 @@ object HolidayMedalHelper {
 
         parent.addView(
             card,
-            LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) }
+            LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { bottomMargin = context.dp(8) }
         )
         if (animateEnabled) {
             card.alpha = 0f
@@ -1020,7 +1018,6 @@ object HolidayMedalHelper {
      * Kompakti mitalirivi viikkonäkymän päiväkorttiin (vektorimitali + otsikko + putki).
      */
     fun createWeekMedalRow(context: Context, medal: HolidayMedal): LinearLayout {
-        fun dp(v: Int): Int = context.dp(v)
         val (bgHex, bdHex, fgHex) = UiStyleHelper.medalColors(context, medal.tier.level)
         val animEnabled = UiStyleHelper.areAnimationsEnabled(context)
 
@@ -1028,11 +1025,11 @@ object HolidayMedalHelper {
             orientation = HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             background = UiStyleHelper.hairlineBg(context, bgHex, 9f, bdHex)
-            setPadding(dp(8), dp(6), dp(10), dp(6))
+            setPadding(context.dp(8), context.dp(6), context.dp(10), context.dp(6))
         }
         box.addView(
             HolidayMedalView(context, medal, animEnabled),
-            LayoutParams(dp(30), dp(30)).apply { marginEnd = dp(8) }
+            LayoutParams(context.dp(30), context.dp(30)).apply { marginEnd = context.dp(8) }
         )
         val textCol = LinearLayout(context).apply { orientation = VERTICAL }
         textCol.addView(

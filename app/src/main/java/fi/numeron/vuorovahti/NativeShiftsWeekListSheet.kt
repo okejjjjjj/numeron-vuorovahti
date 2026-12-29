@@ -533,7 +533,9 @@ internal fun NativeShiftsView.buildWeekListCore(
 
             val prevDayDate = entry.date.minusDays(1)
             val prevDayShifts = entryShiftsByDate[prevDayDate] ?: combinedMap[prevDayDate]?.shifts.orEmpty()
-            val incomingOvernightShifts = prevDayShifts.filter { ShiftDomainUtils.isOvernightShift(it) }
+            val incomingOvernightShifts = ShiftDomainUtils.bundleConsecutiveDisplayShifts(prevDayShifts)
+                .map { it.primary }
+                .filter { ShiftDomainUtils.isOvernightShift(it) }
             for (prevSh in incomingOvernightShifts) {
                 dayHasContent = true
                 val bgRgb = pickShiftRgb(prevSh, morningRgb, eveningRgb, nightRgb)
@@ -599,9 +601,10 @@ internal fun NativeShiftsView.buildWeekListCore(
                 }
             }
 
+            val bundledWeekShifts = ShiftDomainUtils.bundleConsecutiveDisplayShifts(entry.shifts)
             val chronoWeekItems = ArrayList<Triple<Int, Int, Any>>()
-            for (sh in entry.shifts) {
-                chronoWeekItems.add(Triple(sh.startMinutes, 0, sh))
+            for (bundled in bundledWeekShifts) {
+                chronoWeekItems.add(Triple(bundled.primary.startMinutes, 0, bundled))
             }
             for ((sMin, absItem) in timedWeekAbsences) {
                 chronoWeekItems.add(Triple(sMin, 1, absItem))
@@ -610,12 +613,21 @@ internal fun NativeShiftsView.buildWeekListCore(
 
             for ((_, itemType, payload) in chronoWeekItems) {
                 if (itemType == 0) {
-                    val sh = payload as CalendarDisplayShift
+                    val bundled = payload as ShiftDomainUtils.BundledDisplayShift
+                    val sh = bundled.primary
                     dayHasContent = true
                     val bgRgb = pickShiftRgb(sh, morningRgb, eveningRgb, nightRgb)
                     val fgCol = UiStyleHelper.shiftBadgeTextColor(context, bgRgb)
-                    val isOtherLocList = highlightOther && isOtherLocationShift(sh, homeUnit)
-                    val locWithTag = formatShiftLocationWithTag(sh.location, isOtherLocList)
+                    val locWithTag = bundled.parts
+                        .map { part ->
+                            formatShiftLocationWithTag(
+                                part.location,
+                                highlightOther && isOtherLocationShift(part, homeUnit)
+                            )
+                        }
+                        .filter { it.isNotBlank() }
+                        .distinct()
+                        .joinToString(" • ")
                     val cleanShiftName = sh.shiftName.trim()
                     val cleanRole = sh.role.trim()
                     val specialTag = when {

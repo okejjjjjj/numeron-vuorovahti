@@ -41,6 +41,9 @@ class ShiftReminderReceiver : BroadcastReceiver() {
                 try {
                     ShiftReminderScheduler.scheduleShiftReminders(appCtx)
                     ensureBackgroundSyncScheduled(appCtx)
+                    ShiftWidgetProvider.updateAllWidgets(appCtx)
+                    QuickStampTileService.requestTileUpdate(appCtx)
+                    ShiftReminderScheduler.scheduleMidnightWidgetRefresh(appCtx)
                 } finally {
                     pendingResult.finish()
                 }
@@ -51,6 +54,21 @@ class ShiftReminderReceiver : BroadcastReceiver() {
     class InternalReceiver : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             val action = intent.action
+
+            if (action == ACTION_MIDNIGHT_WIDGET_REFRESH) {
+                val appCtx = context.applicationContext
+                val pendingResult = goAsync()
+                AppCoroutines.launchIo {
+                    try {
+                        ShiftWidgetProvider.updateAllWidgets(appCtx)
+                        QuickStampTileService.requestTileUpdate(appCtx)
+                        ShiftReminderScheduler.scheduleMidnightWidgetRefresh(appCtx)
+                    } finally {
+                        pendingResult.finish()
+                    }
+                }
+                return
+            }
 
             if (action == ACTION_DISMISS_STAMP_NOTIF) {
                 val nid = intent.getIntExtra("NOTIF_ID", -1)
@@ -350,6 +368,7 @@ class ShiftReminderReceiver : BroadcastReceiver() {
         const val ACTION_DISMISS_STAMP_NOTIF = "fi.numeron.vuorovahti.ACTION_DISMISS_STAMP_NOTIF"
         const val ACTION_LIVE_PILL_UPDATE = "fi.numeron.vuorovahti.ACTION_LIVE_PILL_UPDATE"
         const val ACTION_DEMO_REQUEST_DECISION = "fi.numeron.vuorovahti.ACTION_DEMO_REQUEST_DECISION"
+        const val ACTION_MIDNIGHT_WIDGET_REFRESH = "fi.numeron.vuorovahti.ACTION_MIDNIGHT_WIDGET_REFRESH"
         const val NOTIF_ID_REMINDER_IN = 1001
         const val NOTIF_ID_REMINDER_OUT = 2002
         const val NOTIF_ID_REMINDER_TEST = 2999
@@ -614,8 +633,10 @@ class ShiftReminderReceiver : BroadcastReceiver() {
             syncedToCalendar: Boolean
         ) = ShiftNotificationHelper.showNewScheduleNotification(context, newShifts, syncedToCalendar)
 
-        fun computeNextOfficeHourSyncMs(nowMs: Long = System.currentTimeMillis()): Long {
-            val zone = ZoneId.systemDefault()
+        fun computeNextOfficeHourSyncMs(
+            nowMs: Long = System.currentTimeMillis(),
+            zone: ZoneId = ZoneId.systemDefault()
+        ): Long {
             val now = Instant.ofEpochMilli(nowMs).atZone(zone).toLocalDateTime()
             val baseDate = now.toLocalDate()
             val minAllowed = now.plusMinutes(5)

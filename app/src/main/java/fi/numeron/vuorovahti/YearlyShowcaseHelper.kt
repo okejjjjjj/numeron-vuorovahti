@@ -12,7 +12,6 @@ import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
-import android.graphics.drawable.GradientDrawable
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
@@ -139,12 +138,11 @@ object YearlyShowcaseHelper {
         val isDemo = DemoModeHelper.isDemoEnabled(appCtx)
         val en = DemoModeHelper.isEnglish(appCtx)
         val prefs = appCtx.numeronPrefs()
-        val kmPref = prefs.getString(if (isDemo) "demo_unit_commute_km_json" else "unit_commute_km_json", "").orEmpty().hashCode()
-        val mergePref = prefs.getString(if (isDemo) "demo_unit_merge_map_json" else "unit_merge_map_json", "").orEmpty().hashCode()
-        val salHistPref = prefs.getString(if (isDemo) "demo_allowance_salary_history_json" else "allowance_salary_history_json", "").orEmpty().hashCode()
-        val salValPref = prefs.getString(if (isDemo) "demo_allowance_salary_value" else "allowance_salary_value", "").orEmpty().hashCode()
+        val kmPref = prefs.getString(ShiftDomainUtils.demoScopedPrefKey(appCtx, PrefKeys.UNIT_COMMUTE_KM_JSON), "").orEmpty().hashCode()
+        val mergePref = prefs.getString(ShiftDomainUtils.demoScopedPrefKey(appCtx, PrefKeys.UNIT_MERGE_MAP_JSON), "").orEmpty().hashCode()
+        val salVer = ShiftAllowanceHelper.version
         val reqTs = ShiftRequestsHelper.getRequestsCacheTimestamp(appCtx)
-        val cacheKey = "$currentYear|$isDemo|$en|${HolidayMedalHelper.version}|${DayNotesManager.version}|${NumeronCacheStore.monthCacheVersion}|${YearlyArchiveStore.version}|$kmPref|$mergePref|$salHistPref|$salValPref|$reqTs"
+        val cacheKey = "$currentYear|$isDemo|$en|${HolidayMedalHelper.version}|${DayNotesManager.version}|${NumeronCacheStore.monthCacheVersion}|${YearlyArchiveStore.version}|$kmPref|$mergePref|$salVer|$reqTs"
         synchronized(hofCacheLock) {
             if (cachedHofKey == cacheKey) {
                 return@coroutineScope cachedHofData
@@ -534,8 +532,6 @@ object YearlyShowcaseHelper {
                     }
                 }
             }
-        fun dp(v: Int): Int = context.dp(v)
-
         val appCtx = context.applicationContext
         val en = DemoModeHelper.isEnglish(context)
         val altBg = UiStyleHelper.cardAltHex(context)
@@ -549,7 +545,7 @@ object YearlyShowcaseHelper {
 
         val root = LinearLayout(context).apply {
             orientation = VERTICAL
-            setPadding(dp(20), dp(4), dp(20), dp(8))
+            setPadding(context.dp(20), context.dp(4), context.dp(20), context.dp(8))
         }
 
         root.addView(
@@ -568,7 +564,7 @@ object YearlyShowcaseHelper {
                 setTextColor(primaryColor)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 19f)
                 setTypeface(typeface, Typeface.BOLD)
-                setPadding(0, dp(2), 0, dp(10))
+                setPadding(0, context.dp(2), 0, context.dp(10))
             }
         )
 
@@ -577,7 +573,7 @@ object YearlyShowcaseHelper {
             ProgressBar(context).apply {
                 isIndeterminate = true
                 indeterminateTintList = ColorStateList.valueOf(accentColor)
-                setPadding(0, dp(32), 0, dp(32))
+                setPadding(0, context.dp(32), 0, context.dp(32))
             },
             LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
                 gravity = Gravity.CENTER_HORIZONTAL
@@ -586,7 +582,7 @@ object YearlyShowcaseHelper {
 
         val maxScrollH = (context.resources.displayMetrics.heightPixels * 0.78f)
             .toInt()
-            .coerceAtLeast(dp(340))
+            .coerceAtLeast(context.dp(340))
         val scroll = object : ScrollView(context) {
             override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
                 super.onMeasure(widthMeasureSpec, MeasureSpec.makeMeasureSpec(maxScrollH, MeasureSpec.AT_MOST))
@@ -601,14 +597,14 @@ object YearlyShowcaseHelper {
             context = context,
             contentView = root,
             wrapInScrollView = false,
-            dragHeaderExtraPx = dp(64),
+            dragHeaderExtraPx = context.dp(64),
             canChildScrollUp = { scroll.scrollY > 0 || scroll.canScrollVertically(-1) },
             accentHex = goldHex
         )
 
         root.addView(
             UiStyleHelper.createSheetCloseButton(context, dialog),
-            LayoutParams(LayoutParams.MATCH_PARENT, dp(40)).apply { topMargin = dp(6) }
+            LayoutParams(LayoutParams.MATCH_PARENT, context.dp(40)).apply { topMargin = context.dp(6) }
         )
 
         dialog.show()
@@ -627,7 +623,7 @@ object YearlyShowcaseHelper {
                             text = DemoModeHelper.str(context, R.string.hof_empty)
                             setTextColor(mutedColor)
                             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-                            setPadding(0, dp(12), 0, dp(12))
+                            setPadding(0, context.dp(12), 0, context.dp(12))
                         }
                     )
                     return@withContext
@@ -652,7 +648,7 @@ object YearlyShowcaseHelper {
                         accentHex = goldHex,
                         strong = true
                     )
-                    setPadding(dp(15), dp(13), dp(15), dp(12))
+                    setPadding(context.dp(15), context.dp(13), context.dp(15), context.dp(12))
                 }
                 val heroTopRow = LinearLayout(context).apply {
                     orientation = HORIZONTAL
@@ -676,7 +672,7 @@ object YearlyShowcaseHelper {
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
                         setTypeface(typeface, Typeface.BOLD)
                         background = UiStyleHelper.hairlineBg(context, heroInfoBg, 99f, heroInfoBd)
-                        setPadding(dp(9), dp(2), dp(9), dp(2))
+                        setPadding(context.dp(9), context.dp(2), context.dp(9), context.dp(2))
                         UiStyleHelper.applyTabularNums(this)
                     }
                 )
@@ -685,7 +681,7 @@ object YearlyShowcaseHelper {
                 val heroMainRow = LinearLayout(context).apply {
                     orientation = HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
-                    setPadding(0, dp(6), 0, dp(3))
+                    setPadding(0, context.dp(6), 0, context.dp(3))
                 }
                 heroMainRow.addView(
                     TextView(context).apply {
@@ -709,7 +705,7 @@ object YearlyShowcaseHelper {
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
                         setTypeface(typeface, Typeface.BOLD)
                         background = UiStyleHelper.hairlineBg(context, altBg, 99f)
-                        setPadding(dp(10), dp(4), dp(10), dp(4))
+                        setPadding(context.dp(10), context.dp(4), context.dp(10), context.dp(4))
                         UiStyleHelper.applyTabularNums(this)
                     }
                 )
@@ -720,7 +716,7 @@ object YearlyShowcaseHelper {
                         text = DemoModeHelper.str(context, R.string.yearly_fun_work_24h_val, totalDays24h)
                         setTextColor(mutedColor)
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-                        setPadding(0, 0, 0, dp(9))
+                        setPadding(0, 0, 0, context.dp(9))
                         UiStyleHelper.applyTabularNums(this)
                     }
                 )
@@ -728,7 +724,7 @@ object YearlyShowcaseHelper {
                 val heroStrip = LinearLayout(context).apply {
                     orientation = HORIZONTAL
                     background = UiStyleHelper.hairlineBg(context, altBg, 11f)
-                    setPadding(dp(6), dp(8), dp(6), dp(8))
+                    setPadding(context.dp(6), context.dp(8), context.dp(6), context.dp(8))
                 }
                 val sickValColor = if (hof.totalSickDays == 0) {
                     UiStyleHelper.parseColorCached(UiStyleHelper.positiveTextHex(context))
@@ -748,7 +744,7 @@ object YearlyShowcaseHelper {
                 addHeroMetric(hof.totalSickDays.toString(), DemoModeHelper.str(context, R.string.hof_hero_sick_short), sickValColor, true)
                 addHeroMetric(hof.totalOtherAbsenceDays.toString(), DemoModeHelper.str(context, R.string.hof_hero_other_off_short), secondaryColor, false)
                 heroCard.addView(heroStrip)
-                contentHost.addView(heroCard, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10) })
+                contentHost.addView(heroCard, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { bottomMargin = context.dp(10) })
 
                 // 2. Vuorojakauma-donitsi (Aamu / Ilta / Yö)
                 if (hof.totalShifts > 0) {
@@ -763,7 +759,7 @@ object YearlyShowcaseHelper {
                             accentHex = accentHex,
                             strong = false
                         )
-                        setPadding(dp(13), dp(11), dp(13), dp(11))
+                        setPadding(context.dp(13), context.dp(11), context.dp(13), context.dp(11))
                     }
                     val donut = YearlyReportHelper.DonutChartView(
                         context = context,
@@ -777,7 +773,7 @@ object YearlyShowcaseHelper {
                         mainTextColor = primaryColor,
                         subTextColor = mutedColor
                     )
-                    chartCard.addView(donut, LayoutParams(dp(92), dp(92)).apply { marginEnd = dp(14) })
+                    chartCard.addView(donut, LayoutParams(context.dp(92), context.dp(92)).apply { marginEnd = context.dp(14) })
 
                     val legendCol = LinearLayout(context).apply { orientation = VERTICAL }
                     fun addLegendRow(dotColor: Int, label: String, count: Int) =
@@ -794,7 +790,7 @@ object YearlyShowcaseHelper {
                     addLegendRow(eveningColor, DemoModeHelper.str(context, R.string.yearly_type_evening), hof.totalEvening)
                     addLegendRow(nightColor, DemoModeHelper.str(context, R.string.yearly_type_night), hof.totalNight)
                     chartCard.addView(legendCol, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
-                    contentHost.addView(chartCard, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10) })
+                    contentHost.addView(chartCard, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { bottomMargin = context.dp(10) })
                 }
 
                 // 3. Vuosittaiset työtunnit (pylväskaavio, jos >= 2 vuotta dataa)
@@ -808,7 +804,7 @@ object YearlyShowcaseHelper {
                     val yrHeaderRow = LinearLayout(context).apply {
                         orientation = HORIZONTAL
                         gravity = Gravity.CENTER_VERTICAL
-                        setPadding(0, dp(2), 0, dp(6))
+                        setPadding(0, context.dp(2), 0, context.dp(6))
                     }
                     yrHeaderRow.addView(
                         TextView(context).apply {
@@ -840,7 +836,7 @@ object YearlyShowcaseHelper {
                             accentHex = accentHex,
                             strong = false
                         )
-                        setPadding(dp(10), dp(10), dp(10), dp(8))
+                        setPadding(context.dp(10), context.dp(10), context.dp(10), context.dp(8))
                     }
                     val yrMinsArr = IntArray(hof.yearlyMinutes.size) { hof.yearlyMinutes[it].second }
                     val yrLabels = Array(hof.yearlyMinutes.size) { idx ->
@@ -865,8 +861,8 @@ object YearlyShowcaseHelper {
                             }
                         }
                     )
-                    yrCard.addView(yrChart, LayoutParams(LayoutParams.MATCH_PARENT, dp(116)))
-                    contentHost.addView(yrCard, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10) })
+                    yrCard.addView(yrChart, LayoutParams(LayoutParams.MATCH_PARENT, context.dp(116)))
+                    contentHost.addView(yrCard, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { bottomMargin = context.dp(10) })
                 }
 
                 // 4. Työpäivät viikonpäivittäin + 24 h uran vuorokello
@@ -883,7 +879,7 @@ object YearlyShowcaseHelper {
                             setTypeface(typeface, Typeface.BOLD)
                             isAllCaps = true
                             letterSpacing = 0.05f
-                            setPadding(0, dp(2), 0, dp(6))
+                            setPadding(0, context.dp(2), 0, context.dp(6))
                         }
                     )
                     val unitsBox = LinearLayout(context).apply {
@@ -895,7 +891,7 @@ object YearlyShowcaseHelper {
                             accentHex = accentHex,
                             strong = false
                         )
-                        setPadding(dp(12), dp(11), dp(12), dp(9))
+                        setPadding(context.dp(12), context.dp(11), context.dp(12), context.dp(9))
                     }
                     val palette = UiStyleHelper.unitChartPalette(context)
                     val totUnitMins = hof.units.sumOf { it.totalMinutes }.coerceAtLeast(1)
@@ -904,7 +900,7 @@ object YearlyShowcaseHelper {
                     }
                     unitsBox.addView(
                         YearlyReportHelper.StackedBarView(context, segments),
-                        LayoutParams(LayoutParams.MATCH_PARENT, dp(12)).apply { bottomMargin = dp(9) }
+                        LayoutParams(LayoutParams.MATCH_PARENT, context.dp(12)).apply { bottomMargin = context.dp(9) }
                     )
                     hof.units.forEachIndexed { idx, u ->
                         val uColor = palette[idx % palette.size]
@@ -913,13 +909,13 @@ object YearlyShowcaseHelper {
                         val row = LinearLayout(context).apply {
                             orientation = HORIZONTAL
                             gravity = Gravity.CENTER_VERTICAL
-                            setPadding(0, dp(4), 0, dp(4))
+                            setPadding(0, context.dp(4), 0, context.dp(4))
                         }
                         row.addView(
                             View(context).apply {
                                 background = UiStyleHelper.ovalBg(uColor)
                             },
-                            LayoutParams(dp(8), dp(8)).apply { marginEnd = dp(8) }
+                            LayoutParams(context.dp(8), context.dp(8)).apply { marginEnd = context.dp(8) }
                         )
                         row.addView(
                             TextView(context).apply {
@@ -928,7 +924,7 @@ object YearlyShowcaseHelper {
                                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
                                 setTypeface(typeface, Typeface.BOLD)
                             },
-                            LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(8) }
+                            LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = context.dp(8) }
                         )
                         row.addView(
                             TextView(context).apply {
@@ -946,7 +942,7 @@ object YearlyShowcaseHelper {
                             )
                         }
                     }
-                    contentHost.addView(unitsBox, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10) })
+                    contentHost.addView(unitsBox, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { bottomMargin = context.dp(10) })
                 }
 
                 // 6. Koko uran lisät ja kertakorvaukset
@@ -963,7 +959,7 @@ object YearlyShowcaseHelper {
                     animEnabled = animEnabled,
                     kickerRes = R.string.hof_profile_kicker
                 )
-                contentHost.addView(profileCard, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10) })
+                contentHost.addView(profileCard, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { bottomMargin = context.dp(10) })
 
                 if (hof.careerMedals.isNotEmpty()) {
                     HolidayMedalHelper.appendYearMedalsCard(
@@ -1230,13 +1226,13 @@ object YearlyShowcaseHelper {
                             setTypeface(typeface, Typeface.BOLD)
                             isAllCaps = true
                             letterSpacing = 0.05f
-                            setPadding(0, dp(2), 0, dp(6))
+                            setPadding(0, context.dp(2), 0, context.dp(6))
                         }
                     )
                     val recCard = LinearLayout(context).apply {
                         orientation = VERTICAL
                         background = UiStyleHelper.hairlineBg(context, altBg, 12f)
-                        setPadding(dp(8), dp(8), dp(8), dp(8))
+                        setPadding(context.dp(8), context.dp(8), context.dp(8), context.dp(8))
                     }
                     records.forEachIndexed { idx, item ->
                         val hl = item.highlight
@@ -1244,7 +1240,7 @@ object YearlyShowcaseHelper {
                         val r = LinearLayout(context).apply {
                             orientation = HORIZONTAL
                             gravity = Gravity.CENTER_VERTICAL
-                            setPadding(dp(4), dp(5), dp(4), dp(5))
+                            setPadding(context.dp(4), context.dp(5), context.dp(4), context.dp(5))
                             if (openHighlightCallback != null && hl != null) {
                                 background = UiStyleHelper.rippleTransparentBg(context, 8f)
                                 setOnClickListener {
@@ -1259,7 +1255,7 @@ object YearlyShowcaseHelper {
                             View(context).apply {
                                 background = UiStyleHelper.ovalBg(item.dotHex)
                             },
-                            LayoutParams(dp(7), dp(7)).apply { marginEnd = dp(8) }
+                            LayoutParams(context.dp(7), context.dp(7)).apply { marginEnd = context.dp(8) }
                         )
                         r.addView(
                             TextView(context).apply {
@@ -1267,7 +1263,7 @@ object YearlyShowcaseHelper {
                                 setTextColor(secondaryColor)
                                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.2f)
                             },
-                            LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(8) }
+                            LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = context.dp(8) }
                         )
                         r.addView(
                             TextView(context).apply {
@@ -1290,12 +1286,12 @@ object YearlyShowcaseHelper {
                                         gravity = Gravity.END or Gravity.CENTER_VERTICAL
                                         includeFontPadding = false
                                     },
-                                    LayoutParams(dp(12), LayoutParams.WRAP_CONTENT).apply { marginStart = dp(4) }
+                                    LayoutParams(context.dp(12), LayoutParams.WRAP_CONTENT).apply { marginStart = context.dp(4) }
                                 )
                             } else {
                                 r.addView(
                                     View(context),
-                                    LayoutParams(dp(12), 1).apply { marginStart = dp(4) }
+                                    LayoutParams(context.dp(12), 1).apply { marginStart = context.dp(4) }
                                 )
                             }
                         }
@@ -1304,13 +1300,13 @@ object YearlyShowcaseHelper {
                             recCard.addView(
                                 View(context).apply { setBackgroundColor(hairlineColor) },
                                 LayoutParams(LayoutParams.MATCH_PARENT, 1).apply {
-                                    marginStart = dp(4)
-                                    marginEnd = dp(4)
+                                    marginStart = context.dp(4)
+                                    marginEnd = context.dp(4)
                                 }
                             )
                         }
                     }
-                    contentHost.addView(recCard, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10) })
+                    contentHost.addView(recCard, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { bottomMargin = context.dp(10) })
                 }
 
                 // 9. Työmatkat Suomen kartalla (koko ura)

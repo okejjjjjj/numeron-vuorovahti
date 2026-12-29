@@ -94,7 +94,7 @@ internal object YearlyArchiveStore {
 
         fun unitIdx(rawLocation: String): Int {
             val loc = rawLocation.trim()
-            if (loc.isEmpty()) return -1
+            if (loc.isEmpty() || ShiftDomainUtils.isGenericShiftPlaceholder(loc)) return -1
             return unitIndexMap.getOrPut(loc) {
                 val idx = unitsArr.length()
                 unitsArr.put(loc)
@@ -181,7 +181,8 @@ internal object YearlyArchiveStore {
                         val startMin = sItem.optInt(0, 0)
                         val endMin = sItem.optInt(1, 0)
                         val uIdx = sItem.optInt(2, -1)
-                        val loc = if (uIdx in units.indices) units[uIdx] else ""
+                        val rawLoc = if (uIdx in units.indices) units[uIdx] else ""
+                        val loc = if (ShiftDomainUtils.isGenericShiftPlaceholder(rawLoc)) "" else rawLoc
                         shifts.add(
                             CalendarDisplayShift(
                                 startText = ShiftDomainUtils.formatClockMinutes(startMin),

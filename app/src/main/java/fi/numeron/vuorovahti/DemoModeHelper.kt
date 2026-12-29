@@ -195,7 +195,7 @@ object DemoModeHelper {
 
     private fun seedDemoCommuteKmIfNeeded(context: Context, seed: Long) {
         val prefs = context.numeronPrefs()
-        if (!prefs.getString("demo_unit_commute_km_json", "").isNullOrBlank()) return
+        if (!prefs.getString(PrefKeys.DEMO_UNIT_COMMUTE_KM_JSON, "").isNullOrBlank()) return
         val rnd = Random(seed xor 0x434F4D4DL)
         val homeKm = 3.5 + rnd.nextInt(19) * 0.5        // 3.5 .. 12.5 km
         val otherKm = 8.0 + rnd.nextInt(29) * 0.5       // 8.0 .. 22.0 km
@@ -213,7 +213,7 @@ object DemoModeHelper {
             obj.put(strByLang(context, false, resId), km)
             obj.put(strByLang(context, true, resId), km)
         }
-        prefs.edit().putString("demo_unit_commute_km_json", obj.toString()).apply()
+        prefs.edit().putString(PrefKeys.DEMO_UNIT_COMMUTE_KM_JSON, obj.toString()).apply()
     }
 
     private fun getOrGenerateDemoHistoryShifts(
@@ -559,7 +559,7 @@ object DemoModeHelper {
     fun generateDemoWorkShifts(context: Context): List<WorkShift> {
         val prefs = context.numeronPrefs()
         val cacheKey = buildString {
-            append(prefs.getInt("demo_shift_variant", 0))
+            append(prefs.getInt(PrefKeys.DEMO_SHIFT_VARIANT, 0))
             append('|').append(LocalDate.now())
             append('|').append(isEnglish(context))
             append('|').append(prefs.getLong(KEY_DEMO_HISTORY_SEED, 0L))
@@ -583,7 +583,7 @@ object DemoModeHelper {
 
     private fun generateBaseDemoWorkShifts(context: Context): List<WorkShift> {
         val prefs = context.numeronPrefs()
-        val variant = prefs.getInt("demo_shift_variant", 0)
+        val variant = prefs.getInt(PrefKeys.DEMO_SHIFT_VARIANT, 0)
         val today = LocalDate.now()
 
         val shiftTitle = str(context, R.string.notif_default_shift_title)
@@ -843,7 +843,7 @@ object DemoModeHelper {
         val nowDate = LocalDate.now().format(FMT_FULL_DATE)
         val nowTime = LocalTime.now().format(FMT_TIME)
         val defaultHistory = defaultDemoStampHistory(context)
-        val oldHistory = prefs.getString("demo_stamp_history", defaultHistory) ?: defaultHistory
+        val oldHistory = prefs.getString(PrefKeys.DEMO_STAMP_HISTORY, defaultHistory) ?: defaultHistory
         val dirToken = if (wantIn) "IN" else "OUT"
         val newHistory = ("$nowDate | $nowTime | $dirToken\n$oldHistory")
             .lineSequence()
@@ -853,7 +853,7 @@ object DemoModeHelper {
             .joinToString("\n")
         prefs.edit()
             .putBoolean(PrefKeys.DEMO_STAMPED_IN, wantIn)
-            .putString("demo_stamp_history", newHistory)
+            .putString(PrefKeys.DEMO_STAMP_HISTORY, newHistory)
             .apply()
         return nowTime
     }
@@ -987,8 +987,9 @@ object DemoModeHelper {
             }
         }
 
-        // Esimerkkipalkka lisien euroarvioon (2 950 €/kk ÷ 163), jos demopalkkaa ei vielä ole
-        if (ShiftAllowanceHelper.getSalaryValue(context) <= 0.0) {
+        // Esimerkkipalkka lisien euroarvioon (2 950 €/kk ÷ 163), jos käyttäjä ei ole poistanut/kytkenyt sitä pois
+        val demoSalToggleKey = "demo_${PrefKeys.ALLOWANCE_ESTIMATES_ENABLED}"
+        if (!prefs.contains(demoSalToggleKey) && ShiftAllowanceHelper.getSalaryValue(context) <= 0.0) {
             ShiftAllowanceHelper.saveSalarySettings(
                 context = context,
                 mode = ShiftAllowanceHelper.SALARY_MODE_MONTHLY,
@@ -1843,7 +1844,7 @@ object DemoModeHelper {
     private fun readDemoStampEntries(context: Context): MutableList<Triple<LocalDate, LocalTime, Boolean>> {
         val prefs = context.numeronPrefs()
         val defaultHist = defaultDemoStampHistory(context)
-        val rawHist = prefs.getString("demo_stamp_history", defaultHist) ?: defaultHist
+        val rawHist = prefs.getString(PrefKeys.DEMO_STAMP_HISTORY, defaultHist) ?: defaultHist
         val out = mutableListOf<Triple<LocalDate, LocalTime, Boolean>>()
         rawHist.lineSequence()
             .map { it.trim() }
@@ -1869,7 +1870,7 @@ object DemoModeHelper {
         val latestIn = sorted.firstOrNull()?.third ?: false
         context.numeronPrefs()
             .edit()
-            .putString("demo_stamp_history", raw)
+            .putString(PrefKeys.DEMO_STAMP_HISTORY, raw)
             .putBoolean(PrefKeys.DEMO_STAMPED_IN, latestIn)
             .apply()
     }
@@ -2004,13 +2005,13 @@ object DemoModeHelper {
         }
         prefs.edit()
             .remove(PrefKeys.LAST_CALENDAR_SYNC_MS)
-            .remove("scheduled_alarm_req_codes")
-            .remove("scheduled_guard_req_codes")
+            .remove(PrefKeys.SCHEDULED_ALARM_REQ_CODES)
+            .remove(PrefKeys.SCHEDULED_GUARD_REQ_CODES)
             .remove("next_reminder_ms")
             .remove("next_reminder_label")
             .remove(PrefKeys.DEMO_STAMPED_IN)
-            .remove("demo_stamp_history")
-            .remove("demo_shift_variant")
+            .remove(PrefKeys.DEMO_STAMP_HISTORY)
+            .remove(PrefKeys.DEMO_SHIFT_VARIANT)
             .remove(KEY_DEMO_HISTORY_SEED)
             .remove(KEY_DEMO_CUSTOM_REQUESTS)
             .remove(KEY_DEMO_DELETED_REQUESTS)
@@ -2025,7 +2026,7 @@ object DemoModeHelper {
             .remove(KEY_DEMO_REQUESTS_REV)
             .remove(KEY_DEMO_EXTRAS_SEED_VERSION)
             .remove(KEY_DEMO_EXTRAS_SEED_DATE)
-            .remove("demo_unit_commute_km_json")
+            .remove(PrefKeys.DEMO_UNIT_COMMUTE_KM_JSON)
             .remove("demo_unit_merge_map_json")
             .apply()
         AppCoroutines.launchIo {

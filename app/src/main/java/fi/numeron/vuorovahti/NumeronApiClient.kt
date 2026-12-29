@@ -339,7 +339,7 @@ object NumeronApiClient {
         if (expiryMs > nowMs) {
             context.numeronPrefs()
                 .edit()
-                .putLong("server_session_expiry_ms", expiryMs)
+                .putLong(PrefKeys.SERVER_SESSION_EXPIRY_MS, expiryMs)
                 .putLong(PrefKeys.LAST_VALID_SESSION_MS, nowMs)
                 .apply()
         }
@@ -356,7 +356,7 @@ object NumeronApiClient {
 
         val prefs = context.numeronPrefs()
         val nowMs = System.currentTimeMillis()
-        val serverExpiryMs = prefs.getLong("server_session_expiry_ms", 0L)
+        val serverExpiryMs = prefs.getLong(PrefKeys.SERVER_SESSION_EXPIRY_MS, 0L)
         if (serverExpiryMs > 0L) {
             val bufferMs = if (isAutoStamping) 15L * 60_000L else 10L * 60_000L
             return nowMs < (serverExpiryMs - bufferMs)

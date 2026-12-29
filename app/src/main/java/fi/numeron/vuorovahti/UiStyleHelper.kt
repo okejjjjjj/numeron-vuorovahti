@@ -1163,6 +1163,13 @@ object UiStyleHelper {
         private var isDismissing = false
         private var velocityTracker: VelocityTracker? = null
 
+        fun markDismissing() {
+            isDismissing = true
+            isDragging = false
+            velocityTracker?.recycle()
+            velocityTracker = null
+        }
+
         override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
             if (isDismissing) return true
             when (ev.actionMasked) {
@@ -1244,14 +1251,23 @@ object UiStyleHelper {
                         val shouldDismiss = (translationY > threshold) || (vy > 1100f && translationY > dp(context, 24))
                         if (shouldDismiss) {
                             isDismissing = true
-                            val targetY = height.coerceAtLeast(dp(context, 220)).toFloat()
-                            animate()
-                                .translationY(targetY)
-                                .alpha(0f)
-                                .setDuration(155L)
-                                .setInterpolator(DecelerateInterpolator())
-                                .withEndAction { onDismissRequested() }
-                                .start()
+                            if (!areAnimationsEnabled(context)) {
+                                alpha = 0f
+                                onDismissRequested()
+                            } else {
+                                val targetY = height.coerceAtLeast(dp(context, 220)).toFloat()
+                                animate()
+                                    .translationY(targetY)
+                                    .alpha(0f)
+                                    .setDuration(155L)
+                                    .setInterpolator(DecelerateInterpolator())
+                                    .withEndAction { onDismissRequested() }
+                                    .start()
+                            }
+                        } else if (!areAnimationsEnabled(context)) {
+                            animate().cancel()
+                            translationY = 0f
+                            alpha = 1f
                         } else {
                             animate()
                                 .translationY(0f)
@@ -1270,12 +1286,18 @@ object UiStyleHelper {
 
     fun updateBottomSheetAccentColor(dialog: Dialog, accentRgb: Int) {
         val contentRoot = dialog.window?.findViewById<ViewGroup>(android.R.id.content)?.getChildAt(0) ?: return
-        val bg = contentRoot.background
-        if (bg is LayerDrawable) {
-            for (i in 0 until bg.numberOfLayers) {
-                val layer = bg.getDrawable(i)
-                if (layer is CornerAccentDrawable) {
-                    layer.updateAccentRgb(accentRgb)
+        val candidates = listOfNotNull(
+            contentRoot,
+            (contentRoot as? ViewGroup)?.getChildAt(0)
+        )
+        for (target in candidates) {
+            val bg = target.background
+            if (bg is LayerDrawable) {
+                for (i in 0 until bg.numberOfLayers) {
+                    val layer = bg.getDrawable(i)
+                    if (layer is CornerAccentDrawable) {
+                        layer.updateAccentRgb(accentRgb)
+                    }
                 }
             }
         }
@@ -1309,7 +1331,56 @@ object UiStyleHelper {
         )
         val sheetBg = LayerDrawable(arrayOf(sheetBaseBg, sheetAccent))
 
-        val dialog = Dialog(context)
+        var sheetRootRef: SwipeDismissSheetLayout? = null
+        val dialog = object : Dialog(context) {
+            private var isDismissAnimating = false
+
+            override fun dismiss() {
+                if (!isShowing) {
+                    isDismissAnimating = false
+                    super.dismiss()
+                    return
+                }
+                val sheet = sheetRootRef
+                val hostAct = findHostActivity(context)
+                val hostClosing = hostAct != null && (hostAct.isFinishing || hostAct.isDestroyed)
+                if (hostClosing) {
+                    sheet?.markDismissing()
+                    sheet?.animate()?.cancel()
+                    isDismissAnimating = false
+                    super.dismiss()
+                    return
+                }
+                if (isDismissAnimating) return
+                sheet?.markDismissing()
+                if (!areAnimationsEnabled(context) ||
+                    sheet == null ||
+                    !sheet.isAttachedToWindow ||
+                    sheet.height <= 0 ||
+                    sheet.alpha <= 0.05f ||
+                    sheet.translationY >= sheet.height * 0.85f
+                ) {
+                    super.dismiss()
+                    return
+                }
+                isDismissAnimating = true
+                val targetY = sheet.height.coerceAtLeast(dp(context, 180)).toFloat()
+                sheet.animate().cancel()
+                sheet.animate()
+                    .translationY(targetY)
+                    .alpha(0f)
+                    .setDuration(145L)
+                    .setInterpolator(DecelerateInterpolator())
+                    .withEndAction {
+                        isDismissAnimating = false
+                        try {
+                            if (isShowing) super.dismiss()
+                        } catch (_: Exception) {
+                        }
+                    }
+                    .start()
+            }
+        }
         var scrollViewRef: ScrollView? = null
         var handleZoneRef: FrameLayout? = null
 
@@ -1330,6 +1401,7 @@ object UiStyleHelper {
             background = sheetBg
             setPadding(0, 0, 0, dp(context, 12))
         }
+        sheetRootRef = sheetRoot
         val baseBottomPad = dp(context, 12)
         ViewCompat.setOnApplyWindowInsetsListener(sheetRoot) { v, windowInsets ->
             val insets = windowInsets.getInsets(
@@ -1442,14 +1514,20 @@ object UiStyleHelper {
 
         dialog.setOnShowListener {
             ViewCompat.requestApplyInsets(sheetRoot)
-            sheetRoot.translationY = dp(context, 56).toFloat()
-            sheetRoot.alpha = 0.75f
-            sheetRoot.animate()
-                .translationY(0f)
-                .alpha(1f)
-                .setDuration(200L)
-                .setInterpolator(DecelerateInterpolator())
-                .start()
+            sheetRoot.animate().cancel()
+            if (areAnimationsEnabled(context)) {
+                sheetRoot.translationY = dp(context, 56).toFloat()
+                sheetRoot.alpha = 0.75f
+                sheetRoot.animate()
+                    .translationY(0f)
+                    .alpha(1f)
+                    .setDuration(200L)
+                    .setInterpolator(DecelerateInterpolator())
+                    .start()
+            } else {
+                sheetRoot.translationY = 0f
+                sheetRoot.alpha = 1f
+            }
         }
 
         return dialog
@@ -1556,6 +1634,7 @@ object UiStyleHelper {
             dialog.setCanceledOnTouchOutside(false)
         }
 
+        var actionHandled = false
         val row = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
         val btnNeg = Button(context).apply {
             text = negativeLabel
@@ -1564,6 +1643,8 @@ object UiStyleHelper {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
             background = rippleHairlineBg(context, headerCellHex(context), 12f)
             setOnClickListener {
+                if (actionHandled) return@setOnClickListener
+                actionHandled = true
                 dialog.dismiss()
                 onNegative?.invoke()
             }
@@ -1577,6 +1658,8 @@ object UiStyleHelper {
             background = rippleGradientRoundedBg(context, gradStart, gradEnd, 12f)
             attachPressScale(this)
             setOnClickListener {
+                if (actionHandled) return@setOnClickListener
+                actionHandled = true
                 dialog.dismiss()
                 onPositive()
             }

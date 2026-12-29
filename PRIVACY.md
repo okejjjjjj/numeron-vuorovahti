@@ -1,21 +1,21 @@
 # Tietosuojaseloste – Numeron Vuorovahti
 
-*Päivitetty: 12.12.2026*  
+*Päivitetty: 29.12.2026*  
 *English version below — [Privacy Policy](#privacy-policy--numeron-vuorovahti)*
 
-Numeron Vuorovahti on itsenäinen kolmannen osapuolen asiakassovellus. Sovellus ei kerää, tallenna omille palvelimille tai luovuta käyttäjien henkilökohtaisia tietoja kehittäjälle tai kolmansille osapuolille.
+Numeron Vuorovahti on itsenäinen, epävirallinen kolmannen osapuolen asiakassovellus. Sovellus ei kerää, tallenna omille palvelimille tai luovuta käyttäjien henkilökohtaisia tietoja kehittäjälle tai kolmansille osapuolille.
 
 ## Käsiteltävät tiedot ja paikallinen tallennus
 
 * **Kirjautumistiedot ja istuntoevästeet:** Käyttäjätunnus, salasana ja kirjautumisistunto tallennetaan ainoastaan käyttäjän omalle laitteelle laitteistopohjaisella `Android Keystore` -salauksella (AES-256-GCM). Sovelluksen pilvivarmuuskopiointi ja laitesiirto on estetty (`allowBackup="false"`), eikä tietoihin ole pääsyä sovelluksen ulkopuolelta.
-* **Paikallinen välimuisti, vuosiarkisto ja asetukset:** Työvuorot, leimaushistoria, toiveet, tiedotteet, 3 viikon jaksojen saldovertailut, omat muistiinpanot ja kertakorvaukset, pysyvä vuosiarkisto (`vv_yearly_archive.json`), vuosikohtainen listamuutosloki, työmatkakilometrit ja palkka-asetukset tallennetaan vain laitteen yksityiseen sovellusmuistiin.
-* **Paikallinen varmuuskopiointi, leikepöytä ja viennit:** Käyttäjä voi halutessaan viedä asetuksensa, muistiinpanonsa, saldopohjansa ja vuosiarkistonsa paikallisena JSON-varmuuskopiona (ei koskaan sisällä salasanoja, käyttäjätunnuksia tai istuntoevästeitä) ja tarkastella varmuuskopion sisältöä ennen palautusta. Käyttäjä voi myös kopioida OmaVero-matkakuluyhteenvedon laitteen leikepöydälle tai jakaa työvuoro- ja vuosikoosteita CSV-, PDF- tai PNG-muodossa. Väliaikaiset jakotiedostot luodaan sovelluksen omaan välimuistiin (`FileProvider`), jaetaan vain käyttäjän valitsemalle kohteelle ja vanhat jakotiedostot siivotaan automaattisesti.
+* **Paikallinen välimuisti, vuosiarkisto ja asetukset:** Työvuorot (mukaan lukien monivuoropäivien yksikkötiedot), leimaushistoria, toiveet, tiedotteet, 3 viikon jaksojen saldovertailut, omat muistiinpanot ja kertakorvaukset, pysyvä vuosiarkisto (`vv_yearly_archive.json`), vuosikohtainen listamuutosloki, työmatkakilometrit, yksikköyhdistämiset, valinnaiset palkka-, työaikaprosentti- ja jaksopoikkeusasetukset sekä käyttöönottoapurin tila tallennetaan vain laitteen yksityiseen sovellusmuistiin.
+* **Paikallinen varmuuskopiointi, leikepöytä ja viennit:** Käyttäjä voi halutessaan viedä asetuksensa (mukaan lukien palkka- ja työaikaprosenttihistorian, jaksopoikkeukset ja yksikköyhdistämiset), muistiinpanonsa, saldopohjansa ja vuosiarkistonsa paikallisena JSON-varmuuskopiona – tiedosto ei koskaan sisällä salasanoja, käyttäjätunnuksia tai istuntoevästeitä – ja tarkastella varmuuskopion sisältöä ennen palautusta. Käyttäjä voi myös kopioida OmaVero-matkakuluyhteenvedon laitteen leikepöydälle tai jakaa työvuoro- ja vuosikoosteita PDF- tai PNG-muodossa. Väliaikaiset jakotiedostot luodaan sovelluksen omaan välimuistiin (`FileProvider`), jaetaan vain käyttäjän valitsemalle kohteelle ja vanhat jakotiedostot siivotaan automaattisesti.
 
 ## Käyttöoikeudet
 
-* **Kalenteri (`READ_CALENDAR`, `WRITE_CALENDAR`):** Valinnainen lupa. Sovellus lukee ja kirjoittaa merkintöjä vain käyttäjän valitsemaan kalenteriin työvuorojen ja lomien synkronointia sekä muutosten hallintaa ja perumista varten. Lisäksi sovellus lukee paikallisesti saman valitun kalenterin muita tapahtumia näyttääkseen tiedotenäkymässä mahdolliset päällekkäiset menot lukittautuvalla toivejaksolla; näitä kalenterimerkintöjä ei tallenneta sovellukseen eikä välitetä ulkopuolelle.
-* **Ilmoitukset ja hälytykset (`POST_NOTIFICATIONS`, `SCHEDULE_EXACT_ALARM`, `POST_PROMOTED_NOTIFICATIONS`, `RECEIVE_BOOT_COMPLETED`, `VIBRATE`):** Käytetään paikallisesti työvuorojen leimausmuistutuksiin, *"Unohditko leimata?"* -turvavahtiin, toiveiden käsittelyilmoituksiin, kalenterimuutosilmoituksiin sekä Android 16+ Live Updates -lähtölaskentailmoituksiin.
-* **Verkkoyhteys (`INTERNET`):** Sovellus kommunikoi suoraan käyttäjän organisaation Numeron WFM -järjestelmän kanssa yksinomaan salatun HTTPS-yhteyden yli (`usesCleartextTraffic="false"`) ilman välikäsiä tai kehittäjän omia palvelimia.
+* **Kalenteri (`READ_CALENDAR`, `WRITE_CALENDAR`):** Valinnainen lupa kahdelle toisistaan riippumattomalle toiminnolle. Työvuorosynkronoinnissa sovellus lukee ja kirjoittaa merkintöjä vain käyttäjän valitsemaan kohdekalenteriin työvuorojen ja lomien vientiä sekä muutosten perumista varten. Erikseen käyttöönotettavassa *Omat menot toiveiden tukena* -toiminnossa sovellus lukee paikallisesti (pelkällä `READ_CALENDAR`-luvalla) vain käyttäjän valitsemien kalenterien tapahtumia näyttääkseen tiedotteissa ja lukittautuvilla jaksoilla mahdolliset päällekkäiset menot; näitä kalenterimerkintöjä ei tallenneta sovellukseen eikä välitetä ulkopuolelle.
+* **Ilmoitukset ja hälytykset (`POST_NOTIFICATIONS`, `SCHEDULE_EXACT_ALARM`, `POST_PROMOTED_NOTIFICATIONS`, `RECEIVE_BOOT_COMPLETED`, `VIBRATE`):** Käytetään paikallisesti työvuorojen leimausmuistutuksiin, unohtuneen leimauksen vahtiin, toiveiden käsittelyilmoituksiin, kalenterimuutosilmoituksiin sekä Android 16+ Live Updates -lähtölaskentailmoituksiin.
+* **Verkkoyhteys (`INTERNET`):** Sovellus (mukaan lukien käyttöönottoapurin yhteystesti, vuorohistorian taustahaku ja monivuoropäivien työpistehaku) kommunikoi suoraan käyttäjän oman organisaation Numeron WFM -järjestelmän kanssa yksinomaan salatun HTTPS-yhteyden yli (`usesCleartextTraffic="false"`) ilman välikäsiä tai kehittäjän omia palvelimia.
 
 ## Google Play -palvelut
 
@@ -27,7 +27,7 @@ Sovellus ei sisällä mainoksia eikä käytä analytiikka-, telemetria- tai seur
 
 Käyttäjä voi poistaa kaikki laitteelle tallennetut tiedot, välimuistit, vuosiarkiston, saldohistorian ja kirjautumistiedot milloin tahansa:
 
-1. Sovelluksen sisältä: **Asetukset → Yleiset → Poista kaikki tietoni sovelluksesta** (samalla voi halutessaan poistaa sovelluksen Google Kalenteriin lisäämät tulevat merkinnät).
+1. Sovelluksen sisältä: **Asetukset → Yleiset → Poista kaikki tietoni sovelluksesta** (samalla voi halutessaan poistaa sovelluksen Google-kalenteriin lisäämät tulevat merkinnät).
 2. Laitteen asetuksista tyhjentämällä sovelluksen tiedot tai poistamalla sovelluksen laitteesta.
 
 ## Yhteystiedot
@@ -35,27 +35,27 @@ Käyttäjä voi poistaa kaikki laitteelle tallennetut tiedot, välimuistit, vuos
 * **Sovellus:** Numeron Vuorovahti (`com.numeron_vuorovahti`)
 * **Kehittäjä:** Musju
 * **Sähköposti:** jukka.mustonen[at]gmail.com
-* **Päivitetty:** 12.12.2026
+* **Päivitetty:** 29.12.2026
 
 ---
 
 # Privacy Policy – Numeron Vuorovahti
 
-*Last updated: December 12, 2026*
+*Last updated: December 29, 2026*
 
-Numeron Vuorovahti is an independent third-party client application. The app does not collect, store on developer servers, or share users' personal data with the developer or third parties.
+Numeron Vuorovahti is an independent, unofficial third-party client application. The app does not collect, store on developer servers, or share users' personal data with the developer or third parties.
 
 ## Data Processed & Local Storage
 
 * **Login credentials and session cookies:** Your username, password, and session data are stored exclusively on your own device encrypted with hardware-backed `Android Keystore` (AES-256-GCM). Cloud backups and device-to-device data transfers are disabled (`allowBackup="false"`), and this data cannot be accessed from outside the app.
-* **Local cache, yearly archive, and settings:** Work shifts, stamp history, shift requests, bulletins, 3-week period balance baselines, personal day notes and compensations, the persistent yearly shift archive (`vv_yearly_archive.json`), yearly schedule change log, commute distances, and salary settings are stored solely in the app's private on-device storage.
-* **Local backups, clipboard, and exports:** You may optionally export your settings, notes, balance baselines, and yearly archive as a local JSON backup (never including passwords, usernames, or session cookies) and preview its contents before restoring. You may also copy a tax commute summary to the device clipboard or export shift schedules and yearly reports as CSV, PDF, or PNG files. Temporary share files are created in the app's private cache (`FileProvider`), shared only with the target you choose, and cleaned up automatically.
+* **Local cache, yearly archive, and settings:** Work shifts (including unit details for multi-shift days), stamp history, shift requests, bulletins, 3-week period balance baselines, personal day notes and compensations, the persistent yearly shift archive (`vv_yearly_archive.json`), yearly schedule change log, commute distances, unit merges, optional salary, work-time percentage history and period overrides, and setup wizard state are stored solely in the app's private on-device storage.
+* **Local backups, clipboard, and exports:** You may optionally export your settings (including salary and work-time percentage history, period overrides, and unit merges), notes, balance baselines, and yearly archive as a local JSON backup — never including passwords, usernames, or session cookies — and preview its contents before restoring. You may also copy a tax commute summary to the device clipboard or export shift schedules and yearly reports as PDF or PNG files. Temporary share files are created in the app's private cache (`FileProvider`), shared only with the target you choose, and cleaned up automatically.
 
 ## Permissions
 
-* **Calendar (`READ_CALENDAR`, `WRITE_CALENDAR`):** Optional permission. The app reads and writes entries solely in the calendar selected by the user to synchronize work shifts and leave, and to manage or revert synced changes. In addition, the app locally reads other events from that same selected calendar to display potential scheduling conflicts for an upcoming locking request period inside the bulletin view; those calendar events are never stored by the app or transmitted externally.
+* **Calendar (`READ_CALENDAR`, `WRITE_CALENDAR`):** Optional permission for two independent features. When shift sync is enabled, the app reads and writes entries solely in the user's chosen target calendar to synchronize work shifts and leave and to manage or revert synced changes. When the separate *Personal events for requests* option is explicitly enabled, the app locally reads (`READ_CALENDAR` only) events from the user's selected calendar(s) to display scheduling conflicts in bulletins and upcoming locking periods; those calendar events are never stored by the app or transmitted externally.
 * **Notifications and alarms (`POST_NOTIFICATIONS`, `SCHEDULE_EXACT_ALARM`, `POST_PROMOTED_NOTIFICATIONS`, `RECEIVE_BOOT_COMPLETED`, `VIBRATE`):** Used locally for shift stamp reminders, the forgot-to-stamp safety check, processed request alerts, calendar change alerts, and Android 16+ Live Updates countdown notifications.
-* **Network access (`INTERNET`):** The app communicates directly with your organization's Numeron WFM system strictly over encrypted HTTPS (`usesCleartextTraffic="false"`), with no intermediaries or developer-operated servers.
+* **Network access (`INTERNET`):** The app — including the setup wizard connection test, background shift history fetch, and unit enrichment for multi-shift days — communicates directly with your organization's Numeron WFM system strictly over encrypted HTTPS (`usesCleartextTraffic="false"`), with no intermediaries or developer-operated servers.
 
 ## Google Play Services
 
@@ -75,4 +75,4 @@ You can delete all locally stored data, caches, yearly archive, balance history,
 * **Application:** Numeron Vuorovahti (`com.numeron_vuorovahti`)
 * **Developer:** Musju
 * **Email:** jukka.mustonen[at]gmail.com
-* **Last updated:** December 12, 2026
+* **Last updated:** December 29, 2026

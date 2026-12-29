@@ -24,7 +24,8 @@ internal object SettingsAboutTabBuilder {
         secAbout: LinearLayout,
         ui: SettingsUiKit,
         onBulletinsChanged: () -> Unit = {},
-        onImportBackup: (() -> Unit)? = null
+        onImportBackup: (() -> Unit)? = null,
+        onOpenOnboarding: (() -> Unit)? = null
     ): SettingsAboutTabResult {
         val (themeInfoBg, themeInfoBd, themeInfoFg) = ui.infoColors
         val supportCard = ui.createSectionCard(secAbout, DemoModeHelper.str(context, R.string.ui_ed3f0e76))
@@ -108,6 +109,28 @@ internal object SettingsAboutTabBuilder {
         )
         val versionRow = aboutCard.getChildAt(aboutCard.childCount - 1)
         versionRow.setOnClickListener { SettingsSystemHelper.openPlayStorePage(context) }
+
+        val btnShareApp = Button(context).apply {
+            text = DemoModeHelper.str(context, R.string.share_app_btn)
+            ui.styleButton(this, themeInfoBg, themeInfoBd, themeInfoFg)
+            setOnClickListener {
+                UiStyleHelper.performTickHaptic(it)
+                SettingsSystemHelper.shareAppWithFriend(context)
+            }
+        }
+        aboutCard.addView(btnShareApp)
+
+        if (onOpenOnboarding != null) {
+            val btnRestartOnboarding = Button(context).apply {
+                text = DemoModeHelper.str(context, R.string.settings_restart_onboarding_btn)
+                ui.styleButton(this, ui.themeBtnHex, ui.themeBorderHex, ui.themeAccent)
+                setOnClickListener {
+                    UiStyleHelper.performTickHaptic(it)
+                    onOpenOnboarding.invoke()
+                }
+            }
+            aboutCard.addView(btnRestartOnboarding)
+        }
 
         val btnPrivacyPolicy = Button(context).apply {
             text = DemoModeHelper.str(context, R.string.ui_16c2262e)

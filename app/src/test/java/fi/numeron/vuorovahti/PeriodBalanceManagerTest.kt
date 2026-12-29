@@ -24,8 +24,8 @@ class PeriodBalanceManagerTest {
             periodStart = start,
             periodEnd = end,
             plannedDays = mapOf(
-                day1 to PlannedDayEntry(480, "7:00", "15:00"),
-                day2 to PlannedDayEntry(480, "13:00", "21:00")
+                day1 to PlannedDayBaseline(480, "7:00", "15:00"),
+                day2 to PlannedDayBaseline(480, "13:00", "21:00")
             ),
             capturedMonths = setOf("2026-11", "2026-12"),
             updatedAtMs = 1L
@@ -64,8 +64,8 @@ class PeriodBalanceManagerTest {
             periodStart = start,
             periodEnd = end,
             plannedDays = mapOf(
-                day1 to PlannedDayEntry(480, "7:00", "15:00"),
-                day2 to PlannedDayEntry(480, "7:00", "15:00")
+                day1 to PlannedDayBaseline(480, "7:00", "15:00"),
+                day2 to PlannedDayBaseline(480, "7:00", "15:00")
             ),
             capturedMonths = setOf("2026-11", "2026-12"),
             updatedAtMs = 1L

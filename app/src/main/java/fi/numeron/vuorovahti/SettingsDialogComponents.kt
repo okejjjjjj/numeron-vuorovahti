@@ -4,7 +4,6 @@ import android.animation.ValueAnimator
 import android.app.Activity
 import android.content.Context
 import android.content.res.ColorStateList
-import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.util.TypedValue
@@ -76,7 +75,7 @@ internal class SettingsUiKit(private val context: Context) {
 
     private val collapsibleAnimators = WeakHashMap<View, ValueAnimator>()
 
-    fun dp(v: Int): Int = UiStyleHelper.dp(context, v)
+    fun dp(v: Int): Int = context.dp(v)
 
     fun cancelAllAnimations() {
         collapsibleAnimators.values.toList().forEach { it.cancel() }
@@ -870,7 +869,6 @@ internal class SettingsUiKit(private val context: Context) {
         onSaveNow: () -> Unit,
         onDismiss: () -> Unit
     ) {
-        val (themeNegBg, themeNegBd, _) = negativeColors
         val sheetContent = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(20), dp(4), dp(20), dp(6))

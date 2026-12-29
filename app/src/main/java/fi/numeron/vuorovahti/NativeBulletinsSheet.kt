@@ -2,7 +2,6 @@ package fi.numeron.vuorovahti
 
 import android.content.Context
 import android.content.Intent
-import android.graphics.Color
 import android.graphics.Typeface
 import android.net.Uri
 import android.text.SpannableStringBuilder
@@ -34,14 +33,310 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.ConcurrentHashMap
 import java.time.LocalDate
+import java.time.YearMonth
 import java.time.temporal.ChronoUnit
 
 /**
  * Tiedotteiden lukukortti, kaikkien tiedotteiden listakortti ja tiedotekohtainen piilotus.
  */
 internal object NativeBulletinsSheet {
+
+    internal data class PeriodConflictSummary(
+        val conflicts: List<CalendarSyncHelper.CalendarConflictEvent>,
+        val requestsByDate: Map<LocalDate, PersonRequestItem>
+    )
+
+    internal suspend fun loadPeriodConflictsSummary(
+        appCtx: Context,
+        rangeStart: LocalDate,
+        rangeEnd: LocalDate
+    ): PeriodConflictSummary = withContext(Dispatchers.IO) {
+        if (!CalendarSyncHelper.isConflictCheckEnabled(appCtx)) {
+            return@withContext PeriodConflictSummary(emptyList(), emptyMap())
+        }
+        val rawConflicts = CalendarSyncHelper.findConflictsInRange(appCtx, rangeStart, rangeEnd)
+        if (rawConflicts.isEmpty()) {
+            return@withContext PeriodConflictSummary(emptyList(), emptyMap())
+        }
+        val months = LinkedHashSet<YearMonth>()
+        var ymCur = YearMonth.from(rangeStart)
+        val ymEnd = YearMonth.from(rangeEnd)
+        while (!ymCur.isAfter(ymEnd)) {
+            months.add(ymCur)
+            ymCur = ymCur.plusMonths(1)
+        }
+        val monthCaches = months.mapNotNull { ym ->
+            NumeronCacheStore.loadMonthDisplayCache(appCtx, ym.year, ym.monthValue)
+        }
+        if (ShiftRequestsHelper.getRequestsCacheTimestamp(appCtx) == 0L) {
+            withTimeoutOrNull(4_000L) {
+                try {
+                    NumeronRequestsApi.fetchRequests(appCtx, "active")
+                } catch (_: Exception) {
+                }
+            }
+        }
+        val cachedRequests = ShiftRequestsHelper.loadDistinctUserRequests(appCtx)
+        val leaveDates = collectFullDayLeaveDatesInRange(
+            rangeStart = rangeStart,
+            rangeEnd = rangeEnd,
+            cachedShifts = CalendarSyncHelper.loadCachedShifts(appCtx).orEmpty(),
+            monthCaches = monthCaches,
+            cachedRequests = cachedRequests
+        )
+        val filtered = if (leaveDates.isEmpty()) rawConflicts else rawConflicts.filterNot { it.date in leaveDates }
+        val reqMap = collectActiveRequestsByDateInRange(
+            rangeStart = rangeStart,
+            rangeEnd = rangeEnd,
+            cachedRequests = cachedRequests
+        )
+        PeriodConflictSummary(filtered, reqMap)
+    }
+
+    internal fun buildPeriodConflictsCardView(
+        context: Context,
+        summary: PeriodConflictSummary,
+        onConflictClick: (CalendarSyncHelper.CalendarConflictEvent, PersonRequestItem?) -> Unit
+    ): LinearLayout {
+        val periodConflicts = summary.conflicts
+        val requestsByDate = summary.requestsByDate
+        val primaryColor = UiStyleHelper.parseColorCached(UiStyleHelper.textPrimaryHex(context))
+        val mutedColor = UiStyleHelper.parseColorCached(UiStyleHelper.textMutedHex(context))
+        val cardAltHex = UiStyleHelper.cardAltHex(context)
+        val (warnBgHex, warnBdHex, warnFgHex) = UiStyleHelper.warningColors(context)
+        val warnColor = UiStyleHelper.parseColorCached(warnFgHex)
+        val (posCardBgHex, posCardBdHex, posCardFgHex) = UiStyleHelper.positiveColors(context)
+        val positiveColor = UiStyleHelper.parseColorCached(UiStyleHelper.positiveTextHex(context))
+        val unhandledCount = periodConflicts.count { requestsByDate[it.date] == null }
+        val allCovered = unhandledCount == 0
+        val cardBgHex = if (allCovered) posCardBgHex else warnBgHex
+        val cardBdHex = if (allCovered) posCardBdHex else warnBdHex
+        val cardTitleColor = if (allCovered) UiStyleHelper.parseColorCached(posCardFgHex) else warnColor
+        val cardTitleText = when {
+            allCovered -> DemoModeHelper.str(
+                context,
+                R.string.bulletin_cal_conflicts_all_covered,
+                periodConflicts.size
+            )
+            unhandledCount < periodConflicts.size -> DemoModeHelper.str(
+                context,
+                R.string.bulletin_cal_conflicts_partial,
+                unhandledCount,
+                periodConflicts.size
+            )
+            else -> DemoModeHelper.str(
+                context,
+                R.string.bulletin_cal_conflicts_title,
+                periodConflicts.size
+            )
+        }
+
+        val conflictCard = LinearLayout(context).apply {
+            orientation = VERTICAL
+            background = UiStyleHelper.hairlineBg(context, cardBgHex, 12f, cardBdHex)
+            setPadding(context.dp(12), context.dp(10), context.dp(12), context.dp(10))
+        }
+        conflictCard.addView(
+            TextView(context).apply {
+                text = cardTitleText
+                setTextColor(cardTitleColor)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                setTypeface(typeface, Typeface.BOLD)
+                UiStyleHelper.applyTabularNums(this)
+            }
+        )
+        val weekdays = ShiftDomainUtils.getWeekdaysShort(context)
+        for (ev in periodConflicts.take(8)) {
+            val dow = weekdays[ev.date.dayOfWeek.value - 1]
+            val dateLabel = "$dow ${ev.date.format(ShiftDomainUtils.FMT_DATE_SINGLE)}"
+            val evTitleSafe = ev.title.ifBlank { DemoModeHelper.str(context, R.string.bulletin_cal_conflict_untitled) }
+            val existingReq = requestsByDate[ev.date]
+            val row = LinearLayout(context).apply {
+                orientation = HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                background = UiStyleHelper.rippleHairlineBg(context, cardAltHex, 10f, strokeHex = null)
+                setPadding(context.dp(10), context.dp(7), context.dp(10), context.dp(7))
+                setOnClickListener {
+                    UiStyleHelper.performTickHaptic(it)
+                    onConflictClick(ev, existingReq)
+                }
+            }
+            val infoCol = LinearLayout(context).apply { orientation = VERTICAL }
+            infoCol.addView(
+                TextView(context).apply {
+                    text = "$dateLabel  •  $evTitleSafe"
+                    setTextColor(primaryColor)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                    setTypeface(typeface, Typeface.BOLD)
+                    UiStyleHelper.applyTabularNums(this)
+                }
+            )
+            val subText = if (existingReq != null) {
+                val reqTypeLabel = ShiftRequestsHelper.translateRequestTypeLabel(context, existingReq.type)
+                    .ifBlank { existingReq.type }
+                val statusLabel = ShiftRequestsHelper.resolveStatusLabel(context, existingReq)
+                if (statusLabel.isNotBlank()) {
+                    DemoModeHelper.str(context, R.string.bulletin_cal_conflict_has_req, reqTypeLabel, statusLabel)
+                } else {
+                    DemoModeHelper.str(context, R.string.bulletin_cal_conflict_has_req_short, reqTypeLabel)
+                }
+            } else {
+                DemoModeHelper.str(context, R.string.bulletin_cal_conflict_add_req)
+            }
+            infoCol.addView(
+                TextView(context).apply {
+                    text = subText
+                    setTextColor(if (existingReq != null) positiveColor else warnColor)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                    setTypeface(typeface, Typeface.BOLD)
+                }
+            )
+            row.addView(infoCol, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+            val chev = ImageView(context).apply {
+                setImageDrawable(UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_chevron_small, UiStyleHelper.textMutedHex(context)))
+            }
+            row.addView(chev, LayoutParams(context.dp(16), context.dp(16)))
+            conflictCard.addView(
+                row,
+                LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                    topMargin = context.dp(6)
+                }
+            )
+        }
+        if (periodConflicts.size > 8) {
+            conflictCard.addView(
+                TextView(context).apply {
+                    text = DemoModeHelper.str(context, R.string.bulletin_cal_conflicts_more, periodConflicts.size - 8)
+                    setTextColor(mutedColor)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                    setPadding(0, context.dp(4), 0, 0)
+                    UiStyleHelper.applyTabularNums(this)
+                }
+            )
+        }
+        return conflictCard
+    }
+
+    internal fun collectActiveRequestsByDateInRange(
+        rangeStart: LocalDate,
+        rangeEnd: LocalDate,
+        cachedRequests: List<PersonRequestItem>
+    ): Map<LocalDate, PersonRequestItem> {
+        if (rangeEnd.isBefore(rangeStart) || cachedRequests.isEmpty()) return emptyMap()
+
+        fun priority(req: PersonRequestItem): Int = when (
+            ShiftRequestsHelper.resolveStatusCode(req.statusCode, req.statusDescription)
+        ) {
+            50 -> 3
+            40 -> 2
+            10 -> 1
+            else -> 0
+        }
+
+        val byDate = LinkedHashMap<LocalDate, PersonRequestItem>()
+        for (req in cachedRequests) {
+            val status = ShiftRequestsHelper.resolveStatusCode(req.statusCode, req.statusDescription)
+            if (status == 80) continue
+            val fromD = req.dateFrom ?: continue
+            val toD = req.dateTo ?: fromD
+            if (toD.isBefore(rangeStart) || fromD.isAfter(rangeEnd)) continue
+            var d = maxOf(fromD, rangeStart)
+            val lastD = minOf(toD, rangeEnd)
+            val pNew = priority(req)
+            while (!d.isAfter(lastD)) {
+                val prev = byDate[d]
+                if (prev == null || pNew > priority(prev)) {
+                    byDate[d] = req
+                }
+                d = d.plusDays(1)
+            }
+        }
+        return byDate
+    }
+
+    internal fun collectFullDayLeaveDatesInRange(
+        rangeStart: LocalDate,
+        rangeEnd: LocalDate,
+        cachedShifts: List<WorkShift>,
+        monthCaches: List<MonthDisplayData>,
+        cachedRequests: List<PersonRequestItem>
+    ): Set<LocalDate> {
+        if (rangeEnd.isBefore(rangeStart)) return emptySet()
+        val covered = HashSet<LocalDate>()
+
+        // 1. Koko päivän lomat ja poissaolot synkronoidusta vuorovälimuistista (4 kk laajennettu haku)
+        for (sh in cachedShifts) {
+            if (!sh.isAllDayLeave) continue
+            val sDate = sh.start.toLocalDate()
+            val eDateIncl = sh.end.toLocalDate().minusDays(1).let { if (it.isBefore(sDate)) sDate else it }
+            var d = maxOf(sDate, rangeStart)
+            val lastD = minOf(eDateIncl, rangeEnd)
+            while (!d.isAfter(lastD)) {
+                covered.add(d)
+                d = d.plusDays(1)
+            }
+        }
+
+        // 2. Koko päivän poissaolot paikallisista kuukausivälimuisteista (ei osapoissaoloja eikä kellonajallisia)
+        for (mc in monthCaches) {
+            for ((date, day) in mc.days) {
+                if (date.isBefore(rangeStart) || date.isAfter(rangeEnd)) continue
+                val hasFullDayAbsence = day.absences.any { abs ->
+                    !ShiftDomainUtils.isPartialAbsence(abs.title) &&
+                        ShiftDomainUtils.parseAbsenceTimeRange(abs.title) == null
+                }
+                if (hasFullDayAbsence) {
+                    covered.add(date)
+                }
+            }
+        }
+
+        // 3. Hyväksytyt koko päivän loma-, poissaolo- ja vapaatoiveet (status == 50)
+        for (req in cachedRequests) {
+            val status = ShiftRequestsHelper.resolveStatusCode(req.statusCode, req.statusDescription)
+            if (status != 50) continue
+            val hasTimeBounds = req.timeFromText.trim().let { it.isNotEmpty() && !it.equals("null", ignoreCase = true) } &&
+                req.timeToText.trim().let { it.isNotEmpty() && !it.equals("null", ignoreCase = true) }
+            if (hasTimeBounds) continue
+            val fromD = req.dateFrom ?: continue
+            val toD = req.dateTo ?: fromD
+            val lowerType = req.type.trim().lowercase()
+            val isGuaranteedOffRequest = ShiftDomainUtils.isVacationLeave(req.type, isAllDayLeave = true) ||
+                ShiftDomainUtils.isSickStyledAbsence("other", req.type) ||
+                lowerType.contains("hoitovapaa") ||
+                lowerType.contains("opintovapaa") ||
+                lowerType.contains("vanhempainvapaa") ||
+                lowerType.contains("perhevapaa") ||
+                lowerType.contains("isyysvapaa") ||
+                lowerType.contains("äitiysvapaa") ||
+                lowerType.contains("virkavapaa") ||
+                lowerType.contains("työloma") ||
+                lowerType.contains("poissaolo") ||
+                lowerType.contains("palkaton") ||
+                lowerType.contains("care leave") ||
+                lowerType.contains("study leave") ||
+                lowerType.contains("parental leave") ||
+                lowerType.contains("unpaid") ||
+                ((lowerType == "vapaapäivä" ||
+                    lowerType.startsWith("viikonloppuvapaa") ||
+                    lowerType == "day off" ||
+                    lowerType.startsWith("weekend off")) &&
+                    !lowerType.startsWith("ei ") &&
+                    !lowerType.startsWith("no "))
+            if (!isGuaranteedOffRequest) continue
+            var d = maxOf(fromD, rangeStart)
+            val lastD = minOf(toD, rangeEnd)
+            while (!d.isAfter(lastD)) {
+                covered.add(d)
+                d = d.plusDays(1)
+            }
+        }
+
+        return covered
+    }
 
     private const val PREF_LAST_SEEN_BULLETIN = "last_seen_bulletin_fp"
     private const val PREF_HIDDEN_BULLETINS = "hidden_bulletin_fps"
@@ -361,7 +656,6 @@ internal object NativeBulletinsSheet {
         onSeenChanged: (() -> Unit)? = null,
         onOpenCalendarDate: ((LocalDate) -> Unit)? = null
     ) {
-        val dp = { v: Int -> UiStyleHelper.dp(context, v) }
         val accentHex = UiStyleHelper.accentHex(context)
         val accentColor = UiStyleHelper.parseColorCached(accentHex)
         val parsedDeadline = ShiftDomainUtils.parseRequestDeadlineFromBulletin(item)
@@ -377,14 +671,14 @@ internal object NativeBulletinsSheet {
         val mutedColor = UiStyleHelper.parseColorCached(UiStyleHelper.textMutedHex(context))
         val cardAltHex = UiStyleHelper.cardAltHex(context)
         val btnBgHex = UiStyleHelper.headerCellHex(context)
-        val (negBg, negBd, negFg) = UiStyleHelper.negativeColors(context)
+        val (_, _, negFg) = UiStyleHelper.negativeColors(context)
 
         markBulletinSeen(context, item)
         onSeenChanged?.invoke()
 
         val root = LinearLayout(context).apply {
             orientation = VERTICAL
-            setPadding(dp(20), dp(4), dp(20), dp(8))
+            setPadding(context.dp(20), context.dp(4), context.dp(20), context.dp(8))
         }
 
         val topRow = LinearLayout(context).apply {
@@ -419,7 +713,7 @@ internal object NativeBulletinsSheet {
                 setTextColor(strongColor)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
                 setTypeface(typeface, Typeface.BOLD)
-                setPadding(0, dp(6), 0, dp(14))
+                setPadding(0, context.dp(6), 0, context.dp(14))
             },
             LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
         )
@@ -442,13 +736,13 @@ internal object NativeBulletinsSheet {
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
                 setTypeface(typeface, Typeface.BOLD)
                 background = UiStyleHelper.hairlineBg(context, dlBgHex, 10f, dlBdHex)
-                setPadding(dp(12), dp(7), dp(12), dp(7))
+                setPadding(context.dp(12), context.dp(7), context.dp(12), context.dp(7))
                 UiStyleHelper.applyTabularNums(this)
             }
             root.addView(
                 dlPill,
                 LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
-                    bottomMargin = dp(12)
+                    bottomMargin = context.dp(12)
                 }
             )
         }
@@ -456,7 +750,7 @@ internal object NativeBulletinsSheet {
         val bodyCard = LinearLayout(context).apply {
             orientation = VERTICAL
             background = UiStyleHelper.hairlineBg(context, cardAltHex, 14f)
-            setPadding(dp(14), dp(12), dp(14), dp(12))
+            setPadding(context.dp(14), context.dp(12), context.dp(14), context.dp(12))
         }
         val bodyTv = TextView(context).apply {
             text = ""
@@ -471,7 +765,7 @@ internal object NativeBulletinsSheet {
         root.addView(
             bodyCard,
             LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
-                bottomMargin = dp(14)
+                bottomMargin = context.dp(14)
             }
         )
 
@@ -485,8 +779,7 @@ internal object NativeBulletinsSheet {
         val detailScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
         var navigatingToCalendar = false
         val returnOnDismiss = (onDismissReturn != null)
-        val syncCalEnabled = !DemoModeHelper.isDemoEnabled(context) &&
-            context.numeronPrefs().getBoolean(PrefKeys.SYNC_CALENDAR_ENABLED, false)
+        val conflictCheckEnabled = CalendarSyncHelper.isConflictCheckEnabled(context)
         val appCtxDetail = context.applicationContext
 
         detailScope.launch {
@@ -503,100 +796,37 @@ internal object NativeBulletinsSheet {
             }
         }
 
-        if (syncCalEnabled && parsedDeadline != null) {
+        if (conflictCheckEnabled && parsedDeadline != null) {
             detailScope.launch {
-                val periodConflicts = withContext(Dispatchers.IO) {
-                    CalendarSyncHelper.findConflictsInRange(appCtxDetail, parsedDeadline.periodStart, parsedDeadline.periodEnd)
-                }
-                if (!dialog.isShowing || periodConflicts.isEmpty()) return@launch
+                val summary = loadPeriodConflictsSummary(
+                    appCtx = appCtxDetail,
+                    rangeStart = parsedDeadline.periodStart,
+                    rangeEnd = parsedDeadline.periodEnd
+                )
+                if (!dialog.isShowing || summary.conflicts.isEmpty()) return@launch
                 conflictHost.removeAllViews()
-                val (warnBgHex, warnBdHex, warnFgHex) = UiStyleHelper.warningColors(context)
-                val warnColor = UiStyleHelper.parseColorCached(warnFgHex)
-                val conflictCard = LinearLayout(context).apply {
-                    orientation = VERTICAL
-                    background = UiStyleHelper.hairlineBg(context, warnBgHex, 12f, warnBdHex)
-                    setPadding(dp(12), dp(10), dp(12), dp(10))
-                }
-                conflictCard.addView(
-                    TextView(context).apply {
-                        text = DemoModeHelper.str(context, R.string.bulletin_cal_conflicts_title, periodConflicts.size)
-                        setTextColor(warnColor)
-                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
-                        setTypeface(typeface, Typeface.BOLD)
-                        UiStyleHelper.applyTabularNums(this)
+                val conflictCard = buildPeriodConflictsCardView(
+                    context = context,
+                    summary = summary,
+                    onConflictClick = { ev, existingReq ->
+                        navigatingToCalendar = true
+                        dialog.dismiss()
+                        val reqView = (context as? MainActivity)?.ensureNativeRequestsViewForRequest()
+                        if (reqView != null) {
+                            reqView.openRequestFormSheet(
+                                requestId = existingReq?.id?.takeIf { id -> id > 0 },
+                                preselectedDate = ev.date,
+                                preselectedTypeId = null
+                            )
+                        } else {
+                            onOpenCalendarDate?.invoke(ev.date)
+                        }
                     }
                 )
-                val weekdays = ShiftDomainUtils.getWeekdaysShort(context)
-                for (ev in periodConflicts.take(8)) {
-                    val dow = weekdays[ev.date.dayOfWeek.value - 1]
-                    val dateLabel = "$dow ${ev.date.format(ShiftDomainUtils.FMT_DATE_SINGLE)}"
-                    val evTitleSafe = ev.title.ifBlank { DemoModeHelper.str(context, R.string.bulletin_cal_conflict_untitled) }
-                    val row = LinearLayout(context).apply {
-                        orientation = HORIZONTAL
-                        gravity = Gravity.CENTER_VERTICAL
-                        background = UiStyleHelper.rippleHairlineBg(context, cardAltHex, 10f, strokeHex = null)
-                        setPadding(dp(10), dp(7), dp(10), dp(7))
-                        setOnClickListener {
-                            UiStyleHelper.performTickHaptic(it)
-                            navigatingToCalendar = true
-                            dialog.dismiss()
-                            val reqView = (context as? MainActivity)?.ensureNativeRequestsViewForRequest()
-                            if (reqView != null) {
-                                reqView.openRequestFormSheet(
-                                    requestId = null,
-                                    preselectedDate = ev.date,
-                                    preselectedTypeId = null
-                                )
-                            } else {
-                                onOpenCalendarDate?.invoke(ev.date)
-                            }
-                        }
-                    }
-                    val infoCol = LinearLayout(context).apply { orientation = VERTICAL }
-                    infoCol.addView(
-                        TextView(context).apply {
-                            text = "$dateLabel  •  $evTitleSafe"
-                            setTextColor(primaryColor)
-                            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-                            setTypeface(typeface, Typeface.BOLD)
-                            UiStyleHelper.applyTabularNums(this)
-                        }
-                    )
-                    infoCol.addView(
-                        TextView(context).apply {
-                            text = DemoModeHelper.str(context, R.string.bulletin_cal_conflict_add_req)
-                            setTextColor(warnColor)
-                            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-                            setTypeface(typeface, Typeface.BOLD)
-                        }
-                    )
-                    row.addView(infoCol, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
-                    val chev = ImageView(context).apply {
-                        setImageDrawable(UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_chevron_small, UiStyleHelper.textMutedHex(context)))
-                    }
-                    row.addView(chev, LayoutParams(dp(16), dp(16)))
-                    conflictCard.addView(
-                        row,
-                        LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
-                            topMargin = dp(6)
-                        }
-                    )
-                }
-                if (periodConflicts.size > 8) {
-                    conflictCard.addView(
-                        TextView(context).apply {
-                            text = DemoModeHelper.str(context, R.string.bulletin_cal_conflicts_more, periodConflicts.size - 8)
-                            setTextColor(mutedColor)
-                            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-                            setPadding(0, dp(4), 0, 0)
-                            UiStyleHelper.applyTabularNums(this)
-                        }
-                    )
-                }
                 conflictHost.addView(
                     conflictCard,
                     LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
-                        bottomMargin = dp(12)
+                        bottomMargin = context.dp(12)
                     }
                 )
                 conflictHost.visibility = View.VISIBLE
@@ -627,8 +857,8 @@ internal object NativeBulletinsSheet {
             }
             root.addView(
                 btnOpenCal,
-                LayoutParams(LayoutParams.MATCH_PARENT, dp(44)).apply {
-                    bottomMargin = dp(10)
+                LayoutParams(LayoutParams.MATCH_PARENT, context.dp(44)).apply {
+                    bottomMargin = context.dp(10)
                 }
             )
         }
@@ -690,9 +920,9 @@ internal object NativeBulletinsSheet {
                 dialog.dismiss()
             }
         }
-        actionRow.addView(btnHide, LayoutParams(0, dp(44), 1f).apply { marginEnd = dp(8) })
-        actionRow.addView(btnClose, LayoutParams(0, dp(44), 1.35f))
-        root.addView(actionRow, LayoutParams(LayoutParams.MATCH_PARENT, dp(44)))
+        actionRow.addView(btnHide, LayoutParams(0, context.dp(44), 1f).apply { marginEnd = context.dp(8) })
+        actionRow.addView(btnClose, LayoutParams(0, context.dp(44), 1.35f))
+        root.addView(actionRow, LayoutParams(LayoutParams.MATCH_PARENT, context.dp(44)))
 
         dialog.show()
     }
@@ -706,7 +936,6 @@ internal object NativeBulletinsSheet {
         val initialVisible = filterVisibleBulletins(context, items)
         if (initialVisible.isEmpty()) return
 
-        val dp = { v: Int -> UiStyleHelper.dp(context, v) }
         val accentHex = UiStyleHelper.accentHex(context)
         val accentColor = UiStyleHelper.parseColorCached(accentHex)
         val strongColor = UiStyleHelper.parseColorCached(UiStyleHelper.textStrongHex(context))
@@ -718,7 +947,7 @@ internal object NativeBulletinsSheet {
 
         val root = LinearLayout(context).apply {
             orientation = VERTICAL
-            setPadding(dp(20), dp(4), dp(20), dp(8))
+            setPadding(context.dp(20), context.dp(4), context.dp(20), context.dp(8))
         }
 
         val headerTv = TextView(context).apply {
@@ -726,7 +955,7 @@ internal object NativeBulletinsSheet {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
             setTypeface(typeface, Typeface.BOLD)
             letterSpacing = 0.08f
-            setPadding(0, 0, 0, dp(10))
+            setPadding(0, 0, 0, context.dp(10))
         }
         root.addView(headerTv, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
 
@@ -753,7 +982,7 @@ internal object NativeBulletinsSheet {
                     orientation = HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
                     background = UiStyleHelper.rippleHairlineBg(context, cardAltHex, 12f)
-                    setPadding(dp(14), dp(11), dp(6), dp(11))
+                    setPadding(context.dp(14), context.dp(11), context.dp(6), context.dp(11))
                     setOnClickListener {
                         UiStyleHelper.performTickHaptic(it)
                         dialog.dismiss()
@@ -787,7 +1016,7 @@ internal object NativeBulletinsSheet {
                             text = item.dateText
                             setTextColor(mutedColor)
                             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-                            setPadding(0, dp(2), 0, 0)
+                            setPadding(0, context.dp(2), 0, 0)
                             UiStyleHelper.applyTabularNums(this)
                         },
                         LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
@@ -801,7 +1030,7 @@ internal object NativeBulletinsSheet {
                             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
                             maxLines = 2
                             ellipsize = TextUtils.TruncateAt.END
-                            setPadding(0, dp(4), 0, 0)
+                            setPadding(0, context.dp(4), 0, 0)
                         },
                         LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
                     )
@@ -813,8 +1042,8 @@ internal object NativeBulletinsSheet {
                         setImageDrawable(UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_chevron_small, mutedHex))
                         scaleType = ImageView.ScaleType.CENTER_INSIDE
                     },
-                    LayoutParams(dp(18), dp(18)).apply {
-                        marginStart = dp(6)
+                    LayoutParams(context.dp(18), context.dp(18)).apply {
+                        marginStart = context.dp(6)
                     }
                 )
                 row.addView(
@@ -835,15 +1064,15 @@ internal object NativeBulletinsSheet {
                             renderList()
                         }
                     },
-                    LayoutParams(dp(34), dp(34)).apply {
-                        marginStart = dp(4)
+                    LayoutParams(context.dp(34), context.dp(34)).apply {
+                        marginStart = context.dp(4)
                     }
                 )
 
                 listHost.addView(
                     row,
                     LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
-                        bottomMargin = if (i < visible.lastIndex) dp(8) else dp(12)
+                        bottomMargin = if (i < visible.lastIndex) context.dp(8) else context.dp(12)
                     }
                 )
             }
@@ -863,7 +1092,7 @@ internal object NativeBulletinsSheet {
                 dialog.dismiss()
             }
         }
-        root.addView(btnClose, LayoutParams(LayoutParams.MATCH_PARENT, dp(44)))
+        root.addView(btnClose, LayoutParams(LayoutParams.MATCH_PARENT, context.dp(44)))
 
         dialog.show()
     }
@@ -872,7 +1101,6 @@ internal object NativeBulletinsSheet {
         context: Context,
         onBulletinsChanged: (() -> Unit)? = null
     ) {
-        val dp = { v: Int -> UiStyleHelper.dp(context, v) }
         val accentHex = UiStyleHelper.accentHex(context)
         val accentColor = UiStyleHelper.parseColorCached(accentHex)
         val strongColor = UiStyleHelper.parseColorCached(UiStyleHelper.textStrongHex(context))
@@ -892,7 +1120,7 @@ internal object NativeBulletinsSheet {
 
         val root = LinearLayout(context).apply {
             orientation = VERTICAL
-            setPadding(dp(20), dp(4), dp(20), dp(8))
+            setPadding(context.dp(20), context.dp(4), context.dp(20), context.dp(8))
         }
 
         val headerRow = LinearLayout(context).apply {
@@ -915,20 +1143,20 @@ internal object NativeBulletinsSheet {
             scaleType = ImageView.ScaleType.CENTER_INSIDE
             contentDescription = DemoModeHelper.str(context, R.string.bulletins_refresh_desc)
         }
-        headerRow.addView(btnRefresh, LayoutParams(dp(38), dp(38)).apply { marginStart = dp(8) })
+        headerRow.addView(btnRefresh, LayoutParams(context.dp(38), context.dp(38)).apply { marginStart = context.dp(8) })
         root.addView(headerRow, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
 
         val statusRow = LinearLayout(context).apply {
             orientation = HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, dp(6), 0, dp(10))
+            setPadding(0, context.dp(6), 0, context.dp(10))
         }
         val statusSpinner = ProgressBar(context).apply {
             isIndeterminate = true
             indeterminateTintList = ColorStateList.valueOf(accentColor)
             visibility = View.GONE
         }
-        statusRow.addView(statusSpinner, LayoutParams(dp(15), dp(15)).apply { marginEnd = dp(8) })
+        statusRow.addView(statusSpinner, LayoutParams(context.dp(15), context.dp(15)).apply { marginEnd = context.dp(8) })
         val statusTv = TextView(context).apply {
             setTextColor(mutedColor)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
@@ -952,7 +1180,7 @@ internal object NativeBulletinsSheet {
         }
         root.addView(
             btnRestoreAll,
-            LayoutParams(LayoutParams.MATCH_PARENT, dp(44)).apply { bottomMargin = dp(8) }
+            LayoutParams(LayoutParams.MATCH_PARENT, context.dp(44)).apply { bottomMargin = context.dp(8) }
         )
 
         val btnClose = Button(context).apply {
@@ -963,7 +1191,7 @@ internal object NativeBulletinsSheet {
             setTypeface(typeface, Typeface.BOLD)
             background = UiStyleHelper.rippleHairlineBg(context, btnBgHex, 12f)
         }
-        root.addView(btnClose, LayoutParams(LayoutParams.MATCH_PARENT, dp(44)))
+        root.addView(btnClose, LayoutParams(LayoutParams.MATCH_PARENT, context.dp(44)))
 
         val dialog = UiStyleHelper.createBottomSheetDialog(context, root, accentHex = accentHex)
         val sheetScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
@@ -1023,11 +1251,11 @@ internal object NativeBulletinsSheet {
                             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
                             setTypeface(typeface, Typeface.BOLD)
                             background = UiStyleHelper.hairlineBg(context, negBg, 12f, negBd)
-                            setPadding(dp(14), dp(12), dp(14), dp(12))
+                            setPadding(context.dp(14), context.dp(12), context.dp(14), context.dp(12))
                         },
                         LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
-                            topMargin = dp(10)
-                            bottomMargin = dp(12)
+                            topMargin = context.dp(10)
+                            bottomMargin = context.dp(12)
                         }
                     )
                 } else {
@@ -1037,11 +1265,11 @@ internal object NativeBulletinsSheet {
                             setTextColor(mutedColor)
                             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
                             background = UiStyleHelper.hairlineBg(context, cardAltHex, 12f)
-                            setPadding(dp(14), dp(12), dp(14), dp(12))
+                            setPadding(context.dp(14), context.dp(12), context.dp(14), context.dp(12))
                         },
                         LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
-                            topMargin = dp(10)
-                            bottomMargin = dp(12)
+                            topMargin = context.dp(10)
+                            bottomMargin = context.dp(12)
                         }
                     )
                 }
@@ -1057,7 +1285,7 @@ internal object NativeBulletinsSheet {
                     orientation = HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
                     background = UiStyleHelper.rippleHairlineBg(context, cardAltHex, 12f)
-                    setPadding(dp(13), dp(11), dp(8), dp(11))
+                    setPadding(context.dp(13), context.dp(11), context.dp(8), context.dp(11))
                     setOnClickListener {
                         UiStyleHelper.performTickHaptic(it)
                         showBulletinDetailSheet(
@@ -1090,7 +1318,7 @@ internal object NativeBulletinsSheet {
                 val metaRow = LinearLayout(context).apply {
                     orientation = HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
-                    setPadding(0, dp(4), 0, 0)
+                    setPadding(0, context.dp(4), 0, 0)
                 }
                 val badgeTv = TextView(context).apply {
                     text = if (isHidden) {
@@ -1107,7 +1335,7 @@ internal object NativeBulletinsSheet {
                         99f,
                         if (isHidden) warnBd else posBd
                     )
-                    setPadding(dp(7), dp(2), dp(7), dp(2))
+                    setPadding(context.dp(7), context.dp(2), context.dp(7), context.dp(2))
                 }
                 metaRow.addView(badgeTv, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
                 if (item.dateText.isNotBlank()) {
@@ -1116,7 +1344,7 @@ internal object NativeBulletinsSheet {
                             text = item.dateText
                             setTextColor(mutedColor)
                             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-                            setPadding(dp(8), 0, 0, 0)
+                            setPadding(context.dp(8), 0, 0, 0)
                             UiStyleHelper.applyTabularNums(this)
                         },
                         LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT)
@@ -1132,7 +1360,7 @@ internal object NativeBulletinsSheet {
                             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
                             maxLines = 2
                             ellipsize = TextUtils.TruncateAt.END
-                            setPadding(0, dp(4), 0, 0)
+                            setPadding(0, context.dp(4), 0, 0)
                         },
                         LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
                     )
@@ -1148,11 +1376,11 @@ internal object NativeBulletinsSheet {
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
                         setTypeface(typeface, Typeface.BOLD)
                         background = UiStyleHelper.rippleHairlineBg(context, posBg, 10f, strokeHex = posBd)
-                        setPadding(dp(10), dp(4), dp(10), dp(4))
+                        setPadding(context.dp(10), context.dp(4), context.dp(10), context.dp(4))
                         minWidth = 0
                         minimumWidth = 0
                         minHeight = 0
-                        minimumHeight = dp(32)
+                        minimumHeight = context.dp(32)
                         setOnClickListener {
                             UiStyleHelper.performTickHaptic(it)
                             unhideBulletin(context, item)
@@ -1168,7 +1396,7 @@ internal object NativeBulletinsSheet {
                     row.addView(
                         btnRestore,
                         LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
-                            marginStart = dp(8)
+                            marginStart = context.dp(8)
                         }
                     )
                 } else {
@@ -1177,7 +1405,7 @@ internal object NativeBulletinsSheet {
                             setImageDrawable(UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_chevron_small, mutedHex))
                             scaleType = ImageView.ScaleType.CENTER_INSIDE
                         },
-                        LayoutParams(dp(16), dp(16)).apply { marginStart = dp(6) }
+                        LayoutParams(context.dp(16), context.dp(16)).apply { marginStart = context.dp(6) }
                     )
                     row.addView(
                         ImageButton(context).apply {
@@ -1197,14 +1425,14 @@ internal object NativeBulletinsSheet {
                                 renderList()
                             }
                         },
-                        LayoutParams(dp(34), dp(34)).apply { marginStart = dp(2) }
+                        LayoutParams(context.dp(34), context.dp(34)).apply { marginStart = context.dp(2) }
                     )
                 }
 
                 listHost.addView(
                     row,
                     LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
-                        bottomMargin = if (i < currentItems.lastIndex) dp(8) else dp(12)
+                        bottomMargin = if (i < currentItems.lastIndex) context.dp(8) else context.dp(12)
                     }
                 )
             }

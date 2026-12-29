@@ -3,7 +3,6 @@ package fi.numeron.vuorovahti
 import android.app.DatePickerDialog
 import android.app.TimePickerDialog
 import android.content.res.ColorStateList
-import android.graphics.Color
 import android.graphics.Typeface
 import android.util.TypedValue
 import android.view.Gravity
@@ -615,7 +614,7 @@ internal fun NativeRequestsView.openRequestFormSheetInternal(
             visibility = if (activeState.canSave) View.VISIBLE else View.GONE
         }
         val btnDelete = Button(context).apply {
-            val (negBg, negBd, negFg) = UiStyleHelper.negativeColors(context)
+            val (_, _, negFg) = UiStyleHelper.negativeColors(context)
             text = DemoModeHelper.str(context, R.string.ui_99b6ea6d)
             isAllCaps = false
             setTextColor(UiStyleHelper.parseColorCached(negFg))

@@ -33,7 +33,7 @@ internal object AppCoroutines {
             throw CancellationException("HTTP request cancelled")
         }
         val handle = parentJob?.invokeOnCompletion {
-            if (parentJob?.isCancelled == true) {
+            if (parentJob.isCancelled) {
                 try {
                     conn.disconnect()
                 } catch (_: Exception) {

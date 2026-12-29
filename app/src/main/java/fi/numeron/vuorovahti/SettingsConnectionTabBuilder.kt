@@ -68,8 +68,6 @@ internal object SettingsConnectionTabBuilder {
         existingPasswordProvider: () -> String,
         onWipeDismissAndSave: () -> Unit
     ): SettingsConnectionTabResult {
-        fun dp(v: Int): Int = ui.dp(v)
-
         val (themeInfoBg, themeInfoBd, themeInfoFg) = ui.infoColors
         val (themeNegBg, themeNegBd, themeNegFg) = ui.negativeColors
 
@@ -83,7 +81,7 @@ internal object SettingsConnectionTabBuilder {
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply {
-                bottomMargin = dp(2)
+                bottomMargin = context.dp(2)
             }
         }
         val themeModeChoices = listOf(
@@ -101,11 +99,11 @@ internal object SettingsConnectionTabBuilder {
                 text = modeLabel
                 isAllCaps = false
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-                setPadding(dp(2), dp(2), dp(2), dp(2))
+                setPadding(context.dp(2), context.dp(2), context.dp(2), context.dp(2))
                 minWidth = 0
                 minimumWidth = 0
                 minHeight = 0
-                minimumHeight = dp(34)
+                minimumHeight = context.dp(34)
                 maxLines = 1
                 setOnClickListener {
                     if (selectedThemeMode != modeKey) {
@@ -129,7 +127,7 @@ internal object SettingsConnectionTabBuilder {
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply {
-                bottomMargin = dp(2)
+                bottomMargin = context.dp(2)
             }
         }
         val langModeChoices = listOf(
@@ -146,11 +144,11 @@ internal object SettingsConnectionTabBuilder {
                 text = langLabel
                 isAllCaps = false
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-                setPadding(dp(2), dp(2), dp(2), dp(2))
+                setPadding(context.dp(2), context.dp(2), context.dp(2), context.dp(2))
                 minWidth = 0
                 minimumWidth = 0
                 minHeight = 0
-                minimumHeight = dp(34)
+                minimumHeight = context.dp(34)
                 maxLines = 1
                 setOnClickListener {
                     if (selectedAppLanguage != langKey) {
@@ -173,7 +171,7 @@ internal object SettingsConnectionTabBuilder {
         val hasSavedRealOrg = !DemoModeHelper.isDemoEnabled(context) &&
             savedOrgPref.isNotEmpty() &&
             !UrlNormalizer.isDemoInput(savedOrgPref)
-        val hasFailedAuthOnOpen = !prefs.getString("failed_auth_fingerprint", "").isNullOrEmpty()
+        val hasFailedAuthOnOpen = !prefs.getString(PrefKeys.FAILED_AUTH_FINGERPRINT, "").isNullOrEmpty()
         val startAuthCollapsed = hasSavedRealOrg && !hasFailedAuthOnOpen
         var isAuthExpanded = !startAuthCollapsed
         var authBlockedFlag = hasFailedAuthOnOpen
@@ -199,7 +197,7 @@ internal object SettingsConnectionTabBuilder {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
-            setPadding(0, dp(1), 0, 0)
+            setPadding(0, context.dp(1), 0, 0)
         }
         val authSummaryTextCol = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
@@ -227,11 +225,11 @@ internal object SettingsConnectionTabBuilder {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             background = UiStyleHelper.hairlineBg(context, ui.themeBtnHex, 99f, strokeHex = null)
-            setPadding(dp(10), dp(5), dp(8), dp(5))
+            setPadding(context.dp(10), context.dp(5), context.dp(8), context.dp(5))
             addView(tvAuthToggleLabel)
             addView(
                 ivAuthToggleChevron,
-                LinearLayout.LayoutParams(dp(16), dp(16)).apply { marginStart = dp(4) }
+                LinearLayout.LayoutParams(context.dp(16), context.dp(16)).apply { marginStart = context.dp(4) }
             )
         }
         val authSummaryRow = LinearLayout(context).apply {
@@ -243,16 +241,16 @@ internal object SettingsConnectionTabBuilder {
                 radiusDp = 12f,
                 strokeHex = ui.themeBorderHex
             )
-            setPadding(dp(12), dp(10), dp(10), dp(10))
+            setPadding(context.dp(12), context.dp(10), context.dp(10), context.dp(10))
             visibility = if (hasSavedRealOrg) View.VISIBLE else View.GONE
             addView(
                 authStatusDot,
-                LinearLayout.LayoutParams(dp(8), dp(8)).apply { marginEnd = dp(10) }
+                LinearLayout.LayoutParams(context.dp(8), context.dp(8)).apply { marginEnd = context.dp(10) }
             )
             addView(
                 authSummaryTextCol,
                 LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                    marginEnd = dp(8)
+                    marginEnd = context.dp(8)
                 }
             )
             addView(authToggleChip)
@@ -261,7 +259,7 @@ internal object SettingsConnectionTabBuilder {
 
         val authFormContainer = ui.createCollapsibleContainer(initialVisible = isAuthExpanded).apply {
             if (hasSavedRealOrg) {
-                setPadding(0, dp(4), 0, 0)
+                setPadding(0, context.dp(4), 0, 0)
             }
         }
         authCard.addView(authFormContainer)
@@ -311,7 +309,7 @@ internal object SettingsConnectionTabBuilder {
         val tvOrgPreview = TextView(context).apply {
             setTextColor(ui.accentColor)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-            setPadding(dp(4), dp(4), dp(4), dp(2))
+            setPadding(context.dp(4), context.dp(4), context.dp(4), context.dp(2))
             visibility = View.GONE
         }
         fun updateOrgPreview() {
@@ -362,7 +360,7 @@ internal object SettingsConnectionTabBuilder {
             setAutofillHints(View.AUTOFILL_HINT_PASSWORD)
             importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_YES
             ui.styleEditText(this)
-            setPadding(dp(12), dp(10), dp(46), dp(10))
+            setPadding(context.dp(12), context.dp(10), context.dp(46), context.dp(10))
         }
         val btnTogglePass = ImageButton(context).apply {
             background = UiStyleHelper.rippleTransparentBg(context, 99f)
@@ -395,8 +393,8 @@ internal object SettingsConnectionTabBuilder {
             )
             addView(
                 btnTogglePass,
-                FrameLayout.LayoutParams(dp(40), dp(40), Gravity.END or Gravity.CENTER_VERTICAL).apply {
-                    marginEnd = dp(4)
+                FrameLayout.LayoutParams(context.dp(40), context.dp(40), Gravity.END or Gravity.CENTER_VERTICAL).apply {
+                    marginEnd = context.dp(4)
                 }
             )
         }
@@ -406,7 +404,7 @@ internal object SettingsConnectionTabBuilder {
             text = ""
             setTextColor(ui.mutedTextColor)
             textSize = 13f
-            setPadding(0, dp(8), 0, dp(2))
+            setPadding(0, context.dp(8), 0, context.dp(2))
         }
 
         var testCredentialsJob: Job? = null
@@ -454,7 +452,7 @@ internal object SettingsConnectionTabBuilder {
                 text = DemoModeHelper.str(context, R.string.past_fetch_card_desc)
                 textSize = 12f
                 setTextColor(ui.mutedTextColor)
-                setPadding(0, 0, 0, dp(8))
+                setPadding(0, 0, 0, context.dp(8))
             }
         )
         val todayForPast = java.time.LocalDate.now()
@@ -472,7 +470,7 @@ internal object SettingsConnectionTabBuilder {
             text = ""
             textSize = 12.5f
             setTextColor(ui.mutedTextColor)
-            setPadding(0, 0, 0, dp(8))
+            setPadding(0, 0, 0, context.dp(8))
             visibility = View.GONE
             UiStyleHelper.applyTabularNums(this)
         }
@@ -667,7 +665,7 @@ internal object SettingsConnectionTabBuilder {
 
         pastFetchBtnRow.addView(
             btnPickPastFrom,
-            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(8) }
+            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = context.dp(8) }
         )
         pastFetchBtnRow.addView(
             btnRunPastFetch,
@@ -695,7 +693,7 @@ internal object SettingsConnectionTabBuilder {
             text = DemoModeHelper.str(context, R.string.ui_36fc19d3)
             textSize = 11f
             setTextColor(ui.mutedTextColor)
-            setPadding(0, dp(8), 0, dp(4))
+            setPadding(0, context.dp(8), 0, context.dp(4))
         })
         authFormContainer.addView(TextView(context).apply {
             text = DemoModeHelper.str(context, R.string.ui_81489e67)
@@ -703,7 +701,7 @@ internal object SettingsConnectionTabBuilder {
             setTypeface(typeface, Typeface.BOLD)
             setTextColor(ui.accentColor)
             paintFlags = paintFlags or Paint.UNDERLINE_TEXT_FLAG
-            setPadding(0, dp(4), 0, dp(2))
+            setPadding(0, context.dp(4), 0, context.dp(2))
             setOnClickListener { SettingsSystemHelper.openPrivacyPolicy(context) }
         })
 
@@ -883,7 +881,7 @@ internal object SettingsConnectionTabBuilder {
                 text = DemoModeHelper.str(context, R.string.bulletins_section_desc)
                 setTextColor(ui.mutedTextColor)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
-                setPadding(0, 0, 0, dp(10))
+                setPadding(0, 0, 0, context.dp(10))
             }
         )
         val btnManageBulletins = Button(context).apply {
@@ -911,8 +909,8 @@ internal object SettingsConnectionTabBuilder {
         secConn.addView(
             btnDeleteAllData,
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                topMargin = dp(4)
-                bottomMargin = dp(12)
+                topMargin = context.dp(4)
+                bottomMargin = context.dp(12)
             }
         )
 

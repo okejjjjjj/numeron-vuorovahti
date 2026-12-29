@@ -592,7 +592,7 @@ internal fun NativeStampView.showStampFormSheet(
         updateDirAccent = applyDirAccent
         applyDirAccent(false)
         val btnDeleteSheet = Button(context).apply {
-            val (negBg, negBd, negFg) = UiStyleHelper.negativeColors(context)
+            val (_, _, negFg) = UiStyleHelper.negativeColors(context)
             text = DemoModeHelper.str(context, R.string.ui_f8c6aad9)
             isAllCaps = false
             setTextColor(UiStyleHelper.parseColorCached(negFg))

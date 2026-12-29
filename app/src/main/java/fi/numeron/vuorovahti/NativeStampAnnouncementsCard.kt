@@ -2,7 +2,6 @@ package fi.numeron.vuorovahti
 
 import android.content.Context
 import android.graphics.Typeface
-import android.graphics.drawable.GradientDrawable
 import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
@@ -34,19 +33,17 @@ internal class NativeStampAnnouncementsCard(private val context: Context) {
     private val imgChevron: ImageView
     private val btnDismiss: ImageButton
 
-    private fun dp(v: Int): Int = UiStyleHelper.dp(context, v)
-
     init {
         rootView = LinearLayout(context).apply {
             orientation = VERTICAL
-            setPadding(dp(16), dp(14), dp(16), dp(12))
+            setPadding(context.dp(16), context.dp(14), context.dp(16), context.dp(12))
             visibility = View.GONE
         }
 
         val header = LinearLayout(context).apply {
             orientation = HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, 0, 0, dp(6))
+            setPadding(0, 0, 0, context.dp(6))
         }
         txtCaption = TextView(context).apply {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
@@ -58,7 +55,7 @@ internal class NativeStampAnnouncementsCard(private val context: Context) {
         unreadDot = View(context).apply { visibility = View.GONE }
         header.addView(
             unreadDot,
-            LayoutParams(dp(7), dp(7)).apply { marginStart = dp(7) }
+            LayoutParams(context.dp(7), context.dp(7)).apply { marginStart = context.dp(7) }
         )
 
         header.addView(View(context), LayoutParams(0, 1, 1f))
@@ -69,9 +66,9 @@ internal class NativeStampAnnouncementsCard(private val context: Context) {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
             setTypeface(typeface, Typeface.BOLD)
             background = UiStyleHelper.rippleTransparentBg(context, 10f)
-            setPadding(dp(8), dp(4), dp(4), dp(4))
+            setPadding(context.dp(8), context.dp(4), context.dp(4), context.dp(4))
             minHeight = 0
-            minimumHeight = dp(32)
+            minimumHeight = context.dp(32)
             minWidth = 0
             minimumWidth = 0
             setOnClickListener {
@@ -90,7 +87,7 @@ internal class NativeStampAnnouncementsCard(private val context: Context) {
             orientation = HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             background = UiStyleHelper.rippleTransparentBg(context, 10f)
-            setPadding(dp(4), dp(8), dp(2), dp(6))
+            setPadding(context.dp(4), context.dp(8), context.dp(2), context.dp(6))
             setOnClickListener {
                 val latest = AppAnnouncementsHelper.getVisibleAnnouncements(context).firstOrNull()
                     ?: return@setOnClickListener
@@ -105,11 +102,11 @@ internal class NativeStampAnnouncementsCard(private val context: Context) {
 
         imgIcon = ImageView(context).apply {
             scaleType = ImageView.ScaleType.CENTER_INSIDE
-            setPadding(dp(8), dp(8), dp(8), dp(8))
+            setPadding(context.dp(8), context.dp(8), context.dp(8), context.dp(8))
         }
         latestRow.addView(
             imgIcon,
-            LayoutParams(dp(38), dp(38)).apply { marginEnd = dp(12) }
+            LayoutParams(context.dp(38), context.dp(38)).apply { marginEnd = context.dp(12) }
         )
 
         val textCol = LinearLayout(context).apply { orientation = VERTICAL }
@@ -123,7 +120,7 @@ internal class NativeStampAnnouncementsCard(private val context: Context) {
 
         txtMeta = TextView(context).apply {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-            setPadding(0, dp(3), 0, 0)
+            setPadding(0, context.dp(3), 0, 0)
             UiStyleHelper.applyTabularNums(this)
         }
         textCol.addView(txtMeta, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
@@ -146,7 +143,7 @@ internal class NativeStampAnnouncementsCard(private val context: Context) {
         }
         latestRow.addView(
             btnDismiss,
-            LayoutParams(dp(34), dp(34)).apply { marginStart = dp(6) }
+            LayoutParams(context.dp(34), context.dp(34)).apply { marginStart = context.dp(6) }
         )
 
         imgChevron = ImageView(context).apply {
@@ -154,7 +151,7 @@ internal class NativeStampAnnouncementsCard(private val context: Context) {
         }
         latestRow.addView(
             imgChevron,
-            LayoutParams(dp(18), dp(18)).apply { marginStart = dp(2) }
+            LayoutParams(context.dp(18), context.dp(18)).apply { marginStart = context.dp(2) }
         )
         rootView.addView(latestRow, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
     }

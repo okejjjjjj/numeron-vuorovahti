@@ -30,6 +30,11 @@ internal data class SettingsCalendarTabResult(
     val getSelectedCalendarOption: () -> CalendarOption?,
     val getInitialSelectedCalId: () -> Long?,
     val applyCalendarOptions: (List<CalendarOption>) -> Unit,
+    val initialConflictCheckEnabled: Boolean,
+    val switchConflictCheck: Switch,
+    val getSelectedConflictCalendarIds: () -> Set<Long>,
+    val getInitialConflictCalendarIds: () -> Set<Long>,
+    val applyReadableCalendarOptions: (List<CalendarOption>) -> Unit,
     val editUserTag: EditText,
     val btnSync: Button,
     val btnChanges: Button,
@@ -83,10 +88,9 @@ internal object SettingsCalendarTabBuilder {
         initialSyncCalendar: Boolean,
         defaultMorningRgb: Int,
         defaultEveningRgb: Int,
-        defaultNightRgb: Int
+        defaultNightRgb: Int,
+        onSalaryChanged: () -> Unit = {}
     ): SettingsCalendarTabResult {
-        fun dp(v: Int): Int = ui.dp(v)
-
         val (themeInfoBg, themeInfoBd, themeInfoFg) = ui.infoColors
 
         val calCard = ui.createSectionCard(secCal, DemoModeHelper.str(context, R.string.ui_63a55a53))
@@ -130,8 +134,8 @@ internal object SettingsCalendarTabBuilder {
             setTextColor(ui.mutedTextColor)
             textSize = 14f
             background = UiStyleHelper.rippleHairlineBg(context, ui.themeCardAltHex, 12f, strokeHex = ui.themeBorderHex)
-            setPadding(dp(12), dp(10), dp(10), dp(10))
-            compoundDrawablePadding = dp(8)
+            setPadding(context.dp(12), context.dp(10), context.dp(10), context.dp(10))
+            compoundDrawablePadding = context.dp(8)
             setCompoundDrawables(null, null, calChevronDrawable, null)
             isEnabled = false
             setOnClickListener {
@@ -139,7 +143,7 @@ internal object SettingsCalendarTabBuilder {
                 UiStyleHelper.performTickHaptic(it)
                 val sheetRoot = LinearLayout(context).apply {
                     orientation = LinearLayout.VERTICAL
-                    setPadding(dp(20), dp(4), dp(20), dp(6))
+                    setPadding(context.dp(20), context.dp(4), context.dp(20), context.dp(6))
                 }
                 sheetRoot.addView(TextView(context).apply {
                     text = DemoModeHelper.str(context, R.string.ui_4bb0a19c)
@@ -147,7 +151,7 @@ internal object SettingsCalendarTabBuilder {
                     textSize = 11.5f
                     setTypeface(typeface, Typeface.BOLD)
                     letterSpacing = 0.06f
-                    setPadding(0, 0, 0, dp(10))
+                    setPadding(0, 0, 0, context.dp(10))
                 })
                 val calSheet = UiStyleHelper.createBottomSheetDialog(context, sheetRoot, accentHex = ui.themeAccent)
                 for (opt in availableCalendars) {
@@ -164,8 +168,8 @@ internal object SettingsCalendarTabBuilder {
                         } else {
                             UiStyleHelper.rippleHairlineBg(context, ui.themeCardAltHex, 12f, strokeHex = null)
                         }
-                        setPadding(dp(14), dp(11), dp(14), dp(11))
-                        compoundDrawablePadding = dp(10)
+                        setPadding(context.dp(14), context.dp(11), context.dp(14), context.dp(11))
+                        compoundDrawablePadding = context.dp(10)
                         setCompoundDrawables(ui.createCalendarColorDotDrawable(opt.color, 11), null, null, null)
                         setOnClickListener {
                             UiStyleHelper.performTickHaptic(it)
@@ -179,7 +183,7 @@ internal object SettingsCalendarTabBuilder {
                         LinearLayout.LayoutParams(
                             LinearLayout.LayoutParams.MATCH_PARENT,
                             LinearLayout.LayoutParams.WRAP_CONTENT
-                        ).apply { bottomMargin = dp(8) }
+                        ).apply { bottomMargin = context.dp(8) }
                     )
                 }
                 calSheet.show()
@@ -255,7 +259,7 @@ internal object SettingsCalendarTabBuilder {
         val tvUserTagPreview = TextView(context).apply {
             setTextColor(ui.mutedTextColor)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-            setPadding(dp(4), dp(4), dp(4), dp(2))
+            setPadding(context.dp(4), context.dp(4), context.dp(4), context.dp(2))
             visibility = View.GONE
         }
         fun updateUserTagPreview() {
@@ -278,6 +282,253 @@ internal object SettingsCalendarTabBuilder {
         }
         calDetailsContainer.addView(tvUserTagPreview)
         calCard.addView(calDetailsContainer)
+
+        val conflictCard = ui.createSectionCard(
+            secCal,
+            DemoModeHelper.str(context, R.string.settings_conflict_section_title)
+        )
+        val initialConflictCheckEnabled = prefs.getBoolean(PrefKeys.CONFLICT_CALENDAR_CHECK_ENABLED, false)
+        val conflictDetailsContainer = ui.createCollapsibleContainer(initialConflictCheckEnabled)
+
+        var readableCalendars: List<CalendarOption> = emptyList()
+        val selectedConflictCalIds = LinkedHashSet<Long>()
+        var initialConflictCalIds: Set<Long> = CalendarSyncHelper.getConflictCalendarIds(context)
+        selectedConflictCalIds.addAll(initialConflictCalIds)
+
+        lateinit var btnConflictCalendarPicker: Button
+        fun refreshConflictCalendarPickerDisplay() {
+            val hasReadPerm = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.READ_CALENDAR
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!hasReadPerm) {
+                btnConflictCalendarPicker.setCompoundDrawables(null, null, calChevronDrawable, null)
+                btnConflictCalendarPicker.text = DemoModeHelper.str(context, R.string.ui_11e1e7e6)
+                btnConflictCalendarPicker.setTextColor(ui.mutedTextColor)
+                btnConflictCalendarPicker.isEnabled = false
+                return
+            }
+            if (readableCalendars.isEmpty()) {
+                btnConflictCalendarPicker.setCompoundDrawables(null, null, calChevronDrawable, null)
+                btnConflictCalendarPicker.text = DemoModeHelper.str(context, R.string.ui_b8387ecb)
+                btnConflictCalendarPicker.setTextColor(ui.mutedTextColor)
+                btnConflictCalendarPicker.isEnabled = false
+                return
+            }
+            btnConflictCalendarPicker.isEnabled = true
+            val chosen = readableCalendars.filter { it.id in selectedConflictCalIds }
+            when (chosen.size) {
+                0 -> {
+                    btnConflictCalendarPicker.setCompoundDrawables(null, null, calChevronDrawable, null)
+                    btnConflictCalendarPicker.text = DemoModeHelper.str(context, R.string.settings_conflict_cals_none)
+                    btnConflictCalendarPicker.setTextColor(ui.mutedTextColor)
+                }
+                1 -> {
+                    val single = chosen.first()
+                    btnConflictCalendarPicker.text = single.toString()
+                    btnConflictCalendarPicker.setTextColor(ui.primaryTextColor)
+                    btnConflictCalendarPicker.setCompoundDrawables(
+                        ui.createCalendarColorDotDrawable(single.color, 10),
+                        null,
+                        calChevronDrawable,
+                        null
+                    )
+                }
+                else -> {
+                    btnConflictCalendarPicker.setCompoundDrawables(null, null, calChevronDrawable, null)
+                    btnConflictCalendarPicker.text = DemoModeHelper.str(
+                        context,
+                        R.string.settings_conflict_cals_count,
+                        chosen.size
+                    )
+                    btnConflictCalendarPicker.setTextColor(ui.primaryTextColor)
+                }
+            }
+        }
+
+        val switchConflictCheck = ui.createToggleRow(
+            parent = conflictCard,
+            title = DemoModeHelper.str(context, R.string.settings_conflict_toggle_title),
+            subtitle = DemoModeHelper.str(context, R.string.settings_conflict_toggle_sub),
+            initialChecked = initialConflictCheckEnabled
+        ) { enabled ->
+            if (enabled && selectedConflictCalIds.isEmpty() && readableCalendars.isNotEmpty()) {
+                val syncTargetId = prefs.getLong(PrefKeys.CALENDAR_ID, -1L)
+                val fallback = readableCalendars.firstOrNull { it.id == syncTargetId } ?: readableCalendars.first()
+                selectedConflictCalIds.add(fallback.id)
+                refreshConflictCalendarPickerDisplay()
+            }
+            ui.animateCollapsibleSection(conflictDetailsContainer, enabled)
+        }
+
+        conflictDetailsContainer.addView(
+            ui.createLabel(DemoModeHelper.str(context, R.string.settings_conflict_cals_label))
+        )
+        btnConflictCalendarPicker = Button(context).apply {
+            text = DemoModeHelper.str(context, R.string.ui_f1f9014b)
+            isAllCaps = false
+            gravity = Gravity.START or Gravity.CENTER_VERTICAL
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            setTextColor(ui.mutedTextColor)
+            textSize = 14f
+            background = UiStyleHelper.rippleHairlineBg(context, ui.themeCardAltHex, 12f, strokeHex = ui.themeBorderHex)
+            setPadding(context.dp(12), context.dp(10), context.dp(10), context.dp(10))
+            compoundDrawablePadding = context.dp(8)
+            setCompoundDrawables(null, null, calChevronDrawable, null)
+            isEnabled = false
+            setOnClickListener {
+                if (readableCalendars.isEmpty()) return@setOnClickListener
+                UiStyleHelper.performTickHaptic(it)
+                val sheetRoot = LinearLayout(context).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setPadding(context.dp(20), context.dp(4), context.dp(20), context.dp(6))
+                }
+                sheetRoot.addView(TextView(context).apply {
+                    text = DemoModeHelper.str(context, R.string.settings_conflict_picker_title)
+                    setTextColor(ui.accentColor)
+                    textSize = 11.5f
+                    setTypeface(typeface, Typeface.BOLD)
+                    letterSpacing = 0.06f
+                    setPadding(0, 0, 0, context.dp(10))
+                })
+                val calSheet = UiStyleHelper.createBottomSheetDialog(context, sheetRoot, accentHex = ui.themeAccent)
+                for (opt in readableCalendars) {
+                    val row = LinearLayout(context).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        gravity = Gravity.CENTER_VERTICAL
+                        setPadding(context.dp(14), context.dp(11), context.dp(14), context.dp(11))
+                    }
+                    val tvName = TextView(context).apply {
+                        text = opt.toString()
+                        textSize = 14f
+                        compoundDrawablePadding = context.dp(10)
+                        setCompoundDrawables(ui.createCalendarColorDotDrawable(opt.color, 11), null, null, null)
+                    }
+                    val tvCheck = TextView(context).apply {
+                        textSize = 15f
+                        setTypeface(typeface, Typeface.BOLD)
+                        setTextColor(ui.accentColor)
+                        gravity = Gravity.CENTER
+                    }
+                    fun applyRowStyle() {
+                        val active = opt.id in selectedConflictCalIds
+                        tvName.setTextColor(if (active) ui.primaryTextColor else ui.secondaryTextColor)
+                        tvName.setTypeface(null, if (active) Typeface.BOLD else Typeface.NORMAL)
+                        tvCheck.text = if (active) "✓" else ""
+                        row.background = if (active) {
+                            UiStyleHelper.rippleHairlineBg(context, themeInfoBg, 12f, strokeHex = themeInfoBd)
+                        } else {
+                            UiStyleHelper.rippleHairlineBg(context, ui.themeCardAltHex, 12f, strokeHex = null)
+                        }
+                    }
+                    applyRowStyle()
+                    row.setOnClickListener { view ->
+                        UiStyleHelper.performTickHaptic(view)
+                        if (opt.id in selectedConflictCalIds) {
+                            selectedConflictCalIds.remove(opt.id)
+                        } else {
+                            selectedConflictCalIds.add(opt.id)
+                        }
+                        applyRowStyle()
+                        refreshConflictCalendarPickerDisplay()
+                    }
+                    row.addView(
+                        tvName,
+                        LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                            marginEnd = context.dp(8)
+                        }
+                    )
+                    row.addView(tvCheck, LinearLayout.LayoutParams(context.dp(22), LinearLayout.LayoutParams.WRAP_CONTENT))
+                    sheetRoot.addView(
+                        row,
+                        LinearLayout.LayoutParams(
+                            LinearLayout.LayoutParams.MATCH_PARENT,
+                            LinearLayout.LayoutParams.WRAP_CONTENT
+                        ).apply { bottomMargin = context.dp(8) }
+                    )
+                }
+                val btnDone = Button(context).apply {
+                    text = DemoModeHelper.str(context, R.string.settings_conflict_picker_done)
+                    isAllCaps = false
+                    setTextColor(UiStyleHelper.onAccentColor())
+                    textSize = 14f
+                    setTypeface(typeface, Typeface.BOLD)
+                    background = UiStyleHelper.primaryButtonBg(context, 12f)
+                    setOnClickListener {
+                        UiStyleHelper.performTickHaptic(it)
+                        calSheet.dismiss()
+                    }
+                }
+                sheetRoot.addView(
+                    btnDone,
+                    LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        context.dp(44)
+                    ).apply { topMargin = context.dp(4) }
+                )
+                calSheet.show()
+            }
+        }
+        conflictDetailsContainer.addView(
+            btnConflictCalendarPicker,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+        )
+
+        val btnGrantReadCalPerm = Button(context).apply {
+            text = DemoModeHelper.str(context, R.string.settings_grant_cal_read_perm)
+            ui.styleButton(this, themeInfoBg, themeInfoBd, themeInfoFg)
+            visibility = View.GONE
+            setOnClickListener {
+                UiStyleHelper.performTickHaptic(it)
+                val hostAct = UiStyleHelper.findHostActivity(context)
+                if (hostAct != null) {
+                    ActivityCompat.requestPermissions(
+                        hostAct,
+                        arrayOf(Manifest.permission.READ_CALENDAR),
+                        110
+                    )
+                } else {
+                    SettingsSystemHelper.openBatteryOptimizationSettings(context)
+                }
+            }
+        }
+        conflictDetailsContainer.addView(btnGrantReadCalPerm)
+        conflictCard.addView(conflictDetailsContainer)
+
+        var readableInitialized = false
+        val applyReadableCalendarOptions: (List<CalendarOption>) -> Unit = { cals ->
+            readableCalendars = cals
+            val hasReadPerm = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.READ_CALENDAR
+            ) == PackageManager.PERMISSION_GRANTED
+            btnGrantReadCalPerm.visibility = if (hasReadPerm) View.GONE else View.VISIBLE
+            val validIds = cals.mapTo(HashSet()) { it.id }
+            if (!readableInitialized) {
+                readableInitialized = true
+                val kept = selectedConflictCalIds.filterTo(LinkedHashSet()) { it in validIds }
+                selectedConflictCalIds.clear()
+                selectedConflictCalIds.addAll(kept)
+                initialConflictCalIds = LinkedHashSet(selectedConflictCalIds)
+                if (switchConflictCheck.isChecked && selectedConflictCalIds.isEmpty() && cals.isNotEmpty()) {
+                    val syncTargetId = prefs.getLong(PrefKeys.CALENDAR_ID, -1L)
+                    val fallback = cals.firstOrNull { it.id == syncTargetId } ?: cals.first()
+                    selectedConflictCalIds.add(fallback.id)
+                }
+            } else {
+                selectedConflictCalIds.retainAll(validIds)
+                if (switchConflictCheck.isChecked && selectedConflictCalIds.isEmpty() && cals.isNotEmpty()) {
+                    val syncTargetId = prefs.getLong(PrefKeys.CALENDAR_ID, -1L)
+                    val fallback = cals.firstOrNull { it.id == syncTargetId } ?: cals.first()
+                    selectedConflictCalIds.add(fallback.id)
+                }
+            }
+            refreshConflictCalendarPickerDisplay()
+        }
 
         val calActionsCard = ui.createSectionCard(secCal, DemoModeHelper.str(context, R.string.ui_d3ff0e17))
         val btnSync = Button(context).apply {
@@ -329,7 +580,7 @@ internal object SettingsCalendarTabBuilder {
             val headerRow = LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                setPadding(0, 0, 0, dp(8))
+                setPadding(0, 0, 0, context.dp(8))
             }
             headerRow.addView(origColorsHeader, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
             val btnResetColors = TextView(context).apply {
@@ -338,7 +589,7 @@ internal object SettingsCalendarTabBuilder {
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
                 setTypeface(typeface, Typeface.BOLD)
                 background = UiStyleHelper.rippleTransparentBg(context, 8f)
-                setPadding(dp(8), dp(4), dp(6), dp(4))
+                setPadding(context.dp(8), context.dp(4), context.dp(6), context.dp(4))
                 setOnClickListener {
                     UiStyleHelper.performTickHaptic(it)
                     selectedMorningRgb = defaultMorningRgb
@@ -381,8 +632,8 @@ internal object SettingsCalendarTabBuilder {
             text = DemoModeHelper.str(context, R.string.settings_reset_balance_btn)
             ui.styleButton(this, ui.themeBtnHex, ui.themeBorderHex, ui.themeTextSecondary)
             (layoutParams as? LinearLayout.LayoutParams)?.apply {
-                topMargin = dp(4)
-                bottomMargin = dp(4)
+                topMargin = context.dp(4)
+                bottomMargin = context.dp(4)
             }
             setOnClickListener {
                 UiStyleHelper.performTickHaptic(it)
@@ -454,7 +705,7 @@ internal object SettingsCalendarTabBuilder {
             text = DemoModeHelper.str(context, R.string.settings_home_unit_missing_warn)
             setTextColor(ui.warnIconColor)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-            setPadding(dp(2), dp(6), dp(2), dp(2))
+            setPadding(context.dp(2), context.dp(6), context.dp(2), context.dp(2))
         }
         fun updateHomeUnitWarn() {
             val needWarn = editHomeUnit.text.toString().trim().length < 2
@@ -466,14 +717,14 @@ internal object SettingsCalendarTabBuilder {
         val homeUnitChipsBox = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             visibility = View.GONE
-            setPadding(0, dp(6), 0, dp(2))
+            setPadding(0, context.dp(6), 0, context.dp(2))
         }
         homeUnitChipsBox.addView(
             TextView(context).apply {
                 text = DemoModeHelper.str(context, R.string.settings_home_unit_chips_hint)
                 setTextColor(ui.mutedTextColor)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-                setPadding(dp(2), 0, 0, dp(5))
+                setPadding(context.dp(2), 0, 0, context.dp(5))
             }
         )
         val homeUnitChipsRow = LinearLayout(context).apply {
@@ -483,7 +734,7 @@ internal object SettingsCalendarTabBuilder {
         val homeUnitChipsScroll = HorizontalScrollView(context).apply {
             isHorizontalScrollBarEnabled = false
             isHorizontalFadingEdgeEnabled = true
-            setFadingEdgeLength(dp(20))
+            setFadingEdgeLength(context.dp(20))
             addView(homeUnitChipsRow)
         }
         homeUnitChipsBox.addView(homeUnitChipsScroll)
@@ -520,11 +771,11 @@ internal object SettingsCalendarTabBuilder {
                         text = uName
                         isAllCaps = false
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-                        setPadding(dp(10), dp(4), dp(10), dp(4))
+                        setPadding(context.dp(10), context.dp(4), context.dp(10), context.dp(4))
                         minWidth = 0
                         minimumWidth = 0
                         minHeight = 0
-                        minimumHeight = dp(30)
+                        minimumHeight = context.dp(30)
                         setOnClickListener {
                             UiStyleHelper.performTickHaptic(it)
                             val normTarget = ShiftDomainUtils.normalizeUnitToken(uName)
@@ -553,7 +804,7 @@ internal object SettingsCalendarTabBuilder {
                         LinearLayout.LayoutParams(
                             LinearLayout.LayoutParams.WRAP_CONTENT,
                             LinearLayout.LayoutParams.WRAP_CONTENT
-                        ).apply { marginEnd = dp(6) }
+                        ).apply { marginEnd = context.dp(6) }
                     )
                 }
                 refreshHomeUnitChipsState()
@@ -568,10 +819,45 @@ internal object SettingsCalendarTabBuilder {
         otherDetailsContainer.addView(homeUnitChipsBox)
         displayCard.addView(otherDetailsContainer)
 
+        val salaryCard = ui.createSectionCard(secCal, DemoModeHelper.str(context, R.string.settings_salary_section_title))
+        val tvSalarySummary = TextView(context).apply {
+            textSize = 13.5f
+            setTypeface(typeface, Typeface.BOLD)
+            UiStyleHelper.applyTabularNums(this)
+        }
+        val tvSalaryHint = TextView(context).apply {
+            text = DemoModeHelper.str(context, R.string.settings_salary_section_sub)
+            setTextColor(ui.mutedTextColor)
+            textSize = 12f
+            setPadding(0, context.dp(3), 0, 0)
+        }
+        fun refreshSalaryCardStatus() {
+            val active = ShiftAllowanceHelper.isSalaryEstimatesActive(context)
+            tvSalarySummary.text = ShiftAllowanceHelper.formatSettingsSummary(context)
+            tvSalarySummary.setTextColor(if (active) ui.posTextColor else ui.mutedTextColor)
+        }
+        refreshSalaryCardStatus()
+        salaryCard.addView(tvSalarySummary)
+        salaryCard.addView(tvSalaryHint)
+        val btnOpenSalary = Button(context).apply {
+            text = DemoModeHelper.str(context, R.string.settings_salary_open_btn)
+            ui.styleButton(this, ui.themeBtnHex, ui.themeBorderHex, ui.themeAccent)
+            setOnClickListener {
+                UiStyleHelper.performTickHaptic(it)
+                SalarySettingsSheet.show(context) {
+                    refreshSalaryCardStatus()
+                    onSalaryChanged()
+                }
+            }
+        }
+        salaryCard.addView(btnOpenSalary)
+
         secCal.removeAllViews()
         secCal.addView(calActionsCard)
         secCal.addView(calCard)
+        secCal.addView(conflictCard)
         secCal.addView(displayCard)
+        secCal.addView(salaryCard)
         secCal.addView(colorsCard)
 
         return SettingsCalendarTabResult(
@@ -579,6 +865,11 @@ internal object SettingsCalendarTabBuilder {
             getSelectedCalendarOption = { selectedCalendarOption },
             getInitialSelectedCalId = { initialSelectedCalId },
             applyCalendarOptions = applyCalendarOptions,
+            initialConflictCheckEnabled = initialConflictCheckEnabled,
+            switchConflictCheck = switchConflictCheck,
+            getSelectedConflictCalendarIds = { LinkedHashSet(selectedConflictCalIds) },
+            getInitialConflictCalendarIds = { initialConflictCalIds },
+            applyReadableCalendarOptions = applyReadableCalendarOptions,
             editUserTag = editUserTag,
             btnSync = btnSync,
             btnChanges = btnChanges,

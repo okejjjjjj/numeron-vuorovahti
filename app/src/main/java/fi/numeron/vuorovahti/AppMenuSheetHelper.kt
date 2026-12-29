@@ -34,8 +34,6 @@ object AppMenuSheetHelper {
         onManualSync: () -> Unit,
         onManageChanges: () -> Unit
     ) {
-        fun dp(v: Int): Int = context.dp(v)
-
         val altBg = UiStyleHelper.cardAltHex(context)
         val accentHex = UiStyleHelper.accentHex(context)
         val accentColor = UiStyleHelper.parseColorCached(accentHex)
@@ -49,7 +47,7 @@ object AppMenuSheetHelper {
 
         val root = LinearLayout(context).apply {
             orientation = VERTICAL
-            setPadding(dp(20), dp(4), dp(20), dp(8))
+            setPadding(context.dp(20), context.dp(4), context.dp(20), context.dp(8))
         }
 
         root.addView(
@@ -69,12 +67,12 @@ object AppMenuSheetHelper {
                     text = shiftsStatusText
                     setTextColor(mutedColor)
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
-                    setPadding(0, dp(3), 0, dp(10))
+                    setPadding(0, context.dp(3), 0, context.dp(10))
                     UiStyleHelper.applyTabularNums(this)
                 }
             )
         } else {
-            root.addView(View(context), LayoutParams(1, dp(10)))
+            root.addView(View(context), LayoutParams(1, context.dp(10)))
         }
 
         val dialog = UiStyleHelper.createBottomSheetDialog(context, root)
@@ -88,7 +86,7 @@ object AppMenuSheetHelper {
                     setTypeface(typeface, Typeface.BOLD)
                     isAllCaps = true
                     letterSpacing = 0.06f
-                    setPadding(dp(2), dp(topPadDp), 0, dp(6))
+                    setPadding(context.dp(2), context.dp(topPadDp), 0, context.dp(6))
                 }
             )
         }
@@ -116,7 +114,7 @@ object AppMenuSheetHelper {
                 } else {
                     UiStyleHelper.rippleHairlineBg(context, altBg, 12f, strokeHex = null)
                 }
-                setPadding(dp(14), if (subtitle != null) dp(11) else dp(12), dp(12), if (subtitle != null) dp(11) else dp(12))
+                setPadding(context.dp(14), if (subtitle != null) context.dp(11) else context.dp(12), context.dp(12), if (subtitle != null) context.dp(11) else context.dp(12))
                 setOnClickListener {
                     UiStyleHelper.performTickHaptic(it)
                     dialog.dismiss()
@@ -128,7 +126,7 @@ object AppMenuSheetHelper {
                     setImageDrawable(UiStyleHelper.tintedIconDrawable(context, iconRes, iconTintHex, if (featured) 20 else 18))
                     scaleType = ImageView.ScaleType.CENTER_INSIDE
                 },
-                LayoutParams(dp(22), dp(22)).apply { marginEnd = dp(12) }
+                LayoutParams(context.dp(22), context.dp(22)).apply { marginEnd = context.dp(12) }
             )
             val textCol = LinearLayout(context).apply { orientation = VERTICAL }
             textCol.addView(
@@ -145,11 +143,11 @@ object AppMenuSheetHelper {
                         text = subtitle
                         setTextColor(secondaryColor)
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-                        setPadding(0, dp(1), 0, 0)
+                        setPadding(0, context.dp(1), 0, 0)
                     }
                 )
             }
-            row.addView(textCol, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(8) })
+            row.addView(textCol, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = context.dp(8) })
 
             if (badgeCount > 0) {
                 val (wBg, wBd, wFg) = UiStyleHelper.warningColors(context)
@@ -160,10 +158,10 @@ object AppMenuSheetHelper {
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
                         setTypeface(typeface, Typeface.BOLD)
                         background = UiStyleHelper.hairlineBg(context, wBg, 99f, wBd)
-                        setPadding(dp(8), dp(2), dp(8), dp(2))
+                        setPadding(context.dp(8), context.dp(2), context.dp(8), context.dp(2))
                         UiStyleHelper.applyTabularNums(this)
                     },
-                    LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(6) }
+                    LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply { marginEnd = context.dp(6) }
                 )
             }
             row.addView(
@@ -171,12 +169,12 @@ object AppMenuSheetHelper {
                     setImageDrawable(UiStyleHelper.tintedIconDrawable(context, R.drawable.ic_chevron_small, mutedHex))
                     scaleType = ImageView.ScaleType.CENTER_INSIDE
                 },
-                LayoutParams(dp(16), dp(16))
+                LayoutParams(context.dp(16), context.dp(16))
             )
             root.addView(
                 row,
                 LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
-                    bottomMargin = dp(8)
+                    bottomMargin = context.dp(8)
                 }
             )
         }
@@ -258,10 +256,16 @@ object AppMenuSheetHelper {
                 onClick = onManageChanges
             )
         }
+        addActionRow(
+            label = DemoModeHelper.str(context, R.string.share_app_btn),
+            iconRes = R.drawable.ic_share,
+            iconTintHex = UiStyleHelper.positiveAccentHex(context),
+            onClick = { SettingsSystemHelper.shareAppWithFriend(context) }
+        )
 
         root.addView(
             UiStyleHelper.createSheetCloseButton(context, dialog),
-            LayoutParams(LayoutParams.MATCH_PARENT, dp(40)).apply { topMargin = dp(2) }
+            LayoutParams(LayoutParams.MATCH_PARENT, context.dp(40)).apply { topMargin = context.dp(2) }
         )
 
         dialog.show()

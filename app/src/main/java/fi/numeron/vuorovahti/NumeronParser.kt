@@ -159,8 +159,11 @@ object NumeronParser {
     }
 
     private fun parseShiftText(rawName: String): ParsedShiftText {
+        if (ShiftDomainUtils.isGenericShiftPlaceholder(rawName)) {
+            return ParsedShiftText(location = "", shiftName = "", role = "")
+        }
         val cleaned = rawName.trim().replace(LEADING_DIGITS_REGEX, "").trim()
-        if (cleaned.isEmpty()) {
+        if (cleaned.isEmpty() || ShiftDomainUtils.isGenericShiftPlaceholder(cleaned)) {
             return ParsedShiftText(location = "", shiftName = "", role = "")
         }
         if (NO_WORK_REGEX.containsMatchIn(cleaned)) {
@@ -430,6 +433,234 @@ object NumeronParser {
             }
         }
         return comments
+    }
+
+    data class DayListEnrichmentResult(
+        val commentsByShift: Map<Pair<LocalDate, LocalTime?>, String> = emptyMap(),
+        val shiftsByDate: Map<LocalDate, List<CalendarDisplayShift>> = emptyMap()
+    )
+
+    internal fun findDatesNeedingShiftUnitEnrichment(data: MonthDisplayData): Set<LocalDate> {
+        val out = LinkedHashSet<LocalDate>()
+        for ((date, day) in data.days) {
+            if (day.shifts.isNotEmpty() && day.shifts.any {
+                    it.location.isBlank() || ShiftDomainUtils.isGenericShiftPlaceholder(it.location)
+                }
+            ) {
+                out.add(date)
+            }
+        }
+        return out
+    }
+
+    internal fun applyEnrichedShiftsToMonthDisplay(
+        data: MonthDisplayData,
+        enrichedShiftsByDate: Map<LocalDate, List<CalendarDisplayShift>>
+    ): MonthDisplayData {
+        if (enrichedShiftsByDate.isEmpty()) return data
+        var changed = false
+        val newDays = LinkedHashMap<LocalDate, CalendarDisplayDay>(data.days)
+        for ((date, day) in data.days) {
+            val replacement = enrichedShiftsByDate[date] ?: continue
+            val hasMissing = day.shifts.isNotEmpty() && day.shifts.any {
+                it.location.isBlank() || ShiftDomainUtils.isGenericShiftPlaceholder(it.location)
+            }
+            if (hasMissing && replacement.isNotEmpty()) {
+                newDays[date] = day.copy(shifts = replacement)
+                changed = true
+            }
+        }
+        return if (changed) data.copy(days = newDays) else data
+    }
+
+    internal fun applyEnrichedListShiftsToWorkShifts(
+        rawShifts: List<WorkShift>,
+        enrichedShiftsByDate: Map<LocalDate, List<CalendarDisplayShift>>
+    ): List<WorkShift> {
+        if (rawShifts.isEmpty() || enrichedShiftsByDate.isEmpty()) return rawShifts
+        val out = ArrayList<WorkShift>(rawShifts.size)
+        val replacedDates = HashSet<LocalDate>()
+        for (sh in rawShifts) {
+            if (sh.isAllDayLeave) {
+                out.add(sh)
+                continue
+            }
+            val d = sh.start.toLocalDate()
+            val listShifts = enrichedShiftsByDate[d]
+            val needsReplace = listShifts != null &&
+                (sh.location.isBlank() || ShiftDomainUtils.isGenericShiftPlaceholder(sh.location))
+            if (!needsReplace) {
+                out.add(sh)
+                continue
+            }
+            if (!replacedDates.add(d)) {
+                continue
+            }
+            val preservedTitle = sh.title.trim().takeIf { it.isNotEmpty() && it != "Työvuoro" } ?: "Työvuoro"
+            for (disp in listShifts!!) {
+                val sMin = disp.startMinutes.coerceIn(0, 24 * 60 - 1)
+                val eMin = disp.endMinutes.coerceIn(0, 24 * 60)
+                val startDt = LocalDateTime.of(d, LocalTime.of(sMin / 60, sMin % 60))
+                val endDate = if (eMin < sMin || eMin == 24 * 60) d.plusDays(1) else d
+                val endTime = if (eMin == 24 * 60) LocalTime.MIDNIGHT else LocalTime.of(eMin / 60, eMin % 60)
+                val endDt = LocalDateTime.of(endDate, endTime)
+                val desc = listOf(disp.shiftName, disp.role)
+                    .filter { it.isNotBlank() }
+                    .joinToString(" • ")
+                out.add(
+                    WorkShift(
+                        title = preservedTitle,
+                        start = startDt,
+                        end = endDt,
+                        isAllDayLeave = false,
+                        location = disp.location.trim(),
+                        description = desc
+                    )
+                )
+            }
+        }
+        return out
+    }
+
+    internal fun applyCommentsToWorkShifts(
+        shifts: List<WorkShift>,
+        commentsMap: Map<Pair<LocalDate, LocalTime?>, String>
+    ): List<WorkShift> {
+        if (shifts.isEmpty() || commentsMap.isEmpty()) return shifts
+        return shifts.map { shift ->
+            if (shift.isAllDayLeave) {
+                shift
+            } else {
+                val shiftDate = shift.start.toLocalDate()
+                val shiftTime = shift.start.toLocalTime()
+                val comment = commentsMap[shiftDate to shiftTime] ?: commentsMap[shiftDate to null]
+                if (!comment.isNullOrBlank() && !shift.description.contains(comment, ignoreCase = true)) {
+                    val newDesc = if (shift.description.isNotBlank()) {
+                        "${shift.description}\n$comment"
+                    } else {
+                        comment
+                    }
+                    shift.copy(description = newDesc)
+                } else {
+                    shift
+                }
+            }
+        }
+    }
+
+    /**
+     * Hakee `/Calendar/List`-näkymästä viikkokohtaisesti (yksi pyyntö per viikko) sekä kommentit
+     * että monivuoropäivien ("2 työtä") todelliset vuoropätkät ja työpisteet.
+     */
+    suspend fun fetchListEnrichmentForDates(
+        context: Context,
+        baseUrl: String,
+        commentDates: Set<LocalDate>,
+        missingUnitDates: Set<LocalDate>,
+        maxConcurrency: Int = 6,
+        onProgress: ((done: Int, total: Int) -> Unit)? = null
+    ): DayListEnrichmentResult {
+        val allDates = LinkedHashSet<LocalDate>(commentDates.size + missingUnitDates.size).apply {
+            addAll(commentDates)
+            addAll(missingUnitDates)
+        }
+        if (baseUrl.isBlank() || allDates.isEmpty()) return DayListEnrichmentResult()
+
+        val weekSampleDates = allDates
+            .groupBy { it.with(DayOfWeek.MONDAY) }
+            .values
+            .map { it.first() }
+            .sorted()
+        if (weekSampleDates.isEmpty()) return DayListEnrichmentResult()
+
+        val urls = weekSampleDates.map { buildListUrl(baseUrl, it) }
+        val total = urls.size
+        val commentsMap = LinkedHashMap<Pair<LocalDate, LocalTime?>, String>()
+        val shiftsByDate = LinkedHashMap<LocalDate, List<CalendarDisplayShift>>()
+        val safeConcurrency = maxConcurrency.coerceIn(1, 8)
+        val wantComments = commentDates.isNotEmpty()
+        val wantUnits = missingUnitDates.isNotEmpty()
+
+        fun parseSingleListHtml(html: String): Pair<Map<Pair<LocalDate, LocalTime?>, String>, Map<LocalDate, List<CalendarDisplayShift>>> {
+            val localComments = if (wantComments) parseListCommentsHtml(html) else emptyMap()
+            val localShifts = LinkedHashMap<LocalDate, List<CalendarDisplayShift>>()
+            if (wantUnits) {
+                for (entry in parseDayListRangeHtml(html)) {
+                    if (entry.date !in missingUnitDates) continue
+                    val hasRealUnit = entry.shifts.any {
+                        it.location.isNotBlank() && !ShiftDomainUtils.isGenericShiftPlaceholder(it.location)
+                    }
+                    if (hasRealUnit) {
+                        localShifts[entry.date] = entry.shifts
+                    }
+                }
+            }
+            return localComments to localShifts
+        }
+
+        if (total <= safeConcurrency) {
+            onProgress?.invoke(0, total)
+            val pages = BackgroundAuthHelper.fetchAuthenticatedPagesAllowPartial(context, urls).orEmpty()
+            for (listHtml in pages) {
+                if (!listHtml.isNullOrBlank()) {
+                    val (cMap, sMap) = parseSingleListHtml(listHtml)
+                    commentsMap.putAll(cMap)
+                    shiftsByDate.putAll(sMap)
+                }
+            }
+            onProgress?.invoke(total, total)
+        } else {
+            onProgress?.invoke(0, total)
+            val semaphore = Semaphore(safeConcurrency)
+            val doneCounter = AtomicInteger(0)
+            val perWeekResults = coroutineScope {
+                urls.map { url ->
+                    async(Dispatchers.IO) {
+                        semaphore.withPermit {
+                            try {
+                                val html = BackgroundAuthHelper
+                                    .fetchAuthenticatedPagesAllowPartial(context, listOf(url))
+                                    ?.firstOrNull()
+                                if (!html.isNullOrBlank()) {
+                                    parseSingleListHtml(html)
+                                } else {
+                                    emptyMap<Pair<LocalDate, LocalTime?>, String>() to emptyMap<LocalDate, List<CalendarDisplayShift>>()
+                                }
+                            } catch (ce: kotlinx.coroutines.CancellationException) {
+                                throw ce
+                            } catch (_: Throwable) {
+                                emptyMap<Pair<LocalDate, LocalTime?>, String>() to emptyMap<LocalDate, List<CalendarDisplayShift>>()
+                            } finally {
+                                onProgress?.invoke(doneCounter.incrementAndGet(), total)
+                            }
+                        }
+                    }
+                }.awaitAll()
+            }
+            for ((cMap, sMap) in perWeekResults) {
+                commentsMap.putAll(cMap)
+                shiftsByDate.putAll(sMap)
+            }
+        }
+
+        if (commentsMap.isNotEmpty()) {
+            val byDate = LinkedHashMap<LocalDate, MutableList<String>>()
+            for ((dateKey, txt) in commentsMap) {
+                val cleaned = txt.trim()
+                if (cleaned.isNotEmpty()) {
+                    val list = byDate.getOrPut(dateKey.first) { mutableListOf() }
+                    if (cleaned !in list) list.add(cleaned)
+                }
+            }
+            if (byDate.isNotEmpty()) {
+                NumeronCacheStore.saveNumeronCommentStrings(context, byDate)
+            }
+        }
+
+        return DayListEnrichmentResult(
+            commentsByShift = commentsMap,
+            shiftsByDate = shiftsByDate
+        )
     }
 
     suspend fun fetchAndCacheListCommentsFromCircleDates(

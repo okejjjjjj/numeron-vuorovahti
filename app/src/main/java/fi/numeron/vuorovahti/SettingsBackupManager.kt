@@ -3,6 +3,7 @@ package fi.numeron.vuorovahti
 import android.content.Context
 import android.net.Uri
 import android.widget.Toast
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.time.LocalDate
@@ -43,15 +44,25 @@ object SettingsBackupManager {
         PrefKeys.NOTIFY_SHIFT_CHANGES_ENABLED,
         PrefKeys.SYNC_CALENDAR_ENABLED,
         PrefKeys.CALENDAR_USER_TAG,
+        PrefKeys.CONFLICT_CALENDAR_CHECK_ENABLED,
+        PrefKeys.ALLOWANCE_ESTIMATES_ENABLED,
         PrefKeys.ALLOWANCE_SALARY_MODE,
         PrefKeys.ALLOWANCE_SALARY_VALUE,
         PrefKeys.ALLOWANCE_MONTHLY_DIVISOR,
         PrefKeys.ALLOWANCE_SALARY_HISTORY_JSON,
+        PrefKeys.ALLOWANCE_HOLIDAY_BONUS_MODE,
+        PrefKeys.ALLOWANCE_HOLIDAY_BONUS_MONTH,
+        PrefKeys.ALLOWANCE_WORK_TIME_PERCENT,
+        PrefKeys.ALLOWANCE_PERIOD_WORK_PERCENT_JSON,
+        PrefKeys.ALLOWANCE_WORK_PERCENT_HISTORY_JSON,
+        PrefKeys.DISMISSED_WORK_PCT_HINT_PERIODS,
         PrefKeys.UNIT_COMMUTE_KM_JSON,
         PrefKeys.UNIT_MERGE_MAP_JSON,
         PrefKeys.YEARLY_COMMUTE_MODE,
         PrefKeys.YEARLY_CHANGE_LOG_V1,
-        PrefKeys.PAST_HISTORY_FETCHED_FROM_ISO
+        PrefKeys.PAST_HISTORY_FETCHED_FROM_ISO,
+        PrefKeys.APP_SHARED_WITH_FRIEND,
+        PrefKeys.ONBOARDING_COMPLETED
     )
 
     data class ImportResult(
@@ -59,6 +70,7 @@ object SettingsBackupManager {
         val prefsCount: Int = 0,
         val notesCount: Int = 0,
         val periodsCount: Int = 0,
+        val archivedMonthsCount: Int = 0,
         val errorMessage: String? = null
     )
 
@@ -84,6 +96,11 @@ object SettingsBackupManager {
                 is Long -> prefsJson.put(key, JSONObject().put("t", "l").put("v", v))
                 is Float -> prefsJson.put(key, JSONObject().put("t", "f").put("v", v.toDouble()))
                 is String -> prefsJson.put(key, JSONObject().put("t", "s").put("v", v))
+                is Set<*> -> {
+                    val arr = JSONArray()
+                    v.filterIsInstance<String>().sorted().forEach { arr.put(it) }
+                    prefsJson.put(key, JSONObject().put("t", "ss").put("v", arr))
+                }
             }
         }
         YearlyArchiveStore.archiveCompletedCachedMonths(context)
@@ -92,8 +109,8 @@ object SettingsBackupManager {
             put("formatVersion", FORMAT_VERSION)
             put("exportedAtMs", System.currentTimeMillis())
             put("prefs", prefsJson)
-            put("dayNotes", DayNotesManager.exportNotesJson(context))
-            put("dayCompensations", DayNotesManager.exportCompensationsJson(context))
+            put("dayNotes", DayNotesManager.exportNotesJson(context, forceProduction = true))
+            put("dayCompensations", DayNotesManager.exportCompensationsJson(context, forceProduction = true))
             put("periodBaselines", PeriodBalanceManager.exportBaselinesJson(context))
             put("yearlyArchive", YearlyArchiveStore.exportArchiveJson(context))
         }
@@ -211,6 +228,18 @@ object SettingsBackupManager {
                         "l" -> { editor.putLong(k, entry.optLong("v")); prefsCount++ }
                         "f" -> { editor.putFloat(k, entry.optDouble("v").toFloat()); prefsCount++ }
                         "s" -> { editor.putString(k, entry.optString("v", "")); prefsCount++ }
+                        "ss" -> {
+                            val arr = entry.optJSONArray("v")
+                            if (arr != null) {
+                                val set = LinkedHashSet<String>()
+                                for (i in 0 until arr.length()) {
+                                    val s = arr.optString(i, "")
+                                    if (s.isNotEmpty()) set.add(s)
+                                }
+                                editor.putStringSet(k, set)
+                                prefsCount++
+                            }
+                        }
                     }
                 }
                 editor.apply()
@@ -219,10 +248,10 @@ object SettingsBackupManager {
                 ShiftAllowanceHelper.invalidateSalaryCache()
             }
 
-            val notesCount = DayNotesManager.importNotesJson(context, root.optJSONObject("dayNotes")) +
-                DayNotesManager.importCompensationsJson(context, root.optJSONObject("dayCompensations"))
+            val notesCount = DayNotesManager.importNotesJson(context, root.optJSONObject("dayNotes"), forceProduction = true) +
+                DayNotesManager.importCompensationsJson(context, root.optJSONObject("dayCompensations"), forceProduction = true)
             val periodsCount = PeriodBalanceManager.importBaselinesJson(context, root.optJSONArray("periodBaselines"))
-            YearlyArchiveStore.importArchiveJson(context, root.optJSONObject("yearlyArchive"))
+            val archivedMonthsCount = YearlyArchiveStore.importArchiveJson(context, root.optJSONObject("yearlyArchive"))
             HolidayMedalHelper.invalidateCache(clearFallback = true)
             CalendarChangeTracker.invalidateCache()
             AppAnnouncementsHelper.invalidatePastMonthsCache()
@@ -231,7 +260,8 @@ object SettingsBackupManager {
                 success = true,
                 prefsCount = prefsCount,
                 notesCount = notesCount,
-                periodsCount = periodsCount
+                periodsCount = periodsCount,
+                archivedMonthsCount = archivedMonthsCount
             )
         } catch (_: Exception) {
             ImportResult(false, errorMessage = DemoModeHelper.str(context, R.string.backup_import_invalid))
