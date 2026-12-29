@@ -1635,6 +1635,12 @@ object UiStyleHelper {
         }
 
         var actionHandled = false
+        dialog.setOnCancelListener {
+            if (!actionHandled) {
+                actionHandled = true
+                onNegative?.invoke()
+            }
+        }
         val row = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
         val btnNeg = Button(context).apply {
             text = negativeLabel
@@ -2070,9 +2076,6 @@ object UiStyleHelper {
             )
         )
     }
-
-    fun isLandscape(context: Context): Boolean =
-        context.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
 
     fun isWideLandscape(context: Context, minWidthDp: Int = 600): Boolean {
         val cfg = context.resources.configuration

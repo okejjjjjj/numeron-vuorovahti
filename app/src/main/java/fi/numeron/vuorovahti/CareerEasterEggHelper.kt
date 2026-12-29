@@ -27,6 +27,7 @@ import java.time.DayOfWeek
 import java.time.Duration
 import java.time.LocalDate
 import java.time.LocalDateTime
+import java.time.YearMonth
 import java.time.ZoneId
 import java.time.temporal.ChronoUnit
 import kotlin.math.cos
@@ -48,21 +49,6 @@ internal data class RareDayBadge(
     val glyph: String,
     val shortLabel: String,
     val fullLabel: String
-)
-
-internal enum class CareerStatTone {
-    INFO,
-    POSITIVE,
-    WARNING,
-    REQUEST
-}
-
-internal data class AbsurdCareerStat(
-    val icon: String,
-    val title: String,
-    val value: String,
-    val detail: String,
-    val tone: CareerStatTone = CareerStatTone.INFO
 )
 
 internal data class CareerTotalsSnapshot(
@@ -373,46 +359,130 @@ internal object CareerEasterEggHelper {
         }
     }
 
-    fun buildAbsurdCareerStats(
-        context: Context,
-        snapshot: CareerTotalsSnapshot = readCareerTotals(context)
-    ): List<AbsurdCareerStat> {
-        val en = DemoModeHelper.isEnglish(context)
-        val totalHours: Double = snapshot.totalMins / 60.0
-        val fullDaysWorked: Double = snapshot.totalMins / (24.0 * 60.0)
-        val nightDays: Double = snapshot.nightMins / (24.0 * 60.0)
-        val marathons: Long = (totalHours / 4.2).roundToLong()
-        val coffeeCups: Long = max(snapshot.shiftCount, (totalHours / 7.5).roundToLong()) * 2L
-        val coffeeLiters: Long = (coffeeCups * 0.2).roundToLong()
-        val bathtubs: Double = coffeeLiters / 150.0
-        val slothYears: Double = totalHours / 365.25
-        val lotrRuns: Long = (totalHours / 11.367).roundToLong()
-        val issOrbits: Long = (snapshot.totalMins / 90.0).roundToLong()
-        val saunaSessions: Long = (snapshot.totalMins / 45.0).roundToLong()
+    private data class CurrentYearFunMoney(
+        val year: Int,
+        val extrasEuros: Double,
+        val deduction: YearlyDeductionEstimate?
+    )
 
-        return if (en) {
-            listOf(
-                AbsurdCareerStat("⏱️", "Non-stop 24/7 streak", "${ShiftDomainUtils.formatDecimal(fullDaysWorked, true, 1)} days", "If you clocked in and never slept, ate, or blinked.", CareerStatTone.INFO),
-                AbsurdCareerStat("☕", "Coffee reservoir", "${fmtInt(coffeeCups, true)} cups", "~${fmtInt(coffeeLiters, true)} L (${ShiftDomainUtils.formatDecimal(bathtubs, true, 1)} bathtubs).", CareerStatTone.WARNING),
-                AbsurdCareerStat("🦥", "Sloth-speed career", "${ShiftDomainUtils.formatDecimal(slothYears, true, 1)} yrs", "At 1 focused hour per day for a three-toed sloth.", CareerStatTone.POSITIVE),
-                AbsurdCareerStat("🦉", "Night-owl full days", "${ShiftDomainUtils.formatDecimal(nightDays, true, 1)} days", "Full 24h days stacked from night shifts.", CareerStatTone.REQUEST),
-                AbsurdCareerStat("🏃", "Marathon-pace output", "${fmtInt(marathons, true)} runs", "4.2h per 42.2 km marathon. Your knees are grateful.", CareerStatTone.INFO),
-                AbsurdCareerStat("🎬", "Extended LOTR trilogies", "${fmtInt(lotrRuns, true)}×", "Full 11h 22m trilogy back-to-back during shifts.", CareerStatTone.REQUEST),
-                AbsurdCareerStat("🛰️", "ISS orbits completed", "${fmtInt(issOrbits, true)} orbits", "90-min orbits circled while you worked.", CareerStatTone.INFO),
-                AbsurdCareerStat("🧖", "Earned sauna sessions", "${fmtInt(saunaSessions, true)}×", "One 45-minute sauna break per 45 min worked.", CareerStatTone.WARNING)
+    private fun readCurrentYearFunMoney(context: Context): CurrentYearFunMoney? {
+        if (!ShiftAllowanceHelper.isSalaryEstimatesActive(context)) return null
+        val today = LocalDate.now()
+        val year = today.year
+        val isDemo = DemoModeHelper.isDemoEnabled(context)
+        val demoShifts = lazy { DemoModeHelper.generateDemoWorkShifts(context) }
+        val fallbackShifts = lazy { CalendarSyncHelper.loadCachedShifts(context).orEmpty() }
+        val memo = HashMap<Long, MonthDisplayData?>()
+        val allDays = LinkedHashMap<LocalDate, CalendarDisplayDay>()
+        var activeMonths = 0
+        var monthlyCount = 0
+        var monthlyBasePaySum = 0.0
+        var monthlyAllowSum = 0.0
+        var workFactorSum = 0.0
+        var hourlyBasePaySum = 0.0
+        var allowEurSum = 0.0
+        val curYearMonthHasData = BooleanArray(12)
+        val curYearMonthAllowEur = DoubleArray(12)
+
+        for (month in 1..today.monthValue) {
+            val md = YearDataLoader.loadMonth(
+                context = context,
+                year = year,
+                month = month,
+                isDemo = isDemo,
+                demoShifts = demoShifts,
+                fallbackShifts = fallbackShifts,
+                memo = memo
+            ) ?: continue
+            val ym = YearMonth.of(year, month)
+            val mStart = ym.atDay(1)
+            val mEnd = if (month == today.monthValue) today else ym.atEndOfMonth()
+            val monthDays = md.days.filterKeys { !it.isBefore(mStart) && !it.isAfter(mEnd) }
+            val hasData = monthDays.values.any { it.shifts.isNotEmpty() || it.absences.isNotEmpty() }
+            if (!hasData) continue
+            curYearMonthHasData[month - 1] = true
+            activeMonths++
+            allDays.putAll(monthDays)
+            val est = ShiftAllowanceHelper.computeRangeEuroEstimate(
+                context = context,
+                startDate = mStart,
+                endDate = mEnd,
+                dayMap = monthDays
+            )
+            val monthAllow = est?.totalAllowanceEuros ?: 0.0
+            curYearMonthAllowEur[month - 1] = monthAllow
+            if (est != null) {
+                allowEurSum += monthAllow
+                if (est.appliedEntry?.mode == ShiftAllowanceHelper.SALARY_MODE_HOURLY) {
+                    hourlyBasePaySum += est.basePayEuros
+                }
+            }
+            val sal = ShiftAllowanceHelper.resolveSalaryForDate(context, mEnd)
+            if (sal != null && sal.mode == ShiftAllowanceHelper.SALARY_MODE_MONTHLY && sal.value > 0.0) {
+                val wf = ShiftAllowanceHelper.resolveMonthAverageWorkTimeFactor(context, ym)
+                val monthFraction = if (month == today.monthValue) {
+                    today.dayOfMonth.toDouble() / ym.lengthOfMonth().toDouble()
+                } else {
+                    1.0
+                }
+                monthlyCount++
+                monthlyBasePaySum += sal.value * wf * monthFraction
+                monthlyAllowSum += monthAllow
+                workFactorSum += wf
+            }
+        }
+        if (activeMonths == 0) return null
+        val compsEur = DayNotesManager.getCompensationsInRange(
+            context,
+            LocalDate.of(year, 1, 1),
+            today
+        ).values.sumOf { it.amountEuros }
+        val otTotals = YearlyReportExtrasHelper.computeYearlyOvertimeTotals(
+            context = context,
+            year = year,
+            allDays = allDays,
+            curYearMonthHasData = curYearMonthHasData,
+            maxPeriodEnd = today
+        )
+        val vacEst = YearlyReportExtrasHelper.computeYearlyVacationEstimate(
+            context = context,
+            year = year,
+            allDays = allDays,
+            curYearMonthHasData = curYearMonthHasData,
+            curYearMonthAllowEur = curYearMonthAllowEur,
+            curYearMonthlyCount = monthlyCount,
+            curYearMonthlyBasePaySum = monthlyBasePaySum,
+            curYearMonthlyAllowSum = monthlyAllowSum,
+            curYearWorkFactorSum = workFactorSum
+        )
+        val vacIncEur = (vacEst?.vacationIncrementEuros ?: 0.0).coerceAtLeast(0.0)
+        val bonusMonth = ShiftAllowanceHelper.getHolidayBonusMonth(context)
+        val bonusEur = if (today.monthValue >= bonusMonth) {
+            (vacEst?.holidayBonusEuros ?: 0.0).coerceAtLeast(0.0)
+        } else {
+            0.0
+        }
+        val extrasEur = allowEurSum + compsEur + (otTotals.cashEuros ?: 0.0)
+        val extrasAndVacEur = extrasEur + vacIncEur + bonusEur
+        val basePay = monthlyBasePaySum + hourlyBasePaySum
+        val taxPct = ShiftAllowanceHelper.getTaxPercent(context)
+        val ded = if (taxPct != null && (basePay + extrasAndVacEur) > 0.0) {
+            ShiftAllowanceHelper.computeYearlyDeductionEstimatePure(
+                basePayEuros = basePay,
+                extrasAndVacationEuros = extrasAndVacEur,
+                taxPercent = taxPct,
+                includeStatutory = ShiftAllowanceHelper.isIncludeStatutoryDeductions(context),
+                statutoryPercent = ShiftAllowanceHelper.getStatutoryDeductionsPercent(context),
+                unionMode = ShiftAllowanceHelper.getUnionFeeMode(context),
+                unionRateOrFixed = ShiftAllowanceHelper.getUnionFeeRawValue(context),
+                activeMonthsCount = activeMonths,
+                coveredMonths = activeMonths
             )
         } else {
-            listOf(
-                AbsurdCareerStat("⏱️", "Taukoamaton putki", "${ShiftDomainUtils.formatDecimal(fullDaysWorked, false, 1)} vrk", "Jos olisit leimannut sisään etkä nukkunut tai räpyttänyt silmiä.", CareerStatTone.INFO),
-                AbsurdCareerStat("☕", "Kahvikuppisaldo", "${fmtInt(coffeeCups, false)} kuppia", "~${fmtInt(coffeeLiters, false)} l (${ShiftDomainUtils.formatDecimal(bathtubs, false, 1)} kylpyammetta).", CareerStatTone.WARNING),
-                AbsurdCareerStat("🦥", "Laiskiaiskerroin", "${ShiftDomainUtils.formatDecimal(slothYears, false, 1)} v", "Kolmivarvaslaiskiaisen 1 h/pv -tahdilla.", CareerStatTone.POSITIVE),
-                AbsurdCareerStat("🦉", "Yökyöpelin vuorokaudet", "${ShiftDomainUtils.formatDecimal(nightDays, false, 1)} vrk", "Yövuorot kasattuna kokonaisiksi vuorokausiksi.", CareerStatTone.REQUEST),
-                AbsurdCareerStat("🏃", "Maraton-suorite", "${fmtInt(marathons, false)} kpl", "4,2 h / 42,2 km tahdilla. Polvet kiittävät.", CareerStatTone.INFO),
-                AbsurdCareerStat("🎬", "Sormusten herra", "${fmtInt(lotrRuns, false)}×", "Laajennettu trilogia (11 h 22 min) alusta loppuun.", CareerStatTone.REQUEST),
-                AbsurdCareerStat("🛰️", "ISS-kierrokset", "${fmtInt(issOrbits, false)} krs", "Avaruusaseman 90 min kierrokset Maan ympäri.", CareerStatTone.INFO),
-                AbsurdCareerStat("🧖", "Ansaitut saunat", "${fmtInt(saunaSessions, false)} kpl", "45 min löylyt jokaista työ-45-minuuttista kohden.", CareerStatTone.WARNING)
-            )
+            null
         }
+        if (extrasEur <= 0.0 && ded == null) return null
+        return CurrentYearFunMoney(year = year, extrasEuros = extrasEur, deduction = ded)
     }
 
     fun showAbsurdCareerStatsSheet(context: Context) {
@@ -507,6 +577,7 @@ internal object CareerEasterEggHelper {
 
         val careerJob = AppCoroutines.launchIo {
             val snap = readCareerTotals(appCtx)
+            val funMoney = readCurrentYearFunMoney(appCtx)
             withContext(Dispatchers.Main) {
                 val hostAct = context as? Activity
                 if (hostAct != null && (hostAct.isFinishing || hostAct.isDestroyed)) return@withContext
@@ -1059,6 +1130,132 @@ internal object CareerEasterEggHelper {
                         accentTileHex = UiStyleHelper.positiveAccentHex(context)
                     )
                 )
+
+                // 7b. Kuluvan vuoden huvirahalaskuri (vain kuluvalle vuodelle kun palkka-arvio on päällä)
+                if (funMoney != null) {
+                    val funHeader = LinearLayout(context).apply {
+                        orientation = VERTICAL
+                        setPadding(context.dp(2), context.dp(6), context.dp(2), context.dp(2))
+                    }
+                    funHeader.addView(
+                        TextView(context).apply {
+                            text = DemoModeHelper.str(context, R.string.absurd_fun_money_header)
+                            setTextColor(accentColor)
+                            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+                            setTypeface(typeface, Typeface.BOLD)
+                            isAllCaps = true
+                            letterSpacing = 0.06f
+                        }
+                    )
+                    funHeader.addView(
+                        TextView(context).apply {
+                            text = DemoModeHelper.str(context, R.string.absurd_fun_money_sub, funMoney.year)
+                            setTextColor(mutedColor)
+                            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+                            setPadding(0, context.dp(2), 0, 0)
+                        }
+                    )
+                    registerBlock(funHeader)
+
+                    if (funMoney.extrasEuros > 0.0) {
+                        val coffees = (funMoney.extrasEuros / 3.80).roundToLong()
+                        val pizzas = (funMoney.extrasEuros / 14.00).roundToLong()
+                        addBentoRow(
+                            buildBentoTile(
+                                icon = "☕",
+                                title = DemoModeHelper.str(context, R.string.absurd_fun_coffee_title),
+                                bigValue = fmtInt(coffees, en),
+                                unitLabel = DemoModeHelper.str(context, R.string.absurd_fun_cups_unit),
+                                detail = DemoModeHelper.str(
+                                    context,
+                                    R.string.absurd_fun_coffee_detail,
+                                    ShiftAllowanceHelper.formatEuros(funMoney.extrasEuros, en)
+                                ),
+                                toneTriple = warnTriple,
+                                accentTileHex = UiStyleHelper.warningAccentHex(context)
+                            ),
+                            buildBentoTile(
+                                icon = "🍕",
+                                title = DemoModeHelper.str(context, R.string.absurd_fun_pizza_title),
+                                bigValue = fmtInt(pizzas, en),
+                                unitLabel = DemoModeHelper.str(context, R.string.absurd_fun_pcs_unit),
+                                detail = DemoModeHelper.str(context, R.string.absurd_fun_pizza_detail),
+                                toneTriple = posTriple,
+                                accentTileHex = UiStyleHelper.positiveAccentHex(context)
+                            )
+                        )
+                    }
+                    val fmDed = funMoney.deduction
+                    if (fmDed != null && fmDed.taxEuros > 0.0) {
+                        val taxLunches = (fmDed.taxEuros / 13.50).roundToLong()
+                        val rightTile = when {
+                            fmDed.unionEuros > 0.0 -> {
+                                val bunCoffees = (fmDed.unionEuros / 5.00).roundToLong()
+                                buildBentoTile(
+                                    icon = "🛡️",
+                                    title = DemoModeHelper.str(context, R.string.absurd_fun_union_title),
+                                    bigValue = fmtInt(bunCoffees, en),
+                                    unitLabel = DemoModeHelper.str(context, R.string.absurd_fun_cups_unit),
+                                    detail = DemoModeHelper.str(
+                                        context,
+                                        R.string.absurd_fun_union_detail,
+                                        ShiftAllowanceHelper.formatEuros(fmDed.unionEuros, en)
+                                    ),
+                                    toneTriple = infoTriple,
+                                    accentTileHex = accentHex
+                                )
+                            }
+                            fmDed.statutoryEuros > 0.0 -> {
+                                val firewood = (fmDed.statutoryEuros / 90.00).roundToLong()
+                                buildBentoTile(
+                                    icon = "🪵",
+                                    title = DemoModeHelper.str(context, R.string.absurd_fun_statutory_title),
+                                    bigValue = fmtInt(firewood, en),
+                                    unitLabel = DemoModeHelper.str(context, R.string.absurd_fun_m3_unit),
+                                    detail = DemoModeHelper.str(
+                                        context,
+                                        R.string.absurd_fun_statutory_detail,
+                                        ShiftAllowanceHelper.formatEuros(fmDed.statutoryEuros, en)
+                                    ),
+                                    toneTriple = reqTriple,
+                                    accentTileHex = UiStyleHelper.allowanceNightDotHex(context)
+                                )
+                            }
+                            else -> {
+                                val netLunches = (fmDed.netEuros / 13.50).roundToLong()
+                                buildBentoTile(
+                                    icon = "🍽️",
+                                    title = DemoModeHelper.str(context, R.string.absurd_fun_net_title),
+                                    bigValue = fmtInt(netLunches, en),
+                                    unitLabel = DemoModeHelper.str(context, R.string.absurd_fun_lunches_unit),
+                                    detail = DemoModeHelper.str(
+                                        context,
+                                        R.string.absurd_fun_net_detail,
+                                        ShiftAllowanceHelper.formatEuros(fmDed.netEuros, en)
+                                    ),
+                                    toneTriple = posTriple,
+                                    accentTileHex = UiStyleHelper.positiveAccentHex(context)
+                                )
+                            }
+                        }
+                        addBentoRow(
+                            buildBentoTile(
+                                icon = "🐻",
+                                title = DemoModeHelper.str(context, R.string.absurd_fun_tax_title),
+                                bigValue = fmtInt(taxLunches, en),
+                                unitLabel = DemoModeHelper.str(context, R.string.absurd_fun_lunches_unit),
+                                detail = DemoModeHelper.str(
+                                    context,
+                                    R.string.absurd_fun_tax_detail,
+                                    ShiftAllowanceHelper.formatEuros(fmDed.taxEuros, en)
+                                ),
+                                toneTriple = negTriple,
+                                accentTileHex = UiStyleHelper.negativeAccentHex(context)
+                            ),
+                            rightTile
+                        )
+                    }
+                }
 
                 // 8. Epätieteellinen sertifikaatti -alatunniste
                 contentHost.addView(

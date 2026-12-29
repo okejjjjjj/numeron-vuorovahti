@@ -66,7 +66,8 @@ internal object SettingsConnectionTabBuilder {
         anyBackgroundEnabled: Boolean,
         isDialogDismissedProvider: () -> Boolean,
         existingPasswordProvider: () -> String,
-        onWipeDismissAndSave: () -> Unit
+        onWipeDismissAndSave: () -> Unit,
+        onSalaryChanged: () -> Unit = {}
     ): SettingsConnectionTabResult {
         val (themeInfoBg, themeInfoBd, themeInfoFg) = ui.infoColors
         val (themeNegBg, themeNegBd, themeNegFg) = ui.negativeColors
@@ -446,6 +447,39 @@ internal object SettingsConnectionTabBuilder {
                 }
             }
         }
+        val salaryCard = ui.createSectionCard(secConn, DemoModeHelper.str(context, R.string.settings_salary_section_title))
+        val tvSalarySummary = TextView(context).apply {
+            textSize = 13.5f
+            setTypeface(typeface, Typeface.BOLD)
+            UiStyleHelper.applyTabularNums(this)
+        }
+        val tvSalaryHint = TextView(context).apply {
+            text = DemoModeHelper.str(context, R.string.settings_salary_section_sub)
+            setTextColor(ui.mutedTextColor)
+            textSize = 12f
+            setPadding(0, context.dp(3), 0, 0)
+        }
+        fun refreshSalaryCardStatus() {
+            val active = ShiftAllowanceHelper.isSalaryEstimatesActive(context)
+            tvSalarySummary.text = ShiftAllowanceHelper.formatSettingsSummary(context)
+            tvSalarySummary.setTextColor(if (active) ui.posTextColor else ui.mutedTextColor)
+        }
+        refreshSalaryCardStatus()
+        salaryCard.addView(tvSalarySummary)
+        salaryCard.addView(tvSalaryHint)
+        val btnOpenSalary = Button(context).apply {
+            text = DemoModeHelper.str(context, R.string.settings_salary_open_btn)
+            ui.styleButton(this, ui.themeBtnHex, ui.themeBorderHex, ui.themeAccent)
+            setOnClickListener {
+                UiStyleHelper.performTickHaptic(it)
+                SalarySettingsSheet.show(context) {
+                    refreshSalaryCardStatus()
+                    onSalaryChanged()
+                }
+            }
+        }
+        salaryCard.addView(btnOpenSalary)
+
         val pastFetchCard = ui.createSectionCard(secConn, DemoModeHelper.str(context, R.string.past_fetch_card_title))
         pastFetchCard.addView(
             TextView(context).apply {
@@ -902,6 +936,7 @@ internal object SettingsConnectionTabBuilder {
 
         secConn.removeAllViews()
         secConn.addView(authCard)
+        secConn.addView(salaryCard)
         secConn.addView(themeCard)
         secConn.addView(pastFetchCard)
         secConn.addView(bulletinsSettingsCard)

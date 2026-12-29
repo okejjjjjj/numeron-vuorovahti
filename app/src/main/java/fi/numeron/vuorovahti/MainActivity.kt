@@ -115,7 +115,11 @@ class MainActivity : AppCompatActivity() {
         ActivityResultContracts.OpenDocument()
     ) { uri ->
         if (uri == null) {
+            val resumeWelcome = pendingOnboardingAfterBackupImport
             pendingOnboardingAfterBackupImport = false
+            if (resumeWelcome && !isFinishing && !isDestroyed) {
+                openOnboardingWizard(startStep = 0)
+            }
             return@registerForActivityResult
         }
         val appCtx = applicationContext
@@ -125,11 +129,16 @@ class MainActivity : AppCompatActivity() {
             }
             if (isFinishing || isDestroyed) return@launch
             if (!preview.valid) {
+                val resumeWelcome = pendingOnboardingAfterBackupImport
+                pendingOnboardingAfterBackupImport = false
                 Toast.makeText(
                     this@MainActivity,
                     preview.errorMessage ?: DemoModeHelper.str(this@MainActivity, R.string.backup_import_invalid),
                     Toast.LENGTH_LONG
                 ).show()
+                if (resumeWelcome) {
+                    openOnboardingWizard(startStep = 0)
+                }
                 return@launch
             }
             val dateText = if (preview.exportedAtMs > 0L) {
@@ -192,13 +201,24 @@ class MainActivity : AppCompatActivity() {
                                 }
                             }
                         } else {
+                            val resumeWelcome = pendingOnboardingAfterBackupImport
                             pendingOnboardingAfterBackupImport = false
                             Toast.makeText(
                                 this@MainActivity,
                                 res.errorMessage ?: DemoModeHelper.str(this@MainActivity, R.string.backup_import_invalid),
                                 Toast.LENGTH_LONG
                             ).show()
+                            if (resumeWelcome) {
+                                openOnboardingWizard(startStep = 0)
+                            }
                         }
+                    }
+                },
+                onNegative = {
+                    val resumeWelcome = pendingOnboardingAfterBackupImport
+                    pendingOnboardingAfterBackupImport = false
+                    if (resumeWelcome && !isFinishing && !isDestroyed) {
+                        openOnboardingWizard(startStep = 0)
                     }
                 }
             )
@@ -778,6 +798,16 @@ class MainActivity : AppCompatActivity() {
             isOnCurrentMonth = shiftsView?.isOnCurrentMonth() ?: true,
             reportYear = reportYear,
             onOpenSettings = { openSettingsToTab(0) },
+            onOpenSalarySettings = {
+                SalarySettingsSheet.show(this) {
+                    nativeShiftsView?.renderCalendarGridIfChanged(forceRender = true)
+                    val appCtx = applicationContext
+                    AppCoroutines.launchIo {
+                        ShiftWidgetProvider.updateAllWidgets(appCtx)
+                        QuickStampTileService.requestTileUpdate(appCtx)
+                    }
+                }
+            },
             onJumpToCurrentMonth = shiftsView?.let { sv -> { sv.jumpToCurrentMonth() } },
             onRefreshMonth = shiftsView?.let { sv -> { sv.loadMonth(forceNetwork = true, fromSwipe = false) } },
             onShareShifts = shiftsView?.let { sv -> { sv.openShareMenu() } },

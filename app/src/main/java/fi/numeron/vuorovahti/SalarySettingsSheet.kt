@@ -16,6 +16,7 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.core.widget.doAfterTextChanged
 import java.time.LocalDate
+import java.time.YearMonth
 import java.util.Locale
 import kotlin.math.abs
 
@@ -51,6 +52,13 @@ internal object SalarySettingsSheet {
         var selectedWorkPct = ShiftAllowanceHelper.getDefaultWorkTimePercent(context)
         var selectedBonusMode = ShiftAllowanceHelper.getHolidayBonusMode(context)
         var selectedBonusMonth = ShiftAllowanceHelper.getHolidayBonusMonth(context)
+        var selectedPaydayDay = ShiftAllowanceHelper.getPaydayDay(context)
+        var selectedPayoutRule = ShiftAllowanceHelper.getPayoutRule(context)
+        val initialTaxPct = ShiftAllowanceHelper.getTaxPercent(context)
+        var includeStatutoryState = ShiftAllowanceHelper.isIncludeStatutoryDeductions(context)
+        val initialStatutoryPct = ShiftAllowanceHelper.getStatutoryDeductionsPercent(context)
+        var unionFeeModeState = ShiftAllowanceHelper.getUnionFeeMode(context)
+        val initialUnionVal = ShiftAllowanceHelper.getUnionFeeRawValue(context)
         var enabledState = ShiftAllowanceHelper.isSalaryEstimatesEnabled(context)
         var mutatedLive = false
 
@@ -476,6 +484,506 @@ internal object SalarySettingsSheet {
         )
         contentContainer.addView(divisorSection)
 
+        // 4b. Veroprosentti ja nettoarvio (valinnainen, toimii sekä kuukausi- että tuntipalkalle)
+        val taxSection = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, 0, 0, UiStyleHelper.dp(context, 10))
+        }
+        taxSection.addView(
+            View(context).apply { setBackgroundColor(hairlineColor) },
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 1).apply {
+                topMargin = UiStyleHelper.dp(context, 2)
+                bottomMargin = UiStyleHelper.dp(context, 10)
+            }
+        )
+        taxSection.addView(
+            TextView(context).apply {
+                text = DemoModeHelper.str(context, R.string.salary_tax_section_label)
+                setTextColor(secondaryColor)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                setTypeface(typeface, Typeface.BOLD)
+                setPadding(0, 0, 0, UiStyleHelper.dp(context, 4))
+            }
+        )
+        val decSep = ShiftDomainUtils.decimalSeparator(en)
+        val editTaxPct = EditText(context).apply {
+            inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
+            hint = DemoModeHelper.str(context, R.string.salary_tax_input_hint)
+            setTextColor(primaryColor)
+            setHintTextColor(mutedColor)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            background = UiStyleHelper.hairlineBg(context, altBg, 10f)
+            setPadding(UiStyleHelper.dp(context, 12), UiStyleHelper.dp(context, 8), UiStyleHelper.dp(context, 12), UiStyleHelper.dp(context, 8))
+            UiStyleHelper.applyTabularNums(this)
+            if (initialTaxPct != null) {
+                setText(ShiftDomainUtils.formatDecimal(initialTaxPct, en, 1).replace(" ", ""))
+            }
+        }
+        taxSection.addView(
+            editTaxPct,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = UiStyleHelper.dp(context, 6)
+            }
+        )
+
+        val statutoryBox = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = if (initialTaxPct != null) View.VISIBLE else View.GONE
+        }
+        val statutoryToggleRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = UiStyleHelper.hairlineBg(context, altBg, 10f)
+            setPadding(UiStyleHelper.dp(context, 10), UiStyleHelper.dp(context, 7), UiStyleHelper.dp(context, 10), UiStyleHelper.dp(context, 7))
+        }
+        val statTextCol = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+        statTextCol.addView(
+            TextView(context).apply {
+                text = DemoModeHelper.str(context, R.string.salary_statutory_toggle_title)
+                setTextColor(primaryColor)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                setTypeface(typeface, Typeface.BOLD)
+            }
+        )
+        statTextCol.addView(
+            TextView(context).apply {
+                text = DemoModeHelper.str(context, R.string.salary_statutory_toggle_sub)
+                setTextColor(mutedColor)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+                setPadding(0, UiStyleHelper.dp(context, 1), 0, 0)
+            }
+        )
+        val editStatutoryRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(UiStyleHelper.dp(context, 2), UiStyleHelper.dp(context, 6), 0, 0)
+            visibility = if (includeStatutoryState) View.VISIBLE else View.GONE
+        }
+        val editStatutoryPct = EditText(context).apply {
+            inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
+            hint = "8${decSep}0"
+            setTextColor(primaryColor)
+            setHintTextColor(mutedColor)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+            gravity = Gravity.END
+            background = UiStyleHelper.hairlineBg(context, altBg, 9f)
+            setPadding(UiStyleHelper.dp(context, 10), UiStyleHelper.dp(context, 6), UiStyleHelper.dp(context, 10), UiStyleHelper.dp(context, 6))
+            UiStyleHelper.applyTabularNums(this)
+            setText(ShiftDomainUtils.formatDecimal(initialStatutoryPct, en, 1).replace(" ", ""))
+        }
+        editStatutoryRow.addView(
+            TextView(context).apply {
+                text = DemoModeHelper.str(context, R.string.salary_statutory_pct_label)
+                setTextColor(secondaryColor)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            },
+            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = UiStyleHelper.dp(context, 8) }
+        )
+        editStatutoryRow.addView(editStatutoryPct, LinearLayout.LayoutParams(UiStyleHelper.dp(context, 78), LinearLayout.LayoutParams.WRAP_CONTENT))
+        editStatutoryRow.addView(
+            TextView(context).apply {
+                text = "%"
+                setTextColor(mutedColor)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                setPadding(UiStyleHelper.dp(context, 6), 0, UiStyleHelper.dp(context, 2), 0)
+            }
+        )
+
+        val editUnionRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(UiStyleHelper.dp(context, 2), UiStyleHelper.dp(context, 6), 0, 0)
+        }
+        val editUnionPct = EditText(context).apply {
+            inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
+            hint = if (unionFeeModeState == ShiftAllowanceHelper.UNION_FEE_MODE_FIXED) "12${decSep}00" else "1${decSep}2"
+            setTextColor(primaryColor)
+            setHintTextColor(mutedColor)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+            gravity = Gravity.END
+            background = UiStyleHelper.hairlineBg(context, altBg, 9f)
+            setPadding(UiStyleHelper.dp(context, 10), UiStyleHelper.dp(context, 6), UiStyleHelper.dp(context, 10), UiStyleHelper.dp(context, 6))
+            UiStyleHelper.applyTabularNums(this)
+            if (initialUnionVal > 0.0) {
+                val decs = if (unionFeeModeState == ShiftAllowanceHelper.UNION_FEE_MODE_FIXED) 2 else 1
+                setText(ShiftDomainUtils.formatDecimal(initialUnionVal, en, decs).replace(" ", ""))
+            }
+        }
+        lateinit var btnUnionModeToggle: Button
+        editUnionRow.addView(
+            TextView(context).apply {
+                text = DemoModeHelper.str(context, R.string.salary_union_pct_label)
+                setTextColor(secondaryColor)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            },
+            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = UiStyleHelper.dp(context, 8) }
+        )
+        editUnionRow.addView(editUnionPct, LinearLayout.LayoutParams(UiStyleHelper.dp(context, 74), LinearLayout.LayoutParams.WRAP_CONTENT))
+        btnUnionModeToggle = Button(context).apply {
+            text = if (unionFeeModeState == ShiftAllowanceHelper.UNION_FEE_MODE_FIXED) {
+                DemoModeHelper.str(context, R.string.salary_union_mode_fixed)
+            } else {
+                "%"
+            }
+            isAllCaps = false
+            setTextColor(infoFgColor)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            setTypeface(typeface, Typeface.BOLD)
+            background = UiStyleHelper.rippleHairlineBg(context, iBg, 9f, strokeHex = iBd)
+            minWidth = 0
+            minimumWidth = UiStyleHelper.dp(context, 48)
+            minHeight = 0
+            minimumHeight = UiStyleHelper.dp(context, 34)
+            setPadding(UiStyleHelper.dp(context, 8), UiStyleHelper.dp(context, 4), UiStyleHelper.dp(context, 8), UiStyleHelper.dp(context, 4))
+            UiStyleHelper.applyTabularNums(this)
+        }
+        editUnionRow.addView(
+            btnUnionModeToggle,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, UiStyleHelper.dp(context, 34)).apply {
+                marginStart = UiStyleHelper.dp(context, 6)
+            }
+        )
+
+        val tvTaxPreview = TextView(context).apply {
+            setTextColor(mutedColor)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            setPadding(0, UiStyleHelper.dp(context, 5), 0, 0)
+            UiStyleHelper.applyTabularNums(this)
+        }
+
+        fun updateTaxPreview() {
+            val rawTax = editTaxPct.text?.toString().orEmpty().trim()
+            val parsedTax = ShiftDomainUtils.parsePositiveDecimal(rawTax)
+                ?.takeIf { it <= ShiftAllowanceHelper.MAX_TAX_PERCENT }
+            if (parsedTax == null) {
+                statutoryBox.visibility = View.GONE
+                tvTaxPreview.text = DemoModeHelper.str(context, R.string.salary_tax_empty_hint)
+                return
+            }
+            statutoryBox.visibility = View.VISIBLE
+            editStatutoryRow.visibility = if (includeStatutoryState) View.VISIBLE else View.GONE
+            val parsedStat = editStatutoryPct.text?.toString().orEmpty().trim()
+                .replace(",", ".")
+                .toDoubleOrNull()
+                ?.takeIf { it.isFinite() && it >= 0.0 }
+                ?.coerceIn(0.0, ShiftAllowanceHelper.MAX_STATUTORY_DEDUCTIONS_PERCENT)
+                ?: ShiftAllowanceHelper.DEFAULT_STATUTORY_DEDUCTIONS_PERCENT
+            val isFixedUnion = unionFeeModeState == ShiftAllowanceHelper.UNION_FEE_MODE_FIXED
+            val maxUnionVal = if (isFixedUnion) {
+                ShiftAllowanceHelper.MAX_UNION_FEE_FIXED_EUROS
+            } else {
+                ShiftAllowanceHelper.MAX_UNION_FEE_PERCENT
+            }
+            val parsedUnionRaw = editUnionPct.text?.toString().orEmpty().trim()
+                .replace(",", ".")
+                .toDoubleOrNull()
+                ?.takeIf { it.isFinite() && it > 0.0 && it <= maxUnionVal }
+                ?: 0.0
+            val unionPctEff = if (!isFixedUnion) parsedUnionRaw else 0.0
+            val unionFixedEff = if (isFixedUnion) parsedUnionRaw else 0.0
+            val statEff = if (includeStatutoryState) parsedStat else 0.0
+            val totalDed = (parsedTax + statEff + unionPctEff)
+                .coerceIn(0.1, ShiftAllowanceHelper.MAX_TOTAL_DEDUCTION_PERCENT)
+            val keepPct = (100.0 - totalDed).coerceAtLeast(0.0)
+            val totalStr = ShiftDomainUtils.formatDecimal(totalDed, en, 1)
+            val taxStr = ShiftDomainUtils.formatDecimal(parsedTax, en, 1)
+            val keepStr = ShiftDomainUtils.formatDecimal(keepPct, en, 1)
+            tvTaxPreview.text = when {
+                unionFixedEff > 0.0 -> {
+                    val bParts = ArrayList<String>(2)
+                    bParts.add(DemoModeHelper.str(context, R.string.salary_ded_part_tax, taxStr))
+                    if (statEff > 0.0) {
+                        val statStr = ShiftDomainUtils.formatDecimal(statEff, en, 1)
+                        bParts.add(DemoModeHelper.str(context, R.string.salary_ded_part_statutory, statStr))
+                    }
+                    val fixedStr = "${ShiftAllowanceHelper.formatEuros(unionFixedEff, en)}/${if (en) "mo" else "kk"}"
+                    DemoModeHelper.str(
+                        context,
+                        R.string.salary_tax_preview_fixed_union,
+                        totalStr,
+                        bParts.joinToString(" + "),
+                        fixedStr,
+                        keepStr
+                    )
+                }
+                unionPctEff > 0.0 -> {
+                    val bParts = ArrayList<String>(3)
+                    bParts.add(DemoModeHelper.str(context, R.string.salary_ded_part_tax, taxStr))
+                    if (statEff > 0.0) {
+                        val statStr = ShiftDomainUtils.formatDecimal(statEff, en, 1)
+                        bParts.add(DemoModeHelper.str(context, R.string.salary_ded_part_statutory, statStr))
+                    }
+                    val unionStr = ShiftDomainUtils.formatDecimal(unionPctEff, en, 1)
+                    bParts.add(DemoModeHelper.str(context, R.string.salary_ded_part_union, unionStr))
+                    DemoModeHelper.str(
+                        context,
+                        R.string.salary_tax_preview_breakdown,
+                        totalStr,
+                        bParts.joinToString(" + "),
+                        keepStr
+                    )
+                }
+                statEff > 0.0 -> {
+                    val statStr = ShiftDomainUtils.formatDecimal(statEff, en, 1)
+                    DemoModeHelper.str(
+                        context,
+                        R.string.salary_tax_preview_with_statutory,
+                        totalStr,
+                        taxStr,
+                        statStr,
+                        keepStr
+                    )
+                }
+                else -> DemoModeHelper.str(
+                    context,
+                    R.string.salary_tax_preview_tax_only,
+                    totalStr,
+                    keepStr
+                )
+            }
+        }
+
+        val statutorySwitch = Switch(context).apply {
+            isChecked = includeStatutoryState
+            thumbTintList = ColorStateList(
+                arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
+                intArrayOf(
+                    accentColor,
+                    UiStyleHelper.parseColorCached(UiStyleHelper.switchThumbOffHex(context))
+                )
+            )
+            trackTintList = ColorStateList(
+                arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
+                intArrayOf(
+                    UiStyleHelper.parseColorCached(UiStyleHelper.switchTrackOnHex(context)),
+                    UiStyleHelper.parseColorCached(UiStyleHelper.switchTrackOffHex(context))
+                )
+            )
+            setOnCheckedChangeListener { swView, checked ->
+                UiStyleHelper.performTickHaptic(swView)
+                includeStatutoryState = checked
+                updateTaxPreview()
+            }
+        }
+        statutoryToggleRow.setOnClickListener { statutorySwitch.isChecked = !statutorySwitch.isChecked }
+        statutoryToggleRow.addView(statTextCol, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = UiStyleHelper.dp(context, 8) })
+        statutoryToggleRow.addView(statutorySwitch)
+        statutoryBox.addView(statutoryToggleRow)
+        statutoryBox.addView(editStatutoryRow)
+        statutoryBox.addView(editUnionRow)
+
+        editTaxPct.doAfterTextChanged { updateTaxPreview() }
+        editStatutoryPct.doAfterTextChanged { updateTaxPreview() }
+        btnUnionModeToggle.setOnClickListener {
+            UiStyleHelper.performTickHaptic(it)
+            unionFeeModeState = if (unionFeeModeState == ShiftAllowanceHelper.UNION_FEE_MODE_FIXED) {
+                ShiftAllowanceHelper.UNION_FEE_MODE_PERCENT
+            } else {
+                ShiftAllowanceHelper.UNION_FEE_MODE_FIXED
+            }
+            val nowFixed = unionFeeModeState == ShiftAllowanceHelper.UNION_FEE_MODE_FIXED
+            btnUnionModeToggle.text = if (nowFixed) {
+                DemoModeHelper.str(context, R.string.salary_union_mode_fixed)
+            } else {
+                "%"
+            }
+            editUnionPct.hint = if (nowFixed) "12${decSep}00" else "1${decSep}2"
+            updateTaxPreview()
+        }
+        editUnionPct.doAfterTextChanged { updateTaxPreview() }
+        taxSection.addView(statutoryBox)
+        taxSection.addView(tvTaxPreview)
+        updateTaxPreview()
+        contentContainer.addView(taxSection)
+
+        // 4c. Palkanmaksupäivä ja lisien maksuaikataulu (valinnainen)
+        val paydaySection = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, 0, 0, UiStyleHelper.dp(context, 10))
+        }
+        paydaySection.addView(
+            View(context).apply { setBackgroundColor(hairlineColor) },
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 1).apply {
+                topMargin = UiStyleHelper.dp(context, 2)
+                bottomMargin = UiStyleHelper.dp(context, 10)
+            }
+        )
+        paydaySection.addView(
+            TextView(context).apply {
+                text = DemoModeHelper.str(context, R.string.payday_section_label)
+                setTextColor(secondaryColor)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                setTypeface(typeface, Typeface.BOLD)
+                setPadding(0, 0, 0, UiStyleHelper.dp(context, 6))
+            }
+        )
+        val paydayRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, 0, 0, UiStyleHelper.dp(context, 6))
+        }
+        val paydayPresets = listOf(
+            ShiftAllowanceHelper.PAYDAY_OFF,
+            ShiftAllowanceHelper.DEFAULT_PAYDAY_DAY,
+            ShiftAllowanceHelper.PAYDAY_MONTH_END,
+            -1 // Muu…
+        )
+        val paydayButtons = ArrayList<Pair<Int, Button>>()
+        val payoutRuleBox = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = if (selectedPaydayDay > ShiftAllowanceHelper.PAYDAY_OFF) View.VISIBLE else View.GONE
+        }
+        val tvPaydayPreview = TextView(context).apply {
+            setTextColor(mutedColor)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            setPadding(0, UiStyleHelper.dp(context, 2), 0, 0)
+            UiStyleHelper.applyTabularNums(this)
+        }
+        val payoutRuleRows = ArrayList<Triple<String, LinearLayout, Pair<TextView, TextView>>>()
+
+        fun updatePaydayUi() {
+            val isCustomDay = selectedPaydayDay in 1..31 && selectedPaydayDay != ShiftAllowanceHelper.DEFAULT_PAYDAY_DAY
+            for ((code, btn) in paydayButtons) {
+                val active = when (code) {
+                    -1 -> isCustomDay
+                    else -> selectedPaydayDay == code
+                }
+                if (code == -1) {
+                    btn.text = if (isCustomDay) {
+                        DemoModeHelper.str(context, R.string.payday_opt_day_n, selectedPaydayDay)
+                    } else {
+                        DemoModeHelper.str(context, R.string.allowance_work_pct_custom)
+                    }
+                }
+                btn.background = if (active) {
+                    UiStyleHelper.rippleHairlineBg(context, iBg, 9f, strokeHex = iBd)
+                } else {
+                    UiStyleHelper.rippleHairlineBg(context, btnBg, 9f)
+                }
+                btn.setTextColor(if (active) infoFgColor else secondaryColor)
+                btn.setTypeface(null, if (active) Typeface.BOLD else Typeface.NORMAL)
+            }
+            val enabled = selectedPaydayDay > ShiftAllowanceHelper.PAYDAY_OFF
+            payoutRuleBox.visibility = if (enabled) View.VISIBLE else View.GONE
+            for ((ruleKey, rowView, texts) in payoutRuleRows) {
+                val active = selectedPayoutRule == ruleKey
+                rowView.background = if (active) {
+                    UiStyleHelper.rippleHairlineBg(context, iBg, 10f, strokeHex = iBd)
+                } else {
+                    UiStyleHelper.rippleHairlineBg(context, altBg, 10f)
+                }
+                texts.first.setTextColor(if (active) infoFgColor else primaryColor)
+                texts.second.setTextColor(if (active) infoFgColor else mutedColor)
+            }
+            if (!enabled) {
+                tvPaydayPreview.text = DemoModeHelper.str(context, R.string.payday_empty_hint)
+            } else {
+                val nowYm = YearMonth.now()
+                val exDate = ShiftAllowanceHelper.resolvePaydayForMonth(nowYm, selectedPaydayDay)
+                val dateStr = exDate?.format(ShiftDomainUtils.FMT_DATE_SINGLE).orEmpty()
+                tvPaydayPreview.text = DemoModeHelper.str(context, R.string.payday_preview_example, dateStr)
+            }
+        }
+
+        paydayPresets.forEachIndexed { idx, code ->
+            val label = when (code) {
+                ShiftAllowanceHelper.PAYDAY_OFF -> DemoModeHelper.str(context, R.string.payday_opt_off)
+                ShiftAllowanceHelper.DEFAULT_PAYDAY_DAY -> DemoModeHelper.str(context, R.string.payday_opt_day_n, 15)
+                ShiftAllowanceHelper.PAYDAY_MONTH_END -> DemoModeHelper.str(context, R.string.payday_opt_month_end)
+                else -> DemoModeHelper.str(context, R.string.allowance_work_pct_custom)
+            }
+            val btn = Button(context).apply {
+                text = label
+                isAllCaps = false
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+                setPadding(UiStyleHelper.dp(context, 4), UiStyleHelper.dp(context, 2), UiStyleHelper.dp(context, 4), UiStyleHelper.dp(context, 2))
+                minHeight = 0
+                minimumHeight = UiStyleHelper.dp(context, 34)
+                maxLines = 1
+                setOnClickListener {
+                    UiStyleHelper.performTickHaptic(it)
+                    if (code == -1) {
+                        val curDay = if (selectedPaydayDay in 1..31) selectedPaydayDay else ShiftAllowanceHelper.DEFAULT_PAYDAY_DAY
+                        showCustomPaydayDayDialog(context, curDay) { picked ->
+                            selectedPaydayDay = picked
+                            updatePaydayUi()
+                        }
+                    } else {
+                        selectedPaydayDay = code
+                        updatePaydayUi()
+                    }
+                }
+            }
+            paydayButtons.add(code to btn)
+            paydayRow.addView(
+                btn,
+                LinearLayout.LayoutParams(0, UiStyleHelper.dp(context, 34), 1f).apply {
+                    if (idx < paydayPresets.lastIndex) marginEnd = UiStyleHelper.dp(context, 5)
+                }
+            )
+        }
+        paydaySection.addView(paydayRow)
+
+        payoutRuleBox.addView(
+            TextView(context).apply {
+                text = DemoModeHelper.str(context, R.string.payout_rule_section_label)
+                setTextColor(secondaryColor)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                setTypeface(typeface, Typeface.BOLD)
+                setPadding(0, UiStyleHelper.dp(context, 2), 0, UiStyleHelper.dp(context, 5))
+            }
+        )
+        val ruleDefs = listOf(
+            Triple(
+                ShiftAllowanceHelper.PAYOUT_RULE_NEXT_MONTH_PAYDAY,
+                R.string.payout_rule_next_month_title,
+                R.string.payout_rule_next_month_sub
+            ),
+            Triple(
+                ShiftAllowanceHelper.PAYOUT_RULE_MONTH_END,
+                R.string.payout_rule_month_end_title,
+                R.string.payout_rule_month_end_sub
+            ),
+            Triple(
+                ShiftAllowanceHelper.PAYOUT_RULE_NEXT_PAYDAY_MIN_LAG,
+                R.string.payout_rule_min_lag_title,
+                R.string.payout_rule_min_lag_sub
+            )
+        )
+        for ((ruleKey, titleRes, subRes) in ruleDefs) {
+            val rBox = LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(UiStyleHelper.dp(context, 10), UiStyleHelper.dp(context, 7), UiStyleHelper.dp(context, 10), UiStyleHelper.dp(context, 7))
+                setOnClickListener {
+                    UiStyleHelper.performTickHaptic(it)
+                    selectedPayoutRule = ruleKey
+                    updatePaydayUi()
+                }
+            }
+            val tvT = TextView(context).apply {
+                text = DemoModeHelper.str(context, titleRes)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                setTypeface(typeface, Typeface.BOLD)
+            }
+            val tvS = TextView(context).apply {
+                text = DemoModeHelper.str(context, subRes)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+                setPadding(0, UiStyleHelper.dp(context, 1), 0, 0)
+            }
+            rBox.addView(tvT)
+            rBox.addView(tvS)
+            payoutRuleRows.add(Triple(ruleKey, rBox, tvT to tvS))
+            payoutRuleBox.addView(
+                rBox,
+                LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                    bottomMargin = UiStyleHelper.dp(context, 5)
+                }
+            )
+        }
+        paydaySection.addView(payoutRuleBox)
+        paydaySection.addView(tvPaydayPreview)
+        updatePaydayUi()
+        contentContainer.addView(paydaySection)
+
         // 5. Palkkahistoria (näkee ja voi poistaa yksittäisiä merkintöjä tuhoamatta uudempia)
         val historySection = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
@@ -769,6 +1277,106 @@ internal object SalarySettingsSheet {
             }
         }
         contentContainer.addView(overridesSection)
+
+        // 6c. Jaksokohtaiset maksupäiväpoikkeukset (esim. vuodenvaihteen erillisajo)
+        val payoutOverridesSection = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+        }
+        fun populatePayoutOverridesSection() {
+            payoutOverridesSection.removeAllViews()
+            val ovs = ShiftAllowanceHelper.getPeriodPayoutOverrides(context)
+            if (ovs.isEmpty()) {
+                payoutOverridesSection.visibility = View.GONE
+                return
+            }
+            payoutOverridesSection.visibility = View.VISIBLE
+            payoutOverridesSection.addView(
+                View(context).apply { setBackgroundColor(hairlineColor) },
+                LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 1).apply {
+                    topMargin = UiStyleHelper.dp(context, 2)
+                    bottomMargin = UiStyleHelper.dp(context, 8)
+                }
+            )
+            val hdr = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(0, 0, 0, UiStyleHelper.dp(context, 6))
+            }
+            hdr.addView(
+                TextView(context).apply {
+                    text = DemoModeHelper.str(context, R.string.payout_overrides_section_label, ovs.size)
+                    setTextColor(secondaryColor)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                    setTypeface(typeface, Typeface.BOLD)
+                    UiStyleHelper.applyTabularNums(this)
+                },
+                LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            )
+            if (ovs.size >= 2) {
+                hdr.addView(
+                    TextView(context).apply {
+                        text = DemoModeHelper.str(context, R.string.salary_overrides_clear_all)
+                        setTextColor(negFgColor)
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                        setTypeface(typeface, Typeface.BOLD)
+                        background = UiStyleHelper.rippleTransparentBg(context, 8f)
+                        setPadding(UiStyleHelper.dp(context, 6), UiStyleHelper.dp(context, 2), UiStyleHelper.dp(context, 2), UiStyleHelper.dp(context, 2))
+                        setOnClickListener {
+                            UiStyleHelper.performTickHaptic(it)
+                            ShiftAllowanceHelper.clearPeriodPayoutOverrides(context)
+                            mutatedLive = true
+                            populatePayoutOverridesSection()
+                        }
+                    }
+                )
+            }
+            payoutOverridesSection.addView(hdr, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+            for ((pStart, payDate) in ovs.entries.sortedByDescending { it.key }) {
+                val pEnd = pStart.plusDays(20)
+                val rangeText = "${pStart.format(ShiftDomainUtils.FMT_DATE_SINGLE)}–${pEnd.format(ShiftDomainUtils.FMT_DATE_SINGLE)}"
+                val r = LinearLayout(context).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    background = UiStyleHelper.hairlineBg(context, altBg, 10f)
+                    setPadding(UiStyleHelper.dp(context, 10), UiStyleHelper.dp(context, 7), UiStyleHelper.dp(context, 8), UiStyleHelper.dp(context, 7))
+                }
+                r.addView(
+                    TextView(context).apply {
+                        text = "$rangeText → ${payDate.format(ShiftDomainUtils.FMT_DATE_SINGLE)}"
+                        setTextColor(primaryColor)
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                        setTypeface(typeface, Typeface.BOLD)
+                        UiStyleHelper.applyTabularNums(this)
+                    },
+                    LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = UiStyleHelper.dp(context, 8) }
+                )
+                r.addView(
+                    TextView(context).apply {
+                        text = DemoModeHelper.str(context, R.string.allowance_salary_clear)
+                        setTextColor(negFgColor)
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                        setTypeface(typeface, Typeface.BOLD)
+                        background = UiStyleHelper.rippleHairlineBg(context, nBg, 8f, strokeHex = nBd)
+                        setPadding(UiStyleHelper.dp(context, 8), UiStyleHelper.dp(context, 4), UiStyleHelper.dp(context, 8), UiStyleHelper.dp(context, 4))
+                        setOnClickListener {
+                            UiStyleHelper.performTickHaptic(it)
+                            ShiftAllowanceHelper.savePeriodPayoutOverride(context, pStart, null)
+                            mutatedLive = true
+                            populatePayoutOverridesSection()
+                        }
+                    }
+                )
+                payoutOverridesSection.addView(
+                    r,
+                    LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                        bottomMargin = UiStyleHelper.dp(context, 6)
+                    }
+                )
+            }
+        }
+        populatePayoutOverridesSection()
+        contentContainer.addView(payoutOverridesSection)
         root.addView(contentContainer)
 
         fun updateModeUi() {
@@ -881,6 +1489,47 @@ internal object SalarySettingsSheet {
                 }
                 val div = editDivisor.text?.toString().orEmpty().trim().toIntOrNull()
                     ?: ShiftAllowanceHelper.DEFAULT_MONTHLY_DIVISOR
+                val rawTaxInput = editTaxPct.text?.toString().orEmpty().trim()
+                val parsedTaxPct: Double? = if (rawTaxInput.isEmpty()) {
+                    null
+                } else {
+                    val v = ShiftDomainUtils.parsePositiveDecimal(rawTaxInput)
+                    if (v == null || v > ShiftAllowanceHelper.MAX_TAX_PERCENT) {
+                        Toast.makeText(context, DemoModeHelper.str(context, R.string.salary_tax_invalid), Toast.LENGTH_SHORT).show()
+                        return@setOnClickListener
+                    }
+                    v
+                }
+                val parsedStatPct = editStatutoryPct.text?.toString().orEmpty().trim()
+                    .replace(",", ".")
+                    .toDoubleOrNull()
+                    ?.takeIf { it.isFinite() && it >= 0.0 }
+                    ?.coerceIn(0.0, ShiftAllowanceHelper.MAX_STATUTORY_DEDUCTIONS_PERCENT)
+                    ?: ShiftAllowanceHelper.DEFAULT_STATUTORY_DEDUCTIONS_PERCENT
+                val rawUnionInput = editUnionPct.text?.toString().orEmpty().trim()
+                val isFixedUnionSave = unionFeeModeState == ShiftAllowanceHelper.UNION_FEE_MODE_FIXED
+                val maxUnionSave = if (isFixedUnionSave) {
+                    ShiftAllowanceHelper.MAX_UNION_FEE_FIXED_EUROS
+                } else {
+                    ShiftAllowanceHelper.MAX_UNION_FEE_PERCENT
+                }
+                val parsedUnionPct: Double = if (parsedTaxPct == null || rawUnionInput.isEmpty()) {
+                    0.0
+                } else {
+                    val u = rawUnionInput.replace(",", ".").toDoubleOrNull()
+                    if (u == null || !u.isFinite() || u < 0.0 || u > maxUnionSave) {
+                        Toast.makeText(
+                            context,
+                            DemoModeHelper.str(
+                                context,
+                                if (isFixedUnionSave) R.string.salary_union_fixed_invalid else R.string.salary_union_invalid
+                            ),
+                            Toast.LENGTH_SHORT
+                        ).show()
+                        return@setOnClickListener
+                    }
+                    u
+                }
                 val changedExisting = initialVal > 0.0 && (
                     selectedMode != initialMode ||
                         abs(parsed - initialVal) >= 0.005 ||
@@ -923,6 +1572,8 @@ internal object SalarySettingsSheet {
                         ShiftAllowanceHelper.saveDefaultWorkTimePercent(context, effectiveWorkPctSave)
                         ShiftAllowanceHelper.saveHolidayBonusMode(context, effectiveBonusMode)
                         ShiftAllowanceHelper.saveHolidayBonusMonth(context, selectedBonusMonth)
+                        ShiftAllowanceHelper.savePaydaySettings(context, selectedPaydayDay, selectedPayoutRule)
+                        ShiftAllowanceHelper.saveTaxSettings(context, parsedTaxPct, includeStatutoryState, parsedStatPct, parsedUnionPct, unionFeeModeState)
                         onSaved()
                     }
                 } else {
@@ -939,6 +1590,8 @@ internal object SalarySettingsSheet {
                     ShiftAllowanceHelper.saveDefaultWorkTimePercent(context, effectiveWorkPctSave)
                     ShiftAllowanceHelper.saveHolidayBonusMode(context, effectiveBonusMode)
                     ShiftAllowanceHelper.saveHolidayBonusMonth(context, selectedBonusMonth)
+                    ShiftAllowanceHelper.savePaydaySettings(context, selectedPaydayDay, selectedPayoutRule)
+                    ShiftAllowanceHelper.saveTaxSettings(context, parsedTaxPct, includeStatutoryState, parsedStatPct, parsedUnionPct, unionFeeModeState)
                     savedAndClosed = true
                     dialog.dismiss()
                     onSaved()
@@ -1051,6 +1704,237 @@ internal object SalarySettingsSheet {
             LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, UiStyleHelper.dp(context, 44))
         )
         confirmDialog.show()
+    }
+
+    internal fun showCustomPaydayDayDialog(
+        context: Context,
+        currentDay: Int,
+        onPicked: (Int) -> Unit
+    ) {
+        val altBg = UiStyleHelper.cardAltHex(context)
+        val accentColor = UiStyleHelper.parseColorCached(UiStyleHelper.accentHex(context))
+        val primaryColor = UiStyleHelper.parseColorCached(UiStyleHelper.textPrimaryHex(context))
+        val mutedColor = UiStyleHelper.parseColorCached(UiStyleHelper.textMutedHex(context))
+
+        val root = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(UiStyleHelper.dp(context, 20), UiStyleHelper.dp(context, 6), UiStyleHelper.dp(context, 20), UiStyleHelper.dp(context, 10))
+        }
+        root.addView(
+            TextView(context).apply {
+                text = DemoModeHelper.str(context, R.string.payday_custom_title)
+                setTextColor(accentColor)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                setTypeface(typeface, Typeface.BOLD)
+                isAllCaps = true
+                letterSpacing = 0.06f
+                setPadding(0, 0, 0, UiStyleHelper.dp(context, 6))
+            }
+        )
+        val editDay = EditText(context).apply {
+            inputType = InputType.TYPE_CLASS_NUMBER
+            hint = DemoModeHelper.str(context, R.string.payday_custom_hint)
+            setText(currentDay.coerceIn(1, 31).toString())
+            setSelection(text.length)
+            setTextColor(primaryColor)
+            setHintTextColor(mutedColor)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+            background = UiStyleHelper.hairlineBg(context, altBg, 10f)
+            setPadding(UiStyleHelper.dp(context, 12), UiStyleHelper.dp(context, 10), UiStyleHelper.dp(context, 12), UiStyleHelper.dp(context, 10))
+            UiStyleHelper.applyTabularNums(this)
+        }
+        root.addView(
+            editDay,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = UiStyleHelper.dp(context, 10)
+            }
+        )
+        val dialog = UiStyleHelper.createBottomSheetDialog(context, root)
+        val btnSet = Button(context).apply {
+            text = DemoModeHelper.str(context, R.string.settings_custom_apply)
+            isAllCaps = false
+            setTextColor(UiStyleHelper.onAccentColor())
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            setTypeface(typeface, Typeface.BOLD)
+            background = UiStyleHelper.primaryButtonBg(context, 10f)
+            setOnClickListener {
+                UiStyleHelper.performTickHaptic(it)
+                val v = editDay.text?.toString().orEmpty().trim().toIntOrNull()
+                if (v == null || v !in 1..31) {
+                    Toast.makeText(context, DemoModeHelper.str(context, R.string.payday_custom_invalid), Toast.LENGTH_SHORT).show()
+                    return@setOnClickListener
+                }
+                dialog.dismiss()
+                onPicked(v)
+            }
+        }
+        root.addView(btnSet, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, UiStyleHelper.dp(context, 42)))
+        dialog.show()
+    }
+
+    fun showPeriodPayoutDateDialog(
+        context: Context,
+        periodLabel: String,
+        periodStart: LocalDate,
+        periodEnd: LocalDate,
+        onSaved: () -> Unit
+    ) {
+        val btnBg = UiStyleHelper.headerCellHex(context)
+        val accentColor = UiStyleHelper.parseColorCached(UiStyleHelper.accentHex(context))
+        val secondaryColor = UiStyleHelper.parseColorCached(UiStyleHelper.textSecondaryHex(context))
+        val mutedColor = UiStyleHelper.parseColorCached(UiStyleHelper.textMutedHex(context))
+        val (iBg, iBd, iFg) = UiStyleHelper.infoColors(context)
+        val infoFgColor = UiStyleHelper.parseColorCached(iFg)
+
+        val paydayDay = ShiftAllowanceHelper.getPaydayDay(context)
+        if (paydayDay <= ShiftAllowanceHelper.PAYDAY_OFF) {
+            show(context, onSaved)
+            return
+        }
+        val payoutRule = ShiftAllowanceHelper.getPayoutRule(context)
+        val defaultDate = ShiftAllowanceHelper.resolvePeriodPayoutDatePure(
+            periodStart = periodStart,
+            periodEnd = periodEnd,
+            paydayDay = paydayDay,
+            payoutRule = payoutRule,
+            overrides = emptyMap()
+        ) ?: return
+        val currentOverride = ShiftAllowanceHelper.getPeriodPayoutOverride(context, periodStart)
+        val currentEffective = currentOverride ?: defaultDate
+        val endMonthLastBday = ShiftAllowanceHelper.resolveBusinessDayOnOrBefore(YearMonth.from(periodEnd).atEndOfMonth())
+        val nextMonthPayday = ShiftAllowanceHelper.resolvePaydayForMonth(YearMonth.from(periodEnd).plusMonths(1), paydayDay)
+        val fmt = ShiftDomainUtils.FMT_DATE_SINGLE
+
+        val root = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(UiStyleHelper.dp(context, 20), UiStyleHelper.dp(context, 6), UiStyleHelper.dp(context, 20), UiStyleHelper.dp(context, 10))
+        }
+        root.addView(
+            TextView(context).apply {
+                text = DemoModeHelper.str(context, R.string.period_payout_dialog_title)
+                setTextColor(accentColor)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                setTypeface(typeface, Typeface.BOLD)
+                isAllCaps = true
+                letterSpacing = 0.06f
+                setPadding(0, 0, 0, UiStyleHelper.dp(context, 4))
+            }
+        )
+        root.addView(
+            TextView(context).apply {
+                text = DemoModeHelper.str(context, R.string.period_payout_dialog_sub, periodLabel, defaultDate.format(fmt))
+                setTextColor(secondaryColor)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                setPadding(0, 0, 0, UiStyleHelper.dp(context, 12))
+                UiStyleHelper.applyTabularNums(this)
+            }
+        )
+
+        val dialog = UiStyleHelper.createBottomSheetDialog(context, root)
+
+        fun addQuickOption(label: String, targetDate: LocalDate, isPrimary: Boolean = false) {
+            val isSelected = currentEffective == targetDate
+            val btn = Button(context).apply {
+                text = label
+                isAllCaps = false
+                setTextColor(
+                    when {
+                        isPrimary -> UiStyleHelper.onAccentColor()
+                        isSelected -> infoFgColor
+                        else -> secondaryColor
+                    }
+                )
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                setTypeface(typeface, Typeface.BOLD)
+                background = when {
+                    isPrimary -> UiStyleHelper.primaryButtonBg(context, 11f)
+                    isSelected -> UiStyleHelper.rippleHairlineBg(context, iBg, 11f, strokeHex = iBd)
+                    else -> UiStyleHelper.rippleHairlineBg(context, btnBg, 11f)
+                }
+                UiStyleHelper.applyTabularNums(this)
+                setOnClickListener {
+                    UiStyleHelper.performTickHaptic(it)
+                    val saveVal = if (targetDate == defaultDate) null else targetDate
+                    ShiftAllowanceHelper.savePeriodPayoutOverride(context, periodStart, saveVal)
+                    dialog.dismiss()
+                    onSaved()
+                }
+            }
+            root.addView(
+                btn,
+                LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, UiStyleHelper.dp(context, 42)).apply {
+                    bottomMargin = UiStyleHelper.dp(context, 8)
+                }
+            )
+        }
+
+        if (!endMonthLastBday.isBefore(periodEnd) && endMonthLastBday != defaultDate) {
+            addQuickOption(
+                DemoModeHelper.str(context, R.string.period_payout_opt_same_month_end, endMonthLastBday.format(fmt)),
+                endMonthLastBday
+            )
+        }
+        if (nextMonthPayday != null && nextMonthPayday != defaultDate) {
+            addQuickOption(
+                DemoModeHelper.str(context, R.string.period_payout_opt_next_month_payday, nextMonthPayday.format(fmt)),
+                nextMonthPayday
+            )
+        }
+
+        val btnPickCustom = Button(context).apply {
+            text = DemoModeHelper.str(context, R.string.period_payout_opt_pick_date)
+            isAllCaps = false
+            setTextColor(UiStyleHelper.onAccentColor())
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            setTypeface(typeface, Typeface.BOLD)
+            background = UiStyleHelper.primaryButtonBg(context, 11f)
+            setOnClickListener {
+                UiStyleHelper.performTickHaptic(it)
+                dialog.dismiss()
+                val picker = DatePickerDialog(
+                    context,
+                    UiStyleHelper.pickerDialogTheme(context),
+                    { _, y, m, d ->
+                        val picked = LocalDate.of(y, m + 1, d)
+                        val saveVal = if (picked == defaultDate) null else picked
+                        ShiftAllowanceHelper.savePeriodPayoutOverride(context, periodStart, saveVal)
+                        onSaved()
+                    },
+                    currentEffective.year,
+                    currentEffective.monthValue - 1,
+                    currentEffective.dayOfMonth
+                )
+                picker.setTitle(DemoModeHelper.str(context, R.string.period_payout_dialog_title))
+                picker.show()
+            }
+        }
+        root.addView(
+            btnPickCustom,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, UiStyleHelper.dp(context, 42)).apply {
+                bottomMargin = UiStyleHelper.dp(context, 8)
+            }
+        )
+
+        if (currentOverride != null) {
+            addQuickOption(
+                DemoModeHelper.str(context, R.string.period_payout_opt_reset_default, defaultDate.format(fmt)),
+                defaultDate
+            )
+        }
+
+        root.addView(
+            TextView(context).apply {
+                text = DemoModeHelper.str(context, R.string.period_payout_dialog_note)
+                setTextColor(mutedColor)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+                setPadding(0, 0, 0, UiStyleHelper.dp(context, 4))
+            }
+        )
+        root.addView(
+            UiStyleHelper.createSheetCloseButton(context, dialog),
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, UiStyleHelper.dp(context, 40))
+        )
+        dialog.show()
     }
 
     private fun showCustomWorkPercentDialog(

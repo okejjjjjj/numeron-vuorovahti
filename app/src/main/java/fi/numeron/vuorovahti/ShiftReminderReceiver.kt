@@ -39,6 +39,9 @@ class ShiftReminderReceiver : BroadcastReceiver() {
             val pendingResult = goAsync()
             AppCoroutines.launchIo {
                 try {
+                    if (action == Intent.ACTION_MY_PACKAGE_REPLACED) {
+                        ShiftNotificationHelper.refreshChannelNames(appCtx)
+                    }
                     ShiftReminderScheduler.scheduleShiftReminders(appCtx)
                     ensureBackgroundSyncScheduled(appCtx)
                     ShiftWidgetProvider.updateAllWidgets(appCtx)

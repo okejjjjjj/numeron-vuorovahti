@@ -10,6 +10,7 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import java.time.LocalDate
+import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 import kotlinx.coroutines.Dispatchers
@@ -482,12 +483,15 @@ object ShiftSummaryCardsHelper {
                 }
 
                 val allowancesAndComps = euroEst.totalAllowanceEuros + extraCompTotal
+                val dedPctStr = ShiftAllowanceHelper.formatDeductionPercentCompact(context)
+                val hideMonthBaseAndKta = !isThreeWeekPeriod && ShiftAllowanceHelper.isPaydayConfigured(context)
                 if (isThreeWeekPeriod) {
                     val hasPeriodCashExtras = addCashTotal > 0.0 || otCashTotal > 0.0
+                    val periodTotalExtras = allowancesAndComps + addCashTotal + otCashTotal
                     addEuroLine(
                         DemoModeHelper.str(context, R.string.allowance_euro_total_allowances),
                         "+${ShiftAllowanceHelper.formatEuros(allowancesAndComps, en)}",
-                        boldValue = !hasPeriodCashExtras
+                        boldValue = !hasPeriodCashExtras && dedPctStr == null
                     )
                     if (addCashTotal > 0.0) {
                         addEuroLine(
@@ -506,7 +510,37 @@ object ShiftSummaryCardsHelper {
                     if (hasPeriodCashExtras) {
                         addEuroLine(
                             DemoModeHelper.str(context, R.string.allowance_period_extras_total_line),
-                            "+${ShiftAllowanceHelper.formatEuros(allowancesAndComps + addCashTotal + otCashTotal, en)}",
+                            "+${ShiftAllowanceHelper.formatEuros(periodTotalExtras, en)}",
+                            boldValue = dedPctStr == null
+                        )
+                    }
+                    val periodNet = if (periodTotalExtras > 0.0) {
+                        ShiftAllowanceHelper.estimateNetEuros(context, periodTotalExtras)
+                    } else {
+                        null
+                    }
+                    if (periodNet != null && dedPctStr != null) {
+                        addEuroLine(
+                            DemoModeHelper.str(context, R.string.allowance_euro_net_extras_line, dedPctStr),
+                            "+~${ShiftAllowanceHelper.formatEuros(periodNet, en)}",
+                            boldValue = true
+                        )
+                    }
+                } else if (hideMonthBaseAndKta) {
+                    addEuroLine(
+                        DemoModeHelper.str(context, R.string.allowance_euro_total_allowances),
+                        "+${ShiftAllowanceHelper.formatEuros(allowancesAndComps, en)}",
+                        boldValue = dedPctStr == null
+                    )
+                    val allowNet = if (allowancesAndComps > 0.0) {
+                        ShiftAllowanceHelper.estimateNetEuros(context, allowancesAndComps)
+                    } else {
+                        null
+                    }
+                    if (allowNet != null && dedPctStr != null) {
+                        addEuroLine(
+                            DemoModeHelper.str(context, R.string.allowance_euro_net_extras_line, dedPctStr),
+                            "+~${ShiftAllowanceHelper.formatEuros(allowNet, en)}",
                             boldValue = true
                         )
                     }
@@ -523,13 +557,33 @@ object ShiftSummaryCardsHelper {
                     } else {
                         DemoModeHelper.str(context, R.string.allowance_euro_gross_estimate, totalHoursStr)
                     }
+                    val grossTotal = euroEst.totalGrossEstimateEuros + extraCompTotal
                     addEuroLine(
                         grossLabel,
-                        ShiftAllowanceHelper.formatEuros(euroEst.totalGrossEstimateEuros + extraCompTotal, en),
+                        ShiftAllowanceHelper.formatEuros(grossTotal, en),
                         boldValue = false
                     )
+                    val fixedUnionEur = ShiftAllowanceHelper.getUnionFeeFixedMonthlyEuros(context)
+                    val netTotal = if (grossTotal > 0.0) {
+                        ShiftAllowanceHelper.estimateMonthlyNetEuros(context, grossTotal)
+                    } else {
+                        null
+                    }
+                    if (netTotal != null && dedPctStr != null) {
+                        val netLineLabel = if (fixedUnionEur > 0.0) {
+                            val fixedStr = "${ShiftAllowanceHelper.formatEuros(fixedUnionEur, en)}/${if (en) "mo" else "kk"}"
+                            DemoModeHelper.str(context, R.string.allowance_euro_net_estimate_with_fixed_line, dedPctStr, fixedStr)
+                        } else {
+                            DemoModeHelper.str(context, R.string.allowance_euro_net_estimate_line, dedPctStr)
+                        }
+                        addEuroLine(
+                            netLineLabel,
+                            "~${ShiftAllowanceHelper.formatEuros(netTotal, en)}",
+                            boldValue = true
+                        )
+                    }
                 }
-                if (summary.totalMinutes > 0 && euroEst.hourlyRate > 0.0) {
+                if (!hideMonthBaseAndKta && summary.totalMinutes > 0 && euroEst.hourlyRate > 0.0) {
                     val workedHours = summary.totalMinutes / 60.0
                     val effectiveHourly = euroEst.hourlyRate + ((euroEst.totalAllowanceEuros + extraCompTotal) / workedHours)
                     val boostPct = Math.round(((effectiveHourly - euroEst.hourlyRate) / euroEst.hourlyRate) * 100.0).toInt()
@@ -545,45 +599,110 @@ object ShiftSummaryCardsHelper {
                         boldValue = true
                     )
                 }
-                val applied = euroEst.appliedEntry
-                val mode = applied?.mode ?: ShiftAllowanceHelper.getSalaryMode(context)
-                val rateStr = ShiftAllowanceHelper.formatEuros(euroEst.hourlyRate, en)
-                val rateSub = if (mode == ShiftAllowanceHelper.SALARY_MODE_MONTHLY) {
-                    val mVal = ShiftAllowanceHelper.formatEuros(applied?.value ?: ShiftAllowanceHelper.getSalaryValue(context), en)
-                    val div = applied?.monthlyDivisor ?: ShiftAllowanceHelper.getMonthlyDivisor(context)
-                    when {
-                        !isThreeWeekPeriod && rangeWorkSummary.isMixed -> DemoModeHelper.str(
+                val euroSubText: String? = if (hideMonthBaseAndKta) {
+                    val payoutDates = if (rangeStart != null && rangeEnd != null) {
+                        ShiftAllowanceHelper.resolveAllowancePayoutDatesForRange(context, rangeStart, rangeEnd, dayMap)
+                    } else {
+                        emptyList()
+                    }
+                    if (payoutDates.isNotEmpty()) {
+                        val dateStr = payoutDates.joinToString(", ") { it.format(ShiftDomainUtils.FMT_DATE_SINGLE) }
+                        DemoModeHelper.str(
                             context,
-                            R.string.allowance_euro_rate_monthly_mixed_sub,
-                            rateStr,
-                            mVal,
-                            div,
-                            rangeWorkSummary.minPercent,
-                            rangeWorkSummary.maxPercent,
-                            rangeWorkSummary.averagePercent
+                            if (payoutDates.size == 1) {
+                                R.string.allowance_euro_est_payout_single
+                            } else {
+                                R.string.allowance_euro_est_payout_multi
+                            },
+                            dateStr
                         )
-                        effectiveWorkPct < 100 -> DemoModeHelper.str(
-                            context,
-                            R.string.allowance_euro_rate_monthly_part_sub,
-                            rateStr,
-                            mVal,
-                            div,
-                            effectiveWorkPct
-                        )
-                        else -> DemoModeHelper.str(context, R.string.allowance_euro_rate_monthly_sub, rateStr, mVal, div)
+                    } else {
+                        null
                     }
                 } else {
-                    DemoModeHelper.str(context, R.string.allowance_euro_rate_hourly_sub, rateStr)
-                }
-                euroBox.addView(
-                    TextView(context).apply {
-                        text = rateSub
-                        setTextColor(mutedColor)
-                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
-                        setPadding(0, UiStyleHelper.dp(context, 3), 0, 0)
-                        UiStyleHelper.applyTabularNums(this)
+                    val applied = euroEst.appliedEntry
+                    val mode = applied?.mode ?: ShiftAllowanceHelper.getSalaryMode(context)
+                    val rateStr = ShiftAllowanceHelper.formatEuros(euroEst.hourlyRate, en)
+                    if (mode == ShiftAllowanceHelper.SALARY_MODE_MONTHLY) {
+                        val mVal = ShiftAllowanceHelper.formatEuros(applied?.value ?: ShiftAllowanceHelper.getSalaryValue(context), en)
+                        val div = applied?.monthlyDivisor ?: ShiftAllowanceHelper.getMonthlyDivisor(context)
+                        when {
+                            !isThreeWeekPeriod && rangeWorkSummary.isMixed -> DemoModeHelper.str(
+                                context,
+                                R.string.allowance_euro_rate_monthly_mixed_sub,
+                                rateStr,
+                                mVal,
+                                div,
+                                rangeWorkSummary.minPercent,
+                                rangeWorkSummary.maxPercent,
+                                rangeWorkSummary.averagePercent
+                            )
+                            effectiveWorkPct < 100 -> DemoModeHelper.str(
+                                context,
+                                R.string.allowance_euro_rate_monthly_part_sub,
+                                rateStr,
+                                mVal,
+                                div,
+                                effectiveWorkPct
+                            )
+                            else -> DemoModeHelper.str(context, R.string.allowance_euro_rate_monthly_sub, rateStr, mVal, div)
+                        }
+                    } else {
+                        DemoModeHelper.str(context, R.string.allowance_euro_rate_hourly_sub, rateStr)
                     }
-                )
+                }
+                if (euroSubText != null) {
+                    euroBox.addView(
+                        TextView(context).apply {
+                            text = euroSubText
+                            setTextColor(mutedColor)
+                            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+                            setPadding(0, UiStyleHelper.dp(context, 3), 0, 0)
+                            UiStyleHelper.applyTabularNums(this)
+                        }
+                    )
+                }
+                val basisNotice = if (!hideMonthBaseAndKta && rangeStart != null && rangeEnd != null) {
+                    ShiftAllowanceHelper.resolveSalaryBasisNotice(context, rangeStart, rangeEnd)
+                } else {
+                    null
+                }
+                if (basisNotice != null) {
+                    val (nBg, nBd, nFg) = if (basisNotice.isWarning) {
+                        UiStyleHelper.warningColors(context)
+                    } else {
+                        UiStyleHelper.infoColors(context)
+                    }
+                    euroBox.addView(
+                        TextView(context).apply {
+                            text = basisNotice.text
+                            setTextColor(UiStyleHelper.parseColorCached(nFg))
+                            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+                            setLineSpacing(0f, 1.2f)
+                            background = UiStyleHelper.rippleHairlineBg(context, nBg, 8f, strokeHex = nBd)
+                            setPadding(
+                                UiStyleHelper.dp(context, 9),
+                                UiStyleHelper.dp(context, 6),
+                                UiStyleHelper.dp(context, 9),
+                                UiStyleHelper.dp(context, 6)
+                            )
+                            UiStyleHelper.applyTabularNums(this)
+                            setOnClickListener {
+                                UiStyleHelper.performTickHaptic(it)
+                                showSalaryConfigDialog(context) {
+                                    populate()
+                                    onSalaryChanged?.invoke()
+                                }
+                            }
+                        },
+                        LinearLayout.LayoutParams(
+                            LinearLayout.LayoutParams.MATCH_PARENT,
+                            LinearLayout.LayoutParams.WRAP_CONTENT
+                        ).apply {
+                            topMargin = UiStyleHelper.dp(context, 6)
+                        }
+                    )
+                }
                 box.addView(
                     euroBox,
                     LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
@@ -879,11 +998,390 @@ object ShiftSummaryCardsHelper {
         SalarySettingsSheet.showPeriodWorkPercentDialog(context, periodLabel, periodStart, suggestedPercent, onSaved)
     }
 
+    internal fun showPeriodPayoutDateDialog(
+        context: Context,
+        periodLabel: String,
+        periodStart: LocalDate,
+        periodEnd: LocalDate,
+        onSaved: () -> Unit
+    ) {
+        SalarySettingsSheet.showPeriodPayoutDateDialog(context, periodLabel, periodStart, periodEnd, onSaved)
+    }
+
+    internal fun buildMonthlyPaydayCardView(
+        context: Context,
+        paydayEst: MonthlyPaydayEstimate,
+        onEditSalary: () -> Unit,
+        onPeriodClick: ((PaydayPeriodItem) -> Unit)? = null
+    ): LinearLayout? {
+        if (paydayEst.groups.isEmpty()) return null
+        val en = DemoModeHelper.isEnglish(context)
+        val altBg = UiStyleHelper.cardAltHex(context)
+        val btnBg = UiStyleHelper.headerCellHex(context)
+        val accentColor = UiStyleHelper.parseColorCached(UiStyleHelper.accentHex(context))
+        val primaryColor = UiStyleHelper.parseColorCached(UiStyleHelper.textPrimaryHex(context))
+        val secondaryColor = UiStyleHelper.parseColorCached(UiStyleHelper.textSecondaryHex(context))
+        val mutedColor = UiStyleHelper.parseColorCached(UiStyleHelper.textMutedHex(context))
+        val hairlineColor = UiStyleHelper.parseColorCached(UiStyleHelper.hairlineHex(context))
+        val (posBg, posBd, posFg) = UiStyleHelper.positiveColors(context)
+        val (iBg, iBd, iFg) = UiStyleHelper.infoColors(context)
+        val posFgColor = UiStyleHelper.parseColorCached(posFg)
+        val infoFgColor = UiStyleHelper.parseColorCached(iFg)
+
+        val box = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            background = UiStyleHelper.hairlineBg(context, altBg, 14f)
+            setPadding(UiStyleHelper.dp(context, 14), UiStyleHelper.dp(context, 11), UiStyleHelper.dp(context, 14), UiStyleHelper.dp(context, 11))
+        }
+
+        val hdrRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, 0, 0, UiStyleHelper.dp(context, 8))
+        }
+        hdrRow.addView(
+            TextView(context).apply {
+                text = DemoModeHelper.str(context, R.string.payday_card_header)
+                setTextColor(accentColor)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+                setTypeface(typeface, Typeface.BOLD)
+                isAllCaps = true
+                letterSpacing = 0.06f
+            },
+            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        )
+        hdrRow.addView(
+            TextView(context).apply {
+                text = DemoModeHelper.str(context, R.string.allowance_salary_chip_edit)
+                setTextColor(posFgColor)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+                setTypeface(typeface, Typeface.BOLD)
+                background = UiStyleHelper.rippleHairlineBg(context, btnBg, 99f)
+                setPadding(UiStyleHelper.dp(context, 9), UiStyleHelper.dp(context, 3), UiStyleHelper.dp(context, 9), UiStyleHelper.dp(context, 3))
+                setOnClickListener {
+                    UiStyleHelper.performTickHaptic(it)
+                    showSalaryConfigDialog(context) { onEditSalary() }
+                }
+            }
+        )
+        box.addView(hdrRow, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+
+        val fmtDate = ShiftDomainUtils.FMT_DATE_SINGLE
+        val monthSalaryEntry = ShiftAllowanceHelper.resolveSalaryForDate(context, paydayEst.targetMonth.atEndOfMonth())
+        val monthWorkSummary = if (monthSalaryEntry != null && monthSalaryEntry.mode == ShiftAllowanceHelper.SALARY_MODE_MONTHLY) {
+            ShiftAllowanceHelper.resolveWorkTimeSummaryForRange(
+                context,
+                paydayEst.targetMonth.atDay(1),
+                paydayEst.targetMonth.atEndOfMonth()
+            )
+        } else {
+            null
+        }
+        paydayEst.groups.forEachIndexed { gIdx, grp ->
+            if (gIdx > 0) {
+                box.addView(
+                    View(context).apply { setBackgroundColor(hairlineColor) },
+                    LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 1).apply {
+                        topMargin = UiStyleHelper.dp(context, 9)
+                        bottomMargin = UiStyleHelper.dp(context, 9)
+                    }
+                )
+            }
+            val dateStr = grp.payoutDate.format(fmtDate)
+            val grpKindLbl = DemoModeHelper.str(
+                context,
+                if (grp.isMainPayday) R.string.payday_group_main else R.string.payday_group_extra
+            )
+            val dateChipRow = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(0, 0, 0, UiStyleHelper.dp(context, 5))
+            }
+            dateChipRow.addView(
+                TextView(context).apply {
+                    text = "$dateStr  •  $grpKindLbl"
+                    setTextColor(if (grp.isMainPayday) primaryColor else infoFgColor)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                    setTypeface(typeface, Typeface.BOLD)
+                    if (!grp.isMainPayday) {
+                        background = UiStyleHelper.hairlineBg(context, iBg, 8f, iBd)
+                        setPadding(UiStyleHelper.dp(context, 8), UiStyleHelper.dp(context, 2), UiStyleHelper.dp(context, 8), UiStyleHelper.dp(context, 2))
+                    }
+                    UiStyleHelper.applyTabularNums(this)
+                }
+            )
+            box.addView(dateChipRow, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+
+            fun addLine(label: String, value: String, valueColor: Int = primaryColor, bold: Boolean = false, onClick: (() -> Unit)? = null) {
+                val r = LinearLayout(context).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(0, UiStyleHelper.dp(context, 3), 0, UiStyleHelper.dp(context, 3))
+                    if (onClick != null) {
+                        background = UiStyleHelper.rippleTransparentBg(context, 8f)
+                        setOnClickListener {
+                            UiStyleHelper.performTickHaptic(it)
+                            onClick()
+                        }
+                    }
+                }
+                r.addView(
+                    TextView(context).apply {
+                        text = label
+                        setTextColor(if (bold) primaryColor else secondaryColor)
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                        setTypeface(typeface, if (bold) Typeface.BOLD else Typeface.NORMAL)
+                        UiStyleHelper.applyTabularNums(this)
+                    },
+                    LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = UiStyleHelper.dp(context, 8) }
+                )
+                r.addView(
+                    TextView(context).apply {
+                        text = value
+                        setTextColor(valueColor)
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, if (bold) 13f else 12f)
+                        setTypeface(typeface, if (bold) Typeface.BOLD else Typeface.NORMAL)
+                        UiStyleHelper.applyTabularNums(this)
+                    }
+                )
+                box.addView(r, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+            }
+
+            if (grp.basePayEuros > 0.0) {
+                val baseLbl = if (grp.workTimePercent < 100) {
+                    DemoModeHelper.str(context, R.string.payday_line_base_part, grp.workTimePercent)
+                } else {
+                    DemoModeHelper.str(context, R.string.payday_line_base_full)
+                }
+                addLine(baseLbl, ShiftAllowanceHelper.formatEuros(grp.basePayEuros, en))
+            }
+
+            for (pItem in grp.periods) {
+                val pRange = "${pItem.periodStart.format(FMT_SHORT_DATE)}–${pItem.periodEnd.format(FMT_SHORT_DATE)}"
+                val ovMark = if (pItem.isOverridden) " •" else ""
+                val pLbl = if (pItem.hourlyBasePayEuros > 0.0) {
+                    DemoModeHelper.str(context, R.string.payday_line_period_hourly, pRange) + ovMark
+                } else {
+                    DemoModeHelper.str(context, R.string.payday_line_period_allowances, pRange) + ovMark
+                }
+                val pVal = when {
+                    !pItem.hasShiftData -> DemoModeHelper.str(context, R.string.payday_period_no_data)
+                    pItem.totalEuros > 0.0 -> "+${ShiftAllowanceHelper.formatEuros(pItem.totalEuros, en)}"
+                    else -> ShiftAllowanceHelper.formatEuros(0.0, en)
+                }
+                val pColor = when {
+                    !pItem.hasShiftData -> mutedColor
+                    pItem.totalEuros > 0.0 -> posFgColor
+                    else -> mutedColor
+                }
+                addLine(
+                    label = pLbl,
+                    value = pVal,
+                    valueColor = pColor,
+                    bold = false,
+                    onClick = onPeriodClick?.let { cb -> { cb(pItem) } }
+                )
+            }
+
+            if (grp.vacationIncrementEuros > 0.0) {
+                addLine(
+                    DemoModeHelper.str(context, R.string.yearly_vac_increment_label),
+                    "+~${ShiftAllowanceHelper.formatEuros(grp.vacationIncrementEuros, en)}",
+                    valueColor = posFgColor
+                )
+            }
+            if (grp.holidayBonusEuros > 0.0) {
+                addLine(
+                    DemoModeHelper.str(context, R.string.yearly_vac_bonus_label),
+                    "+~${ShiftAllowanceHelper.formatEuros(grp.holidayBonusEuros, en)}",
+                    valueColor = posFgColor
+                )
+            }
+
+            val totalBox = LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                background = UiStyleHelper.hairlineBg(context, posBg, 10f, posBd)
+                setPadding(UiStyleHelper.dp(context, 10), UiStyleHelper.dp(context, 6), UiStyleHelper.dp(context, 10), UiStyleHelper.dp(context, 6))
+            }
+            fun addTotalRow(lbl: String, valStr: String, bold: Boolean) {
+                val tr = LinearLayout(context).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(0, UiStyleHelper.dp(context, 1), 0, UiStyleHelper.dp(context, 1))
+                }
+                tr.addView(
+                    TextView(context).apply {
+                        text = lbl
+                        setTextColor(secondaryColor)
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                    },
+                    LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = UiStyleHelper.dp(context, 8) }
+                )
+                tr.addView(
+                    TextView(context).apply {
+                        text = valStr
+                        setTextColor(if (bold) posFgColor else primaryColor)
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, if (bold) 13.5f else 12f)
+                        setTypeface(typeface, if (bold) Typeface.BOLD else Typeface.NORMAL)
+                        UiStyleHelper.applyTabularNums(this)
+                    }
+                )
+                totalBox.addView(tr)
+            }
+
+            addTotalRow(
+                DemoModeHelper.str(context, R.string.payday_total_gross),
+                "~${ShiftAllowanceHelper.formatEuros(grp.grossEuros, en)}",
+                bold = grp.netEuros == null
+            )
+            val grpNet = grp.netEuros
+            val dedLbl = grp.deductionPercentLabel
+            if (grpNet != null && dedLbl != null) {
+                val netLbl = if (grp.fixedMonthlyFeeApplied > 0.0) {
+                    val fixedStr = "${ShiftAllowanceHelper.formatEuros(grp.fixedMonthlyFeeApplied, en)}/${if (en) "mo" else "kk"}"
+                    DemoModeHelper.str(context, R.string.payday_total_net_with_fixed, dedLbl, fixedStr)
+                } else {
+                    DemoModeHelper.str(context, R.string.payday_total_net, dedLbl)
+                }
+                addTotalRow(
+                    netLbl,
+                    "~${ShiftAllowanceHelper.formatEuros(grpNet, en)}",
+                    bold = true
+                )
+            }
+            val grpEffH = grp.effectiveHourlyRate
+            if (grpEffH != null && grpEffH > 0.0) {
+                val effStr = ShiftAllowanceHelper.formatEuros(grpEffH, en)
+                val ktaVal = if (grp.hourlyBoostPercent > 0) {
+                    DemoModeHelper.str(context, R.string.allowance_effective_kta_boost, effStr, grp.hourlyBoostPercent)
+                } else {
+                    "$effStr/h"
+                }
+                addTotalRow(
+                    DemoModeHelper.str(context, R.string.allowance_effective_kta_label),
+                    ktaVal,
+                    bold = true
+                )
+            }
+            val grpBaseH = grp.baseHourlyRate
+            if (grpBaseH != null && grpBaseH > 0.0) {
+                val salaryEntry = monthSalaryEntry
+                val rateStr = ShiftAllowanceHelper.formatEuros(grpBaseH, en)
+                val rateBasisText = if (salaryEntry != null && salaryEntry.mode == ShiftAllowanceHelper.SALARY_MODE_MONTHLY && monthWorkSummary != null) {
+                    val mVal = ShiftAllowanceHelper.formatEuros(salaryEntry.value, en)
+                    val div = salaryEntry.monthlyDivisor
+                    when {
+                        monthWorkSummary.isMixed -> DemoModeHelper.str(
+                            context,
+                            R.string.payday_rate_basis_monthly_mixed_sub,
+                            rateStr,
+                            mVal,
+                            div,
+                            monthWorkSummary.minPercent,
+                            monthWorkSummary.maxPercent,
+                            monthWorkSummary.averagePercent
+                        )
+                        grp.workTimePercent < 100 -> DemoModeHelper.str(
+                            context,
+                            R.string.payday_rate_basis_monthly_part_sub,
+                            rateStr,
+                            mVal,
+                            div,
+                            grp.workTimePercent
+                        )
+                        else -> DemoModeHelper.str(
+                            context,
+                            R.string.payday_rate_basis_monthly_sub,
+                            rateStr,
+                            mVal,
+                            div
+                        )
+                    }
+                } else {
+                    DemoModeHelper.str(context, R.string.payday_rate_basis_hourly_sub, rateStr)
+                }
+                totalBox.addView(
+                    TextView(context).apply {
+                        text = rateBasisText
+                        setTextColor(mutedColor)
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+                        setPadding(0, UiStyleHelper.dp(context, 4), 0, 0)
+                        UiStyleHelper.applyTabularNums(this)
+                    }
+                )
+            }
+            box.addView(
+                totalBox,
+                LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                    topMargin = UiStyleHelper.dp(context, 6)
+                }
+            )
+        }
+
+        val paydayBasisNotice = ShiftAllowanceHelper.resolveSalaryBasisNotice(
+            context = context,
+            rangeStart = paydayEst.targetMonth.atDay(1),
+            rangeEnd = paydayEst.targetMonth.atEndOfMonth()
+        )
+        if (paydayBasisNotice != null) {
+            val (nBg, nBd, nFg) = if (paydayBasisNotice.isWarning) {
+                UiStyleHelper.warningColors(context)
+            } else {
+                UiStyleHelper.infoColors(context)
+            }
+            box.addView(
+                TextView(context).apply {
+                    text = paydayBasisNotice.text
+                    setTextColor(UiStyleHelper.parseColorCached(nFg))
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+                    setLineSpacing(0f, 1.2f)
+                    background = UiStyleHelper.rippleHairlineBg(context, nBg, 8f, strokeHex = nBd)
+                    setPadding(
+                        UiStyleHelper.dp(context, 9),
+                        UiStyleHelper.dp(context, 6),
+                        UiStyleHelper.dp(context, 9),
+                        UiStyleHelper.dp(context, 6)
+                    )
+                    UiStyleHelper.applyTabularNums(this)
+                    setOnClickListener {
+                        UiStyleHelper.performTickHaptic(it)
+                        showSalaryConfigDialog(context) { onEditSalary() }
+                    }
+                },
+                LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply {
+                    topMargin = UiStyleHelper.dp(context, 7)
+                }
+            )
+        }
+
+        val ruleNoteRes = when (paydayEst.payoutRule) {
+            ShiftAllowanceHelper.PAYOUT_RULE_MONTH_END -> R.string.payday_note_rule_month_end
+            ShiftAllowanceHelper.PAYOUT_RULE_NEXT_PAYDAY_MIN_LAG -> R.string.payday_note_rule_min_lag
+            else -> R.string.payday_note_rule_next_month
+        }
+        val noteText = if (paydayEst.anyMissingPeriodData) {
+            "${DemoModeHelper.str(context, ruleNoteRes)} ${DemoModeHelper.str(context, R.string.payday_note_missing_history)}"
+        } else {
+            DemoModeHelper.str(context, ruleNoteRes)
+        }
+        box.addView(
+            TextView(context).apply {
+                text = noteText
+                setTextColor(mutedColor)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+                setLineSpacing(0f, 1.15f)
+                setPadding(0, UiStyleHelper.dp(context, 7), 0, 0)
+            }
+        )
+        return box
+    }
+
     internal fun buildRangeVacationCardView(
         context: Context,
         vacEst: VacationPayEstimate?,
-        vacDaysCount: Int,
-        rangeStart: LocalDate,
         rangeEnd: LocalDate,
         showHolidayBonus: Boolean = true,
         onEditSalary: () -> Unit
@@ -999,11 +1497,18 @@ object ShiftSummaryCardsHelper {
             val basisSub = YearlyReportExtrasHelper.formatVacationBasisSubtitle(context, vacEst, fallbackYear = rangeEnd.year)
             val incEur = vacEst.vacationIncrementEuros
             if (incEur != null && incEur > 0.0) {
+                val baseSubVal = DemoModeHelper.str(context, R.string.yearly_vac_inc_days_val, pctStr, vacEst.vacationCalendarDays)
+                val incNet = ShiftAllowanceHelper.estimateNetEuros(context, incEur)
+                val fullSubVal = if (incNet != null) {
+                    "$baseSubVal • ${DemoModeHelper.str(context, R.string.allowance_net_inline_val, ShiftAllowanceHelper.formatEuros(incNet, en))}"
+                } else {
+                    baseSubVal
+                }
                 addRow(
                     title = DemoModeHelper.str(context, R.string.yearly_vac_increment_label),
                     sub = basisSub,
                     primaryVal = "+~${ShiftAllowanceHelper.formatEuros(incEur, en)}",
-                    subVal = DemoModeHelper.str(context, R.string.yearly_vac_inc_days_val, pctStr, vacEst.vacationCalendarDays)
+                    subVal = fullSubVal
                 )
             } else {
                 addRow(
@@ -1023,10 +1528,12 @@ object ShiftSummaryCardsHelper {
                 isMonthContext = true,
                 isPayoutMonth = true
             )
+            val bonusNet = ShiftAllowanceHelper.estimateNetEuros(context, bonusEur)
             addRow(
                 title = DemoModeHelper.str(context, R.string.yearly_vac_bonus_label),
                 sub = bonusSub,
-                primaryVal = "+~${ShiftAllowanceHelper.formatEuros(bonusEur, en)}"
+                primaryVal = "+~${ShiftAllowanceHelper.formatEuros(bonusEur, en)}",
+                subVal = bonusNet?.let { DemoModeHelper.str(context, R.string.allowance_net_inline_val, ShiftAllowanceHelper.formatEuros(it, en)) }
             )
         }
 
@@ -1043,7 +1550,8 @@ object ShiftSummaryCardsHelper {
         combinedMap: Map<LocalDate, CalendarDisplayDay>,
         onRequestClick: ((LocalDate, LocalDate?) -> Unit)? = null,
         onDismissReturn: (() -> Unit)? = null,
-        onSalaryUpdated: (() -> Unit)? = null
+        onSalaryUpdated: (() -> Unit)? = null,
+        initialLoadedMonths: Set<String>? = null
     ) {
         val en = DemoModeHelper.isEnglish(context)
         val root = LinearLayout(context).apply {
@@ -1073,7 +1581,14 @@ object ShiftSummaryCardsHelper {
                 )
             }
             if (parts.isEmpty()) {
-                "$periodTitle  •  ${DemoModeHelper.str(context, R.string.yearly_vac_section_kicker)}"
+                val fallbackKickerRes = if (ShiftAllowanceHelper.isPaydayConfigured(context) &&
+                    !ShiftAllowanceHelper.isHolidayBonusPayoutMonth(context, YearMonth.from(rangeStart))
+                ) {
+                    R.string.payday_card_header
+                } else {
+                    R.string.yearly_vac_section_kicker
+                }
+                "$periodTitle  •  ${DemoModeHelper.str(context, fallbackKickerRes)}"
             } else {
                 "$periodTitle  •  ${parts.joinToString(" • ")}"
             }
@@ -1116,8 +1631,14 @@ object ShiftSummaryCardsHelper {
         }
 
         var reloadVacCardRef: (() -> Unit)? = null
-        if (summary != null) {
-            root.addView(
+        val allowCardHost = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = if (summary != null) View.VISIBLE else View.GONE
+        }
+        fun reloadAllowCard() {
+            if (summary == null) return
+            allowCardHost.removeAllViews()
+            allowCardHost.addView(
                 buildAllowanceCardView(
                     context = context,
                     summary = summary,
@@ -1135,6 +1656,20 @@ object ShiftSummaryCardsHelper {
                 }
             )
         }
+        reloadAllowCard()
+        root.addView(
+            allowCardHost,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+        )
+
+        val paydayCardHost = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+        }
+        root.addView(
+            paydayCardHost,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+        )
 
         val vacCardHost = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
@@ -1148,49 +1683,141 @@ object ShiftSummaryCardsHelper {
         val dialog = UiStyleHelper.createBottomSheetDialog(context, root)
         val appCtxSheet = context.applicationContext
         var vacLoadJob: kotlinx.coroutines.Job? = null
-        fun reloadVacCard() {
+        var lastComputedVacEst: VacationPayEstimate? = null
+        var lastComputedBonusMonthFlag = false
+
+        lateinit var reloadVacCard: () -> Unit
+        fun renderPaydayCard(paydayEst: MonthlyPaydayEstimate?) {
+            paydayCardHost.removeAllViews()
+            val paydayCard = paydayEst?.let { pEst ->
+                buildMonthlyPaydayCardView(
+                    context = context,
+                    paydayEst = pEst,
+                    onEditSalary = {
+                        reloadAllowCard()
+                        reloadVacCard()
+                        onSalaryUpdated?.invoke()
+                    },
+                    onPeriodClick = { pItem ->
+                        val pLbl = "${pItem.periodStart.format(FMT_SHORT_DATE)}–${pItem.periodEnd.format(FMT_SHORT_DATE)}"
+                        showPeriodPayoutDateDialog(
+                            context = context,
+                            periodLabel = pLbl,
+                            periodStart = pItem.periodStart,
+                            periodEnd = pItem.periodEnd
+                        ) {
+                            val shouldShowPaydayNow = ShiftAllowanceHelper.isSalaryEstimatesActive(appCtxSheet) &&
+                                ShiftAllowanceHelper.isPaydayConfigured(appCtxSheet)
+                            if (!shouldShowPaydayNow) {
+                                renderPaydayCard(null)
+                            } else {
+                                vacLoadJob?.cancel()
+                                vacLoadJob = AppCoroutines.launchIo {
+                                    val updatedPayday = ShiftAllowanceHelper.computeMonthlyPaydayEstimate(
+                                        context = appCtxSheet,
+                                        targetYm = YearMonth.from(rangeStart),
+                                        initialDayMap = combinedMap,
+                                        vacEst = lastComputedVacEst,
+                                        vacDaysCount = vacCount,
+                                        isBonusPayoutMonth = lastComputedBonusMonthFlag,
+                                        initialLoadedMonths = initialLoadedMonths
+                                    )
+                                    withContext(Dispatchers.Main) {
+                                        if (!dialog.isShowing) return@withContext
+                                        reloadAllowCard()
+                                        renderPaydayCard(updatedPayday)
+                                    }
+                                }
+                            }
+                            onSalaryUpdated?.invoke()
+                        }
+                    }
+                )
+            }
+            if (paydayCard != null) {
+                paydayCardHost.addView(
+                    paydayCard,
+                    LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                        bottomMargin = UiStyleHelper.dp(context, 10)
+                    }
+                )
+                paydayCardHost.visibility = View.VISIBLE
+            } else {
+                paydayCardHost.visibility = View.GONE
+            }
+        }
+
+        reloadVacCard = {
             val hasMonthly = ShiftAllowanceHelper.hasMonthlySalaryForDate(appCtxSheet, rangeEnd)
             val bonusMonth = ShiftAllowanceHelper.getHolidayBonusMonth(appCtxSheet)
             val isBonusPayoutMonth = rangeStart.monthValue == bonusMonth &&
                 ShiftAllowanceHelper.getHolidayBonusMode(appCtxSheet) != ShiftAllowanceHelper.HOLIDAY_BONUS_NONE
-            if (!hasMonthly || (vacCount <= 0 && !isBonusPayoutMonth)) {
+            lastComputedBonusMonthFlag = isBonusPayoutMonth
+            val shouldShowVac = hasMonthly && (vacCount > 0 || isBonusPayoutMonth)
+            val shouldShowPayday = ShiftAllowanceHelper.isSalaryEstimatesActive(appCtxSheet) &&
+                ShiftAllowanceHelper.isPaydayConfigured(appCtxSheet)
+            if (!shouldShowVac && !shouldShowPayday) {
+                lastComputedVacEst = null
+                renderPaydayCard(null)
                 vacCardHost.removeAllViews()
                 vacCardHost.visibility = View.GONE
-                return
-            }
-            vacLoadJob?.cancel()
-            vacLoadJob = AppCoroutines.launchIo {
-                val est = YearlyReportExtrasHelper.computeRangeVacationPayEstimate(
-                    context = appCtxSheet,
-                    rangeStart = rangeStart,
-                    rangeEnd = rangeEnd,
-                    dayMap = combinedMap
-                )
-                withContext(Dispatchers.Main) {
-                    if (!dialog.isShowing) return@withContext
-                    vacCardHost.removeAllViews()
-                    val card = buildRangeVacationCardView(
-                        context = context,
-                        vacEst = est,
-                        vacDaysCount = vacCount,
-                        rangeStart = rangeStart,
-                        rangeEnd = rangeEnd,
-                        showHolidayBonus = isBonusPayoutMonth,
-                        onEditSalary = {
-                            reloadVacCard()
-                            onSalaryUpdated?.invoke()
-                        }
-                    )
-                    if (card != null) {
-                        vacCardHost.addView(
-                            card,
-                            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                                bottomMargin = UiStyleHelper.dp(context, 10)
-                            }
+            } else {
+                vacLoadJob?.cancel()
+                vacLoadJob = AppCoroutines.launchIo {
+                    val est = if (shouldShowVac) {
+                        YearlyReportExtrasHelper.computeRangeVacationPayEstimate(
+                            context = appCtxSheet,
+                            rangeStart = rangeStart,
+                            rangeEnd = rangeEnd,
+                            dayMap = combinedMap
                         )
-                        vacCardHost.visibility = View.VISIBLE
                     } else {
-                        vacCardHost.visibility = View.GONE
+                        null
+                    }
+                    lastComputedVacEst = est
+                    val paydayEst = if (shouldShowPayday) {
+                        ShiftAllowanceHelper.computeMonthlyPaydayEstimate(
+                            context = appCtxSheet,
+                            targetYm = YearMonth.from(rangeStart),
+                            initialDayMap = combinedMap,
+                            vacEst = est,
+                            vacDaysCount = vacCount,
+                            isBonusPayoutMonth = isBonusPayoutMonth,
+                            initialLoadedMonths = initialLoadedMonths
+                        )
+                    } else {
+                        null
+                    }
+                    withContext(Dispatchers.Main) {
+                        if (!dialog.isShowing) return@withContext
+                        renderPaydayCard(paydayEst)
+                        vacCardHost.removeAllViews()
+                        val card = if (shouldShowVac) {
+                            buildRangeVacationCardView(
+                                context = context,
+                                vacEst = est,
+                                rangeEnd = rangeEnd,
+                                showHolidayBonus = isBonusPayoutMonth,
+                                onEditSalary = {
+                                    reloadAllowCard()
+                                    reloadVacCard()
+                                    onSalaryUpdated?.invoke()
+                                }
+                            )
+                        } else {
+                            null
+                        }
+                        if (card != null) {
+                            vacCardHost.addView(
+                                card,
+                                LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                                    bottomMargin = UiStyleHelper.dp(context, 10)
+                                }
+                            )
+                            vacCardHost.visibility = View.VISIBLE
+                        } else {
+                            vacCardHost.visibility = View.GONE
+                        }
                     }
                 }
             }
@@ -1246,7 +1873,7 @@ object ShiftSummaryCardsHelper {
             closeBtn,
             LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, UiStyleHelper.dp(context, 40))
         )
-        reloadVacCardRef = ::reloadVacCard
+        reloadVacCardRef = { reloadVacCard() }
         dialog.show()
         reloadVacCard()
     }

@@ -21,6 +21,22 @@ data class SalaryHistoryEntry(
     val monthlyDivisor: Int
 )
 
+data class SalaryBasisSlice(
+    val entry: SalaryHistoryEntry,
+    val validUntilExclusive: LocalDate?
+)
+
+data class SalaryBasisInfo(
+    val slices: List<SalaryBasisSlice>,
+    val isHistoricalRange: Boolean,
+    val hasUnboundedOrLaterStart: Boolean
+)
+
+data class SalaryBasisNotice(
+    val text: String,
+    val isWarning: Boolean
+)
+
 data class AllowanceEuroEstimate(
     val hourlyRate: Double,
     val eveningEuros: Double,
@@ -78,6 +94,66 @@ data class RangeWorkTimeSummary(
 ) {
     val isMixed: Boolean get() = minPercent != maxPercent
 }
+
+data class PaydayPeriodItem(
+    val periodStart: LocalDate,
+    val periodEnd: LocalDate,
+    val payoutDate: LocalDate,
+    val isOverridden: Boolean,
+    val hourlyBasePayEuros: Double = 0.0,
+    val allowanceEuros: Double,
+    val compensationEuros: Double,
+    val additionalWorkCashEuros: Double,
+    val overtimeCashEuros: Double,
+    val shiftCount: Int,
+    val hasShiftData: Boolean,
+    val totalMinutes: Int = 0
+) {
+    val totalEuros: Double
+        get() = hourlyBasePayEuros + allowanceEuros + compensationEuros + additionalWorkCashEuros + overtimeCashEuros
+}
+
+data class PaydayPayoutGroup(
+    val payoutDate: LocalDate,
+    val isMainPayday: Boolean,
+    val basePayEuros: Double,
+    val workTimePercent: Int,
+    val periods: List<PaydayPeriodItem>,
+    val vacationIncrementEuros: Double,
+    val holidayBonusEuros: Double,
+    val grossEuros: Double,
+    val netEuros: Double?,
+    val deductionPercentLabel: String? = null,
+    val fixedMonthlyFeeApplied: Double = 0.0,
+    val baseHourlyRate: Double? = null,
+    val effectiveHourlyRate: Double? = null,
+    val hourlyBoostPercent: Int = 0
+)
+
+data class MonthlyPaydayEstimate(
+    val targetMonth: YearMonth,
+    val payoutRule: String,
+    val groups: List<PaydayPayoutGroup>,
+    val anyMissingPeriodData: Boolean
+)
+
+data class YearlyDeductionEstimate(
+    val annualGrossEuros: Double,
+    val basePayEuros: Double,
+    val extrasAndVacationEuros: Double,
+    val taxPercent: Double,
+    val taxEuros: Double,
+    val includeStatutory: Boolean,
+    val statutoryPercent: Double,
+    val statutoryEuros: Double,
+    val unionMode: String,
+    val unionRateOrFixed: Double,
+    val unionMonthsCount: Int,
+    val unionEuros: Double,
+    val totalDeductionsEuros: Double,
+    val netEuros: Double,
+    val coveredMonths: Int
+)
 
 data class WorkTimeHistoryEntry(
     val effectiveFrom: LocalDate,
@@ -280,6 +356,21 @@ object ShiftAllowanceHelper {
     const val DEFAULT_WORK_TIME_PERCENT = 100
     const val MIN_WORK_TIME_PERCENT = 10
     const val MAX_WORK_TIME_PERCENT = 100
+    const val PAYDAY_OFF = 0
+    const val DEFAULT_PAYDAY_DAY = 15
+    const val PAYDAY_MONTH_END = 32
+    const val PAYOUT_RULE_NEXT_MONTH_PAYDAY = "next_month_payday"
+    const val PAYOUT_RULE_MONTH_END = "month_end"
+    const val PAYOUT_RULE_NEXT_PAYDAY_MIN_LAG = "next_payday_min_lag"
+    const val PAYOUT_MIN_PROCESSING_LAG_DAYS = 14L
+    const val DEFAULT_STATUTORY_DEDUCTIONS_PERCENT = 8.0
+    const val MAX_TAX_PERCENT = 60.0
+    const val MAX_STATUTORY_DEDUCTIONS_PERCENT = 20.0
+    const val MAX_TOTAL_DEDUCTION_PERCENT = 75.0
+    const val MAX_UNION_FEE_PERCENT = 5.0
+    const val UNION_FEE_MODE_PERCENT = "percent"
+    const val UNION_FEE_MODE_FIXED = "fixed"
+    const val MAX_UNION_FEE_FIXED_EUROS = 100.0
     private const val WEEKDAY_MONTHLY_DIVISOR = 21.5
 
     private const val PREF_ESTIMATES_ENABLED = PrefKeys.ALLOWANCE_ESTIMATES_ENABLED
@@ -293,6 +384,14 @@ object ShiftAllowanceHelper {
     private const val PREF_PERIOD_WORK_PERCENT_JSON = PrefKeys.ALLOWANCE_PERIOD_WORK_PERCENT_JSON
     private const val PREF_WORK_PERCENT_HISTORY_JSON = PrefKeys.ALLOWANCE_WORK_PERCENT_HISTORY_JSON
     private const val PREF_DISMISSED_WORK_PCT_HINTS = PrefKeys.DISMISSED_WORK_PCT_HINT_PERIODS
+    private const val PREF_PAYDAY_DAY = PrefKeys.ALLOWANCE_PAYDAY_DAY
+    private const val PREF_PAYOUT_RULE = PrefKeys.ALLOWANCE_PAYOUT_RULE
+    private const val PREF_PERIOD_PAYOUT_OVERRIDES_JSON = PrefKeys.ALLOWANCE_PERIOD_PAYOUT_OVERRIDES_JSON
+    private const val PREF_TAX_PERCENT = PrefKeys.ALLOWANCE_TAX_PERCENT
+    private const val PREF_INCLUDE_STATUTORY = PrefKeys.ALLOWANCE_INCLUDE_STATUTORY_DEDUCTIONS
+    private const val PREF_STATUTORY_PERCENT = PrefKeys.ALLOWANCE_STATUTORY_DEDUCTIONS_PERCENT
+    private const val PREF_UNION_FEE_PERCENT = PrefKeys.ALLOWANCE_UNION_FEE_PERCENT
+    private const val PREF_UNION_FEE_MODE = PrefKeys.ALLOWANCE_UNION_FEE_MODE
 
     private const val RATE_EVENING = 0.15
     private const val RATE_NIGHT = 0.40
@@ -311,6 +410,8 @@ object ShiftAllowanceHelper {
     private var cachedPeriodWorkPctMap: Map<LocalDate, Int>? = null
     private var cachedWorkPctHistoryDemo: Boolean? = null
     private var cachedWorkPctHistoryEntries: List<WorkTimeHistoryEntry>? = null
+    private var cachedPeriodPayoutOverridesDemo: Boolean? = null
+    private var cachedPeriodPayoutOverridesMap: Map<LocalDate, LocalDate>? = null
 
     fun invalidateSalaryCache() {
         synchronized(salaryCacheLock) {
@@ -320,6 +421,8 @@ object ShiftAllowanceHelper {
             cachedPeriodWorkPctMap = null
             cachedWorkPctHistoryDemo = null
             cachedWorkPctHistoryEntries = null
+            cachedPeriodPayoutOverridesDemo = null
+            cachedPeriodPayoutOverridesMap = null
             version++
         }
     }
@@ -341,6 +444,14 @@ object ShiftAllowanceHelper {
             .remove("demo_$PREF_PERIOD_WORK_PERCENT_JSON")
             .remove("demo_$PREF_WORK_PERCENT_HISTORY_JSON")
             .remove("demo_$PREF_DISMISSED_WORK_PCT_HINTS")
+            .remove("demo_$PREF_PAYDAY_DAY")
+            .remove("demo_$PREF_PAYOUT_RULE")
+            .remove("demo_$PREF_PERIOD_PAYOUT_OVERRIDES_JSON")
+            .remove("demo_$PREF_TAX_PERCENT")
+            .remove("demo_$PREF_INCLUDE_STATUTORY")
+            .remove("demo_$PREF_STATUTORY_PERCENT")
+            .remove("demo_$PREF_UNION_FEE_PERCENT")
+            .remove("demo_$PREF_UNION_FEE_MODE")
             .apply()
         invalidateSalaryCache()
     }
@@ -383,9 +494,6 @@ object ShiftAllowanceHelper {
             .apply()
         invalidateSalaryCache()
     }
-
-    fun isKtHolidayBonusMode(mode: String): Boolean =
-        mode == HOLIDAY_BONUS_KT_4 || mode == HOLIDAY_BONUS_KT_5 || mode == HOLIDAY_BONUS_KT_6
 
     fun isSalaryEstimatesEnabled(context: Context): Boolean {
         val prefs = context.numeronPrefs()
@@ -450,11 +558,11 @@ object ShiftAllowanceHelper {
         }
         val entry = getCurrentEffectiveSalary(context)
             ?: return DemoModeHelper.str(context, R.string.salary_settings_status_empty)
-        return if (entry.mode == SALARY_MODE_HOURLY) {
-            "${formatEuros(entry.value, en)}/h"
+        val parts = ArrayList<String>(4)
+        if (entry.mode == SALARY_MODE_HOURLY) {
+            parts.add("${formatEuros(entry.value, en)}/h")
         } else {
-            val parts = ArrayList<String>(3)
-            parts.add("${formatEuros(entry.value, en)}/kk")
+            parts.add("${formatEuros(entry.value, en)}/${if (en) "mo" else "kk"}")
             val workPct = getDefaultWorkTimePercent(context)
             if (workPct < 100) parts.add("$workPct %")
             val bonusMode = getHolidayBonusMode(context)
@@ -473,8 +581,749 @@ object ShiftAllowanceHelper {
                     parts.add("${DemoModeHelper.str(context, R.string.month_bonus_badge_short)} $bonusTag ($monthShort)")
                 }
             }
-            parts.joinToString(" • ")
         }
+        val taxPct = getTaxPercent(context)
+        if (taxPct != null) {
+            val pctStr = ShiftDomainUtils.formatDecimal(taxPct, en, 1)
+            parts.add(DemoModeHelper.str(context, R.string.salary_tax_summary_tag, pctStr))
+            val unionPct = getUnionFeePercent(context)
+            val unionFixed = getUnionFeeFixedMonthlyEuros(context)
+            if (unionPct > 0.0) {
+                val uStr = ShiftDomainUtils.formatDecimal(unionPct, en, 1)
+                parts.add(DemoModeHelper.str(context, R.string.salary_union_summary_tag, uStr))
+            } else if (unionFixed > 0.0) {
+                val uStr = "${formatEuros(unionFixed, en)}/${if (en) "mo" else "kk"}"
+                parts.add(DemoModeHelper.str(context, R.string.salary_union_summary_fixed_tag, uStr))
+            }
+        }
+        val paydayDay = getPaydayDay(context)
+        if (paydayDay > PAYDAY_OFF) {
+            parts.add(formatPaydayDayLabel(context, paydayDay))
+        }
+        return parts.joinToString(" • ")
+    }
+
+    fun getTaxPercent(context: Context): Double? {
+        val raw = context.numeronPrefs()
+            .getString(prefKey(context, PREF_TAX_PERCENT), "")
+            .orEmpty()
+            .trim()
+            .replace(",", ".")
+        val v = raw.toDoubleOrNull() ?: return null
+        return if (v.isFinite() && v > 0.0) v.coerceIn(0.1, MAX_TAX_PERCENT) else null
+    }
+
+    fun isIncludeStatutoryDeductions(context: Context): Boolean =
+        context.numeronPrefs().getBoolean(prefKey(context, PREF_INCLUDE_STATUTORY), true)
+
+    fun getStatutoryDeductionsPercent(context: Context): Double {
+        val raw = context.numeronPrefs()
+            .getString(prefKey(context, PREF_STATUTORY_PERCENT), "")
+            .orEmpty()
+            .trim()
+            .replace(",", ".")
+        val v = raw.toDoubleOrNull()
+        return if (v != null && v.isFinite() && v >= 0.0) {
+            v.coerceIn(0.0, MAX_STATUTORY_DEDUCTIONS_PERCENT)
+        } else {
+            DEFAULT_STATUTORY_DEDUCTIONS_PERCENT
+        }
+    }
+
+    fun getUnionFeeMode(context: Context): String {
+        val raw = context.numeronPrefs()
+            .getString(prefKey(context, PREF_UNION_FEE_MODE), UNION_FEE_MODE_PERCENT)
+        return if (raw == UNION_FEE_MODE_FIXED) UNION_FEE_MODE_FIXED else UNION_FEE_MODE_PERCENT
+    }
+
+    fun getUnionFeeRawValue(context: Context): Double {
+        val raw = context.numeronPrefs()
+            .getString(prefKey(context, PREF_UNION_FEE_PERCENT), "")
+            .orEmpty()
+            .trim()
+            .replace(",", ".")
+        val v = raw.toDoubleOrNull() ?: return 0.0
+        if (!v.isFinite() || v <= 0.0) return 0.0
+        val maxVal = if (getUnionFeeMode(context) == UNION_FEE_MODE_FIXED) {
+            MAX_UNION_FEE_FIXED_EUROS
+        } else {
+            MAX_UNION_FEE_PERCENT
+        }
+        return v.coerceIn(0.0, maxVal)
+    }
+
+    fun getUnionFeePercent(context: Context): Double {
+        if (getUnionFeeMode(context) != UNION_FEE_MODE_PERCENT) return 0.0
+        return getUnionFeeRawValue(context).coerceIn(0.0, MAX_UNION_FEE_PERCENT)
+    }
+
+    fun getUnionFeeFixedMonthlyEuros(context: Context): Double {
+        if (getUnionFeeMode(context) != UNION_FEE_MODE_FIXED) return 0.0
+        return getUnionFeeRawValue(context).coerceIn(0.0, MAX_UNION_FEE_FIXED_EUROS)
+    }
+
+    fun saveTaxSettings(
+        context: Context,
+        taxPercent: Double?,
+        includeStatutory: Boolean,
+        statutoryPercent: Double = DEFAULT_STATUTORY_DEDUCTIONS_PERCENT,
+        unionFeePercent: Double = 0.0,
+        unionFeeMode: String = UNION_FEE_MODE_PERCENT
+    ) {
+        val editor = context.numeronPrefs().edit()
+        val kTax = prefKey(context, PREF_TAX_PERCENT)
+        val kInc = prefKey(context, PREF_INCLUDE_STATUTORY)
+        val kStat = prefKey(context, PREF_STATUTORY_PERCENT)
+        val kUnion = prefKey(context, PREF_UNION_FEE_PERCENT)
+        val kUnionMode = prefKey(context, PREF_UNION_FEE_MODE)
+        val safeMode = if (unionFeeMode == UNION_FEE_MODE_FIXED) UNION_FEE_MODE_FIXED else UNION_FEE_MODE_PERCENT
+        if (taxPercent != null && taxPercent.isFinite() && taxPercent > 0.0) {
+            val safeTax = taxPercent.coerceIn(0.1, MAX_TAX_PERCENT)
+            val safeStat = statutoryPercent.takeIf { it.isFinite() && it >= 0.0 }
+                ?.coerceIn(0.0, MAX_STATUTORY_DEDUCTIONS_PERCENT)
+                ?: DEFAULT_STATUTORY_DEDUCTIONS_PERCENT
+            val maxUnion = if (safeMode == UNION_FEE_MODE_FIXED) MAX_UNION_FEE_FIXED_EUROS else MAX_UNION_FEE_PERCENT
+            val safeUnion = unionFeePercent.takeIf { it.isFinite() && it > 0.0 }
+                ?.coerceIn(0.0, maxUnion)
+                ?: 0.0
+            editor.putString(kTax, String.format(Locale.US, "%.2f", safeTax))
+            editor.putBoolean(kInc, includeStatutory)
+            editor.putString(kStat, String.format(Locale.US, "%.2f", safeStat))
+            if (safeUnion > 0.0) {
+                editor.putString(kUnion, String.format(Locale.US, "%.2f", safeUnion))
+                editor.putString(kUnionMode, safeMode)
+            } else {
+                editor.remove(kUnion)
+                editor.remove(kUnionMode)
+            }
+        } else {
+            editor.remove(kTax)
+            editor.remove(kInc)
+            editor.remove(kStat)
+            editor.remove(kUnion)
+            editor.remove(kUnionMode)
+        }
+        editor.apply()
+        invalidateSalaryCache()
+    }
+
+    fun getTotalDeductionPercent(context: Context): Double? {
+        if (!isSalaryEstimatesEnabled(context)) return null
+        val taxPct = getTaxPercent(context) ?: return null
+        val extra = if (isIncludeStatutoryDeductions(context)) getStatutoryDeductionsPercent(context) else 0.0
+        val unionPct = getUnionFeePercent(context)
+        return (taxPct + extra + unionPct).coerceIn(0.1, MAX_TOTAL_DEDUCTION_PERCENT)
+    }
+
+    internal fun computeNetEuros(grossEuros: Double, totalDeductionPercent: Double): Double {
+        if (!grossEuros.isFinite() || grossEuros <= 0.0) return 0.0
+        val safeDed = totalDeductionPercent.takeIf { it.isFinite() }
+            ?.coerceIn(0.0, MAX_TOTAL_DEDUCTION_PERCENT)
+            ?: 0.0
+        return (grossEuros * (1.0 - safeDed / 100.0)).coerceAtLeast(0.0)
+    }
+
+    fun estimateNetEuros(context: Context, grossEuros: Double): Double? {
+        val totalDed = getTotalDeductionPercent(context) ?: return null
+        return computeNetEuros(grossEuros, totalDed)
+    }
+
+    internal fun computeMonthlyNetEuros(
+        grossEuros: Double,
+        totalDeductionPercent: Double,
+        fixedMonthlyDeductionEuros: Double = 0.0
+    ): Double {
+        val afterPct = computeNetEuros(grossEuros, totalDeductionPercent)
+        val safeFixed = fixedMonthlyDeductionEuros.takeIf { it.isFinite() && it > 0.0 } ?: 0.0
+        return (afterPct - safeFixed).coerceAtLeast(0.0)
+    }
+
+    fun estimateMonthlyNetEuros(context: Context, grossEuros: Double): Double? {
+        val totalDed = getTotalDeductionPercent(context) ?: return null
+        val fixedUnion = getUnionFeeFixedMonthlyEuros(context)
+        return computeMonthlyNetEuros(grossEuros, totalDed, fixedUnion)
+    }
+
+    internal fun computeYearlyDeductionEstimatePure(
+        basePayEuros: Double,
+        extrasAndVacationEuros: Double,
+        taxPercent: Double,
+        includeStatutory: Boolean,
+        statutoryPercent: Double,
+        unionMode: String,
+        unionRateOrFixed: Double,
+        activeMonthsCount: Int,
+        coveredMonths: Int
+    ): YearlyDeductionEstimate? {
+        val safeBase = basePayEuros.takeIf { it.isFinite() && it > 0.0 } ?: 0.0
+        val safeExtras = extrasAndVacationEuros.takeIf { it.isFinite() && it > 0.0 } ?: 0.0
+        val gross = safeBase + safeExtras
+        if (gross <= 0.0 || !taxPercent.isFinite() || taxPercent <= 0.0) return null
+
+        val safeTaxPct = taxPercent.coerceIn(0.1, MAX_TAX_PERCENT)
+        val safeStatPct = if (includeStatutory) {
+            statutoryPercent.takeIf { it.isFinite() && it >= 0.0 }
+                ?.coerceIn(0.0, MAX_STATUTORY_DEDUCTIONS_PERCENT)
+                ?: DEFAULT_STATUTORY_DEDUCTIONS_PERCENT
+        } else {
+            0.0
+        }
+        val safeMode = if (unionMode == UNION_FEE_MODE_FIXED) UNION_FEE_MODE_FIXED else UNION_FEE_MODE_PERCENT
+        val safeMonths = activeMonthsCount.coerceIn(0, 12)
+        val safeUnionVal = if (unionRateOrFixed.isFinite() && unionRateOrFixed > 0.0) {
+            val maxU = if (safeMode == UNION_FEE_MODE_FIXED) MAX_UNION_FEE_FIXED_EUROS else MAX_UNION_FEE_PERCENT
+            unionRateOrFixed.coerceIn(0.0, maxU)
+        } else {
+            0.0
+        }
+
+        val taxEur = gross * (safeTaxPct / 100.0)
+        val statEur = gross * (safeStatPct / 100.0)
+        val unionEur = if (safeMode == UNION_FEE_MODE_FIXED) {
+            safeUnionVal * safeMonths.toDouble()
+        } else {
+            gross * (safeUnionVal / 100.0)
+        }
+        val rawTotal = taxEur + statEur + unionEur
+        val clampedTotal = rawTotal.coerceIn(0.0, gross)
+        val netEur = (gross - clampedTotal).coerceAtLeast(0.0)
+
+        return YearlyDeductionEstimate(
+            annualGrossEuros = gross,
+            basePayEuros = safeBase,
+            extrasAndVacationEuros = safeExtras,
+            taxPercent = safeTaxPct,
+            taxEuros = taxEur,
+            includeStatutory = includeStatutory && safeStatPct > 0.0,
+            statutoryPercent = safeStatPct,
+            statutoryEuros = statEur,
+            unionMode = safeMode,
+            unionRateOrFixed = safeUnionVal,
+            unionMonthsCount = if (safeMode == UNION_FEE_MODE_FIXED) safeMonths else 0,
+            unionEuros = unionEur,
+            totalDeductionsEuros = clampedTotal,
+            netEuros = netEur,
+            coveredMonths = coveredMonths.coerceIn(0, 12)
+        )
+    }
+
+    fun formatDeductionPercentCompact(context: Context): String? {
+        val totalDed = getTotalDeductionPercent(context) ?: return null
+        val en = DemoModeHelper.isEnglish(context)
+        return ShiftDomainUtils.formatDecimal(totalDed, en, 1)
+    }
+
+    fun getPaydayDay(context: Context): Int =
+        context.numeronPrefs()
+            .getInt(prefKey(context, PREF_PAYDAY_DAY), PAYDAY_OFF)
+            .coerceIn(PAYDAY_OFF, PAYDAY_MONTH_END)
+
+    fun isPaydayConfigured(context: Context): Boolean = getPaydayDay(context) > PAYDAY_OFF
+
+    fun getPayoutRule(context: Context): String {
+        val raw = context.numeronPrefs()
+            .getString(prefKey(context, PREF_PAYOUT_RULE), PAYOUT_RULE_NEXT_MONTH_PAYDAY)
+        return when (raw) {
+            PAYOUT_RULE_MONTH_END,
+            PAYOUT_RULE_NEXT_PAYDAY_MIN_LAG -> raw
+            else -> PAYOUT_RULE_NEXT_MONTH_PAYDAY
+        }
+    }
+
+    fun savePaydaySettings(
+        context: Context,
+        paydayDay: Int,
+        payoutRule: String = PAYOUT_RULE_NEXT_MONTH_PAYDAY
+    ) {
+        val safeDay = paydayDay.coerceIn(PAYDAY_OFF, PAYDAY_MONTH_END)
+        val safeRule = when (payoutRule) {
+            PAYOUT_RULE_MONTH_END,
+            PAYOUT_RULE_NEXT_PAYDAY_MIN_LAG -> payoutRule
+            else -> PAYOUT_RULE_NEXT_MONTH_PAYDAY
+        }
+        val editor = context.numeronPrefs().edit()
+        val kDay = prefKey(context, PREF_PAYDAY_DAY)
+        val kRule = prefKey(context, PREF_PAYOUT_RULE)
+        if (safeDay <= PAYDAY_OFF) {
+            editor.remove(kDay)
+            editor.remove(kRule)
+        } else {
+            editor.putInt(kDay, safeDay)
+            editor.putString(kRule, safeRule)
+        }
+        editor.apply()
+        invalidateSalaryCache()
+    }
+
+    fun getPeriodPayoutOverrides(context: Context): Map<LocalDate, LocalDate> {
+        val demo = DemoModeHelper.isDemoEnabled(context)
+        synchronized(salaryCacheLock) {
+            val cached = cachedPeriodPayoutOverridesMap
+            if (cached != null && cachedPeriodPayoutOverridesDemo == demo) {
+                return cached
+            }
+        }
+        val raw = context.numeronPrefs()
+            .getString(prefKey(context, PREF_PERIOD_PAYOUT_OVERRIDES_JSON), "")
+            .orEmpty()
+            .trim()
+        val parsed = LinkedHashMap<LocalDate, LocalDate>()
+        if (raw.startsWith("{")) {
+            try {
+                val obj = JSONObject(raw)
+                val keys = obj.keys()
+                while (keys.hasNext()) {
+                    val k = keys.next()
+                    val pStart = try { LocalDate.parse(k) } catch (_: Exception) { continue }
+                    val pDate = try { LocalDate.parse(obj.optString(k, "")) } catch (_: Exception) { continue }
+                    parsed[pStart] = pDate
+                }
+            } catch (_: Exception) {
+            }
+        }
+        synchronized(salaryCacheLock) {
+            cachedPeriodPayoutOverridesDemo = demo
+            cachedPeriodPayoutOverridesMap = parsed
+        }
+        return parsed
+    }
+
+    fun getPeriodPayoutOverride(context: Context, periodStart: LocalDate): LocalDate? =
+        getPeriodPayoutOverrides(context)[periodStart]
+
+    fun savePeriodPayoutOverride(context: Context, periodStart: LocalDate, payoutDate: LocalDate?) {
+        val current = LinkedHashMap(getPeriodPayoutOverrides(context))
+        if (payoutDate == null) {
+            current.remove(periodStart)
+        } else {
+            current[periodStart] = payoutDate
+        }
+        val key = prefKey(context, PREF_PERIOD_PAYOUT_OVERRIDES_JSON)
+        val editor = context.numeronPrefs().edit()
+        if (current.isEmpty()) {
+            editor.remove(key)
+        } else {
+            val obj = JSONObject()
+            for ((k, v) in current.entries.sortedBy { it.key }) {
+                obj.put(k.toString(), v.toString())
+            }
+            editor.putString(key, obj.toString())
+        }
+        editor.apply()
+        invalidateSalaryCache()
+    }
+
+    fun clearPeriodPayoutOverrides(context: Context) {
+        context.numeronPrefs()
+            .edit()
+            .remove(prefKey(context, PREF_PERIOD_PAYOUT_OVERRIDES_JSON))
+            .apply()
+        invalidateSalaryCache()
+    }
+
+    /**
+     * Palauttaa annetun päivän tai sitä edeltävän suomalaisen pankkipäivän
+     * (huomioi viikonloput, viralliset arkipyhät sekä juhannus- ja jouluaaton).
+     */
+    internal fun resolveBusinessDayOnOrBefore(date: LocalDate): LocalDate {
+        var d = date
+        var guard = 0
+        while (guard < 14 &&
+            (d.dayOfWeek == DayOfWeek.SATURDAY ||
+                d.dayOfWeek == DayOfWeek.SUNDAY ||
+                isWeekdayHolidayReductionDate(d))
+        ) {
+            d = d.minusDays(1)
+            guard++
+        }
+        return d
+    }
+
+    internal fun resolvePaydayForMonth(ym: YearMonth, paydayDay: Int): LocalDate? {
+        if (paydayDay <= PAYDAY_OFF) return null
+        val target = if (paydayDay >= PAYDAY_MONTH_END) {
+            ym.atEndOfMonth()
+        } else {
+            ym.atDay(paydayDay.coerceIn(1, ym.lengthOfMonth()))
+        }
+        return resolveBusinessDayOnOrBefore(target)
+    }
+
+    internal fun resolvePeriodPayoutDatePure(
+        periodStart: LocalDate,
+        periodEnd: LocalDate,
+        paydayDay: Int,
+        payoutRule: String,
+        overrides: Map<LocalDate, LocalDate> = emptyMap()
+    ): LocalDate? {
+        if (paydayDay <= PAYDAY_OFF) return null
+        overrides[periodStart]?.let { return it }
+        return when (payoutRule) {
+            PAYOUT_RULE_MONTH_END -> {
+                val earliest = periodEnd.plusDays(PAYOUT_MIN_PROCESSING_LAG_DAYS)
+                val ym = YearMonth.from(earliest)
+                val cand = resolveBusinessDayOnOrBefore(ym.atEndOfMonth())
+                if (cand.isBefore(earliest)) {
+                    resolveBusinessDayOnOrBefore(ym.plusMonths(1).atEndOfMonth())
+                } else {
+                    cand
+                }
+            }
+            PAYOUT_RULE_NEXT_PAYDAY_MIN_LAG -> {
+                val earliest = periodEnd.plusDays(PAYOUT_MIN_PROCESSING_LAG_DAYS)
+                var ym = YearMonth.from(earliest)
+                var cand = resolvePaydayForMonth(ym, paydayDay) ?: return null
+                var step = 0
+                while (cand.isBefore(earliest) && step < 4) {
+                    ym = ym.plusMonths(1)
+                    cand = resolvePaydayForMonth(ym, paydayDay) ?: return null
+                    step++
+                }
+                cand
+            }
+            else -> {
+                val nextYm = YearMonth.from(periodEnd).plusMonths(1)
+                resolvePaydayForMonth(nextYm, paydayDay)
+            }
+        }
+    }
+
+    fun resolvePeriodPayoutDate(
+        context: Context,
+        periodStart: LocalDate,
+        periodEnd: LocalDate
+    ): LocalDate? {
+        val paydayDay = getPaydayDay(context)
+        if (paydayDay <= PAYDAY_OFF) return null
+        return resolvePeriodPayoutDatePure(
+            periodStart = periodStart,
+            periodEnd = periodEnd,
+            paydayDay = paydayDay,
+            payoutRule = getPayoutRule(context),
+            overrides = getPeriodPayoutOverrides(context)
+        )
+    }
+
+    internal fun findPeriodsPaidInMonthPure(
+        targetYm: YearMonth,
+        anchorMonday: LocalDate,
+        paydayDay: Int,
+        payoutRule: String,
+        overrides: Map<LocalDate, LocalDate> = emptyMap()
+    ): List<Pair<LocalDate, LocalDate>> {
+        if (paydayDay <= PAYDAY_OFF) return emptyList()
+        val result = ArrayList<Pair<LocalDate, LocalDate>>(3)
+        val seen = HashSet<LocalDate>()
+        var pStart = ShiftDomainUtils.resolvePeriodRange(targetYm.minusMonths(3).atDay(1), anchorMonday).start
+        val scanLimit = targetYm.atEndOfMonth()
+        while (!pStart.isAfter(scanLimit)) {
+            val pEnd = pStart.plusDays(20)
+            val pDate = resolvePeriodPayoutDatePure(pStart, pEnd, paydayDay, payoutRule, overrides)
+            if (pDate != null && YearMonth.from(pDate) == targetYm && seen.add(pStart)) {
+                result.add(pStart to pEnd)
+            }
+            pStart = pStart.plusDays(21)
+        }
+        // Lisätään myös mahdolliset kauempaa juuri tälle kuulle siirretyt poikkeusjaksot
+        for ((ovStart, ovDate) in overrides) {
+            if (YearMonth.from(ovDate) == targetYm && seen.add(ovStart)) {
+                result.add(ovStart to ovStart.plusDays(20))
+            }
+        }
+        result.sortBy { it.first }
+        return result
+    }
+
+    /**
+     * Selvittää aikavälillä (esim. kalenterikuukausi) ansaittujen lisien arvioidut maksupäivät
+     * 3 viikon jaksojen maksuaikataulun ja jaksokohtaisten poikkeusten perusteella.
+     * Jos dayMap annetaan, mukana näytetään vain jaksot joilla on lisätunteja tai korvauksia
+     * kyseisen aikavälin sisällä.
+     */
+    internal fun resolveAllowancePayoutDatesPure(
+        rangeStart: LocalDate,
+        rangeEnd: LocalDate,
+        anchorMonday: LocalDate,
+        paydayDay: Int,
+        payoutRule: String,
+        overrides: Map<LocalDate, LocalDate> = emptyMap(),
+        dayMap: Map<LocalDate, CalendarDisplayDay>? = null,
+        extraCompDates: Set<LocalDate> = emptySet(),
+        zone: ZoneId = ZoneId.systemDefault()
+    ): List<LocalDate> {
+        if (paydayDay <= PAYDAY_OFF || rangeEnd.isBefore(rangeStart)) return emptyList()
+        val overlapping = ArrayList<Pair<LocalDate, LocalDate>>(4)
+        var pStart = ShiftDomainUtils.resolvePeriodRange(rangeStart, anchorMonday).start
+        while (!pStart.isAfter(rangeEnd)) {
+            val pEnd = pStart.plusDays(20)
+            overlapping.add(pStart to pEnd)
+            pStart = pStart.plusDays(21)
+        }
+        val active = if (dayMap != null) {
+            overlapping.filter { (ps, pe) ->
+                val subStart = if (ps.isBefore(rangeStart)) rangeStart else ps
+                val subEnd = if (pe.isAfter(rangeEnd)) rangeEnd else pe
+                val subSummary = computeRangeAllowances(subStart, subEnd, dayMap, zone)
+                val hasAllow = subSummary.eveningMinutes > 0 ||
+                    subSummary.nightMinutes > 0 ||
+                    subSummary.saturdayMinutes > 0 ||
+                    subSummary.sundayMinutes > 0
+                val hasComp = extraCompDates.any { !it.isBefore(subStart) && !it.isAfter(subEnd) }
+                hasAllow || hasComp
+            }
+        } else {
+            overlapping
+        }
+        val dates = ArrayList<LocalDate>(active.size)
+        for ((ps, pe) in active) {
+            val pd = resolvePeriodPayoutDatePure(ps, pe, paydayDay, payoutRule, overrides)
+            if (pd != null && pd !in dates) {
+                dates.add(pd)
+            }
+        }
+        dates.sort()
+        return dates
+    }
+
+    fun resolveAllowancePayoutDatesForRange(
+        context: Context,
+        rangeStart: LocalDate,
+        rangeEnd: LocalDate,
+        dayMap: Map<LocalDate, CalendarDisplayDay>? = null
+    ): List<LocalDate> {
+        val paydayDay = getPaydayDay(context)
+        if (paydayDay <= PAYDAY_OFF) return emptyList()
+        val compDates = if (dayMap != null) {
+            DayNotesManager.getCompensationsInRange(context, rangeStart, rangeEnd).keys
+        } else {
+            emptySet()
+        }
+        return resolveAllowancePayoutDatesPure(
+            rangeStart = rangeStart,
+            rangeEnd = rangeEnd,
+            anchorMonday = ShiftDomainUtils.resolvePeriodAnchorMonday(context),
+            paydayDay = paydayDay,
+            payoutRule = getPayoutRule(context),
+            overrides = getPeriodPayoutOverrides(context),
+            dayMap = dayMap,
+            extraCompDates = compDates
+        )
+    }
+
+    fun formatPaydayDayLabel(context: Context, paydayDay: Int): String = when {
+        paydayDay <= PAYDAY_OFF -> DemoModeHelper.str(context, R.string.payday_opt_off)
+        paydayDay >= PAYDAY_MONTH_END -> DemoModeHelper.str(context, R.string.payday_opt_month_end)
+        else -> DemoModeHelper.str(context, R.string.payday_opt_day_n, paydayDay)
+    }
+
+    /**
+     * Laskee kuukauden arvioidut palkanmaksut (pääpalkka + mahdolliset erilliset lisäajot)
+     * huomioiden kuluvan kuukauden kiinteän palkan, maksuvuorossa olevien 3 viikon jaksojen
+     * lisät/ylityöt/kertakorvaukset sekä lomapalkan lisäyksen ja lomarahan.
+     */
+    fun computeMonthlyPaydayEstimate(
+        context: Context,
+        targetYm: YearMonth,
+        initialDayMap: Map<LocalDate, CalendarDisplayDay>,
+        vacEst: VacationPayEstimate? = null,
+        vacDaysCount: Int = 0,
+        isBonusPayoutMonth: Boolean = false,
+        initialLoadedMonths: Set<String>? = null
+    ): MonthlyPaydayEstimate? {
+        if (!isSalaryEstimatesActive(context)) return null
+        val paydayDay = getPaydayDay(context)
+        if (paydayDay <= PAYDAY_OFF) return null
+        val mainPayday = resolvePaydayForMonth(targetYm, paydayDay) ?: return null
+        val payoutRule = getPayoutRule(context)
+        val overrides = getPeriodPayoutOverrides(context)
+        val anchor = ShiftDomainUtils.resolvePeriodAnchorMonday(context)
+        val periods = findPeriodsPaidInMonthPure(targetYm, anchor, paydayDay, payoutRule, overrides)
+
+        val mergedDays = LinkedHashMap<LocalDate, CalendarDisplayDay>(initialDayMap.size + 64)
+        val loadedMonths = HashSet<String>()
+        if (initialLoadedMonths != null) {
+            loadedMonths.addAll(initialLoadedMonths)
+        } else {
+            val initialCountsByYm = HashMap<YearMonth, Int>()
+            for (d in initialDayMap.keys) {
+                val ym = YearMonth.from(d)
+                initialCountsByYm[ym] = (initialCountsByYm[ym] ?: 0) + 1
+            }
+            for ((ym, cnt) in initialCountsByYm) {
+                if (cnt >= ym.lengthOfMonth()) {
+                    loadedMonths.add(ym.toString())
+                }
+            }
+        }
+        val neededMonths = LinkedHashSet<YearMonth>()
+        for ((ps, pe) in periods) {
+            neededMonths.add(YearMonth.from(ps))
+            neededMonths.add(YearMonth.from(pe))
+        }
+        val missingMonths = neededMonths.filter { it.toString() !in loadedMonths }
+        if (missingMonths.isNotEmpty()) {
+            val isDemo = DemoModeHelper.isDemoEnabled(context)
+            val demoLazy = lazy { if (isDemo) DemoModeHelper.generateDemoWorkShifts(context) else emptyList() }
+            val fallbackLazy = lazy { if (!isDemo) CalendarSyncHelper.loadCachedShifts(context).orEmpty() else emptyList() }
+            for (ym in missingMonths) {
+                val res = YearDataLoader.loadMonthDetailed(context, ym.year, ym.monthValue, isDemo, demoLazy, fallbackLazy)
+                if (res.data != null && res.data.days.isNotEmpty()) {
+                    mergedDays.putAll(res.data.days)
+                }
+                if (res.hasPrimarySource || (res.data != null && res.data.days.isNotEmpty())) {
+                    loadedMonths.add(ym.toString())
+                }
+            }
+        }
+        mergedDays.putAll(initialDayMap)
+
+        val monthSalary = resolveSalaryForDate(context, targetYm.atEndOfMonth())
+        val monthlySalaryValue = monthSalary
+            ?.takeIf { it.mode == SALARY_MODE_MONTHLY && it.value > 0.0 }
+            ?.value
+        val isMonthlySalary = monthlySalaryValue != null
+        val monthWorkFactor = if (isMonthlySalary) resolveMonthAverageWorkTimeFactor(context, targetYm) else 1.0
+        val monthWorkPct = Math.round(monthWorkFactor * 100.0).toInt().coerceIn(MIN_WORK_TIME_PERCENT, MAX_WORK_TIME_PERCENT)
+        val basePay = if (monthlySalaryValue != null) monthlySalaryValue * monthWorkFactor else 0.0
+        val vacInc = if (isMonthlySalary && vacDaysCount > 0) (vacEst?.vacationIncrementEuros ?: 0.0).coerceAtLeast(0.0) else 0.0
+        val bonusEur = if (isMonthlySalary && isBonusPayoutMonth) (vacEst?.holidayBonusEuros ?: 0.0).coerceAtLeast(0.0) else 0.0
+
+        val byDate = LinkedHashMap<LocalDate, MutableList<PaydayPeriodItem>>()
+        if (basePay > 0.0 || vacInc > 0.0 || bonusEur > 0.0) {
+            byDate[mainPayday] = ArrayList()
+        }
+
+        var anyMissingData = false
+        for ((pStart, pEnd) in periods) {
+            val pDate = resolvePeriodPayoutDatePure(pStart, pEnd, paydayDay, payoutRule, overrides) ?: mainPayday
+            val hasStartMo = YearMonth.from(pStart).toString() in loadedMonths
+            val hasEndMo = YearMonth.from(pEnd).toString() in loadedMonths
+            val pSummary = computeRangeAllowances(pStart, pEnd, mergedDays)
+            val hasData = hasStartMo || hasEndMo || pSummary.shiftCount > 0
+            if (!hasStartMo || !hasEndMo) anyMissingData = true
+
+            val pEuro = if (pSummary.shiftCount > 0) {
+                computeRangeEuroEstimate(
+                    context = context,
+                    startDate = pStart,
+                    endDate = pEnd,
+                    dayMap = mergedDays,
+                    precomputedSummary = pSummary
+                )
+            } else {
+                null
+            }
+            val pComps = DayNotesManager.getCompensationsInRange(context, pStart, pEnd).values.sumOf { it.amountEuros }
+            val pWorkPct = resolveWorkTimePercentForPeriod(context, pStart)
+            val pBal = PeriodBalanceManager.computePeriodBalance(
+                context = context,
+                periodStart = pStart,
+                periodEnd = pEnd,
+                combinedDayMap = mergedDays,
+                availableMonths = loadedMonths
+            )
+            val pOt = if (pSummary.shiftCount > 0) {
+                computePeriodOvertimeEstimate(
+                    periodStart = pStart,
+                    periodEnd = pEnd,
+                    totalWorkedMinutes = pSummary.totalMinutes,
+                    dayMap = mergedDays,
+                    periodBalance = pBal,
+                    hourlyRate = pEuro?.hourlyRate,
+                    workTimePercent = pWorkPct
+                )
+            } else {
+                null
+            }
+            val hourlyBase = if (pEuro?.appliedEntry?.mode == SALARY_MODE_HOURLY) pEuro.basePayEuros else 0.0
+            val item = PaydayPeriodItem(
+                periodStart = pStart,
+                periodEnd = pEnd,
+                payoutDate = pDate,
+                isOverridden = overrides.containsKey(pStart),
+                hourlyBasePayEuros = hourlyBase,
+                allowanceEuros = pEuro?.totalAllowanceEuros ?: 0.0,
+                compensationEuros = pComps,
+                additionalWorkCashEuros = pOt?.additionalWorkCashEuros ?: 0.0,
+                overtimeCashEuros = pOt?.totalCashEuros ?: 0.0,
+                shiftCount = pSummary.shiftCount,
+                hasShiftData = hasData,
+                totalMinutes = pSummary.totalMinutes
+            )
+            byDate.getOrPut(pDate) { ArrayList() }.add(item)
+        }
+
+        val groups = ArrayList<PaydayPayoutGroup>(byDate.size)
+        for ((pDate, pItems) in byDate.toSortedMap()) {
+            val isMain = (pDate == mainPayday)
+            val grpBase = if (isMain) basePay else 0.0
+            val grpVac = if (isMain) vacInc else 0.0
+            val grpBonus = if (isMain) bonusEur else 0.0
+            val grpGross = grpBase + pItems.sumOf { it.totalEuros } + grpVac + grpBonus
+            if (grpGross <= 0.0 && pItems.isEmpty()) continue
+            val fixedUnion = if (isMain) getUnionFeeFixedMonthlyEuros(context) else 0.0
+            val grpNet = if (grpGross > 0.0) {
+                if (isMain) estimateMonthlyNetEuros(context, grpGross) else estimateNetEuros(context, grpGross)
+            } else {
+                null
+            }
+            val dedLabel = if (grpNet != null) formatDeductionPercentCompact(context) else null
+            val periodsWorkedMins = pItems.sumOf { it.totalMinutes }
+            var grpBaseHourly: Double? = null
+            var grpEffHourly: Double? = null
+            var grpBoostPct = 0
+            if (isMain && grpBase > 0.0 && monthSalary != null) {
+                val baseH = entryHourlyRate(monthSalary)
+                if (baseH > 0.0 && periodsWorkedMins > 0) {
+                    val workedH = periodsWorkedMins / 60.0
+                    val regularExtras = pItems.sumOf { it.allowanceEuros + it.compensationEuros }
+                    val effH = baseH + (regularExtras / workedH)
+                    grpBaseHourly = baseH
+                    grpEffHourly = effH
+                    grpBoostPct = Math.round(((effH - baseH) / baseH) * 100.0).toInt().coerceAtLeast(0)
+                }
+            } else if (grpBase <= 0.0) {
+                val hourlyItems = pItems.filter { it.hourlyBasePayEuros > 0.0 && it.totalMinutes > 0 }
+                val hourlyWorkedMins = hourlyItems.sumOf { it.totalMinutes }
+                if (hourlyWorkedMins > 0) {
+                    val workedH = hourlyWorkedMins / 60.0
+                    val hourlyBaseSum = hourlyItems.sumOf { it.hourlyBasePayEuros }
+                    val hourlyExtrasSum = hourlyItems.sumOf { it.allowanceEuros + it.compensationEuros }
+                    val baseH = hourlyBaseSum / workedH
+                    val effH = baseH + (hourlyExtrasSum / workedH)
+                    if (baseH > 0.0) {
+                        grpBaseHourly = baseH
+                        grpEffHourly = effH
+                        grpBoostPct = Math.round(((effH - baseH) / baseH) * 100.0).toInt().coerceAtLeast(0)
+                    }
+                }
+            }
+            groups.add(
+                PaydayPayoutGroup(
+                    payoutDate = pDate,
+                    isMainPayday = isMain,
+                    basePayEuros = grpBase,
+                    workTimePercent = monthWorkPct,
+                    periods = pItems,
+                    vacationIncrementEuros = grpVac,
+                    holidayBonusEuros = grpBonus,
+                    grossEuros = grpGross,
+                    netEuros = grpNet,
+                    deductionPercentLabel = dedLabel,
+                    fixedMonthlyFeeApplied = if (grpNet != null) fixedUnion else 0.0,
+                    baseHourlyRate = grpBaseHourly,
+                    effectiveHourlyRate = grpEffHourly,
+                    hourlyBoostPercent = grpBoostPct
+                )
+            )
+        }
+        if (groups.isEmpty()) return null
+        return MonthlyPaydayEstimate(
+            targetMonth = targetYm,
+            payoutRule = payoutRule,
+            groups = groups,
+            anyMissingPeriodData = anyMissingData
+        )
     }
 
     private fun getStoredDefaultWorkTimePercentRaw(context: Context): Int {
@@ -704,6 +1553,15 @@ object ShiftAllowanceHelper {
         context.numeronPrefs()
             .edit()
             .remove(prefKey(context, PREF_PERIOD_WORK_PERCENT_JSON))
+            .remove(prefKey(context, PREF_PAYDAY_DAY))
+            .remove(prefKey(context, PREF_PAYOUT_RULE))
+            .remove(prefKey(context, PREF_PERIOD_PAYOUT_OVERRIDES_JSON))
+            .remove(prefKey(context, PREF_WORK_PERCENT_HISTORY_JSON))
+            .remove(prefKey(context, PREF_DISMISSED_WORK_PCT_HINTS))
+            .remove(prefKey(context, PREF_TAX_PERCENT))
+            .remove(prefKey(context, PREF_INCLUDE_STATUTORY))
+            .remove(prefKey(context, PREF_STATUTORY_PERCENT))
+            .remove(prefKey(context, PREF_UNION_FEE_PERCENT))
             .apply()
         invalidateSalaryCache()
     }
@@ -895,6 +1753,29 @@ object ShiftAllowanceHelper {
         if (getPeriodWorkPercentOverride(context, periodStart) != null) return null
         if (isWorkPercentHintDismissed(context, periodStart)) return null
 
+        return detectPeriodWorkPercentMismatchPure(
+            periodStart = periodStart,
+            periodEnd = periodEnd,
+            totalWorkedMinutes = totalWorkedMinutes,
+            configuredPercent = resolveBaseWorkTimePercentForDate(context, periodStart),
+            dayMap = dayMap,
+            periodBalance = periodBalance,
+            availableMonths = availableMonths
+        )
+    }
+
+    internal fun detectPeriodWorkPercentMismatchPure(
+        periodStart: LocalDate,
+        periodEnd: LocalDate,
+        totalWorkedMinutes: Int,
+        configuredPercent: Int,
+        dayMap: Map<LocalDate, CalendarDisplayDay>,
+        periodBalance: PeriodBalanceResult? = null,
+        availableMonths: Set<String>? = null
+    ): PeriodWorkPercentMismatch? {
+        if (ChronoUnit.DAYS.between(periodStart, periodEnd) != 20L) return null
+        if (totalWorkedMinutes <= 0) return null
+
         if (availableMonths != null) {
             val startYmKey = YearMonth.from(periodStart).toString()
             val endYmKey = YearMonth.from(periodEnd).toString()
@@ -931,18 +1812,14 @@ object ShiftAllowanceHelper {
             .coerceAtLeast(0)
         if (fullTimeNorm < 30 * 60) return null
 
-        val usePlannedSnapshot = periodBalance != null && periodBalance.plannedMinutes > 0
-        val referenceMinutes = if (usePlannedSnapshot) periodBalance!!.plannedMinutes else totalWorkedMinutes
-        val configuredPct = resolveBaseWorkTimePercentForDate(context, periodStart)
+        val plannedMins = periodBalance?.plannedMinutes ?: 0
+        val usePlannedSnapshot = plannedMins > 0
+        val referenceMinutes = if (usePlannedSnapshot) plannedMins else totalWorkedMinutes
+        val configuredPct = configuredPercent.coerceIn(MIN_WORK_TIME_PERCENT, MAX_WORK_TIME_PERCENT)
         val expectedMinutes = Math.round(fullTimeNorm * (configuredPct / 100.0)).toInt()
         val diffMinutes = referenceMinutes - expectedMinutes
 
-        // Jos jaksolla on kokopäiväinen muu poissaolo (esim. lomaraha-, hoito-, opinto- tai sairausloma)
-        // tai poissaolo ilman alkuperäistä julkaisusuunnitelmaa ja tunnit jäävät alle normin,
-        // syynä on todennäköisesti poissaolo eikä työaikaprosentin muutos.
         if (diffMinutes < 0 && (hasFullDayOtherAbsence || (!usePlannedSnapshot && hasAnyOtherAbsence))) return null
-
-        // Vaaditaan vähintään 10 h ero ja vähintään 10 %-yksikön poikkeama (välttää yhden lisävuoron hälyt)
         if (abs(diffMinutes) < 10 * 60) return null
 
         val rawPct = Math.round((referenceMinutes.toDouble() / fullTimeNorm.toDouble()) * 100.0).toInt()
@@ -1054,10 +1931,7 @@ object ShiftAllowanceHelper {
         val kVal = prefKey(context, PREF_SALARY_VALUE)
         val kDiv = prefKey(context, PREF_MONTHLY_DIVISOR)
         val kHist = prefKey(context, PREF_SALARY_HISTORY)
-        editor.putString(kMode, safeMode)
-        editor.putInt(kDiv, safeDiv)
         if (value > 0.0 && value.isFinite()) {
-            editor.putString(kVal, String.format(Locale.US, "%.2f", value))
             val updatedHistory = if (applyToOlder) {
                 listOf(SalaryHistoryEntry(EPOCH_DATE, safeMode, value, safeDiv))
             } else {
@@ -1067,8 +1941,15 @@ object ShiftAllowanceHelper {
                 kept.add(SalaryHistoryEntry(cutoff, safeMode, value, safeDiv))
                 kept.sortedBy { it.effectiveFrom }
             }
+            val activeLegacy = updatedHistory.lastOrNull { !it.effectiveFrom.isAfter(LocalDate.now()) }
+                ?: updatedHistory.first()
+            editor.putString(kMode, activeLegacy.mode)
+            editor.putInt(kDiv, activeLegacy.monthlyDivisor)
+            editor.putString(kVal, String.format(Locale.US, "%.2f", activeLegacy.value))
             editor.putString(kHist, serializeHistory(updatedHistory))
         } else {
+            editor.putString(kMode, safeMode)
+            editor.putInt(kDiv, safeDiv)
             editor.remove(kVal)
             editor.remove(kHist)
         }
@@ -1115,12 +1996,24 @@ object ShiftAllowanceHelper {
         context.numeronPrefs()
             .edit()
             .putBoolean(prefKey(context, PREF_ESTIMATES_ENABLED), false)
+            .remove(prefKey(context, PREF_SALARY_MODE))
             .remove(prefKey(context, PREF_SALARY_VALUE))
+            .remove(prefKey(context, PREF_MONTHLY_DIVISOR))
             .remove(prefKey(context, PREF_SALARY_HISTORY))
             .remove(prefKey(context, PREF_HOLIDAY_BONUS_MODE))
             .remove(prefKey(context, PREF_HOLIDAY_BONUS_MONTH))
             .remove(prefKey(context, PREF_WORK_TIME_PERCENT))
             .remove(prefKey(context, PREF_PERIOD_WORK_PERCENT_JSON))
+            .remove(prefKey(context, PREF_WORK_PERCENT_HISTORY_JSON))
+            .remove(prefKey(context, PREF_DISMISSED_WORK_PCT_HINTS))
+            .remove(prefKey(context, PREF_PAYDAY_DAY))
+            .remove(prefKey(context, PREF_PAYOUT_RULE))
+            .remove(prefKey(context, PREF_PERIOD_PAYOUT_OVERRIDES_JSON))
+            .remove(prefKey(context, PREF_TAX_PERCENT))
+            .remove(prefKey(context, PREF_INCLUDE_STATUTORY))
+            .remove(prefKey(context, PREF_STATUTORY_PERCENT))
+            .remove(prefKey(context, PREF_UNION_FEE_PERCENT))
+            .remove(prefKey(context, PREF_UNION_FEE_MODE))
             .apply()
         invalidateSalaryCache()
     }
@@ -1130,6 +2023,174 @@ object ShiftAllowanceHelper {
         val history = getSalaryHistory(context)
         if (history.isEmpty()) return null
         return history.lastOrNull { !it.effectiveFrom.isAfter(date) } ?: history.first()
+    }
+
+    internal fun resolveSalaryBasisForRange(
+        history: List<SalaryHistoryEntry>,
+        rangeStart: LocalDate,
+        rangeEnd: LocalDate,
+        today: LocalDate = LocalDate.now()
+    ): SalaryBasisInfo? {
+        if (history.isEmpty() || rangeEnd.isBefore(rangeStart)) return null
+        val sorted = history.sortedBy { it.effectiveFrom }
+        val startIdx = sorted.indexOfLast { !it.effectiveFrom.isAfter(rangeStart) }.let { if (it >= 0) it else 0 }
+        val endIdx = sorted.indexOfLast { !it.effectiveFrom.isAfter(rangeEnd) }.let { if (it >= 0) it else 0 }
+        val safeEndIdx = maxOf(startIdx, endIdx)
+
+        val slices = ArrayList<SalaryBasisSlice>(safeEndIdx - startIdx + 1)
+        for (idx in startIdx..safeEndIdx) {
+            slices.add(
+                SalaryBasisSlice(
+                    entry = sorted[idx],
+                    validUntilExclusive = sorted.getOrNull(idx + 1)?.effectiveFrom
+                )
+            )
+        }
+        val firstMonthStart = today.withDayOfMonth(1)
+        val spanDays = ChronoUnit.DAYS.between(rangeStart, rangeEnd)
+        val isHistorical = rangeEnd.isBefore(firstMonthStart) ||
+            (spanDays > 60L && rangeStart.isBefore(firstMonthStart))
+        val firstEntry = slices.first().entry
+        val unboundedOrLater = firstEntry.effectiveFrom == EPOCH_DATE ||
+            firstEntry.effectiveFrom.isAfter(rangeStart)
+
+        return SalaryBasisInfo(
+            slices = slices,
+            isHistoricalRange = isHistorical,
+            hasUnboundedOrLaterStart = unboundedOrLater
+        )
+    }
+
+    private fun formatSalaryEntryAmount(entry: SalaryHistoryEntry, en: Boolean): String {
+        val amt = formatEuros(entry.value, en)
+        return if (entry.mode == SALARY_MODE_HOURLY) {
+            "$amt/h"
+        } else {
+            "$amt/${if (en) "mo" else "kk"}"
+        }
+    }
+
+    /**
+     * Palauttaa vanhoihin laskelmiin (ja palkankorotuksen ylittäville aikaväleille) selkeän
+     * ilmoituksen siitä, minkä aikaisella palkalla arvio on laskettu ja milloin vanha laskelma
+     * ei välttämättä huomioi aiempia palkankorotuksia.
+     */
+    fun resolveSalaryBasisNotice(
+        context: Context,
+        rangeStart: LocalDate,
+        rangeEnd: LocalDate,
+        today: LocalDate = LocalDate.now()
+    ): SalaryBasisNotice? {
+        if (!isSalaryEstimatesEnabled(context)) return null
+        val info = resolveSalaryBasisForRange(getSalaryHistory(context), rangeStart, rangeEnd, today)
+            ?: return null
+        val en = DemoModeHelper.isEnglish(context)
+        val fmt = ShiftDomainUtils.FMT_DATE_SINGLE
+        val taxSuffix = if (info.isHistoricalRange && getTotalDeductionPercent(context) != null) {
+            " ${DemoModeHelper.str(context, R.string.salary_basis_tax_caveat_suffix)}"
+        } else {
+            ""
+        }
+
+        if (info.slices.size > 1) {
+            val parts = info.slices.map { slice ->
+                val amt = formatSalaryEntryAmount(slice.entry, en)
+                when {
+                    slice.entry.effectiveFrom == EPOCH_DATE && slice.validUntilExclusive != null ->
+                        DemoModeHelper.str(
+                            context,
+                            R.string.salary_basis_part_before,
+                            amt,
+                            slice.validUntilExclusive.format(fmt)
+                        )
+                    slice.entry.effectiveFrom == EPOCH_DATE -> amt
+                    else ->
+                        DemoModeHelper.str(
+                            context,
+                            R.string.salary_basis_part_from,
+                            amt,
+                            slice.entry.effectiveFrom.format(fmt)
+                        )
+                }
+            }
+            val joined = parts.joinToString(" → ")
+            val warn = info.isHistoricalRange && info.hasUnboundedOrLaterStart
+            val msg = if (warn) {
+                DemoModeHelper.str(context, R.string.salary_basis_multi_warn, joined)
+            } else {
+                DemoModeHelper.str(context, R.string.salary_basis_multi_info, joined)
+            }
+            return SalaryBasisNotice(text = "$msg$taxSuffix", isWarning = warn)
+        }
+
+        val slice = info.slices.first()
+        val entry = slice.entry
+        val amt = formatSalaryEntryAmount(entry, en)
+        val untilExcl = slice.validUntilExclusive
+
+        if (!info.isHistoricalRange) {
+            if (entry.effectiveFrom != EPOCH_DATE && rangeStart.isBefore(entry.effectiveFrom)) {
+                return SalaryBasisNotice(
+                    text = DemoModeHelper.str(
+                        context,
+                        R.string.salary_basis_from_warn,
+                        entry.effectiveFrom.format(fmt),
+                        amt
+                    ),
+                    isWarning = true
+                )
+            }
+            return null
+        }
+
+        val baseNotice = when {
+            entry.effectiveFrom == EPOCH_DATE && untilExcl == null -> SalaryBasisNotice(
+                text = DemoModeHelper.str(context, R.string.salary_basis_current_warn, amt),
+                isWarning = true
+            )
+            entry.effectiveFrom == EPOCH_DATE && untilExcl != null -> SalaryBasisNotice(
+                text = DemoModeHelper.str(
+                    context,
+                    R.string.salary_basis_before_warn,
+                    untilExcl.format(fmt),
+                    amt
+                ),
+                isWarning = true
+            )
+            rangeStart.isBefore(entry.effectiveFrom) -> SalaryBasisNotice(
+                text = DemoModeHelper.str(
+                    context,
+                    R.string.salary_basis_from_warn,
+                    entry.effectiveFrom.format(fmt),
+                    amt
+                ),
+                isWarning = true
+            )
+            untilExcl != null -> SalaryBasisNotice(
+                text = DemoModeHelper.str(
+                    context,
+                    R.string.salary_basis_window_info,
+                    entry.effectiveFrom.format(fmt),
+                    untilExcl.minusDays(1).format(fmt),
+                    amt
+                ),
+                isWarning = false
+            )
+            else -> SalaryBasisNotice(
+                text = DemoModeHelper.str(
+                    context,
+                    R.string.salary_basis_from_info,
+                    entry.effectiveFrom.format(fmt),
+                    amt
+                ),
+                isWarning = false
+            )
+        }
+        return if (taxSuffix.isNotEmpty()) {
+            baseNotice.copy(text = "${baseNotice.text}$taxSuffix")
+        } else {
+            baseNotice
+        }
     }
 
     private fun entryHourlyRate(entry: SalaryHistoryEntry): Double =
@@ -1205,13 +2266,17 @@ object ShiftAllowanceHelper {
         var weightedRateSum = 0.0
         var weightedMinutes = 0
 
+        var histIdx = 0
         var d = startDate
         while (!d.isAfter(endDate)) {
+            while (histIdx + 1 < history.size && !history[histIdx + 1].effectiveFrom.isAfter(d)) {
+                histIdx++
+            }
             val day = dayMap[d]
             if (day != null && day.shifts.isNotEmpty()) {
                 val daySummary = computeRangeAllowances(d, d, dayMap, zone)
                 if (daySummary.totalMinutes > 0) {
-                    val entry = history.lastOrNull { !it.effectiveFrom.isAfter(d) } ?: history.first()
+                    val entry = history[histIdx]
                     val r = entryHourlyRate(entry)
                     evEur += (daySummary.eveningMinutes / 60.0) * r * RATE_EVENING
                     niEur += (daySummary.nightMinutes / 60.0) * r * RATE_NIGHT
@@ -1232,10 +2297,14 @@ object ShiftAllowanceHelper {
             val overrides = getPeriodWorkPercentOverrides(context)
             val workHistory = getWorkTimeHistory(context)
             val anchor = if (overrides.isNotEmpty()) ShiftDomainUtils.resolvePeriodAnchorMonday(context) else null
+            var hHistIdx = 0
             var hd = startDate
             while (!hd.isAfter(endDate)) {
+                while (hHistIdx + 1 < history.size && !history[hHistIdx + 1].effectiveFrom.isAfter(hd)) {
+                    hHistIdx++
+                }
                 if (isWeekdayHolidayReductionDate(hd)) {
-                    val hEntry = history.lastOrNull { !it.effectiveFrom.isAfter(hd) } ?: history.first()
+                    val hEntry = history[hHistIdx]
                     if (hEntry.mode == SALARY_MODE_MONTHLY) {
                         val basePct = resolveBasePercentFromHistory(workHistory, defPct, hd)
                         val pct = if (anchor != null) {

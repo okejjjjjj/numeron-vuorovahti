@@ -88,8 +88,7 @@ internal object SettingsCalendarTabBuilder {
         initialSyncCalendar: Boolean,
         defaultMorningRgb: Int,
         defaultEveningRgb: Int,
-        defaultNightRgb: Int,
-        onSalaryChanged: () -> Unit = {}
+        defaultNightRgb: Int
     ): SettingsCalendarTabResult {
         val (themeInfoBg, themeInfoBd, themeInfoFg) = ui.infoColors
 
@@ -819,45 +818,11 @@ internal object SettingsCalendarTabBuilder {
         otherDetailsContainer.addView(homeUnitChipsBox)
         displayCard.addView(otherDetailsContainer)
 
-        val salaryCard = ui.createSectionCard(secCal, DemoModeHelper.str(context, R.string.settings_salary_section_title))
-        val tvSalarySummary = TextView(context).apply {
-            textSize = 13.5f
-            setTypeface(typeface, Typeface.BOLD)
-            UiStyleHelper.applyTabularNums(this)
-        }
-        val tvSalaryHint = TextView(context).apply {
-            text = DemoModeHelper.str(context, R.string.settings_salary_section_sub)
-            setTextColor(ui.mutedTextColor)
-            textSize = 12f
-            setPadding(0, context.dp(3), 0, 0)
-        }
-        fun refreshSalaryCardStatus() {
-            val active = ShiftAllowanceHelper.isSalaryEstimatesActive(context)
-            tvSalarySummary.text = ShiftAllowanceHelper.formatSettingsSummary(context)
-            tvSalarySummary.setTextColor(if (active) ui.posTextColor else ui.mutedTextColor)
-        }
-        refreshSalaryCardStatus()
-        salaryCard.addView(tvSalarySummary)
-        salaryCard.addView(tvSalaryHint)
-        val btnOpenSalary = Button(context).apply {
-            text = DemoModeHelper.str(context, R.string.settings_salary_open_btn)
-            ui.styleButton(this, ui.themeBtnHex, ui.themeBorderHex, ui.themeAccent)
-            setOnClickListener {
-                UiStyleHelper.performTickHaptic(it)
-                SalarySettingsSheet.show(context) {
-                    refreshSalaryCardStatus()
-                    onSalaryChanged()
-                }
-            }
-        }
-        salaryCard.addView(btnOpenSalary)
-
         secCal.removeAllViews()
         secCal.addView(calActionsCard)
         secCal.addView(calCard)
         secCal.addView(conflictCard)
         secCal.addView(displayCard)
-        secCal.addView(salaryCard)
         secCal.addView(colorsCard)
 
         return SettingsCalendarTabResult(

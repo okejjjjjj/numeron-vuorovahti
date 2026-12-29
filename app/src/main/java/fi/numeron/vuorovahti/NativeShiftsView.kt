@@ -382,7 +382,9 @@ class NativeShiftsView(
         )
         monthSummaryCard.setOnClickListener {
             val summary = lastMonthAllowance
-            if (summary == null && lastMonthRequestCount <= 0 && !lastMonthCanShowVacEstimate) {
+            val canShowPaydayEst = ShiftAllowanceHelper.isSalaryEstimatesActive(context) &&
+                ShiftAllowanceHelper.isPaydayConfigured(context)
+            if (summary == null && lastMonthRequestCount <= 0 && !lastMonthCanShowVacEstimate && !canShowPaydayEst) {
                 return@setOnClickListener
             }
             val mName = getMonthsFull(context)[displayedMonth.monthValue - 1]
@@ -1123,7 +1125,7 @@ class NativeShiftsView(
         }
     }
 
-    private fun schedulePartialAbsenceTimeEnrichment(ym: YearMonth, data: MonthDisplayData?) {
+    private fun schedulePartialAbsenceTimeEnrichment(data: MonthDisplayData?) {
         if (data == null || DemoModeHelper.isDemoEnabled(context)) return
         if (UrlNormalizer.getSavedBaseUrl(context).isBlank()) return
         val candidateWeeks = LinkedHashSet<LocalDate>()
@@ -1247,7 +1249,7 @@ class NativeShiftsView(
                         precomputedPeriodBalances = prep.second.second
                         renderCalendarGridIfChanged()
                         scheduleNextMonthPrefetch(ym)
-                        schedulePartialAbsenceTimeEnrichment(ym, memEntry.first)
+                        schedulePartialAbsenceTimeEnrichment(memEntry.first)
                     }
                 }
                 return
@@ -1362,7 +1364,7 @@ class NativeShiftsView(
                         return@launch
                     }
                     scheduleNextMonthPrefetch(ym)
-                    schedulePartialAbsenceTimeEnrichment(ym, parsed)
+                    schedulePartialAbsenceTimeEnrichment(parsed)
 
                     val syncEnabled = context.numeronPrefs()
                         .getBoolean(PrefKeys.SYNC_CALENDAR_ENABLED, false)
@@ -1813,6 +1815,10 @@ class NativeShiftsView(
         val monthStart = displayedMonth.atDay(1)
         val monthEnd = displayedMonth.atEndOfMonth()
         val combinedMap = buildCombinedDayMap()
+        val loadedMonths = LinkedHashSet<String>().apply {
+            if (currentMonthLoaded) add(displayedMonth.toString())
+            addAll(adjacentLoadedMonths)
+        }
         ShiftSummaryCardsHelper.showAllowanceBottomSheet(
             context = context,
             periodTitle = periodTitle,
@@ -1828,7 +1834,8 @@ class NativeShiftsView(
             onDismissReturn = onDismissReturn,
             onSalaryUpdated = {
                 renderCalendarGridIfChanged(forceRender = true)
-            }
+            },
+            initialLoadedMonths = loadedMonths
         )
     }
 

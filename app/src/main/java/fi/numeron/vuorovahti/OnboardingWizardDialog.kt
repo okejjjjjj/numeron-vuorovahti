@@ -119,16 +119,20 @@ internal object OnboardingWizardDialog {
 
         val dialogScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
         var isDialogDismissed = false
+        var completedWizard = false
         var currentStep = startStep.coerceIn(STEP_WELCOME, STEP_FINISH)
         var testCredsJob: Job? = null
         var quickUnitPrefetchJob: Job? = null
+        var requestsPrefetchJob: Job? = null
         var lastLoadedHomeUnits: List<String> = emptyList()
         var triggerHomeUnitPrefetch: () -> Unit = {}
+        var triggerRequestsPrefetch: () -> Unit = {}
         var credentialsSavedReal = !DemoModeHelper.isDemoEnabled(context) &&
             UrlNormalizer.getSavedBaseUrl(context).isNotEmpty()
         var existingSavedUser = ""
         var existingSavedPass = ""
         var lastSavedAuthTriple: Triple<String, String, String>? = null
+        var lastVerifiedAuthTriple: Triple<String, String, String>? = null
         var demoExitCleanupInFlight = false
         var pendingAfterDemoExit: (() -> Unit)? = null
         var pastFetchStartedInWizard = ShiftSyncCoordinator.isPastHistoryFetchRunning()
@@ -680,6 +684,7 @@ internal object OnboardingWizardDialog {
                         pending.invoke()
                     } else if (!isDialogDismissed) {
                         triggerHomeUnitPrefetch()
+                        triggerRequestsPrefetch()
                     }
                 }
             }
@@ -687,46 +692,28 @@ internal object OnboardingWizardDialog {
             return true
         }
 
-        val btnTestCreds = Button(context).apply {
-            text = DemoModeHelper.str(context, R.string.onb_btn_test_save_conn)
-            ui.styleButton(this, themeInfoBg, themeInfoBd, themeInfoFg)
-            setOnClickListener {
-                UiStyleHelper.performTickHaptic(it)
-                hideSoftKeyboard()
-                val rawOrg = editOrg.text.toString().trim()
-                val normUrl = UrlNormalizer.normalizeOrgUrl(rawOrg)
-                val user = editUser.text.toString().trim()
-                val typedPass = editPass.text.toString()
-                val pass = if (typedPass.isNotEmpty()) typedPass else existingSavedPass
-                tvTestStatus.visibility = View.VISIBLE
-                if (normUrl.isEmpty() || UrlNormalizer.isDemoInput(rawOrg)) {
-                    tvTestStatus.setTextColor(ui.negTextColor)
-                    tvTestStatus.text = DemoModeHelper.str(context, R.string.ui_ced5f25c)
-                    return@setOnClickListener
-                }
-                if (user.isEmpty() || pass.isEmpty()) {
-                    tvTestStatus.setTextColor(ui.negTextColor)
-                    tvTestStatus.text = DemoModeHelper.str(context, R.string.ui_4d22b341)
-                    return@setOnClickListener
-                }
-                isEnabled = false
-                tvTestStatus.setTextColor(ui.accentColor)
-                tvTestStatus.text = DemoModeHelper.str(context, R.string.auth_testing_url, normUrl)
-                testCredsJob?.cancel()
-                testCredsJob = SettingsSystemHelper.testCredentialsAsync(context, normUrl, user, pass) { success, msg ->
-                    if (isDialogDismissed) return@testCredentialsAsync
-                    isEnabled = true
-                    tvTestStatus.setTextColor(if (success) ui.posTextColor else ui.negTextColor)
-                    tvTestStatus.text = msg
-                    if (success) {
-                        if (persistCredentialsNow()) {
-                            triggerHomeUnitPrefetch()
-                        }
+        triggerRequestsPrefetch = {
+            if (credentialsSavedReal && !demoExitCleanupInFlight && requestsPrefetchJob?.isActive != true) {
+                val appCtx = context.applicationContext
+                val epoch = SessionCookieStore.sessionEpoch
+                requestsPrefetchJob = AppCoroutines.launchIo {
+                    if (DemoModeHelper.isDemoEnabled(appCtx) || SessionCookieStore.sessionEpoch != epoch) {
+                        return@launchIo
+                    }
+                    try {
+                        NumeronRequestsApi.fetchRequests(appCtx, "active")
+                    } catch (_: Throwable) {
+                    }
+                    if (DemoModeHelper.isDemoEnabled(appCtx) || SessionCookieStore.sessionEpoch != epoch) {
+                        return@launchIo
+                    }
+                    try {
+                        NumeronRequestsApi.prefetchNewRequestFormTemplate(appCtx)
+                    } catch (_: Throwable) {
                     }
                 }
             }
         }
-        authCard.addView(btnTestCreds)
         authCard.addView(tvTestStatus)
 
         authCard.addView(
@@ -909,6 +896,7 @@ internal object OnboardingWizardDialog {
         val calCard = ui.createSectionCard(step3, DemoModeHelper.str(context, R.string.ui_63a55a53))
         val initSyncCal = prefs.getBoolean(PrefKeys.SYNC_CALENDAR_ENABLED, false)
         val calDetailsContainer = ui.createCollapsibleContainer(initSyncCal)
+        var refreshCalPermUi: () -> Unit = {}
         val switchSyncCal = ui.createToggleRow(
             parent = calCard,
             title = DemoModeHelper.str(context, R.string.ui_1d9f2dec),
@@ -916,6 +904,7 @@ internal object OnboardingWizardDialog {
             initialChecked = initSyncCal
         ) { enabled ->
             ui.animateCollapsibleSection(calDetailsContainer, enabled)
+            refreshCalPermUi()
         }
 
         var availableCalendars: List<CalendarOption> = emptyList()
@@ -1017,8 +1006,6 @@ internal object OnboardingWizardDialog {
                 }
             }
         }
-        calDetailsContainer.addView(btnGrantCalPerm)
-
         calDetailsContainer.addView(ui.createLabel(DemoModeHelper.str(context, R.string.ui_63968ae1)))
         val editUserTag = EditText(context).apply {
             hint = DemoModeHelper.str(context, R.string.ui_f834a166)
@@ -1035,7 +1022,10 @@ internal object OnboardingWizardDialog {
             title = DemoModeHelper.str(context, R.string.settings_conflict_toggle_title),
             subtitle = DemoModeHelper.str(context, R.string.settings_conflict_toggle_sub),
             initialChecked = prefs.getBoolean(PrefKeys.CONFLICT_CALENDAR_CHECK_ENABLED, false)
-        )
+        ) {
+            refreshCalPermUi()
+        }
+        calCard.addView(btnGrantCalPerm)
 
         val displayCard = ui.createSectionCard(step3, DemoModeHelper.str(context, R.string.ui_5715babd))
         val initPeriods = prefs.getBoolean(PrefKeys.SHOW_SHIFT_PERIODS, true)
@@ -1063,7 +1053,7 @@ internal object OnboardingWizardDialog {
             initialChecked = prefs.getBoolean(PrefKeys.SHOW_FINNISH_HOLIDAYS, true)
         )
 
-        val initHighlightOther = DemoModeHelper.isHighlightOtherLocationEnabled(context)
+        val initHighlightOther = prefs.getBoolean(PrefKeys.HIGHLIGHT_OTHER_LOCATION_SHIFTS, false)
         val homeUnitContainer = ui.createCollapsibleContainer(initHighlightOther)
         val switchHighlightOther = ui.createToggleRow(
             parent = displayCard,
@@ -1074,9 +1064,14 @@ internal object OnboardingWizardDialog {
             ui.animateCollapsibleSection(homeUnitContainer, enabled)
         }
         homeUnitContainer.addView(ui.createLabel(DemoModeHelper.str(context, R.string.ui_c31d1f3f)))
+        val initRealHomeUnit = prefs.getString(PrefKeys.HOME_UNIT_NAME, "").orEmpty().trim().let { saved ->
+            val demoFi = DemoModeHelper.strByLang(context, false, R.string.ui_121a8b54)
+            val demoEn = DemoModeHelper.strByLang(context, true, R.string.ui_121a8b54)
+            if (saved.equals(demoFi, ignoreCase = true) || saved.equals(demoEn, ignoreCase = true)) "" else saved
+        }
         val editHomeUnit = EditText(context).apply {
             hint = DemoModeHelper.str(context, R.string.ui_3bf6949d)
-            setText(DemoModeHelper.resolveHomeUnitName(context))
+            setText(initRealHomeUnit)
             inputType = InputType.TYPE_CLASS_TEXT
             isSingleLine = true
             ui.styleEditText(this)
@@ -1201,7 +1196,7 @@ internal object OnboardingWizardDialog {
             dialogScope.launch {
                 val suggestedUnits = withContext(Dispatchers.IO) {
                     val locations = ArrayList<String>()
-                    if (credentialsSavedReal || DemoModeHelper.isDemoEnabled(appCtx)) {
+                    if (credentialsSavedReal && !DemoModeHelper.isDemoEnabled(appCtx) && !demoExitCleanupInFlight) {
                         val srcShifts = ShiftDomainUtils.loadCachedOrDemoWorkShifts(appCtx)
                         for (sh in srcShifts) {
                             if (!sh.isAllDayLeave && sh.location.isNotBlank()) {
@@ -1275,10 +1270,19 @@ internal object OnboardingWizardDialog {
         }
         triggerHomeUnitPrefetch = ::prefetchHomeUnitSuggestionsNow
 
+        fun updateCalPermButtonVisibility() {
+            val hasRead = ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CALENDAR) == PackageManager.PERMISSION_GRANTED
+            val hasWrite = ContextCompat.checkSelfPermission(context, Manifest.permission.WRITE_CALENDAR) == PackageManager.PERMISSION_GRANTED
+            val needsPerm = (switchSyncCal.isChecked && (!hasRead || !hasWrite)) ||
+                (switchConflictCheck.isChecked && !hasRead)
+            btnGrantCalPerm.visibility = if (needsPerm) View.VISIBLE else View.GONE
+        }
+        refreshCalPermUi = ::updateCalPermButtonVisibility
+
         fun reloadWritableCalendars() {
             val hasCalPerm = ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CALENDAR) == PackageManager.PERMISSION_GRANTED &&
                 ContextCompat.checkSelfPermission(context, Manifest.permission.WRITE_CALENDAR) == PackageManager.PERMISSION_GRANTED
-            btnGrantCalPerm.visibility = if (hasCalPerm) View.GONE else View.VISIBLE
+            updateCalPermButtonVisibility()
             if (!hasCalPerm) {
                 availableCalendars = emptyList()
                 selectedCalendarOpt = null
@@ -1465,9 +1469,17 @@ internal object OnboardingWizardDialog {
         }
         val initSalaryOn = existingRealSalary != null && ShiftAllowanceHelper.isSalaryEstimatesEnabled(context)
         var salMode = existingRealSalary?.mode ?: ShiftAllowanceHelper.SALARY_MODE_MONTHLY
-        var salWorkPct = ShiftAllowanceHelper.getDefaultWorkTimePercent(context)
-        var salBonusMode = ShiftAllowanceHelper.getHolidayBonusMode(context)
-        var salBonusMonth = ShiftAllowanceHelper.getHolidayBonusMonth(context)
+        var salWorkPct = if (!DemoModeHelper.isDemoEnabled(context)) ShiftAllowanceHelper.getDefaultWorkTimePercent(context) else ShiftAllowanceHelper.DEFAULT_WORK_TIME_PERCENT
+        var salBonusMode = if (!DemoModeHelper.isDemoEnabled(context)) ShiftAllowanceHelper.getHolidayBonusMode(context) else ShiftAllowanceHelper.HOLIDAY_BONUS_NONE
+        var salBonusMonth = if (!DemoModeHelper.isDemoEnabled(context)) ShiftAllowanceHelper.getHolidayBonusMonth(context) else ShiftAllowanceHelper.DEFAULT_HOLIDAY_BONUS_MONTH
+        var salPaydayDay = if (!DemoModeHelper.isDemoEnabled(context)) ShiftAllowanceHelper.getPaydayDay(context) else ShiftAllowanceHelper.PAYDAY_OFF
+        val isDemoAtOpen = DemoModeHelper.isDemoEnabled(context)
+        val initSalPayoutRule = if (!isDemoAtOpen) ShiftAllowanceHelper.getPayoutRule(context) else ShiftAllowanceHelper.PAYOUT_RULE_NEXT_MONTH_PAYDAY
+        val initSalTaxPct = if (!isDemoAtOpen) ShiftAllowanceHelper.getTaxPercent(context) else null
+        var salIncludeStatutory = if (!isDemoAtOpen) ShiftAllowanceHelper.isIncludeStatutoryDeductions(context) else true
+        val initSalStatutoryPct = if (!isDemoAtOpen) ShiftAllowanceHelper.getStatutoryDeductionsPercent(context) else ShiftAllowanceHelper.DEFAULT_STATUTORY_DEDUCTIONS_PERCENT
+        var salUnionMode = if (!isDemoAtOpen) ShiftAllowanceHelper.getUnionFeeMode(context) else ShiftAllowanceHelper.UNION_FEE_MODE_PERCENT
+        val initSalUnionVal = if (!isDemoAtOpen) ShiftAllowanceHelper.getUnionFeeRawValue(context) else 0.0
 
         val salaryFieldsContainer = ui.createCollapsibleContainer(initSalaryOn)
         val switchSalaryOn = ui.createToggleRow(
@@ -1512,20 +1524,21 @@ internal object OnboardingWizardDialog {
         salaryFieldsContainer.addView(editSalAmount)
 
         val monthlyOnlyBox = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
-        monthlyOnlyBox.addView(ui.createLabel(DemoModeHelper.str(context, R.string.allowance_salary_divisor_label)))
+        val monthlyAdvBox = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+        monthlyAdvBox.addView(ui.createLabel(DemoModeHelper.str(context, R.string.allowance_salary_divisor_label)))
         val editSalDivisor = EditText(context).apply {
             inputType = InputType.TYPE_CLASS_NUMBER
             setText((existingRealSalary?.monthlyDivisor ?: ShiftAllowanceHelper.DEFAULT_MONTHLY_DIVISOR).toString())
             ui.styleEditText(this)
         }
-        monthlyOnlyBox.addView(editSalDivisor)
+        monthlyAdvBox.addView(editSalDivisor)
         val tvSalHourlyPreview = TextView(context).apply {
             setTextColor(ui.mutedTextColor)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
             setPadding(ui.dp(2), ui.dp(4), 0, ui.dp(4))
             UiStyleHelper.applyTabularNums(this)
         }
-        monthlyOnlyBox.addView(tvSalHourlyPreview)
+        monthlyAdvBox.addView(tvSalHourlyPreview)
 
         monthlyOnlyBox.addView(ui.createLabel(DemoModeHelper.str(context, R.string.allowance_work_pct_label)))
         val wpPresets = listOf(100, 80, 75, 60, 50)
@@ -1606,7 +1619,7 @@ internal object OnboardingWizardDialog {
         monthlyOnlyBox.addView(wpRow)
         monthlyOnlyBox.addView(tvWpPreview)
 
-        monthlyOnlyBox.addView(ui.createLabel(DemoModeHelper.str(context, R.string.allowance_holiday_bonus_label)))
+        monthlyAdvBox.addView(ui.createLabel(DemoModeHelper.str(context, R.string.allowance_holiday_bonus_label)))
         val bChoices = listOf(
             ShiftAllowanceHelper.HOLIDAY_BONUS_NONE to DemoModeHelper.str(context, R.string.allowance_holiday_bonus_none),
             ShiftAllowanceHelper.HOLIDAY_BONUS_KT_4 to DemoModeHelper.str(context, R.string.allowance_holiday_bonus_kt_4),
@@ -1659,8 +1672,8 @@ internal object OnboardingWizardDialog {
                 }
             )
         }
-        monthlyOnlyBox.addView(bRow1)
-        monthlyOnlyBox.addView(bRow2)
+        monthlyAdvBox.addView(bRow1)
+        monthlyAdvBox.addView(bRow2)
 
         bMonthBox.addView(ui.createLabel(DemoModeHelper.str(context, R.string.allowance_holiday_bonus_month_label)))
         val bmRow = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
@@ -1701,8 +1714,387 @@ internal object OnboardingWizardDialog {
             )
         }
         bMonthBox.addView(bmRow)
-        monthlyOnlyBox.addView(bMonthBox)
+        monthlyAdvBox.addView(bMonthBox)
         salaryFieldsContainer.addView(monthlyOnlyBox)
+
+        // Valinnainen veroprosentti ja lakisääteiset sivukulut nettoarvioille
+        val salTaxSection = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, ui.dp(8), 0, 0)
+        }
+        salTaxSection.addView(
+            View(context).apply { setBackgroundColor(ui.borderColor) },
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 1).apply {
+                topMargin = ui.dp(4)
+                bottomMargin = ui.dp(6)
+            }
+        )
+        salTaxSection.addView(ui.createLabel(DemoModeHelper.str(context, R.string.salary_tax_section_label)))
+        val taxDecSep = ShiftDomainUtils.decimalSeparator(en)
+        val editSalTaxPct = EditText(context).apply {
+            inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
+            hint = DemoModeHelper.str(context, R.string.salary_tax_input_hint)
+            isSingleLine = true
+            ui.styleEditText(this)
+            UiStyleHelper.applyTabularNums(this)
+            if (initSalTaxPct != null) {
+                setText(ShiftDomainUtils.formatDecimal(initSalTaxPct, en, 1).replace(" ", ""))
+            }
+        }
+        salTaxSection.addView(editSalTaxPct)
+
+        val salStatutoryBox = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = if (initSalTaxPct != null) View.VISIBLE else View.GONE
+            setPadding(0, ui.dp(4), 0, 0)
+        }
+        val editSalStatutoryRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(ui.dp(2), ui.dp(4), 0, ui.dp(2))
+            visibility = if (salIncludeStatutory) View.VISIBLE else View.GONE
+        }
+        val editSalStatutoryPct = EditText(context).apply {
+            inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
+            hint = "8${taxDecSep}0"
+            isSingleLine = true
+            gravity = Gravity.END
+            ui.styleEditText(this)
+            UiStyleHelper.applyTabularNums(this)
+            setText(ShiftDomainUtils.formatDecimal(initSalStatutoryPct, en, 1).replace(" ", ""))
+        }
+        editSalStatutoryRow.addView(
+            TextView(context).apply {
+                text = DemoModeHelper.str(context, R.string.salary_statutory_pct_label)
+                setTextColor(ui.secondaryTextColor)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            },
+            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = ui.dp(8) }
+        )
+        editSalStatutoryRow.addView(editSalStatutoryPct, LinearLayout.LayoutParams(ui.dp(78), LinearLayout.LayoutParams.WRAP_CONTENT))
+        editSalStatutoryRow.addView(
+            TextView(context).apply {
+                text = "%"
+                setTextColor(ui.mutedTextColor)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                setPadding(ui.dp(6), 0, ui.dp(2), 0)
+            }
+        )
+
+        val editSalUnionRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(ui.dp(2), ui.dp(4), 0, ui.dp(2))
+        }
+        val editSalUnionPct = EditText(context).apply {
+            inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
+            hint = if (salUnionMode == ShiftAllowanceHelper.UNION_FEE_MODE_FIXED) "12${taxDecSep}00" else "1${taxDecSep}2"
+            isSingleLine = true
+            gravity = Gravity.END
+            ui.styleEditText(this)
+            UiStyleHelper.applyTabularNums(this)
+            if (initSalUnionVal > 0.0) {
+                val decs = if (salUnionMode == ShiftAllowanceHelper.UNION_FEE_MODE_FIXED) 2 else 1
+                setText(ShiftDomainUtils.formatDecimal(initSalUnionVal, en, decs).replace(" ", ""))
+            }
+        }
+        lateinit var btnSalUnionMode: Button
+        editSalUnionRow.addView(
+            TextView(context).apply {
+                text = DemoModeHelper.str(context, R.string.salary_union_pct_label)
+                setTextColor(ui.secondaryTextColor)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            },
+            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = ui.dp(8) }
+        )
+        editSalUnionRow.addView(editSalUnionPct, LinearLayout.LayoutParams(ui.dp(74), LinearLayout.LayoutParams.WRAP_CONTENT))
+        btnSalUnionMode = Button(context).apply {
+            text = if (salUnionMode == ShiftAllowanceHelper.UNION_FEE_MODE_FIXED) {
+                DemoModeHelper.str(context, R.string.salary_union_mode_fixed)
+            } else {
+                "%"
+            }
+            isAllCaps = false
+            setTextColor(infoFgColor)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            setTypeface(typeface, Typeface.BOLD)
+            background = UiStyleHelper.rippleHairlineBg(context, themeInfoBg, 9f, strokeHex = themeInfoBd)
+            minWidth = 0
+            minimumWidth = ui.dp(48)
+            minHeight = 0
+            minimumHeight = ui.dp(34)
+            setPadding(ui.dp(8), ui.dp(4), ui.dp(8), ui.dp(4))
+            UiStyleHelper.applyTabularNums(this)
+        }
+        editSalUnionRow.addView(
+            btnSalUnionMode,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, ui.dp(34)).apply {
+                marginStart = ui.dp(6)
+            }
+        )
+
+        val tvSalTaxPreview = TextView(context).apply {
+            setTextColor(ui.mutedTextColor)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            setPadding(ui.dp(2), ui.dp(4), 0, ui.dp(2))
+            UiStyleHelper.applyTabularNums(this)
+        }
+
+        fun refreshSalTaxPreview() {
+            val rawTax = editSalTaxPct.text?.toString().orEmpty().trim()
+            val parsedTax = ShiftDomainUtils.parsePositiveDecimal(rawTax)
+                ?.takeIf { it <= ShiftAllowanceHelper.MAX_TAX_PERCENT }
+            if (parsedTax == null) {
+                salStatutoryBox.visibility = View.GONE
+                tvSalTaxPreview.text = DemoModeHelper.str(context, R.string.salary_tax_empty_hint)
+                return
+            }
+            salStatutoryBox.visibility = View.VISIBLE
+            editSalStatutoryRow.visibility = if (salIncludeStatutory) View.VISIBLE else View.GONE
+            val parsedStat = editSalStatutoryPct.text?.toString().orEmpty().trim()
+                .replace(",", ".")
+                .toDoubleOrNull()
+                ?.takeIf { it.isFinite() && it >= 0.0 }
+                ?.coerceIn(0.0, ShiftAllowanceHelper.MAX_STATUTORY_DEDUCTIONS_PERCENT)
+                ?: ShiftAllowanceHelper.DEFAULT_STATUTORY_DEDUCTIONS_PERCENT
+            val isFixedSalUnion = salUnionMode == ShiftAllowanceHelper.UNION_FEE_MODE_FIXED
+            val maxSalUnion = if (isFixedSalUnion) {
+                ShiftAllowanceHelper.MAX_UNION_FEE_FIXED_EUROS
+            } else {
+                ShiftAllowanceHelper.MAX_UNION_FEE_PERCENT
+            }
+            val parsedUnionRaw = editSalUnionPct.text?.toString().orEmpty().trim()
+                .replace(",", ".")
+                .toDoubleOrNull()
+                ?.takeIf { it.isFinite() && it > 0.0 && it <= maxSalUnion }
+                ?: 0.0
+            val unionPctEff = if (!isFixedSalUnion) parsedUnionRaw else 0.0
+            val unionFixedEff = if (isFixedSalUnion) parsedUnionRaw else 0.0
+            val statEff = if (salIncludeStatutory) parsedStat else 0.0
+            val totalDed = (parsedTax + statEff + unionPctEff)
+                .coerceIn(0.1, ShiftAllowanceHelper.MAX_TOTAL_DEDUCTION_PERCENT)
+            val keepPct = (100.0 - totalDed).coerceAtLeast(0.0)
+            val totalStr = ShiftDomainUtils.formatDecimal(totalDed, en, 1)
+            val taxStr = ShiftDomainUtils.formatDecimal(parsedTax, en, 1)
+            val keepStr = ShiftDomainUtils.formatDecimal(keepPct, en, 1)
+            tvSalTaxPreview.text = when {
+                unionFixedEff > 0.0 -> {
+                    val bParts = ArrayList<String>(2)
+                    bParts.add(DemoModeHelper.str(context, R.string.salary_ded_part_tax, taxStr))
+                    if (statEff > 0.0) {
+                        val statStr = ShiftDomainUtils.formatDecimal(statEff, en, 1)
+                        bParts.add(DemoModeHelper.str(context, R.string.salary_ded_part_statutory, statStr))
+                    }
+                    val fixedStr = "${ShiftAllowanceHelper.formatEuros(unionFixedEff, en)}/${if (en) "mo" else "kk"}"
+                    DemoModeHelper.str(
+                        context,
+                        R.string.salary_tax_preview_fixed_union,
+                        totalStr,
+                        bParts.joinToString(" + "),
+                        fixedStr,
+                        keepStr
+                    )
+                }
+                unionPctEff > 0.0 -> {
+                    val bParts = ArrayList<String>(3)
+                    bParts.add(DemoModeHelper.str(context, R.string.salary_ded_part_tax, taxStr))
+                    if (statEff > 0.0) {
+                        val statStr = ShiftDomainUtils.formatDecimal(statEff, en, 1)
+                        bParts.add(DemoModeHelper.str(context, R.string.salary_ded_part_statutory, statStr))
+                    }
+                    val unionStr = ShiftDomainUtils.formatDecimal(unionPctEff, en, 1)
+                    bParts.add(DemoModeHelper.str(context, R.string.salary_ded_part_union, unionStr))
+                    DemoModeHelper.str(
+                        context,
+                        R.string.salary_tax_preview_breakdown,
+                        totalStr,
+                        bParts.joinToString(" + "),
+                        keepStr
+                    )
+                }
+                statEff > 0.0 -> {
+                    val statStr = ShiftDomainUtils.formatDecimal(statEff, en, 1)
+                    DemoModeHelper.str(
+                        context,
+                        R.string.salary_tax_preview_with_statutory,
+                        totalStr,
+                        taxStr,
+                        statStr,
+                        keepStr
+                    )
+                }
+                else -> DemoModeHelper.str(
+                    context,
+                    R.string.salary_tax_preview_tax_only,
+                    totalStr,
+                    keepStr
+                )
+            }
+        }
+
+        ui.createToggleRow(
+            parent = salStatutoryBox,
+            title = DemoModeHelper.str(context, R.string.salary_statutory_toggle_title),
+            subtitle = DemoModeHelper.str(context, R.string.salary_statutory_toggle_sub),
+            initialChecked = salIncludeStatutory
+        ) { enabled ->
+            salIncludeStatutory = enabled
+            refreshSalTaxPreview()
+        }
+        salStatutoryBox.addView(editSalStatutoryRow)
+        salStatutoryBox.addView(editSalUnionRow)
+        salTaxSection.addView(tvSalTaxPreview)
+        btnSalUnionMode.setOnClickListener {
+            UiStyleHelper.performTickHaptic(it)
+            salUnionMode = if (salUnionMode == ShiftAllowanceHelper.UNION_FEE_MODE_FIXED) {
+                ShiftAllowanceHelper.UNION_FEE_MODE_PERCENT
+            } else {
+                ShiftAllowanceHelper.UNION_FEE_MODE_FIXED
+            }
+            val nowFixed = salUnionMode == ShiftAllowanceHelper.UNION_FEE_MODE_FIXED
+            btnSalUnionMode.text = if (nowFixed) {
+                DemoModeHelper.str(context, R.string.salary_union_mode_fixed)
+            } else {
+                "%"
+            }
+            editSalUnionPct.hint = if (nowFixed) "12${taxDecSep}00" else "1${taxDecSep}2"
+            refreshSalTaxPreview()
+        }
+        editSalTaxPct.doAfterTextChanged { refreshSalTaxPreview() }
+        editSalStatutoryPct.doAfterTextChanged { refreshSalTaxPreview() }
+        editSalUnionPct.doAfterTextChanged { refreshSalTaxPreview() }
+        refreshSalTaxPreview()
+        salaryFieldsContainer.addView(salTaxSection)
+
+        val salPaydaySection = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, ui.dp(8), 0, 0)
+        }
+        salPaydaySection.addView(
+            View(context).apply { setBackgroundColor(ui.borderColor) },
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 1).apply {
+                topMargin = ui.dp(4)
+                bottomMargin = ui.dp(6)
+            }
+        )
+        salPaydaySection.addView(ui.createLabel(DemoModeHelper.str(context, R.string.payday_section_label)))
+        val salPaydayRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, ui.dp(2), 0, ui.dp(2))
+        }
+        val salPaydayCodes = listOf(
+            ShiftAllowanceHelper.PAYDAY_OFF,
+            ShiftAllowanceHelper.DEFAULT_PAYDAY_DAY,
+            ShiftAllowanceHelper.PAYDAY_MONTH_END,
+            -1
+        )
+        val salPaydayBtns = ArrayList<Pair<Int, Button>>()
+        fun refreshSalPaydayChips() {
+            val isCustomDay = salPaydayDay in 1..31 && salPaydayDay != ShiftAllowanceHelper.DEFAULT_PAYDAY_DAY
+            for ((code, b) in salPaydayBtns) {
+                val active = if (code == -1) isCustomDay else salPaydayDay == code
+                if (code == -1) {
+                    b.text = if (isCustomDay) {
+                        DemoModeHelper.str(context, R.string.payday_opt_day_n, salPaydayDay)
+                    } else {
+                        DemoModeHelper.str(context, R.string.allowance_work_pct_custom)
+                    }
+                }
+                b.background = if (active) {
+                    UiStyleHelper.rippleHairlineBg(context, themeInfoBg, 9f, strokeHex = themeInfoBd)
+                } else {
+                    UiStyleHelper.rippleHairlineBg(context, ui.themeBtnHex, 9f)
+                }
+                b.setTextColor(if (active) infoFgColor else ui.secondaryTextColor)
+                b.setTypeface(null, if (active) Typeface.BOLD else Typeface.NORMAL)
+            }
+        }
+        salPaydayCodes.forEachIndexed { idx, code ->
+            val lbl = when (code) {
+                ShiftAllowanceHelper.PAYDAY_OFF -> DemoModeHelper.str(context, R.string.payday_opt_off)
+                ShiftAllowanceHelper.DEFAULT_PAYDAY_DAY -> DemoModeHelper.str(context, R.string.payday_opt_day_n, 15)
+                ShiftAllowanceHelper.PAYDAY_MONTH_END -> DemoModeHelper.str(context, R.string.payday_opt_month_end)
+                else -> DemoModeHelper.str(context, R.string.allowance_work_pct_custom)
+            }
+            val b = Button(context).apply {
+                text = lbl
+                isAllCaps = false
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+                minHeight = 0
+                minimumHeight = ui.dp(34)
+                maxLines = 1
+                setPadding(ui.dp(3), ui.dp(2), ui.dp(3), ui.dp(2))
+                setOnClickListener {
+                    UiStyleHelper.performTickHaptic(it)
+                    if (code == -1) {
+                        val cur = if (salPaydayDay in 1..31) salPaydayDay else ShiftAllowanceHelper.DEFAULT_PAYDAY_DAY
+                        SalarySettingsSheet.showCustomPaydayDayDialog(context, cur) { picked ->
+                            salPaydayDay = picked
+                            refreshSalPaydayChips()
+                        }
+                    } else {
+                        salPaydayDay = code
+                        refreshSalPaydayChips()
+                    }
+                }
+            }
+            salPaydayBtns.add(code to b)
+            salPaydayRow.addView(
+                b,
+                LinearLayout.LayoutParams(0, ui.dp(34), 1f).apply {
+                    if (idx < salPaydayCodes.lastIndex) marginEnd = ui.dp(5)
+                }
+            )
+        }
+        salPaydaySection.addView(salPaydayRow)
+        salPaydaySection.addView(
+            TextView(context).apply {
+                text = DemoModeHelper.str(context, R.string.payday_onb_hint)
+                setTextColor(ui.mutedTextColor)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+                setPadding(ui.dp(2), ui.dp(2), 0, ui.dp(2))
+            }
+        )
+        refreshSalPaydayChips()
+        salaryFieldsContainer.addView(salPaydaySection)
+
+        // Tarkemmat asetukset (jakaja, lomaraha, sivukulut & AY-/kassamaksu) avattavan rivin taakse
+        var salAdvancedExpanded = salBonusMode != ShiftAllowanceHelper.HOLIDAY_BONUS_NONE ||
+            initSalUnionVal > 0.0 ||
+            (existingRealSalary != null && existingRealSalary.monthlyDivisor != ShiftAllowanceHelper.DEFAULT_MONTHLY_DIVISOR)
+        val salAdvancedContainer = ui.createCollapsibleContainer(salAdvancedExpanded)
+        salAdvancedContainer.addView(monthlyAdvBox)
+        salAdvancedContainer.addView(salStatutoryBox)
+
+        val btnToggleSalAdvanced = TextView(context).apply {
+            setTextColor(ui.accentColor)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            setTypeface(typeface, Typeface.BOLD)
+            background = UiStyleHelper.rippleHairlineBg(context, ui.themeBtnHex, 10f)
+            gravity = Gravity.CENTER
+            setPadding(ui.dp(12), ui.dp(9), ui.dp(12), ui.dp(9))
+        }
+        fun refreshSalAdvToggleLabel() {
+            btnToggleSalAdvanced.text = DemoModeHelper.str(
+                context,
+                if (salAdvancedExpanded) R.string.onb_salary_advanced_hide else R.string.onb_salary_advanced_show
+            )
+        }
+        refreshSalAdvToggleLabel()
+        btnToggleSalAdvanced.setOnClickListener {
+            UiStyleHelper.performTickHaptic(it)
+            salAdvancedExpanded = !salAdvancedExpanded
+            refreshSalAdvToggleLabel()
+            ui.animateCollapsibleSection(salAdvancedContainer, salAdvancedExpanded)
+        }
+        salaryFieldsContainer.addView(
+            btnToggleSalAdvanced,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = ui.dp(8)
+                bottomMargin = ui.dp(4)
+            }
+        )
+        salaryFieldsContainer.addView(salAdvancedContainer)
         salaryCard.addView(salaryFieldsContainer)
 
         fun refreshSalModeUi() {
@@ -1717,6 +2109,7 @@ internal object OnboardingWizardDialog {
             )
             editSalAmount.hint = if (isMonthly) "2850" else "17,50"
             monthlyOnlyBox.visibility = if (isMonthly) View.VISIBLE else View.GONE
+            monthlyAdvBox.visibility = if (isMonthly) View.VISIBLE else View.GONE
             refreshSalaryPreviews()
         }
         btnSalMonthly.setOnClickListener { UiStyleHelper.performTickHaptic(it); salMode = ShiftAllowanceHelper.SALARY_MODE_MONTHLY; refreshSalModeUi() }
@@ -1898,12 +2291,38 @@ internal object OnboardingWizardDialog {
             val parsedSalAmt = ShiftDomainUtils.parsePositiveDecimal(editSalAmount.text?.toString())
             val salActive = switchSalaryOn.isChecked && parsedSalAmt != null
             val salVal = if (salActive && parsedSalAmt != null) {
+                val salParts = ArrayList<String>(3)
                 if (salMode == ShiftAllowanceHelper.SALARY_MODE_HOURLY) {
-                    "${ShiftAllowanceHelper.formatEuros(parsedSalAmt, en)}/h"
+                    salParts.add("${ShiftAllowanceHelper.formatEuros(parsedSalAmt, en)}/h")
                 } else {
-                    val basePart = "${ShiftAllowanceHelper.formatEuros(parsedSalAmt, en)}/kk"
-                    if (salWorkPct < 100) "$basePart • $salWorkPct %" else basePart
+                    salParts.add("${ShiftAllowanceHelper.formatEuros(parsedSalAmt, en)}/${if (en) "mo" else "kk"}")
+                    if (salWorkPct < 100) salParts.add("$salWorkPct %")
                 }
+                val parsedTaxSummary = ShiftDomainUtils.parsePositiveDecimal(editSalTaxPct.text?.toString())
+                    ?.takeIf { it <= ShiftAllowanceHelper.MAX_TAX_PERCENT }
+                if (parsedTaxSummary != null) {
+                    val tStr = ShiftDomainUtils.formatDecimal(parsedTaxSummary, en, 1)
+                    salParts.add(DemoModeHelper.str(context, R.string.salary_tax_summary_tag, tStr))
+                    val isFixedSum = salUnionMode == ShiftAllowanceHelper.UNION_FEE_MODE_FIXED
+                    val maxSumUnion = if (isFixedSum) ShiftAllowanceHelper.MAX_UNION_FEE_FIXED_EUROS else ShiftAllowanceHelper.MAX_UNION_FEE_PERCENT
+                    val parsedUnionSummary = editSalUnionPct.text?.toString().orEmpty().trim()
+                        .replace(",", ".")
+                        .toDoubleOrNull()
+                        ?.takeIf { it.isFinite() && it > 0.0 && it <= maxSumUnion }
+                    if (parsedUnionSummary != null) {
+                        if (isFixedSum) {
+                            val uStr = "${ShiftAllowanceHelper.formatEuros(parsedUnionSummary, en)}/${if (en) "mo" else "kk"}"
+                            salParts.add(DemoModeHelper.str(context, R.string.salary_union_summary_fixed_tag, uStr))
+                        } else {
+                            val uStr = ShiftDomainUtils.formatDecimal(parsedUnionSummary, en, 1)
+                            salParts.add(DemoModeHelper.str(context, R.string.salary_union_summary_tag, uStr))
+                        }
+                    }
+                }
+                if (salPaydayDay > ShiftAllowanceHelper.PAYDAY_OFF) {
+                    salParts.add(ShiftAllowanceHelper.formatPaydayDayLabel(context, salPaydayDay))
+                }
+                salParts.joinToString(" • ")
             } else {
                 DemoModeHelper.str(context, R.string.salary_settings_status_off)
             }
@@ -1999,6 +2418,11 @@ internal object OnboardingWizardDialog {
         goToStep = { targetStep, direction ->
             hideSoftKeyboard()
             val clamped = targetStep.coerceIn(STEP_WELCOME, STEP_FINISH)
+            if (clamped != STEP_AUTH) {
+                testCredsJob?.cancel()
+                testCredsJob = null
+                btnNext.isEnabled = true
+            }
             currentStep = clamped
             if (clamped == STEP_HISTORY) updateHistoryStepState()
             if (clamped == STEP_CALENDAR) {
@@ -2096,6 +2520,52 @@ internal object OnboardingWizardDialog {
                         if (salMode == ShiftAllowanceHelper.SALARY_MODE_MONTHLY) salBonusMode else ShiftAllowanceHelper.HOLIDAY_BONUS_NONE
                     )
                     ShiftAllowanceHelper.saveHolidayBonusMonth(appCtx, salBonusMonth)
+                    val curPaydayDay = ShiftAllowanceHelper.getPaydayDay(appCtx)
+                    val curPayoutRule = ShiftAllowanceHelper.getPayoutRule(appCtx)
+                    if (salPaydayDay != curPaydayDay || initSalPayoutRule != curPayoutRule) {
+                        ShiftAllowanceHelper.savePaydaySettings(appCtx, salPaydayDay, initSalPayoutRule)
+                    }
+                    val rawSalTax = editSalTaxPct.text?.toString().orEmpty().trim()
+                    val parsedSalTax = if (rawSalTax.isEmpty()) {
+                        null
+                    } else {
+                        ShiftDomainUtils.parsePositiveDecimal(rawSalTax)
+                            ?.takeIf { it <= ShiftAllowanceHelper.MAX_TAX_PERCENT }
+                    }
+                    val parsedSalStat = editSalStatutoryPct.text?.toString().orEmpty().trim()
+                        .replace(",", ".")
+                        .toDoubleOrNull()
+                        ?.takeIf { it.isFinite() && it >= 0.0 }
+                        ?.coerceIn(0.0, ShiftAllowanceHelper.MAX_STATUTORY_DEDUCTIONS_PERCENT)
+                        ?: ShiftAllowanceHelper.DEFAULT_STATUTORY_DEDUCTIONS_PERCENT
+                    val maxSaveUnion = if (salUnionMode == ShiftAllowanceHelper.UNION_FEE_MODE_FIXED) {
+                        ShiftAllowanceHelper.MAX_UNION_FEE_FIXED_EUROS
+                    } else {
+                        ShiftAllowanceHelper.MAX_UNION_FEE_PERCENT
+                    }
+                    val parsedSalUnion = if (parsedSalTax == null) {
+                        0.0
+                    } else {
+                        editSalUnionPct.text?.toString().orEmpty().trim()
+                            .replace(",", ".")
+                            .toDoubleOrNull()
+                            ?.takeIf { it.isFinite() && it > 0.0 && it <= maxSaveUnion }
+                            ?: 0.0
+                    }
+                    val curTax = ShiftAllowanceHelper.getTaxPercent(appCtx)
+                    val curIncStat = ShiftAllowanceHelper.isIncludeStatutoryDeductions(appCtx)
+                    val curStat = ShiftAllowanceHelper.getStatutoryDeductionsPercent(appCtx)
+                    val curUnion = ShiftAllowanceHelper.getUnionFeeRawValue(appCtx)
+                    val curUnionMode = ShiftAllowanceHelper.getUnionFeeMode(appCtx)
+                    val taxChanged = ((parsedSalTax == null) != (curTax == null)) ||
+                        (parsedSalTax != null && curTax != null && abs(parsedSalTax - curTax) >= 0.005) ||
+                        salIncludeStatutory != curIncStat ||
+                        abs(parsedSalStat - curStat) >= 0.005 ||
+                        abs(parsedSalUnion - curUnion) >= 0.005 ||
+                        salUnionMode != curUnionMode
+                    if (taxChanged) {
+                        ShiftAllowanceHelper.saveTaxSettings(appCtx, parsedSalTax, salIncludeStatutory, parsedSalStat, parsedSalUnion, salUnionMode)
+                    }
                 } else {
                     ShiftAllowanceHelper.setSalaryEstimatesEnabled(appCtx, false)
                 }
@@ -2140,6 +2610,7 @@ internal object OnboardingWizardDialog {
             }
 
             hideSoftKeyboard()
+            completedWizard = true
             isDialogDismissed = true
             dialog.dismiss()
             onFinished(credentialsSavedReal)
@@ -2163,20 +2634,60 @@ internal object OnboardingWizardDialog {
             UiStyleHelper.performTickHaptic(it)
             when (currentStep) {
                 STEP_AUTH -> {
+                    hideSoftKeyboard()
                     val rawOrg = editOrg.text.toString().trim()
+                    val normUrl = UrlNormalizer.normalizeOrgUrl(rawOrg)
                     val user = editUser.text.toString().trim()
                     val typedPass = editPass.text.toString()
+                    val effectivePass = if (typedPass.isNotEmpty()) typedPass else existingSavedPass
                     val hasAnyInput = rawOrg.isNotEmpty() || user.isNotEmpty() || typedPass.isNotEmpty()
-                    if (hasAnyInput && !UrlNormalizer.isDemoInput(rawOrg)) {
-                        if (!persistCredentialsNow()) {
-                            tvTestStatus.visibility = View.VISIBLE
-                            tvTestStatus.setTextColor(ui.negTextColor)
-                            tvTestStatus.text = DemoModeHelper.str(context, R.string.onb_auth_incomplete_warn)
-                            return@setOnClickListener
-                        }
-                        triggerHomeUnitPrefetch()
+                    if (!hasAnyInput) {
+                        goToStep(STEP_HISTORY, +1)
+                        return@setOnClickListener
                     }
-                    goToStep(STEP_HISTORY, +1)
+                    if (normUrl.isEmpty() || UrlNormalizer.isDemoInput(rawOrg)) {
+                        tvTestStatus.visibility = View.VISIBLE
+                        tvTestStatus.setTextColor(ui.negTextColor)
+                        tvTestStatus.text = DemoModeHelper.str(context, R.string.ui_ced5f25c)
+                        return@setOnClickListener
+                    }
+                    if (user.isEmpty() || effectivePass.isEmpty()) {
+                        tvTestStatus.visibility = View.VISIBLE
+                        tvTestStatus.setTextColor(ui.negTextColor)
+                        tvTestStatus.text = DemoModeHelper.str(context, R.string.onb_auth_incomplete_warn)
+                        return@setOnClickListener
+                    }
+                    val authTriple = Triple(normUrl, user, effectivePass)
+                    if (credentialsSavedReal && lastVerifiedAuthTriple == authTriple) {
+                        triggerHomeUnitPrefetch()
+                        triggerRequestsPrefetch()
+                        goToStep(STEP_HISTORY, +1)
+                        return@setOnClickListener
+                    }
+                    btnNext.isEnabled = false
+                    btnNext.text = DemoModeHelper.str(context, R.string.onb_btn_testing)
+                    tvTestStatus.visibility = View.VISIBLE
+                    tvTestStatus.setTextColor(ui.accentColor)
+                    tvTestStatus.text = DemoModeHelper.str(context, R.string.auth_testing_url, normUrl)
+                    testCredsJob?.cancel()
+                    testCredsJob = SettingsSystemHelper.testCredentialsAsync(context, normUrl, user, effectivePass) { success, msg ->
+                        if (isDialogDismissed) return@testCredentialsAsync
+                        btnNext.isEnabled = true
+                        btnNext.text = DemoModeHelper.str(context, R.string.onb_btn_next)
+                        tvTestStatus.visibility = View.VISIBLE
+                        tvTestStatus.setTextColor(if (success) ui.posTextColor else ui.negTextColor)
+                        tvTestStatus.text = msg
+                        if (success) {
+                            lastVerifiedAuthTriple = authTriple
+                            if (persistCredentialsNow()) {
+                                triggerHomeUnitPrefetch()
+                                triggerRequestsPrefetch()
+                            }
+                            if (currentStep == STEP_AUTH) {
+                                goToStep(STEP_HISTORY, +1)
+                            }
+                        }
+                    }
                 }
                 STEP_HISTORY -> {
                     triggerBackgroundHistoryFetchIfChosen()
@@ -2188,6 +2699,31 @@ internal object OnboardingWizardDialog {
                         if (rawAmt.isNotEmpty() && ShiftDomainUtils.parsePositiveDecimal(rawAmt) == null) {
                             Toast.makeText(context, DemoModeHelper.str(context, R.string.allowance_salary_invalid), Toast.LENGTH_SHORT).show()
                             return@setOnClickListener
+                        }
+                        val rawTax = editSalTaxPct.text?.toString().orEmpty().trim()
+                        if (rawTax.isNotEmpty()) {
+                            val parsedTax = ShiftDomainUtils.parsePositiveDecimal(rawTax)
+                            if (parsedTax == null || parsedTax > ShiftAllowanceHelper.MAX_TAX_PERCENT) {
+                                Toast.makeText(context, DemoModeHelper.str(context, R.string.salary_tax_invalid), Toast.LENGTH_SHORT).show()
+                                return@setOnClickListener
+                            }
+                            val rawUnion = editSalUnionPct.text?.toString().orEmpty().trim()
+                            if (rawUnion.isNotEmpty()) {
+                                val isFixedCheck = salUnionMode == ShiftAllowanceHelper.UNION_FEE_MODE_FIXED
+                                val maxCheck = if (isFixedCheck) ShiftAllowanceHelper.MAX_UNION_FEE_FIXED_EUROS else ShiftAllowanceHelper.MAX_UNION_FEE_PERCENT
+                                val u = rawUnion.replace(",", ".").toDoubleOrNull()
+                                if (u == null || !u.isFinite() || u < 0.0 || u > maxCheck) {
+                                    Toast.makeText(
+                                        context,
+                                        DemoModeHelper.str(
+                                            context,
+                                            if (isFixedCheck) R.string.salary_union_fixed_invalid else R.string.salary_union_invalid
+                                        ),
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                    return@setOnClickListener
+                                }
+                            }
                         }
                     }
                     goToStep(STEP_FINISH, +1)
@@ -2248,6 +2784,11 @@ internal object OnboardingWizardDialog {
             }
             if (p.isNotEmpty() && !u.equals("demo", ignoreCase = true)) {
                 editPass.hint = DemoModeHelper.str(context, R.string.ui_d8d8e64d)
+                val savedUrl = UrlNormalizer.getSavedBaseUrl(context)
+                if (credentialsSavedReal && savedUrl.isNotEmpty() && u.isNotEmpty()) {
+                    lastVerifiedAuthTriple = Triple(savedUrl, u, p)
+                    lastSavedAuthTriple = Triple(savedUrl, u, p)
+                }
             }
         }
 
@@ -2310,7 +2851,6 @@ internal object OnboardingWizardDialog {
                 if (currentStep > STEP_WELCOME) {
                     goToStep(currentStep - 1, -1)
                 } else {
-                    markCompleted(context)
                     isDialogDismissed = true
                     dialog.dismiss()
                     onFinished(false)
@@ -2327,6 +2867,10 @@ internal object OnboardingWizardDialog {
             testCredsJob = null
             quickUnitPrefetchJob?.cancel()
             quickUnitPrefetchJob = null
+            if (!completedWizard && !credentialsSavedReal) {
+                requestsPrefetchJob?.cancel()
+                requestsPrefetchJob = null
+            }
             ShiftSyncCoordinator.removePastFetchListener(pastListener)
             ui.cancelAllAnimations()
             dialogScope.cancel()

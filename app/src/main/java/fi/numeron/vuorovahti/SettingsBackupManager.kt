@@ -20,6 +20,10 @@ import java.util.concurrent.atomic.AtomicBoolean
 object SettingsBackupManager {
 
     private const val FORMAT_VERSION = 1
+    private const val MAX_BACKUP_BYTES = 10 * 1024 * 1024
+
+    @Volatile
+    private var lastInspectedBackup: Pair<String, JSONObject>? = null
 
     private val SAFE_PREF_KEYS: Set<String> = setOf(
         PrefKeys.APP_THEME_MODE,
@@ -55,6 +59,14 @@ object SettingsBackupManager {
         PrefKeys.ALLOWANCE_WORK_TIME_PERCENT,
         PrefKeys.ALLOWANCE_PERIOD_WORK_PERCENT_JSON,
         PrefKeys.ALLOWANCE_WORK_PERCENT_HISTORY_JSON,
+        PrefKeys.ALLOWANCE_PAYDAY_DAY,
+        PrefKeys.ALLOWANCE_PAYOUT_RULE,
+        PrefKeys.ALLOWANCE_PERIOD_PAYOUT_OVERRIDES_JSON,
+        PrefKeys.ALLOWANCE_TAX_PERCENT,
+        PrefKeys.ALLOWANCE_INCLUDE_STATUTORY_DEDUCTIONS,
+        PrefKeys.ALLOWANCE_STATUTORY_DEDUCTIONS_PERCENT,
+        PrefKeys.ALLOWANCE_UNION_FEE_PERCENT,
+        PrefKeys.ALLOWANCE_UNION_FEE_MODE,
         PrefKeys.DISMISSED_WORK_PCT_HINT_PERIODS,
         PrefKeys.UNIT_COMMUTE_KM_JSON,
         PrefKeys.UNIT_MERGE_MAP_JSON,
@@ -164,23 +176,54 @@ object SettingsBackupManager {
         }
     }
 
+    private fun readBackupTextBounded(context: Context, uri: Uri): String? {
+        val input = context.contentResolver.openInputStream(uri) ?: return null
+        return input.use { stream ->
+            val out = java.io.ByteArrayOutputStream()
+            val buf = ByteArray(8192)
+            var total = 0
+            while (true) {
+                val read = stream.read(buf)
+                if (read <= 0) break
+                total += read
+                if (total > MAX_BACKUP_BYTES) {
+                    throw IllegalStateException("Backup file too large")
+                }
+                out.write(buf, 0, read)
+            }
+            out.toString(Charsets.UTF_8.name())
+        }
+    }
+
+    private fun isSupportedBackupRoot(root: JSONObject): Boolean {
+        val appTag = root.optString("app", "")
+        if (appTag.isNotEmpty() && appTag != "NumeronVuorovahti") return false
+        val ver = root.optInt("formatVersion", 0)
+        if (ver !in 1..FORMAT_VERSION) return false
+        return root.has("prefs") ||
+            root.has("dayNotes") ||
+            root.has("dayCompensations") ||
+            root.has("periodBaselines") ||
+            root.has("yearlyArchive")
+    }
+
     fun inspectBackupFromUri(context: Context, uri: Uri): BackupPreview {
+        lastInspectedBackup = null
         return try {
-            val raw = context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+            val raw = readBackupTextBounded(context, uri)
                 ?: return BackupPreview(false, errorMessage = DemoModeHelper.str(context, R.string.backup_import_read_error))
             val root = JSONObject(raw)
-            val ver = root.optInt("formatVersion", 0)
-            if (ver <= 0 || (!root.has("prefs") && !root.has("dayNotes") && !root.has("periodBaselines"))) {
+            if (!isSupportedBackupRoot(root)) {
                 return BackupPreview(false, errorMessage = DemoModeHelper.str(context, R.string.backup_import_invalid))
             }
+            lastInspectedBackup = uri.toString() to root
             var prefsCount = 0
             val prefsObj = root.optJSONObject("prefs")
             if (prefsObj != null) {
                 val keys = prefsObj.keys()
                 while (keys.hasNext()) {
                     val rawKey = keys.next()
-                    val k = rawKey
-                    if (k in SAFE_PREF_KEYS && prefsObj.optJSONObject(rawKey) != null) {
+                    if (rawKey in SAFE_PREF_KEYS && prefsObj.optJSONObject(rawKey) != null) {
                         prefsCount++
                     }
                 }
@@ -198,36 +241,42 @@ object SettingsBackupManager {
                 archivedMonthsCount = archivedMonthsCount
             )
         } catch (_: Exception) {
+            lastInspectedBackup = null
             BackupPreview(false, errorMessage = DemoModeHelper.str(context, R.string.backup_import_invalid))
         }
     }
 
     fun importFromUri(context: Context, uri: Uri): ImportResult {
+        val cached = lastInspectedBackup
+        lastInspectedBackup = null
         return try {
-            val raw = context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
-                ?: return ImportResult(false, errorMessage = DemoModeHelper.str(context, R.string.backup_import_read_error))
-            val root = JSONObject(raw)
-            val ver = root.optInt("formatVersion", 0)
-            if (ver <= 0 || (!root.has("prefs") && !root.has("dayNotes") && !root.has("periodBaselines"))) {
+            val root = if (cached != null && cached.first == uri.toString()) {
+                cached.second
+            } else {
+                val raw = readBackupTextBounded(context, uri)
+                    ?: return ImportResult(false, errorMessage = DemoModeHelper.str(context, R.string.backup_import_read_error))
+                JSONObject(raw)
+            }
+            if (!isSupportedBackupRoot(root)) {
                 return ImportResult(false, errorMessage = DemoModeHelper.str(context, R.string.backup_import_invalid))
             }
 
             var prefsCount = 0
             val prefsObj = root.optJSONObject("prefs")
             if (prefsObj != null) {
-                val editor = context.numeronPrefs().edit()
+                val prefs = context.numeronPrefs()
+                val editor = prefs.edit()
                 val keys = prefsObj.keys()
                 while (keys.hasNext()) {
                     val rawKey = keys.next()
-                    val k = rawKey
-                    if (k !in SAFE_PREF_KEYS) continue
+                    if (rawKey !in SAFE_PREF_KEYS) continue
                     val entry = prefsObj.optJSONObject(rawKey) ?: continue
                     when (entry.optString("t", "")) {
-                        "b" -> { editor.putBoolean(k, entry.optBoolean("v")); prefsCount++ }
-                        "i" -> { editor.putInt(k, entry.optInt("v")); prefsCount++ }
-                        "l" -> { editor.putLong(k, entry.optLong("v")); prefsCount++ }
-                        "f" -> { editor.putFloat(k, entry.optDouble("v").toFloat()); prefsCount++ }
-                        "s" -> { editor.putString(k, entry.optString("v", "")); prefsCount++ }
+                        "b" -> { editor.putBoolean(rawKey, entry.optBoolean("v")); prefsCount++ }
+                        "i" -> { editor.putInt(rawKey, entry.optInt("v")); prefsCount++ }
+                        "l" -> { editor.putLong(rawKey, entry.optLong("v")); prefsCount++ }
+                        "f" -> { editor.putFloat(rawKey, entry.optDouble("v").toFloat()); prefsCount++ }
+                        "s" -> { editor.putString(rawKey, entry.optString("v", "")); prefsCount++ }
                         "ss" -> {
                             val arr = entry.optJSONArray("v")
                             if (arr != null) {
@@ -236,11 +285,20 @@ object SettingsBackupManager {
                                     val s = arr.optString(i, "")
                                     if (s.isNotEmpty()) set.add(s)
                                 }
-                                editor.putStringSet(k, set)
+                                editor.putStringSet(rawKey, set)
                                 prefsCount++
                             }
                         }
                     }
+                }
+                if (prefs.getLong(PrefKeys.CALENDAR_ID, -1L) <= 0L) {
+                    editor.putBoolean(PrefKeys.SYNC_CALENDAR_ENABLED, false)
+                }
+                if (prefs.getStringSet(PrefKeys.CONFLICT_CALENDAR_IDS, null).isNullOrEmpty()) {
+                    editor.putBoolean(PrefKeys.CONFLICT_CALENDAR_CHECK_ENABLED, false)
+                }
+                if (DemoModeHelper.isDemoEnabled(context) && UrlNormalizer.getSavedBaseUrl(context).isNotEmpty()) {
+                    editor.putBoolean(PrefKeys.DEMO_MODE, false)
                 }
                 editor.apply()
                 UiStyleHelper.invalidateThemeCache()

@@ -51,7 +51,8 @@ object YearlyReportExtrasHelper {
         val overtime100Minutes: Int = 0,
         val overtimePremiumEuros: Double? = null,
         val overtimeCashEuros: Double? = null,
-        val overtimePeriodCount: Int = 0
+        val overtimePeriodCount: Int = 0,
+        val deductionEstimate: YearlyDeductionEstimate? = null
     ) {
         val overtimeTotalMinutes: Int get() = overtime50Minutes + overtime100Minutes
     }
@@ -127,6 +128,11 @@ object YearlyReportExtrasHelper {
         var curYearMonthlyBasePaySum = 0.0
         var curYearMonthlyAllowSum = 0.0
         var curYearWorkFactorSum = 0.0
+        var curYearHourlyBasePaySum = 0.0
+        var dedMonthlyBasePaySum = 0.0
+        var dedHourlyBasePaySum = 0.0
+        var dedActiveMonths = 0
+        val todayDate = LocalDate.now()
         val curYearMonthAllowEur = DoubleArray(12)
         val curYearMonthHasData = BooleanArray(12)
         val salaryActive = ShiftAllowanceHelper.isSalaryEstimatesActive(context)
@@ -167,6 +173,12 @@ object YearlyReportExtrasHelper {
                     saEurSum += est.saturdayEuros
                     suEurSum += est.sundayEuros
                     monthAllowEur = est.totalAllowanceEuros
+                    if (est.appliedEntry?.mode == ShiftAllowanceHelper.SALARY_MODE_HOURLY) {
+                        curYearHourlyBasePaySum += est.basePayEuros
+                        if (!(year == todayDate.year && month > todayDate.monthValue)) {
+                            dedHourlyBasePaySum += est.basePayEuros
+                        }
+                    }
                     if (summary.totalMinutes > 0 && est.hourlyRate > 0.0) {
                         weightedBaseRateSum += est.hourlyRate * summary.totalMinutes
                         weightedBaseMinutes += summary.totalMinutes
@@ -180,10 +192,17 @@ object YearlyReportExtrasHelper {
                 salaryForMonth.value > 0.0
             ) {
                 val monthWorkFactor = ShiftAllowanceHelper.resolveMonthAverageWorkTimeFactor(context, ym)
+                val monthBase = salaryForMonth.value * monthWorkFactor
                 curYearMonthlyCount++
-                curYearMonthlyBasePaySum += salaryForMonth.value * monthWorkFactor
+                curYearMonthlyBasePaySum += monthBase
                 curYearMonthlyAllowSum += monthAllowEur
                 curYearWorkFactorSum += monthWorkFactor
+                if (!(year == todayDate.year && month > todayDate.monthValue)) {
+                    dedMonthlyBasePaySum += monthBase
+                }
+            }
+            if (curYearMonthHasData[month - 1] && !(year == todayDate.year && month > todayDate.monthValue)) {
+                dedActiveMonths++
             }
         }
 
@@ -227,6 +246,33 @@ object YearlyReportExtrasHelper {
             else -> null
         }
 
+        val annualBasePay = dedMonthlyBasePaySum + dedHourlyBasePaySum
+        val annualExtrasAndVac = (combinedEur ?: 0.0) +
+            (yearlyOvertime.cashEuros ?: 0.0) +
+            (vacationEstimate?.vacationIncrementEuros ?: 0.0) +
+            (vacationEstimate?.holidayBonusEuros ?: 0.0)
+        val effectiveDedMonths = dedActiveMonths.takeIf { it > 0 } ?: curYearMonthHasData.count { it }
+        val deductionEstimate = if (salaryActive && (annualBasePay + annualExtrasAndVac) > 0.0) {
+            val taxPct = ShiftAllowanceHelper.getTaxPercent(context)
+            if (taxPct != null) {
+                ShiftAllowanceHelper.computeYearlyDeductionEstimatePure(
+                    basePayEuros = annualBasePay,
+                    extrasAndVacationEuros = annualExtrasAndVac,
+                    taxPercent = taxPct,
+                    includeStatutory = ShiftAllowanceHelper.isIncludeStatutoryDeductions(context),
+                    statutoryPercent = ShiftAllowanceHelper.getStatutoryDeductionsPercent(context),
+                    unionMode = ShiftAllowanceHelper.getUnionFeeMode(context),
+                    unionRateOrFixed = ShiftAllowanceHelper.getUnionFeeRawValue(context),
+                    activeMonthsCount = effectiveDedMonths,
+                    coveredMonths = effectiveDedMonths
+                )
+            } else {
+                null
+            }
+        } else {
+            null
+        }
+
         val allowances = YearlyAllowanceBreakdown(
             eveningMinutes = evMin,
             nightMinutes = niMin,
@@ -252,7 +298,8 @@ object YearlyReportExtrasHelper {
             overtime100Minutes = yearlyOvertime.ot100Minutes,
             overtimePremiumEuros = yearlyOvertime.premiumEuros,
             overtimeCashEuros = yearlyOvertime.cashEuros,
-            overtimePeriodCount = yearlyOvertime.periodCount
+            overtimePeriodCount = yearlyOvertime.periodCount,
+            deductionEstimate = deductionEstimate
         )
 
         val commuteMap = YearlyReportHelper.getUnitCommuteKmMap(context)
@@ -313,7 +360,7 @@ object YearlyReportExtrasHelper {
     private val creditRatioCacheLock = Any()
     private val creditRatioCache = LinkedHashMap<String, CachedCreditRatioResult>()
 
-    private data class YearlyOvertimeTotals(
+    internal data class YearlyOvertimeTotals(
         val ot50Minutes: Int,
         val ot100Minutes: Int,
         val premiumEuros: Double?,
@@ -321,11 +368,12 @@ object YearlyReportExtrasHelper {
         val periodCount: Int
     )
 
-    private fun computeYearlyOvertimeTotals(
+    internal fun computeYearlyOvertimeTotals(
         context: Context,
         year: Int,
         allDays: Map<LocalDate, CalendarDisplayDay>,
-        curYearMonthHasData: BooleanArray
+        curYearMonthHasData: BooleanArray,
+        maxPeriodEnd: LocalDate? = null
     ): YearlyOvertimeTotals {
         val anchorMonday = ShiftDomainUtils.resolvePeriodAnchorMonday(context)
         val firstPeriod = ShiftDomainUtils.resolvePeriodRange(LocalDate.of(year, 1, 1), anchorMonday)
@@ -360,7 +408,7 @@ object YearlyReportExtrasHelper {
         var pStart = firstPeriod.start
         while (true) {
             val pEnd = pStart.plusDays(20)
-            if (pEnd.year > year) break
+            if (pEnd.year > year || (maxPeriodEnd != null && pEnd.isAfter(maxPeriodEnd))) break
             if (pEnd.year == year) {
                 val pSummary = ShiftAllowanceHelper.computeRangeAllowances(pStart, pEnd, mergedDays)
                 val sal = ShiftAllowanceHelper.resolveSalaryForDate(context, pEnd)
@@ -568,7 +616,7 @@ object YearlyReportExtrasHelper {
         )
     }
 
-    private fun computeYearlyVacationEstimate(
+    internal fun computeYearlyVacationEstimate(
         context: Context,
         year: Int,
         allDays: Map<LocalDate, CalendarDisplayDay>,
@@ -1089,7 +1137,12 @@ object YearlyReportExtrasHelper {
         reportYear: Int? = null,
         onEditSalary: (() -> Unit)? = null
     ) {
-        if (allow.totalAllowanceMinutes <= 0 && allow.compensationCount <= 0) return
+        val dedEst = allow.deductionEstimate
+        val hasAllowanceRows = allow.totalAllowanceMinutes > 0 || allow.compensationCount > 0
+        val vacEstTop = allow.vacationEstimate
+        val hasVacRows = vacEstTop != null && (vacEstTop.incrementPercent > 0.0 || (vacEstTop.holidayBonusEuros ?: 0.0) > 0.0)
+        val hasAllowanceSection = hasAllowanceRows || allow.overtimeTotalMinutes > 0 || hasVacRows
+        if (!hasAllowanceSection && dedEst == null) return
 
         val en = DemoModeHelper.isEnglish(context)
         val altBg = UiStyleHelper.cardAltHex(context)
@@ -1100,17 +1153,24 @@ object YearlyReportExtrasHelper {
         val posFgColor = UiStyleHelper.parseColorCached(UiStyleHelper.positiveTextHex(context))
         val hairlineColor = UiStyleHelper.parseColorCached(UiStyleHelper.hairlineHex(context))
 
-        parent.addView(
-            TextView(context).apply {
-                text = DemoModeHelper.str(context, R.string.yearly_allowances_header)
-                setTextColor(accentColor)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
-                setTypeface(typeface, Typeface.BOLD)
-                isAllCaps = true
-                letterSpacing = 0.05f
-                setPadding(0, context.dp(2), 0, context.dp(6))
+        if (hasAllowanceSection) {
+            val sectionHeaderRes = when {
+                hasAllowanceRows -> R.string.yearly_allowances_header
+                allow.overtimeTotalMinutes > 0 && !hasVacRows -> R.string.yearly_overtime_label
+                else -> R.string.yearly_vac_section_kicker
             }
-        )
+            parent.addView(
+                TextView(context).apply {
+                    text = DemoModeHelper.str(context, sectionHeaderRes)
+                    setTextColor(accentColor)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+                    setTypeface(typeface, Typeface.BOLD)
+                    isAllCaps = true
+                    letterSpacing = 0.05f
+                    setPadding(0, context.dp(2), 0, context.dp(6))
+                }
+            )
+        }
 
         val box = LinearLayout(context).apply {
             orientation = VERTICAL
@@ -1226,19 +1286,21 @@ object YearlyReportExtrasHelper {
             box.addView(compRow, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         }
 
-        // Yhteensä-rivi
-        box.addView(
-            View(context).apply { setBackgroundColor(hairlineColor) },
-            LayoutParams(LayoutParams.MATCH_PARENT, 1).apply {
-                topMargin = context.dp(6)
-                bottomMargin = context.dp(6)
-            }
-        )
+        val showEuroTotal = allow.combinedEuros != null && allow.combinedEuros > 0.0
+        if (hasAllowanceRows) {
+            // Yhteensä-rivi
+            box.addView(
+                View(context).apply { setBackgroundColor(hairlineColor) },
+                LayoutParams(LayoutParams.MATCH_PARENT, 1).apply {
+                    topMargin = context.dp(6)
+                    bottomMargin = context.dp(6)
+                }
+            )
+        }
         val totalRow = LinearLayout(context).apply {
             orientation = HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        val showEuroTotal = allow.combinedEuros != null && allow.combinedEuros > 0.0
         totalRow.addView(
             TextView(context).apply {
                 text = DemoModeHelper.str(
@@ -1290,7 +1352,39 @@ object YearlyReportExtrasHelper {
             )
         }
         totalRow.addView(rightTot)
-        box.addView(totalRow, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        if (hasAllowanceRows) {
+            box.addView(totalRow, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        }
+
+        if (showEuroTotal) {
+            val netCombined = ShiftAllowanceHelper.estimateNetEuros(context, allow.combinedEuros ?: 0.0)
+            val dedPctStr = ShiftAllowanceHelper.formatDeductionPercentCompact(context)
+            if (netCombined != null && dedPctStr != null) {
+                val netRow = LinearLayout(context).apply {
+                    orientation = HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(0, context.dp(3), 0, 0)
+                }
+                netRow.addView(
+                    TextView(context).apply {
+                        text = DemoModeHelper.str(context, R.string.allowance_euro_net_extras_line, dedPctStr)
+                        setTextColor(secondaryColor)
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                    },
+                    LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = context.dp(8) }
+                )
+                netRow.addView(
+                    TextView(context).apply {
+                        text = "+~${ShiftAllowanceHelper.formatEuros(netCombined, en)}"
+                        setTextColor(posFgColor)
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                        setTypeface(typeface, Typeface.BOLD)
+                        UiStyleHelper.applyTabularNums(this)
+                    }
+                )
+                box.addView(netRow, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+            }
+        }
 
         val baseKta = allow.baseHourlyRate
         val effKta = allow.effectiveHourlyRate
@@ -1331,13 +1425,15 @@ object YearlyReportExtrasHelper {
 
         if (allow.overtimeTotalMinutes > 0) {
             val mutedColor = UiStyleHelper.parseColorCached(UiStyleHelper.textMutedHex(context))
-            box.addView(
-                View(context).apply { setBackgroundColor(hairlineColor) },
-                LayoutParams(LayoutParams.MATCH_PARENT, 1).apply {
-                    topMargin = context.dp(10)
-                    bottomMargin = context.dp(8)
-                }
-            )
+            if (box.childCount > 0) {
+                box.addView(
+                    View(context).apply { setBackgroundColor(hairlineColor) },
+                    LayoutParams(LayoutParams.MATCH_PARENT, 1).apply {
+                        topMargin = context.dp(10)
+                        bottomMargin = context.dp(8)
+                    }
+                )
+            }
             val otRow = LinearLayout(context).apply {
                 orientation = HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
@@ -1395,9 +1491,17 @@ object YearlyReportExtrasHelper {
                         UiStyleHelper.applyTabularNums(this)
                     }
                 )
+                val otNet = ShiftAllowanceHelper.estimateNetEuros(context, otCash)
+                val otSubRight = if (otNet != null) {
+                    "${ShiftAllowanceHelper.formatMinutesAsHoursAndMins(context, allow.overtimeTotalMinutes)} • ${
+                        DemoModeHelper.str(context, R.string.allowance_net_inline_val, ShiftAllowanceHelper.formatEuros(otNet, en))
+                    }"
+                } else {
+                    ShiftAllowanceHelper.formatMinutesAsHoursAndMins(context, allow.overtimeTotalMinutes)
+                }
                 otRight.addView(
                     TextView(context).apply {
-                        text = ShiftAllowanceHelper.formatMinutesAsHoursAndMins(context, allow.overtimeTotalMinutes)
+                        text = otSubRight
                         setTextColor(mutedColor)
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
                         gravity = Gravity.END
@@ -1423,13 +1527,15 @@ object YearlyReportExtrasHelper {
         val vacEst = allow.vacationEstimate
         if (vacEst != null && (vacEst.incrementPercent > 0.0 || (vacEst.holidayBonusEuros ?: 0.0) > 0.0)) {
             val mutedColor = UiStyleHelper.parseColorCached(UiStyleHelper.textMutedHex(context))
-            box.addView(
-                View(context).apply { setBackgroundColor(hairlineColor) },
-                LayoutParams(LayoutParams.MATCH_PARENT, 1).apply {
-                    topMargin = context.dp(10)
-                    bottomMargin = context.dp(8)
-                }
-            )
+            if (box.childCount > 0) {
+                box.addView(
+                    View(context).apply { setBackgroundColor(hairlineColor) },
+                    LayoutParams(LayoutParams.MATCH_PARENT, 1).apply {
+                        topMargin = context.dp(10)
+                        bottomMargin = context.dp(8)
+                    }
+                )
+            }
             val vacHdrRow = LinearLayout(context).apply {
                 orientation = HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
@@ -1523,11 +1629,18 @@ object YearlyReportExtrasHelper {
                 val basisSub = formatVacationBasisSubtitle(context, vacEst, fallbackYear = reportYear)
                 val incEur = vacEst.vacationIncrementEuros
                 if (incEur != null && incEur > 0.0) {
+                    val baseSubVal = DemoModeHelper.str(context, R.string.yearly_vac_inc_days_val, pctStr, vacEst.vacationCalendarDays)
+                    val incNet = ShiftAllowanceHelper.estimateNetEuros(context, incEur)
+                    val fullSubVal = if (incNet != null) {
+                        "$baseSubVal • ${DemoModeHelper.str(context, R.string.allowance_net_inline_val, ShiftAllowanceHelper.formatEuros(incNet, en))}"
+                    } else {
+                        baseSubVal
+                    }
                     addVacRow(
                         title = DemoModeHelper.str(context, R.string.yearly_vac_increment_label),
                         sub = basisSub,
                         primaryVal = "+~${ShiftAllowanceHelper.formatEuros(incEur, en)}",
-                        subVal = DemoModeHelper.str(context, R.string.yearly_vac_inc_days_val, pctStr, vacEst.vacationCalendarDays)
+                        subVal = fullSubVal
                     )
                 } else {
                     addVacRow(
@@ -1540,15 +1653,233 @@ object YearlyReportExtrasHelper {
 
             val bonusEur = vacEst.holidayBonusEuros
             if (bonusEur != null && bonusEur > 0.0) {
+                val bonusNet = ShiftAllowanceHelper.estimateNetEuros(context, bonusEur)
                 addVacRow(
                     title = DemoModeHelper.str(context, R.string.yearly_vac_bonus_label),
                     sub = formatHolidayBonusSubtitle(context, vacEst),
-                    primaryVal = "+~${ShiftAllowanceHelper.formatEuros(bonusEur, en)}"
+                    primaryVal = "+~${ShiftAllowanceHelper.formatEuros(bonusEur, en)}",
+                    subVal = bonusNet?.let { DemoModeHelper.str(context, R.string.allowance_net_inline_val, ShiftAllowanceHelper.formatEuros(it, en)) }
                 )
             }
         }
 
-        parent.addView(box, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { bottomMargin = context.dp(8) })
+        val hasYearlyEuroDisplay = showEuroTotal ||
+            (allow.overtimeCashEuros ?: 0.0) > 0.0 ||
+            (vacEst?.vacationIncrementEuros ?: 0.0) > 0.0 ||
+            (vacEst?.holidayBonusEuros ?: 0.0) > 0.0
+        val yearBasisNotice = if (hasYearlyEuroDisplay && reportYear != null) {
+            ShiftAllowanceHelper.resolveSalaryBasisNotice(
+                context = context,
+                rangeStart = LocalDate.of(reportYear, 1, 1),
+                rangeEnd = LocalDate.of(reportYear, 12, 31)
+            )
+        } else {
+            null
+        }
+        if (yearBasisNotice != null) {
+            val (nBg, nBd, nFg) = if (yearBasisNotice.isWarning) {
+                UiStyleHelper.warningColors(context)
+            } else {
+                UiStyleHelper.infoColors(context)
+            }
+            box.addView(
+                TextView(context).apply {
+                    text = yearBasisNotice.text
+                    setTextColor(UiStyleHelper.parseColorCached(nFg))
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+                    setLineSpacing(0f, 1.2f)
+                    background = if (onEditSalary != null) {
+                        UiStyleHelper.rippleHairlineBg(context, nBg, 8f, strokeHex = nBd)
+                    } else {
+                        UiStyleHelper.hairlineBg(context, nBg, 8f, nBd)
+                    }
+                    setPadding(context.dp(9), context.dp(6), context.dp(9), context.dp(6))
+                    UiStyleHelper.applyTabularNums(this)
+                    if (onEditSalary != null) {
+                        setOnClickListener {
+                            UiStyleHelper.performTickHaptic(it)
+                            onEditSalary.invoke()
+                        }
+                    }
+                },
+                LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                    topMargin = context.dp(8)
+                }
+            )
+        }
+
+        if (hasAllowanceSection) {
+            parent.addView(box, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { bottomMargin = context.dp(8) })
+        }
+
+        if (dedEst != null) {
+            val mutedColor = UiStyleHelper.parseColorCached(UiStyleHelper.textMutedHex(context))
+            val negColor = UiStyleHelper.parseColorCached(UiStyleHelper.negativeTextHex(context))
+            parent.addView(
+                TextView(context).apply {
+                    text = DemoModeHelper.str(context, R.string.yearly_ded_header)
+                    setTextColor(accentColor)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+                    setTypeface(typeface, Typeface.BOLD)
+                    isAllCaps = true
+                    letterSpacing = 0.05f
+                    setPadding(0, context.dp(6), 0, context.dp(6))
+                }
+            )
+            val dedBox = LinearLayout(context).apply {
+                orientation = VERTICAL
+                background = UiStyleHelper.hairlineBg(context, altBg, 12f)
+                setPadding(context.dp(12), context.dp(10), context.dp(12), context.dp(10))
+            }
+            fun addDedRow(label: String, valStr: String, valColor: Int = primaryColor, bold: Boolean = false) {
+                val r = LinearLayout(context).apply {
+                    orientation = HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(0, context.dp(3), 0, context.dp(3))
+                }
+                r.addView(
+                    TextView(context).apply {
+                        text = label
+                        setTextColor(if (bold) primaryColor else secondaryColor)
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, if (bold) 12.5f else 12f)
+                        setTypeface(typeface, if (bold) Typeface.BOLD else Typeface.NORMAL)
+                    },
+                    LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = context.dp(8) }
+                )
+                r.addView(
+                    TextView(context).apply {
+                        text = valStr
+                        setTextColor(valColor)
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, if (bold) 13f else 12f)
+                        setTypeface(typeface, if (bold) Typeface.BOLD else Typeface.NORMAL)
+                        gravity = Gravity.END
+                        UiStyleHelper.applyTabularNums(this)
+                    }
+                )
+                dedBox.addView(r, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+            }
+
+            addDedRow(
+                DemoModeHelper.str(context, R.string.yearly_ded_gross_label),
+                "~${ShiftAllowanceHelper.formatEuros(dedEst.annualGrossEuros, en)}",
+                bold = true
+            )
+            val taxPctStr = ShiftDomainUtils.formatDecimal(dedEst.taxPercent, en, 1)
+            addDedRow(
+                DemoModeHelper.str(context, R.string.yearly_ded_tax_row, taxPctStr),
+                "−${ShiftAllowanceHelper.formatEuros(dedEst.taxEuros, en)}",
+                valColor = negColor
+            )
+            if (dedEst.includeStatutory && dedEst.statutoryEuros > 0.0) {
+                val statPctStr = ShiftDomainUtils.formatDecimal(dedEst.statutoryPercent, en, 1)
+                addDedRow(
+                    DemoModeHelper.str(context, R.string.yearly_ded_statutory_row, statPctStr),
+                    "−${ShiftAllowanceHelper.formatEuros(dedEst.statutoryEuros, en)}",
+                    valColor = negColor
+                )
+            }
+            if (dedEst.unionEuros > 0.0) {
+                val unionLbl = if (dedEst.unionMode == ShiftAllowanceHelper.UNION_FEE_MODE_FIXED) {
+                    val fStr = ShiftAllowanceHelper.formatEuros(dedEst.unionRateOrFixed, en)
+                    DemoModeHelper.str(context, R.string.yearly_ded_union_fixed_row, fStr, dedEst.unionMonthsCount)
+                } else {
+                    val uStr = ShiftDomainUtils.formatDecimal(dedEst.unionRateOrFixed, en, 1)
+                    DemoModeHelper.str(context, R.string.yearly_ded_union_pct_row, uStr)
+                }
+                addDedRow(
+                    unionLbl,
+                    "−${ShiftAllowanceHelper.formatEuros(dedEst.unionEuros, en)}",
+                    valColor = negColor
+                )
+            }
+            dedBox.addView(
+                View(context).apply { setBackgroundColor(hairlineColor) },
+                LayoutParams(LayoutParams.MATCH_PARENT, 1).apply {
+                    topMargin = context.dp(5)
+                    bottomMargin = context.dp(5)
+                }
+            )
+            addDedRow(
+                DemoModeHelper.str(context, R.string.yearly_ded_total_row),
+                "−${ShiftAllowanceHelper.formatEuros(dedEst.totalDeductionsEuros, en)}",
+                valColor = negColor,
+                bold = true
+            )
+            val (pBg, pBd, pFg) = UiStyleHelper.positiveColors(context)
+            val netRow = LinearLayout(context).apply {
+                orientation = HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                background = UiStyleHelper.hairlineBg(context, pBg, 9f, pBd)
+                setPadding(context.dp(10), context.dp(7), context.dp(10), context.dp(7))
+            }
+            netRow.addView(
+                TextView(context).apply {
+                    text = DemoModeHelper.str(context, R.string.yearly_ded_net_row)
+                    setTextColor(primaryColor)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                    setTypeface(typeface, Typeface.BOLD)
+                },
+                LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = context.dp(8) }
+            )
+            netRow.addView(
+                TextView(context).apply {
+                    text = "~${ShiftAllowanceHelper.formatEuros(dedEst.netEuros, en)}"
+                    setTextColor(UiStyleHelper.parseColorCached(pFg))
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+                    setTypeface(typeface, Typeface.BOLD)
+                    UiStyleHelper.applyTabularNums(this)
+                }
+            )
+            dedBox.addView(
+                netRow,
+                LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                    topMargin = context.dp(5)
+                }
+            )
+
+            val isWarnCaveat = (reportYear != null && reportYear < LocalDate.now().year) || dedEst.coveredMonths < 12
+            val (cBg, cBd, cFg) = if (isWarnCaveat) {
+                UiStyleHelper.warningColors(context)
+            } else {
+                UiStyleHelper.infoColors(context)
+            }
+            val caveatText = "${DemoModeHelper.str(context, R.string.yearly_ded_caveat_rates)} ${
+                DemoModeHelper.str(context, R.string.yearly_ded_caveat_exclusions)
+            }"
+            dedBox.addView(
+                TextView(context).apply {
+                    text = caveatText
+                    setTextColor(UiStyleHelper.parseColorCached(cFg))
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+                    setLineSpacing(0f, 1.2f)
+                    background = if (onEditSalary != null) {
+                        UiStyleHelper.rippleHairlineBg(context, cBg, 8f, strokeHex = cBd)
+                    } else {
+                        UiStyleHelper.hairlineBg(context, cBg, 8f, cBd)
+                    }
+                    setPadding(context.dp(9), context.dp(6), context.dp(9), context.dp(6))
+                    if (onEditSalary != null) {
+                        setOnClickListener {
+                            UiStyleHelper.performTickHaptic(it)
+                            onEditSalary.invoke()
+                        }
+                    }
+                },
+                LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                    topMargin = context.dp(8)
+                }
+            )
+            dedBox.addView(
+                TextView(context).apply {
+                    text = DemoModeHelper.str(context, R.string.yearly_ded_basis_months, dedEst.coveredMonths)
+                    setTextColor(mutedColor)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+                    setPadding(context.dp(2), context.dp(5), 0, 0)
+                    UiStyleHelper.applyTabularNums(this)
+                }
+            )
+            parent.addView(dedBox, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { bottomMargin = context.dp(8) })
+        }
     }
 
     /**

@@ -275,14 +275,6 @@ object CalendarSyncHelper {
         }
     }
 
-    fun syncShiftsToCalendar(
-        context: Context,
-        calendarId: Long,
-        shifts: List<WorkShift>,
-        syncedMonths: Set<YearMonth>? = null
-    ): List<CalendarChangeItem> =
-        syncShiftsToCalendarDetailed(context, calendarId, shifts, syncedMonths).reviewableChanges
-
     fun syncShiftsToCalendarDetailed(
         context: Context,
         calendarId: Long,

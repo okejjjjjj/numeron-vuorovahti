@@ -154,7 +154,6 @@ internal fun NativeShiftsView.buildWeekListCore(
     val en = DemoModeHelper.isEnglish(context)
     val accentHex = UiStyleHelper.accentHex(context)
     val accentColor = UiStyleHelper.parseColorCached(accentHex)
-    val cardHex = UiStyleHelper.cardHex(context)
     val altBg = UiStyleHelper.cardAltHex(context)
     val btnBg = UiStyleHelper.headerCellHex(context)
     val primaryColor = UiStyleHelper.parseColorCached(UiStyleHelper.textPrimaryHex(context))
@@ -1074,13 +1073,11 @@ internal fun NativeShiftsView.buildWeekListCore(
                 NumeronApiClient.fetchDayListEntries(context, targetAnchor)
             }
             val cachedUserRequests = withContext(Dispatchers.IO) {
-                if (list != null) {
-                    NumeronCacheStore.saveNumeronComments(context, list)
-                }
+                NumeronCacheStore.saveNumeronComments(context, list)
                 HolidayMedalHelper.preloadYears(context, listOf(wkMon.year, wkSun.year))
                 ShiftRequestsHelper.loadDistinctUserRequests(context)
             }
-            if (list != null && !DemoModeHelper.isDemoEnabled(context)) {
+            if (!DemoModeHelper.isDemoEnabled(context)) {
                 mergeDayListAbsencesFromWeek(list)
             }
             if (isActive() && activeAnchor == targetAnchor) {

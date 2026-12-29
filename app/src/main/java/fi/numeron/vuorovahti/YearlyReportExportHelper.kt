@@ -84,6 +84,26 @@ internal object YearlyReportExportHelper {
                         return raw.substring(0, lo).trimEnd() + ellipsis
                     }
 
+                    fun wrapPdfLines(raw: String, paint: Paint, maxW: Float): List<String> {
+                        val words = raw.trim().split(" ").filter { it.isNotEmpty() }
+                        if (words.isEmpty()) return emptyList()
+                        val out = ArrayList<String>(2)
+                        val cur = StringBuilder()
+                        for (w in words) {
+                            val cand = if (cur.isEmpty()) w else "$cur $w"
+                            if (cur.isEmpty() || paint.measureText(cand) <= maxW) {
+                                cur.clear()
+                                cur.append(cand)
+                            } else {
+                                out.add(cur.toString())
+                                cur.clear()
+                                cur.append(w)
+                            }
+                        }
+                        if (cur.isNotEmpty()) out.add(cur.toString())
+                        return out
+                    }
+
                     val brandPaint = makePaint(8.5f, pdfColors.accent, bold = true, letterSp = 0.08f)
                     val titlePaint = makePaint(18f, pdfColors.title, bold = true)
                     val subPaint = makePaint(9.5f, pdfColors.subtitle, tabular = true)
@@ -521,7 +541,10 @@ internal object YearlyReportExportHelper {
 
                     // 6. Vuoden lisät ja kertakorvaukset
                     val allowPdf = report.extras?.allowances
-                    if (allowPdf != null && (allowPdf.totalAllowanceMinutes > 0 || allowPdf.compensationCount > 0)) {
+                    val dedPdf = allowPdf?.deductionEstimate
+                    val vacPdfTop = allowPdf?.vacationEstimate
+                    val hasVacPdfTop = vacPdfTop != null && (vacPdfTop.incrementPercent > 0.0 || (vacPdfTop.holidayBonusEuros ?: 0.0) > 0.0)
+                    if (allowPdf != null && (allowPdf.totalAllowanceMinutes > 0 || allowPdf.compensationCount > 0 || allowPdf.overtimeTotalMinutes > 0 || hasVacPdfTop)) {
                         val allowRowsPdf = ArrayList<Pair<String, String>>()
                         fun addPdfAllow(labelRes: Int, mins: Int, eur: Double?) {
                             if (mins <= 0) return
@@ -543,6 +566,7 @@ internal object YearlyReportExportHelper {
                                     "+${ShiftAllowanceHelper.formatEuros(allowPdf.compensationTotalEuros, en)}"
                             )
                         }
+                        val showEuroTot = allowPdf.combinedEuros != null && allowPdf.combinedEuros > 0.0
                         if (allowRowsPdf.isNotEmpty()) {
                             val rowH = 23f
                             val totalBarH = 30f
@@ -582,13 +606,18 @@ internal object YearlyReportExportHelper {
                             canvas.drawLine(margin, cyRow, rightEdge, cyRow, linePaint)
                             canvas.restoreToCount(saveTot)
 
-                            val showEuroTot = allowPdf.combinedEuros != null && allowPdf.combinedEuros > 0.0
                             val totLbl = DemoModeHelper.str(
                                 appCtx,
                                 if (showEuroTot) R.string.yearly_allowances_total_label else R.string.yearly_allowances_hours_total
                             )
                             val totVal = if (showEuroTot) {
-                                "+${ShiftAllowanceHelper.formatEuros(allowPdf.combinedEuros ?: 0.0, en)}"
+                                val grossStr = "+${ShiftAllowanceHelper.formatEuros(allowPdf.combinedEuros ?: 0.0, en)}"
+                                val netPdf = ShiftAllowanceHelper.estimateNetEuros(appCtx, allowPdf.combinedEuros ?: 0.0)
+                                if (netPdf != null) {
+                                    "$grossStr (${DemoModeHelper.str(appCtx, R.string.allowance_net_inline_val, ShiftAllowanceHelper.formatEuros(netPdf, en))})"
+                                } else {
+                                    grossStr
+                                }
                             } else {
                                 ShiftAllowanceHelper.formatMinutesAsHoursAndMins(appCtx, allowPdf.totalAllowanceMinutes)
                             }
@@ -599,7 +628,9 @@ internal object YearlyReportExportHelper {
                             strokePaint.color = pdfColors.cardBorder
                             canvas.drawPath(cardPath, strokePaint)
                             y = cardBottom + 10f
+                        }
 
+                        run {
                             val extraEstRows = ArrayList<Pair<String, String>>()
                             if (allowPdf.overtimeTotalMinutes > 0) {
                                 val otDur = ShiftAllowanceHelper.formatMinutesAsHoursAndMins(appCtx, allowPdf.overtimeTotalMinutes)
@@ -663,11 +694,101 @@ internal object YearlyReportExportHelper {
                                         canvas.drawLine(margin + 14f, vy, rightEdge - 14f, vy, linePaint)
                                     }
                                 }
-                                y = vBottom + 12f
+                                y = vBottom + 10f
                             } else {
                                 y += 2f
                             }
+                            if (showEuroTot || (allowPdf.overtimeCashEuros ?: 0.0) > 0.0 ||
+                                (vacPdf?.vacationIncrementEuros ?: 0.0) > 0.0 ||
+                                (vacPdf?.holidayBonusEuros ?: 0.0) > 0.0
+                            ) {
+                                val pdfBasis = ShiftAllowanceHelper.resolveSalaryBasisNotice(
+                                    context = appCtx,
+                                    rangeStart = LocalDate.of(report.year, 1, 1),
+                                    rangeEnd = LocalDate.of(report.year, 12, 31)
+                                )
+                                if (pdfBasis != null) {
+                                    val basisLines = wrapPdfLines(pdfBasis.text, kpiSubPaint, contentW - 4f)
+                                    ensureSpace(basisLines.size * 11f + 8f)
+                                    for (bLine in basisLines) {
+                                        canvas.drawText(bLine, margin + 2f, y + 6f, kpiSubPaint)
+                                        y += 11f
+                                    }
+                                    y += 4f
+                                }
+                            }
                         }
+                    }
+
+                    if (dedPdf != null) {
+                        val dedRows = ArrayList<Pair<String, String>>(5)
+                        dedRows.add(DemoModeHelper.str(appCtx, R.string.yearly_ded_gross_label) to "~${ShiftAllowanceHelper.formatEuros(dedPdf.annualGrossEuros, en)}")
+                        val taxPctStr = ShiftDomainUtils.formatDecimal(dedPdf.taxPercent, en, 1)
+                        dedRows.add(DemoModeHelper.str(appCtx, R.string.yearly_ded_tax_row, taxPctStr) to "−${ShiftAllowanceHelper.formatEuros(dedPdf.taxEuros, en)}")
+                        if (dedPdf.includeStatutory && dedPdf.statutoryEuros > 0.0) {
+                            val sStr = ShiftDomainUtils.formatDecimal(dedPdf.statutoryPercent, en, 1)
+                            dedRows.add(DemoModeHelper.str(appCtx, R.string.yearly_ded_statutory_row, sStr) to "−${ShiftAllowanceHelper.formatEuros(dedPdf.statutoryEuros, en)}")
+                        }
+                        if (dedPdf.unionEuros > 0.0) {
+                            val uLbl = if (dedPdf.unionMode == ShiftAllowanceHelper.UNION_FEE_MODE_FIXED) {
+                                DemoModeHelper.str(appCtx, R.string.yearly_ded_union_fixed_row, ShiftAllowanceHelper.formatEuros(dedPdf.unionRateOrFixed, en), dedPdf.unionMonthsCount)
+                            } else {
+                                DemoModeHelper.str(appCtx, R.string.yearly_ded_union_pct_row, ShiftDomainUtils.formatDecimal(dedPdf.unionRateOrFixed, en, 1))
+                            }
+                            dedRows.add(uLbl to "−${ShiftAllowanceHelper.formatEuros(dedPdf.unionEuros, en)}")
+                        }
+                        dedRows.add(DemoModeHelper.str(appCtx, R.string.yearly_ded_total_row) to "−${ShiftAllowanceHelper.formatEuros(dedPdf.totalDeductionsEuros, en)}")
+                        val rowH = 20f
+                        val totalBarH = 28f
+                        val cardH = 8f + dedRows.size * rowH + totalBarH
+                        ensureSpace(22f + cardH + 48f)
+                        canvas.drawText(
+                            DemoModeHelper.str(appCtx, R.string.yearly_ded_header).uppercase(DemoModeHelper.appLocale(appCtx)),
+                            margin,
+                            y + 6f,
+                            secPaint
+                        )
+                        y += 14f
+                        val cardTop = y
+                        val cardBottom = y + cardH
+                        val cardRect = RectF(margin, cardTop, rightEdge, cardBottom)
+                        val cardPath = Path().apply { addRoundRect(cardRect, 10f, 10f, Path.Direction.CW) }
+                        fillPaint.color = pdfColors.cardBg
+                        canvas.drawPath(cardPath, fillPaint)
+                        var dy = cardTop + 8f
+                        dedRows.forEachIndexed { idx, (lbl, vStr) ->
+                            val valW = rightBodyPaint.measureText(vStr)
+                            val nameMaxW = (contentW - 36f - valW).coerceAtLeast(100f)
+                            val bl = dy + 12f
+                            canvas.drawText(ellipsize(lbl, bodyPaint, nameMaxW), margin + 14f, bl, bodyPaint)
+                            canvas.drawText(vStr, rightEdge - 14f, bl, rightBodyPaint)
+                            dy += rowH
+                            if (idx < dedRows.lastIndex) {
+                                canvas.drawLine(margin + 14f, dy, rightEdge - 14f, dy, linePaint)
+                            }
+                        }
+                        val saveNet = canvas.save()
+                        canvas.clipPath(cardPath)
+                        fillPaint.color = pdfColors.accentSoft
+                        canvas.drawRect(margin, dy, rightEdge, cardBottom, fillPaint)
+                        canvas.drawLine(margin, dy, rightEdge, dy, linePaint)
+                        canvas.restoreToCount(saveNet)
+                        val netBl = dy + totalBarH / 2f + 4f
+                        canvas.drawText(DemoModeHelper.str(appCtx, R.string.yearly_ded_net_row), margin + 14f, netBl, boldPaint)
+                        canvas.drawText("~${ShiftAllowanceHelper.formatEuros(dedPdf.netEuros, en)}", rightEdge - 14f, netBl, totalValuePaint)
+                        strokePaint.color = pdfColors.cardBorder
+                        canvas.drawPath(cardPath, strokePaint)
+                        val caveatLines = ArrayList<String>(5)
+                        caveatLines.addAll(wrapPdfLines(DemoModeHelper.str(appCtx, R.string.yearly_ded_caveat_rates), kpiSubPaint, contentW - 4f))
+                        caveatLines.addAll(wrapPdfLines(DemoModeHelper.str(appCtx, R.string.yearly_ded_caveat_exclusions), kpiSubPaint, contentW - 4f))
+                        caveatLines.add(DemoModeHelper.str(appCtx, R.string.yearly_ded_basis_months, dedPdf.coveredMonths))
+                        y = cardBottom + 8f
+                        ensureSpace(caveatLines.size * 11f + 8f)
+                        for (line in caveatLines) {
+                            canvas.drawText(line, margin + 2f, y + 6f, kpiSubPaint)
+                            y += 11f
+                        }
+                        y += 6f
                     }
 
                     drawFooter(canvas, pageNum)

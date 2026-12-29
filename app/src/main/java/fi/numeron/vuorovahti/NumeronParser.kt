@@ -497,7 +497,7 @@ object NumeronParser {
                 continue
             }
             val preservedTitle = sh.title.trim().takeIf { it.isNotEmpty() && it != "Työvuoro" } ?: "Työvuoro"
-            for (disp in listShifts!!) {
+            for (disp in listShifts.orEmpty()) {
                 val sMin = disp.startMinutes.coerceIn(0, 24 * 60 - 1)
                 val eMin = disp.endMinutes.coerceIn(0, 24 * 60)
                 val startDt = LocalDateTime.of(d, LocalTime.of(sMin / 60, sMin % 60))

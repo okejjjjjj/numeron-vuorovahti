@@ -23,7 +23,6 @@ internal object SettingsAboutTabBuilder {
         context: Context,
         secAbout: LinearLayout,
         ui: SettingsUiKit,
-        onBulletinsChanged: () -> Unit = {},
         onImportBackup: (() -> Unit)? = null,
         onOpenOnboarding: (() -> Unit)? = null
     ): SettingsAboutTabResult {

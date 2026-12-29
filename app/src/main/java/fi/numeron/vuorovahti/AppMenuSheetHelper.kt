@@ -25,6 +25,7 @@ object AppMenuSheetHelper {
         isOnCurrentMonth: Boolean = true,
         reportYear: Int,
         onOpenSettings: () -> Unit,
+        onOpenSalarySettings: (() -> Unit)? = null,
         onJumpToCurrentMonth: (() -> Unit)? = null,
         onRefreshMonth: (() -> Unit)? = null,
         onShareShifts: (() -> Unit)? = null,
@@ -179,7 +180,7 @@ object AppMenuSheetHelper {
             )
         }
 
-        // 1. Asetukset korostettuna kärjessä
+        // 1. Asetukset ja Palkka & lisät -pikavalinta kärjessä
         addActionRow(
             label = DemoModeHelper.str(context, R.string.nav_settings),
             subtitle = DemoModeHelper.str(context, R.string.menu_settings_sub),
@@ -188,6 +189,17 @@ object AppMenuSheetHelper {
             featured = true,
             onClick = onOpenSettings
         )
+        if (onOpenSalarySettings != null) {
+            val salaryActive = ShiftAllowanceHelper.isSalaryEstimatesActive(context)
+            val salaryIconHex = if (salaryActive) UiStyleHelper.positiveTextHex(context) else mutedHex
+            addActionRow(
+                label = DemoModeHelper.str(context, R.string.settings_salary_section_title),
+                subtitle = ShiftAllowanceHelper.formatSettingsSummary(context),
+                iconRes = R.drawable.ic_list,
+                iconTintHex = salaryIconHex,
+                onClick = onOpenSalarySettings
+            )
+        }
 
         // 2. Kontekstikohtaiset kalenteritoiminnot (vain Vuorot-välilehdellä)
         if (isShiftsTab) {

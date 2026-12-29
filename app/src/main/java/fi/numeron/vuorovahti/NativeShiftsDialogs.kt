@@ -223,6 +223,7 @@ internal fun NativeShiftsView.buildPeriodSummaryContent(
     var reloadAllowCardFn: (() -> Unit)? = null
     var reloadVacCardFn: (() -> Unit)? = null
     var refreshWorkPctPillFn: (() -> Unit)? = null
+    var refreshPayoutPillFn: (() -> Unit)? = null
     if (ShiftAllowanceHelper.hasMonthlySalaryForDate(context, periodEnd)) {
         val (iBg, iBd, iFg) = UiStyleHelper.infoColors(context)
         val (wBg, wBd, wFg) = UiStyleHelper.warningColors(context)
@@ -328,6 +329,77 @@ internal fun NativeShiftsView.buildPeriodSummaryContent(
         }
         summaryBox.addView(
             workPctRow,
+            LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+                topMargin = dp(8)
+            }
+        )
+    }
+
+    run {
+        val (iBg, iBd, iFg) = UiStyleHelper.infoColors(context)
+        val secondaryColor = UiStyleHelper.parseColorCached(UiStyleHelper.textSecondaryHex(context))
+        val infoFgColor = UiStyleHelper.parseColorCached(iFg)
+        val accentColor = UiStyleHelper.parseColorCached(UiStyleHelper.accentHex(context))
+
+        val payoutRow = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(10), dp(7), dp(10), dp(7))
+            visibility = View.GONE
+        }
+        val tvPayoutLabel = TextView(context).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setTypeface(typeface, Typeface.BOLD)
+            UiStyleHelper.applyTabularNums(this)
+        }
+        val tvPayoutAction = TextView(context).apply {
+            text = DemoModeHelper.str(context, R.string.period_work_pct_change_btn)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            setTypeface(typeface, Typeface.BOLD)
+        }
+        payoutRow.addView(tvPayoutLabel, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(8) })
+        payoutRow.addView(tvPayoutAction)
+
+        fun refreshPayoutRow() {
+            val active = ShiftAllowanceHelper.isSalaryEstimatesActive(context) &&
+                ShiftAllowanceHelper.isPaydayConfigured(context)
+            val pDate = if (active) ShiftAllowanceHelper.resolvePeriodPayoutDate(context, periodStart, periodEnd) else null
+            if (!active || pDate == null) {
+                payoutRow.visibility = View.GONE
+                return
+            }
+            val isOv = ShiftAllowanceHelper.getPeriodPayoutOverride(context, periodStart) != null
+            val dStr = pDate.format(FMT_DATE_SINGLE)
+            if (isOv) {
+                tvPayoutLabel.text = DemoModeHelper.str(context, R.string.period_payout_pill_override, dStr)
+                tvPayoutLabel.setTextColor(infoFgColor)
+                payoutRow.background = UiStyleHelper.rippleHairlineBg(context, iBg, 9f, strokeHex = iBd)
+                tvPayoutAction.setTextColor(infoFgColor)
+            } else {
+                tvPayoutLabel.text = DemoModeHelper.str(context, R.string.period_payout_pill_default, dStr)
+                tvPayoutLabel.setTextColor(secondaryColor)
+                payoutRow.background = UiStyleHelper.rippleHairlineBg(context, btnBg, 9f)
+                tvPayoutAction.setTextColor(accentColor)
+            }
+            payoutRow.visibility = View.VISIBLE
+        }
+        refreshPayoutPillFn = ::refreshPayoutRow
+        refreshPayoutRow()
+
+        payoutRow.setOnClickListener {
+            UiStyleHelper.performTickHaptic(it)
+            ShiftSummaryCardsHelper.showPeriodPayoutDateDialog(
+                context = context,
+                periodLabel = cardTitleText,
+                periodStart = periodStart,
+                periodEnd = periodEnd
+            ) {
+                refreshPayoutRow()
+                onRefreshParent?.invoke()
+            }
+        }
+        summaryBox.addView(
+            payoutRow,
             LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
                 topMargin = dp(8)
             }
@@ -542,6 +614,7 @@ internal fun NativeShiftsView.buildPeriodSummaryContent(
                 periodBalance = periodBalance,
                 onSalaryChanged = {
                     refreshWorkPctPillFn?.invoke()
+                    refreshPayoutPillFn?.invoke()
                     reloadVacCardFn?.invoke()
                     onRefreshParent?.invoke()
                 }
@@ -584,8 +657,6 @@ internal fun NativeShiftsView.buildPeriodSummaryContent(
                 val card = ShiftSummaryCardsHelper.buildRangeVacationCardView(
                     context = context,
                     vacEst = est,
-                    vacDaysCount = periodVacCount,
-                    rangeStart = periodStart,
                     rangeEnd = periodEnd,
                     showHolidayBonus = false,
                     onEditSalary = {

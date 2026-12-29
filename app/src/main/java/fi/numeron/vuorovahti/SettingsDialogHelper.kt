@@ -354,6 +354,8 @@ object SettingsDialogHelper {
         // =====================================================================
         // OSIO 1: YLEISET, YHTEYS & TILA (secConn) -> SettingsConnectionTabBuilder.kt
         // =====================================================================
+        var salaryModifiedInSettings = false
+        var settingsSavedTriggered = false
         val connTab = SettingsConnectionTabBuilder.build(
             context = context,
             secConn = secConn,
@@ -367,7 +369,8 @@ object SettingsDialogHelper {
                 isDialogDismissed = true
                 try { dialogRef?.dismiss() } catch (_: Exception) {}
                 onSaved()
-            }
+            },
+            onSalaryChanged = { salaryModifiedInSettings = true }
         )
         val initialThemeMode = connTab.initialThemeMode
         val initialAppLanguage = connTab.initialAppLanguage
@@ -386,8 +389,6 @@ object SettingsDialogHelper {
         // =====================================================================
         // OSIO 2: KALENTERI & ULKOASU (secCal) -> SettingsCalendarTabBuilder.kt
         // =====================================================================
-        var salaryModifiedInSettings = false
-        var settingsSavedTriggered = false
         val calTab = SettingsCalendarTabBuilder.build(
             context = context,
             secCal = secCal,
@@ -396,8 +397,7 @@ object SettingsDialogHelper {
             initialSyncCalendar = initialSyncCalendar,
             defaultMorningRgb = DEFAULT_MORNING_RGB,
             defaultEveningRgb = DEFAULT_EVENING_RGB,
-            defaultNightRgb = DEFAULT_NIGHT_RGB,
-            onSalaryChanged = { salaryModifiedInSettings = true }
+            defaultNightRgb = DEFAULT_NIGHT_RGB
         )
         val switchSyncCalendar = calTab.switchSyncCalendar
         val applyCalendarOptions = calTab.applyCalendarOptions
@@ -462,7 +462,6 @@ object SettingsDialogHelper {
             context = context,
             secAbout = secAbout,
             ui = ui,
-            onBulletinsChanged = onBulletinsChanged,
             onImportBackup = onImportBackup?.let { cb ->
                 {
                     isDialogDismissed = true
